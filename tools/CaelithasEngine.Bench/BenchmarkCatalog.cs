@@ -12,5 +12,6 @@ internal static class BenchmarkCatalog
         new JobGraphWaves(),
         new EcsQuery(),
         new EmptyTick(),
+        new AssetCacheHit(),
     ];
 }

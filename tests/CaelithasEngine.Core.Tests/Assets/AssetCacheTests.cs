@@ -143,7 +143,7 @@ public sealed class AssetCacheTests : IDisposable
         Assert.Equal([LogLevel.Warning], recorded.Entries.Select(entry => entry.Level));
     }
 
-    // Least recently used goes first, by the time an entry was last written or read. Entries this run used stay,
+    // Least recently used goes first, by the time a run first wrote or read an entry. Entries this run used stay,
     // and so do temporary files young enough to belong to a writer that is still running.
     [Fact]
     public void Sweep_OverBudget_EvictsLeastRecentlyUsedFirstAndKeepsWhatThisRunUsed()
@@ -155,7 +155,7 @@ public sealed class AssetCacheTests : IDisposable
             _time.Advance(TimeSpan.FromMinutes(1));
         }
 
-        earlier.TryRead(Key("a"), out _); // a is now the most recently used of the earlier run
+        Open().TryRead(Key("a"), out _); // a run after that used a, so a is now the most recently used
         var entrySize = new FileInfo(EntryPath(Key("a"))).Length;
         var oldTemporary = _folder.Combine("generated", "old.1.tmp");
         File.WriteAllBytes(oldTemporary, [1]);

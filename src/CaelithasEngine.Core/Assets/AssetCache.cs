@@ -230,8 +230,13 @@ public sealed partial class AssetCache
         }
 
         Interlocked.Increment(ref _hits);
-        _usedThisRun.TryAdd(key.Hash, 0);
-        Touch(path);
+
+        // Stamping the first use in a run is enough to order entries for eviction, and spares every later hit a write.
+        if (_usedThisRun.TryAdd(key.Hash, 0))
+        {
+            Touch(path);
+        }
+
         return true;
     }
 
