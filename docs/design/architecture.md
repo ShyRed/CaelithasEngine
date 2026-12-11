@@ -134,7 +134,7 @@ Prediction runs the same fixed-step code on the client that the Authority runs (
 ## Memory
 
 - Bulk data (mesh, texture, Surface chunk, audio buffers) lives in unmanaged memory via BRUTAL `Mem`/`PtrOwner<T>`, owned by one module and lent out as `Ptr<T>` views.
-- Hot paths use `Span<T>`, bounded `stackalloc`, pools and BRUTAL collections and strings. They use no LINQ, capturing lambdas, boxing, `params` arrays or string building.
+- Hot paths use `Span<T>`, bounded `stackalloc`, pools and BRUTAL collections and strings. They use no LINQ, capturing lambdas, boxing, `params` arrays or string building. Methods marked `[HotPath]` are checked for this by analyzer `CE0002`, and `[Deterministic]` code by `CE0003` ([analyzers](api-guidelines.md#analyzers)).
 - `[module: SkipLocalsInit]` is in every project. Therefore stack memory holds leftovers: write or `Clear()` before reading. Forgetting this makes generation non-deterministic, in a way that changes with JIT tiering.
 - Pools cap what they retain, and the engine uses its own pools rather than `ArrayPool<T>.Shared`, which trims per thread and can allocate again on a long-running tick thread.
 - Allocation tests (`CaelithasEngine.Testing.Allocations`) pin "zero bytes per frame, tick, entity and packet" for every hot path.
@@ -180,7 +180,7 @@ The test policy (what to test, what never to test, budgets, CI) is in [testing-a
 
 ```text
 src/CaelithasEngine.*/            the packages above
-src/CaelithasEngine.Generators/   Roslyn source generators and analyzers (shipped inside Core's package)
+src/CaelithasEngine.Generators/   Roslyn source generators and analyzers (netstandard2.0; shipped inside Core's package)
 tests/CaelithasEngine.*.Tests/    one per package, plus Architecture.Tests
 tools/CaelithasEngine.Bench/      benchmarks
 tools/CaelithasEngine.Preview/    headless Generator previews: Recipe → PNG, glTF, WAV, statistics over seeds
