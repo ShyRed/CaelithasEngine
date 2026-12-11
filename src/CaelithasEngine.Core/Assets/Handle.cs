@@ -106,9 +106,9 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
         {
             foreach (var source in sources)
             {
+                _source = source.Description;
                 if (source.TryRead(Name, out var bytes))
                 {
-                    _source = source.Description;
                     _loaded = loader.Load(Name, bytes);
                     return;
                 }
@@ -134,7 +134,7 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
 
         if (_failure is { } failure)
         {
-            reason = $"{failure.Message} ({_source ?? "reading"})";
+            reason = $"{failure.Message} (from {_source})";
             return AssetLoadResult.Failed;
         }
 

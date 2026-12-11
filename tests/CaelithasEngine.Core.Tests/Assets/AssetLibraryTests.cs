@@ -35,13 +35,15 @@ public sealed class AssetLibraryTests : IDisposable
     // A content problem never throws in a running game: the handle keeps the fallback, one warning names the Asset,
     // and the count lets a test fail on fallbacks.
     [Theory]
-    [InlineData("text/missing.txt", "text/missing.txt")]
-    [InlineData("text/broken.txt", "text/broken.txt")]
-    [InlineData("Text/Upper.txt", "Text/Upper.txt")]
-    [InlineData("../outside.txt", "../outside.txt")]
-    public void Load_AssetThatCannotLoad_KeepsTheFallbackAndWarnsOnceNamingIt(string name, string named)
+    [InlineData("text/missing.txt", false)]
+    [InlineData("text/broken.txt", true)]
+    [InlineData("text/capital.txt", true)] // the file is text/Capital.txt: Linux misses it, Windows must refuse it
+    [InlineData("Text/Upper.txt", false)]
+    [InlineData("../outside.txt", false)]
+    public void Load_AssetThatCannotLoad_KeepsTheFallbackAndWarnsOnceNamingIt(string name, bool failureNamesTheSource)
     {
         WriteFile("text/broken.txt", TextLoader.Unloadable);
+        WriteFile("text/Capital.txt", "capital");
         using var library = Open(Folder());
 
         var handle = library.Load<Text>(name);
@@ -51,7 +53,11 @@ public sealed class AssetLibraryTests : IDisposable
 
         Assert.Equal((false, TextLoader.Fallback), (handle.IsReady, handle.Value));
         var warning = Assert.Single(_recorded.Entries, entry => entry.Level >= LogLevel.Warning);
-        Assert.Contains(named, warning.Message, StringComparison.Ordinal);
+        Assert.Contains(name, warning.Message, StringComparison.Ordinal);
+        if (failureNamesTheSource && !(OperatingSystem.IsLinux() && name == "text/capital.txt"))
+        {
+            Assert.Contains(_folder.Combine("assets"), warning.Message, StringComparison.Ordinal);
+        }
     }
 
     // Sources are searched in order, so a game's folder can replace an engine Asset embedded in a package.

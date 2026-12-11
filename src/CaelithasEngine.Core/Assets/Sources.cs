@@ -22,7 +22,10 @@ public interface IAssetSource
 }
 
 /// <summary>An <see cref="IAssetSource"/> over a folder of loose files: <c>props/barrel.glb</c> is <c>folder/props/barrel.glb</c>.</summary>
-/// <remarks>The development source, and the way a game overrides engine Assets. A missing folder is an empty source.</remarks>
+/// <remarks>
+/// The development source, and the way a game overrides engine Assets. A missing folder is an empty source. Names match
+/// file paths exactly on every OS, so a file that differs only in capitals fails on Windows as it would on Linux.
+/// </remarks>
 /// <example>
 /// <code>
 /// var assets = new LooseFileSource(Path.Combine(AppContext.BaseDirectory, "assets"));
@@ -37,11 +40,22 @@ public sealed class LooseFileSource(string folder) : IAssetSource
     public string Description => _folder;
 
     /// <inheritdoc/>
+    /// <exception cref="InvalidDataException">
+    /// On Windows, the file exists only under other capitals, such as <c>Props/Barrel.glb</c> for <c>props/barrel.glb</c>.
+    /// Linux would not find it, so the load fails on every OS and the warning names the file to rename.
+    /// </exception>
     public bool TryRead(AssetName name, [NotNullWhen(true)] out byte[]? bytes)
     {
         try
         {
-            bytes = File.ReadAllBytes(Path.Combine(_folder, name.Value));
+            var path = Path.Combine(_folder, name.Value);
+            bytes = File.ReadAllBytes(path);
+            if (!OperatingSystem.IsLinux() && StoredName(name) is { } stored && stored != name.Value)
+            {
+                throw new InvalidDataException(
+                    $"'{name}' matches the file '{stored}' only by ignoring case, which Linux won't. Rename the file to '{name}'.");
+            }
+
             return true;
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
@@ -49,6 +63,26 @@ public sealed class LooseFileSource(string folder) : IAssetSource
             bytes = null;
             return false;
         }
+    }
+
+    // The path as the folder stores it, segment by segment, on a filesystem that ignores case.
+    private string? StoredName(AssetName name)
+    {
+        var current = new DirectoryInfo(_folder);
+        var stored = new List<string>();
+        foreach (var segment in name.Value.Split('/'))
+        {
+            var entry = current.EnumerateFileSystemInfos(segment).FirstOrDefault();
+            if (entry is null)
+            {
+                return null;
+            }
+
+            stored.Add(entry.Name);
+            current = new DirectoryInfo(entry.FullName);
+        }
+
+        return string.Join('/', stored);
     }
 
     /// <inheritdoc/>
