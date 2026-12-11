@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    NativeAOT: Arch's dependency Collections.Pooled puts [JsonConverter] attributes on its collections. Once an app formats
+    an enum (the console logger does), ILC keeps those attributes and compiles the converters behind them, whose
+    reflection-based System.Text.Json calls fail the trim and AOT analysis. Nothing serialises Pooled collections, so the
+    substitutions below remove the converter factory's body. Why: docs/adr/0009-aot-and-trimming-first.md.
+  -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)CaelithasEngine.Core.Substitutions.xml" />
+  </ItemGroup>
+</Project>

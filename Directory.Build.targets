@@ -8,6 +8,9 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
+  <!-- In-repo samples reference Core by project, so they import the NativeAOT settings its package ships in buildTransitive. -->
+  <Import Project="$(MSBuildThisFileDirectory)src/CaelithasEngine.Core/build/CaelithasEngine.Core.targets" Condition="'$(IsSampleProject)' == 'true'" />
+
   <!-- PublishAot is set in each sample executable's project file: the SDK decides SelfContained before this file loads. -->
 
   <!-- Fixes the versions of the SDK's implicit ILLink and ILCompiler packages; why in Directory.Packages.props. -->
