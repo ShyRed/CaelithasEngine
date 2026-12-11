@@ -9,6 +9,8 @@ Status: planned, no slice started · The detail of each slice of the [M1 plan](m
 - Answers ([ui-and-input.md](../design/ui-and-input.md#open-questions)): does SDL3 become the default? Measure pad type accuracy on the pads at hand, HDR queries, text-input areas, backend size and AOT warnings. Research: GLFW suffices for M1; SDL3 is better for rumble, sensors and pad types.
 - Research first: Steam Input's interplay with SDL hints; GLFW's GUID byte layout per OS; Joy-Con pairs under each.
 
+**Result:** SDL3 becomes the default, and [ADR 0020](../adr/0020-sdl3-for-platform.md) supersedes ADR 0014. Both apps ran on Windows (RTX 5090) and as NativeAOT under Xvfb with lavapipe. SDL3 typed every pad correctly: a real Xbox Series pad over Bluetooth, and five virtual pads with real VID/PIDs on both OSes. GLFW saw the Xbox pad only as an XInput GUID with no VID/PID. ImGui's IME callback set SDL's text-input area and the spike read it back; injected UTF-8 text reached the field. GLFW has no text-input area API. SDL3 exposes the SDR white level and HDR headroom, but HDR did not decide it: paper white and peak follow [hdr-output.md](../design/hdr-output.md#paper-white-and-peak). Our ImGui adapter is 273 lines, against about 1,800 for BRUTAL's GLFW one. AOT gave 0 warnings for either backend on either OS. SDL3's native library is 2.7 MB on Windows and 4.2 MB on Linux, against 0.23 and 0.45 MB for GLFW. Warm start-up was the same for both: about 50 ms on Linux and 0.6 to 0.7 s on Windows. Not measured: a real IME, PlayStation and Switch hardware, Steam Input live, and Wayland (the headless KWin job did not start). SDL3 is zlib-licensed, and its HIDAPI code ships under the original HIDAPI licence. The spike code was never merged, and its branch was deleted.
+
 ### 1b. Spike: HDR swapchain
 
 - `spikes/m1-hdr/`: raw Vulkan on BRUTAL's bindings. Ranks the surface's formats and colour spaces, presents a PQ test pattern at known nits in scRGB and HDR10, and falls back to SDR.
@@ -40,7 +42,7 @@ Status: planned, no slice started · The detail of each slice of the [M1 plan](m
 - A headless fake platform and a scripted input source ship in the package. One contract suite runs against the fake (PR CI) and the real adapter (`Gpu`, nightly).
 - The main-thread Frame loop, `FrameContext` and `ProcessRoles.Client`. Answers: does the loop live in `Core`, so `TestHost` can step Frames, or in `Platform`? Recorded in [app-host.md](../design/app-host.md).
 - Measured: polling and translating device input allocates nothing per Frame.
-- Research first: GLFW key label crashes on Wayland and focus-loss key releases per OS; how GLFW and SDL3 report DPI scale changes.
+- Research first: SDL3 key labels per keyboard layout and focus-loss key releases per OS; how SDL3 reports DPI scale changes.
 
 ### 5. Device and swapchain
 
@@ -85,7 +87,7 @@ Status: planned, no slice started · The detail of each slice of the [M1 plan](m
 
 ### 10. Glyphs
 
-- Shapes for Xbox, PlayStation, Switch, generic pad and keyboard and mouse, drawn with ImGui draw lists, never console logos. Family from SDL3 types or the GLFW GUID, plus the override setting. Keycaps named by keyboard layout. Confirm and Back labels follow the family and the swap setting.
+- Shapes for Xbox, PlayStation, Switch, generic pad and keyboard and mouse, drawn with ImGui draw lists, never console logos. Family from SDL3's gamepad type, plus the override setting. Keycaps named by keyboard layout. Confirm and Back labels follow the family and the swap setting.
 - The `"{Interact} Open"` formatter, cached per string, family and language, and `Ui.Prompt`.
 - Measured: a cached prompt allocates nothing; a screenshot per family.
 - Research first: what trademark rules allow for console-style face-button symbols; SDL3's labels for Switch and PlayStation face buttons.

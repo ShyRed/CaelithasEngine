@@ -1,8 +1,10 @@
 ---
-status: proposed
+status: superseded
 ---
 
 # GLFW first for windows and input, with SDL3 evaluated as the second adapter
+
+Superseded by [ADR 0020](0020-sdl3-for-platform.md): the SDL3 spike succeeded.
 
 `CaelithasEngine.Platform` starts on GLFW. BRUTAL ships both a GLFW binding and the matching ImGui platform backend, and multiple windows work.
 

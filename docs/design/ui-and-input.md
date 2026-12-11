@@ -12,7 +12,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 | Renderer | Our own ImGui renderer: dynamic rendering, HDR paper-white | BRUTAL's backend needs a render pass and caps at SDR white |
 | Skin | Palette + metrics + fonts. Light, Dark, High Contrast ship | Editor is usable bright or dark out of the box |
 | Styling | Screens never push styles, colours or sizes | Pad focus and readability come free |
-| Platform | GLFW first, SDL3 adapter spiked ([ADR 0014](../adr/0014-glfw-first-for-platform.md)) | Gamepad type detection, HDR properties, microphones favour SDL3 |
+| Platform | SDL3 through BRUTAL's bindings ([ADR 0020](../adr/0020-sdl3-for-platform.md)) | Pad types and IME placement; GLFW has neither |
 | Input | Devices → bindings → **Actions** in Core | Headless tests and Dedicated Servers use Actions too |
 | Glyphs | Drawn in code from vector shapes | Crisp at any scale, no licence |
 | Text | Engine string tables, UTF-8, plurals | `string.Format` and resx are not AOT/alloc friendly |
@@ -29,7 +29,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 
 ### Platform (`CaelithasEngine.Platform`)
 
-Owns windows (several at once), displays (size, refresh, scale, HDR state, paper white and peak; sources per OS in [hdr-output.md](hdr-output.md#paper-white-and-peak)), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs. Everything is behind one `IPlatform` seam with a GLFW adapter first. The SDL3 adapter is a spike in the Platform milestone; if it wins it becomes the default. Platform events are polled once per frame on the main thread. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Window and device events enter the frame as plain structs, so the Actions layer is testable with a fake platform.
+Owns windows (several at once), displays (size, refresh, scale, HDR state, paper white and peak; sources per OS in [hdr-output.md](hdr-output.md#paper-white-and-peak)), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs. Everything is behind one `IPlatform` seam with one SDL3 adapter ([ADR 0020](../adr/0020-sdl3-for-platform.md)) and a fake for tests. The window interface carries the text-input area (start, stop, caret rectangle) so IME candidate windows sit at the caret. Platform events are polled once per frame on the main thread. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Window and device events enter the frame as plain structs, so the Actions layer is testable with a fake platform.
 
 ### Actions (Core)
 
@@ -43,7 +43,7 @@ Owns windows (several at once), displays (size, refresh, scale, HDR state, paper
 ### Glyphs
 
 - A **Glyph** is drawn with ImGui draw lists from shape tables (face buttons, bumpers, sticks, D-pad, keycaps). No font or image licence applies, and sizes stay crisp at any UI scale and in HDR.
-- Device detection chooses the family: Xbox (default), PlayStation, Switch, generic pad, keyboard+mouse, tracked controller. SDL3 reports pad type directly; under GLFW we use name heuristics, plus the manual override in settings (`Auto`, or a fixed family). The Glyph set follows the device used last by that Local Player.
+- Device detection chooses the family: Xbox (default), PlayStation, Switch, generic pad, keyboard+mouse, tracked controller. SDL3 reports the pad type from its vendor and product tables, the real type behind Steam Input, and a Joy-Con pair as one Switch pad. Unknown pads fall back to Xbox shapes. The manual override in settings (`Auto`, or a fixed family) stays. The Glyph set follows the device used last by that Local Player.
 - Keycaps show the key's name for the player's keyboard layout (platform layout lookup), not the QWERTY position.
 - Prompts are written once as `"{Interact} Open"`; the formatter swaps the marker for a Glyph run and caches the result per (string, device family, language).
 
@@ -133,7 +133,7 @@ void Draw(Ui ui, SettingsScreen s)
 - ImGui colours are sRGB; feeding them to a linear target looks washed out. Convert once at Skin load.
 - Unbaked font sizes stall the GPU. Bake the Skin's sizes at start.
 - Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.
-- GLFW cannot tell pad types reliably; override stays available.
+- Steam Input shows the game an Xbox pad. SDL3 reads Steam's real type, so call `SteamAPI_InitEx` before `SDL_Init`.
 - Window focus loss leaves keys "held". Clear all held inputs on focus loss.
 
 ## Debug Views and tests
@@ -142,11 +142,12 @@ Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw
 
 ## Open questions
 
-- Does the SDL3 spike justify becoming default? Measure pad type accuracy, HDR queries and our ImGui platform backend effort.
+- Resolved by the SDL3 spike (slice 1a): SDL3 is the default ([ADR 0020](../adr/0020-sdl3-for-platform.md)). It typed every pad tried correctly; our ImGui adapter is 273 lines with no AOT warnings. HDR values follow [hdr-output.md](hdr-output.md#paper-white-and-peak), not SDL3.
+- The Editor's floating windows need ImGui's platform-window hooks on SDL3. Write them in the Editor milestone.
 - Is 0.2 ms GPU realistic with a multi-window Editor? Measure on the Preview scenes.
 - VR panel resolution and legibility on target headsets.
 - Which interaction profiles ship with tested default Bindings in v1?
 
 ## Sources
 
-[ADR 0010](../adr/0010-editor-is-optional-and-trimmable.md), [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [ADR 0014](../adr/0014-glfw-first-for-platform.md), [rendering research, section 7 (HDR and VR)](../research/rendering.md), [editor-and-tools.md](editor-and-tools.md), [networking.md](networking.md), [audio.md](audio.md).
+[ADR 0010](../adr/0010-editor-is-optional-and-trimmable.md), [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [ADR 0020](../adr/0020-sdl3-for-platform.md), [rendering research, section 7 (HDR and VR)](../research/rendering.md), [editor-and-tools.md](editor-and-tools.md), [networking.md](networking.md), [audio.md](audio.md).

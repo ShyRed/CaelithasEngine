@@ -34,12 +34,12 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 Where research shows a better approach than a design doc, the slice named here updates that doc in its pull request:
 
 - **ui-and-input.md, Actions** (slice 2): stick dead zone 0.2 and trigger 0.1 instead of 0.15 and 0.05, after Microsoft's XInput constants and Godot. Bindings stored as physical keys. A `TextEntry` Action Map, so typed text never fires an Action.
-- **ui-and-input.md, Glyphs** (slice 10): under GLFW the pad family comes from the joystick GUID's vendor and product ids, not name heuristics. Glyphs never draw console logos.
+- **ui-and-input.md, Glyphs** (slice 10): the pad family comes from SDL3's gamepad type, which reads vendor and product ids and Steam Input's real type, not name heuristics. Glyphs never draw console logos.
 - **ui-and-input.md, usability rules** (slice 9): rule 4 makes a dialog with Cancel focused the default, because the Xbox Accessibility Guidelines advise against required holds. Rule 7 becomes a share of window height. Rule 8's 7:1 is stricter than their 4.5:1: slice 9 decides between 7:1 for every Skin and 7:1 for High Contrast only. Rule 9 lets reduced motion keep fades.
 - **ui-and-input.md, fonts and colour** (slices 8, 9): Dear ImGui 1.92 builds its font atlas on the UI thread at run time, so "pre-baked, grown on a worker" becomes "pre-warmed at Skin load". The shader converts sRGB to linear and applies paper white.
 - **ADR 0011** (slice 8): BRUTAL's stock Vulkan backend waits for the queue to go idle on texture uploads, one more reason for our own renderer.
 - **rendering.md, render graph and swapchains** (slices 5, 7): a pure plan and a per-frame executor. One graphics queue until M3. Pooled targets in M1, aliasing in M2. Render-finished semaphores per swapchain image, not per frame in flight.
-- **rendering.md, HDR output** (slices 5, 7): Microsoft recommends scRGB on Windows; HDR10 stays for Linux. GLFW reports no paper white, so `Platform` reads it from DisplayConfig on Windows, and the engine owns the value. AgX adapts to peak luminance and PBR Neutral does not, so AgX leads as default tonemapper, written fresh because Blender's is GPL.
+- **rendering.md, HDR output** (slices 5, 7): Microsoft recommends scRGB on Windows; HDR10 stays for Linux. `Platform` reads paper white from DisplayConfig on Windows, whatever library owns the window, and the engine owns the value. AgX adapts to peak luminance and PBR Neutral does not, so AgX leads as default tonemapper, written fresh because Blender's is GPL.
 - **rendering.md and assets.md, shaders** (slice 6): monolithic pipelines in M1. The shader key adds target, entry points and every include's hash. Slang sessions are released on their worker in a fixed order.
 - **editor-and-tools.md and testing-and-ci.md, screenshots** (slice 12): goldens per renderer instead of one threshold across GPUs. CI compares lavapipe with lavapipe only.
 
@@ -47,7 +47,7 @@ Where research shows a better approach than a design doc, the slice named here u
 
 | # | Slice | Delivers | Depends on |
 | --- | --- | --- | --- |
-| 1a | Spike: SDL3 | GLFW or SDL3; ADR 0014 accepted or superseded | — |
+| 1a | Spike: SDL3 | SDL3 for Platform; ADR 0020 supersedes ADR 0014 | — |
 | 1b | Spike: HDR swapchain | HDR swapchains and paper white on both OSes, in rendering.md | — |
 | 2 | Actions | Actions, Action Maps, Bindings, context stack, rebinding rules | — |
 | 3 | Asset Cache | `AssetName`, `Handle<T>`, loose files, the Asset Cache | — |
