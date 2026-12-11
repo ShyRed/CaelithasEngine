@@ -9,7 +9,7 @@ Status: designed, nothing built yet · Read this when a change crosses packages 
 | Foundation | BRUTAL packages, .NET 11, `net11.0` only | BRUTAL's `net10.0` builds run on .NET 11. Same end of support as .NET 10 LTS, and SourceLink works ([ADR 0001](../adr/0001-build-on-brutal.md), [ADR 0016](../adr/0016-target-dotnet-11.md)) |
 | Shape | Layered NuGet packages. Headless packages never reference GPU, window, audio or microphone code | A Dedicated Server and tests use the same packages as the game |
 | Play modes | Single-player hosts a real Authority in-process over a loopback Transport | One code path for solo, splitscreen, LAN, internet and dedicated ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)) |
-| Entities | An archetype ECS (Friflo.Engine.ECS, confirmed by a spike first) | Fast, MIT, AOT-friendly ([ADR 0005](../adr/0005-ecs.md)) |
+| Entities | An archetype ECS (Arch, used directly) | Fast, Apache-2.0, zero AOT warnings and allocation-free queries in the M0 spike ([ADR 0005](../adr/0005-ecs.md)) |
 | Threads | One owner thread per piece of state. A fixed-rate Authority tick, a variable frame, and workers per latency class | No locks in hot paths. Generation never starves pathfinding |
 | Jobs | Engine task graph on top of BRUTAL's batch `JobScheduler` | BRUTAL has no dependencies, continuations or main-thread queue |
 | Memory | Unmanaged memory (`Mem`, `PtrOwner<T>`) and pools for bulk data. Zero allocations in steady-state hot paths, enforced by tests | GC pauses are hitches |
