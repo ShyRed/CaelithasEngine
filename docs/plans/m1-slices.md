@@ -1,6 +1,6 @@
 # M1 slices
 
-Status: planned, no slice started · The detail of each slice of the [M1 plan](m1-first-light.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: slices 1a, 1b, 2, 3 and 13 done; 4 and 6 next · The detail of each slice of the [M1 plan](m1-first-light.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: SDL3
 

@@ -1,6 +1,6 @@
 # M1 plan: First light
 
-Status: planned, no slice started · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1a, 1b, 2, 3 and 13 done; 4 and 6 next · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
