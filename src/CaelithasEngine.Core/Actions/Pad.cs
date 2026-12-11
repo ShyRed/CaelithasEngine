@@ -1,6 +1,6 @@
 namespace CaelithasEngine.Core.Actions;
 
-/// <summary>A gamepad button, named by position in the Xbox layout that SDL and GLFW map every pad to.</summary>
+/// <summary>A gamepad button, named by position in the Xbox layout SDL3 maps every pad to.</summary>
 /// <remarks>Face buttons are positional: <see cref="South"/> is A on Xbox, Cross on PlayStation and B on Switch.</remarks>
 public enum PadButton : byte
 {
