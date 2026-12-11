@@ -101,7 +101,7 @@ internal static class Program
         Console.Write(options.Json ? json : Formatting.CompareTable(rows));
         Console.Error.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"Baseline {baseline}; {options.Rounds} alternating runs a side; a change counts above {Comparison.NoiseMultiplier}x the noise floor and {Comparison.MinimumChange:P0}."));
+            $"Baseline {baseline}; {options.Rounds} alternating runs a side; a change counts above {Comparison.NoiseMultiplier}x the noise floor and {Comparison.MinimumChange * 100:0}%."));
 
         var worse = rows.Any(r => r.Verdict == Verdict.Slower || r.CandidateAlloc > r.BaselineAlloc + Comparison.AllocTolerance && r.BaselineNs > 0);
         return options.FailOnRegression && worse ? Regression : Done;
