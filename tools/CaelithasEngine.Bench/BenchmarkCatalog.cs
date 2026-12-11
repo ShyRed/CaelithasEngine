@@ -10,9 +10,7 @@ internal static class BenchmarkCatalog
     [
         new JobGraphChain(),
         new JobGraphWaves(),
-
-        // Slice 7 adds the ECS query and the empty Tick here (M0 plan, section 9):
-        //   new EcsQuery(),
-        //   new EmptyTick(),
+        new EcsQuery(),
+        new EmptyTick(),
     ];
 }
