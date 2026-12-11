@@ -58,7 +58,7 @@ The engine ships as NuGet packages under `CaelithasEngine.*`. A game references 
 
 | Package | What it gives you | Headless |
 | --- | --- | --- |
-| `CaelithasEngine.Core` | App host and lifecycle, scheduler and task graph, ECS world, time, events, settings, Assets and Asset Cache, Actions, saves, the Generator framework (Generator, Recipe, Seed, exact maths) | yes |
+| `CaelithasEngine.Core` | App host and lifecycle, schedulers and job graph, ECS world, time, events, settings, Assets and Asset Cache, Actions, saves, the Generator framework (Generator, Recipe, Seed, exact maths) | yes |
 | `CaelithasEngine.Universe` | Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, Surface and Atmosphere seams | yes |
 | `CaelithasEngine.Procedural` | Building blocks (noise, mesh and texture operations, Scatter) and built-in Generators for Surfaces, terrain, flora, rocks, creatures, vehicles, buildings, textures, materials, sounds and music | yes |
 | `CaelithasEngine.Animation` | Skeletons, clips, blending, IK, procedural gaits for generated creatures, poses for hit tests ([animation.md](animation.md)) | yes |

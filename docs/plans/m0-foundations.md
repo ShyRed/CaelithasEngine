@@ -1,10 +1,10 @@
 # M0 plan: Foundations
 
-Status: slices 1 to 3 done, slice 4 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 to 4 done, slice 5 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
-M0 builds what every later milestone stands on: the `Core` host and Features, the task graph, the ECS, settings, logging, `Testing`, the analyzers and the Bench tool. Nothing here draws a pixel.
+M0 builds what every later milestone stands on: the `Core` host and Features, the job graph, the ECS, settings, logging, `Testing`, the analyzers and the Bench tool. Nothing here draws a pixel.
 
 **Exit criterion:** `CaelithasKingdoms.DedicatedServer` is a headless host that ticks and exits cleanly. Measured as:
 
@@ -22,7 +22,7 @@ Already in place before M0: the solution skeleton, CI on Linux for every pull re
 | 1 | Spikes | ECS and BRUTAL NativeAOT answers, recorded in ADR 0005 and ADR 0009 | — |
 | 2 | Time and logging | `TimeProvider` everywhere, Tick pacing, BRUTAL log routing | 1 |
 | 3 | `Testing` basics | `Eventually`, fake time, `Allocations.AssertNone` in the package | 2 |
-| 4 | Task graph | Latency-class schedulers, dependencies, continuations, main-thread queue | 3 |
+| 4 | Job graph | `JobGraph`: Tick and Frame jobs with dependencies on BRUTAL's scheduler | 3 |
 | 5 | App host and Features | `EngineApp`, `Use…` Features, `Build()` validation, service wiring ADR | 3 |
 | 6 | Settings | Defaults in code, JSON overrides through source-generated JSON | 5 |
 | 7 | Tick loop and ECS | Authority thread running the Tick, World and systems, clean shutdown, `TestHost` | 4, 5, 6 |
@@ -51,17 +51,18 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 - Every test project references the package through `tests/Directory.Build.props`. `Thread.Sleep` joined the banned symbols for tests, as the docs already claimed.
 - Its own test project. Tests use the package the way a game's tests would.
 
-### 4. Task graph
+### 4. Job graph
 
-- On top of BRUTAL's batch `JobScheduler` ([architecture.md](../design/architecture.md#threading)): one scheduler per latency class (`Simulation`, `Frame`, `Generation`, `Streaming`, `Paths`, `AI`), dependencies, continuations, and a queue the owner thread drains.
-- Core counts split between Authority and client. Below-normal worker priority in games, normal in tests.
-- Measured: zero allocations per scheduled job in steady state, and latency of a dependency chain (Bench, slice 9).
+- `JobGraph` runs jobs with dependencies as waves on a BRUTAL `JobScheduler`, for the `Simulation` and `Frame` classes ([architecture.md](../design/architecture.md#threading)). The owner runs one job per wave itself, and a job's exception is rethrown on the owner, because on a BRUTAL worker it ends the process.
+- Measured before building: a BRUTAL batch of 8 small jobs round-trips in about 6 µs (median) and allocates nothing on the owner. An allocation test pins a graph rebuilt every Tick at zero bytes.
+- Changed from the first plan: the background classes (`Generation`, `Streaming`, `Paths`, `AI`) are not BRUTAL batches. They need work that arrives while other work runs, priorities and cancellation, so they become engine-owned workers built with the first feature that needs each. The core split and worker priorities move to slice 5, where the host creates the schedulers.
 
 ### 5. App host and Features
 
 - `EngineApp.CreateBuilder(args)`, Features as `Use…` extension methods, `Build()` validation whose message names the missing `Use…` call, `UseServerDefaults()`.
 - A new ADR decides service wiring: a source-generated container (for example Jab or Pure.DI) against explicit wiring by Features. Constraints: no reflection, AOT-safe, Features chosen at run time by the builder.
 - `GameContext` and `TickContext` instead of statics.
+- The host creates the `Simulation` and `Frame` schedulers: core counts split between Authority and client, below-normal worker priority in games, normal in tests.
 
 ### 6. Settings
 
@@ -87,7 +88,7 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 - Fixed seeds, Release only, JSON output, alternating runs, `--compare` with medians and noise floors ([editor-and-tools.md](../design/editor-and-tools.md)).
 - Decide BenchmarkDotNet against an own harness, by whether alternating baseline runs from a git worktree fit it.
-- First benchmarks: task graph dependency chain, ECS query, empty Tick.
+- First benchmarks: `JobGraph` dependency chain, ECS query, empty Tick.
 
 ### 10. Headless sample
 

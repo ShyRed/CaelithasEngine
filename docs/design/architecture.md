@@ -11,7 +11,7 @@ Status: designed, nothing built yet · Read this when a change crosses packages 
 | Play modes | Single-player hosts a real Authority in-process over a loopback Transport | One code path for solo, splitscreen, LAN, internet and dedicated ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)) |
 | Entities | An archetype ECS (Arch, used directly) | Fast, Apache-2.0, zero AOT warnings and allocation-free queries in the M0 spike ([ADR 0005](../adr/0005-ecs.md)) |
 | Threads | One owner thread per piece of state. A fixed-rate Authority tick, a variable frame, and workers per latency class | No locks in hot paths. Generation never starves pathfinding |
-| Jobs | Engine task graph on top of BRUTAL's batch `JobScheduler` | BRUTAL has no dependencies, continuations or main-thread queue |
+| Jobs | `JobGraph` runs Tick and Frame jobs as dependency waves on BRUTAL's batch `JobScheduler`. Background work gets engine-owned workers | BRUTAL batches cost about 6 µs and allocate nothing, but have no dependencies and can't take work while running |
 | Memory | Unmanaged memory (`Mem`, `PtrOwner<T>`) and pools for bulk data. Zero allocations in steady-state hot paths, enforced by tests | GC pauses are hitches |
 | Coordinates | Hierarchical Universe Positions. Floats only relative to a Zone or camera origin | Universe scale with single-precision Jolt and GPUs ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |
 | AOT | All libraries `IsAotCompatible`. Source generators instead of reflection | Fast startup, trimming, consoles possible later ([ADR 0009](../adr/0009-aot-and-trimming-first.md)) |
@@ -107,6 +107,8 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 | `Streaming` | File reads, decompression, transcoding | Below normal, I/O-bound |
 | `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
 | `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
+
+`Simulation` and `Frame` are BRUTAL `JobScheduler`s, each owned by one thread (the Authority, the main thread) and fed by `JobGraph`s: a job's wave is one more than its deepest dependency, each wave is one batch, and the owner runs one job of each wave itself. A job that throws on a BRUTAL worker ends the process, so `JobGraph` catches it and rethrows on the owner. The four background schedulers need work that arrives while other work runs, priorities and cancellation, which BRUTAL's batches can't do. They are engine-owned worker threads with priority queues, built with the first feature that needs each.
 
 Core counts are split explicitly between the Authority and the client so they don't oversubscribe when both run in one process. Workers run below normal priority in games and at normal priority in tests. Windows starves below-normal threads under load.
 
