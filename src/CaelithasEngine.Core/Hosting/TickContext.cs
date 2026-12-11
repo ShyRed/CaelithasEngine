@@ -1,8 +1,11 @@
+using Arch.Core;
+
 namespace CaelithasEngine.Core.Hosting;
 
-/// <summary>What a system may use during one Tick: the app's <see cref="GameContext"/>, the Tick's number and its length.</summary>
-/// <remarks>The Authority passes one to every system each Tick, by <c>in</c>. It is a value, so passing it allocates nothing.</remarks>
-/// <param name="Game">The app's context, for services, logging and the <see cref="GameContext.Simulation"/> scheduler.</param>
+/// <summary>What a Tick System may use during one Tick: the app's <see cref="GameContext"/>, the World, the Tick's number and its length.</summary>
+/// <remarks>The Authority passes one to every Tick System each Tick, by <c>in</c>. It is a value, so passing it allocates nothing.</remarks>
+/// <param name="Game">The app's context, for services, logging, stopping and the <see cref="GameContext.Simulation"/> scheduler.</param>
+/// <param name="World">The authoritative World. Only the Authority thread touches it while the app runs.</param>
 /// <param name="Tick">The Tick's number, counted from zero when the Authority starts.</param>
-/// <param name="Duration">The fixed length of one Tick: one second divided by the Tick rate.</param>
-public readonly record struct TickContext(GameContext Game, long Tick, TimeSpan Duration);
+/// <param name="Duration">The fixed length of one Tick: one second divided by the Tick rate, rounded down to a <see cref="TimeSpan"/> tick.</param>
+public readonly record struct TickContext(GameContext Game, World World, long Tick, TimeSpan Duration);

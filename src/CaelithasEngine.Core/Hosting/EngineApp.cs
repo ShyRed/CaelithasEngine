@@ -39,7 +39,36 @@ public sealed partial class EngineApp : IDisposable
     /// <summary>Starts building an app from the command-line <paramref name="args"/>.</summary>
     public static EngineAppBuilder CreateBuilder(string[] args) => new(args);
 
-    /// <summary>Disposes the services in reverse order of adding, then ends logging.</summary>
+    /// <summary>Runs the app until a stop is requested: the Authority thread runs Ticks while the calling thread waits.</summary>
+    /// <remarks>
+    /// <see cref="GameContext.RequestStop"/> from any thread ends the run within one Tick, and so does <c>--ticks N</c> on
+    /// the command line after N Ticks. If a Tick System throws, the run ends and its exception is rethrown here.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The app hosts no Authority, or it already runs.</exception>
+    /// <example>
+    /// <code>
+    /// using var app = EngineApp.CreateBuilder(args).UseServerDefaults().Build();
+    /// using var stopOnCtrlC = PosixSignalRegistration.Create(PosixSignal.SIGINT, signal =>
+    /// {
+    ///     signal.Cancel = true;
+    ///     app.Context.RequestStop();
+    /// });
+    /// app.Run();
+    /// </code>
+    /// </example>
+    public void Run()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!Context.Services.TryGet<Authority>(out var authority))
+        {
+            throw new InvalidOperationException(
+                "The app has nothing to run: it hosts no Authority. Call builder.UseServerDefaults() or builder.UseAuthority() before Build().");
+        }
+
+        authority.Run();
+    }
+
+    /// <summary>Requests a stop, then disposes the services in reverse order of adding, then ends logging.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -50,6 +79,7 @@ public sealed partial class EngineApp : IDisposable
         _disposed = true;
         try
         {
+            Context.RequestStop();
             Context.Services.DisposeAll();
             LogStopped(_logger);
         }

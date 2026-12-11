@@ -6,15 +6,17 @@ App host, schedulers and job graph, ECS world, time, settings, Assets and the As
 
 ```csharp
 using CaelithasEngine.Core.Hosting;
-using Microsoft.Extensions.Logging;
 
-// A Dedicated Server: an Authority with the Simulation scheduler, logging to the console.
+// A Dedicated Server: an Authority that ticks at 30 Hz, logging to the console.
 using var app = EngineApp.CreateBuilder(args)
     .UseServerDefaults()
+    .Use(new MovementFeature())             // its Start calls game.Authority.Add(new MoveSystem(...))
     .Build();
 
-var log = app.Context.Logging.CreateLogger("MyServer");
+app.Run();                                  // until app.Context.RequestStop(), or --ticks N
 ```
+
+The Authority owns the World (Arch, used directly) and runs each Feature's Tick Systems in order every Tick. Mark component structs `[Component]` to give them stable ids for saves and Replication.
 
 Settings are records with defaults in code. `SettingsFile("settings.json")` adds an optional JSON file that overrides only what differs, and a Feature takes its section in `Start` with `game.Settings.Section(...)`.
 

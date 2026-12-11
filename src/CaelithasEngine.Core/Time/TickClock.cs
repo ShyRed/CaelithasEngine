@@ -1,3 +1,5 @@
+using CaelithasEngine.Core.Analysis;
+
 namespace CaelithasEngine.Core.Time;
 
 /// <summary>Paces fixed-rate Ticks against a <see cref="TimeProvider"/>, with capped catch-up after a hitch.</summary>
@@ -6,6 +8,7 @@ namespace CaelithasEngine.Core.Time;
 /// session. After a hitch at most <see cref="MaxCatchUp"/> Ticks run at once and the rest are dropped, so a slow
 /// Tick never becomes a spiral. A pause longer than an hour counts as one hour. Owned by one thread; allocates nothing.
 /// </remarks>
+[HotPath]
 public sealed class TickClock
 {
     private readonly TimeProvider _time;
