@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    Evaluated after the project body, so OutputType is known here.
+  -->
+
+  <!-- Libraries: trim/AOT analyzers on (ADR 0009). -->
+  <PropertyGroup Condition="('$(IsEnginePackage)' == 'true' or '$(IsSampleProject)' == 'true') and '$(OutputType)' == 'Library'">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <!-- PublishAot is set in each sample executable's project file: the SDK decides SelfContained before this file loads. -->
+
+  <!-- Fixes the version of the SDK's implicit analyzer package; why in Directory.Packages.props. -->
+  <ItemGroup>
+    <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks">
+      <ILLinkPackVersion Condition="'%(TargetFramework)' == 'net10.0'">$(ILLinkTasksVersion)</ILLinkPackVersion>
+    </KnownILLinkPack>
+  </ItemGroup>
+</Project>

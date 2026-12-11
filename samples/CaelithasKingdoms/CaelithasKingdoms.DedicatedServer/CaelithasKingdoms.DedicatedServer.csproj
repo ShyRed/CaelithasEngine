@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- NativeAOT proves the engine stays AOT-ready (ADR 0009). Set here, not in Directory.Build.targets: the SDK decides SelfContained before that file loads. -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasKingdoms/CaelithasKingdoms.csproj" />
+    <ProjectReference Include="../../../src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
+  </ItemGroup>
+</Project>

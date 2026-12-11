@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>RakNet Transport with LAN discovery and NAT punch-through.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.RakNet" />
+  </ItemGroup>
+</Project>

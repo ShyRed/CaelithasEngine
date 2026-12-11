@@ -1,0 +1,38 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CaelithasEngine.AI/CaelithasEngine.AI.csproj" />
+    <Project Path="src/CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
+    <Project Path="src/CaelithasEngine.Audio.OpenAL/CaelithasEngine.Audio.OpenAL.csproj" />
+    <Project Path="src/CaelithasEngine.Audio/CaelithasEngine.Audio.csproj" />
+    <Project Path="src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <Project Path="src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
+    <Project Path="src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <Project Path="src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
+    <Project Path="src/CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+    <Project Path="src/CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+    <Project Path="src/CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+    <Project Path="src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <Project Path="src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <Project Path="src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
+    <Project Path="src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
+    <Project Path="src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+    <Project Path="src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />
+    <Project Path="src/CaelithasEngine/CaelithasEngine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/CaelithasKingdoms/CaelithasKingdoms.DedicatedServer/CaelithasKingdoms.DedicatedServer.csproj" />
+    <Project Path="samples/CaelithasKingdoms/CaelithasKingdoms.Game/CaelithasKingdoms.Game.csproj" />
+    <Project Path="samples/CaelithasKingdoms/CaelithasKingdoms/CaelithasKingdoms.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="nuget.config" />
+    <File Path=".editorconfig" />
+  </Folder>
+</Solution>

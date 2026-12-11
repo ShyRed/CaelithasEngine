@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.AI/CaelithasEngine.AI.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Audio.OpenAL/CaelithasEngine.Audio.OpenAL.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Audio/CaelithasEngine.Audio.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />
+  </ItemGroup>
+</Project>

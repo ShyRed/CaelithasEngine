@@ -1,0 +1,25 @@
+# Roadmap
+
+Status: plan · Update this file when a milestone starts, ends or changes scope.
+
+The milestones below are in build order. Each starts with **spikes**: short throwaway experiments that answer a design doc's open question before code depends on the answer. Each ends with a **sample slice** in [CaelithasKingdoms](sample-game.md). Every milestone ships a preview NuGet release.
+
+| # | Milestone | Spikes first | Delivers | Sample slice |
+| --- | --- | --- | --- | --- |
+| M0 | **Foundations** | ECS (Friflo under NativeAOT, [ADR 0005](../adr/0005-ecs.md)); BRUTAL packages publish NativeAOT on both OSes | Build, CI on Windows and Linux, `Core` host and features, task graph, ECS, settings, logging, `Testing`, architecture tests, Bench skeleton, analyzers `CE0002`/`CE0003` | A headless sample host that ticks and exits cleanly |
+| M1 | **First light** | SDL3 ImGui platform backend ([ADR 0014](../adr/0014-glfw-first-for-platform.md)); HDR swapchain on both OSes | `Platform` (windows, input devices), Actions, `Rendering` device and swapchain, render graph, Asset Cache and shader cache, GPU timings, own ImGui renderer, UI kit with Light and Dark Skins, Glyphs, BRUTAL splash and credits, screenshots and scripted runs | Main menu, fully usable with gamepad, mouse and keyboard, in SDR and HDR |
+| M2 | **A world to stand on** | Precision budget at 1 AU and 100 kly; Jolt rebasing cost | `Universe`: positions, frames, Zones, Rails, Star System generation; Asset import (glTF 2.0, KTX2, PNG, Ogg) and streaming; terrain Surface with cube-sphere Detail Levels; Atmosphere; camera-relative rendering; star field from the Galaxy | Stand on the home body at dawn and watch the moon rise |
+| M3 | **Procedural core** | Octahedral Impostor quality versus cost; GPU Scatter of 1M+ instances | `Procedural`: Generators, Recipes, Asset Cache, noise, texture and material Generators, cooking and packs, flora and rock Generators with Detail Levels; Impostor baking; GPU-driven culling and Hi-Z; PBR, POM and Shading Presets; `Preview` tool | Walk through a dense forest at 60+ fps on a mid-range GPU |
+| M4 | **Bodies in motion** | Jolt job system on engine workers; flight model feel | `Physics` and `Animation`: Zones with Jolt, character on spherical gravity, skeletal animation, IK and procedural gaits, Vehicles (cart, boat, glider), Seats, Mounts with creature Generators | Ride a generated horse to the river, take a boat, fly a glider |
+| M5 | **Together** | Replication bandwidth at 100 and 1,000 simulated players; RakNet unreliable channels | `Networking`: Sessions, loopback and RakNet Transports, Replication, Interest, prediction, interpolation, lag compensation; splitscreen and shared camera; Dedicated Server | Four-player splitscreen plus LAN guests; a Dedicated Server with bots |
+| M6 | **Sound** | Concentus Opus under NativeAOT; OpenAL Soft HRTF; acoustics ray budget | `Audio`: Emitters, Playbacks, buses, Room Acoustics, Speech, music director, sound and music Generators, Voice Chat | Talk with a friend inside a cave and hear the echo |
+| M7 | **Living world** | Navmesh on curved Surfaces (DotRecast or own) | `Gameplay`: pathfinding, behaviour, Dialogue, Stats, interaction, inventory, saves; building Generators | A village with townsfolk to talk to, save and load |
+| M8 | **Tools and AI** | ComfyUI workflow templates; structured output across local model servers | `Editor` with Debug Views, inspectors, Recipe editor, gizmos; `AI` with language model and ComfyUI clients; model kit | Open the Editor in a running co-op game and retexture a wall via ComfyUI |
+| M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming at scale, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
+
+## How work is done
+
+- Each milestone is planned as **slices**: one pull request each, with a short plan written before coding. Each slice ends with tests passing, docs updated in the same pull request, and a note of what was measured.
+- Spikes live in `spikes/<milestone>-<topic>/`, are never referenced by packages, and end with a one-paragraph result added to the design doc that asked the question. They are deleted once the answer is recorded.
+- A slice that changes a decision updates its design doc or ADR in the same pull request.
+- AI agents are welcome contributors. [AGENTS.md](../../AGENTS.md) covers how they work here, including which model and effort to use for which kind of task.

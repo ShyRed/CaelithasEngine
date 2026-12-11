@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>OpenXR session, stereo Views and tracked input.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+  </ItemGroup>
+</Project>

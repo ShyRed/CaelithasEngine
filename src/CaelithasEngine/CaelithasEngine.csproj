@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The default set of CaelithasEngine packages for a game.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Audio/CaelithasEngine.Audio.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Audio.OpenAL/CaelithasEngine.Audio.OpenAL.csproj" />
+    <ProjectReference Include="../CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
+  </ItemGroup>
+</Project>

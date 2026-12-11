@@ -1,0 +1,93 @@
+# Pull requests and main: fast feedback (docs/design/testing-and-ci.md, "CI and CD").
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Fast suite: everything except the nightly traits.
+  TEST_ARGS: >-
+    --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 5m --crashdump
+    --filter-not-trait Category=Slow --filter-not-trait Category=Gpu
+    --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            code:
+              - '**/*.cs'
+              - '**/*.csproj'
+              - '**/*.props'
+              - '**/*.targets'
+              - '**/*.slnx'
+              - '**/packages.lock.json'
+              - '**/*.slang'
+              - 'global.json'
+              - 'nuget.config'
+              - '.editorconfig'
+              - 'tests/BannedSymbols.txt'
+              - '.github/workflows/**'
+
+  build-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows runs on main and on pull requests labelled "windows"; Linux always.
+        os: ${{ (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')) && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # MinVer reads version tags
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: artifacts/TestResults/**
+          retention-days: 7
+
+  # The only required status check: passes when build-test passed or was skipped by the path filter.
+  ci-gate:
+    if: always()
+    needs: [changes, build-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+          case "${{ needs.build-test.result }}" in success|skipped) exit 0 ;; *) exit 1 ;; esac

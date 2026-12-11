@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Pathfinding, Dialogue, Stats, interaction, inventory, NPC behaviour and saves.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+    <ProjectReference Include="../CaelithasEngine.AI/CaelithasEngine.AI.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>App host, scheduler and task graph, ECS world, time, settings, Assets and the Asset Cache, Actions, saves and deterministic maths.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.Core" />
+    <PackageReference Include="Ahwoo.BRUTAL.Memory" />
+    <PackageReference Include="Ahwoo.BRUTAL.Collections" />
+    <PackageReference Include="Ahwoo.BRUTAL.Strings" />
+    <PackageReference Include="Ahwoo.BRUTAL.Numerics" />
+    <PackageReference Include="Ahwoo.BRUTAL.Maths" />
+    <PackageReference Include="Ahwoo.BRUTAL.Concurrency" />
+    <PackageReference Include="Ahwoo.BRUTAL.Logging" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

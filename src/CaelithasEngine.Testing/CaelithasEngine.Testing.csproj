@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Headless test host, fake clocks, condition waits, allocation assertions and scripted runs.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+  </ItemGroup>
+</Project>
