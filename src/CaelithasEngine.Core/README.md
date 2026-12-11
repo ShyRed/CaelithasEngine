@@ -2,4 +2,20 @@
 
 App host, schedulers and job graph, ECS world, time, settings, Assets and the Asset Cache, Actions, saves and deterministic maths.
 
-Part of [CaelithasEngine](https://github.com/ShyRed/CaelithasEngine). Design: see the repository's `docs/design/`.
+## Quick start
+
+```csharp
+using CaelithasEngine.Core.Hosting;
+using Microsoft.Extensions.Logging;
+
+// A Dedicated Server: an Authority with the Simulation scheduler, logging to the console.
+using var app = EngineApp.CreateBuilder(args)
+    .UseServerDefaults()
+    .Build();
+
+var log = app.Context.Logging.CreateLogger("MyServer");
+```
+
+A package adds its Feature with a `Use…` extension method on `EngineAppBuilder`. `Build()` fails with a message naming any `Use…` call a Feature needs and the app lacks.
+
+Part of [CaelithasEngine](https://github.com/ShyRed/CaelithasEngine). Design: see the repository's `docs/design/`, starting with `app-host.md`.
