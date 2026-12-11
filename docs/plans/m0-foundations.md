@@ -1,6 +1,6 @@
 # M0 plan: Foundations
 
-Status: slices 1 to 5 done, slice 8 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 to 6 and 8 done, slice 9 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -69,9 +69,12 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 6. Settings
 
-- Settings types are records with defaults in code. A JSON file overrides only what differs, and saving writes only the differences ([ui-and-input.md](../design/ui-and-input.md)).
-- `System.Text.Json` source generation only. A bad file never crashes: it falls back to defaults and logs once.
-- Measured: round-trip property test of defaults plus overrides.
+- Settings types are records with defaults in code. A JSON file overrides only what differs, and saving writes only the differences ([ui-and-input.md](../design/ui-and-input.md)). Designed in [app-host.md](../design/app-host.md#settings).
+- `AppSettings` is on `GameContext.Settings`, loaded by `Build()` before any Feature starts. A Feature takes a `SettingsSection<T>` in `Start` with the game's source-generated `JsonTypeInfo<T>`, so there is no reflection and no registry. `builder.SettingsFile(path)` is the one call a game or the sample makes; `builder.SettingsStore` takes any `ISettingsStore`.
+- Saving compares each section's JSON with its defaults' JSON, so it needs no per-type code. It deletes the file when nothing differs and keeps sections nobody asked for. A missing, unreadable or invalid file never crashes: defaults and one log message, per bad section too.
+- The filesystem is one seam, `ISettingsStore`: `FileSettingsStore` (temporary file, then move) and `InMemorySettingsStore` in `CaelithasEngine.Testing`. The file adapter is the only code here that touches disk and has no test of its own.
+- Property tests: the repo had none, and [testing-and-ci.md](../design/testing-and-ci.md) names CsCheck, so it was added (MIT, test projects only) through `Directory.Packages.props`.
+- **Result:** three behaviour tests (overrides over defaults; minimal save that keeps unknown sections; a six-row theory of missing and bad files, each logging once) plus one host test that a Feature reads its section in `Start` and saves it. One CsCheck property saves random settings over a random earlier file and checks that loading gives them back and that all-defaults leaves no file; breaking the delete-when-empty rule makes it fail. Settings are not a hot path, so there is no allocation test.
 
 ### 7. Tick loop and ECS
 

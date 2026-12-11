@@ -64,6 +64,10 @@ _Avoid_: skybox, backdrop
 A package's switch on the app builder (`UseRendering()`, `UseEditor()`) that creates its services and registers its systems, settings and Debug Views. It names the Features it requires, and starts after them.
 _Avoid_: module, plugin
 
+**Settings**:
+The choices a player or operator can change: records with defaults in code, saved as a JSON file that holds only what differs from the defaults.
+_Avoid_: config, options, preferences
+
 **Generator**:
 A pure producer of content (a mesh, texture, material, creature, sound, Surface, Star System…) from a Recipe.
 _Avoid_: builder, factory, spawner

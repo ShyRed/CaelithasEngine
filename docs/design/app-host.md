@@ -1,8 +1,8 @@
 # App host
 
-Status: the builder, Features, contexts and schedulers are built (M0 slice 5); settings, the Tick loop and `TestHost` follow in slices 6 and 7 · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
+Status: the builder, Features, contexts, schedulers and settings are built (M0 slices 5 and 6); the Tick loop and `TestHost` follow in slice 7 · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
 
-How an app is put together: the builder, Features, services, the context objects, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
+How an app is put together: the builder, Features, services, settings, the context objects, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
 
 ## Decisions at a glance
 
@@ -12,6 +12,7 @@ How an app is put together: the builder, Features, services, the context objects
 | Wiring | Features create their services by hand. No container | Features are chosen at run time, and the graph is small ([ADR 0017](../adr/0017-features-wire-services-without-a-container.md)) |
 | Validation | `Build()` checks every Feature's requirements before any starts, and names the missing `Use…` call | Fixable without searching |
 | Start order | Each Feature after the Features it requires, otherwise in `Use…` order | A Feature can get a required Feature's services while it starts |
+| Settings | Records with defaults in code. One JSON file holds only what differs. A bad file means defaults and one log line | New defaults reach players who never changed them, and a broken file never stops a game |
 | Globals | None. `GameContext` and `TickContext` carry what code may use | Tests build many apps in one process |
 | Schedulers | The host creates `Simulation` and `Frame`, splitting the cores between them | Authority and client share one process without oversubscribing |
 
@@ -35,7 +36,7 @@ Features add services to `GameContext.Services`, one instance per type, and get 
 
 | Context | Lifetime | Carries |
 | --- | --- | --- |
-| `GameContext` | The app | Arguments, `TimeProvider`, the logger factory, roles, services, the `Simulation` and `Frame` schedulers |
+| `GameContext` | The app | Arguments, `TimeProvider`, the logger factory, settings, roles, services, the `Simulation` and `Frame` schedulers |
 | `TickContext` | One Tick, passed by `in` | The `GameContext`, the Tick number and the Tick's fixed duration |
 | `FrameContext` | One Frame | Comes with the first client package |
 
@@ -61,8 +62,18 @@ The host creates the `Simulation` scheduler when the app hosts an Authority and 
 - **Priority.** Workers run below normal priority by default, so a game's owner threads win the cores. Tests use normal priority, because Windows starves below-normal threads under load.
 - Both come from `builder.Workers` (`WorkerOptions`). The even split is a starting point until the Bench measures real Ticks and Frames. The background workers (`Generation`, `Streaming`, `Paths`, `AI`) are not counted yet and join the budget with the first Feature that needs each.
 
+## Settings
+
+A settings type is a `sealed record` with a parameterless constructor and its defaults in property initialisers. Nested records are fine. The game declares a `JsonSerializerContext` for them: `System.Text.Json` source generation is the only serialiser, so settings are trim and AOT safe. The context must not set `DefaultIgnoreCondition`, because settings compare against their defaults themselves, and `Section` refuses one that does.
+
+- **Reading.** `builder.SettingsFile("settings.json")` points the host at a file (relative paths start in the working directory). `Build()` loads it before any Feature starts, and a Feature takes its section in `Start` with `game.Settings.Section(Json.Default.AudioSettings)` and keeps the value. `section.Value` is the record loaded over its defaults. Features read settings through the host and never through statics.
+- **File shape.** One JSON object, one key per section (the type's name, or the `name` given to `Section`). Comments and trailing commas are allowed, because people edit the file by hand. A key that no code asked for is kept as it was, so one file can serve a client and a server.
+- **Saving.** `section.Value = section.Value with { MasterVolume = 0.5f }`, then `game.Settings.Save()`. Only the properties that differ from the defaults are written, and the file is deleted when nothing differs. So a default changed in a later version reaches every player who never touched that value, and "reset to defaults" is a save.
+- **Failure.** A missing file means defaults and an Information message. A file that can't be read or isn't a JSON object means defaults and one warning. A section that doesn't fit its record (a string where a number goes) means that section's defaults and one warning, and the other sections still load. `Save()` returns `false` and logs when writing fails. Nothing here throws. A later `Save()` replaces an unusable file, so a hand edit gone wrong is overwritten once the player changes a setting.
+- **Seam.** `ISettingsStore` (read, write, delete) is the only filesystem access. `FileSettingsStore` writes a temporary file and moves it over the old one. `InMemorySettingsStore` in `CaelithasEngine.Testing` stands in for tests, which set `builder.SettingsStore`. With no store set, settings live in memory and `Save()` returns `false`.
+- **Limits.** The thread that builds the app owns the settings. Records compare by value, so avoid arrays and lists in them. A property a record doesn't know is dropped when its section is saved. The file location per user (an app-data folder) is the game's choice, and the engine doesn't pick one. Rebinding screens ([ui-and-input.md](ui-and-input.md)) save through this same call.
+
 ## Seams for the next slices
 
-- **Settings (slice 6)** attach to the builder beside `Workers` and `Time`, and Features read them in `Start`.
 - **The Tick loop (slice 7)** starts in `AuthorityFeature.Start`: the Authority thread, the World and `TickClock`. It passes a `TickContext` to each system, and `EngineApp` gains `Run()`. Shutdown stays reverse order.
 - **`TestHost` (slice 7)** builds an app with a `FakeTimeProvider`, normal worker priority and no console logging.
