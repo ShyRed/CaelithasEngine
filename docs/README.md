@@ -13,6 +13,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |
 | [design/assets.md](design/assets.md) | Formats, import and cooking, the Asset Cache, streaming, Provenance |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
+| [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |
 | [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, SDR fallback (split out of rendering.md) |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |

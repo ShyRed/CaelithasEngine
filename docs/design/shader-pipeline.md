@@ -1,0 +1,48 @@
+# Shader pipeline
+
+Status: shader compiler, SPIR-V cache, pipeline-cache blob and permutation table built (M1 slice 6); `VkPipelineCache` creation comes with the render graph · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Shaders`, `CaelithasEngine.Rendering.Pipelines`)
+
+How Slang shaders become SPIR-V and pipelines without hitches or repeated work. Split out of [rendering.md](rendering.md#shader-pipeline-and-caches). Cited sources and measurements: [shader cache research](../research/shader-cache.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Compiler | Slang at run time, `ShaderCompiler` | Hot reload and one path for every build |
+| Sessions | One Slang global session per worker, created on its first miss, released on that thread after the batch | Slang is not thread safe; a session holds about 150 MiB |
+| Release order | Everything made from a global session first, the global session last | Slang 2026.7 still crashes otherwise (issue 6480 open) |
+| Workers | A quarter of the cores, 1 to 4 (`ShaderCompilerOptions.MaxWorkers`) | At most about 700 MiB while compiling |
+| SPIR-V key | Every input, each included file's content too ([assets.md](assets.md#asset-cache)) | A missed input serves stale SPIR-V |
+| Reflection | Our `ShaderLayout` stored beside the SPIR-V | A warm start never loads Slang |
+| Pipeline cache | Driver blob behind our 80-byte header, checked before the driver sees it | A foreign blob crashes some drivers |
+| Pipelines | Monolithic, built at load from the permutation table | M1 has a handful; GPL later |
+
+## Compiling
+
+`ShaderCompiler.CompileAll` takes `ShaderRequest`s (a module's Asset name, entry points, defines) and returns one `CompiledShader` per request, at its index. It reads each from the Asset Cache on the calling thread; only misses go to worker threads. A worker creates its global session on its first miss, compiles one SPIR-V module per request (target `spirv_1_6`), and releases code, linked program, composite, entry points, module and session in that order after each compile, then the global session when the batch ends.
+
+Slang reads every file through our `ISlangFileSystem`, which serves the Asset sources (first match wins) and records each file with its content, line endings normalised to `\n`. Those recorded files form the key, so the key hashes exactly what Slang compiled. Entry points need a `[shader("…")]` attribute. A failed shader is not an exception: it returns Slang's diagnostics, logs one warning and is not cached, so a fixed file compiles next time.
+
+## Permutations
+
+Each permutation that compiled is recorded. `SavePermutations` stores the table in the Asset Cache at a clean exit; the next run's `Prewarm` compiles or reads every recorded permutation at load, before the first Frame, so the render graph can build their pipelines up front. The table holds shader requests only; pipeline state (formats, blend, depth) joins it with the render graph.
+
+## Pipeline cache
+
+`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins. One cache per GPU is shared by all pipeline workers, saved at a clean exit and after warm-up. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
+
+## Risks
+
+- Slang's SPIR-V is not promised to be byte-stable: a test compiles one request on two workers and compares bytes.
+- A Slang update that changes output under the same build tag: bump the options version in `ShaderCompiler`.
+- Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
+
+## Tests and measurements
+
+Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang, edits that must and must not recompile, two-worker byte stability, broken shaders, permutation replay, and the blob header against golden bytes and thirteen kinds of damage. The Bench measures `Shaders.ColdStart` and `Shaders.WarmStart`; numbers are in the [M1 slice notes](../plans/m1-slices.md#6-shader-cache).
+
+## Open questions
+
+- Does the pinned lavapipe accept our blob and create every M1 pipeline under validation? (render graph, nightly)
+- Is SPIR-V byte-stable across OSs? Only per machine matters today.
+- Would precompiled `.slang-module` files speed a cold start? (measure)
