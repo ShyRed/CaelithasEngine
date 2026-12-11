@@ -1,6 +1,6 @@
 # UI and input
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
+Status: designed; Actions built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
 
 A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGui with custom controls and a Skin that owns all styling. Every screen works with mouse, keyboard and gamepad, shows the right **Glyphs**, stays readable in HDR, and can be placed on a VR panel. Gameplay code reads **Actions**, never devices.
 
@@ -33,12 +33,18 @@ Owns windows (several at once), displays (size, refresh, scale, HDR state, paper
 
 ### Actions (Core)
 
-- An **Action** has a name, a kind (button, 1D axis, 2D axis) and lives in an **Action Map** (for example `Gameplay`, `Vehicle`, `Menu`). Maps are switched by **context**: a stack where the top map consumes inputs first (a menu on top blocks Gameplay). Context changes are one call: `player.Input.Push(Maps.Menu)`.
-- A **Binding** maps a device input to an Action, per device family (keyboard+mouse, gamepad, tracked controller). One Action may have several bindings per family.
-- **Axis processing** is a fixed chain per binding: dead zone, response curve, scale, invert. Gamepad sticks use a radial inner dead zone of 0.15 and an outer one of 0.95 by default; triggers 0.05. Mouse deltas are never scaled by frame time.
-- **Rebinding**: a UI screen listens for the next input, rejects reserved keys, shows conflicts, and saves only the differences from defaults as JSON settings. Defaults live in code.
-- **Local Players and devices**: each Local Player owns an input set. Assignment: the first player takes keyboard+mouse and any pad; pressing Start on an unassigned pad joins a new player; a disconnected pad pauses and prompts. Splitscreen therefore needs no game code beyond reading `player.Input`.
-- Actions are polled on the main thread at the start of the frame and sampled into the numbered input steps the Authority consumes ([networking.md](networking.md)). Sampling copies values; no events allocate.
+Built in M1 (`CaelithasEngine.Core.Actions`; mechanics in the XML docs of `PlayerInput`). Research: [input-and-actions.md](../research/input-and-actions.md).
+
+- An **Action** has a name, a kind (`ButtonAction`, `AxisAction`, `Axis2DAction`; the base is `InputAction` because `System.Action` takes the name) and lives in an **Action Map** (`Gameplay`, `Vehicle`, `Menu`). Each Local Player's `PlayerInput` keeps a **Context Stack** of Maps: `input.Push(Menu.Map)`.
+- **Blocking rules.** The top Map sees each input first and takes every input it binds from the Maps below; a stick counts as one input. Each Map's `MapBlocking` says what happens to the rest: `None` passes it on (a vehicle over on-foot controls), `All` stops it (menus), `Keyboard` stops only keys. Stack order alone decides, so there are no ties (unlike Unreal's priorities). An input held while it changes Map reaches no Action until released, so the Escape that opened a menu doesn't close it.
+- **`TextEntry` Map.** A focused text field pushes `TextEntry.Map`, which blocks every key, so typing never fires an Action. Text itself is Platform's text stream.
+- A **Binding** maps a **Device Input** (or a composite of two or four, like WASD) to an Action, with up to four slots per **Device Family** (keyboard+mouse, gamepad). Keys are **physical positions** (`Key.W`, W3C `code` names), so WASD stays under the hand on AZERTY; Platform supplies the layout's label. Several Bindings on one Action: the largest value wins.
+- **Axis chain** per Binding: dead zone, response curve, scale, invert. Sticks use a radial inner dead zone of **0.2** and outer of 0.95, triggers **0.1** (after XInput and Godot; 0.15 and 0.05 were low), rescaled so there is no jump. Composites clamp to length 1. Mouse deltas are raw, never scaled by frame time. A stick direction or trigger on a button presses at 0.5 and lets go below 0.3 (sticks) or 0.4 (triggers).
+- **Toggle** is a per-Action player option: a press latches a held Action such as Sprint. **Repeat** is a per-Action declaration for navigation: 0.4 s delay, then every 0.1 s, the same for keys, D-pad and sticks, in our code rather than the OS's.
+- **Focus loss** releases every held input and zeroes axes; releases that arrive later are ignored.
+- **Rebinding** (rules in Core, screen in the UI kit): `Listen` ignores inputs held when it starts, sticks below 0.5, mouse motion and reserved inputs (Windows/Command keys, the pad's logo button); the largest input in a Frame wins; Escape and Start cancel; 10 s timeout. `FindConflict` reports a clash within one Map, for a swap offer. `ActionSettings` stores only slots that differ from the defaults, versioned, through `AppSettings`; entries that no longer fit drop silently, and "unbound" is an entry of its own.
+- **Device input** reaches Actions as `DeviceEvent` values, the seam Platform, the fake platform and replays produce into. In M1 one Local Player owns every device (up to 8 pads). Splitscreen later: Start on an unassigned pad joins a new player; a disconnected pad pauses and prompts.
+- The Frame loop calls `input.Update(events, time)` once per Frame on the main thread; reading and updating allocate nothing. Actions are later sampled into the numbered input steps the Authority consumes ([networking.md](networking.md)).
 
 ### Glyphs
 
@@ -105,15 +111,16 @@ In VR, screens render into world-space panels (a quad texture per panel, 1:1 pix
 // Actions: declared once, read anywhere.
 static class Gameplay
 {
-    public static readonly ButtonAction Jump = new("Jump", Key.Space, Pad.South);
-    public static readonly Axis2DAction Move = new("Move", Keys.Wasd, Pad.LeftStick);
+    public static readonly ActionMap Map = new("Gameplay");
+    public static readonly ButtonAction Jump = new(Map, "Jump", Key.Space, PadButton.South);
+    public static readonly Axis2DAction Move = new(Map, "Move", Binding.Wasd, DeviceInput.LeftStick);
 }
 
-var input = game.Players.Local[0].Input;
+var input = game.Players.Local[0].Input;         // a PlayerInput
 if (input.Pressed(Gameplay.Jump)) character.Jump();
 character.Move(input.Value(Gameplay.Move));      // dead zones already applied
 
-input.Push(Maps.Menu);                           // context stack
+input.Push(Menu.Map);                            // context stack
 
 // UI: the kit only. No styles in screens.
 void Draw(Ui ui, SettingsScreen s)
@@ -134,7 +141,7 @@ void Draw(Ui ui, SettingsScreen s)
 - Unbaked font sizes stall the GPU. Bake the Skin's sizes at start.
 - Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.
 - Steam Input shows the game an Xbox pad. SDL3 reads Steam's real type, so call `SteamAPI_InitEx` before `SDL_Init`.
-- Window focus loss leaves keys "held". Clear all held inputs on focus loss.
+- Window focus loss leaves keys "held". Actions release all held inputs on focus loss.
 
 ## Debug Views and tests
 
