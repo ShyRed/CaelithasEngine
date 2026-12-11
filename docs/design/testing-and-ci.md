@@ -81,7 +81,7 @@ Rules:
 
 ## Open questions
 
-- Does Stryker.NET's Microsoft.Testing.Platform runner work with xUnit v3? (Spike in M0. Fallback: the VSTest bridge, nightly only.)
+- ~~Does Stryker.NET's Microsoft.Testing.Platform runner work with xUnit v3?~~ Yes (M0 spike): Stryker.NET 5.2.0 with `test-runner: mtp`, still marked preview, mutated `Core` in about 17 s with no VSTest bridge. On Windows, a Visual Studio Build Tools install without .NET SDKs needs `MSBUILD_EXE_PATH` set to the SDK's `MSBuild.dll`. Linux is untested until the nightly job runs it. That job runs with `--since:main` and stays report-only until argument guards are ignored, because the policy doesn't test them.
 - Do Dependabot, CodeQL, MinVer and artifact attestations all work on a SHA-256 git repository? (Smoke-test each before relying on it. Known so far: `dorny/paths-filter` fails on git-based diffs, so it runs only on pull requests.)
 - How long does a lavapipe Scripted Run of the sample take? (Measure in M1.)
 
