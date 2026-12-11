@@ -29,5 +29,6 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 - [analyzers/](analyzers/): one page per analyzer rule (`CE0002`, `CE0003`, `CE0007`), each with a bad and a good snippet.
 - [plans/m0-foundations.md](plans/m0-foundations.md): the plan for milestone M0, its exit criterion and the slice table.
 - [plans/m0-slices.md](plans/m0-slices.md): each M0 slice in detail, with what it measured.
-- [plans/m1-first-light.md](plans/m1-first-light.md): the plan for milestone M1, its exit criterion and the slice table.
+- [plans/m1-first-light.md](plans/m1-first-light.md): the plan for milestone M1, its exit criterion and the slice table, and what research changed.
+- [plans/m1-slices.md](plans/m1-slices.md): each M1 slice in detail, with what it must research first.
 - [research/](research/): cited research behind the decisions. Claims tagged [M] still need checking against their source.
