@@ -41,7 +41,7 @@ We use the deep-module vocabulary: **module** (anything with an interface and an
 
 ## Dependency injection
 
-Features register services at build time, and a source-generated container wires them. There is no reflection and no runtime scanning. Game code receives services through constructor parameters or the context objects. A missing registration is reported by the generator at compile time where it can be known, and otherwise by `Build()` with the name of the `Use…` call that provides it.
+Features create their services by hand in `Start` and add them to `GameContext.Services`. There is no container, no reflection and no runtime scanning ([ADR 0017](../adr/0017-features-wire-services-without-a-container.md)). A Feature declares the Features it needs with `FeatureCheck.Require<T>("Use…()")`, and `Build()` reports a missing one with the name of the `Use…` call that provides it. Game code receives services through the context objects: a package exposes them as extension members on `GameContext`, such as `game.Audio`. Mechanics are in [app-host.md](app-host.md).
 
 ## Documentation in code
 
