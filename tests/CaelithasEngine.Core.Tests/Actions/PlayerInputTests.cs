@@ -23,7 +23,7 @@ public sealed class PlayerInputTests
     }
 
     [Fact]
-    public void Update_TriggerOnAButton_PressesAtHalfAfterTheChainAndReleasesBelowPointFour()
+    public void Update_TriggerOnAButton_PressesAtHalfAfterTheChainAndReleasesBelowPointFourOnItsOwn()
     {
         var frames = Frames.Start(OnFoot.Map);
 
@@ -33,7 +33,11 @@ public sealed class PlayerInputTests
             .Select(pull => frames.Next(DeviceEvent.PadTriggerMoved(0, PadAxis.LeftTrigger, pull)).Read(OnFoot.Sprint))
             .ToList();
 
-        Assert.Equal(["---", "PH-", "-H-", "--R"], timeline);
+        // A trigger resting at 0.41 never pressed, so it doesn't keep up the press Shift made.
+        timeline.Add(frames.Next(DeviceEvent.PadTriggerMoved(0, PadAxis.LeftTrigger, 0.45f), DeviceEvent.KeyDown(Key.ShiftLeft)).Read(OnFoot.Sprint));
+        timeline.Add(frames.Next(DeviceEvent.KeyUp(Key.ShiftLeft)).Read(OnFoot.Sprint));
+
+        Assert.Equal(["---", "PH-", "-H-", "--R", "PH-", "--R"], timeline);
     }
 
     // The research question "one input bound in two live Action Maps": the top Map takes what it binds; its
@@ -86,7 +90,7 @@ public sealed class PlayerInputTests
     {
         var frames = Frames.Start(OnFoot.Map);
         frames.Input.SetToggle(OnFoot.Sprint, true);
-        frames.Next(DeviceEvent.KeyDown(Key.Space), DeviceEvent.KeyDown(Key.ShiftLeft), DeviceEvent.PadStickMoved(0, PadStick.Left, new float2(0, 1)));
+        frames.Next(DeviceEvent.KeyDown(Key.Space), DeviceEvent.KeyDown(Key.ShiftLeft), DeviceEvent.PadStickMoved(0, PadStick.Left, new float2(0, 1)), default);
         var before = (frames.Read(OnFoot.Jump), frames.Input.Held(OnFoot.Sprint), frames.Input.Value(OnFoot.Move));
 
         frames.Next(DeviceEvent.FocusLost());
@@ -111,9 +115,17 @@ public sealed class PlayerInputTests
             frames.Next(DeviceEvent.KeyUp(Key.ShiftLeft)).Read(OnFoot.Sprint),
             frames.Next(DeviceEvent.PadTriggerMoved(0, PadAxis.LeftTrigger, 1)).Read(OnFoot.Sprint),
             frames.Next(DeviceEvent.PadTriggerMoved(0, PadAxis.LeftTrigger, 0)).Read(OnFoot.Sprint),
+            frames.Next(DeviceEvent.KeyDown(Key.ShiftLeft), DeviceEvent.KeyUp(Key.ShiftLeft)).Read(OnFoot.Sprint),
+            Untoggle(frames).Next().Read(OnFoot.Sprint),
         };
 
-        Assert.Equal(["PH-", "-H-", "--R", "---"], timeline);
+        Assert.Equal(["PH-", "-H-", "--R", "---", "PH-", "--R"], timeline);
+
+        static Frames Untoggle(Frames frames)
+        {
+            frames.Input.SetToggle(OnFoot.Sprint, false);
+            return frames;
+        }
     }
 
     [Theory]
@@ -157,7 +169,9 @@ public sealed class PlayerInputTests
             DeviceEvent.PadStickMoved(1, PadStick.Left, new float2(0.5f, 0)),
             DeviceEvent.PadTriggerMoved(0, PadAxis.RightTrigger, 0.95f),
             DeviceEvent.MouseMoved(new float2(3, -2)),
-            DeviceEvent.MouseMoved(new float2(4, 1)));
+            DeviceEvent.MouseMoved(new float2(4, 1)),
+            DeviceEvent.KeyDown((Key)133),
+            DeviceEvent.KeyDown((Key)200));
         var first = (frames.Input.Value(OnFoot.Move), frames.Input.Value(Vehicle.Throttle), frames.Input.Value(OnFoot.Look));
         frames.Next();
         var still = frames.Input.Value(OnFoot.Look);

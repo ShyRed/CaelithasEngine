@@ -55,6 +55,7 @@ public sealed partial class PlayerInput
     private readonly InputAction[] _actions;
     private readonly ActionState[] _states;
     private readonly Binding[] _bindings;
+    private readonly bool[] _bindingDown;
     private readonly int[] _stack;
     private readonly bool[] _live;
     private readonly short[] _owner = new short[SourceCount];
@@ -111,6 +112,7 @@ public sealed partial class PlayerInput
         _actions = [.. actions];
         _states = new ActionState[_actions.Length];
         _bindings = new Binding[_actions.Length * SlotsPerAction];
+        _bindingDown = new bool[_bindings.Length];
         _stack = new int[_maps.Length];
         _live = new bool[_maps.Length];
         ResetBindings();
@@ -251,6 +253,11 @@ public sealed partial class PlayerInput
                 }
 
                 return;
+            case DeviceEventKind.InputChanged when deviceEvent.Input.IsValid:
+                break;
+            default:
+                // default(DeviceEvent), undefined kinds and codes come from a broken producer or replay: ignore them.
+                return;
         }
 
         var input = deviceEvent.Input;
@@ -287,28 +294,30 @@ public sealed partial class PlayerInput
     {
         ref var state = ref _states[action];
         var wasDown = state.Down;
+        var wasHeld = state.Held;
         var down = false;
         var tapped = false;
-        if (live)
+        var first = action * SlotsPerAction;
+        for (var slot = first; slot < first + SlotsPerAction; slot++)
         {
-            var bindings = _bindings.AsSpan(action * SlotsPerAction, SlotsPerAction);
-            foreach (ref readonly var binding in bindings)
+            ref readonly var binding = ref _bindings[slot];
+            if (!live || binding.IsEmpty)
             {
-                if (binding.IsEmpty)
-                {
-                    continue;
-                }
-
-                var value = MathF.Abs(Read1D(binding, map, ref tapped));
-                down |= value >= (wasDown ? ReleasePoint(binding.First) : PressPoint);
+                _bindingDown[slot] = false;
+                continue;
             }
+
+            // Each Binding has its own hysteresis, so a stick resting between release and press points never keeps
+            // up an Action that a key pressed.
+            var value = MathF.Abs(Read1D(binding, map, ref tapped));
+            var on = value >= (_bindingDown[slot] ? ReleasePoint(binding.First) : PressPoint);
+            _bindingDown[slot] = on;
+            down |= on;
         }
 
         var went = tapped || (down && !wasDown);
-        var came = (wasDown && !down) || (tapped && !down);
         state.Down = down;
 
-        var wasHeld = state.Held;
         if (state.Toggle)
         {
             if (!live || _focusLost)
@@ -326,9 +335,10 @@ public sealed partial class PlayerInput
             return;
         }
 
+        // Against Held rather than Down, so turning Toggle off while latched still reports the release.
         state.Held = down;
         state.Pressed = went;
-        state.Released = came;
+        state.Released = (wasHeld && !down) || (tapped && !down);
         if (!repeats)
         {
             return;

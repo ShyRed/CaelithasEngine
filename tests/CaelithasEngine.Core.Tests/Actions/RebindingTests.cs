@@ -125,6 +125,8 @@ public sealed class RebindingTests
     [InlineData("""{ "Bindings": [{ "Action": "OnFoot/Jump", "Family": "KeyboardMouse", "Slot": 0, "Binding": "PadButton/North" }] }""")]
     [InlineData("""{ "Bindings": [{ "Action": "OnFoot/Jump", "Family": "KeyboardMouse", "Slot": 0, "Binding": "Key/Hyper" }] }""")]
     [InlineData("""{ "Bindings": [{ "Action": "OnFoot/Jump", "Family": "KeyboardMouse", "Slot": 0, "Binding": "MouseMotion" }] }""")]
+    [InlineData("""{ "Bindings": null, "Toggles": null }""")]
+    [InlineData("""{ "Bindings": [null, { "Action": null, "Binding": null }], "Toggles": [null] }""")]
     [InlineData("""{ "Version": 2, "Bindings": [{ "Action": "OnFoot/Jump", "Family": "KeyboardMouse", "Slot": 0, "Binding": "Key/F" }] }""")]
     public void ApplySettings_EntryForAnActionOrVersionThatNoLongerFits_IsDroppedAndDefaultsStay(string section)
     {

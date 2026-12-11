@@ -79,7 +79,7 @@ public abstract class InputAction
 /// <summary>An Action that is pressed or not, such as Jump. Read it with <see cref="PlayerInput.Pressed"/> and <see cref="PlayerInput.Held"/>.</summary>
 /// <remarks>
 /// A stick direction or trigger presses it at 0.5 after its axis chain, and releases it below 0.3 (sticks) or 0.4
-/// (triggers), so a value near the line doesn't flicker.
+/// (triggers), so a value near the line doesn't flicker. Each Binding keeps its own state: the Action is held while any is down.
 /// </remarks>
 /// <example>
 /// <code>

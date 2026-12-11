@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace CaelithasEngine.Core.Actions;
 
 /// <summary>What an Action Map does with inputs it doesn't bind, for the Maps below it on the context stack.</summary>
@@ -35,6 +37,7 @@ public enum MapBlocking : byte
 public sealed class ActionMap
 {
     private readonly List<InputAction> _actions = [];
+    private readonly ReadOnlyCollection<InputAction> _view;
     private bool _sealed;
 
     /// <summary>Declares an Action Map.</summary>
@@ -55,6 +58,7 @@ public sealed class ActionMap
 
         Name = name;
         Blocking = blocking;
+        _view = _actions.AsReadOnly();
     }
 
     /// <summary>The Map's name.</summary>
@@ -64,7 +68,7 @@ public sealed class ActionMap
     public MapBlocking Blocking { get; }
 
     /// <summary>The Map's Actions in the order they were declared.</summary>
-    public IReadOnlyList<InputAction> Actions => _actions;
+    public IReadOnlyList<InputAction> Actions => _view;
 
     /// <inheritdoc/>
     public override string ToString() => Name;

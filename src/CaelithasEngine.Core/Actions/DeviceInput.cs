@@ -75,6 +75,18 @@ public readonly record struct DeviceInput
     /// <summary>Whether this input has two dimensions: a stick, mouse motion or the wheel.</summary>
     public bool Is2D => Kind is DeviceInputKind.PadStick or DeviceInputKind.MouseMotion or DeviceInputKind.MouseWheel;
 
+    /// <summary>Whether the kind and code name a defined input; casts such as <c>(Key)200</c> do not.</summary>
+    internal bool IsValid => Kind switch
+    {
+        DeviceInputKind.Key => Code is > (byte)Actions.Key.None and <= (byte)Actions.Key.MetaRight,
+        DeviceInputKind.MouseButton => Code <= (byte)Actions.MouseButton.Forward,
+        DeviceInputKind.MouseMotion or DeviceInputKind.MouseWheel => Code == 0,
+        DeviceInputKind.PadButton => Code <= (byte)Actions.PadButton.DPadLeft,
+        DeviceInputKind.PadAxis => Code <= (byte)Actions.PadAxis.RightTrigger,
+        DeviceInputKind.PadStick => Code <= (byte)PadStick.Right,
+        _ => false,
+    };
+
     /// <summary>The input for a key.</summary>
     public static implicit operator DeviceInput(Key key) => new(DeviceInputKind.Key, (byte)key);
 

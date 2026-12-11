@@ -22,12 +22,12 @@ namespace CaelithasEngine.Core.Actions;
 public readonly record struct Binding
 {
     /// <summary>Binds one input.</summary>
-    /// <exception cref="ArgumentException"><paramref name="input"/> is empty.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input"/> is empty or not a defined input, such as <c>(Key)200</c>.</exception>
     public Binding(DeviceInput input)
     {
-        if (input.Kind == DeviceInputKind.None || (input.Kind == DeviceInputKind.Key && input.Code == (byte)Key.None))
+        if (!input.IsValid)
         {
-            throw new ArgumentException("A Binding needs an input. Use Binding.None for an empty slot.", nameof(input));
+            throw new ArgumentException($"A Binding needs a defined input, not {input.Kind} code {input.Code}. Use Binding.None for an empty slot.", nameof(input));
         }
 
         First = input;
@@ -232,9 +232,9 @@ public readonly record struct Binding
 
     private static void CheckPart(DeviceInput part, DeviceInput first, string parameterName)
     {
-        if (part.Kind == DeviceInputKind.None || (part.Kind == DeviceInputKind.Key && part.Code == (byte)Key.None) || part.Is2D)
+        if (!part.IsValid || part.Is2D)
         {
-            throw new ArgumentException($"A composite takes 1D inputs such as keys, buttons, stick directions or triggers, not {part}.", parameterName);
+            throw new ArgumentException($"A composite takes defined 1D inputs such as keys, buttons, stick directions or triggers, not {part.Kind} code {part.Code}.", parameterName);
         }
 
         if (part.Family != first.Family)

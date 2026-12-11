@@ -57,18 +57,7 @@ internal sealed class Frames(PlayerInput input)
         return this;
     }
 
-    public Frames Wait(TimeSpan time)
-    {
-        var end = Now + time;
-        while (Now + Length <= end)
-        {
-            Next();
-        }
-
-        return this;
-    }
-
-    // Pressed, Held, Released as one string, such as "P H -", so a theory row reads as a timeline.
+    // Pressed, Held, Released as one string, such as "PH-", so a theory row reads as a timeline.
     public string Read(ButtonAction action) =>
         $"{(Input.Pressed(action) ? "P" : "-")}{(Input.Held(action) ? "H" : "-")}{(Input.Released(action) ? "R" : "-")}";
 }

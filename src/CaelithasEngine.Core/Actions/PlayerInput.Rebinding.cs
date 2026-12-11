@@ -58,6 +58,7 @@ public sealed partial class PlayerInput
 
         slot.Action.CheckBinding(binding, nameof(binding));
         _bindings[index] = binding;
+        _bindingDown[index] = false;
         Reroute(suppressAllHeld: false);
     }
 
@@ -193,7 +194,8 @@ public sealed partial class PlayerInput
 
         if (settings.Version <= ActionSettings.CurrentVersion)
         {
-            foreach (var entry in settings.Bindings)
+            // A hand-edited file can hold null lists: drop them like any other entry that doesn't fit.
+            foreach (var entry in settings.Bindings ?? [])
             {
                 if (entry is not null && FindAction(entry.Action) is { } action && TryBinding(action, entry, out var binding))
                 {
@@ -201,7 +203,7 @@ public sealed partial class PlayerInput
                 }
             }
 
-            foreach (var name in settings.Toggles)
+            foreach (var name in settings.Toggles ?? [])
             {
                 if (FindAction(name) is ButtonAction button)
                 {
