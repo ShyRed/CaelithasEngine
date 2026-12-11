@@ -129,7 +129,7 @@ void Draw(Ui ui, SettingsScreen s)
 
 ## Gotchas we design around
 
-- BRUTAL's ImGui bindings pass the text of `BulletText`, `LabelText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like to printf as its format; only `ImGui.Text` is unformatted. The kit shows text through `Text` or a literal `"%s"` format. `CE0005` flags any other text passed to the raw calls, so chat, names and model output never become a format.
+- BRUTAL's ImGui bindings pass the text of `BulletText`, `LabelText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like to printf as its format; of the plain text calls, `Text` is the unformatted one. The kit shows text through `Text` or a literal `"%s"` format. `CE0005` flags any other text passed to the raw calls, so chat, names and model output never become a format.
 - ImGui colours are sRGB; feeding them to a linear target looks washed out. Convert once at Skin load.
 - Unbaked font sizes stall the GPU. Bake the Skin's sizes at start.
 - Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.

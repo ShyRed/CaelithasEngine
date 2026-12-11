@@ -2,8 +2,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
-    <!-- Test sources call BRUTAL's ImGui and implement IScreen (CE0005, CE0008); nothing runs ImGui. -->
-    <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- Test sources compile against BRUTAL's ImGui (CE0005, CE0008); nothing runs it. -->
+    <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
   </ItemGroup>
 </Project>

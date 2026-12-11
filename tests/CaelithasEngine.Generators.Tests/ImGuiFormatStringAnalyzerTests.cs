@@ -23,6 +23,7 @@ public sealed class ImGuiFormatStringAnalyzerTests
         { "Gui.BulletText(name);", "'ImGui.BulletText'" },
         { "ImGui.BulletText(\"Volume 100%\");", "a '%' conversion" },
         { "ImGui.BulletText(\"%s\"u8);", "a '%' conversion" },
+        { "ImGui.Internal.TextFormatted(\"Volume 100%\");", "a '%' conversion" },
 
         { "ImGui.BulletText(\"Paused\"); ImGui.BulletText(\"Paused\"u8); ImGui.BulletText(Label);", null },
         { "ImGui.BulletText(\"Volume 100%%\"); ImGui.LabelText(name, \"Ready\");", null },

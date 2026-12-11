@@ -69,7 +69,7 @@ public sealed class ScreenImGuiAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        context.ReportDiagnostic(Diagnostic.Create(Rule, context.Operation.Syntax.GetLocation(), "ImGui." + member.Name, screen.Name));
+        context.ReportDiagnostic(Diagnostic.Create(Rule, context.Operation.Syntax.GetLocation(), member.ContainingType.Name + "." + member.Name, screen.Name));
     }
 
     // The screen the type is or is nested in: the first of it and its containing types that implements IScreen,

@@ -49,9 +49,6 @@ public sealed class ImGuiFormatStringAnalyzer : DiagnosticAnalyzer
         ["TextFormatted"] = "fmt",
     };
 
-    // TextFormatted is printf on purpose: its literal may hold conversions, which its arguments fill.
-    private const string FormattedMethod = "TextFormatted";
-
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);
 
@@ -87,7 +84,8 @@ public sealed class ImGuiFormatStringAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            var problem = Problem(argument.Value, checkConversions: method.Name != FormattedMethod);
+            // TextFormatted is printf on purpose: its arguments, when there are any, fill the literal's conversions.
+            var problem = Problem(argument.Value, checkConversions: !PassesFormatArguments(invocation));
             if (problem is not null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(Rule, argument.Syntax.GetLocation(), method.ContainingType.Name + "." + method.Name, problem));
@@ -116,6 +114,27 @@ public sealed class ImGuiFormatStringAnalyzer : DiagnosticAnalyzer
         }
 
         return checkConversions && HasConversion(text) ? Conversion : null;
+    }
+
+    private static bool PassesFormatArguments(IInvocationOperation invocation)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is not { IsParams: true })
+            {
+                continue;
+            }
+
+            // The compiler builds the params collection from the call's own arguments; an explicit span may hold any.
+            return argument.Value switch
+            {
+                ICollectionExpressionOperation collection => collection.Elements.Length > 0,
+                IArrayCreationOperation array => array.Initializer is { ElementValues.Length: > 0 },
+                _ => true,
+            };
+        }
+
+        return false;
     }
 
     private static bool HasConversion(string format)

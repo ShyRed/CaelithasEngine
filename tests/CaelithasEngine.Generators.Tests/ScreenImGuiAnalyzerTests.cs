@@ -29,6 +29,12 @@ public sealed class ScreenImGuiAnalyzerTests
             using static Brutal.ImGuiApi.ImGui;
             using Gui = Brutal.ImGuiApi.ImGui;
 
+            // A stand-in for the UI package's IScreen, so these tests stay headless: the rule matches it by full name.
+            namespace CaelithasEngine.UI
+            {
+                public interface IScreen { }
+            }
+
             namespace Other
             {
                 public static class ImGui
