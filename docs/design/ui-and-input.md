@@ -50,7 +50,7 @@ Owns windows (several at once), displays (size, refresh, scale, HDR state, paper
 ### UI kit on ImGui
 
 - **Skin** = palette + metrics (spacing, radii, row heights, focus ring width) + fonts. Ships as Light, Dark and High Contrast. A game supplies its own Skin as one C# object; the Editor uses the user's pick, default Dark.
-- The kit exposes `Ui.Button`, `Ui.Toggle`, `Ui.Slider`, `Ui.Dropdown`, `Ui.List`, `Ui.Dialog`, `Ui.Tooltip`, `Ui.Tabs`, `Ui.Prompt` and others. Each is a custom ImGui control that draws from the Skin and registers a **focus twin** for pad navigation. Raw `ImGui.*` calls inside screens are flagged by an analyzer.
+- The kit exposes `Ui.Button`, `Ui.Toggle`, `Ui.Slider`, `Ui.Dropdown`, `Ui.List`, `Ui.Dialog`, `Ui.Tooltip`, `Ui.Tabs`, `Ui.Prompt` and others. Each is a custom ImGui control that draws from the Skin and registers a **focus twin** for pad navigation. A **Screen** is a type that implements `IScreen`; raw `ImGui.*` calls inside one are flagged by `CE0008`.
 - Art is optional: Skins draw with flat shapes by default; a Skin may add nine-slice textures for panels and buttons.
 - Colours are authored in sRGB and converted to linear once at Skin load.
 
@@ -129,7 +129,7 @@ void Draw(Ui ui, SettingsScreen s)
 
 ## Gotchas we design around
 
-- BRUTAL's ImGui bindings expose printf-style functions (`Text`, `LabelText`, `BulletText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like) that take the text as a format string. The kit wraps every one with a literal `"%s"` format and an analyzer bans the raw calls; never pass chat, names or model output to the raw ones.
+- BRUTAL's ImGui bindings pass the text of `BulletText`, `LabelText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like to printf as its format; of the plain text calls, `Text` is the unformatted one. The kit shows text through `Text` or a literal `"%s"` format. `CE0005` flags any other text passed to the raw calls, so chat, names and model output never become a format.
 - ImGui colours are sRGB; feeding them to a linear target looks washed out. Convert once at Skin load.
 - Unbaked font sizes stall the GPU. Bake the Skin's sizes at start.
 - Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.

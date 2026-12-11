@@ -60,11 +60,12 @@ Features create their services by hand in `Start` and add them to `GameContext.S
 | `CE0002` | An allocation in a method marked `[HotPath]` (LINQ, closures, boxing, `new` of reference types, string building) |
 | `CE0003` | Non-deterministic API in `[Deterministic]` code: `Math.Sin/Exp/Pow`, `Random`, clocks, `Guid.NewGuid`, `Dictionary` enumeration order. Code fix: use `DetMath` or `Seed` |
 | `CE0004` | A Generator's output changed without a version bump. This is reported by its golden test, with a fix-it hint |
-| `CE0005` | Untrusted text passed as an ImGui format string |
+| `CE0005` | Text that is not a safe literal passed as an ImGui format string |
 | `CE0006` | A replicated component contains a type with no generated serializer |
 | `CE0007` | A `[Component]` struct can't get a stable id: two share one, or it is generic. Reported by the component id generator |
+| `CE0008` | A raw `ImGui.*` call in a Screen, a type that implements `IScreen` (or is nested in one). Screens draw through the UI kit |
 
-Rule numbers are stable, and each has a page in `docs/analyzers/` with a bad and a good snippet. `CE0002` and `CE0003` are built (M0) and run on code marked `[HotPath]` and `[Deterministic]` (attributes in `CaelithasEngine.Core.Analysis`), and `CE0007` comes with the component id generator (M0); the `CE0003` code fix waits for `DetMath` in M3. The others wait for the packages they guard. The project targets `netstandard2.0` because Roslyn loads analyzers there ([ADR 0016](../adr/0016-target-dotnet-11.md#analyzers-target-netstandard20)).
+Rule numbers are stable, and each has a page in `docs/analyzers/` with a bad and a good snippet. `CE0002` and `CE0003` are built (M0) and run on code marked `[HotPath]` and `[Deterministic]` (attributes in `CaelithasEngine.Core.Analysis`), and `CE0007` comes with the component id generator (M0); the `CE0003` code fix waits for `DetMath` in M3. `CE0005` and `CE0008` are built (M1). A Screen is marked by the `IScreen` interface, not an attribute or a namespace: a Screen must implement it to be shown, so the rule cannot be dodged by forgetting a mark ([research](../research/roslyn-analyzers.md)). The others wait for the packages they guard. The project targets `netstandard2.0` because Roslyn loads analyzers there ([ADR 0016](../adr/0016-target-dotnet-11.md#analyzers-target-netstandard20)).
 
 ## Errors
 

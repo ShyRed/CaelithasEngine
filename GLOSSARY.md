@@ -250,6 +250,10 @@ _Avoid_: margin of error, tolerance
 A complete visual theme for engine UI. The engine ships Light, Dark and High Contrast.
 _Avoid_: theme (in code), style
 
+**Screen**:
+One page of a game's own UI, such as the main menu, Settings or Credits: a type that implements `IScreen`. A Screen draws through the UI kit only, never with raw ImGui calls.
+_Avoid_: page, view (a View is a camera), menu (a menu is one kind of Screen)
+
 **Action**:
 Something a player can do (jump, open the map), bound to keys, buttons or axes. Code reads Actions, never raw devices.
 _Avoid_: input event, key binding (a binding maps a device input to an Action)
