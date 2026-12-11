@@ -35,7 +35,7 @@ Goes deeper than [shader-cache.md](shader-cache.md) section 5. Design: `docs/des
 ## 3. Access times and LRU
 
 **Findings**
-- NTFS: `NtfsDisableLastAccessUpdate` is a bitfield since Windows 10 1803: `0x1` disabled, `0x2` system managed, `0x80000000` initialised. System managed on clients enables updates only when the boot volume is at or below a size threshold (Windows 10 before 2004: 128 GB); on servers, or when no condition holds, updates are off. Upgrades from a disabled setting become system managed. [V] https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior and https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/4e3695bd-7574-4f24-a223-b4679c065b63 (via search summary; re-read the MS-FSA page for exact thresholds)
+- NTFS: `NtfsDisableLastAccessUpdate` is a bitfield since Windows 10 1803: `0x1` disabled, `0x2` system managed, `0x80000000` initialised. System managed on clients enables updates only when the boot volume is at or below a size threshold (Windows 10 before 2004: 128 GB); on servers, or when no condition holds, updates are off. Upgrades from a disabled setting become system managed. [V] https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-behavior and https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/4e3695bd-7574-4f24-a223-b4679c065b63 (thresholds via a search summary: [M])
 - Linux: `relatime` is the default since 2.6.30: atime updates only if the old atime is not after mtime or ctime, or is more than one day old. `noatime` and `lazytime` also exist. [V] https://man7.org/linux/man-pages/man8/mount.8.html
 
 **Recommendation**
@@ -65,25 +65,21 @@ Goes deeper than [shader-cache.md](shader-cache.md) section 5. Design: `docs/des
 - ILC keeps manifest resources in the executable, and removes them only through explicit resource-removal substitutions; the macios PRs hit 36 MB of unwanted embedded resources. [V, secondary] https://github.com/dotnet/runtime/pull/80896 and https://github.com/dotnet/macios/pull/26985 . The trimming docs list no switch that strips manifest resources; `UseSystemResourceKeys` only strips `System.*` exception text. [V] https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/trimming-options . Whether the ILC dependency analysis drops a resource nobody references by name: [M], test it.
 
 **Recommendation**
-- Embed the default font and logo in `CaelithasEngine.*` as `<EmbeddedResource Include=... LogicalName="CaelithasEngine.Assets.<name>"/>` and read them with `typeof(X).Assembly.GetManifestResourceStream(name)`. They travel with the DLL through restore, build, publish, single file and Native AOT, need no consumer MSBuild, never go missing beside a moved executable, and a few hundred KB is small next to a Native AOT image. Reading is a lookup by a constant string, not reflection over types, so it is trim and AOT safe.
-- Wrap access in one internal "Built-in Asset" reader that returns a read-only span (via the `UnmanagedMemoryStream` pointer, with a copy fallback) and cache nothing: the pointer is already zero copy. Unit-test that every named built-in resource exists and starts with the expected magic bytes.
+- Embed the default font and logo in `CaelithasEngine.*` as `<EmbeddedResource LogicalName="assets/...">` and read them with `typeof(X).Assembly.GetManifestResourceStream(name)`. They travel with the DLL through build, publish, single file and Native AOT, need no consumer MSBuild and never go missing. The lookup is by string, not reflection over types, so it is trim and AOT safe.
+- Read them through one source, and test that every embedded name resolves.
 - Do not use `contentFiles` or `buildTransitive` copying for these: it needs a consumer path convention, behaves differently across `build`, `publish`, single file and AOT, and can silently leave the game without a font. Keep `buildTransitive` for large, optional or replaceable Assets (and games' own content), where the consumer may override the file.
 
 
 ## Consequences for M1 slice 3
 
-**Scope**
-1. Asset Cache file writer: temp name `<name>.<pid>.<random>.tmp` in the destination directory, `Flush(true)`, close, `File.Move(overwrite: true)` with brief retry, then give up quietly.
-2. Reader: open with `FileShare.ReadWrite | FileShare.Delete`, validate header and hash, delete bad entries.
-3. Cache root resolver: `%LOCALAPPDATA%` on Windows, `$XDG_CACHE_HOME` or `~/.cache` on Linux, override hook, own code (not `SpecialFolder`).
-4. Eviction by size cap using write time; hit touch via `SetLastWriteTimeUtc`, throttled; no atime.
-5. Built-in Asset reader over embedded resources, with a test that all names resolve.
+What the slice built from this, in `AssetCache` and `EmbeddedAssetSource`:
+- Writes: `<entry>.<pid>.<random>.tmp` in the entry's folder, `FlushToDisk`, close, `File.Move(overwrite: true)`. No retry loop: content entries are immutable, so when a reader blocks the replace on Windows, the copy already there is kept.
+- Reads: `FileShare.Read | FileShare.Delete` (no writer ever opens an entry for writing), header and content hash checked, bad entries deleted.
+- LRU by write time, stamped on a run's first write or read of an entry; entries a run used are never evicted in it.
+- Cache folder resolved by our own code; XDG folder created with mode 0700.
+- Engine Assets: embedded resources named `assets/<Asset name>` ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)).
 
-**Docs**
-- `docs/design/assets.md`: engine-shipped Assets are embedded resources; cache path rules; LRU uses mtime.
-
-**Open for the slice session**
-- Windows: exact error codes when replacing a file open without `FileShare.Delete`; is an NTFS replace atomic against concurrent opens?
-- Does ILC keep an embedded resource that no code references by name? Confirm with a publish of a sample, and the final executable size.
-- Does `UnmanagedMemoryStream.PositionPointer` work for the Native AOT stream (type check at run time)?
-- CI filesystems: fsync cost on tmpfs and overlayfs; `relatime` versus `noatime` in runners (irrelevant if mtime is used).
+**Still open**
+- Exact Win32 error when a replace hits an open entry (the concurrent-writer test passes either way).
+- Does ILC keep an embedded resource no code names by a literal? Could not check locally (no C++ linker for NativeAOT); the first embedded engine Asset checks it in the nightly AOT publish.
+- fsync cost on CI filesystems (tmpfs, overlayfs).
