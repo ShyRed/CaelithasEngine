@@ -30,11 +30,13 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # Docs-only pull requests skip the build. Pushes and merge groups always build: there the filter diffs with git,
+    # which rejects this repository's 64-character SHA-256 commit ids. On pull requests it asks the GitHub API instead.
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ github.event_name == 'pull_request' && steps.filter.outputs.code || 'true' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: filter
+        if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
