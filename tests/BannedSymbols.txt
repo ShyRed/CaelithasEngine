@@ -6,3 +6,5 @@ P:System.DateTime.Now;Tests don't read the clock: FakeTimeProvider for time, Eve
 P:System.DateTime.UtcNow;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
 P:System.Environment.TickCount;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
 P:System.Environment.TickCount64;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
+M:System.Threading.Thread.Sleep(System.Int32);Tests never sleep: Eventually.Until (CaelithasEngine.Testing) waits by condition, FakeTimeProvider advances time
+M:System.Threading.Thread.Sleep(System.TimeSpan);Tests never sleep: Eventually.Until (CaelithasEngine.Testing) waits by condition, FakeTimeProvider advances time
