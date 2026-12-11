@@ -5,6 +5,14 @@
     reflection-based System.Text.Json calls fail the trim and AOT analysis. Nothing serialises Pooled collections, so the
     substitutions below remove the converter factory's body. Why: docs/adr/0009-aot-and-trimming-first.md.
   -->
+  <!--
+    The engine's analyzers and generators (CE0002 to CE0008), for every project that gets Core, directly or through another
+    engine package. In the repository the folder does not exist: projects there reference the Generators project.
+  -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.dll')">
+    <Analyzer Include="$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.dll" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(PublishAot)' == 'true'">
     <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)CaelithasEngine.Core.Substitutions.xml" />
   </ItemGroup>

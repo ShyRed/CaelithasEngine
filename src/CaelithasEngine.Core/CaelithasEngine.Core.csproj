@@ -21,11 +21,13 @@
   </ItemGroup>
 
   <!--
-    The analyzers (CE0002, CE0003) ship inside this package, and run on this project's own code too. The Generators
-    project is built first and its assembly goes to analyzers/dotnet/cs; it is not a dependency of consumers.
+    The analyzers and generators ship inside this package, and run on this project's own code too. The Generators project
+    is built first. Its assembly goes to buildTransitive/analyzers, not analyzers/dotnet/cs: NuGet's default PrivateAssets
+    keeps the analyzers folder from flowing to a game that gets Core through UI or CaelithasEngine, while buildTransitive
+    flows, and its targets add the assembly as an Analyzer. It is not a dependency of consumers.
   -->
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
-    <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.dll" Pack="true" PackagePath="buildTransitive/analyzers" Visible="false" />
   </ItemGroup>
 </Project>
