@@ -1,0 +1,7 @@
+T:System.Diagnostics.Stopwatch;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.DateTime.Now;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.DateTime.UtcNow;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.DateTimeOffset.Now;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.DateTimeOffset.UtcNow;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.Environment.TickCount;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")
+P:System.Environment.TickCount64;Engine code reads time from the TimeProvider it is given, so tests can fake it (docs/design/architecture.md, "Time and logging")

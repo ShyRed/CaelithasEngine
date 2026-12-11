@@ -116,4 +116,13 @@
     </PackageReference>
     <None Include="README.md" Pack="true" PackagePath="\" Condition="Exists('README.md')" />
   </ItemGroup>
+
+  <!-- Engine code never reads the system clock: time comes from a TimeProvider (src/BannedSymbols.txt). -->
+  <ItemGroup Condition="'$(IsEnginePackage)' == 'true'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)src/BannedSymbols.txt" />
+  </ItemGroup>
 </Project>

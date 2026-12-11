@@ -21,6 +21,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/CaelithasKingdoms/CaelithasKingdoms.DedicatedServer/CaelithasKingdoms.DedicatedServer.csproj" />
