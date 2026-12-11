@@ -257,7 +257,7 @@ public sealed partial class AssetCache
             CreateFolder(Path.GetDirectoryName(path)!);
             Span<byte> header = stackalloc byte[MaxHeaderLength];
             var headerLength = WriteHeader(header, key, content);
-            using (var file = File.OpenHandle(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, FileOptions.None, header.Length + content.Length))
+            using (var file = File.OpenHandle(temporary, FileMode.CreateNew, FileAccess.Write))
             {
                 RandomAccess.Write(file, header[..headerLength], 0);
                 RandomAccess.Write(file, content, headerLength);
