@@ -6,7 +6,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | --- | --- |
 | [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
 | [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
-| [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext` and `TickContext`, the Authority and Tick Systems, `TestHost`, process roles, the core split |
+| [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext`, `TickContext` and `FrameContext`, the Authority and Tick Systems, the client and Frame Systems, `TestHost`, process roles, the core split |
 | [design/threading.md](design/threading.md) | Owner threads, worker schedulers, the Frame and the Tick |
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
@@ -19,7 +19,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
 | [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |
-| [design/ui-and-input.md](design/ui-and-input.md) | Platform, Actions, Glyphs, UI kit and Skins, usability rules, multi-window |
+| [design/ui-and-input.md](design/ui-and-input.md) | Actions, Glyphs, UI kit and Skins, usability rules, multi-window |
+| [design/platform.md](design/platform.md) | Windows, displays, devices, key labels, text input, focus loss, the contract suite (split out of ui-and-input.md) |
 | [design/gameplay.md](design/gameplay.md) | Pathfinding, Dialogue, Stats, interaction, inventory, behaviour, saves |
 | [design/generative-ai.md](design/generative-ai.md) | Language model and ComfyUI clients, safety, in-game and in-Editor uses |
 | [design/editor-and-tools.md](design/editor-and-tools.md) | The Editor, Debug Views, Scripted Runs, testing helpers, Bench and Preview tools |

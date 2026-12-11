@@ -104,6 +104,7 @@ Gotcha: no OS-level synthetic input (SendInput, xdotool) in CI; it needs focus.
 ### Findings
 - GLFW: focus callback and `GLFW_FOCUSED`; docs promise no releases, but the source releases every pressed key and mouse button after the callback (joysticks: nothing). [V] https://www.glfw.org/docs/latest/window_guide.html, GLFW:src/window.c#L43-L70 Text comes from a separate UTF-32 char callback following layout and dead keys. [V] input guide.
 - SDL: text events only after `SDL_StartTextInput`, which may open an IME or on-screen keyboard and swallow key events; `SDL_SetTextInputArea` places IME popups (per-OS: [imgui-backends.md](imgui-backends.md)). [V] WIKI:SDL_StartTextInput
+- SDL3 per OS (slice 4): key-ups for held keys before `FOCUS_LOST` everywhere, mouse buttons never released, pads silent in the background. Sources: [sdl3-platform.md](sdl3-platform.md#2-held-input-on-focus-loss). [V]
 
 ### Recommendation
 - On focus loss the Actions layer releases every held input and zeroes axes itself (pads, SDL), and drops later unmatched releases.

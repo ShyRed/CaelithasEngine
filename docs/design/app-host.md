@@ -1,8 +1,8 @@
 # App host
 
-Status: the builder, Features, contexts, schedulers, settings, the Authority with its Tick loop, and `TestHost` are built (M0 slices 5 to 7) · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
+Status: the builder, Features, contexts, schedulers, settings, the Authority with its Tick loop, and `TestHost` are built (M0 slices 5 to 7); the client and its Frame loop are built (M1 slice 4) · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
 
-How an app is put together: the builder, Features, services, settings, the context objects, the Authority and its Tick Systems, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
+How an app is put together: the builder, Features, services, settings, the context objects, the Authority and its Tick Systems, the client and its Frame Systems, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
 
 ## Decisions at a glance
 
@@ -15,7 +15,8 @@ How an app is put together: the builder, Features, services, settings, the conte
 | Settings | Records with defaults in code. One JSON file holds only what differs. A bad file means defaults and one log line | New defaults reach players who never changed them, and a broken file never stops a game |
 | Globals | None. `GameContext` and `TickContext` carry what code may use | Tests build many apps in one process |
 | Schedulers | The host creates `Simulation` and `Frame`, splitting the cores between them | Authority and client share one process without oversubscribing |
-| Running | `Run()` hands the World to the Authority thread until a stop request; `TestHost` runs Ticks on the test's thread instead | One owner per World; tests are deterministic |
+| Running | `Run()` hands the World to the Authority thread and runs Frames on the calling thread until a stop request; `TestHost` runs Ticks and Frames on the test's thread instead | One owner per World; tests are deterministic |
+| Frame loop | In `Core`, not `Platform`: `UseClient(maps)` adds it, and device input arrives through `IDeviceEventSource` | `TestHost` steps Frames, and headless tests script input, without a window |
 
 ## The builder and Features
 
@@ -39,13 +40,13 @@ Features add services to `GameContext.Services`, one instance per type, and get 
 | --- | --- | --- |
 | `GameContext` | The app | Arguments, `TimeProvider`, the logger factory, settings, roles, services, the `Simulation` and `Frame` schedulers |
 | `TickContext` | One Tick, passed by `in` | The `GameContext`, the World, the Tick number and the Tick's fixed duration |
-| `FrameContext` | One Frame | Comes with the first client package |
+| `FrameContext` | One Frame, passed by `in` | The `GameContext`, the Local Player's `PlayerInput`, the Frame number, the time since the first Frame and the time since the last |
 
 Asking a `GameContext` for a scheduler the app doesn't have throws, naming the `Use…` call that adds it.
 
 ## Process roles
 
-Roles come from what the app enables, not from separate engine builds. A Feature declares `Roles`: `UseAuthority()` gives `ProcessRoles.Authority`, and client Features (Platform, Rendering) will give `ProcessRoles.Client`.
+Roles come from what the app enables, not from separate engine builds. A Feature declares `Roles`: `UseAuthority()` gives `ProcessRoles.Authority`, and `UseClient(...)` gives `ProcessRoles.Client`, as do the client Features that need it (Platform, and Rendering next).
 
 | Role | Has | Typical entry point |
 | --- | --- | --- |
@@ -85,6 +86,16 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 - **Stopping.** `game.RequestStop()` works from any thread, such as a signal handler, and from inside a Tick. The current Tick finishes, no more run, and a waiting Authority thread wakes at once, so a stop takes at most one Tick. `game.Stopping` is the matching `CancellationToken`. `--ticks N` on the command line requests a stop after N Ticks, for Scripted Runs and smoke tests; a bad N fails `Build()` naming the flag. Wiring Ctrl+C and SIGTERM is one `PosixSignalRegistration` per signal in the game's `Main`, calling `RequestStop()`; after `Run()` returns, `return 0` is a clean exit. The Dedicated Server sample does exactly this and is the reference for a headless `Main`.
 - **Shutdown.** `EngineApp.Dispose()` requests a stop and waits for the Authority thread, then disposes services in reverse order. The Authority disposes its Tick Systems in reverse order of adding, then the World.
 
+## The client and the Frame
+
+`UseClient(maps)` adds the `Client` service (`game.Client`), which owns the Local Player's `PlayerInput`, built with the Action Maps passed in, and a list of **Frame Systems** (`IFrameSystem`). The loop lives in `Core` so that `TestHost`, tools and the Bench can step Frames with no window; `Platform` plugs in as a device event source.
+
+- **Each Frame**, on the main thread: poll the device event sources in the order they were added (the Platform first), update `PlayerInput` with the events and the Frame's time, apply finished Asset loads (`game.Assets.Apply()`, when the app uses Assets), then run the Frame Systems in the order they were added. Polling and updating allocate nothing.
+- **Adding.** Features add sources and Frame Systems in `Start`, as they do Tick Systems. Adding while Frames run throws.
+- **Time.** `FrameContext.Time` counts from the first Frame on the app's `TimeProvider`, so fake time drives Frames too; the first Frame's `Delta` is zero.
+- **Running.** With a client, `EngineApp.Run()` starts the Authority thread (if any) and runs Frames back to back on the calling thread, which must be the main thread, until a stop request. There is no frame cap: present waits for vsync, which paces the loop once rendering lands (slice 5). A Frame System that throws stops the Authority, and `Run()` rethrows the Frame's exception; a Tick failure stops the Frames, and `Run()` rethrows it after the loop ends. `--frames N` requests a stop after N Frames, like `--ticks N`.
+- **Scripted input.** `ScriptedInput` is a device event source that emits `DeviceEvent`s at given Frame numbers, for Scripted Runs and tests. It lives in `Core` with the loop for the same reason.
+
 ## TestHost
 
-`CaelithasEngine.Testing.TestHost.Start(builder => …)` builds an app headless: a `FakeTimeProvider`, no console logging, one `Simulation` worker at normal priority, and the Authority added first, so every Feature the test uses can find it. `Advance(TimeSpan)` moves fake time one Tick at a time and runs each Tick on the test's thread when it falls due, so assertions read the World without races, and catch-up never drops a Tick. `Authority.RunTicks(n)` runs Ticks without moving time, for allocation tests and benchmarks. Tests of `Run()` itself run it on another thread and move `host.Time` until it returns.
+`CaelithasEngine.Testing.TestHost.Start(builder => …)` builds an app headless: a `FakeTimeProvider`, no console logging, one `Simulation` worker at normal priority, and the Authority added first, so every Feature the test uses can find it. `Advance(TimeSpan)` moves fake time one Tick at a time and runs each Tick on the test's thread when it falls due, so assertions read the World without races, and catch-up never drops a Tick. `Authority.RunTicks(n)` runs Ticks without moving time, for allocation tests and benchmarks. Tests of `Run()` itself run it on another thread and move `host.Time` until it returns. With `UseClient(...)`, `RunFrame(delta)` moves fake time by `delta` and runs one Frame on the test's thread, Ticks first if any fall due.
