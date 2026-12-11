@@ -1,6 +1,6 @@
 # M0 plan: Foundations
 
-Status: slices 1 to 4 done, slice 5 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 to 5 done, slice 8 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -59,10 +59,13 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 5. App host and Features
 
-- `EngineApp.CreateBuilder(args)`, Features as `Use…` extension methods, `Build()` validation whose message names the missing `Use…` call, `UseServerDefaults()`.
-- A new ADR decides service wiring: a source-generated container (for example Jab or Pure.DI) against explicit wiring by Features. Constraints: no reflection, AOT-safe, Features chosen at run time by the builder.
-- `GameContext` and `TickContext` instead of statics.
-- The host creates the `Simulation` and `Frame` schedulers: core counts split between Authority and client, below-normal worker priority in games, normal in tests.
+- `EngineApp.CreateBuilder(args)` collects Features through `Use…` extension methods. Using a Feature of the same type again replaces the earlier one in place, and `UseServerDefaults()` keeps Features the game already chose. `Build()` validates every Feature before any starts: `FeatureCheck.Require<T>("Use…()")` both checks a requirement and starts the required Feature first. All missing requirements are reported in one message naming each `Use…` call.
+- [ADR 0017](../adr/0017-features-wire-services-without-a-container.md) decides service wiring: Features wire their services by hand into `GameContext.Services`, with no container. Jab and Pure.DI (both MIT) fix their registrations at compile time, which fights Features chosen at run time, and the engine's service graph is small and coarse. No package was added.
+- `GameContext` (arguments, `TimeProvider`, the logger factory, roles, services, schedulers) and `TickContext` (a value: the context, the Tick number and duration) replace statics. `TickContext` is used from slice 7.
+- The host creates the `Simulation` scheduler for an Authority and the `Frame` scheduler for a client (`ProcessRoles`, declared by Features). Each owner thread keeps one core, and the rest are split evenly between the two, with the odd core to `Frame`. Workers run below normal by default, and tests set normal through `WorkerOptions`. `UseAuthority()` is a seam: slice 7 starts the Authority thread and Tick loop in it.
+- The host owns the logger factory, with the console provider first, routes BRUTAL's log into it, and logs start-up and shutdown. Services are disposed in reverse order of adding.
+- Docs: [app-host.md](../design/app-host.md) is new. Threads and schedulers moved from `architecture.md` into [threading.md](../design/threading.md), which brings `architecture.md` down from 15.5 KB to 12.5 KB.
+- **Result:** five behaviour tests on the public interface cover the validation message, start order with service lookup, reverse disposal, the core split and priority (a six-row theory), and `UseServerDefaults()` logging start, stop and BRUTAL messages. There is no hot path in this slice, so there is no allocation test. The even split is unmeasured until the Bench exists (slice 9).
 
 ### 6. Settings
 
