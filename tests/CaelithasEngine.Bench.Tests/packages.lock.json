@@ -74,6 +74,67 @@
           "xunit.v3.mtp-v2": "[4.0.4]"
         }
       },
+      "Ahwoo.BRUTAL.Gli": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "QXEtKrNl0I7PpmLZy0cgGohezh9SmQUlGgrrqt7mYdsZKNFoXpELdV00t8ZZYQsJ0a+HwRcShrOT7I01QBgtSQ==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Gli.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Gli.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "Wqx84lnwuq2njBXjdV3QgcADfsC/ma/XFc03vc1FQUO6Lf+8/bMu0+AjotLQhOboi38O+VRJPmHdoa1LCR+r7g=="
+      },
+      "Ahwoo.BRUTAL.Jolt.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.4",
+        "contentHash": "Gx9bTpCH2JQJ2afa3ZaYXmNodv2gmL07Va1J3I4mBl/fP9VolKR3l4IQtLnjsMF4AY2oDDRXGz8jNT53OGfmsA=="
+      },
+      "Ahwoo.BRUTAL.Ktx.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "/QXqaaVhV2hXZQPvWIFhSY4ICwPEtNWSfe2ooPyrlCg23a7oZepNFO5/ccqTgzMlw2U95C0odV88lddjbBTQCg=="
+      },
+      "Ahwoo.BRUTAL.MeshOptimizer.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "bRpEb5Z/ZKhjWi10dnUVjfQpZTpUFw6jQUxwmJqFQpT4i/HqxTwNfVcfnx9jWbcRD+cW7BQckKSbyKXQr8kMNw=="
+      },
+      "Ahwoo.BRUTAL.Sdl.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "jdznWQL6CTKd30scd9IEB7CLsCtT4AuFWWhpjfYPqj2woUe5QnNarMKnziY95zpTtmgYCX0vIxLXiY+zOXNziQ=="
+      },
+      "Ahwoo.BRUTAL.Stb": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "+yI/jhThN7g5rKXDBN6wqhg2NCYvd28QxjLMbnSRsqxXR7Pt6vNMrkjKra/vpBawfFPvxkWQullMgpC/Q51sOw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Stb.Native": "2026.10.3",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Stb.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "YVmNOHa8pnQqfI7HBHuBWTIrIafK2Ctllnkssi2ZinAX3L/JDyZHYBiur4sPDM+cW+A2LTbOseGC6rQ63E6Jmw=="
+      },
+      "Ahwoo.BRUTAL.Vulkan.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "dq55Wj4DxR8I8MfUzTvjztut/Lgy7bs3uNRg2U+bH8wQMP6NFrhv6/c3Dprq7pfSWTomczk3Ud694hZruWRlNA=="
+      },
+      "Ahwoo.BRUTAL.Vulkan.Vma.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "yKXxY9jG/IElufFYobNh3ePj+s6TXY8ks5LZ8ClIjtB+mrV2Oy8gN1/XF+elb3r43nziTIPwFeYcHsPTxCdHow=="
+      },
       "Arch.LowLevel": {
         "type": "Transitive",
         "resolved": "1.1.5",
@@ -302,10 +363,18 @@
           "CommunityToolkit.HighPerformance": "8.2.2"
         }
       },
+      "caelithasengine.animation": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Physics": "[1.0.0, )",
+          "CaelithasEngine.Procedural": "[1.0.0, )"
+        }
+      },
       "caelithasengine.bench": {
         "type": "Project",
         "dependencies": {
-          "CaelithasEngine.Core": "[1.0.0, )"
+          "CaelithasEngine.Core": "[1.0.0, )",
+          "CaelithasEngine.Rendering": "[1.0.0, )"
         }
       },
       "caelithasengine.core": {
@@ -326,6 +395,42 @@
         "type": "Project",
         "dependencies": {
           "CaelithasEngine.Universe": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Jolt": "[2026.10.4, )",
+          "CaelithasEngine.Universe": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.platform": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Sdl": "[2026.10.3, )",
+          "CaelithasEngine.Core": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.procedural": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Physics": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.rendering": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Gltf": "[2026.10.3, )",
+          "Ahwoo.BRUTAL.Ktx": "[2026.10.2, )",
+          "Ahwoo.BRUTAL.MeshOptimizer": "[2026.10.2, )",
+          "Ahwoo.BRUTAL.Slang": "[2026.10.3, )",
+          "Ahwoo.BRUTAL.Texture": "[2026.10.3, )",
+          "Ahwoo.BRUTAL.Vulkan": "[2026.10.3, )",
+          "Ahwoo.BRUTAL.Vulkan.Abstractions": "[2026.10.3, )",
+          "Ahwoo.BRUTAL.Vulkan.Vma": "[2026.10.3, )",
+          "CaelithasEngine.Animation": "[1.0.0, )",
+          "CaelithasEngine.Platform": "[1.0.0, )",
+          "CaelithasEngine.Procedural": "[1.0.0, )"
         }
       },
       "caelithasengine.testing": {
@@ -369,6 +474,52 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
       },
+      "Ahwoo.BRUTAL.Gltf": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "us0uT2q2cKZQY6R90zJiiqreviH9rF1pbAcJXviMmSX2rc+oCCPIOZPUaIbd4+gmxH/SBeTR3iKL12ImWwkpMQ==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Texture": "2026.10.3"
+        }
+      },
+      "Ahwoo.BRUTAL.Interop": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "zkw974UmzSw35DpsPcqttmE4JsvqFrMfweQ0TiKDchtjAFSK1W1BDUrSJm6Xd73gz7YiqSBW533D5S4EOLH4Hw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4"
+        }
+      },
+      "Ahwoo.BRUTAL.Jolt": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.4, )",
+        "resolved": "2026.10.4",
+        "contentHash": "YIPTGmiJbJaTDOkbk5nhYTb2tIAcYKfUZJTb+d9jKHP/7L3kDD9UgZ5ET2hvd14sGMTN58Z4ExgLfZYMJQIXnQ==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.Jolt.Native": "2026.10.4",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3",
+          "Ahwoo.BRUTAL.Memory": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Ktx": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "xUXO3XcdJOhfvjWM5gbgR9EzE3mYsPZTIke7wdBjoOcmB6db5uzfPMRDOqdF6y1paq0BzLYX7AS2ictweb12cw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Ktx.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
       "Ahwoo.BRUTAL.Logging": {
         "type": "CentralTransitive",
         "requested": "[2026.10.3, )",
@@ -401,6 +552,18 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
       },
+      "Ahwoo.BRUTAL.MeshOptimizer": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "0horEpNslasAtzX246tw/DSlo5X/8SJ4R0LBrh1gHO7KHULvI2cuCWS8GtUkiaZgcsT7Fdw98qDLXRv0DFPuMw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.MeshOptimizer.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
       "Ahwoo.BRUTAL.Numerics": {
         "type": "CentralTransitive",
         "requested": "[2026.10.2, )",
@@ -412,6 +575,37 @@
           "Microsoft.Extensions.Logging": "10.0.0",
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
+      },
+      "Ahwoo.BRUTAL.Sdl": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "GVNfXjwE8rMakreNxpUqfT9MiZPIOqc1XWj5PtlZa4DbO7jiKy9xBcUfnxFkFbItCoELbEod3PYnJubXNCyc0g==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3",
+          "Ahwoo.BRUTAL.Sdl.Native": "2026.10.3"
+        }
+      },
+      "Ahwoo.BRUTAL.Slang": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "z7U5IdhKTP0kgiveii0bTnRpagTASvewzT70a6ATIdl823DhepjYK17s+Y7qpDART3eSd/09xGOZrFVCd6b1XA==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.Slang.Native": "2026.10.3",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2",
+          "CommunityToolkit.HighPerformance": "8.4.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Slang.Native": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
       },
       "Ahwoo.BRUTAL.Strings": {
         "type": "CentralTransitive",
@@ -426,6 +620,59 @@
           "Microsoft.Extensions.Logging": "10.0.0",
           "Microsoft.Extensions.Logging.Console": "10.0.0",
           "Microsoft.Extensions.ObjectPool": "11.0.0-preview.5.26302.115"
+        }
+      },
+      "Ahwoo.BRUTAL.Texture": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "q5ug4aXubCbJ6ygNsKG08IUmMmmWqxMeTLRp3m7P/O6Ifl5NpzCA1wRpMLtN/c5zvzwVYMP+7BzyJwWBjBfxEw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Gli": "2026.10.2",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.Ktx": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Stb": "2026.10.3"
+        }
+      },
+      "Ahwoo.BRUTAL.Vulkan": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "TzZBecLi83ym93HO5TG12rwDN2EMcELwLqy3A8WQWc8Oq/ElGYQrKQBdShmZkHq/cAsVjO1A9H8Avex4YZMHrg==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3",
+          "Ahwoo.BRUTAL.Memory": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2",
+          "Ahwoo.BRUTAL.Vulkan.Native": "2026.10.3"
+        }
+      },
+      "Ahwoo.BRUTAL.Vulkan.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "9XF+fDjzn087ws6xIUTYB32mPC2sUj2EG8139eYuNN1PAF4hCAhVxvlko22nJalpgKxk5+FiiA85yV7SQntTKA==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Collections": "2026.10.2",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3",
+          "Ahwoo.BRUTAL.Memory": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2",
+          "Ahwoo.BRUTAL.Vulkan": "2026.10.3"
+        }
+      },
+      "Ahwoo.BRUTAL.Vulkan.Vma": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "drha5c+uWXuywbRDYnMaHOM6sAk2q/A1JRCRgiWFF+o2CTlp206/XTtw9q0+qQAiXqJzqkiE1obbleZ5/VlO3w==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Vulkan": "2026.10.3",
+          "Ahwoo.BRUTAL.Vulkan.Abstractions": "2026.10.3",
+          "Ahwoo.BRUTAL.Vulkan.Vma.Native": "2026.10.3"
         }
       },
       "Arch": {

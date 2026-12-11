@@ -8,19 +8,22 @@ Goes deeper than [rendering.md](rendering.md) section 6. Design: `docs/design/re
 
 **Findings**
 - Reuse one global session; creating it loads the core module and "can take a significant amount of time". Treat Slang as non-reentrant: each concurrently compiling thread needs its own global session, and front-end calls (module load, `link()`) need external synchronisation if shared. After linking, `getEntryPointCode()` may run concurrently, but this is called experimental. [V] https://shader-slang.org/slang/user-guide/compiling.html
-- Release sessions before their global session; the reverse crashed (sessions did not hold a reference) and reference counting is not atomic. [V] https://github.com/shader-slang/slang/issues/6344 (code fix status unknown).
-- BRUTAL answers the slice-plan question: the GC never releases a proxy. `Slang.Release(object)` is the only release, called on the thread using it, in this order: code and diagnostics, components, modules, session, global session. `IGlobalSession.GetBuildTag()` gives e.g. `slang-2026.7`; `LoadModuleFromIRBlob` is bound. [V] `Brutal.Slang.xml` in `ahwoo.brutal.slang` 2026.10.3.
+- Release order is still fixed in the pinned Slang 2026.7 (2026-04-21). Issue 6344 (releasing the global session before its sessions crashes in the AST builder) was closed by a docs-only PR, 6479; issue 6480 (sessions should hold a reference) is still open with no PR. The 2026.7 guide says to free the global session after everything created from it. [V] https://github.com/shader-slang/slang/issues/6344 , https://github.com/shader-slang/slang/pull/6479 , https://github.com/shader-slang/slang/issues/6480 , https://raw.githubusercontent.com/shader-slang/slang/v2026.7/docs/user-guide/08-compiling.md . Our probe of the reverse order did not crash, which proves nothing for a use-after-free.
+- Ref counts in 2026.7 are atomic (`ComBaseObject`, `RefObject`), but the guide warns this is not uniform across interfaces. [V] https://raw.githubusercontent.com/shader-slang/slang/v2026.7/source/core/slang-com-object.h
+- Global session cost, measured on Windows with 2026.7: 140 to 220 ms and about 145 to 180 MiB private memory for the first; about 150 MiB for each more; release returns it. Upstream reports about 196 MiB RSS and 235 ms on Linux (issue 12447), 41.5 MB of serialized core module kept for the session's life (12530), about 200 MiB per session (14797, a sharing prototype halves it, unmerged). [V] https://github.com/shader-slang/slang/issues/12447 , https://github.com/shader-slang/slang/issues/12530 , https://github.com/shader-slang/slang/issues/14797
+- BRUTAL answers the slice-plan question: the GC never releases a proxy. `Slang.Release(object)` is the only release, called on the thread using it, in this order: code and diagnostics, components, modules, session, global session. `Slang.GetBuildTagString()` gives `2026.7`. [V] `Brutal.Slang.xml` in `ahwoo.brutal.slang` 2026.10.3.
 - Precompiled modules: `IModule::serialize` writes a `.slang-module`; `UseUpToDateBinaryModule` rebuilds if source changed. Maintainers say invalidation is not smart (whitespace edits re-serialise); no cost figures. [V] user guide above, https://github.com/shader-slang/slang/discussions/10770
 - `getEntryPointHash` is the built-in backend-output key but has had gaps: sibling entry points ignored (issue 14469), link-time options ignored (13197), include-root dependence (14359), reported collisions. [V] https://github.com/shader-slang/slang/issues/14469
 - Reflection: `getLayout(targetIndex)`; the layout lives as long as its component. [V] user guide.
-- Determinism: no source promises byte-identical SPIR-V across runs or machines, and none reports a failure. Treat as unproven. [V, as absence]
+- Determinism: no source promises byte-identical SPIR-V. Measured: the same SPIR-V hash from three processes, from two global sessions in one, and after moving the module to another path. [V, as absence; measured]
+- A custom `ISlangFileSystem` (`[GeneratedComClass]`, passed with `Slang.GetComInstance`, which returns a reference we release) sees the module's `#include` and `import` files, and Slang's probes for `.slang-module` first. Paths arrive relative to the importing file, with `/`. [measured]
 
 **Recommendation**
-- One global session per compile worker, created and released on that worker. Workers take immutable source and return copied `byte[]` SPIR-V (the blob span dies on release).
+- One global session per compile worker, created on its first miss and released on that worker after the batch, last. Cap workers at a quarter of the cores, 1 to 4 (at most about 700 MiB while compiling). Workers take immutable source and return copied `byte[]` SPIR-V (the blob span dies on release).
 - Key on our own hash (section 2), not `getEntryPointHash`. Skip `.slang-module` in M1; measure first in the Bench.
-- CI test: compile the M1 set twice in one process and in two, compare bytes, on both OSs. Only run-to-run stability matters (the cache is per machine).
+- CI test: compile one request on two workers (two global sessions) and compare bytes. Only per-machine stability matters.
 
-**Gotchas**: load the native library lazily on the first miss, so warm starts never pay for it.
+**Gotchas**: `GetBuildTagString` loads the native library (about 6 ms). Slice 6 keys on the pinned native package version, baked in at build, so a warm start loads no Slang.
 
 ## 2. SPIR-V cache keys
 
@@ -30,7 +33,7 @@ Goes deeper than [rendering.md](rendering.md) section 6. Design: `docs/design/re
 - bgfx and Filament precompile offline (`shaderc`, `matc`). [M]
 
 **Recommendation** (extends assets.md)
-Hash, length-prefixed in fixed order: Slang build tag; our options version; target (SPIR-V version, Vulkan environment); entry point and profile; sorted defines; optimisation and debug flags; content hash of the root and every transitively included file. Record includes through our own `ISlangFileSystem` and store the list beside the SPIR-V; a hit is re-validated by hashing only the listed files. Store our compact reflection table with the SPIR-V so warm starts never load Slang.
+Hash, length-prefixed in fixed order: Slang version (slice 6 uses the pinned native package version); our options version; target (SPIR-V version, Vulkan environment); entry point and profile; sorted defines; optimisation and debug flags; content hash of the root and every transitively included file. Record includes through our own `ISlangFileSystem` and store the list beside the SPIR-V; a hit is re-validated by hashing only the listed files. Store our compact reflection table with the SPIR-V so warm starts never load Slang.
 
 **Gotchas**: no timestamps or absolute paths. Normalise `\r\n` before hashing or keys split per OS.
 
@@ -68,17 +71,7 @@ Hash, length-prefixed in fixed order: Slang build tag; our options version; targ
 
 ## 5. Atomic writes
 
-**Findings**
-- `File.Move(src, dst, overwrite: true)` (.NET Core 3.0+) throws `UnauthorizedAccessException` if the OS cannot get exclusive access to the destination; across volumes it is copy plus delete, not atomic. [V] https://learn.microsoft.com/en-us/dotnet/api/system.io.file.move
-- Windows uses `MoveFileEx` replace and Linux `rename(2)`, atomic within one filesystem; ext4 may leave a zero-length file after power loss without `fsync` first (`FileStream.Flush(true)`). [M]
-- Rename atomicity varies by filesystem; the content hash is the real check. [V] zeux.io above.
-
-**Recommendation**
-- Write `<name>.<pid>.<random>.tmp` in the destination directory, `Flush(true)`, close, `File.Move(overwrite: true)`. On `IOException` or `UnauthorizedAccessException`, retry a few times briefly (antivirus, indexers), then log once and carry on.
-- Content-addressed entries are immutable, so concurrent writers are safe; the per-GPU blob is last-writer-wins.
-- Read with plain reads, validate header and hash, delete bad files. Sweep `*.tmp` older than an hour at start.
-
-**Gotchas**: no lock files. Never memory-map a cache file; Windows then refuses the replace.
+Built by the Asset Cache (slice 3): temp file, `Flush(true)`, `File.Move(overwrite: true)`, validate on read, sweep old temp files. Findings and sources: [asset-cache.md](asset-cache.md). Never memory-map a cache file; Windows then refuses the replace. [V] https://learn.microsoft.com/en-us/dotnet/api/system.io.file.move
 
 ## 6. Testing without a GPU
 
@@ -89,22 +82,11 @@ Hash, length-prefixed in fixed order: Slang build tag; our options version; targ
 
 ## Consequences for M1
 
-**Slice 6 scope**
-1. Key builder with include recording, and the SPIR-V plus reflection entry format in the Asset Cache (pure bytes).
-2. Compile service: one global session per worker, strict release order, order-stable placement, lazy native load, `--no-cache` and `--rebuild-cache`.
-3. Pipeline-cache blob wrapper (header codec with pointer size, driver version, hash), pure and fully tested. `VkPipelineCache` creation stays in slice 7.
-4. Permutation table record and replay, pure.
-5. Bench cold and warm shader set; CI double-compile determinism test.
+Slice 6 built sections 1 to 3 and the permutation table of section 4; design decisions are in `docs/design/rendering.md` and `docs/design/assets.md`.
 
-**Docs**
-- `docs/design/rendering.md`: M1 builds monolithic pipelines at load, GPL later; add pointer size and driver version to the cache header; lazy global session released on its worker in fixed order; `VK_KHR_pipeline_binary` not adopted.
-- `docs/design/assets.md` Asset Cache: extend the shader key (target, entry points, transitive include hashes, line-ending normalisation); store reflection and the include list beside SPIR-V.
-- Slice plan: the BRUTAL release question is answered (section 1).
+**Answered by slice 6** (above): release order, global session cost and worker cap, include visibility, run-to-run stability. Measured in the Bench (Windows, 16 cores): eight permutations cold in about 0.72 s on four workers, warm in about 1.6 ms.
 
-**Open for the slice session**
-- Is Slang SPIR-V byte-stable run to run and across OSs? If not, hash source only.
-- Does the pinned Slang still crash when the global session is released first (issue 6480)?
-- Global session creation time and memory; cap on worker count.
-- Does `ISlangFileSystem` see every include?
+**Still open**
+- SPIR-V stability across OSs (only per machine matters).
 - NVIDIA and Intel Windows GPL and pipeline-binary support (gpuinfo.org); lavapipe GPL in the pinned Mesa; `pipelineCacheUUID` stability.
 - fsync and replace behaviour on CI filesystems.

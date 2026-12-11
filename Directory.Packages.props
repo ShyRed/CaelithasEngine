@@ -27,6 +27,8 @@
     <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Abstractions" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Vma" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Slang" Version="2026.10.3" />
+    <!-- Pinned on purpose (Slang 2026.7): the shader cache keys on this version, which Rendering bakes in at build. -->
+    <PackageVersion Include="Ahwoo.BRUTAL.Slang.Native" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.ImGui" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Texture" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Ktx" Version="2026.10.2" />

@@ -64,11 +64,6 @@
         "resolved": "2026.10.3",
         "contentHash": "jdznWQL6CTKd30scd9IEB7CLsCtT4AuFWWhpjfYPqj2woUe5QnNarMKnziY95zpTtmgYCX0vIxLXiY+zOXNziQ=="
       },
-      "Ahwoo.BRUTAL.Slang.Native": {
-        "type": "Transitive",
-        "resolved": "2026.10.3",
-        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
-      },
       "Ahwoo.BRUTAL.Stb": {
         "type": "Transitive",
         "resolved": "2026.10.3",
@@ -534,6 +529,12 @@
           "CommunityToolkit.HighPerformance": "8.4.2"
         }
       },
+      "Ahwoo.BRUTAL.Slang.Native": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
+      },
       "Ahwoo.BRUTAL.Strings": {
         "type": "CentralTransitive",
         "requested": "[2026.10.2, )",
@@ -675,11 +676,6 @@
         "resolved": "2026.10.3",
         "contentHash": "jdznWQL6CTKd30scd9IEB7CLsCtT4AuFWWhpjfYPqj2woUe5QnNarMKnziY95zpTtmgYCX0vIxLXiY+zOXNziQ=="
       },
-      "Ahwoo.BRUTAL.Slang.Native": {
-        "type": "Transitive",
-        "resolved": "2026.10.3",
-        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
-      },
       "Ahwoo.BRUTAL.Stb.Native": {
         "type": "Transitive",
         "resolved": "2026.10.3",
@@ -699,6 +695,12 @@
         "type": "Transitive",
         "resolved": "11.0.1",
         "contentHash": "3DUGQRNO2Vmv6l2ojvibtVJAb+DfnOhkFqkCcNwbYBPva8vlEaygwGwpyG98YqLC7qpa5ytVT1RZCWschg1nEQ=="
+      },
+      "Ahwoo.BRUTAL.Slang.Native": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
       }
     },
     "net11.0/win-x64": {
@@ -751,11 +753,6 @@
         "resolved": "2026.10.3",
         "contentHash": "jdznWQL6CTKd30scd9IEB7CLsCtT4AuFWWhpjfYPqj2woUe5QnNarMKnziY95zpTtmgYCX0vIxLXiY+zOXNziQ=="
       },
-      "Ahwoo.BRUTAL.Slang.Native": {
-        "type": "Transitive",
-        "resolved": "2026.10.3",
-        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
-      },
       "Ahwoo.BRUTAL.Stb.Native": {
         "type": "Transitive",
         "resolved": "2026.10.3",
@@ -775,6 +772,12 @@
         "type": "Transitive",
         "resolved": "11.0.1",
         "contentHash": "Rwnx0TfONRo+cz2zf9nmOXmcvFZou3afjG0gDxD30SDF6SRHIm33Xiw/lT5TA/3PEBarFW+wQA3rYqN/yyzy9A=="
+      },
+      "Ahwoo.BRUTAL.Slang.Native": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "UfpBwUVW7x+vaIlEFwXLjvB66Fsq7Go0S5JRBNUqAQgsTIFmXA4SCM8gHrH/6unT/dWx+zJu17yge3BkR2YNow=="
       }
     }
   }

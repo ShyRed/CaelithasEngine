@@ -1,6 +1,6 @@
 # Rendering
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
+Status: designed; shader and pipeline caches built (M1) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
 
 The renderer draws a dense forest, a body with a horizon, oceans and a night sky where every star is a real **Star System**. Culling, batching, **Detail Levels**, **Impostors** and streaming are built in. Materials are physically based with parallax occlusion mapping, and a **Shading Preset** changes the art style without touching a material. Output can be HDR, in several windows, splitscreen or VR.
 
@@ -141,13 +141,7 @@ Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sector
 
 ### Shader pipeline and caches
 
-Slang compiles at run time:
-
-1. SPIR-V keyed by SHA-256 of compiler version, options version, name, defines and full source; temp file plus rename.
-2. `VkPipelineCache` per GPU in our own header (vendor, device, driver, UUID, length, SHA), validated before the driver sees it; a mismatch discards silently and never fails a start.
-3. Each run records its permutation table; the next start pre-warms it.
-
-Parallel compile uses one Slang global session per worker (not thread-safe, large native footprint, released explicitly); results are placed by index, so output is order-stable. Pipeline libraries or shader objects are used where present. New pipelines build in the background while the old set keeps drawing, with a placeholder for first-use permutations; the last two sets are kept for instant revert.
+Slang compiles at run time on workers into the Asset Cache, keyed on every input including each included file, so a warm start never loads a Slang global session. Each GPU's `VkPipelineCache` is stored behind our own validated header, and each run's permutation table pre-warms the next start. M1 builds monolithic pipelines at load; pipeline libraries or shader objects come later where present. New pipelines build in the background while the old set keeps drawing, with a placeholder for first-use permutations; the last two sets are kept for instant revert. Keys, worker sessions and the blob header: [shader-pipeline.md](shader-pipeline.md).
 
 ### HDR output
 
@@ -194,7 +188,7 @@ Tests: graph barriers and cull logic on CPU fakes; a shared-layout test reads Sl
 ## Open questions
 
 - Own `xr.xml` bindings or Silk.NET.OpenXR under NativeAOT? Smoke test.
-- Do BRUTAL's bindings cover 1.4 and `EXT_mesh_shader`, and its Slang binding per-session release? Check.
+- Do BRUTAL's bindings cover 1.4 and `EXT_mesh_shader`? Check (slice 5).
 - Do pipeline libraries remove permutation hitches, or is background building enough?
 - Is the two-layer depth split needed?
 

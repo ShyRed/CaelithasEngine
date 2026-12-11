@@ -19,4 +19,25 @@
     <PackageReference Include="Ahwoo.BRUTAL.Gltf" />
     <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
   </ItemGroup>
+
+  <!--
+    The shader cache keys on the Slang native package's version (docs/design/shader-pipeline.md). Baking it in here means
+    a warm start never loads Slang's native library. Directory.Packages.props pins it.
+  -->
+  <Target Name="GenerateSlangPackageVersion" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <SlangNativeVersion>@(PackageVersion->WithMetadataValue('Identity', 'Ahwoo.BRUTAL.Slang.Native')->'%(Version)')</SlangNativeVersion>
+      <SlangPackageFile>$(IntermediateOutputPath)SlangPackage.g.cs</SlangPackageFile>
+    </PropertyGroup>
+    <Error Condition="'$(SlangNativeVersion)' == ''" Text="Pin Ahwoo.BRUTAL.Slang.Native in Directory.Packages.props: the shader cache keys on its version." />
+    <WriteLinesToFile
+      File="$(SlangPackageFile)"
+      Lines="// Generated from Directory.Packages.props by GenerateSlangPackageVersion.;namespace CaelithasEngine.Rendering.Shaders%3B;internal static class SlangPackage { public const string Version = &quot;Ahwoo.BRUTAL.Slang.Native@$(SlangNativeVersion)&quot;%3B }"
+      Overwrite="true"
+      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(SlangPackageFile)" />
+      <FileWrites Include="$(SlangPackageFile)" />
+    </ItemGroup>
+  </Target>
 </Project>
