@@ -10,7 +10,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | --- | --- | --- |
 | Package | New headless `CaelithasEngine.Animation` (Core, Universe, Procedural data types); Rendering depends on it | The Authority needs poses; rendering must not own them |
 | Formats | glTF skins and clips via BRUTAL Gltf, baked to a compressed clip in the **Asset Cache** | One import path |
-| Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [architecture.md](architecture.md#threading) |
+| Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
 | Locomotion | Procedural gait from the Generator's `Gait` | A seed makes a body with no clips |

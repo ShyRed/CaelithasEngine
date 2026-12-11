@@ -27,27 +27,4 @@ public sealed class BrutalLogRoutingTests
 
         Assert.Equal([(engineCategory, LogLevel.Information, "routed 42")], recorded.Entries);
     }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        public List<(string Category, LogLevel Level, string Message)> Entries { get; } = [];
-
-        public ILogger CreateLogger(string categoryName) => new RecordingLogger(this, categoryName);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class RecordingLogger(RecordingLoggerProvider owner, string category) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-                owner.Entries.Add((category, logLevel, formatter(state, exception)));
-        }
-    }
 }

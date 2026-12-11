@@ -11,7 +11,7 @@ The systems most games need, so a game does not rewrite them: pathfinding over a
 | Navmesh | Own tile navmesh built from collision data with a Recast-like pipeline. Evaluate DotRecast (C# port, licence zlib [M], to verify) in a spike; adopt only if it is AOT-clean and allocation-free in queries | Surfaces are spherical and chunked, so tiles must align to Surface Chunks. A port may not fit that or our memory rules |
 | Heightmap terrain | Cheaper grid/tile graph straight from the height field, no voxelisation | Most terrain is walkable slopes, and it builds in microseconds per tile |
 | Search | A* on the tile graph, hierarchical (tile portals first, detail path on demand) | Paths across many Surface Chunks stay cheap |
-| Scheduling | Dedicated `Paths` scheduler (also builds navmesh tiles), budget per tick, one search in flight per agent | Generation must never starve pathfinding ([architecture.md](architecture.md#threading)) |
+| Scheduling | Dedicated `Paths` scheduler (also builds navmesh tiles), budget per tick, one search in flight per agent | Generation must never starve pathfinding ([threading.md](threading.md)) |
 | NPC decisions | Utility AI, not behaviour trees | Scores are data, easy to debug and tune, and blend well when many needs compete |
 | Dialogue | Graph of nodes with conditions and effects; stable line ids; Authority holds conversation state | Written graph is the truth and the fallback for generated lines |
 | Saves | Deltas only on top of regenerated content, in our own versioned files with an atomic write | Recipes and seeds rebuild everything generated ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). SQLite adds a native dependency for little gain |

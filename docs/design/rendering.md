@@ -47,7 +47,7 @@ Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date. A 
 
 Passes declare resources read and written and their queue (graphics, async compute, transfer). The graph orders passes, derives `synchronization2` barriers and layouts, and culls unused passes.
 
-- Rebuilt only when a feature, View count or size class changes; recorded with zero allocations on the main thread, big passes in secondary buffers from the `Frame` scheduler. It reads only the Extract ([architecture.md](architecture.md#the-frame-and-the-tick)).
+- Rebuilt only when a feature, View count or size class changes; recorded with zero allocations on the main thread, big passes in secondary buffers from the `Frame` scheduler. It reads only the Extract ([threading.md](threading.md#the-frame-and-the-tick)).
 - Targets have size classes (full, half, quarter, shadow, fixed): a resize recreates targets, not the plan.
 - Every pass is an always-on GPU timestamp scope, shown in an overlay and written to scripted-run JSON.
 

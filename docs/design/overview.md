@@ -46,7 +46,7 @@ These settle arguments. If a design breaks one, its doc says why.
 3. **One code path for every way to play.** Single-player runs a real **Authority** in-process. LAN, internet and Dedicated Server reuse it ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)).
 4. **Seams only where something varies.** **Transports** and the audio backend have seams because there are several real adapters. Physics is Jolt, with no seam ([codebase-design vocabulary](api-guidelines.md#vocabulary)).
 5. **Hot paths allocate nothing.** Per frame, per tick, per entity, per packet: tests check it ([architecture.md](architecture.md#memory)).
-6. **One owner per piece of state.** Each piece of state belongs to exactly one thread, and other threads get immutable inputs and results back through queues ([architecture.md](architecture.md#threading)).
+6. **One owner per piece of state.** Each piece of state belongs to exactly one thread, and other threads get immutable inputs and results back through queues ([threading.md](threading.md)).
 7. **AOT and trimming ready.** No runtime reflection and no runtime code generation, only source generators ([ADR 0009](../adr/0009-aot-and-trimming-first.md)).
 8. **Measure, don't guess.** GPU timing, allocation checks and a benchmark tool exist before features that need them.
 9. **Usable with any device.** Every UI action works with mouse, keyboard and gamepad, and shows the right **Glyphs** ([ui-and-input.md](ui-and-input.md)).

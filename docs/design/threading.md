@@ -1,0 +1,41 @@
+# Threading
+
+Status: `JobGraph` and the `Simulation` and `Frame` schedulers are built (M0 slices 4 and 5); the Authority thread and Tick loop follow in slice 7 · Package: `CaelithasEngine.Core`
+
+Which thread owns what, which schedulers run jobs, and what happens in each Frame and Tick. Split out of [architecture.md](architecture.md). The host that creates the schedulers is in [app-host.md](app-host.md).
+
+| Thread | Owns | Runs |
+| --- | --- | --- |
+| Main | Platform events, input, UI, the client world, render graph recording and submission | The **frame**: variable rate, vsync or capped |
+| Authority | Authoritative world, Zones' physics scenes, Session state | The **tick**: fixed rate (default 30 Hz) with capped catch-up (max 5 ticks), so a hitch never becomes a spiral |
+| Audio | The audio device | Every 5 ms: applies commands, ramps gains, refills streams |
+| Microphone | Capture device (only while Voice Chat is on) | Reads 20 ms frames, encodes them and hands them to the main thread |
+| Workers | Nothing long-lived | Jobs from the schedulers below |
+
+Worker schedulers, one per latency class, so a long batch never blocks urgent work:
+
+| Scheduler | Work | Priority |
+| --- | --- | --- |
+| `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
+| `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
+| `Generation` | Generators and Surface chunks | Below normal, nearest-first, pauses when the Authority falls behind |
+| `Streaming` | File reads, decompression, transcoding | Below normal, I/O-bound |
+| `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
+| `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
+
+`Simulation` and `Frame` are BRUTAL `JobScheduler`s, each owned by one thread (the Authority, the main thread) and fed by `JobGraph`s: a job's wave is one more than its deepest dependency, each wave is one batch, and the owner runs one job of each wave itself. A job that throws on a BRUTAL worker ends the process, so `JobGraph` catches it and rethrows on the owner. The four background schedulers need work that arrives while other work runs, priorities and cancellation, which BRUTAL's batches can't do. They are engine-owned worker threads with priority queues, built with the first feature that needs each.
+
+The host creates `Simulation` and `Frame` and splits the cores between them, so an Authority and a client in one process don't oversubscribe. Workers run below normal priority in games and at normal priority in tests ([app-host.md](app-host.md#worker-schedulers-and-the-core-split)).
+
+Rules: no `async`/`await` or `Task` in the frame or tick. Workers receive immutable inputs and return results through queues that the owner drains. `Task` is fine at the edges: file dialogs, HTTP to AI endpoints, process start-up.
+
+## The frame and the tick
+
+```text
+Frame (main):  platform events → Actions → receive (budgeted) → predicted ticks → interpolate
+               → client systems → extract → render graph → present → audio commands
+Tick (Authority): receive inputs → simulation systems → physics per Zone → Interest
+                  → Replication encode → send
+```
+
+Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph reads only the extract, so the next frame's simulation can overlap GPU work.
