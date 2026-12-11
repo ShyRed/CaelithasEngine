@@ -9,4 +9,9 @@
     <!-- Core's package ships these as analyzers and generators; the tests use them the way a game does. -->
     <ProjectReference Include="../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
   </ItemGroup>
+
+  <!-- Engine-shipped Assets are embedded resources named assets/<Asset name> (docs/design/assets.md). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/embedded/**" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

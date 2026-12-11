@@ -1,0 +1,158 @@
+using System.Text;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CaelithasEngine.Core.Tests.Assets;
+
+// Serial: holds an allocation test (docs/design/testing-and-ci.md).
+[Collection(SerialTests.Name)]
+public sealed class AssetLibraryTests : IDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+    private readonly RecordingLoggerProvider _recorded = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void Load_LooseFile_HandleShowsTheFallbackUntilAnApplyAfterTheWorkerFinished()
+    {
+        WriteFile("text/greeting.txt", "hello");
+        using var library = Open(Folder());
+
+        var handle = library.Load<Text>("text/greeting.txt");
+        var before = (handle.IsReady, handle.Value, handle.Version);
+        WaitUntilReady(library, handle);
+
+        Assert.Equal((false, TextLoader.Fallback, 0), before);
+        Assert.Equal(("hello", 1), (handle.Value.Content, handle.Version));
+        Assert.Equal(handle, library.Load<Text>("text/greeting.txt"));
+        Assert.Equal(new AssetStats { Loaded = 1 }, library.Stats);
+    }
+
+    // A content problem never throws in a running game: the handle keeps the fallback, one warning names the Asset,
+    // and the count lets a test fail on fallbacks.
+    [Theory]
+    [InlineData("text/missing.txt", "text/missing.txt")]
+    [InlineData("text/broken.txt", "text/broken.txt")]
+    [InlineData("Text/Upper.txt", "Text/Upper.txt")]
+    [InlineData("../outside.txt", "../outside.txt")]
+    public void Load_AssetThatCannotLoad_KeepsTheFallbackAndWarnsOnceNamingIt(string name, string named)
+    {
+        WriteFile("text/broken.txt", TextLoader.Unloadable);
+        using var library = Open(Folder());
+
+        var handle = library.Load<Text>(name);
+        Eventually.Until(() => library.Apply() == 0 && library.Stats.Pending == 0 && library.Stats.Fallbacks == 1, "the load fails");
+        library.Load<Text>(name);
+        library.Apply();
+
+        Assert.Equal((false, TextLoader.Fallback), (handle.IsReady, handle.Value));
+        var warning = Assert.Single(_recorded.Entries, entry => entry.Level >= LogLevel.Warning);
+        Assert.Contains(named, warning.Message, StringComparison.Ordinal);
+    }
+
+    // Sources are searched in order, so a game's folder can replace an engine Asset embedded in a package.
+    [Fact]
+    public void Load_NameInTwoSources_TheEarlierSourceWins()
+    {
+        WriteFile("hello.txt", "from the folder");
+        using var library = Open(Folder(), new EmbeddedAssetSource(typeof(AssetLibraryTests).Assembly));
+
+        var overridden = library.Load<Text>("hello.txt");
+        var embedded = library.Load<Text>("nested/embedded.txt");
+        WaitUntilReady(library, overridden);
+        WaitUntilReady(library, embedded);
+
+        Assert.Equal(("from the folder", "embedded in the test assembly\n"), (overridden.Value.Content, embedded.Value.Content.ReplaceLineEndings("\n")));
+    }
+
+    [Theory]
+    [InlineData("props/barrel.glb", true)]
+    [InlineData("a", true)]
+    [InlineData("engine/fonts/default-regular_2.ttf", true)]
+    [InlineData("", false)]
+    [InlineData("Props/barrel.glb", false)]
+    [InlineData("props\\barrel.glb", false)]
+    [InlineData("/props/barrel.glb", false)]
+    [InlineData("props/", false)]
+    [InlineData("props//barrel.glb", false)]
+    [InlineData("props/../barrel.glb", false)]
+    [InlineData("./barrel.glb", false)]
+    [InlineData("props/bärrel.glb", false)]
+    [InlineData("props/barrel glb", false)]
+    public void TryParse_Name_AcceptsOnlyLowerCaseSlashSeparatedPathsInsideTheSource(string name, bool valid)
+    {
+        Assert.Equal(valid, AssetName.TryParse(name, out var parsed));
+        Assert.Equal(valid ? name : "", parsed.Value);
+    }
+
+    // Apply runs once per Frame on the main thread.
+    [Fact]
+    public void Apply_AfterLoadsFinished_AllocatesNothing()
+    {
+        WriteFile("a.txt", "a");
+        using var library = Open(Folder());
+        WaitUntilReady(library, library.Load<Text>("a.txt"));
+
+        Allocations.AssertNone(() => library.Apply());
+    }
+
+    [Fact]
+    public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderAndLeavesTheCacheOff()
+    {
+        WriteFile("a.txt", "a");
+        var builder = EngineApp.CreateBuilder(["--no-cache"]);
+        builder.ConfigureLogging(logging => logging.ClearProviders());
+        var options = new AssetOptions { AssetsDirectory = _folder.Combine("assets"), CacheDirectory = _folder.Combine("cache") };
+
+        using var app = builder.UseAssets(options).Build();
+        var assets = app.Context.Assets;
+        assets.AddLoader(new TextLoader());
+        var handle = assets.Load<Text>("a.txt");
+        WaitUntilReady(assets, handle);
+
+        Assert.Equal("a", handle.Value.Content);
+        Assert.Equal((false, false), (assets.Cache.IsEnabled, Directory.Exists(_folder.Combine("cache"))));
+    }
+
+    private AssetLibrary Open(params IAssetSource[] sources)
+    {
+        var cache = new AssetCache(new AssetCacheOptions { Directory = _folder.Combine("cache") }, NullLogger.Instance, new FakeTimeProvider());
+        var library = new AssetLibrary(sources, cache, _recorded.CreateLogger("Assets"), ThreadPriority.Normal);
+        library.AddLoader(new TextLoader());
+        return library;
+    }
+
+    private LooseFileSource Folder() => new(_folder.Combine("assets"));
+
+    private void WriteFile(string name, string content)
+    {
+        var path = _folder.Combine("assets", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    private static void WaitUntilReady<T>(AssetLibrary library, Handle<T> handle)
+        where T : class =>
+        Eventually.Until(() => { library.Apply(); return handle.IsReady; }, "the Asset loads");
+
+    private sealed record Text(string Content);
+
+    private sealed class TextLoader : IAssetLoader<Text>
+    {
+        public const string Unloadable = "not text";
+
+        public static readonly Text Fallback = new("?");
+
+        Text IAssetLoader<Text>.Fallback => Fallback;
+
+        public Text Load(AssetName name, ReadOnlySpan<byte> bytes)
+        {
+            var text = Encoding.UTF8.GetString(bytes);
+            return text == Unloadable ? throw new InvalidDataException($"{name} is not text.") : new Text(text);
+        }
+    }
+}

@@ -1,0 +1,100 @@
+using CaelithasEngine.Core.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Core.Assets;
+
+/// <summary>Where a game's Assets and its Asset Cache live. Pass it to <c>UseAssets</c>; the defaults suit most games.</summary>
+public sealed record AssetOptions
+{
+    /// <summary>The game's folder name in the cache path. Defaults to the executable's name.</summary>
+    public string GameName { get; init; } = Path.GetFileNameWithoutExtension(Environment.ProcessPath) is { Length: > 0 } name ? name : "game";
+
+    /// <summary>The loose Asset folder, searched before the Assets packages embed. Defaults to <c>assets</c> beside the executable.</summary>
+    public string AssetsDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "assets");
+
+    /// <summary>The Asset Cache folder. Defaults to <see cref="AssetCache.DefaultDirectory"/> for <see cref="GameName"/>.</summary>
+    public string? CacheDirectory { get; init; }
+}
+
+/// <summary>The Asset Cache's player setting. Read from the settings file's <c>AssetCacheSettings</c> section when the app builds.</summary>
+/// <remarks>A value that is not above zero falls back to its default, with one warning.</remarks>
+public sealed record AssetCacheSettings
+{
+    /// <summary>The size the cache is trimmed to, at start and every 10 minutes. Defaults to 2 GiB.</summary>
+    public long BudgetBytes { get; init; } = 2L << 30;
+}
+
+/// <summary>Gives the app an <see cref="AssetLibrary"/>, <c>game.Assets</c>, over the loose folder and an <see cref="AssetCache"/>.</summary>
+/// <remarks>
+/// Added by <c>UseAssets()</c>. The command line picks the cache mode: <c>--no-cache</c> or <c>--rebuild-cache</c>
+/// (<see cref="AssetCache.ModeFromArgs"/>). The cache is swept on a Streaming worker at start and every 10 minutes.
+/// Packages that ship Assets add an <see cref="EmbeddedAssetSource"/> in their own <c>Start</c>.
+/// </remarks>
+/// <param name="options">Where the Assets and the cache live.</param>
+public sealed partial class AssetsFeature(AssetOptions options) : Feature
+{
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(10);
+
+    /// <inheritdoc/>
+    public override string UseCall => "UseAssets()";
+
+    /// <inheritdoc/>
+    protected internal override void Start(GameContext game)
+    {
+        var logger = game.Logging.CreateLogger("CaelithasEngine.Assets");
+        var settings = game.Settings.Section(CoreSettingsJson.Default.AssetCacheSettings).Value;
+        if (settings.BudgetBytes <= 0)
+        {
+            var budget = new AssetCacheSettings().BudgetBytes;
+            LogBadBudget(logger, settings.BudgetBytes, budget);
+            settings = settings with { BudgetBytes = budget };
+        }
+
+        var cache = new AssetCache(
+            new AssetCacheOptions
+            {
+                Directory = options.CacheDirectory ?? AssetCache.DefaultDirectory(options.GameName),
+                Mode = AssetCache.ModeFromArgs(game.Args),
+                BudgetBytes = settings.BudgetBytes,
+            },
+            game.Logging.CreateLogger("CaelithasEngine.AssetCache"),
+            game.Time);
+        var library = new AssetLibrary([new LooseFileSource(options.AssetsDirectory)], cache, logger);
+        library.SweepCacheEvery(game.Time, SweepInterval);
+        game.Services.Add(library);
+    }
+
+    [LoggerMessage(1, LogLevel.Warning, "AssetCacheSettings.BudgetBytes is {Value}, but must be above zero; using {Default}")]
+    private static partial void LogBadBudget(ILogger logger, long value, long @default);
+}
+
+/// <summary>The <c>Use…</c> call for the Assets Feature.</summary>
+public static class AssetFeatures
+{
+    /// <summary>Gives the app <c>game.Assets</c>: loading by name from the loose folder, and the Asset Cache.</summary>
+    /// <example>
+    /// <code>
+    /// using var app = EngineApp.CreateBuilder(args).UseAssets().Build();
+    /// var logo = app.Context.Assets.Load&lt;Texture&gt;("ui/logo.png");
+    /// </code>
+    /// </example>
+    public static EngineAppBuilder UseAssets(this EngineAppBuilder builder, AssetOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.Use(new AssetsFeature(options ?? new AssetOptions()));
+    }
+}
+
+/// <summary>The Assets services on the <see cref="GameContext"/>.</summary>
+public static class AssetServices
+{
+    extension(GameContext game)
+    {
+        /// <summary>Loads Assets by name. Get it in a Feature's <c>Start</c> and keep it.</summary>
+        /// <exception cref="InvalidOperationException">The app doesn't use the Assets Feature.</exception>
+        public AssetLibrary Assets => game.Services.TryGet<AssetLibrary>(out var assets)
+            ? assets
+            : throw new InvalidOperationException(
+                "The app has no Assets. Call builder.UseAssets(), and require AssetsFeature in Validate if a Feature loads Assets while starting.");
+    }
+}
