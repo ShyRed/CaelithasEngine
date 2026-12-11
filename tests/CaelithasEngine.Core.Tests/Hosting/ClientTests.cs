@@ -72,6 +72,23 @@ public sealed class ClientTests
     }
 
     [Fact]
+    public async Task Dispose_FromAnotherThreadDuringRun_WaitsForTheFrameBeforeDisposingServices()
+    {
+        var probe = new FrameProbe();
+        var host = TestHost.Start(builder => builder.UseClient(OnFoot.Map).Use(new ProbeFeature(probe)));
+        var run = Task.Run(host.App.Run, TestContext.Current.CancellationToken);
+        Eventually.Until(() => probe.Entered.IsSet, "a Frame is running");
+
+        var dispose = Task.Run(host.Dispose, TestContext.Current.CancellationToken);
+        Eventually.Until(() => host.Game.Stopping.IsCancellationRequested, "Dispose requested a stop");
+        probe.Release.Set();
+        await dispose;
+        await run;
+
+        Assert.Equal((true, false), (probe.Disposed, probe.DisposedDuringFrame));
+    }
+
+    [Fact]
     public void Frame_SteadyStateWithScriptedInputAndFrameSystems_AllocatesNothing()
     {
         var script = new ScriptedInput();
@@ -123,6 +140,54 @@ public sealed class ClientTests
 
             var jump = (frame.Input.Pressed(OnFoot.Jump) ? " pressed" : "") + (frame.Input.Held(OnFoot.Jump) ? " held" : "");
             recorded.Add($"{name}{frame.Frame} {frame.Time.TotalMilliseconds}ms +{frame.Delta.TotalMilliseconds}ms{jump}");
+        }
+    }
+
+    // A service added after the client, as Platform is, so the app disposes it first; and a Frame System that holds its
+    // Frame open until released.
+    private sealed class FrameProbe : IFrameSystem, IDisposable
+    {
+        private volatile bool _inFrame;
+
+        public ManualResetEventSlim Entered { get; } = new();
+
+        public ManualResetEventSlim Release { get; } = new();
+
+        public bool Disposed { get; private set; }
+
+        public bool DisposedDuringFrame { get; private set; }
+
+        public void Frame(in FrameContext frame)
+        {
+            _inFrame = true;
+            Entered.Set();
+            Release.Wait();
+            _inFrame = false;
+        }
+
+        // Disposed twice: as a service, then as a Frame System. The first one counts.
+        public void Dispose()
+        {
+            if (Disposed)
+            {
+                return;
+            }
+
+            (Disposed, DisposedDuringFrame) = (true, _inFrame);
+            Release.Set();
+        }
+    }
+
+    private sealed class ProbeFeature(FrameProbe probe) : Feature
+    {
+        public override string UseCall => "UseProbe()";
+
+        protected internal override void Validate(FeatureCheck check) => check.Require<ClientFeature>("UseClient()");
+
+        protected internal override void Start(GameContext game)
+        {
+            game.Services.Add(probe);
+            game.Client.Add(probe);
         }
     }
 

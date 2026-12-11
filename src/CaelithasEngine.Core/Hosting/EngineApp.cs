@@ -103,7 +103,7 @@ public sealed partial class EngineApp : IDisposable
         }
     }
 
-    /// <summary>Requests a stop, then disposes the services in reverse order of adding, then ends logging.</summary>
+    /// <summary>Requests a stop, waits for a running Frame to end, then disposes the services in reverse order of adding, then ends logging.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -115,6 +115,13 @@ public sealed partial class EngineApp : IDisposable
         try
         {
             Context.RequestStop();
+
+            // Run() may still be in a Frame on the main thread; disposing the Platform under it would pull SDL away mid-poll.
+            if (Context.Services.TryGet<Client>(out var client))
+            {
+                client.WaitForFrames();
+            }
+
             Context.Services.DisposeAll();
             LogStopped(_logger);
         }

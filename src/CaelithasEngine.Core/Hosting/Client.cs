@@ -11,7 +11,7 @@ namespace CaelithasEngine.Core.Hosting;
 /// <remarks>
 /// <para>
 /// Created by <see cref="CoreFeatures.UseClient"/>; game code reaches it as <c>game.Client</c>. Each Frame, in order:
-/// polls the device event sources (<c>Platform</c> first, then any <see cref="ScriptedInput"/>), updates the Local
+/// polls the device event sources in the order they were added (<c>Platform</c>, <see cref="ScriptedInput"/>), updates the Local
 /// Player's <see cref="Input"/>, applies finished Asset loads (<see cref="AssetLibrary.Apply"/>), then runs the Frame
 /// Systems in the order they were added. Polling, translating and updating allocate nothing.
 /// </para>
@@ -31,12 +31,14 @@ public sealed partial class Client : IDisposable
     private readonly List<IDeviceEventSource> _sources = [];
     private readonly List<IFrameSystem> _systems = [];
     private readonly DeviceEventBuffer _events = new();
+    private readonly ManualResetEventSlim _idle = new(initialState: true);
     private readonly long _frameLimit;
     private AssetLibrary? _assets;
     private bool _assetsLookedUp;
     private long _start;
     private TimeSpan _lastTime;
     private int _state;
+    private int _frameThread;
     private bool _disposed;
 
     internal Client(GameContext game, PlayerInput input, long frameLimit, ILogger logger)
@@ -85,7 +87,7 @@ public sealed partial class Client : IDisposable
         }
         finally
         {
-            Volatile.Write(ref _state, Idle);
+            Exit();
         }
     }
 
@@ -113,6 +115,7 @@ public sealed partial class Client : IDisposable
         }
 
         _systems.Clear();
+        _idle.Dispose();
         failure?.Throw();
     }
 
@@ -136,7 +139,7 @@ public sealed partial class Client : IDisposable
         }
         finally
         {
-            Volatile.Write(ref _state, Idle);
+            Exit();
         }
 
         LogStopped(_logger, FramesRun);
@@ -178,6 +181,18 @@ public sealed partial class Client : IDisposable
         }
     }
 
+    // Waits until no Frame runs, so services can be disposed under none. Returns at once on the Frames' own thread,
+    // where a Frame System that disposes the app would otherwise wait for itself.
+    internal void WaitForFrames()
+    {
+        if (_disposed || Volatile.Read(ref _frameThread) == Environment.CurrentManagedThreadId)
+        {
+            return;
+        }
+
+        _idle.Wait();
+    }
+
     private void Enter()
     {
         if (Interlocked.CompareExchange(ref _state, Running, Idle) != Idle)
@@ -185,6 +200,16 @@ public sealed partial class Client : IDisposable
             throw new InvalidOperationException(
                 "Frames already run elsewhere: inside a Frame, or on the main thread in EngineApp.Run(). Run Frames from one place.");
         }
+
+        _idle.Reset();
+        Volatile.Write(ref _frameThread, Environment.CurrentManagedThreadId);
+    }
+
+    private void Exit()
+    {
+        Volatile.Write(ref _frameThread, 0);
+        Volatile.Write(ref _state, Idle);
+        _idle.Set();
     }
 
     private void ThrowIfRunning(string what)
