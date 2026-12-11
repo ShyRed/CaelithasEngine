@@ -8,7 +8,6 @@
     <IsAnalyzerProject>true</IsAnalyzerProject>
     <IsPackable>false</IsPackable>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
-    <RuntimeIdentifiers />
     <Description>Roslyn analyzers for the engine's rules (CE0002, CE0003). Shipped inside CaelithasEngine.Core.</Description>
   </PropertyGroup>
 

@@ -15,6 +15,11 @@
     <PackageReference Include="Arch" />
   </ItemGroup>
 
+  <!-- NativeAOT settings every game needs (build/CaelithasEngine.Core.targets); in-repo samples import it from Directory.Build.targets. -->
+  <ItemGroup>
+    <None Include="build/CaelithasEngine.Core.targets;build/CaelithasEngine.Core.Substitutions.xml" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
   <!--
     The analyzers (CE0002, CE0003) ship inside this package, and run on this project's own code too. The Generators
     project is built first and its assembly goes to analyzers/dotnet/cs; it is not a dependency of consumers.

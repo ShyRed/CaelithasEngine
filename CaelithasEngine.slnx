@@ -29,6 +29,7 @@
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Generators.Tests/CaelithasEngine.Generators.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Testing.Tests/CaelithasEngine.Testing.Tests.csproj" />
+    <Project Path="tests/CaelithasKingdoms.Tests/CaelithasKingdoms.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/CaelithasKingdoms/CaelithasKingdoms.DedicatedServer/CaelithasKingdoms.DedicatedServer.csproj" />

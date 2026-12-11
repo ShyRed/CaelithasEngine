@@ -166,6 +166,7 @@
         "type": "Project",
         "dependencies": {
           "CaelithasEngine.AI": "[1.0.0, )",
+          "CaelithasEngine.Core": "[1.0.0, )",
           "CaelithasEngine.Gameplay": "[1.0.0, )"
         }
       },

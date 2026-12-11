@@ -1,0 +1,7 @@
+<linker>
+  <assembly fullname="Collections.Pooled">
+    <type fullname="Collections.Pooled.PooledEnumerableJsonConverter">
+      <method signature="System.Text.Json.Serialization.JsonConverter CreateConverter(System.Type,System.Text.Json.JsonSerializerOptions)" body="remove" />
+    </type>
+  </assembly>
+</linker>
