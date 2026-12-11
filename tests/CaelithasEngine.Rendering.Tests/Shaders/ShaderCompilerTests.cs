@@ -91,6 +91,7 @@ public sealed class ShaderCompilerTests : IDisposable
         ImportedModule,
         Module,
         ModuleWithWindowsLineEndings,
+        PrecompiledModuleAdded,
     }
 
     // A key that misses an input serves stale SPIR-V; one that sees line endings splits the cache per checkout.
@@ -99,6 +100,7 @@ public sealed class ShaderCompilerTests : IDisposable
     [InlineData(Edit.ImportedModule, 1)]
     [InlineData(Edit.Module, 1)]
     [InlineData(Edit.ModuleWithWindowsLineEndings, 0)]
+    [InlineData(Edit.PrecompiledModuleAdded, 1)]
     public void Compile_AfterAnEdit_CompilesOnlyIfTheSourceChanged(Edit edit, int compiles)
     {
         var request = new ShaderRequest(Triangle, "vs", "fs");
@@ -116,6 +118,10 @@ public sealed class ShaderCompilerTests : IDisposable
                 break;
             case Edit.ModuleWithWindowsLineEndings:
                 _source[Triangle] = TriangleSource.ReplaceLineEndings("\r\n");
+                break;
+            case Edit.PrecompiledModuleAdded:
+                // Slang looked for this file first and didn't find it: now it shadows the import's source.
+                _source["shaders/lib/colour.slang-module"] = "not a module";
                 break;
         }
 
@@ -146,6 +152,8 @@ public sealed class ShaderCompilerTests : IDisposable
         MissingEntryPoint,
         MissingModule,
         MissingImport,
+        UnreadableModule,
+        UnreadableImport,
     }
 
     [Theory]
@@ -153,6 +161,8 @@ public sealed class ShaderCompilerTests : IDisposable
     [InlineData(Mistake.MissingEntryPoint, "no entry point 'gs'")]
     [InlineData(Mistake.MissingModule, "shaders/missing.slang")]
     [InlineData(Mistake.MissingImport, "lib.absent")]
+    [InlineData(Mistake.UnreadableModule, "only by ignoring case")]
+    [InlineData(Mistake.UnreadableImport, "lib.colour")]
     public void Compile_BrokenShader_FailsWithTheReasonAndCompilesOnceFixed(Mistake mistake, string reason)
     {
         var fixedSource = TriangleSource;
@@ -171,9 +181,16 @@ public sealed class ShaderCompilerTests : IDisposable
             case Mistake.MissingImport:
                 _source[Triangle] = "import lib.absent;\n" + fixedSource;
                 break;
+            case Mistake.UnreadableModule:
+                _source.Unreadable.Add(Triangle);
+                break;
+            case Mistake.UnreadableImport:
+                _source.Unreadable.Add("shaders/lib/colour.slang");
+                break;
         }
 
         var broken = Compiler().Compile(request);
+        _source.Unreadable.Clear();
         _source[Triangle] = fixedSource;
         _source["shaders/missing.slang"] = fixedSource;
         var later = Compiler();

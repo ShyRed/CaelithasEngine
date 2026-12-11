@@ -5,21 +5,32 @@ namespace CaelithasEngine.Rendering.Shaders;
 
 // Reads shader files from the Asset sources, first match wins, the way Slang and the cache key both see them: paths
 // with '/' and no '.' or '..' segments, and "\r\n" read as "\n", so a checkout's line endings never change a key or the
-// SPIR-V. Thread safe, as IAssetSource is.
+// SPIR-V. A source that throws (a locked file, a name that matches only by ignoring case) fails the read with a problem
+// instead, so one bad file fails one shader and never a start. Thread safe, as IAssetSource is.
 internal sealed class ShaderSources(IAssetSource[] sources)
 {
-    public bool TryRead(AssetName name, [NotNullWhen(true)] out byte[]? content)
+    // False with a null problem when no source has the file; false with a problem when a source failed to read it.
+    public bool TryRead(AssetName name, [NotNullWhen(true)] out byte[]? content, out string? problem)
     {
+        content = null;
+        problem = null;
         foreach (var source in sources)
         {
-            if (source.TryRead(name, out var bytes))
+            try
             {
-                content = WithLineFeeds(bytes);
-                return true;
+                if (source.TryRead(name, out var bytes))
+                {
+                    content = WithLineFeeds(bytes);
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                problem = $"{source.Description} could not read {name}: {exception.Message}";
+                return false;
             }
         }
 
-        content = null;
         return false;
     }
 

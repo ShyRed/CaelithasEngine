@@ -13,6 +13,9 @@ internal sealed class MemorySource : IAssetSource
 
     public int Reads { get; private set; }
 
+    // Names whose read throws, as a locked file or a name that matches only by ignoring case does in a loose source.
+    public HashSet<string> Unreadable { get; } = new(StringComparer.Ordinal);
+
     public string this[string name]
     {
         set
@@ -29,6 +32,11 @@ internal sealed class MemorySource : IAssetSource
         lock (_files)
         {
             Reads++;
+            if (Unreadable.Contains(name.Value))
+            {
+                throw new InvalidDataException($"'{name}' matches a file only by ignoring case.");
+            }
+
             return _files.TryGetValue(name.Value, out bytes);
         }
     }

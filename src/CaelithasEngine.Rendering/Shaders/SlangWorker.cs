@@ -10,8 +10,15 @@ using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Rendering.Shaders;
 
-// What one compile produced, and every file Slang read for it besides the root, sorted by name.
-internal sealed record SlangOutput(byte[] Spirv, ShaderLayout Layout, string Diagnostics, ImmutableArray<(AssetName Name, byte[] Content)> Includes)
+// The files Slang looked for besides the module, sorted by name: those it read, with their content, and those no source
+// had, such as its probe for a precompiled ".slang-module". A file that later appears could change the output.
+internal sealed record ShaderFiles(ImmutableArray<(AssetName Name, byte[] Content)> Read, ImmutableArray<AssetName> Missing)
+{
+    public static readonly ShaderFiles None = new([], []);
+}
+
+// What one compile produced, and the files Slang looked for.
+internal sealed record SlangOutput(byte[] Spirv, ShaderLayout Layout, string Diagnostics, ShaderFiles Files)
 {
     public bool Succeeded => Spirv.Length > 0;
 }
@@ -28,8 +35,6 @@ internal sealed unsafe class SlangWorker : IDisposable
     private IGlobalSession? _global;
 
     public bool StartedSlang { get; private set; }
-
-    public static string BuildTag() => Slang.GetBuildTagString();
 
     public SlangOutput Compile(ShaderRequest request, byte[] root, ShaderSources sources)
     {
@@ -111,7 +116,7 @@ internal sealed unsafe class SlangWorker : IDisposable
                 return Failed(diagnostics, problem);
             }
 
-            return new SlangOutput(spirv, layout, diagnostics.ToString().Trim(), fileSystem.Includes(request.Module));
+            return new SlangOutput(spirv, layout, diagnostics.ToString().Trim(), fileSystem.Files(request.Module));
         }
         finally
         {
@@ -220,50 +225,50 @@ internal sealed unsafe class SlangWorker : IDisposable
     private static SlangOutput Failed(StringBuilder diagnostics, string reason)
     {
         var text = diagnostics.Length > 0 ? $"{reason}\n{diagnostics.ToString().Trim()}" : reason;
-        return new SlangOutput([], ShaderLayout.Empty, text, []);
+        return new SlangOutput([], ShaderLayout.Empty, text, ShaderFiles.None);
     }
 }
 
-// Serves Slang's file reads from the Asset sources and records each file it read, so the cache key can hash exactly
-// the bytes Slang compiled. One per compile, used on one worker thread.
+// Serves Slang's file reads from the Asset sources and records each file it looked for, found or not, so the cache key
+// covers exactly what Slang compiled and the files that could change it. One per compile, on one worker thread.
 [GeneratedComClass]
 internal sealed unsafe partial class ShaderFileSystem(ShaderSources sources) : ISlangFileSystem
 {
     private const int NotFound = unchecked((int)0x80004005);
 
     private readonly Dictionary<AssetName, byte[]> _read = [];
+    private readonly HashSet<AssetName> _missing = [];
 
-    public ImmutableArray<(AssetName Name, byte[] Content)> Includes(AssetName root) =>
-        [.. _read.Where(file => file.Key != root).OrderBy(file => file.Key.Value, StringComparer.Ordinal).Select(file => (file.Key, file.Value))];
+    public ShaderFiles Files(AssetName root) => new(
+        [.. _read.Where(file => file.Key != root).OrderBy(file => file.Key.Value, StringComparer.Ordinal).Select(file => (file.Key, file.Value))],
+        [.. _missing.OrderBy(name => name.Value, StringComparer.Ordinal)]);
 
     public Result LoadFile(byte* path, out ISlangBlob outBlob)
     {
         outBlob = null!;
         var text = Marshal.PtrToStringUTF8((nint)path);
+
+        // A path that is no Asset name can never be served, so it can't change the output either.
         if (text is null || !ShaderSources.TryName(text, out var name))
         {
             return new Result(NotFound);
         }
 
-        try
+        if (!_read.TryGetValue(name, out var content))
         {
-            if (!_read.TryGetValue(name, out var content))
+            // A source that fails to read is reported as missing: Slang then names the file in its diagnostics, and the
+            // failed shader is not cached.
+            if (!sources.TryRead(name, out content, out _))
             {
-                if (!sources.TryRead(name, out content))
-                {
-                    return new Result(NotFound);
-                }
-
-                _read.Add(name, content);
+                _missing.Add(name);
+                return new Result(NotFound);
             }
 
-            outBlob = new ManagedBlob(content);
-            return new Result(Constants.Ok);
+            _read.Add(name, content);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return new Result(NotFound);
-        }
+
+        outBlob = new ManagedBlob(content);
+        return new Result(Constants.Ok);
     }
 
     public void* CastAs(ref Uuid guid) => null;

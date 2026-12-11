@@ -21,7 +21,7 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 
 `ShaderCompiler.CompileAll` takes `ShaderRequest`s (a module's Asset name, entry points, defines) and returns one `CompiledShader` per request, at its index. It reads each from the Asset Cache on the calling thread; only misses go to worker threads. A worker creates its global session on its first miss, compiles one SPIR-V module per request (target `spirv_1_6`), and releases code, linked program, composite, entry points, module and session in that order after each compile, then the global session when the batch ends.
 
-Slang reads every file through our `ISlangFileSystem`, which serves the Asset sources (first match wins) and records each file with its content, line endings normalised to `\n`. Those recorded files form the key, so the key hashes exactly what Slang compiled. Entry points need a `[shader("…")]` attribute. A failed shader is not an exception: it returns Slang's diagnostics, logs one warning and is not cached, so a fixed file compiles next time.
+Slang reads every file through our `ISlangFileSystem`, which serves the Asset sources (first match wins) and records each file with its content, line endings normalised to `\n`, and each file it looked for that no source had, such as its probe for a precompiled `.slang-module`. Both lists form the key, so editing a file or adding one that would shadow another compiles again. A source that throws (a locked file, a name that matches only by ignoring case) fails that one shader. The Slang version in the key is the pinned `Ahwoo.BRUTAL.Slang.Native` package version, baked in at build, so a warm start never loads Slang's native library. Entry points need a `[shader("…")]` attribute. A failed shader is not an exception: it returns Slang's diagnostics, logs one warning and is not cached, so a fixed file compiles next time.
 
 ## Permutations
 
@@ -34,7 +34,8 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 ## Risks
 
 - Slang's SPIR-V is not promised to be byte-stable: a test compiles one request on two workers and compares bytes.
-- A Slang update that changes output under the same build tag: bump the options version in `ShaderCompiler`.
+- A Slang update that changes output under the same package version: bump the options version in `ShaderCompiler`.
+- A game that pins another `Ahwoo.BRUTAL.Slang.Native` than the engine package was built with keeps the engine's version in the key: run once with `--rebuild-cache`.
 - Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
 
 ## Tests and measurements

@@ -172,20 +172,15 @@ public sealed partial class ShaderCompiler
     // The cache path, on the calling thread. Root is null only when the result is final.
     private (CompiledShader? Result, byte[]? Root, AssetCacheKey Lookup) Look(ShaderRequest request)
     {
-        if (!_sources.TryRead(request.Module, out var root))
+        if (!_sources.TryRead(request.Module, out var root, out var problem))
         {
-            return (Fail(request, $"No Asset source has the shader module {request.Module}."), null, default);
+            return (Fail(request, problem ?? $"No Asset source has the shader module {request.Module}."), null, default);
         }
 
-        if (!TryBuildTag(out var tag, out var reason))
-        {
-            return (Fail(request, reason), null, default);
-        }
-
-        var lookup = Key("slang-includes", tag, request, root, []);
-        if (_cache.TryRead(lookup, out var list) && ShaderCacheFormat.TryReadIncludes(list, out var names)
-            && TryReadIncludes(names, out var includes)
-            && _cache.TryRead(Key("slang-spirv", tag, request, root, includes), out var entry)
+        var lookup = Key("slang-includes", request, root, ShaderFiles.None);
+        if (_cache.TryRead(lookup, out var list) && ShaderCacheFormat.TryReadIncludes(list, out var found, out var missing)
+            && TryReadFiles(found, missing, out var files)
+            && _cache.TryRead(Key("slang-spirv", request, root, files), out var entry)
             && ShaderCacheFormat.TryReadShader(entry, request, out var spirv, out var layout))
         {
             Interlocked.Increment(ref _hits);
@@ -195,21 +190,31 @@ public sealed partial class ShaderCompiler
         return (null, root, lookup);
     }
 
-    private bool TryReadIncludes(ImmutableArray<AssetName> names, out ImmutableArray<(AssetName Name, byte[] Content)> includes)
+    // The files Slang read last time, read again; false if any is gone or unreadable, or a file it looked for and
+    // didn't find now exists (it could shadow another), so the shader compiles again.
+    private bool TryReadFiles(ImmutableArray<AssetName> found, ImmutableArray<AssetName> missing, out ShaderFiles files)
     {
-        var files = ImmutableArray.CreateBuilder<(AssetName, byte[])>(names.Length);
-        foreach (var name in names)
+        files = ShaderFiles.None;
+        var read = ImmutableArray.CreateBuilder<(AssetName, byte[])>(found.Length);
+        foreach (var name in found)
         {
-            if (!_sources.TryRead(name, out var content))
+            if (!_sources.TryRead(name, out var content, out _))
             {
-                includes = [];
                 return false;
             }
 
-            files.Add((name, content));
+            read.Add((name, content));
         }
 
-        includes = files.MoveToImmutable();
+        foreach (var name in missing)
+        {
+            if (_sources.TryRead(name, out _, out var problem) || problem is not null)
+            {
+                return false;
+            }
+        }
+
+        files = new ShaderFiles(read.MoveToImmutable(), missing);
         return true;
     }
 
@@ -272,24 +277,15 @@ public sealed partial class ShaderCompiler
 
         Interlocked.Increment(ref _compiled);
         LogCompiled(_logger, miss.Request);
-        var tag = SlangBuild.Version.Tag!;
-        _cache.Write(miss.Lookup, ShaderCacheFormat.WriteIncludes(output.Includes));
-        _cache.Write(Key("slang-spirv", tag, miss.Request, miss.Root, output.Includes), ShaderCacheFormat.WriteShader(output.Spirv, output.Layout));
+        _cache.Write(miss.Lookup, ShaderCacheFormat.WriteIncludes(output.Files));
+        _cache.Write(Key("slang-spirv", miss.Request, miss.Root, output.Files), ShaderCacheFormat.WriteShader(output.Spirv, output.Layout));
         return new CompiledShader(miss.Request, output.Spirv, output.Layout, output.Diagnostics, fromCache: false);
     }
 
-    private static bool TryBuildTag(out string tag, out string reason)
-    {
-        (var version, reason) = SlangBuild.Version;
-        tag = version ?? "";
-        return version is not null;
-    }
-
-    private static AssetCacheKey Key(
-        string producer, string tag, ShaderRequest request, byte[] root, ImmutableArray<(AssetName Name, byte[] Content)> includes)
+    private static AssetCacheKey Key(string producer, ShaderRequest request, byte[] root, ShaderFiles files)
     {
         using var builder = new AssetCacheKeyBuilder(AssetCacheSection.Shaders, producer, producerVersion: 1);
-        builder.Add(tag).Add(OptionsVersion).Add(request.Module.Value).Add(request.EntryPoints.Length);
+        builder.Add(SlangPackage.Version).Add(OptionsVersion).Add(request.Module.Value).Add(request.EntryPoints.Length);
         foreach (var entryPoint in request.EntryPoints)
         {
             builder.Add(entryPoint);
@@ -301,10 +297,16 @@ public sealed partial class ShaderCompiler
             builder.Add(define.Name).Add(define.Value);
         }
 
-        builder.AddBytes(root).Add(includes.Length);
-        foreach (var include in includes)
+        builder.AddBytes(root).Add(files.Read.Length);
+        foreach (var (name, content) in files.Read)
         {
-            builder.Add(include.Name.Value).AddBytes(include.Content);
+            builder.Add(name.Value).AddBytes(content);
+        }
+
+        builder.Add(files.Missing.Length);
+        foreach (var name in files.Missing)
+        {
+            builder.Add(name.Value);
         }
 
         return builder.Build();
@@ -322,25 +324,6 @@ public sealed partial class ShaderCompiler
 
     [LoggerMessage(2, LogLevel.Debug, "Compiled the shader {Request}")]
     private static partial void LogCompiled(ILogger logger, ShaderRequest request);
-
-    // Slang's version can't change in a process, so it is read once, on first use: that loads the native library
-    // (about 6 ms) but creates no global session.
-    private static class SlangBuild
-    {
-        public static readonly (string? Tag, string Problem) Version = Read();
-
-        private static (string? Tag, string Problem) Read()
-        {
-            try
-            {
-                return (SlangWorker.BuildTag(), "");
-            }
-            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
-            {
-                return (null, $"Slang's native library could not be loaded, so no shader compiles: {exception.Message}");
-            }
-        }
-    }
 
     private sealed record Miss(int Index, ShaderRequest Request, byte[] Root, AssetCacheKey Lookup);
 }

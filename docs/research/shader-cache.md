@@ -23,7 +23,7 @@ Goes deeper than [rendering.md](rendering.md) section 6. Design: `docs/design/re
 - Key on our own hash (section 2), not `getEntryPointHash`. Skip `.slang-module` in M1; measure first in the Bench.
 - CI test: compile one request on two workers (two global sessions) and compare bytes. Only per-machine stability matters.
 
-**Gotchas**: the key needs Slang's build tag, which loads the native library (about 6 ms) but no global session.
+**Gotchas**: `GetBuildTagString` loads the native library (about 6 ms). Slice 6 keys on the pinned native package version, baked in at build, so a warm start loads no Slang.
 
 ## 2. SPIR-V cache keys
 
@@ -33,7 +33,7 @@ Goes deeper than [rendering.md](rendering.md) section 6. Design: `docs/design/re
 - bgfx and Filament precompile offline (`shaderc`, `matc`). [M]
 
 **Recommendation** (extends assets.md)
-Hash, length-prefixed in fixed order: Slang build tag; our options version; target (SPIR-V version, Vulkan environment); entry point and profile; sorted defines; optimisation and debug flags; content hash of the root and every transitively included file. Record includes through our own `ISlangFileSystem` and store the list beside the SPIR-V; a hit is re-validated by hashing only the listed files. Store our compact reflection table with the SPIR-V so warm starts never load Slang.
+Hash, length-prefixed in fixed order: Slang version (slice 6 uses the pinned native package version); our options version; target (SPIR-V version, Vulkan environment); entry point and profile; sorted defines; optimisation and debug flags; content hash of the root and every transitively included file. Record includes through our own `ISlangFileSystem` and store the list beside the SPIR-V; a hit is re-validated by hashing only the listed files. Store our compact reflection table with the SPIR-V so warm starts never load Slang.
 
 **Gotchas**: no timestamps or absolute paths. Normalise `\r\n` before hashing or keys split per OS.
 

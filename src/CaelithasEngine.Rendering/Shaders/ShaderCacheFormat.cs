@@ -10,49 +10,45 @@ namespace CaelithasEngine.Rendering.Shaders;
 // The bytes of the shader compiler's Asset Cache entries, little-endian. The Asset Cache already checks each entry's
 // length and content hash, so a parse failure here means a format from another version: the caller treats it as a
 // miss. Bump FormatVersion when a layout changes.
-//   include list: version u16, count u16, then per file: name (u16 length, UTF-8)
+//   include list: version u16, then the files Slang read and the files it looked for but no source had, each as
+//     count u16 and per file a name (u16 length, UTF-8)
 //   compiled shader: version u16, SPIR-V (i32 length, bytes), entry point count u16, per entry point: name, stage u8,
 //     group size 3 x i32; binding count u16, per binding: set i32, binding i32, kind u8, count i32; push bytes i32
 //   permutation table: version u16, count i32, per request: module, entry point count u16 and names, define count u16
 //     and per define name and value
 internal static class ShaderCacheFormat
 {
-    private const ushort FormatVersion = 1;
+    private const ushort FormatVersion = 2;
 
-    public static byte[] WriteIncludes(ImmutableArray<(AssetName Name, byte[] Content)> includes)
+    public static byte[] WriteIncludes(ShaderFiles files)
     {
         var writer = new Writer();
         writer.U16(FormatVersion);
-        writer.U16(checked((ushort)includes.Length));
-        foreach (var include in includes)
+        writer.U16(checked((ushort)files.Read.Length));
+        foreach (var (name, _) in files.Read)
         {
-            writer.Text(include.Name.Value);
+            writer.Text(name.Value);
+        }
+
+        writer.U16(checked((ushort)files.Missing.Length));
+        foreach (var name in files.Missing)
+        {
+            writer.Text(name.Value);
         }
 
         return writer.ToArray();
     }
 
-    public static bool TryReadIncludes(byte[] bytes, out ImmutableArray<AssetName> includes)
+    public static bool TryReadIncludes(byte[] bytes, out ImmutableArray<AssetName> found, out ImmutableArray<AssetName> missing)
     {
-        includes = [];
+        found = [];
+        missing = [];
         var reader = new Reader(bytes);
-        if (!reader.U16(out var version) || version != FormatVersion || !reader.U16(out var count))
+        if (!reader.U16(out var version) || version != FormatVersion || !TryReadNames(ref reader, out found) || !TryReadNames(ref reader, out missing))
         {
             return false;
         }
 
-        var names = ImmutableArray.CreateBuilder<AssetName>(count);
-        for (var i = 0; i < count; i++)
-        {
-            if (!reader.Text(out var text) || !AssetName.TryParse(text, out var name))
-            {
-                return false;
-            }
-
-            names.Add(name);
-        }
-
-        includes = names.MoveToImmutable();
         return reader.AtEnd;
     }
 
@@ -217,6 +213,29 @@ internal static class ShaderCacheFormat
 
         requests = result.ToImmutable();
         return reader.AtEnd;
+    }
+
+    private static bool TryReadNames(ref Reader reader, out ImmutableArray<AssetName> names)
+    {
+        names = [];
+        if (!reader.U16(out var count))
+        {
+            return false;
+        }
+
+        var result = ImmutableArray.CreateBuilder<AssetName>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (!reader.Text(out var text) || !AssetName.TryParse(text, out var name))
+            {
+                return false;
+            }
+
+            result.Add(name);
+        }
+
+        names = result.MoveToImmutable();
+        return true;
     }
 
     private sealed class Writer

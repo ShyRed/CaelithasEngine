@@ -30,8 +30,8 @@ internal sealed class ShaderColdStart : Benchmark
 
 /// <summary>
 /// A warm start's shaders: the same eight permutations read from the Asset Cache, two reads each (the include list,
-/// then the SPIR-V and layout) plus hashing every source file. Slang's native library loads once for its version, but
-/// no global session is created.
+/// then the SPIR-V and layout) plus hashing every source file. The warm path calls no Slang code and creates no global
+/// session.
 /// </summary>
 internal sealed class ShaderWarmStart : Benchmark
 {
