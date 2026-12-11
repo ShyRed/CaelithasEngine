@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>App host, scheduler and task graph, ECS world, time, settings, Assets and the Asset Cache, Actions, saves and deterministic maths.</Description>
+    <Description>App host, schedulers and job graph, ECS world, time, settings, Assets and the Asset Cache, Actions, saves and deterministic maths.</Description>
   </PropertyGroup>
 
   <ItemGroup>
