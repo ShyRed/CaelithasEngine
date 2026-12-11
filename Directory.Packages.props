@@ -22,14 +22,12 @@
   </ItemGroup>
 
   <ItemGroup Label="BRUTAL - platform, rendering, audio, networking, physics">
-    <PackageVersion Include="Ahwoo.BRUTAL.Glfw" Version="2026.10.5" />
     <PackageVersion Include="Ahwoo.BRUTAL.Sdl" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Vulkan" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Abstractions" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Vma" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Slang" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.ImGui" Version="2026.10.3" />
-    <PackageVersion Include="Ahwoo.BRUTAL.ImGui.Backends" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Texture" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Ktx" Version="2026.10.2" />
     <PackageVersion Include="Ahwoo.BRUTAL.Gltf" Version="2026.10.3" />
