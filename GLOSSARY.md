@@ -230,6 +230,14 @@ A rendering or overlay of what the engine is doing, such as wireframe, Detail Le
 A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code. People and AI agents use it to check work.
 _Avoid_: smoke test, automation run
 
+**Bench**:
+The benchmark tool (`tools/CaelithasEngine.Bench`). It measures time and allocations with fixed seeds in Release builds and compares a commit with a baseline by alternating runs.
+_Avoid_: perf test (performance is never asserted in a test)
+
+**Noise Floor**:
+How far a Bench measurement typically strays from its median, as a fraction. A difference smaller than a few times the Noise Floor is not reported as a change.
+_Avoid_: margin of error, tolerance
+
 **Skin**:
 A complete visual theme for engine UI. The engine ships Light, Dark and High Contrast.
 _Avoid_: theme (in code), style
