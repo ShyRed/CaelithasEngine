@@ -422,6 +422,9 @@
           "CaelithasEngine.Procedural": "[1.0.0, )"
         }
       },
+      "caelithasengine.generators": {
+        "type": "Project"
+      },
       "caelithasengine.networking": {
         "type": "Project",
         "dependencies": {

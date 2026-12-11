@@ -87,6 +87,20 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 - `[HotPath]` and `[Deterministic]` attributes in `Core`. `CE0002` flags allocations in `[HotPath]` methods. `CE0003` flags non-deterministic APIs in `[Deterministic]` code. The `CE0003` code fix lands with `DetMath` in M3.
 - Each rule gets a page in `docs/analyzers/` with a bad and a good snippet, and analyzer tests on source strings.
 
+**Plan (refined).**
+
+- **Project:** `netstandard2.0`, `IsAnalyzerProject` (excluded from `IsAotCompatible`), `EnforceExtendedAnalyzerRules` and release tracking on, one dependency: `Microsoft.CodeAnalysis.CSharp` 4.14.0 (MIT, `PrivateAssets="all"`). `Core` references it with `OutputItemType="Analyzer"`, so `Core` is checked by its own rules, and packs the dll into `analyzers/dotnet/cs`.
+- **Attributes:** `HotPathAttribute` and `DeterministicAttribute` in `CaelithasEngine.Core.Analysis`, valid on types, constructors, methods and properties. A mark on a type covers its members and nested types.
+- **Rules:** both are operation-block analyzers over the marked bodies, lambdas and local functions included. `CE0002` follows the hot-path list in `AGENTS.md`; allocations on a `throw` path are exempt. `CE0003` follows ADR 0006 and the analyzers table in `api-guidelines.md`. Neither follows calls: the callee needs its own mark.
+- **Tests:** a small own harness (compile a source string against `Core`, run one analyzer), no extra packages. One theory per rule over bodies (flag or allow), one per rule over where marks apply.
+- **Not in this slice:** `CE0001`, `CE0004` to `CE0006`, the `CE0003` code fix, and marking existing `Core` code.
+
+**Measured.**
+
+- 71 analyzer test cases in four theories. The whole suite (`dotnet test`) passes with 119 tests.
+- The packed `Core` has the dll under `analyzers/dotnet/cs` and no dependency on Roslyn or Generators. A throwaway `net11.0` project that references the packed package got `CE0002` and `CE0003` from the SDK compiler.
+- Existing `Core` code carries no marks yet, so the rules report nothing in the repository's own build.
+
 ### 9. Bench skeleton
 
 - Fixed seeds, Release only, JSON output, alternating runs, `--compare` with medians and noise floors ([editor-and-tools.md](../design/editor-and-tools.md)).

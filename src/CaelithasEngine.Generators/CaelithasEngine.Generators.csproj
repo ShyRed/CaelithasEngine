@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!--
+      Roslyn loads analyzers on netstandard2.0, whatever the compiler runs on: the one project that is not net11.0
+      (ADR 0016). It ships inside CaelithasEngine.Core's package as an analyzer, never as a package of its own.
+    -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsAnalyzerProject>true</IsAnalyzerProject>
+    <IsPackable>false</IsPackable>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <RuntimeIdentifiers />
+    <Description>Roslyn analyzers for the engine's rules (CE0002, CE0003). Shipped inside CaelithasEngine.Core.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

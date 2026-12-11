@@ -12,7 +12,7 @@ public sealed class PackageLayeringTests
     [
         "CaelithasEngine.Core", "CaelithasEngine.Universe", "CaelithasEngine.Animation", "CaelithasEngine.Procedural", "CaelithasEngine.Physics",
         "CaelithasEngine.Networking", "CaelithasEngine.Networking.RakNet", "CaelithasEngine.Gameplay",
-        "CaelithasEngine.AI", "CaelithasEngine.Testing",
+        "CaelithasEngine.AI", "CaelithasEngine.Testing", "CaelithasEngine.Generators",
     ];
 
     private static readonly string[] ClientOnlyAssemblies =

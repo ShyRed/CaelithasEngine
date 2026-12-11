@@ -64,6 +64,11 @@
     <ILCompilerVersion>11.0.1</ILCompilerVersion>
   </PropertyGroup>
 
+  <!-- Roslyn, MIT. Only the analyzer project and its tests use it; the analyzer never ships it (the compiler has it). -->
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />

@@ -4,7 +4,7 @@ Guidance for AI agents (and humans) working in this repository. Claude Code read
 
 ## Project
 
-CaelithasEngine: a code-first 3D engine in C# (.NET 11, `net11.0` only) on the BRUTAL framework, for Windows x64 and Linux x64. It ships as NuGet packages `CaelithasEngine.*`. The design phase is done; the code is a skeleton. Build order: `docs/design/roadmap.md`.
+CaelithasEngine: a code-first 3D engine in C# (.NET 11, `net11.0` only, except the analyzer project) on the BRUTAL framework, for Windows x64 and Linux x64. It ships as NuGet packages `CaelithasEngine.*`. The design phase is done; the code is a skeleton. Build order: `docs/design/roadmap.md`.
 
 ## Orientation
 

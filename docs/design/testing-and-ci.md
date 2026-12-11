@@ -29,6 +29,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | **Contract test** | Every fake we ship (loopback Transport, headless window, fake clock, null audio backend) passes the same suite as the real adapter, so fakes can't drift | `tests/<Package>.Tests/Contracts/` |
 | **Allocation test** | "Zero bytes per frame, tick, entity, packet" for hot paths | Serial collection, small |
 | **Scenario test** | Deterministic multi-tick simulations: a Session with bots on loopback, a Vehicle replayed against the Authority with lag | `Slow` if over 1 s |
+| **Analyzer test** | A rule flags what it should and nothing else: rows of source strings compiled against `Core`, one theory per rule (`CaelithasEngine.Generators.Tests`) | `tests/CaelithasEngine.Generators.Tests/` |
 | **Layering test** | Package references follow [architecture.md](architecture.md#package-layers) | `CaelithasEngine.Architecture.Tests` |
 | **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | Nightly `Gpu` job |
 | **Fuzz** (SharpFuzz) | Parsers and network message readers | Nightly `Fuzz` job, crashes become regression tests |

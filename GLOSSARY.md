@@ -215,6 +215,10 @@ _Avoid_: environment effects, EAX
 The in-game tool layer (inspectors, Debug Views, generator previews) that a game can turn on or off. It is part of the running game, not a separate program.
 _Avoid_: dev tools, IDE
 
+**Hot Path**:
+Code that runs per frame, Tick, entity, packet or Surface Chunk and must allocate nothing. Marked `[HotPath]`, and checked by analyzer `CE0002`.
+_Avoid_: fast path, critical path
+
 **Debug View**:
 A rendering or overlay of what the engine is doing, such as wireframe, Detail Levels, Interest, Zones, physics or audio rays.
 

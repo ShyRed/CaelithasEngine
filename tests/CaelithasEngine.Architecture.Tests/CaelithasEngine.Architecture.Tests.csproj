@@ -7,6 +7,7 @@
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />

@@ -7,6 +7,7 @@
     <Project Path="src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
     <Project Path="src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
     <Project Path="src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <Project Path="src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
     <Project Path="src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
     <Project Path="src/CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
     <Project Path="src/CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
@@ -22,6 +23,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Generators.Tests/CaelithasEngine.Generators.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Testing.Tests/CaelithasEngine.Testing.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
