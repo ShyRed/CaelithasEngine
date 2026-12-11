@@ -14,6 +14,8 @@ Assert.Equal(3, clock.TakeDueTicks());
 
 Allocations.AssertNone(() => clock.TakeDueTicks());           // hot paths allocate nothing
 Eventually.Until(() => worker.IsDone, "the worker finishes"); // wait by condition, never by the clock
+
+builder.SettingsStore = new InMemorySettingsStore { Text = "{ }" };  // settings file in memory, no filesystem
 ```
 
 Part of [CaelithasEngine](https://github.com/ShyRed/CaelithasEngine). Design: see the repository's `docs/design/`.

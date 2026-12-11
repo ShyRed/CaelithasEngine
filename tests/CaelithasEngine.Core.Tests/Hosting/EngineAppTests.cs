@@ -1,5 +1,8 @@
+using System.Text.Json.Nodes;
 using Brutal.Logging;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Tests.Settings;
+using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Tests.Hosting;
@@ -42,6 +45,22 @@ public sealed class EngineAppTests
         app.Dispose();
 
         Assert.Equal([nameof(Second), nameof(First)], disposed);
+    }
+
+    [Fact]
+    public void Build_SettingsStoreSet_FeaturesReadTheirSettingsInStartAndSaveThem()
+    {
+        var store = new InMemorySettingsStore { Text = """{ "VideoSettings": { "Width": 1280 } }""" };
+        var builder = Builder();
+        builder.SettingsStore = store;
+        var feature = new SettingsFeature();
+
+        using var app = builder.Use(feature).Build();
+        feature.Video!.Value = feature.Video.Value with { Height = 720 };
+        app.Context.Settings.Save();
+
+        Assert.Equal(new VideoSettings { Width = 1280 }, feature.SeenInStart);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "VideoSettings": { "Width": 1280, "Height": 720 } }"""u8), JsonNode.Parse(store.Text!)));
     }
 
     [Theory]
@@ -109,6 +128,21 @@ public sealed class EngineAppTests
     }
 
     private sealed class Marker;
+
+    private sealed class SettingsFeature : Feature
+    {
+        public override string UseCall => "UseSettingsTest()";
+
+        public SettingsSection<VideoSettings>? Video { get; private set; }
+
+        public VideoSettings? SeenInStart { get; private set; }
+
+        protected internal override void Start(GameContext game)
+        {
+            Video = game.Settings.Section(TestSettingsJson.Default.VideoSettings);
+            SeenInStart = Video.Value;
+        }
+    }
 
     private sealed class ProviderFeature(List<string> started) : Feature
     {

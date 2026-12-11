@@ -1,3 +1,4 @@
+using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
@@ -26,6 +27,22 @@ public sealed class EngineAppBuilder
 
     /// <summary>How the worker schedulers share the cores, and their priority.</summary>
     public WorkerOptions Workers { get; set; } = new();
+
+    /// <summary>Where the settings file lives. <see langword="null"/> (the default) keeps settings in memory, so nothing persists.</summary>
+    public ISettingsStore? SettingsStore { get; set; }
+
+    /// <summary>Loads settings from, and saves them to, the JSON file at <paramref name="path"/>. A missing file means defaults.</summary>
+    /// <example>
+    /// <code>
+    /// using var app = EngineApp.CreateBuilder(args).SettingsFile("settings.json").UseServerDefaults().Build();
+    /// </code>
+    /// </example>
+    public EngineAppBuilder SettingsFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        SettingsStore = new FileSettingsStore(path);
+        return this;
+    }
 
     /// <summary>Configures the app's logging. The console provider is added first; call <c>ClearProviders()</c> to drop it.</summary>
     public EngineAppBuilder ConfigureLogging(Action<ILoggingBuilder> configure)

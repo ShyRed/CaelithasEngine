@@ -1,5 +1,6 @@
 using Brutal.Concurrency.Jobs;
 using CaelithasEngine.Core.Logging;
+using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
@@ -70,7 +71,8 @@ public sealed partial class EngineApp : IDisposable
             logging.AddConsole();
             configureLogging?.Invoke(logging);
         });
-        var context = new GameContext(builder.Args, builder.Time, loggerFactory, roles, simulation, frame);
+        var settings = new AppSettings(builder.SettingsStore, loggerFactory.CreateLogger("CaelithasEngine.Settings"));
+        var context = new GameContext(builder.Args, builder.Time, loggerFactory, settings, roles, simulation, frame);
         var app = new EngineApp(context, loggerFactory, BrutalLogRouting.RouteTo(loggerFactory));
         try
         {
