@@ -1,8 +1,10 @@
-T:System.Diagnostics.Stopwatch;Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (tests/Common)
-M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean});Wait with Eventually.Until (tests/Common), which names what it waits for and ends a hung test
-M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.TimeSpan);Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (tests/Common)
-M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.Int32);Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (tests/Common)
-P:System.DateTime.Now;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (tests/Common) to wait
-P:System.DateTime.UtcNow;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (tests/Common) to wait
-P:System.Environment.TickCount;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (tests/Common) to wait
-P:System.Environment.TickCount64;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (tests/Common) to wait
+T:System.Diagnostics.Stopwatch;Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (CaelithasEngine.Testing)
+M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean});Wait with Eventually.Until (CaelithasEngine.Testing), which names what it waits for and ends a hung test
+M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.TimeSpan);Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (CaelithasEngine.Testing)
+M:System.Threading.SpinWait.SpinUntil(System.Func{System.Boolean},System.Int32);Tests wait for work on other threads by its condition, not by the clock: Eventually.Until (CaelithasEngine.Testing)
+P:System.DateTime.Now;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
+P:System.DateTime.UtcNow;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
+P:System.Environment.TickCount;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
+P:System.Environment.TickCount64;Tests don't read the clock: FakeTimeProvider for time, Eventually.Until (CaelithasEngine.Testing) to wait
+M:System.Threading.Thread.Sleep(System.Int32);Tests never sleep: Eventually.Until (CaelithasEngine.Testing) waits by condition, FakeTimeProvider advances time
+M:System.Threading.Thread.Sleep(System.TimeSpan);Tests never sleep: Eventually.Until (CaelithasEngine.Testing) waits by condition, FakeTimeProvider advances time

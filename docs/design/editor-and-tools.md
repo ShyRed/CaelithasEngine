@@ -88,7 +88,7 @@ Screenshots come from the renderer's own frames. Canned settings skip first-run 
 
 ### `CaelithasEngine.Testing`
 
-`TestHost` runs the app headless with fakes behind every seam. Fake time advances by call. `Eventually.Until(condition)` replaces sleeps. Allocation assertions run a gen0 GC and measure the thread's allocated bytes. Loopback sessions connect an Authority and clients in one process with simulated latency and loss. Tests never need a GPU, window, audio device or network.
+`TestHost` runs the app headless with fakes behind every seam. Fake time advances by call. `Eventually.Until(condition, what)` replaces sleeps and fails naming what it waited for. Allocation assertions run a gen0 GC and measure the thread's allocated bytes. Loopback sessions connect an Authority and clients in one process with simulated latency and loss. Tests never need a GPU, window, audio device or network.
 
 ### `tools/CaelithasEngine.Bench`
 
@@ -117,7 +117,7 @@ app.Console.Add("spawn", (string kind) => game.Spawn(kind));
 // Headless test with fake time.
 using var host = TestHost.Create(h => h.UseGameplay());
 host.Advance(TimeSpan.FromSeconds(5));
-await Eventually.Until(() => host.World.Count<Herd>() > 0);
+Eventually.Until(() => host.World.CountEntities(herds) > 0, "a herd spawns");
 Allocations.AssertNone(() => host.Tick());
 ```
 

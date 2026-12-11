@@ -21,7 +21,7 @@
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
     <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
-    <!-- Bans waiting by the clock (BannedSymbols.txt): tests wait with Eventually (tests/Common). -->
+    <!-- Bans waiting by the clock (BannedSymbols.txt): tests wait with Eventually (CaelithasEngine.Testing). -->
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -36,9 +36,15 @@
     <Using Include="Xunit" />
     <Using Include="NSubstitute" />
     <Using Include="CaelithasEngine.Tests.Common" />
+    <Using Include="CaelithasEngine.Testing" />
   </ItemGroup>
 
-  <!-- Helpers every test project shares (tests/Common), compiled into each: tests reference only their project. -->
+  <!-- Tests use CaelithasEngine.Testing the way a game's tests would: condition waits, allocation assertions, fake time. -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
+  </ItemGroup>
+
+  <!-- xUnit-specific helpers every test project shares (tests/Common), compiled into each. -->
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Common/**/*.cs" Link="Common/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

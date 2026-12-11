@@ -1,6 +1,6 @@
 # M0 plan: Foundations
 
-Status: slices 1 and 2 done, slice 3 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 to 3 done, slice 4 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -36,7 +36,7 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 - `spikes/m0-ecs/`: the four checks in [ADR 0005](../adr/0005-ecs.md), run inside a NativeAOT binary: zero trim warnings, allocation-free queries, snapshot and restore of 100k entities, change detection Replication can use. **Result:** Friflo.Engine.ECS failed (trim warnings, LGPL dependencies). Arch passed and is accepted. Its consequences land in slice 7: our own snapshot codecs, stable component ids and dirty marks.
 - `spikes/m0-aot/`: a console app that calls into every BRUTAL package in `Directory.Packages.props`, loading each native library without needing a GPU, window or audio device, published as NativeAOT on Windows and Linux with zero warnings. Windows runs locally. Linux runs in a temporary workflow on the spike branch. **Result:** all 25 packages pass on both OSes with zero warnings in reachable code ([ADR 0009](../adr/0009-aot-and-trimming-first.md#m0-spike-result)).
-- Stryker.NET on Microsoft.Testing.Platform with xUnit v3 (open question in [testing-and-ci.md](../design/testing-and-ci.md#open-questions)) waits until slice 3 gives it tests to mutate.
+- Stryker.NET on Microsoft.Testing.Platform with xUnit v3 ([testing-and-ci.md](../design/testing-and-ci.md#open-questions)), run in slice 3 once `Core` had tests. **Result:** it works. The surviving mutants also showed slack in `BrutalLogRouting`, fixed in slice 3. The nightly Stryker job is still to add.
 
 ### 2. Time and logging
 
@@ -47,7 +47,8 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 3. `Testing` basics
 
-- Move `Eventually.Until` and `Allocations.AssertNone` from `tests/Common` into `CaelithasEngine.Testing` so games get them too, and expose fake time there.
+- `Eventually.Until` and `Allocations.AssertNone` moved from `tests/Common` into `CaelithasEngine.Testing`, which brings `FakeTimeProvider` with it. They fail with stock exceptions, so the package doesn't tie a game to xUnit. Only `SerialTests`, an xUnit collection, stays in `tests/Common`.
+- Every test project references the package through `tests/Directory.Build.props`. `Thread.Sleep` joined the banned symbols for tests, as the docs already claimed.
 - Its own test project. Tests use the package the way a game's tests would.
 
 ### 4. Task graph

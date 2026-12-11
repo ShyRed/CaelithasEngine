@@ -13,7 +13,6 @@
     <ProjectReference Include="../../src/CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
-    <ProjectReference Include="../../src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />

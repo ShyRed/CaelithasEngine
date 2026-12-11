@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The package under test is referenced by every test project (tests/Directory.Build.props). -->
+</Project>
