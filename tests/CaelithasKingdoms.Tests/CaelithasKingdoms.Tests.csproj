@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- The sample's rules, tested the way a game tests its own: TestHost, fake time, real systems. -->
+    <ProjectReference Include="../../samples/CaelithasKingdoms/CaelithasKingdoms/CaelithasKingdoms.csproj" />
+  </ItemGroup>
+</Project>
