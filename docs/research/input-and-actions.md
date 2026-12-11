@@ -7,14 +7,13 @@ Scope: M1 slices Actions, Platform, Glyphs ([ui-and-input.md](../design/ui-and-i
 ## 1. Action mapping models in other engines
 
 ### Findings
-- Unity: Actions live in Action Maps; Control Schemes pick active Bindings. Overrides are non-destructive JSON. B versus Shift+B resolves by "complexity"; the first Binding that changes the phase consumes the input. Composites are stateless. [V] UNITY:ActionBindings.html
-- Unreal: Actions sit in Input Mapping Contexts; priority is set when a context is added, highest wins per Action. Modifiers (dead zone, negate, swizzle) and Triggers hang on each mapping, not the Action. [V] https://dev.epicgames.com/documentation/en-us/unreal-engine/enhanced-input-in-unreal-engine
-- Godot: one dead zone per action (default 0.2); matching ignores extra modifiers unless `exact_match`. [V] https://docs.godotengine.org/en/stable/classes/class_inputmap.html
+- Unity: Actions live in Action Maps; Control Schemes pick active Bindings. Overrides are non-destructive JSON. B versus Shift+B resolves by "complexity"; the first Binding that changes phase consumes the input, but only within one Map or asset: every enabled Map sees a shared control. [V] UNITY:ActionBindings.html
+- Unreal: Actions sit in Input Mapping Contexts; for one key in several contexts the highest priority wins. Modifiers (dead zone, negate) and Triggers hang on each mapping. [V] https://dev.epicgames.com/documentation/en-us/unreal-engine/enhanced-input-in-unreal-engine Per-Action `bConsumeInput` (default true) hides the key from lower contexts; ties are unordered. [V] Unreal source
+- Godot: no maps; one dead zone per action (default 0.2); matching ignores extra modifiers unless `exact_match`. [V] https://docs.godotengine.org/en/stable/classes/class_inputmap.html `Input.is_action_pressed` polling ignores `set_input_as_handled()`. [V] https://docs.godotengine.org/en/stable/tutorials/inputs/inputevent.html
 
 ### Recommendation
-- Our stack is Unreal's priority list, deterministic by order. Axis chain on the Binding (Unreal), not the Action (Godot): a stick and keys on one Action need different chains.
-- Each Map says whether it blocks maps below (menus) or passes unclaimed inputs on. In a Map, Bindings with modifiers win and consume.
-- Composites (WASD to 2D) are stateless; no Interactions in M1. Several Bindings on one Action: largest magnitude.
+- A context stack ordered by position, so no ties. The top Map claims what it binds from the Maps below (Unreal's default) and says whether the rest passes on, stops (menus) or only keys stop (`TextEntry`). Polling goes through the stack too, unlike Godot's.
+- Axis chain on the Binding (Unreal): a stick and keys on one Action need different chains. Composites (WASD) are stateless; several Bindings: largest magnitude.
 
 ### Gotchas
 - Godot's default makes Ctrl+W fire `move_up`; match modifiers exactly. Unity rebinding needs `Dispose()`; ours pools.
@@ -112,6 +111,16 @@ Gotcha: no OS-level synthetic input (SendInput, xdotool) in CI; it needs focus.
 
 ### Gotchas
 - IME composition has no key events; the UI draws it. Out of M1, keep a hook.
+
+## 8. Repeat for held directions
+
+### Findings
+- Dear ImGui: `KeyRepeatDelay` 0.275 s, `KeyRepeatRate` 0.050 s; nav scales them to about 0.2 s and 0.04 s. [V] ocornut/imgui `imgui.cpp`
+- Unity `InputSystemUIInputModule`: `moveRepeatDelay` 0.5 s, `moveRepeatRate` 0.1 s. [V] Unity-Technologies/InputSystem
+- Windows key delay 250 ms to 1 s, rate 2.5 to 30/s. [V] https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow No joypad echo in Godot [V]; XAG gives no numbers [V].
+
+### Recommendation
+- Our own repeat for pad, stick and keys: 0.4 s delay, 0.1 s interval, between ImGui and Unity; same on every device, testable with fake time. A release, focus loss or change of owning Map restarts it.
 
 ## ADR 0014
 

@@ -20,6 +20,8 @@ The Authority owns the World (Arch, used directly) and runs each Feature's Tick 
 
 Settings are records with defaults in code. `SettingsFile("settings.json")` adds an optional JSON file that overrides only what differs, and a Feature takes its section in `Start` with `game.Settings.Section(...)`.
 
+Actions are what code reads instead of devices. Declare an `ActionMap` and its `ButtonAction`, `AxisAction` and `Axis2DAction` fields once; each Local Player's `PlayerInput` keeps a context stack of Maps (`input.Push(Menu.Map)`), reads the Frame's `DeviceEvent`s in `Update`, and answers `input.Pressed(Gameplay.Jump)` or `input.Value(Gameplay.Move)` with dead zones applied. Rebinds save as an `ActionSettings` section.
+
 A package adds its Feature with a `Use…` extension method on `EngineAppBuilder`. `Build()` fails with a message naming any `Use…` call a Feature needs and the app lacks.
 
 Part of [CaelithasEngine](https://github.com/ShyRed/CaelithasEngine). Design: see the repository's `docs/design/`, starting with `app-host.md`.

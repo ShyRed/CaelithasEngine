@@ -255,7 +255,7 @@ One page of a game's own UI, such as the main menu, Settings or Credits: a type 
 _Avoid_: page, view (a View is a camera), menu (a menu is one kind of Screen)
 
 **Action**:
-Something a player can do (jump, open the map), bound to keys, buttons or axes. Code reads Actions, never raw devices.
+Something a player can do (jump, open the map), bound to keys, buttons or axes. Code reads Actions, never raw devices. The code's base type is `InputAction`, because `System.Action` has the plain name.
 _Avoid_: input event, key binding (a binding maps a device input to an Action)
 
 **Action Map**:
@@ -265,6 +265,18 @@ _Avoid_: input context, control scheme
 **Binding**:
 The link from one device input (a key, button or axis) to an Action.
 _Avoid_: key binding (it covers more than keys), mapping
+
+**Context Stack**:
+A Local Player's Action Maps in order. The top Map sees each input first and takes the inputs it binds; its blocking decides what reaches the Maps below.
+_Avoid_: context priority, input mode
+
+**Device Family**:
+A kind of device that an Action keeps its own Bindings for: keyboard and mouse, or gamepad.
+_Avoid_: control scheme, device type
+
+**Device Input**:
+One physical input of a device: a key by its position, a button, a stick, a stick direction, a trigger, mouse motion or the wheel. Platform reports their changes as `DeviceEvent` values.
+_Avoid_: control (a control is a UI widget), raw input
 
 **Glyph**:
 The icon of the key or button currently bound to an Action, matching the device in use.

@@ -28,6 +28,9 @@ Status: planned, no slice started · The detail of each slice of the [M1 plan](m
 - Measured: sampling Actions allocates nothing per Frame; a property test of the axis chain.
 - Research first: how Unity, Unreal and Godot resolve one input bound in two live Action Maps; repeat delay and rate for held directions.
 
+**Result:** `CaelithasEngine.Core.Actions`, headless. `PlayerInput` is the one deep module: context stack, Bindings, Toggle, repeat, listen and rebind, `ActionSettings`. `DeviceEvent` is the seam slice 4 produces into, with keys as physical positions (`Key`, W3C `code` names), sticks normalised y up, up to 8 pads. Research answers ([input-and-actions.md](../research/input-and-actions.md), sections 1 and 8): Unity lets every enabled Map see a shared control, Unreal ranks contexts by priority with a per-Action consume flag and no tie rule, Godot's polling ignores "handled". So stack order alone decides: the top Map takes what it binds and `MapBlocking` (`None`, `Keyboard`, `All`) decides the rest. Repeat 0.4 s then 0.1 s, between ImGui nav (about 0.2 s and 0.04 s) and Unity UI (0.5 s and 0.1 s). Decisions moved into [ui-and-input.md](../design/ui-and-input.md#actions-core).
+Measured: two Frames of every input kind plus reads allocate 0 bytes over 100 runs after warm-up (`ActionAllocationTests`). The axis chain property test (`AxisChainProperties`, random chains and stick pushes) holds: zero inside the dead zone, full past the outer zone, monotonic along a push, direction kept, never above the scale. It found tiny inputs losing their direction to float underflow, so lengths are computed in double. Open for later slices: modifier Bindings (Shift+B), last-used Device Family for Glyphs, honouring the OS key repeat, per-part dead zones in pad composites.
+
 ### 3. Asset Cache
 
 - `AssetName`, `Handle<T>` with fallback until ready, the loose-file source. Packs, import and streaming wait for M2.
