@@ -139,6 +139,10 @@ _Avoid_: type id (Arch's own ids differ between processes)
 **Frame**:
 One variable-rate pass of the client: input, prediction, rendering and audio.
 
+**Frame System**:
+Code that runs once per Frame, on the main thread, after device input reaches the Actions. Features add Frame Systems, and they run in the order they were added.
+_Avoid_: system (alone), update loop
+
 **Session**:
 One running game that players take part in, whether alone, splitscreen, LAN or internet.
 _Avoid_: match, lobby, server (a server is a role in a Session)

@@ -8,10 +8,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <PackageReference Include="Ahwoo.BRUTAL.Sdl" />
   </ItemGroup>
 
+  <!-- The contract suite drives the SDL3 adapter directly. -->
   <ItemGroup>
-    <PackageReference Include="Ahwoo.BRUTAL.Sdl" />
+    <InternalsVisibleTo Include="CaelithasEngine.Platform.Tests" />
   </ItemGroup>
 </Project>

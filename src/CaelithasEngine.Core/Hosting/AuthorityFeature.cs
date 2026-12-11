@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
@@ -35,26 +34,7 @@ public sealed partial class AuthorityFeature : Feature
             settings = settings with { MaxCatchUpTicks = defaults.MaxCatchUpTicks };
         }
 
-        game.Services.Add(new Authority(game, settings, TickLimit(game.Args), logger));
-    }
-
-    // The N of "--ticks N", or 0 for no limit.
-    private static long TickLimit(IReadOnlyList<string> args)
-    {
-        for (var i = 0; i < args.Count; i++)
-        {
-            if (args[i] != "--ticks")
-            {
-                continue;
-            }
-
-            var value = i + 1 < args.Count ? args[i + 1] : "";
-            return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var limit) && limit > 0
-                ? limit
-                : throw new ArgumentException($"--ticks needs a whole number of Ticks above zero, such as --ticks 300, not '{value}'.", nameof(args));
-        }
-
-        return 0;
+        game.Services.Add(new Authority(game, settings, CommandLine.Limit(game.Args, "--ticks", "Ticks"), logger));
     }
 
     [LoggerMessage(1, LogLevel.Warning, "AuthoritySettings.{Setting} is {Value}, but must be above zero; using {Default}")]

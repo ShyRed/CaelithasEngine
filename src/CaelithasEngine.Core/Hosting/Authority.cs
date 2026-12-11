@@ -32,6 +32,7 @@ public sealed partial class Authority : IDisposable
     private readonly List<ITickSystem> _systems = [];
     private readonly long _tickLimit;
     private Thread? _thread;
+    private ExceptionDispatchInfo? _failure;
     private int _state;
     private bool _disposed;
 
@@ -131,32 +132,45 @@ public sealed partial class Authority : IDisposable
     }
 
     // Runs the Tick loop on the Authority thread until a stop request, and blocks the caller until it ends.
-    [SuppressMessage("Design", "CA1031", Justification = "Rethrown on the caller, as a Tick System's exception ends the run.")]
     internal void Run()
+    {
+        StartThread();
+        Join();
+    }
+
+    // Starts the Authority thread, which runs Ticks until a stop request. Join waits for it.
+    [SuppressMessage("Design", "CA1031", Justification = "Rethrown on the joining thread, as a Tick System's exception ends the run.")]
+    internal void StartThread()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         Enter(Running);
-        ExceptionDispatchInfo? failure = null;
+        _failure = null;
+        _thread = new Thread(() =>
+        {
+            try
+            {
+                Loop();
+            }
+            catch (Exception exception)
+            {
+                LogTickFailed(_logger, exception, TicksRun);
+                _failure = ExceptionDispatchInfo.Capture(exception);
+                _game.RequestStop();
+            }
+        })
+        {
+            Name = "Authority",
+            IsBackground = true,
+        };
+        _thread.Start();
+    }
+
+    // Waits for the Authority thread to end, then rethrows a Tick System's exception.
+    internal void Join()
+    {
         try
         {
-            _thread = new Thread(() =>
-            {
-                try
-                {
-                    Loop();
-                }
-                catch (Exception exception)
-                {
-                    LogTickFailed(_logger, exception, TicksRun);
-                    failure = ExceptionDispatchInfo.Capture(exception);
-                }
-            })
-            {
-                Name = "Authority",
-                IsBackground = true,
-            };
-            _thread.Start();
-            _thread.Join();
+            _thread?.Join();
         }
         finally
         {
@@ -164,7 +178,7 @@ public sealed partial class Authority : IDisposable
             Volatile.Write(ref _state, Idle);
         }
 
-        failure?.Throw();
+        _failure?.Throw();
     }
 
     private void Loop()
@@ -274,5 +288,12 @@ public static class CoreServices
             ? authority
             : throw new InvalidOperationException(
                 "The app hosts no Authority. Call builder.UseAuthority() or builder.UseServerDefaults(), and require AuthorityFeature in Validate.");
+
+        /// <summary>The client in this process, which runs Frames. Get it in a Feature's <c>Start</c> and keep it.</summary>
+        /// <exception cref="InvalidOperationException">The app runs no client.</exception>
+        public Client Client => game.Services.TryGet<Client>(out var client)
+            ? client
+            : throw new InvalidOperationException(
+                "The app runs no client. Call builder.UseClient(...), and require ClientFeature in Validate.");
     }
 }

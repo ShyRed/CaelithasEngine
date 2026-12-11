@@ -32,8 +32,8 @@ Rules: no `async`/`await` or `Task` in the frame or tick. Workers receive immuta
 ## The frame and the tick
 
 ```text
-Frame (main):  platform events → Actions → receive (budgeted) → predicted ticks → interpolate
-               → client systems → extract → render graph → present → audio commands
+Frame (main):  platform events → Actions → apply Asset loads → receive (budgeted) → predicted ticks
+               → interpolate → Frame Systems → extract → render graph → present → audio commands
 Tick (Authority): receive inputs → simulation systems → physics per Zone → Interest
                   → Replication encode → send
 ```

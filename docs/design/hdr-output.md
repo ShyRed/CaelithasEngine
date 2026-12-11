@@ -1,6 +1,6 @@
 # HDR output
 
-Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; nothing built yet · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
+Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; the display facts are built (M1 slice 4), the swapchain is not · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
 
 How a window's swapchain is chosen for HDR or SDR, where paper white and peak come from on each OS, and how output falls back. Split out of [rendering.md](rendering.md#hdr-output), which keeps the tonemapping and UI decisions. Cited sources and measurements: [HDR output research](../research/hdr-output.md).
 
@@ -30,7 +30,7 @@ Why this order:
 | Peak | `IDXGIOutput6::GetDesc1` `MaxLuminance` of the output with the largest overlap (`MonitorFromWindow`) | Setting, default 1000 nits |
 | HDR on | `ADVANCED_COLOR_INFO_2` `activeColorMode == HDR` (24H2), else DXGI colour space G2084/P2020 | An HDR colour space is listed |
 
-- `Platform` reads the Windows values itself through `LibraryImport`, whatever library owns the window. This is the same source SDL3 uses, and GLFW reports neither value.
+- `Platform` reads the Windows values itself through `LibraryImport`, whatever library owns the window. This is the same source SDL3 uses, and GLFW reports neither value. They reach the renderer as `IWindow.Display` (`DisplayInfo`), and `WindowChanges.DisplayChanged` marks a change ([platform.md](platform.md#windows-and-displays)).
 - Both stay user settings that default to the OS values. The UI is drawn at paper white, times a UI brightness setting.
 - scRGB 1.0 is 80 nits on every OS. Paper white is always our own nits value, never "1.0".
 

@@ -5,7 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasEngine.Testing;
 
-/// <summary>Runs an app headless with fake time, and runs its Ticks on the test's thread as <see cref="Advance"/> moves time.</summary>
+/// <summary>Runs an app headless with fake time, and runs its Ticks and Frames on the test's thread as <see cref="Advance"/> and <see cref="RunFrame"/> move time.</summary>
 /// <remarks>
 /// The app always hosts an Authority. It gets a <see cref="FakeTimeProvider"/>, no console logging, and one
 /// <see cref="GameContext.Simulation"/> worker at normal priority, which the configure callback can change. Ticks run
@@ -76,6 +76,24 @@ public sealed class TestHost : IDisposable
             Time.Advance(step);
             remaining -= step;
         }
+    }
+
+    /// <summary>The app's client, when the test used <c>UseClient(...)</c>: its Frame Systems, Frame count and the Local Player's Actions.</summary>
+    /// <exception cref="InvalidOperationException">The app runs no client.</exception>
+    public Client Client => Game.Client;
+
+    /// <summary>Moves time forward by <paramref name="delta"/>, running the Ticks that fall due, then runs one Frame on this thread.</summary>
+    /// <remarks>
+    /// Frames and Ticks interleave as in a game, but deterministically: every Tick due before the Frame runs first. The
+    /// Frame polls the input sources, such as a <see cref="Core.Actions.ScriptedInput"/>, updates Actions, applies Asset loads
+    /// and runs the Frame Systems. A Frame or Tick System's exception is thrown here.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The app runs no client: call <c>builder.UseClient(...)</c> in the configure callback.</exception>
+    public void RunFrame(TimeSpan delta)
+    {
+        var client = Client;
+        Advance(delta);
+        client.RunFrame();
     }
 
     /// <summary>Disposes the app.</summary>

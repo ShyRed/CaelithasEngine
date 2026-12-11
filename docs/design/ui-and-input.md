@@ -1,6 +1,6 @@
 # UI and input
 
-Status: designed; Actions built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
+Status: designed; Actions and Platform built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
 
 A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGui with custom controls and a Skin that owns all styling. Every screen works with mouse, keyboard and gamepad, shows the right **Glyphs**, stays readable in HDR, and can be placed on a VR panel. Gameplay code reads **Actions**, never devices.
 
@@ -29,7 +29,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 
 ### Platform (`CaelithasEngine.Platform`)
 
-Owns windows (several at once), displays (size, refresh, scale, HDR state, paper white and peak; sources per OS in [hdr-output.md](hdr-output.md#paper-white-and-peak)), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs. Everything is behind one `IPlatform` seam with one SDL3 adapter ([ADR 0020](../adr/0020-sdl3-for-platform.md)) and a fake for tests. The window interface carries the text-input area (start, stop, caret rectangle) so IME candidate windows sit at the caret. Platform events are polled once per frame on the main thread. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Window and device events enter the frame as plain structs, so the Actions layer is testable with a fake platform.
+Owns windows, displays (size, refresh, scale, HDR state, paper white and peak), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs, behind one `IPlatform` seam with an SDL3 adapter ([ADR 0020](../adr/0020-sdl3-for-platform.md)) and a fake for tests. Its events are polled once per Frame on the main thread and reach Actions as `DeviceEvent` structs. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Design, focus-loss rule, key labels, text input and units: [platform.md](platform.md).
 
 ### Actions (Core)
 
