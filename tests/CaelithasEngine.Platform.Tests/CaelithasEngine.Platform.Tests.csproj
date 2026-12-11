@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+  </ItemGroup>
+</Project>
