@@ -105,6 +105,7 @@ int n = scene.RayMaterials(listener, emitter, crossed);                 // audio
 - Different `PhysicsSystem` allocator or defines between BRUTAL and our build break saves: pin one binary and check on start.
 - Character on a rotating ship interior drifts: use the ground body's velocity and a fixed reference step.
 - Jolt's own worker threads can fight engine workers: see open questions.
+- BRUTAL's Jolt `Managed*` callback classes (filters, listeners) find overrides by reflection. Under NativeAOT a subclass is a trim warning, and with the warning ignored the callback is silently never called. Each subclass needs `[DynamicDependency(All, typeof(...))]` and a targeted suppression, pinned by a NativeAOT test that the callback fires ([ADR 0009](../adr/0009-aot-and-trimming-first.md#m0-spike-result)).
 
 ## Debug Views and tests
 
