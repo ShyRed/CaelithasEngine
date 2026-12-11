@@ -1,4 +1,5 @@
 using Brutal.Concurrency.Jobs;
+using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Core.Hosting;
@@ -15,11 +16,18 @@ public sealed class GameContext
     private readonly JobScheduler? _frame;
 
     internal GameContext(
-        IReadOnlyList<string> args, TimeProvider time, ILoggerFactory logging, ProcessRoles roles, JobScheduler? simulation, JobScheduler? frame)
+        IReadOnlyList<string> args,
+        TimeProvider time,
+        ILoggerFactory logging,
+        AppSettings settings,
+        ProcessRoles roles,
+        JobScheduler? simulation,
+        JobScheduler? frame)
     {
         Args = args;
         Time = time;
         Logging = logging;
+        Settings = settings;
         Roles = roles;
         _simulation = simulation;
         _frame = frame;
@@ -33,6 +41,9 @@ public sealed class GameContext
 
     /// <summary>The app's one logger factory. BRUTAL's own messages arrive in it under <c>Brutal.*</c> categories.</summary>
     public ILoggerFactory Logging { get; }
+
+    /// <summary>The app's settings, loaded before any Feature starts. Features take their sections in <c>Start</c>.</summary>
+    public AppSettings Settings { get; }
 
     /// <summary>What this process runs, from the Features in use.</summary>
     public ProcessRoles Roles { get; }
