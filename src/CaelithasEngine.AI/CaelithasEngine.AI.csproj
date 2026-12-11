@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>OpenAI-compatible language model client and ComfyUI image client, behind seams. Model output is treated as untrusted data.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+  </ItemGroup>
+</Project>

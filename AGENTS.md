@@ -1,0 +1,71 @@
+# AGENTS.md
+
+Guidance for AI agents (and humans) working in this repository. Claude Code reads it through `CLAUDE.md`.
+
+## Project
+
+CaelithasEngine: a code-first 3D engine in C# (.NET 10, `net10.0` only) on the BRUTAL framework, for Windows x64 and Linux x64. It ships as NuGet packages `CaelithasEngine.*`. The design phase is done; the code is a skeleton. Build order: `docs/design/roadmap.md`.
+
+## Orientation
+
+- **Vocabulary:** `GLOSSARY.md`. Use its bold terms in code, docs, commits and issues, never its _Avoid_ words. When a new term settles, add it there.
+- **Design:** `docs/README.md` indexes every design doc. Read `docs/design/architecture.md` before a change that crosses packages or threads, and `docs/design/api-guidelines.md` before adding public API. Otherwise read only the doc for your area.
+- **Decisions:** `docs/adr/`. Respect them. A change that contradicts one supersedes it with a new ADR in the same change.
+- **Locating code:** use `grep -n` plus line ranges, not whole files. Use an exploring subagent when orientation needs more than about five files.
+
+## Hard rules
+
+- **Package layers** (`docs/design/architecture.md`, "Package layers") are enforced by `tests/CaelithasEngine.Architecture.Tests`. Headless packages never touch GPU, window, audio or microphone code.
+- **Hot paths allocate nothing:** per frame, tick, entity, packet or Surface Chunk. No LINQ, capturing lambdas, boxing, `params` or string building there. No `async`/`await` in the frame or tick.
+- **One owner thread per piece of state.** Workers get immutable inputs and return results through queues.
+- **AOT and trim safe:** no reflection, no `Reflection.Emit`, source-generated JSON and logging only.
+- **Generators are pure** (ADR 0006): output depends only on the Recipe and the Generator version. Use the restricted arithmetic. A change in output bumps the version and updates its golden tests in the same change.
+- **Stack memory is not zeroed** (`SkipLocalsInit` in every project): write or `Clear()` a `stackalloc` buffer before reading it.
+- **BRUTAL conventions:** read `brutal-conventions.md` in the `ahwoo.brutal.core` NuGet package before touching BRUTAL types. `Ptr<T>` is a view and `PtrOwner<T>` owns. `[Fixed]` spans never escape. Use stock exception types only.
+- **Licences:** add only dependencies and Assets whose licence lets games ship commercially. Record the Provenance of every shipped Asset. Never copy content from other games.
+
+## Tests
+
+Policy and reasons: `docs/design/testing-and-ci.md`. In short:
+
+- Test **behaviours** of a package's public interface, never single methods or classes. Use real internals, and fakes only at GPU, window, audio, network, clock and filesystem edges. Assert on results, not calls.
+- **Extend before adding:** add a theory row or an assertion to the nearest existing test first. Aim for about one new test method per behaviour changed. More than five in one change needs a stated reason.
+- **Never test** private members, trivial getters, records or constructors, framework or BRUTAL behaviour, generated code, or "does not throw". Use one property or golden test instead of many examples.
+- A bug fix gets one regression test at the highest seam where the bug shows. Delete tests that only break on refactors.
+- Never skip, loosen or delete a failing test to get green unless the requirement changed, and say so.
+- Tests are small: no GPU, window, audio device, microphone, network or sleeps, and nothing over 1 s without the `Slow` trait. Never wait on the clock: use `Eventually.Until` and fake time.
+- Finish by running `dotnet test` and quoting its summary line.
+
+## Commands
+
+```bash
+dotnet build                          # whole solution, warnings are errors
+dotnet test                           # Microsoft.Testing.Platform (global.json)
+dotnet run --project samples/CaelithasKingdoms/CaelithasKingdoms.Game
+dotnet restore --force-evaluate       # after changing Directory.Packages.props; commit the lock files
+```
+
+- Package versions live only in `Directory.Packages.props`. A `<PackageReference>` has no `Version`.
+- Build output goes to `artifacts/`.
+- `dotnet test` exits with code 8 when a test project has zero tests. That is intentional: add a test.
+
+## Docs discipline
+
+- Docs record decisions, constraints, reasons and budgets. Mechanics go in XML doc comments, and the doc names the type.
+- Update the design doc or ADR in the same change as the code that changes a decision.
+- Aim for docs under 12 KB, and split one that grows past 16 KB. Add any new file to `docs/README.md`.
+
+## Git
+
+- Conventional Commits: `<type>(<scope>): <description>`, with the package or area as scope, such as `feat(universe): add Kepler rails`.
+- One logical change per commit. A `!` marks breaking changes, including Generator output changes.
+
+## Effort for subagents
+
+| Effort | Model | Work |
+| --- | --- | --- |
+| low | small/fast (e.g. Haiku or Sonnet) | Inventories, searches, running a command and reporting its output, mechanical edits |
+| medium | default (e.g. Sonnet) | Building to a written plan, tests, docs, research write-ups, fixes a review names |
+| high | strongest (e.g. Opus) | Design judgement, integration, hard diagnosis, adversarial review and its verification |
+
+Pick the lower level when unsure, and rerun one level higher only if the result fails review. Never run heavy jobs (build, tests, bench, game) at the same time.

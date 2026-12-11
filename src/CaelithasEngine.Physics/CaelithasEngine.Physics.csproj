@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Jolt physics per Zone: characters, Vehicles, flight model, Mounts and Seats, buoyancy and queries.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.Jolt" />
+  </ItemGroup>
+</Project>

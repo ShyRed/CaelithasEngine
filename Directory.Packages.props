@@ -1,0 +1,78 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <!--
+    BRUTAL framework (https://github.com/ahwootech/BRUTAL), BRUTAL License v1.0 (ADR 0001).
+    Every library is versioned independently; keep them on the same release train.
+  -->
+  <ItemGroup Label="BRUTAL - foundation">
+    <PackageVersion Include="Ahwoo.BRUTAL.Core" Version="2026.10.4" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Interop" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Memory" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Collections" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Strings" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Maths" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Numerics" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Concurrency" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Logging" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Localization" Version="2026.10.3" />
+  </ItemGroup>
+
+  <ItemGroup Label="BRUTAL - platform, rendering, audio, networking, physics">
+    <PackageVersion Include="Ahwoo.BRUTAL.Glfw" Version="2026.10.5" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Sdl" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Vulkan" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Abstractions" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Vulkan.Vma" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Slang" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.ImGui" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.ImGui.Backends" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Texture" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Ktx" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Gltf" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.MeshOptimizer" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.OpenAl" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.RakNet" Version="2026.10.3" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Jolt" Version="2026.10.4" />
+  </ItemGroup>
+
+  <ItemGroup Label="Logging">
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Build">
+    <PackageVersion Include="MinVer" Version="6.0.0" />
+  </ItemGroup>
+
+  <!--
+    Microsoft.NET.ILLink.Tasks holds the trim and AOT analyzers (IsAotCompatible). The SDK references it implicitly at
+    the version it bundles, so without pinning, every SDK update would rewrite the lock files and fail a locked-mode
+    restore on another SDK. It can't be a PackageVersion (NU1009); Directory.Build.targets applies this version.
+  -->
+  <PropertyGroup>
+    <ILLinkTasksVersion>10.0.10</ILLinkTasksVersion>
+  </PropertyGroup>
+
+  <!--
+    Microsoft.DotNet.ILCompiler (NativeAOT) is the same story: PublishAot adds it implicitly at the SDK's bundled
+    version. This also fixes the matching NativeAOT runtime pack. Bump it on purpose, together with the lock files.
+  -->
+  <PropertyGroup>
+    <ILCompilerVersion>10.0.14</ILCompilerVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="NSubstitute" Version="6.2.0" />
+    <PackageVersion Include="NSubstitute.Analyzers.CSharp" Version="1.0.17" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.3" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CrashDump" Version="2.5.3" />
+  </ItemGroup>
+</Project>

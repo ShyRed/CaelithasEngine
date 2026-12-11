@@ -1,0 +1,123 @@
+<Project>
+  <!--
+    Settings shared by every project in the repository.
+    Library/app specifics live in Directory.Build.targets, test settings in tests/Directory.Build.props.
+  -->
+
+  <!-- Language & framework -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- BRUTAL is pointer-heavy (Ptr<T>, PtrOwner<T>, native interop). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Features>strict</Features>
+    <NeutralLanguage>en</NeutralLanguage>
+    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
+    <AssemblyName>$(MSBuildProjectName)</AssemblyName>
+  </PropertyGroup>
+
+  <!-- Code quality -->
+  <PropertyGroup>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Required for IDE0005 (unnecessary usings) and for the XML docs shipped in packages. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- CS1591 (missing XML docs) is re-enabled for packages in Directory.Build.targets once APIs exist. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Build output & reproducibility -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <DebugType>portable</DebugType>
+    <IsPackable>false</IsPackable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!--
+      SourceLink is off: this repository uses the SHA-256 git object format and Microsoft.SourceLink.GitHub rejects
+      64-character commit ids (SourceRoot.RevisionId). Re-enable when SourceLink supports SHA-256 repositories.
+    -->
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+
+  <!-- NuGet -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+  </PropertyGroup>
+
+  <!--
+    A new advisory must not turn every build red overnight: vulnerable-package warnings stay warnings, and only the
+    nightly audit job (-p:AuditPipeline=true) fails on them (docs/design/testing-and-ci.md).
+  -->
+  <PropertyGroup Condition="'$(AuditPipeline)' != 'true'">
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(AuditPipeline)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Performance -->
+  <PropertyGroup>
+    <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
+    <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+    <TieredCompilation>true</TieredCompilation>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <!-- Engine packages (everything under src/) -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/src/'))">
+    <IsEnginePackage>true</IsEnginePackage>
+    <IsPackable>true</IsPackable>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+    <Authors>Pascal Richter and CaelithasEngine contributors</Authors>
+    <Copyright>Copyright (c) 2026 Pascal Richter and CaelithasEngine contributors</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ShyRed/CaelithasEngine</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ShyRed/CaelithasEngine</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>game-engine;gamedev;vulkan;procedural;brutal</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <!-- Checks package layout on pack; add PackageValidationBaselineVersion after the first release to catch API breaks. -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <!-- Versions come from git tags (MinVer); all engine packages share one version. -->
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerDefaultPreReleaseIdentifiers>alpha.0</MinVerDefaultPreReleaseIdentifiers>
+  </PropertyGroup>
+
+  <!-- Samples (everything under samples/): shipped as example apps, never packed. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/samples/'))">
+    <IsSampleProject>true</IsSampleProject>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <!-- Developer tools (everything under tools/): built and tested with the solution, never shipped. -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tools/'))">
+    <IsToolProject>true</IsToolProject>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsEnginePackage)' == 'true' or '$(IsToolProject)' == 'true' or '$(IsSampleProject)' == 'true'">
+    <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+    <!-- Lets NSubstitute (Castle.DynamicProxy) substitute internal interfaces. -->
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IsEnginePackage)' == 'true'">
+    <PackageReference Include="MinVer">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <None Include="README.md" Pack="true" PackagePath="\" Condition="Exists('README.md')" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>In-game Editor: Debug Views, inspectors, Recipe editor with Generator previews, gizmos and AI assist. Removable by a trimming feature switch.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Audio/CaelithasEngine.Audio.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <ProjectReference Include="../CaelithasEngine.AI/CaelithasEngine.AI.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,141 @@
+# Animation
+
+Status: designed, nothing built yet · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+
+Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Package | New headless `CaelithasEngine.Animation` (Core, Universe, Procedural data types); Rendering depends on it | The Authority needs poses; rendering must not own them |
+| Formats | glTF skins and clips via BRUTAL Gltf, baked to a compressed clip in the **Asset Cache** | One import path |
+| Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [architecture.md](architecture.md#threading) |
+| Graphs | Blend trees and a small code-first state machine | No visual graph |
+| IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
+| Locomotion | Procedural gait from the Generator's `Gait` | A seed makes a body with no clips |
+| Vehicles | Parts driven by pure functions of physics state | Visual only |
+| Network | Derived from movement state; only Montage ids replicate | Bandwidth, one source of truth |
+| Detail Levels | Update rate by screen size; Impostors static; optional vertex animation textures | Thousands of animated things |
+
+## Goals and non-goals
+
+- Goals: one pose model for people, creatures and machines; Authority-side hit poses without a GPU; about 100 animated characters per View in a few ms of worker time (to measure).
+- Non-goals: a visual graph editor, motion matching, ragdoll tuning (see [physics.md](physics.md); Animation only hands over and takes back a pose), cloth and hair, facial capture.
+
+## Design
+
+### Package and data flow
+
+`CaelithasEngine.Animation` holds `Skeleton`, `Clip`, `Pose`, blend nodes, state machines, IK, gait and vehicle drivers, and never touches the GPU. The creature Generator's `Rig` and `Gait` are plain data types in Procedural that Animation consumes. Foot placement queries Physics directly (Animation → Procedural, Physics in [architecture.md](architecture.md)), so `UseAnimation()` needs no wiring.
+
+Per frame: movement state (speed, turn, grounded, Seat, Montage ids) is the input; the `Frame` scheduler evaluates poses in parallel batches; model-space bone matrices go into the **Extract** and Rendering skins on the GPU ([rendering.md](rendering.md)). The Authority runs the same code on `Simulation`, only for entities with bone-bound hit shapes and only when a hit test or history needs them.
+
+### Clips and runtime model
+
+- Import: glTF 2.0 skins and channels via BRUTAL Gltf; a bake resamples to 30 Hz, drops redundant keys and quantises, cached by file hash plus bake version. Clips carry named events (footstep, hit window) that fire once per crossing, also across loops and jumps.
+- Root motion is a separate track, per clip "apply" or "ignore". In networked play it feeds the movement step as a desired delta, so prediction can replay it.
+- Skeletons hold up to 256 bones (default cap 128 characters, 64 creatures), parents before children: evaluation is one linear pass. `Pose` is SoA; each worker owns a pose arena reset per frame, with no heap allocation after warm-up.
+- Budget (default, to measure): 25 bones, 3 layers, one IK pair under 20 microseconds per character on one core.
+
+### Blending, layers and state machines
+
+- Nodes: `Clip`, `Blend1D` (speed), `Blend2D` (direction), `Additive`, `Layer` (bone mask, weight), `Mirror`. Transitions cross-fade, with an inertialising option.
+- Layers use named bone masks (upper body, arms, head). Montages are one-shot clips on a layer with blend in and out; the machine resumes after.
+- State machines are code-first: transitions are static lambdas over a game-defined parameter struct (no string lookups, no allocation). More than about 12 states means split into layers.
+
+### IK
+
+| Solver | Use |
+| --- | --- |
+| Two-bone | Arms and legs with two segments; pole vector |
+| FABRIK, CCD fallback | Spines, tails, tentacles, legs with three or more segments |
+| Look-at | Head, eyes, turrets; angle limits |
+| Foot placement | Probe under each foot, lower the pelvis by the lowest offset, tilt foot to the normal |
+
+Foot probes run at most once per foot per frame through a Physics ray query, smoothed (critically damped). Entities beyond 25 m skip IK. Order: animation, root and pelvis, limbs, look-at.
+
+### Procedural locomotion for generated creatures
+
+The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
+
+At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved with two-bone or FABRIK and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-and-mounts)); leg motion is visual only.
+
+### Vehicles and machines
+
+`WheelDriver`, `RotorDriver`, `ControlSurfaceDriver` and `TrackDriver` are pure functions of replicated Vehicle state (wheel spin, suspension travel, throttle, deflection) and the render clock, so remote Vehicles need no extra data. Fast rotors blend to a blur proxy. Gear and doors are two-state machines with an Montage id.
+
+### Speech and faces (optional)
+
+If Speech carries timing ([audio.md](audio.md#speech)), a `VisemeTrack` maps phonemes to 8 visemes and drives blend shapes or the jaw; without timing, amplitude drives the jaw. Off by default; never runs on a Dedicated Server.
+
+### Detail Levels
+
+| Level | Condition (default, to measure) | Update |
+| --- | --- | --- |
+| Full | Larger than about 10% of screen height | Every frame, IK on |
+| Half | 3% to 10% | Every 2nd frame, IK off past 25 m, interpolated between updates |
+| Quarter | 1% to 3% | Every 4th frame, fewer bones (rig Detail Level), no IK |
+| Frozen | Smaller than 1% or outside every View | Pose held; time still advances so phase is right on return |
+| Impostor | Impostor Detail Level | Does not animate; the baked Impostor is static ([rendering.md](rendering.md#detail-levels-and-impostors)) |
+
+The level is chosen from the largest screen size across all **Views** (splitscreen and VR eyes included), with hysteresis, and updates are staggered by entity id. Optional vertex animation textures bake a gait cycle for far herds: the GPU samples it per instance with a phase offset, so a draw costs no CPU pose work.
+
+### Networking
+
+- Not replicated: poses, bones, gait phase, IK. Replicated: explicit Montage ids (e.g. "reload", "mount") with a start time on the shared clock, on `Events`; a late joiner gets the active Montage and its offset.
+- Remote entities animate from the interpolated state at the render clock ([networking.md](networking.md#interpolation)), so feet and Vehicles match drawn positions.
+- Hitbox poses: the Authority evaluates only entities with bone-bound hit shapes at tick rate from the same replicated inputs, and stores bone transforms in the 500 ms history ([networking.md](networking.md#lag-compensation)). Client poses never decide a hit.
+
+### Rendering side
+
+GPU compute skinning (4 weights) writes one skinned-vertex buffer per frame, shared by shadow, depth and colour passes. Bone matrices come from the Extract through a ring buffer; only changed entities upload.
+
+## API sketch
+
+```csharp
+var machine = new AnimMachine<Move>("locomotion")        // Move: game-defined parameter struct
+    .State("idle", clips["idle"])
+    .State("run", new Blend1D(p => p.Speed, (0f, clips["walk"]), (6f, clips["run"])))
+    .Transition("idle", "run", when: p => p.Speed > 0.2f, fade: 0.15f)
+    .Transition("run", "idle", when: p => p.Speed < 0.1f, fade: 0.2f);
+
+var rig = world.Spawn(skeleton)
+    .WithLayers(machine,
+                Layer.Upper(masks.UpperBody),            // actions play here
+                new FootPlacement(feet: ["foot.L", "foot.R"]),
+                new LookAt("head", limit: 70f));
+
+rig.Play(Montage.Named("reload"));                         // replicated as an Montage id
+
+// Generated creature: gait comes from the Generator output
+var horse = creatureGenerator.Generate(recipe);
+world.Spawn(horse.Mesh, horse.Rig)
+     .WithGait(horse.Gait, ik: IkSolver.Fabrik);          // speed-matched, 2 to 8+ legs
+
+app.UseAnimation(a => a.IkDistance = 25f);
+```
+
+## Gotchas we design around
+
+- Foot sliding: gait advances by distance, not time; clips use a speed-matched `Blend1D` with phase-synchronised cycles.
+- IK popping on stairs: smooth targets, clamp the pelvis offset, hold the foot in stance.
+- Root motion fights prediction: it is a movement input and never moves a transform.
+- Riders and passengers follow the Vehicle or Mount pose on the same render clock, or they judder.
+
+## Debug Views and tests
+
+- **Debug Views**: skeleton draw (bones, axes, names), pose timings per entity and per job batch, IK targets and ground probe hits, gait phase per leg, Detail Level colouring and update rates, hitbox poses (Authority versus client), bone count and skinning cost, active Montages.
+- Tests: golden pose hashes; blend identity (weight 0 and 1); stance feet have zero ground speed for 2, 4, 6 and 8 legs over a seed range; allocation tests for pose evaluation and state machines; lag-compensated hit on a moving character; Dedicated Server run with no rendering; benchmark of 100 and 1000 characters.
+
+## Open questions
+
+- Port ozz-animation (BSD-style, proven runtime and offline) or write our own? Spike: port the sampling core and compare cost and size.
+- ACL (Animation Compression Library, MIT) versus our own quantiser: compare size and decode time on 50 clips; licence and AOT fit.
+- How many Authority-side animated entities fit the tick budget (to measure)?
+- Vertex animation textures: at what vertex and frame count does memory beat CPU poses?
+
+## Sources
+
+- [procedural.md](procedural.md), [physics.md](physics.md), [networking.md](networking.md), [rendering.md](rendering.md), [architecture.md](architecture.md).
+- ozz-animation, ACL and glTF 2.0 specification (primary sources, to verify licences and details before adoption).

@@ -1,0 +1,31 @@
+# CaelithasEngine
+
+> Code-first C# (.NET 10) 3D game engine on the BRUTAL framework: universe-scale coordinates, pluggable planet Surfaces, procedural Generators with Detail Levels and Impostors, Vulkan rendering (PBR, Shading Presets, HDR, VR), Jolt physics, RakNet multiplayer with Interest management, Room Acoustics and Voice Chat, ImGui UI, and an optional in-game Editor. AOT and trimming ready. MIT licence, plus BRUTAL's attribution terms.
+
+## Start here
+- [Glossary](GLOSSARY.md): the vocabulary used in all code and docs
+- [Overview](docs/design/overview.md): goals, principles, packages, what a game looks like
+- [Architecture](docs/design/architecture.md): layers, threading, frame and tick, memory, testing
+- [API guidelines](docs/design/api-guidelines.md): how the public API is shaped and named
+
+## Design by area
+- [Universe](docs/design/universe.md)
+- [Procedural](docs/design/procedural.md)
+- [Assets](docs/design/assets.md)
+- [Rendering](docs/design/rendering.md)
+- [Physics](docs/design/physics.md)
+- [Animation](docs/design/animation.md)
+- [Networking](docs/design/networking.md)
+- [Audio](docs/design/audio.md)
+- [UI and input](docs/design/ui-and-input.md)
+- [Gameplay](docs/design/gameplay.md)
+- [Generative AI](docs/design/generative-ai.md)
+- [Editor and tools](docs/design/editor-and-tools.md)
+- [Testing and CI](docs/design/testing-and-ci.md)
+- [Sample game](docs/design/sample-game.md)
+- [Roadmap](docs/design/roadmap.md)
+
+## Optional
+- [Decisions (ADRs)](docs/adr/)
+- [Research notes](docs/research/)
+- [Agent guide](AGENTS.md)

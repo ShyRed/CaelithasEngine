@@ -1,0 +1,178 @@
+# Nightly: everything too slow for pull requests (docs/design/testing-and-ci.md, "CI and CD").
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 2 * * *' # 02:17 UTC, off the top of the hour to avoid queue peaks
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
+
+jobs:
+  # Full suite on both OSes, including Slow tests. Quarantined tests run separately below.
+  full-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - run: >-
+          dotnet test --no-build -c Release ${{ env.RESULTS }}
+          --filter-not-trait Category=Gpu --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-tests-${{ matrix.os }}
+          path: artifacts/TestResults/**
+          retention-days: 14
+
+  # GPU tests and Scripted Runs on Mesa lavapipe (software Vulkan). A missing Vulkan adapter is a failure, never a skip.
+  gpu-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Install Mesa lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools xvfb
+          vulkaninfo --summary | tee vulkaninfo.txt
+          grep -qi "llvmpipe\|lavapipe" vulkaninfo.txt
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      # Exit code 8 means "no tests ran": accepted until the first GPU tests exist (roadmap M1).
+      - run: >-
+          xvfb-run -a dotnet test --no-build -c Release ${{ env.RESULTS }}
+          --filter-trait Category=Gpu --ignore-exit-code 8
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-tests
+          path: |
+            artifacts/TestResults/**
+            artifacts/screenshots/**
+          retention-days: 14
+
+  # The samples must stay NativeAOT-publishable on both OSes (ADR 0009).
+  aot-publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Publish samples as NativeAOT (trim and AOT warnings are errors)
+        shell: bash
+        run: |
+          for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
+            dotnet publish "samples/CaelithasKingdoms/$app" -c Release -r ${{ matrix.rid }} -o "artifacts/aot/$app"
+          done
+      - name: Smoke-run the Dedicated Server
+        shell: bash
+        run: |
+          exe=artifacts/aot/CaelithasKingdoms.DedicatedServer/CaelithasKingdoms.DedicatedServer
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe"
+
+  # Vulnerable packages fail here, not in every pull request.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode -p:AuditPipeline=true
+
+  # Mutation testing on code changed in the last day. Starts once stryker-config.json exists (spike in M0).
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: hashFiles('stryker-config.json') != ''
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - if: hashFiles('stryker-config.json') != ''
+        run: dotnet tool restore
+      - name: Stryker.NET on code changed since yesterday's main
+        if: hashFiles('stryker-config.json') != ''
+        shell: bash
+        run: |
+          base=$(git rev-list -n 1 --before="25 hours ago" origin/main || true)
+          if [ -z "$base" ]; then echo "No baseline commit; skipping."; exit 0; fi
+          dotnet stryker --config-file stryker-config.json --since:"$base"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && hashFiles('stryker-config.json') != ''
+        with:
+          name: mutation-report
+          path: StrykerOutput/**/reports/**
+          retention-days: 30
+
+  # Quarantined tests still run so we can see when they are fixed; they never fail the night.
+  quarantine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - run: >-
+          dotnet test --no-build -c Release ${{ env.RESULTS }}
+          --filter-trait Category=Quarantine --ignore-exit-code 8

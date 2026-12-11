@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Sessions, Authority, the Transport seam and loopback Transport, Replication, Interest, prediction and Voice Chat routing.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+  </ItemGroup>
+</Project>

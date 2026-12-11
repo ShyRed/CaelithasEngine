@@ -1,0 +1,27 @@
+# Docs
+
+Every design doc, by area. Status lines at the top of each doc say what is designed and what is built.
+
+| Doc | Covers |
+| --- | --- |
+| [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
+| [design/architecture.md](design/architecture.md) | Package layers, app host, worlds, threading, frame and tick, memory, testing, repo layout |
+| [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
+| [design/universe.md](design/universe.md) | Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
+| [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |
+| [design/assets.md](design/assets.md) | Formats, import and cooking, the Asset Cache, streaming, Provenance |
+| [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
+| [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
+| [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
+| [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
+| [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |
+| [design/ui-and-input.md](design/ui-and-input.md) | Platform, Actions, Glyphs, UI kit and Skins, usability rules, multi-window |
+| [design/gameplay.md](design/gameplay.md) | Pathfinding, Dialogue, Stats, interaction, inventory, behaviour, saves |
+| [design/generative-ai.md](design/generative-ai.md) | Language model and ComfyUI clients, safety, in-game and in-Editor uses |
+| [design/editor-and-tools.md](design/editor-and-tools.md) | The Editor, Debug Views, Scripted Runs, testing helpers, Bench and Preview tools |
+| [design/testing-and-ci.md](design/testing-and-ci.md) | What to test and never test, test budgets, CI and release pipelines |
+| [design/sample-game.md](design/sample-game.md) | CaelithasKingdoms, the showcase |
+| [design/roadmap.md](design/roadmap.md) | Milestones, spikes and sample slices |
+
+- [adr/](adr/): decisions that are hard to reverse, one per file.
+- [research/](research/): cited research behind the decisions. Claims tagged [M] still need checking against their source.

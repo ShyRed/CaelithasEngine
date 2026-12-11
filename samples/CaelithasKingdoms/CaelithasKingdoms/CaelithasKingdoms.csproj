@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>CaelithasKingdoms sample: rules, Recipes, Dialogue and content shared by the game and the Dedicated Server.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <ProjectReference Include="../../../src/CaelithasEngine.AI/CaelithasEngine.AI.csproj" />
+  </ItemGroup>
+</Project>

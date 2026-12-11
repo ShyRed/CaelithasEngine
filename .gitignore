@@ -424,3 +424,11 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# CaelithasEngine
+private/
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+# Engine caches (shader, generated assets) created by samples and tests
+.caelithas-cache/

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, and the Surface and Atmosphere seams.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+  </ItemGroup>
+</Project>

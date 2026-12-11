@@ -1,0 +1,149 @@
+# Procedural content
+
+Status: designed, nothing built yet · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+
+The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Framework | `Generator<TRecipe, TOutput>`, Recipe, Seed and exact maths (`DetMath`) live in **Core**; Procedural holds building blocks and built-in Generators | Universe and AI use the same contract without depending on Procedural |
+| Purity | Output depends only on Recipe + Generator version ([ADR 0006](../adr/0006-pure-deterministic-generators.md)) | Cache, any-thread, regenerate instead of save, send Recipe not result |
+| Recipe | A readonly record struct per Generator. JSON via source generators, or built in C#. Cache key = SHA-256 of canonical bytes, truncated to 128 bits | One value to save, send, diff, preview and key a cache |
+| Seeds | Child Seed = keyed hash of (parent Seed, string key). Hot per-instance seeds use SplitMix64 mixing of (Seed, index) | No shared random source |
+| Arithmetic | `+ - * /`, compares, floor/ceil/abs/min/max/clamp, sqrt. No FMA. Exact `sin/cos/exp/log/pow` from Core | Transcendentals differ across CPU/OS/runtime |
+| Detail Levels | Every mesh Generator returns N levels (default 4) plus an Impostor request, within per-level budgets | Renderer never has to simplify at run time |
+| Impostors | Generator describes, Renderer bakes on GPU (octahedral), result cached | Baking needs a GPU; Procedural stays headless |
+| Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
+| Caching | Asset Cache, content-addressed by Recipe hash ([assets.md](assets.md)) | Same key means same bytes |
+| Execution | `Generation` scheduler, nearest-first, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
+| Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code | What you preview is what ships |
+
+## Goals and non-goals
+
+- A game with no authored art can still show a forest, a village, a creature and its footsteps.
+- Same Recipe, same bytes, on every supported machine.
+- Not a node-graph authoring tool: graphs are C# and data Recipes.
+- Not AI content: Generators are algorithms ([ADR 0006](../adr/0006-pure-deterministic-generators.md)).
+
+## Design
+
+### Generator and Recipe
+Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token, a scratch allocator and a progress budget; it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
+
+- **Version** is an integer bumped in the same change that alters any output. Golden tests pin output hashes for fixed Recipes per Generator and per stage (skeleton, mesh, each level, each map); a failing golden without a version bump fails CI.
+- **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. Canonical serialisation sorts fields by declaration order and writes floats as raw bits, so the key never depends on JSON formatting.
+- The cache key is `hash(Generator Id, Version, Recipe bytes, input Asset hashes)`. Do not hash pointers or timestamps.
+
+### Seeds and determinism
+Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899.
+
+Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core provides exact functions. Output that is purely visual and not fed back (colour variation, wind weights) may still use the rules, because it is cheap to comply; GPU-only detail noise may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). Other rules:
+
+- Fixed iteration order; parallel work splits and merges by index; no `Dictionary` order, no `Parallel.For` reductions.
+- `[module: SkipLocalsInit]` is on, so `stackalloc` memory is cleared or written before it is read.
+- A cross-platform CI job runs every golden test on Windows and Linux.
+
+### Building blocks
+- **Noise** (`CaelithasEngine.Procedural.Noise`): value, gradient (Perlin), simplex, cellular (Worley, F1/F2), fBm, ridged, domain warp. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
+- **SDF and mesh ops**: primitives, smooth union/subtract, marching or dual contouring to mesh, plus weld, normals, tangents, UVs, bend and twist, merge, simplify (BRUTAL's MeshOptimizer, run in a pure wrapper).
+- **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
+- **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
+- **Scatter**: see below.
+
+### Scatter
+Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope and biome masks. It is order-independent and pulled: a tile reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
+
+- **CPU Scatter is authoritative** for anything with collision or gameplay meaning (trees, rocks, bushes that block, harvestables). Rendering draws those instances from the CPU result, uploaded per Surface Chunk ([rendering.md](rendering.md)).
+- **GPU Scatter is for visual-only instances** (grass, flowers, small debris, ground cover). It uses the same integer hash, so it is stable, but never feeds gameplay. Where it must match the CPU (grass suppressed under trees), a parity probe checks.
+
+### Terrain Generator
+`TerrainSurface` is an `ISurface` ([universe.md](universe.md)) built by a Recipe (Seed, radius, water fraction, plate count, climate inputs from the body's Rails and star, erosion budget). All stages that decide collision or gameplay are CPU-deterministic with exact maths; output is a per-body coarse **body map** (cube-sphere height, drainage, climate, default 6×1024², to measure) cached in the Asset Cache, plus pure noise detail per Surface Chunk.
+
+1. **Continents**: seeded plates on the sphere (Voronoi by direction), each continental or oceanic; collisions raise ridge lines, rifts and trenches; fBm, ridged and domain-warped noise break up the shapes. Sea level is chosen to hit the water fraction.
+2. **Erosion**: on the body map, thermal (talus relaxation) and hydraulic (stream-power incision along flow, deposition downstream) in fixed iteration order. GPU erosion may add visual-only detail (normals, albedo) and never feeds back into heights or collision.
+3. **Rivers and lakes**: flow accumulation after depression filling gives the river network; discharge sets width; filled depressions become lakes. Both are exposed through `ISurface.Liquid` and feed water rendering, buoyancy and audio ([rendering.md](rendering.md#water)).
+4. **Biomes**: temperature (latitude from the rotation axis, altitude lapse, star flux), humidity (distance to water, wind, rain shadow) and altitude select a biome from a Whittaker-style table. The biome sets the `MaterialId` and Scatter rules per Surface Chunk.
+5. **Far estimates**: `Estimate(NodeId)` reads the body map directly (mean height, albedo, water fraction), with no Surface Chunk build.
+
+### Detail Levels and Impostors
+The contract every mesh Generator honours:
+
+| Level | Purpose | Default triangle budget (tree) |
+| --- | --- | --- |
+| 0 | Hero, close up, full leaf cards | 20 000 |
+| 1 | Mid | 6 000 |
+| 2 | Far mesh | 1 500 |
+| 3 | Shadow and last mesh | 300 |
+| Impostor | Request for the renderer to bake | 0 (two triangles per instance) |
+
+- Levels are produced together from one skeleton or SDF, so silhouettes and bounds agree; bounding volumes, per-level cost and a switch-distance hint (from projected size) ship with the bundle. The budgets are defaults per Generator kind and part of the Recipe (`DetailBudgets`).
+- A **low-poly variant** is a Recipe option (`LowPoly`) that shifts budgets down and flat-shades.
+- Hand-off: the bundle includes an `ImpostorRequest` (octahedral grid size, default 12x12 views, hemi-octahedral for ground-bound content, channels albedo, normal, depth, AO, bounds and pivot). The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
+- Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
+
+### Materials and textures
+A material Generator emits PBR maps: albedo, normal, roughness, metallic, AO and height (for parallax occlusion mapping), at a resolution Detail Level (default 1024, 512, 256, 64), tileable. Maps are authored linear and block-compressed outside the Generator, so output hashes stay exact: at cook time with BC7/BC5 (BasisU only for cooked Assets), and for textures generated at run time by a GPU compute BC7/BC5 encoder (to verify; quality and licence), its output cached in the Asset Cache. Materials are shading-preset neutral ([rendering.md](rendering.md)). 
+
+### Sounds and music
+Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has no audio device.
+
+- A **synth recipe** is a small graph (oscillators, noise, envelopes, filters, mixers) rendered deterministically with exact maths and SplitMix64 noise. Variants per Seed (footsteps, impacts, wind, creature calls, UI).
+- **Audits** run over seed ranges and reject silent, clipped or too-bright variants and out-of-range loudness (default target about -23 LUFS, to tune). The pinned render hash is a golden test.
+- **Music**: a pattern Generator emits a tempo map, key, and bar-aligned stems/patterns with layer metadata for the adaptive director in `Audio`; the director is the only run-time logic. Rendering to PCM stems is a producer, so cacheable.
+
+### Creatures, vehicles, buildings
+- **Creature** Generator: body plan (limb count, spine, proportions) from the Seed, then mesh via SDF/skeleton, a **rig** (bones, skin weights, IK targets), colliders, mass and a **gait** (cycle, phase offsets, stride from leg length) as physics and animation data ([animation.md](animation.md)). Detail Levels apply to mesh and rig (fewer bones far away).
+- **Vehicle** Generator: kind (cart, boat, plane, ship) to hull mesh, colliders, centre of mass, handling parameters (wheel or float points, thrust, drag) and Seat positions.
+- **Building/structure** Generators: modular grammar (footprint, floors, roof, details) emitting mesh per Detail Level, colliders and interior-visibility hints.
+- **Surface** Generators (`TerrainSurface`, `VoxelSurface`, `GasSurface`) implement Universe's `ISurface` and produce Surface Chunk payloads; they share the noise and Scatter blocks and are not cached when cheaper to recompute.
+- Physics and gameplay values (collider shapes, gait, handling) are bit-exact on every machine so Replication can send a Recipe instead of the result.
+
+### Execution
+Generator calls run on the `Generation` scheduler (below normal, nearest-first). Jobs carry a priority from distance and screen size, a cancellation token, and a per-frame result-integration budget (default 1 ms, applied on the owner thread). A request no longer needed is cancelled; a cancelled Generator returns at stage boundaries and publishes nothing. Duplicate requests merge. Cheap Generators run inline; anything over about 0.5 ms goes to a worker. Asset Cache hits skip generation.
+
+### Preview tool
+`tools/CaelithasEngine.Preview` is headless: `preview tree --recipe oak.json --seed 5 --out oak.png|oak.glb|oak.wav`, or `--seeds 0..999 --stats` for triangle counts, timings, size, audit failures and output hashes. It writes PNG (textures, software-raster turntables), glTF and WAV. The Editor's preview panel calls the same Generators and exporters. `--check` fails if checked-in outputs are stale.
+
+## API sketch
+
+```csharp
+var oak = new TreeRecipe(Seed: 5, Species: TreeSpecies.Oak, Height: 12f,
+                         Details: DetailBudgets.Default);          // or Recipe.FromJson(...)
+Hash128 key = oak.Hash();                                          // Asset Cache key
+
+TreeBundle tree = game.Generate(oak);       // cache hit or Generation scheduler; returns handle that fills in
+var forest = Scatter.Over(surface, density: 0.02f, minSpacing: 3f, seed: Seed.From(7).Derive("oaks"));
+// tree.Levels[0..3], tree.Impostor (ImpostorRequest), tree.Colliders, tree.WindWeights
+
+var creature = new CreatureRecipe(Seed: 9, Plan: BodyPlan.Quadruped, Size: 1.2f);
+// Output: Mesh levels, Rig, Colliders, Gait, Mass
+Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Render();
+```
+
+## Gotchas we design around
+
+- Cross-platform float drift: exact maths plus no FMA plus Windows/Linux CI golden runs.
+- Uninitialised `stackalloc` data: clear or write before read; a test builds twice under different stack states.
+- Impostor lighting: store normals and relight in the renderer; shadow casters use Level 3.
+
+## Debug Views and tests
+
+- Editor: Detail Level colouring and forced level, impostor atlas viewer, wireframe, collider and rig overlays, per-Generator cost (ms, bytes), cache hit rate, scheduler queue depth.
+- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity; cancellation leaves no partial cache entry.
+
+## Open questions
+
+- Is exact `sin/exp` fast enough for per-sample noise on 4k textures, or is a table variant needed? (benchmark)
+- Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range? (spike)
+- Should texture graphs run on GPU compute for editor speed while CPU stays the reference? (parity cost)
+- Body map resolution versus erosion cost per body, and how far GPU erosion detail can go before it disagrees visibly with collision.
+
+## Sources
+
+- [rendering.md](../research/rendering.md) sections 3 (vegetation, impostors, trees), 5 (streaming), 6 (caching)
+- [audio-ai-tools.md](../research/audio-ai-tools.md) section 1 (procedural audio, adaptive music, licences)
+- [large-worlds.md](../research/large-worlds.md) section 3 (Surface Generator interface)
+- [ADR 0006](../adr/0006-pure-deterministic-generators.md), [ADR 0009](../adr/0009-aot-and-trimming-first.md), [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)
+- Weber and Penn 1995; Runions et al. 2007 (space colonization); Cigolle et al. JCGT 2014 (octahedral encoding)

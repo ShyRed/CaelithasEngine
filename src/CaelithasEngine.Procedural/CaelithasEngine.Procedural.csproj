@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Generator framework, Recipes, noise, Scatter and built-in Generators for terrain, flora, rocks, creatures, vehicles, buildings, textures, materials, sounds and music.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,64 @@
+# Sample game: CaelithasKingdoms
+
+Status: designed, nothing built yet · Lives in `samples/CaelithasKingdoms/`
+
+CaelithasKingdoms is the engine's showcase and its toughest test. It is a fantasy adventure in a realistic style: kingdoms, forests, rivers, castles and dungeons on a planet in a generated Star System, with a sky full of real, visitable stars. It uses every engine feature, and every engine milestone ends with something new working in it.
+
+Two rules shape it: graphics are **realistic, not voxel**, and **terrain is never deformed** (no digging, no building into the ground). Everything else should feel like a complete small game, not a tech demo.
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Role | Feature showcase and integration test for the engine | Every feature is proven in a real game, not only in unit tests |
+| Projects | `CaelithasKingdoms` (rules and content), `CaelithasKingdoms.Game` (exe), `CaelithasKingdoms.DedicatedServer` (exe) | Shows the intended split: shared rules, thin hosts |
+| Engine use | Only public engine API, through package-style references | If the sample needs internals, the engine API is missing something |
+| Content | Generated from Recipes, plus a small set of CC0/CC BY Assets with a provenance manifest | Shows the procedural pipeline and keeps the repository licence-clean |
+| Style | Realistic; the Photoreal Shading Preset by default, with Anime selectable in settings | Shows that presets swap the look without touching content |
+
+## Feature map
+
+What the player sees, and the engine feature it shows:
+
+| In the game | Engine features |
+| --- | --- |
+| The home body: continents, mountains, rivers, coasts, seen from the ground up to orbit without a loading screen | Universe Positions, Reference Frames, terrain Surface with far Detail Levels, streaming ([universe.md](universe.md), [rendering.md](rendering.md)) |
+| A large moon close enough to dominate the night sky, and a ringed gas giant on the horizon | Star System art direction, Rails, gas Surface, Atmosphere scattering |
+| Every star can be selected in the star map and flown to with an airship-turned-starship (late game) | Galaxy generation, Sky Objects, Zone hand-off between bodies |
+| Dense old forests, meadows, reeds by the river | Flora Generators, Scatter, Impostors, GPU-driven culling ([procedural.md](procedural.md)) |
+| Villages and castles with townsfolk going about their day | Building Generators, pathfinding, NPC behaviour, time of day from Rails ([gameplay.md](gameplay.md)) |
+| Talking to townsfolk; optional AI-written lines when a model endpoint is configured | Dialogue, Speech, `CaelithasEngine.AI` with written fallback ([generative-ai.md](generative-ai.md)) |
+| Health, stamina and skills | Stats, replicated owner-full / others-coarse |
+| Horses and stranger mounts generated per region | Creature Generators, Mounts, Seats, gaits ([physics.md](physics.md)) |
+| Carts, river boats, gliders and airships | Vehicle Generators, buoyancy, flight model |
+| Echoing castle halls, muffled sound behind doors, the hush of a cave | Room Acoustics, occlusion ([audio.md](audio.md)) |
+| Talking to friends: their voices echo with you in a cave and fade behind walls | Voice Chat through Room Acoustics |
+| Music that follows exploration, danger and towns | Music director, procedural stems |
+| Splitscreen for up to four Local Players, shared-camera mode, LAN and internet play, Dedicated Server | Sessions, Transports, Replication, Interest ([networking.md](networking.md)) |
+| Full gamepad play, Light and Dark menus, rebinding with Glyphs | UI kit, Actions, Glyphs ([ui-and-input.md](ui-and-input.md)) |
+| HDR on capable displays; a VR mode for exploring and flying | HDR output, `CaelithasEngine.XR` |
+| Press F1: the Editor opens on the running game, with Debug Views and live Recipe tweaking | Editor, Debug Views, Generator previews, ComfyUI texture generation ([editor-and-tools.md](editor-and-tools.md)) |
+| Saves that are small because generated content regenerates | Saves, pure Generators |
+
+## Shape of the code
+
+```text
+samples/CaelithasKingdoms/
+  CaelithasKingdoms/                    library: rules, Recipes, content registration, Dialogue graphs, Stats
+  CaelithasKingdoms.Game/               exe: UseGameDefaults(), menus, HUD, settings screens
+  CaelithasKingdoms.DedicatedServer/    exe: UseServerDefaults() and the shared rules
+  Assets/                               the few hand-made or CC0 Assets, with provenance.json
+tests/CaelithasKingdoms.Tests/          rules tests and scripted-run checks
+```
+
+The sample follows the engine's own rules: no allocations in hot paths, everything AOT-ready, and it publishes as NativeAOT for both Windows and Linux.
+
+## How it grows
+
+Each roadmap milestone ([roadmap.md](roadmap.md)) ends with a **sample slice**: the smallest playable addition that proves the milestone's features together. For example, Milestone 2 ends with standing on the home body at dawn and watching the moon rise.
+
+## Non-goals
+
+- No voxel terrain and no terrain deformation.
+- No content copied from any other game: names, lore, art and sounds are made for this sample or are CC0/CC BY with credit.
+- No platform-store integration (achievements, store overlays). It can be added by games, not by the sample.

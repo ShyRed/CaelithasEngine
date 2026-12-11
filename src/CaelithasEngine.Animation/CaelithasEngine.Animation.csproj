@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Skeletons, clips, blending, IK, procedural gaits for generated creatures, and poses the Authority can evaluate for hit tests.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+  </ItemGroup>
+</Project>

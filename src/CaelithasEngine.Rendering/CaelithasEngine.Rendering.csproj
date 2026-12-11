@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Vulkan renderer: render graph, GPU-driven culling, materials and Shading Presets, Detail Levels and Impostors, Surfaces, Atmosphere, Sky Objects, streaming, HDR and Views.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.Vulkan" />
+    <PackageReference Include="Ahwoo.BRUTAL.Vulkan.Abstractions" />
+    <PackageReference Include="Ahwoo.BRUTAL.Vulkan.Vma" />
+    <PackageReference Include="Ahwoo.BRUTAL.Slang" />
+    <PackageReference Include="Ahwoo.BRUTAL.Texture" />
+    <PackageReference Include="Ahwoo.BRUTAL.Ktx" />
+    <PackageReference Include="Ahwoo.BRUTAL.Gltf" />
+    <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
+  </ItemGroup>
+</Project>

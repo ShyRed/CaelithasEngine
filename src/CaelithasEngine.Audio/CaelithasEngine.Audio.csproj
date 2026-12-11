@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Emitters, Playbacks, buses, Room Acoustics, music director, Speech, Voice Chat playback and the audio backend seam.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Physics/CaelithasEngine.Physics.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
+  </ItemGroup>
+</Project>

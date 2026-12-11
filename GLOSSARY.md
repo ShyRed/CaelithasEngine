@@ -1,0 +1,239 @@
+# CaelithasEngine
+
+A code-first 3D engine for games set in a universe at true scale: walk on a planet, fly to its moon, and travel to any star you can see in the night sky. This glossary is the shared language for code, docs, issues and prompts. If a word here has an _Avoid_ list, use the bold term instead.
+
+## Universe
+
+**Universe**:
+Everything a game can reach, organised as Galaxies of Star Systems. It is generated from one Seed, so it is effectively unbounded.
+_Avoid_: world (that is the ECS World), map
+
+**Galaxy**:
+A collection of Star Systems laid out by a Galaxy Generator. A Universe holds one or more.
+
+**Star System**:
+One or more stars and the Orbital Bodies that move on Rails around them. Always write the full term.
+_Avoid_: system (alone), solar system (unless it is ours)
+
+**Orbital Body**:
+Anything with a mass and a Surface that sits on Rails in a Star System: a planet, moon, gas giant or asteroid. A star is the root body of its Star System.
+_Avoid_: planet (that is one kind), celestial, CB
+
+**Rails**:
+The fixed path an Orbital Body follows, computed from its orbit and the time. Nothing pushes it off its path.
+_Avoid_: orbital simulation, n-body
+
+**Universe Time**:
+The one clock that places every Orbital Body on its Rails. The Authority owns it, and time warp changes its rate.
+_Avoid_: game time, world time
+
+**Universe Position**:
+An exact location anywhere in the Universe, written relative to a Reference Frame.
+_Avoid_: world position, global position
+
+**Sector**:
+A cube of a Galaxy, a few light-years across, that is the unit of star generation and the coarsest step of a Universe Position.
+_Avoid_: cell, grid square
+
+**Reference Frame**:
+A coordinate space attached to something that moves or rotates: a Galaxy, a Star System, an Orbital Body (rotating with it) or a ship. Frames nest.
+_Avoid_: space (alone), coordinate system
+
+**Zone**:
+A bounded volume inside a Reference Frame where entities get full simulation: physics, animation and full-detail rendering. Each Zone has its own origin.
+_Avoid_: region, cell, chunk (a chunk is a Surface's streaming unit)
+
+**Surface**:
+The matter of an Orbital Body: solid terrain, voxels, liquid, gas or a mix. Its Atmosphere is separate.
+_Avoid_: terrain (that is one kind), landscape, ground
+
+**Surface Chunk**:
+One streamable piece of a Surface at one Detail Level, with its own mesh, collision and navigation data.
+_Avoid_: tile (a navmesh tile is built from a Surface Chunk), patch
+
+**Atmosphere**:
+The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
+
+**Sky Object**:
+Anything seen from far enough away that it renders as a point or disc of light. Every star in the night sky is a real Star System that can be visited.
+_Avoid_: skybox, backdrop
+
+## Procedural content
+
+**Feature**:
+A package's switch on the app builder (`UseRendering()`, `UseEditor()`) that registers its services, systems, settings and Debug Views.
+_Avoid_: module, plugin
+
+**Generator**:
+A pure producer of content (a mesh, texture, material, creature, sound, Surface, Star System…) from a Recipe.
+_Avoid_: builder, factory, spawner
+
+**Recipe**:
+The full input of a Generator: its Seed plus parameters. The same Recipe always gives the same output, so a Recipe is also the content's cache key.
+_Avoid_: config, settings, preset (that is a Shading Preset)
+
+**Golden Test**:
+A test that pins the hash of a Generator's output for fixed Recipes, so any change in output is noticed and versioned.
+
+**Seed**:
+The number that picks one result out of everything a Generator can produce. Child Seeds are derived from parents, never drawn from a shared random source.
+
+**Detail Level**:
+One rendition of the same content at a set cost, from full detail down to an Impostor.
+_Avoid_: quality level, LOD (in prose; fine in code)
+
+**Impostor**:
+A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
+_Avoid_: fake, billboard (a billboard is one kind of Impostor)
+
+**Scatter**:
+The rule-driven placement of many instances (trees, rocks, grass, creatures) over a Surface.
+_Avoid_: foliage painting, spawning (spawning creates live entities)
+
+**Asset**:
+Content the engine can load by name: imported from a file or produced by a Generator. Either way, the engine can cache and stream it.
+
+**Asset Cache**:
+Stored compiled or generated Assets (shaders, meshes, textures), keyed by what produced them, so they are not built twice.
+
+**Provenance**:
+The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.
+_Avoid_: attribution (that is one part of it), metadata
+
+## Rendering
+
+**View**:
+One camera rendering into one target: a window, a splitscreen part, a VR eye or an editor panel.
+_Avoid_: viewport (that is the ImGui and Vulkan term for the target rectangle)
+
+**Shading Preset**:
+A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes.
+_Avoid_: style, look, shader set
+
+**Extract**:
+The immutable snapshot of simulation state that rendering and audio read for one frame.
+_Avoid_: render state, frame data
+
+## Simulation and play
+
+**World**:
+One ECS world of entities and their components. The Authority holds the authoritative World, and each client process holds a client World.
+_Avoid_: scene (scenes are code that fills a World), level
+
+**Tick**:
+One fixed-rate step of the Authority's simulation.
+_Avoid_: update (ambiguous), step (a physics or movement step is smaller)
+
+**Frame**:
+One variable-rate pass of the client: input, prediction, rendering and audio.
+
+**Session**:
+One running game that players take part in, whether alone, splitscreen, LAN or internet.
+_Avoid_: match, lobby, server (a server is a role in a Session)
+
+**Authority**:
+The process whose word is final for a Session: a game client that is also hosting, or a Dedicated Server.
+_Avoid_: master, owner
+
+**Dedicated Server**:
+An Authority with no window, no local players and no rendering.
+
+**Local Player**:
+A person at this machine, with their own input devices and one or more Views. A machine can have several.
+_Avoid_: user, client (a client is a process)
+
+**Interest**:
+The set of entities and facts the Authority sends to one player, and nothing more.
+_Avoid_: relevancy, area of interest, AOI
+
+**Replication**:
+Keeping the copies of entities that players hold in line with the Authority, including prediction and smoothing.
+_Avoid_: sync (alone), mirroring
+
+**Transport**:
+The swappable layer that moves bytes between processes, such as RakNet or in-process loopback.
+_Avoid_: network backend, socket layer
+
+**Stat**:
+A named number on an entity that game rules read and change, such as health or stamina. Stats can be replicated.
+_Avoid_: attribute (overloaded in C#), property
+
+**Modifier**:
+A change to a Stat that has a source and, usually, a duration, such as a potion's +10 stamina for a minute.
+_Avoid_: buff, effect (an effect is visual)
+
+**Montage**:
+A one-shot animation an entity plays on top of its movement, such as reloading or mounting. It is replicated by name and start time.
+_Avoid_: action (an Action is player input), animation event
+
+**Mount**:
+A creature that a character can ride.
+
+**Vehicle**:
+A machine that a character can control: a cart, boat, plane or ship.
+
+**Seat**:
+A place on a Mount or Vehicle that a character can occupy, with its own controls and camera.
+
+**Dialogue**:
+A branching conversation with a non-player character, whether written or generated.
+_Avoid_: conversation tree, chat (chat is player-to-player)
+
+**Bark**:
+A short line a character says without a conversation, such as a greeting in passing or a shout in a fight.
+_Avoid_: one-liner, ambient line
+
+## Sound
+
+**Emitter**:
+A thing in the world that sound comes from: a waterfall, a creature's mouth, a speaking player.
+_Avoid_: sound source (fine in code next to an audio API's "source")
+
+**Playback**:
+One sound that is currently playing from an Emitter.
+_Avoid_: voice (an audio-engine term that collides with Voice Chat and Speech), channel
+
+**Speech**:
+Spoken lines from characters, whether recorded, synthesised or generated.
+_Avoid_: voice-over (fine for recorded Speech), VO
+
+**Voice Chat**:
+Live speech from a player's microphone, heard by other players from that player's Emitter in the world. It gets the same occlusion and room reverb as any other sound.
+_Avoid_: VoIP (fine in code), voice (alone), talk
+
+**Room Acoustics**:
+How the space around an Emitter and the listener changes a sound: occlusion, reverb and echoes.
+_Avoid_: environment effects, EAX
+
+## Tools
+
+**Editor**:
+The in-game tool layer (inspectors, Debug Views, generator previews) that a game can turn on or off. It is part of the running game, not a separate program.
+_Avoid_: dev tools, IDE
+
+**Debug View**:
+A rendering or overlay of what the engine is doing, such as wireframe, Detail Levels, Interest, Zones, physics or audio rays.
+
+**Scripted Run**:
+A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code. People and AI agents use it to check work.
+_Avoid_: smoke test, automation run
+
+**Skin**:
+A complete visual theme for engine UI. The engine ships Light, Dark and High Contrast.
+_Avoid_: theme (in code), style
+
+**Action**:
+Something a player can do (jump, open the map), bound to keys, buttons or axes. Code reads Actions, never raw devices.
+_Avoid_: input event, key binding (a binding maps a device input to an Action)
+
+**Action Map**:
+The set of Actions that are live in one context, such as on foot, in a Vehicle or in a menu.
+_Avoid_: input context, control scheme
+
+**Binding**:
+The link from one device input (a key, button or axis) to an Action.
+_Avoid_: key binding (it covers more than keys), mapping
+
+**Glyph**:
+The icon of the key or button currently bound to an Action, matching the device in use.
+_Avoid_: button prompt icon, key icon

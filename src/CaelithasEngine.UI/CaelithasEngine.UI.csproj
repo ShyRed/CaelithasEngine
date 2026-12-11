@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Dear ImGui with the engine's own HDR renderer, UI kit, Light and Dark Skins, gamepad navigation, Glyphs and on-screen keyboard.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
+  </ItemGroup>
+</Project>
