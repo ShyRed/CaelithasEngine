@@ -24,25 +24,14 @@ internal static class BrutalLogRouting
 
     private sealed class Route : IDisposable
     {
-        private bool _disposed;
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            LogSystem.Initialize(static builder => builder.ClearProviders());
-            LogSystem.IsEnabled = false;
-        }
+        // With no providers, BRUTAL's loggers report every level disabled, so nothing is formatted after this.
+        public void Dispose() => LogSystem.Initialize(static builder => builder.ClearProviders());
     }
 
     private sealed class ForwardingProvider(ILoggerFactory target) : ILoggerProvider
     {
         public ILogger CreateLogger(string categoryName) =>
-            target.CreateLogger(categoryName.StartsWith("Brutal", StringComparison.Ordinal) ? categoryName : "Brutal." + categoryName);
+            target.CreateLogger(categoryName.StartsWith("Brutal.", StringComparison.Ordinal) ? categoryName : "Brutal." + categoryName);
 
         public void Dispose()
         {
