@@ -128,6 +128,14 @@ _Avoid_: scene (scenes are code that fills a World), level
 One fixed-rate step of the Authority's simulation.
 _Avoid_: update (ambiguous), step (a physics or movement step is smaller)
 
+**Tick System**:
+Code that runs over the World once per Tick, on the Authority thread. Features add Tick Systems, and they run in the order they were added.
+_Avoid_: system (alone: see Star System), processor, behaviour
+
+**Component Id**:
+The stable number of a component type, the same in every process and build, so saves and Replication can name it. Generated from the type's full name or a key given in `[Component]`.
+_Avoid_: type id (Arch's own ids differ between processes)
+
 **Frame**:
 One variable-rate pass of the client: input, prediction, rendering and audio.
 

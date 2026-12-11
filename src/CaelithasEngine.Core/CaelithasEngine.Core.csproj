@@ -12,6 +12,7 @@
     <PackageReference Include="Ahwoo.BRUTAL.Maths" />
     <PackageReference Include="Ahwoo.BRUTAL.Concurrency" />
     <PackageReference Include="Ahwoo.BRUTAL.Logging" />
+    <PackageReference Include="Arch" />
   </ItemGroup>
 
   <!--

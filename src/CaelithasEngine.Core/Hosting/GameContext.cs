@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Brutal.Concurrency.Jobs;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
@@ -10,8 +11,10 @@ namespace CaelithasEngine.Core.Hosting;
 /// A package exposes its services as extension members on this type, so game code reads <c>game.Audio</c> rather than
 /// <c>game.Services.Get&lt;…&gt;()</c>.
 /// </remarks>
+[SuppressMessage("Design", "CA1001", Justification = "The stop source holds nothing to release: no timer, and its wait handle is never read. Left undisposed, a late signal handler can still call RequestStop.")]
 public sealed class GameContext
 {
+    private readonly CancellationTokenSource _stop = new();
     private readonly JobScheduler? _simulation;
     private readonly JobScheduler? _frame;
 
@@ -50,6 +53,23 @@ public sealed class GameContext
 
     /// <summary>The services the Features started.</summary>
     public EngineServices Services { get; } = new();
+
+    /// <summary>Cancelled once a stop is requested. Ticks check it, and edges such as HTTP calls can pass it on.</summary>
+    public CancellationToken Stopping => _stop.Token;
+
+    /// <summary>Asks the app to stop: the current Tick finishes, no more run, and <see cref="EngineApp.Run"/> returns.</summary>
+    /// <remarks>Safe from any thread, such as a signal handler, and from inside a Tick. Asking again does nothing.</remarks>
+    /// <example>
+    /// <code>
+    /// using var stopOnCtrlC = PosixSignalRegistration.Create(PosixSignal.SIGINT, signal =>
+    /// {
+    ///     signal.Cancel = true;
+    ///     app.Context.RequestStop();
+    /// });
+    /// app.Run();
+    /// </code>
+    /// </example>
+    public void RequestStop() => _stop.Cancel();
 
     /// <summary>The Authority's worker scheduler, for Tick jobs. Owned by the Authority thread.</summary>
     /// <exception cref="InvalidOperationException">The app hosts no Authority.</exception>

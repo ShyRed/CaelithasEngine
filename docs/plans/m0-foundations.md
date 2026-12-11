@@ -1,6 +1,6 @@
 # M0 plan: Foundations
 
-Status: slices 1 to 6 and 8 done, slice 9 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 to 9 done, slice 10 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -84,6 +84,23 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 - Arch per [ADR 0005](../adr/0005-ecs.md): queries are reused, never built per Tick, and stable component ids are source-generated. Snapshot codecs and dirty marks wait for saves and Replication.
 - Measured: allocation test of a steady-state Tick with systems over 10k entities.
 
+**Plan (refined).** Mechanics are in [app-host.md](../design/app-host.md#the-authority-and-tick-systems).
+
+- `UseAuthority()` adds the `Authority` service (`game.Authority`): an Arch `World` and ordered `ITickSystem`s, which Features add in `Start`, each building its `Query` once. `TickContext` gains the World.
+- The Authority thread starts in `EngineApp.Run()`, not in `Start`, where it would race Features still starting. It paces with `TickClock` on a `TimeProvider` timer, so fake time drives it too. A Tick System's exception ends the run and `Run()` rethrows it.
+- `GameContext.RequestStop()` works from any thread: the current Tick finishes and a waiting loop wakes at once. `--ticks N` stops after N Ticks. `Dispose()` stops, joins, then disposes Tick Systems and the World in reverse.
+- `AuthoritySettings` (30 Hz, 5 Ticks catch-up) from the settings file; a value not above zero falls back with one warning.
+- `TestHost`: fake time, no console, the Authority added first. `Advance(TimeSpan)` runs each due Tick on the test's thread. `Authority.RunTicks(n)` is the seam it and the Bench use.
+- `[Component]` on a `partial` struct gets a generated `ComponentId`, the FNV-1a hash of its full name or a given key. Clashes, generics and empty keys are `CE0007`. `[HotPath]` marks the Tick.
+
+**Measured.**
+
+- Arch 3.2.0 (Apache-2.0; dependencies Apache-2.0 or MIT) added through `Directory.Packages.props`.
+- A steady-state Tick with two Tick Systems over 10,001 entities allocates 0 bytes (allocation test).
+- Release Bench: `Ecs.Query10k` 6.96 µs median, `Tick.Empty` 6.5 ns, both 0 B per operation.
+- Eight new test methods, over five because the slice adds three modules: five for the Authority, one theory for `TestHost.Advance`, two theories for the generator. `dotnet test` passes with 171 tests.
+- Waiting for saves and Replication: snapshot codecs, dirty marks, a cross-assembly component registry. Windows timer resolution (about 15.6 ms) can delay single Ticks; slice 10 measures it.
+
 ### 8. Analyzers
 
 - `src/CaelithasEngine.Generators`, shipped inside `Core`'s package. It targets `netstandard2.0` because Roslyn loads analyzers there: the one exception to `net11.0` only, recorded in ADR 0016.
@@ -110,7 +127,7 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 - Decided in [ADR 0018](../adr/0018-bench-is-our-own-harness.md): an own harness, not BenchmarkDotNet. Alternating runs of a baseline commit built in a git worktree don't fit BenchmarkDotNet's model, and what we measure is small. The decision doesn't lean on a tool being allowed reflection.
 - Adding a benchmark is one class plus one line in `BenchmarkCatalog`.
 - First benchmarks: the `JobGraph` dependency chain (64 jobs in a line) and 8 waves of 8 jobs.
-- **Changed from the first plan:** the ECS query and empty Tick benchmarks need the ECS and the Tick loop, which slice 7 builds. Slice 7 adds them in the marked spot in `BenchmarkCatalog`.
+- **Changed from the first plan:** the ECS query and empty Tick benchmarks needed the ECS and the Tick loop, so they landed with slice 7: `Ecs.Query10k` and `Tick.Empty`.
 - Its own test project covers the compare and statistics maths and the allocation count. The harness itself is checked by running it.
 
 ### 10. Headless sample

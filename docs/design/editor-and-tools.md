@@ -128,10 +128,10 @@ app.Debug.Add("herds", draw => { foreach (var h in herds) draw.Circle(h.Centre, 
 app.Console.Add("spawn", (string kind) => game.Spawn(kind));
 
 // Headless test with fake time.
-using var host = TestHost.Create(h => h.UseGameplay());
-host.Advance(TimeSpan.FromSeconds(5));
-Eventually.Until(() => host.World.CountEntities(herds) > 0, "a herd spawns");
-Allocations.AssertNone(() => host.Tick());
+using var host = TestHost.Start(builder => builder.UseGameplay());
+host.Advance(TimeSpan.FromSeconds(5));   // runs each due Tick on this thread
+Assert.True(host.Authority.World.CountEntities(herds) > 0);
+Allocations.AssertNone(() => host.Authority.RunTicks(1));
 ```
 
 ## Gotchas we design around

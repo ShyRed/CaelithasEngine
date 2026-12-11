@@ -39,6 +39,15 @@
     <PackageVersion Include="Ahwoo.BRUTAL.Jolt" Version="2026.10.4" />
   </ItemGroup>
 
+  <!--
+    Arch (Apache-2.0), the ECS, used directly (ADR 0005). Pinned: snapshots will use its Dangerous extensions. Its
+    dependencies are Apache-2.0 (Arch.LowLevel, ZeroAllocJobScheduler) or MIT (Collections.Pooled,
+    CommunityToolkit.HighPerformance, Microsoft.Extensions.ObjectPool).
+  -->
+  <ItemGroup Label="ECS">
+    <PackageVersion Include="Arch" Version="3.2.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Logging">
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
   </ItemGroup>

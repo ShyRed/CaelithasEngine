@@ -49,6 +49,19 @@
         "resolved": "2026.10.3",
         "contentHash": "jZmeuxbTvDusryEatQVZxBrHfwXZPCQ87vuNojj+mE8atnx4MFj4oe6WW9/s5r1QJbZfR8UX2DAouct/y0k5SA=="
       },
+      "Arch.LowLevel": {
+        "type": "Transitive",
+        "resolved": "1.1.5",
+        "contentHash": "kc6T2qAsgzdb5RV+RIqVQ33LROhgXmA5fZRUhXRK+AJ1J58NML1i2M6XTKIj1ISirCwuqgYnM4qYkhqGcngG1g==",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "8.2.2"
+        }
+      },
+      "Collections.Pooled": {
+        "type": "Transitive",
+        "resolved": "2.0.0-preview.27",
+        "contentHash": "VS3uHc1GNamanS1i1hQ3PoZUddIagCswVMWvucAgqWwY2KVwgL2Q7raGu0hTqP/CWuROoq0RiNbIvu4ST1bMzg=="
+      },
       "CommunityToolkit.HighPerformance": {
         "type": "Transitive",
         "resolved": "8.4.2",
@@ -105,6 +118,14 @@
           "Microsoft.Extensions.Configuration.Binder": "10.0.0"
         }
       },
+      "ZeroAllocJobScheduler": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "0LUN3nLVSXeg74EUpZiZatgkrCZQIJX+m4VgBc+rA5PRvMfWTHWRmNn0uwoyYuyvfu4cRsJTvDxJfwWcnZblUw==",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "8.2.2"
+        }
+      },
       "caelithasengine.audio": {
         "type": "Project",
         "dependencies": {
@@ -124,7 +145,8 @@
           "Ahwoo.BRUTAL.Maths": "[2026.10.3, )",
           "Ahwoo.BRUTAL.Memory": "[2026.10.2, )",
           "Ahwoo.BRUTAL.Numerics": "[2026.10.2, )",
-          "Ahwoo.BRUTAL.Strings": "[2026.10.2, )"
+          "Ahwoo.BRUTAL.Strings": "[2026.10.2, )",
+          "Arch": "[3.2.0, )"
         }
       },
       "caelithasengine.networking": {
@@ -280,6 +302,19 @@
           "Microsoft.Extensions.Logging": "10.0.0",
           "Microsoft.Extensions.Logging.Console": "10.0.0",
           "Microsoft.Extensions.ObjectPool": "11.0.0-preview.5.26302.115"
+        }
+      },
+      "Arch": {
+        "type": "CentralTransitive",
+        "requested": "[3.2.0, )",
+        "resolved": "3.2.0",
+        "contentHash": "5AJbkkcROySQawbCgQ6714/2DDmWIT83en0W+kkYUjjdTSbhArighy1T2TGQ4SuUXfPoXmmz7q1UnwkaBspJ7w==",
+        "dependencies": {
+          "Arch.LowLevel": "1.1.5",
+          "Collections.Pooled": "2.0.0-preview.27",
+          "CommunityToolkit.HighPerformance": "8.2.2",
+          "Microsoft.Extensions.ObjectPool": "7.0.0",
+          "ZeroAllocJobScheduler": "2.0.1"
         }
       },
       "Microsoft.Extensions.Logging": {

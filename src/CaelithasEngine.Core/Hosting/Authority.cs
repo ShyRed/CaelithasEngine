@@ -1,0 +1,278 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using Arch.Core;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Time;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Core.Hosting;
+
+/// <summary>The Authority in this process: it owns the authoritative World and runs the Tick Systems each Tick.</summary>
+/// <remarks>
+/// <para>
+/// Created by <see cref="CoreFeatures.UseAuthority"/>; game code reaches it as <c>game.Authority</c>. Until
+/// <see cref="EngineApp.Run"/>, the thread that built the app owns the World: Features add Tick Systems and entities in
+/// <c>Start</c>. <see cref="EngineApp.Run"/> hands the World to the Authority thread, which runs Ticks paced by a
+/// <see cref="TickClock"/> until <see cref="GameContext.RequestStop"/>.
+/// </para>
+/// <para>
+/// A stop request lets the current Tick finish and runs no more. A Tick System that throws ends the run, and
+/// <see cref="EngineApp.Run"/> rethrows its exception. Disposing disposes the Tick Systems in reverse order of adding,
+/// then the World.
+/// </para>
+/// </remarks>
+public sealed partial class Authority : IDisposable
+{
+    private const int Idle = 0;
+    private const int Ticking = 1;
+    private const int Running = 2;
+
+    private readonly GameContext _game;
+    private readonly ILogger _logger;
+    private readonly List<ITickSystem> _systems = [];
+    private readonly long _tickLimit;
+    private Thread? _thread;
+    private int _state;
+    private bool _disposed;
+
+    internal Authority(GameContext game, AuthoritySettings settings, long tickLimit, ILogger logger)
+    {
+        _game = game;
+        _logger = logger;
+        _tickLimit = tickLimit;
+        TicksPerSecond = settings.TicksPerSecond;
+        MaxCatchUpTicks = settings.MaxCatchUpTicks;
+        TickDuration = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / TicksPerSecond);
+        World = World.Create();
+    }
+
+    /// <summary>The authoritative World. Touch it only from Tick Systems, or before <see cref="EngineApp.Run"/>.</summary>
+    public World World { get; }
+
+    /// <summary>How many Ticks have run, which is also the number of the next Tick.</summary>
+    public long TicksRun { get; private set; }
+
+    /// <summary>The Tick rate, from <see cref="AuthoritySettings"/>.</summary>
+    public int TicksPerSecond { get; }
+
+    /// <summary>The most Ticks run at once to catch up after a hitch, from <see cref="AuthoritySettings"/>.</summary>
+    public int MaxCatchUpTicks { get; }
+
+    /// <summary>The fixed length of one Tick, rounded down to a <see cref="TimeSpan"/> tick.</summary>
+    public TimeSpan TickDuration { get; }
+
+    /// <summary>Adds a Tick System that runs each Tick after those added before it.</summary>
+    /// <exception cref="InvalidOperationException">Ticks are running: add Tick Systems in a Feature's <c>Start</c> or between Ticks.</exception>
+    public void Add(ITickSystem system)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Volatile.Read(ref _state) != Idle)
+        {
+            throw new InvalidOperationException(
+                "Can't add a Tick System while Ticks run. Add Tick Systems in a Feature's Start, before EngineApp.Run().");
+        }
+
+        _systems.Add(system);
+    }
+
+    /// <summary>Runs up to <paramref name="count"/> Ticks now on the calling thread, stopping early on a stop request.</summary>
+    /// <remarks>For hosts that pace Ticks themselves, such as <c>TestHost</c> and benchmarks. A game calls <see cref="EngineApp.Run"/>.</remarks>
+    /// <returns>The number of Ticks that ran.</returns>
+    /// <exception cref="InvalidOperationException">Ticks already run elsewhere: inside a Tick, or on the Authority thread.</exception>
+    [HotPath]
+    public int RunTicks(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Enter(Ticking);
+        try
+        {
+            return RunTicksCore(count);
+        }
+        finally
+        {
+            Volatile.Write(ref _state, Idle);
+        }
+    }
+
+    /// <summary>Stops the Tick loop if it runs, then disposes the Tick Systems in reverse order of adding, then the World.</summary>
+    [SuppressMessage("Design", "CA1031", Justification = "Rethrown after every Tick System had its chance to dispose.")]
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _game.RequestStop();
+        if (_thread is { } thread && thread != Thread.CurrentThread)
+        {
+            thread.Join();
+        }
+
+        _disposed = true;
+        ExceptionDispatchInfo? failure = null;
+        for (var i = _systems.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                (_systems[i] as IDisposable)?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(exception);
+            }
+        }
+
+        _systems.Clear();
+        World.Dispose();
+        failure?.Throw();
+    }
+
+    // Runs the Tick loop on the Authority thread until a stop request, and blocks the caller until it ends.
+    [SuppressMessage("Design", "CA1031", Justification = "Rethrown on the caller, as a Tick System's exception ends the run.")]
+    internal void Run()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Enter(Running);
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            _thread = new Thread(() =>
+            {
+                try
+                {
+                    Loop();
+                }
+                catch (Exception exception)
+                {
+                    LogTickFailed(_logger, exception, TicksRun);
+                    failure = ExceptionDispatchInfo.Capture(exception);
+                }
+            })
+            {
+                Name = "Authority",
+                IsBackground = true,
+            };
+            _thread.Start();
+            _thread.Join();
+        }
+        finally
+        {
+            _thread = null;
+            Volatile.Write(ref _state, Idle);
+        }
+
+        failure?.Throw();
+    }
+
+    private void Loop()
+    {
+        var clock = new TickClock(_game.Time, TicksPerSecond, MaxCatchUpTicks);
+        var wake = new Wake();
+        using var timer = _game.Time.CreateTimer(static state => ((Wake)state!).Set(), wake, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        using var onStop = _game.Stopping.UnsafeRegister(static state => ((Wake)state!).Set(), wake);
+        LogRunning(_logger, TicksPerSecond, MaxCatchUpTicks);
+        while (!_game.Stopping.IsCancellationRequested)
+        {
+            var due = clock.TakeDueTicks();
+            if (due > 0)
+            {
+                RunTicksCore(due);
+                continue;
+            }
+
+            timer.Change(clock.UntilNextTick(), Timeout.InfiniteTimeSpan);
+            wake.Wait();
+        }
+
+        LogStopped(_logger, TicksRun, clock.TicksDropped);
+    }
+
+    [HotPath]
+    private int RunTicksCore(int count)
+    {
+        var ran = 0;
+        while (ran < count && !_game.Stopping.IsCancellationRequested)
+        {
+            var tick = new TickContext(_game, World, TicksRun, TickDuration);
+            for (var i = 0; i < _systems.Count; i++)
+            {
+                _systems[i].Tick(in tick);
+            }
+
+            TicksRun++;
+            ran++;
+            if (TicksRun == _tickLimit)
+            {
+                _game.RequestStop();
+            }
+        }
+
+        return ran;
+    }
+
+    private void Enter(int state)
+    {
+        if (Interlocked.CompareExchange(ref _state, state, Idle) != Idle)
+        {
+            throw new InvalidOperationException(
+                "Ticks already run elsewhere: inside a Tick, or on the Authority thread after EngineApp.Run(). Run Ticks from one place.");
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Information, "Ticking at {TicksPerSecond} Hz, catching up at most {MaxCatchUpTicks} Ticks")]
+    private static partial void LogRunning(ILogger logger, int ticksPerSecond, int maxCatchUpTicks);
+
+    [LoggerMessage(2, LogLevel.Information, "Stopped after {TicksRun} Ticks; {TicksDropped} dropped by capped catch-up")]
+    private static partial void LogStopped(ILogger logger, long ticksRun, long ticksDropped);
+
+    [LoggerMessage(3, LogLevel.Error, "Tick {Tick} failed; the Authority stopped")]
+    private static partial void LogTickFailed(ILogger logger, Exception exception, long tick);
+
+    // Wakes the Authority thread when a Tick is due or a stop is requested. Nothing to dispose, so a late timer
+    // callback after the loop ended is harmless.
+    private sealed class Wake
+    {
+        // Monitor.Wait needs an object, not a System.Threading.Lock.
+        private readonly object _gate = new();
+        private bool _set;
+
+        public void Set()
+        {
+            lock (_gate)
+            {
+                _set = true;
+                Monitor.Pulse(_gate);
+            }
+        }
+
+        public void Wait()
+        {
+            lock (_gate)
+            {
+                while (!_set)
+                {
+                    Monitor.Wait(_gate);
+                }
+
+                _set = false;
+            }
+        }
+    }
+}
+
+/// <summary>Core's services on the <see cref="GameContext"/>.</summary>
+public static class CoreServices
+{
+    extension(GameContext game)
+    {
+        /// <summary>The Authority in this process. Get it in a Feature's <c>Start</c> and keep it; don't look it up per Tick.</summary>
+        /// <exception cref="InvalidOperationException">The app hosts no Authority.</exception>
+        public Authority Authority => game.Services.TryGet<Authority>(out var authority)
+            ? authority
+            : throw new InvalidOperationException(
+                "The app hosts no Authority. Call builder.UseAuthority() or builder.UseServerDefaults(), and require AuthorityFeature in Validate.");
+    }
+}

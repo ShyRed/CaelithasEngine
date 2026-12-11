@@ -6,5 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <!-- Core's package ships these as analyzers and generators; the tests use them the way a game does. -->
+    <ProjectReference Include="../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
   </ItemGroup>
 </Project>
