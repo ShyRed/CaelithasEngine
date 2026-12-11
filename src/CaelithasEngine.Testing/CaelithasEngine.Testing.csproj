@@ -6,4 +6,9 @@
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- FakeTimeProvider: fake time that advances by call, for every engine type that takes a TimeProvider. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
 </Project>
