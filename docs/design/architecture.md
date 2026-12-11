@@ -1,6 +1,6 @@
 # Architecture
 
-Status: designed; the app host, job graph, time and logging in `Core` are built · Read this when a change crosses packages or threads, or touches the frame or tick.
+Status: designed; the app host, job graph, Tick loop, ECS World, time and logging in `Core` are built · Read this when a change crosses packages or threads, or touches the frame or tick.
 
 ## Decisions at a glance
 
@@ -61,7 +61,7 @@ The diagram mirrors the `ProjectReference`s in `src/*/*.csproj`, and the two mus
 
 Rules:
 
-- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging` with its console provider, which BRUTAL Logging brings in, only.
+- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) `Microsoft.Extensions.Logging` with its console provider, which BRUTAL Logging brings in, and Arch for the ECS ([ADR 0005](../adr/0005-ecs.md)), only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
 - Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
 - Backend adapters (`*.RakNet`, `*.OpenAL`) depend on their seam's package, and nothing depends on an adapter except the app that picks it.

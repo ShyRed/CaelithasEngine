@@ -1,8 +1,8 @@
 # App host
 
-Status: the builder, Features, contexts, schedulers and settings are built (M0 slices 5 and 6); the Tick loop and `TestHost` follow in slice 7 · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
+Status: the builder, Features, contexts, schedulers, settings, the Authority with its Tick loop, and `TestHost` are built (M0 slices 5 to 7) · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
 
-How an app is put together: the builder, Features, services, settings, the context objects, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
+How an app is put together: the builder, Features, services, settings, the context objects, the Authority and its Tick Systems, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
 
 ## Decisions at a glance
 
@@ -15,6 +15,7 @@ How an app is put together: the builder, Features, services, settings, the conte
 | Settings | Records with defaults in code. One JSON file holds only what differs. A bad file means defaults and one log line | New defaults reach players who never changed them, and a broken file never stops a game |
 | Globals | None. `GameContext` and `TickContext` carry what code may use | Tests build many apps in one process |
 | Schedulers | The host creates `Simulation` and `Frame`, splitting the cores between them | Authority and client share one process without oversubscribing |
+| Running | `Run()` hands the World to the Authority thread until a stop request; `TestHost` runs Ticks on the test's thread instead | One owner per World; tests are deterministic |
 
 ## The builder and Features
 
@@ -37,7 +38,7 @@ Features add services to `GameContext.Services`, one instance per type, and get 
 | Context | Lifetime | Carries |
 | --- | --- | --- |
 | `GameContext` | The app | Arguments, `TimeProvider`, the logger factory, settings, roles, services, the `Simulation` and `Frame` schedulers |
-| `TickContext` | One Tick, passed by `in` | The `GameContext`, the Tick number and the Tick's fixed duration |
+| `TickContext` | One Tick, passed by `in` | The `GameContext`, the World, the Tick number and the Tick's fixed duration |
 | `FrameContext` | One Frame | Comes with the first client package |
 
 Asking a `GameContext` for a scheduler the app doesn't have throws, naming the `Use…` call that adds it.
@@ -73,7 +74,17 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 - **Seam.** `ISettingsStore` (read, write, delete) is the only filesystem access. `FileSettingsStore` writes a temporary file and moves it over the old one. `InMemorySettingsStore` in `CaelithasEngine.Testing` stands in for tests, which set `builder.SettingsStore`. With no store set, settings live in memory and `Save()` returns `false`.
 - **Limits.** The thread that builds the app owns the settings. Records compare by value, so avoid arrays and lists in them. A property a record doesn't know is dropped when its section is saved. The file location per user (an app-data folder) is the game's choice, and the engine doesn't pick one. Rebinding screens ([ui-and-input.md](ui-and-input.md)) save through this same call.
 
-## Seams for the next slices
+## The Authority and Tick Systems
 
-- **The Tick loop (slice 7)** starts in `AuthorityFeature.Start`: the Authority thread, the World and `TickClock`. It passes a `TickContext` to each system, and `EngineApp` gains `Run()`. Shutdown stays reverse order.
-- **`TestHost` (slice 7)** builds an app with a `FakeTimeProvider`, normal worker priority and no console logging.
+`UseAuthority()` adds the `Authority` service, which game code reaches as `game.Authority` (a C# extension member). It owns the authoritative World, an Arch `World` used directly ([ADR 0005](../adr/0005-ecs.md)), and a list of **Tick Systems** (`ITickSystem`).
+
+- **Adding.** A Feature that adds Tick Systems requires `AuthorityFeature` and calls `game.Authority.Add(...)` in `Start`. They run each Tick in the order they were added, across Features too, so start order is Tick order. A Tick System builds its queries in its constructor, from `game.Authority.World`, and keeps them.
+- **Ownership.** Until `Run()`, the thread that built the app owns the World, so Features can create entities in `Start`. `Run()` hands the World to the Authority thread. Adding a Tick System, or running Ticks from elsewhere, while Ticks run throws.
+- **Rate.** `AuthoritySettings` (`TicksPerSecond` 30, `MaxCatchUpTicks` 5) come from the settings file. A value that isn't above zero means its default and one warning.
+- **Running.** `EngineApp.Run()` starts the Authority thread and blocks until it ends. The thread paces Ticks with `TickClock` and waits on a timer from the app's `TimeProvider`, so fake time drives it too. A Tick System that throws ends the run, and `Run()` rethrows the exception on the caller after logging it.
+- **Stopping.** `game.RequestStop()` works from any thread, such as a signal handler, and from inside a Tick. The current Tick finishes, no more run, and a waiting Authority thread wakes at once, so a stop takes at most one Tick. `game.Stopping` is the matching `CancellationToken`. `--ticks N` on the command line requests a stop after N Ticks, for Scripted Runs and smoke tests; a bad N fails `Build()` naming the flag. Wiring Ctrl+C and SIGTERM is one `PosixSignalRegistration` per signal in the game's `Main`, calling `RequestStop()`.
+- **Shutdown.** `EngineApp.Dispose()` requests a stop and waits for the Authority thread, then disposes services in reverse order. The Authority disposes its Tick Systems in reverse order of adding, then the World.
+
+## TestHost
+
+`CaelithasEngine.Testing.TestHost.Start(builder => …)` builds an app headless: a `FakeTimeProvider`, no console logging, one `Simulation` worker at normal priority, and the Authority added first, so every Feature the test uses can find it. `Advance(TimeSpan)` moves fake time one Tick at a time and runs each Tick on the test's thread when it falls due, so assertions read the World without races, and catch-up never drops a Tick. `Authority.RunTicks(n)` runs Ticks without moving time, for allocation tests and benchmarks. Tests of `Run()` itself run it on another thread and move `host.Time` until it returns.

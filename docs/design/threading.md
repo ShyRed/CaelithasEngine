@@ -1,6 +1,6 @@
 # Threading
 
-Status: `JobGraph` and the `Simulation` and `Frame` schedulers are built (M0 slices 4 and 5); the Authority thread and Tick loop follow in slice 7 · Package: `CaelithasEngine.Core`
+Status: `JobGraph`, the `Simulation` and `Frame` schedulers, and the Authority thread with its Tick loop are built (M0 slices 4 to 7) · Package: `CaelithasEngine.Core`
 
 Which thread owns what, which schedulers run jobs, and what happens in each Frame and Tick. Split out of [architecture.md](architecture.md). The host that creates the schedulers is in [app-host.md](app-host.md).
 
@@ -37,5 +37,7 @@ Frame (main):  platform events → Actions → receive (budgeted) → predicted 
 Tick (Authority): receive inputs → simulation systems → physics per Zone → Interest
                   → Replication encode → send
 ```
+
+The Authority thread starts in `EngineApp.Run()`, not when the app builds: until then the building thread owns the World, so Features can add Tick Systems and entities without locks ([app-host.md](app-host.md#the-authority-and-tick-systems)). The thread waits for the next Tick on a timer from the app's `TimeProvider`, which a stop request also wakes. On Windows the default timer resolution is about 15.6 ms, so a Tick can start up to that late; `TickClock` keeps the average rate exact. Tighter pacing waits until the Bench measures real Ticks.
 
 Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph reads only the extract, so the next frame's simulation can overlap GPU work.
