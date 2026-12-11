@@ -143,10 +143,11 @@ public sealed class AssetCacheTests : IDisposable
         Assert.Equal([LogLevel.Warning], recorded.Entries.Select(entry => entry.Level));
     }
 
-    // Least recently used goes first, by the time a run first wrote or read an entry. Entries this run used stay,
-    // and so do temporary files young enough to belong to a writer that is still running.
+    // Least recently used goes first, by the time a run first wrote or read an entry. Entries this run used stay even
+    // when their stamp is old, and so do temporary files young enough to belong to a running writer. Files outside the
+    // entry layout, such as a game's saves in the same folder, are neither counted nor deleted.
     [Fact]
-    public void Sweep_OverBudget_EvictsLeastRecentlyUsedFirstAndKeepsWhatThisRunUsed()
+    public void Sweep_OverBudget_EvictsLeastRecentlyUsedEntriesOnlyAndKeepsWhatThisRunUsed()
     {
         var earlier = Open();
         foreach (var name in Names)
@@ -157,21 +158,29 @@ public sealed class AssetCacheTests : IDisposable
 
         Open().TryRead(Key("a"), out _); // a run after that used a, so a is now the most recently used
         var entrySize = new FileInfo(EntryPath(Key("a"))).Length;
-        var oldTemporary = _folder.Combine("generated", "old.1.tmp");
-        File.WriteAllBytes(oldTemporary, [1]);
-        File.SetLastWriteTimeUtc(oldTemporary, _time.GetUtcNow().UtcDateTime);
+        var foreign = new[] { _folder.Combine("save.dat"), _folder.Combine("generated", "ab", "notes.txt") };
+        var oldTemporary = EntryPath(Key("c")) + ".1.1234.tmp";
+        foreach (var path in foreign.Append(oldTemporary))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, new byte[5000]);
+            File.SetLastWriteTimeUtc(path, _time.GetUtcNow().UtcDateTime);
+        }
+
         _time.Advance(TimeSpan.FromHours(2));
-        var youngTemporary = _folder.Combine("generated", "young.2.tmp");
+        var youngTemporary = EntryPath(Key("d")) + ".2.5678.tmp";
         File.WriteAllBytes(youngTemporary, [1]);
         File.SetLastWriteTimeUtc(youngTemporary, _time.GetUtcNow().UtcDateTime);
 
         var cache = Open(budget: entrySize * 2);
-        cache.TryRead(Key("b"), out _); // used by this run, so it stays even though it is old
+        cache.TryRead(Key("b"), out _);
+        File.SetLastWriteTimeUtc(EntryPath(Key("b")), DateTime.UnixEpoch); // as if the stamp had failed: b is the oldest
         cache.Sweep();
 
         var kept = Names.Where(name => File.Exists(EntryPath(Key(name))));
         Assert.Equal(["a", "b"], kept);
         Assert.Equal((false, true), (File.Exists(oldTemporary), File.Exists(youngTemporary)));
+        Assert.All(foreign, path => Assert.True(File.Exists(path), path));
         Assert.Equal(2, cache.Stats.Evicted);
     }
 

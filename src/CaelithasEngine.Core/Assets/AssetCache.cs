@@ -63,8 +63,8 @@ public readonly record struct AssetCacheStats
 /// Writers of the same key write the same bytes, so concurrent writers, even in other processes, are safe.
 /// </para>
 /// <para>
-/// The cache never fails a start: a folder it cannot create or write turns it off with one warning, and later
-/// failures cost only a miss. Thread safe: reads and writes run on workers.
+/// The cache never fails a start: a folder it cannot create turns it off with one warning, and a write or read that
+/// fails later costs only that entry. Thread safe: reads and writes run on workers.
 /// </para>
 /// </remarks>
 /// <example>
@@ -83,6 +83,7 @@ public sealed partial class AssetCache
     private const int FixedHeaderLength = 57;
     private const int MaxHeaderLength = FixedHeaderLength + 64;
     private const string TemporarySuffix = ".tmp";
+    private const int HashDigits = 32;
     private static readonly TimeSpan TemporaryFileAge = TimeSpan.FromHours(1);
 
     private readonly string _root;
@@ -91,6 +92,7 @@ public sealed partial class AssetCache
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<UInt128, byte> _usedThisRun = new();
+    private readonly Lock _entryGate = new();
     private int _warned;
     private int _sweeping;
     private long _hits;
@@ -127,14 +129,15 @@ public sealed partial class AssetCache
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            WarnOnce(exception);
+            LogUnusable(_logger, _root, exception.Message);
         }
     }
 
     /// <summary>The folder the cache lives in.</summary>
     public string Folder => _root;
 
-    /// <summary>Whether the cache reads or writes anything: false with <c>--no-cache</c> or a folder it can't use.</summary>
+    /// <summary>Whether the cache reads or writes anything: false with <c>--no-cache</c> or a folder it can't create.</summary>
+    /// <remarks>A write that fails later leaves the cache on: it costs only that entry, with one warning for the first.</remarks>
     public bool IsEnabled { get; }
 
     /// <summary>What the cache did since it opened.</summary>
@@ -232,7 +235,7 @@ public sealed partial class AssetCache
         Interlocked.Increment(ref _hits);
 
         // Stamping the first use in a run is enough to order entries for eviction, and spares every later hit a write.
-        if (_usedThisRun.TryAdd(key.Hash, 0))
+        if (MarkUsed(key.Hash))
         {
             Touch(path);
         }
@@ -267,8 +270,12 @@ public sealed partial class AssetCache
                 RandomAccess.FlushToDisk(file);
             }
 
-            File.Move(temporary, path, overwrite: true);
-            _usedThisRun.TryAdd(key.Hash, 0);
+            lock (_entryGate)
+            {
+                MarkUsed(key.Hash);
+                File.Move(temporary, path, overwrite: true);
+            }
+
             Interlocked.Increment(ref _writes);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -282,15 +289,24 @@ public sealed partial class AssetCache
             }
             else
             {
-                WarnOnce(exception);
+                WarnWriteFailed(key, exception);
             }
+        }
+    }
+
+    private bool MarkUsed(UInt128 hash)
+    {
+        lock (_entryGate)
+        {
+            return _usedThisRun.TryAdd(hash, 0);
         }
     }
 
     /// <summary>Deletes least-recently-used entries until the cache fits its budget, and temporary files a crash left.</summary>
     /// <remarks>
     /// Never deletes an entry this cache read or wrote, nor a temporary file under an hour old, which may belong to a
-    /// writer in another process. Slow: it lists every file, so call it on a worker. A second call while one runs returns.
+    /// writer in another process, nor any file outside the entry layout, such as a game's own files in the same folder.
+    /// Slow: it lists every entry, so call it on a worker. A second call while one runs returns.
     /// </remarks>
     public void Sweep()
     {
@@ -313,27 +329,43 @@ public sealed partial class AssetCache
         }
     }
 
+    // Looks only at the entry layout, <section>/<hh>/<hash> and its temporary files, so a game that points the cache
+    // at a folder holding other files, such as saves, never loses them to a sweep.
     private void SweepFiles()
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        var entries = new List<(FileInfo File, bool UsedThisRun)>();
+        var entries = new List<(FileInfo File, UInt128 Hash)>();
         long total = 0;
-        foreach (var file in new DirectoryInfo(_root).EnumerateFiles("*", SearchOption.AllDirectories))
+        foreach (var section in Enum.GetValues<AssetCacheSection>())
         {
-            if (file.Name.EndsWith(TemporarySuffix, StringComparison.Ordinal))
+            var sectionFolder = new DirectoryInfo(Path.Combine(_root, AssetCacheKey.SectionFolder(section)));
+            if (!sectionFolder.Exists)
             {
-                if (now - file.LastWriteTimeUtc > TemporaryFileAge)
-                {
-                    TryDelete(file.FullName);
-                }
-
                 continue;
             }
 
-            var used = UInt128.TryParse(file.Name, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var hash)
-                && _usedThisRun.ContainsKey(hash);
-            entries.Add((file, used));
-            total += file.Length;
+            foreach (var folder in sectionFolder.EnumerateDirectories("??"))
+            {
+                foreach (var file in folder.EnumerateFiles())
+                {
+                    if (!IsHash(file.Name.AsSpan(0, Math.Min(HashDigits, file.Name.Length)), out var hash)
+                        || !file.Name.StartsWith(folder.Name, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (file.Name.Length == HashDigits)
+                    {
+                        entries.Add((file, hash));
+                        total += file.Length;
+                    }
+                    else if (file.Name[HashDigits] == '.' && file.Name.EndsWith(TemporarySuffix, StringComparison.Ordinal)
+                        && now - file.LastWriteTimeUtc > TemporaryFileAge)
+                    {
+                        TryDelete(file.FullName);
+                    }
+                }
+            }
         }
 
         if (total <= _budgetBytes)
@@ -342,19 +374,42 @@ public sealed partial class AssetCache
         }
 
         entries.Sort((a, b) => a.File.LastWriteTimeUtc.CompareTo(b.File.LastWriteTimeUtc));
-        foreach (var (file, used) in entries)
+        foreach (var (file, hash) in entries)
         {
             if (total <= _budgetBytes)
             {
                 break;
             }
 
-            if (!used && TryDelete(file.FullName))
+            // Checked at deletion, under the lock a write's rename takes, so an entry this run wrote or read after the
+            // listing stays.
+            lock (_entryGate)
             {
-                total -= file.Length;
-                Interlocked.Increment(ref _evicted);
+                if (_usedThisRun.ContainsKey(hash) || !TryDelete(file.FullName))
+                {
+                    continue;
+                }
+            }
+
+            total -= file.Length;
+            Interlocked.Increment(ref _evicted);
+        }
+    }
+
+    // 32 lower-case hex digits, as AssetCacheKey.HashText writes them.
+    private static bool IsHash(ReadOnlySpan<char> name, out UInt128 hash)
+    {
+        hash = default;
+        foreach (var c in name)
+        {
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f')))
+            {
+                return false;
             }
         }
+
+        return name.Length == HashDigits
+            && UInt128.TryParse(name, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out hash);
     }
 
     private string EntryPath(in AssetCacheKey key)
@@ -491,23 +546,27 @@ public sealed partial class AssetCache
         }
     }
 
-    private void WarnOnce(Exception exception)
+    // The first failed write warns; later ones are debug detail, so a full disk can't flood the log.
+    private void WarnWriteFailed(in AssetCacheKey key, Exception exception)
     {
         if (Interlocked.Exchange(ref _warned, 1) == 0)
         {
-            LogUnusable(_logger, _root, exception.Message);
+            LogFirstWriteFailed(_logger, key, _root, exception.Message);
         }
         else
         {
-            LogWriteFailed(_logger, exception.Message);
+            LogWriteFailed(_logger, key, exception.Message);
         }
     }
 
     [LoggerMessage(1, LogLevel.Warning, "The Asset Cache in {Folder} can't be used, so Assets are rebuilt as needed: {Reason}")]
     private static partial void LogUnusable(ILogger logger, string folder, string reason);
 
-    [LoggerMessage(2, LogLevel.Debug, "Asset Cache write failed: {Reason}")]
-    private static partial void LogWriteFailed(ILogger logger, string reason);
+    [LoggerMessage(2, LogLevel.Debug, "Asset Cache entry {Key} was not written: {Reason}")]
+    private static partial void LogWriteFailed(ILogger logger, AssetCacheKey key, string reason);
+
+    [LoggerMessage(7, LogLevel.Warning, "Asset Cache entry {Key} could not be written in {Folder}, so it is rebuilt next run. Later failures log at debug level: {Reason}")]
+    private static partial void LogFirstWriteFailed(ILogger logger, AssetCacheKey key, string folder, string reason);
 
     [LoggerMessage(3, LogLevel.Debug, "Asset Cache entry {Key} was damaged or foreign; deleted, it will be rebuilt")]
     private static partial void LogDiscarded(ILogger logger, AssetCacheKey key);
