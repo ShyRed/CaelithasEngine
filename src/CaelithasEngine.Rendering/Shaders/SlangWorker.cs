@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
@@ -61,6 +62,7 @@ internal sealed unsafe class SlangWorker : IDisposable
             {
                 if (!TryFindEntryPoint(module, request.EntryPoints[i], out var entryPoint))
                 {
+                    Keep(entryPoint, created);
                     return Failed(
                         diagnostics,
                         $"{path} has no entry point '{request.EntryPoints[i]}'. Mark it with [shader(\"vertex\")] or another stage.");
@@ -78,22 +80,22 @@ internal sealed unsafe class SlangWorker : IDisposable
             }
 
             created.Push(composite);
+            // An output Slang sets is released even when the call failed.
             var linkResult = composite.TryLink(out var linked, out var linkDiagnostics);
             Collect(linkDiagnostics, diagnostics);
+            Keep(linked, created);
             if (linkResult.IsFailure || linked is null)
             {
                 return Failed(diagnostics, "Slang could not link the program.");
             }
 
-            created.Push(linked);
             var codeResult = linked.TryGetTargetCode(0, out var code, out var codeDiagnostics);
             Collect(codeDiagnostics, diagnostics);
+            Keep(code, created);
             if (codeResult.IsFailure || code is null)
             {
                 return Failed(diagnostics, "Slang could not generate SPIR-V.");
             }
-
-            created.Push(code);
 
             // The blob's memory dies with the blob, so copy it out before the release below.
             var spirv = code.AsSpan().ToArray();
@@ -176,7 +178,7 @@ internal sealed unsafe class SlangWorker : IDisposable
         }
     }
 
-    private static bool TryFindEntryPoint(IModule module, string name, out IEntryPoint entryPoint)
+    private static bool TryFindEntryPoint(IModule module, string name, [NotNullWhen(true)] out IEntryPoint? entryPoint)
     {
         var text = Marshal.StringToCoTaskMemUTF8(name);
         try
@@ -194,6 +196,14 @@ internal sealed unsafe class SlangWorker : IDisposable
         var pointer = Marshal.StringToCoTaskMemUTF8(text);
         strings.Add(pointer);
         return (byte*)pointer;
+    }
+
+    private static void Keep(object? created, Stack<object> toRelease)
+    {
+        if (created is not null)
+        {
+            toRelease.Push(created);
+        }
     }
 
     private static void Collect(ISlangBlob? blob, StringBuilder diagnostics)
