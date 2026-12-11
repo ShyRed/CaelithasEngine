@@ -15,4 +15,5 @@ public sealed record AuthoritySettings
 
 // Core's own settings, read through source-generated JSON like a game's.
 [JsonSerializable(typeof(AuthoritySettings))]
+[JsonSerializable(typeof(Assets.AssetCacheSettings))]
 internal sealed partial class CoreSettingsJson : JsonSerializerContext;
