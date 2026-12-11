@@ -1,6 +1,6 @@
 # Architecture
 
-Status: designed, nothing built yet · Read this when a change crosses packages or threads, or touches the frame or tick.
+Status: designed; the app host, job graph, time and logging in `Core` are built · Read this when a change crosses packages or threads, or touches the frame or tick.
 
 ## Decisions at a glance
 
@@ -61,7 +61,7 @@ The diagram mirrors the `ProjectReference`s in `src/*/*.csproj`, and the two mus
 
 Rules:
 
-- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging`, which BRUTAL Logging brings in, only.
+- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging` with its console provider, which BRUTAL Logging brings in, only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
 - Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
 - Backend adapters (`*.RakNet`, `*.OpenAL`) depend on their seam's package, and nothing depends on an adapter except the app that picks it.
@@ -71,17 +71,7 @@ Rules:
 
 ## The app host
 
-`EngineApp.CreateBuilder(args)` collects **features**. A feature is a package's entry point: `UseRendering()`, `UseNetworking(...)`, `UseEditor()`. Each feature registers its services, ECS systems, settings and Debug Views. `Build()` validates the set (for example, "Voice Chat needs Audio and Networking"), and the error message names the missing `Use…` call.
-
-Services are wired by a source-generated container. Nothing is resolved by reflection at run time, and a missing service is a build error where possible ([api-guidelines.md](api-guidelines.md#dependency-injection)).
-
-Process roles come from what the app enables, not from separate engine builds:
-
-| Role | Has | Typical entry point |
-| --- | --- | --- |
-| Game | Client. Optionally an in-process Authority (single-player, splitscreen, hosting) | `UseGameDefaults()` |
-| Dedicated Server | Authority, no Platform or client packages | `UseServerDefaults()` |
-| Tool or test | Whatever it needs, headless | `CaelithasEngine.Testing.TestHost` |
+`EngineApp.CreateBuilder(args)` collects **Features**, one per package (`UseRendering()`, `UseNetworking(...)`), and `Build()` validates them, naming any missing `Use…` call. Features wire their services by hand, without a container ([ADR 0017](../adr/0017-features-wire-services-without-a-container.md)). Code reaches services through `GameContext` and `TickContext`, never statics. Process roles (Game, Dedicated Server, tool or test) come from the Features an app uses, not from separate engine builds. Details: [app-host.md](app-host.md).
 
 ## Worlds and the Session
 
@@ -89,41 +79,7 @@ The Authority owns the **authoritative ECS world**. Each client process owns a *
 
 ## Threading
 
-| Thread | Owns | Runs |
-| --- | --- | --- |
-| Main | Platform events, input, UI, the client world, render graph recording and submission | The **frame**: variable rate, vsync or capped |
-| Authority | Authoritative world, Zones' physics scenes, Session state | The **tick**: fixed rate (default 30 Hz) with capped catch-up (max 5 ticks), so a hitch never becomes a spiral |
-| Audio | The audio device | Every 5 ms: applies commands, ramps gains, refills streams |
-| Microphone | Capture device (only while Voice Chat is on) | Reads 20 ms frames, encodes them and hands them to the main thread |
-| Workers | Nothing long-lived | Jobs from the schedulers below |
-
-Worker schedulers, one per latency class, so a long batch never blocks urgent work:
-
-| Scheduler | Work | Priority |
-| --- | --- | --- |
-| `Simulation` | Physics steps, Replication encoding, Interest updates | Normal, inside the tick budget |
-| `Frame` | Culling preparation, animation, command recording in parallel | Normal, inside the frame budget |
-| `Generation` | Generators and Surface chunks | Below normal, nearest-first, pauses when the Authority falls behind |
-| `Streaming` | File reads, decompression, transcoding | Below normal, I/O-bound |
-| `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
-| `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
-
-`Simulation` and `Frame` are BRUTAL `JobScheduler`s, each owned by one thread (the Authority, the main thread) and fed by `JobGraph`s: a job's wave is one more than its deepest dependency, each wave is one batch, and the owner runs one job of each wave itself. A job that throws on a BRUTAL worker ends the process, so `JobGraph` catches it and rethrows on the owner. The four background schedulers need work that arrives while other work runs, priorities and cancellation, which BRUTAL's batches can't do. They are engine-owned worker threads with priority queues, built with the first feature that needs each.
-
-Core counts are split explicitly between the Authority and the client so they don't oversubscribe when both run in one process. Workers run below normal priority in games and at normal priority in tests. Windows starves below-normal threads under load.
-
-Rules: no `async`/`await` or `Task` in the frame or tick. Workers receive immutable inputs and return results through queues that the owner drains. `Task` is fine at the edges: file dialogs, HTTP to AI endpoints, process start-up.
-
-## The frame and the tick
-
-```text
-Frame (main):  platform events → Actions → receive (budgeted) → predicted ticks → interpolate
-               → client systems → extract → render graph → present → audio commands
-Tick (Authority): receive inputs → simulation systems → physics per Zone → Interest
-                  → Replication encode → send
-```
-
-Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph reads only the extract, so the next frame's simulation can overlap GPU work.
+One owner thread per piece of state: the main thread runs the variable-rate **Frame**, the Authority thread runs the fixed-rate **Tick** (default 30 Hz, at most 5 Ticks of catch-up), and audio and the microphone have their own threads. Workers own nothing long-lived: `Simulation` and `Frame` are BRUTAL `JobScheduler`s fed by `JobGraph`s, and background work gets engine-owned workers per latency class. No `async`/`await` or `Task` in the Frame or Tick. Details, the scheduler table and the Frame and Tick pipelines: [threading.md](threading.md).
 
 ## Time and logging
 

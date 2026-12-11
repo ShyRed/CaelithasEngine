@@ -5,7 +5,9 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | Doc | Covers |
 | --- | --- |
 | [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
-| [design/architecture.md](design/architecture.md) | Package layers, app host, worlds, threading, frame and tick, memory, testing, repo layout |
+| [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
+| [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext` and `TickContext`, process roles, the core split |
+| [design/threading.md](design/threading.md) | Owner threads, worker schedulers, the Frame and the Tick |
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |

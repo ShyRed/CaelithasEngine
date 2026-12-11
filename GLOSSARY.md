@@ -61,7 +61,7 @@ _Avoid_: skybox, backdrop
 ## Procedural content
 
 **Feature**:
-A package's switch on the app builder (`UseRendering()`, `UseEditor()`) that registers its services, systems, settings and Debug Views.
+A package's switch on the app builder (`UseRendering()`, `UseEditor()`) that creates its services and registers its systems, settings and Debug Views. It names the Features it requires, and starts after them.
 _Avoid_: module, plugin
 
 **Generator**:
@@ -134,6 +134,10 @@ _Avoid_: match, lobby, server (a server is a role in a Session)
 **Authority**:
 The process whose word is final for a Session: a game client that is also hosting, or a Dedicated Server.
 _Avoid_: master, owner
+
+**Process Role**:
+What one process runs: the Authority, a client, or both. It follows from the Features the app uses, not from a separate engine build.
+_Avoid_: server type, app type
 
 **Dedicated Server**:
 An Authority with no window, no local players and no rendering.

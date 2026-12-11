@@ -5,7 +5,9 @@
 ## Start here
 - [Glossary](GLOSSARY.md): the vocabulary used in all code and docs
 - [Overview](docs/design/overview.md): goals, principles, packages, what a game looks like
-- [Architecture](docs/design/architecture.md): layers, threading, frame and tick, memory, testing
+- [Architecture](docs/design/architecture.md): layers, worlds, memory, testing
+- [App host](docs/design/app-host.md): the builder, Features, contexts, process roles
+- [Threading](docs/design/threading.md): owner threads, schedulers, frame and tick
 - [API guidelines](docs/design/api-guidelines.md): how the public API is shaped and named
 
 ## Design by area

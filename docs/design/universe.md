@@ -58,7 +58,7 @@ A Zone is a Reference Frame with a float origin, a physics scene and a set of en
 | Merge | When two Zones' cores are less than 2 km apart and their frames match |
 | Retire | A Zone with no player and no awake entity for 30 s is serialised and frozen |
 
-The 2 km / 4 km gap is hysteresis, so players walking apart do not thrash. Players on different bodies are in different Zones with different frame chains; the Authority runs Zones in parallel on the `Simulation` scheduler, one owner per Zone per tick ([architecture.md](architecture.md#threading)). Cross-Zone interaction goes through Universe Positions.
+The 2 km / 4 km gap is hysteresis, so players walking apart do not thrash. Players on different bodies are in different Zones with different frame chains; the Authority runs Zones in parallel on the `Simulation` scheduler, one owner per Zone per tick ([threading.md](threading.md)). Cross-Zone interaction goes through Universe Positions.
 
 ### Rails
 

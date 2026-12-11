@@ -13,7 +13,7 @@ Every way to play (solo, splitscreen, LAN, internet, hosting, **Dedicated Server
 | Transport | `Transport` seam, 3 delivery modes, channels; loopback and RakNet ship ([ADR 0007](../adr/0007-transport-seam.md)) | Two real adapters keep the seam honest |
 | Player limit | None. A per-connection bandwidth budget and a priority accumulator decide what is sent | A constant cap is arbitrary; the budget is the real limit |
 | Interest | Per player: Zone and Reference Frame first, then spatial grid, then game rules | Other Orbital Bodies cost almost nothing |
-| Tick | 30 Hz Authority tick; owner inputs are numbered 60 Hz steps | Matches [architecture.md](architecture.md#threading) |
+| Tick | 30 Hz Authority tick; owner inputs are numbered 60 Hz steps | Matches [threading.md](threading.md) |
 | Messages | Source-generated serializers, quantised, delta against last acknowledged baseline, Brotli q1 for large messages | No reflection (AOT); Brotli level to measure |
 | Host migration | Non-goal for v1; a host leaving ends the Session (saves allow resume) | Needs full state transfer; revisit after dedicated scaling |
 | Voice Chat | Opus frames on an unreliable-sequenced channel, routed by Interest and audible range | Must not wait behind lost reliable packets |
@@ -27,7 +27,7 @@ Every way to play (solo, splitscreen, LAN, internet, hosting, **Dedicated Server
 
 ### Session model
 
-A **Session** has one **Authority** and any number of client processes. Roles come from what the app enables (`UseServerDefaults()` or a game with `HostSession()`), see [architecture.md](architecture.md#the-app-host). A process may be both Authority and client.
+A **Session** has one **Authority** and any number of client processes. Roles come from what the app enables (`UseServerDefaults()` or a game with `HostSession()`), see [app-host.md](app-host.md#process-roles). A process may be both Authority and client.
 
 **Local Players**: each has its own Actions, devices, **Views** and a Player id. Several Local Players share one connection and one client world. Join and leave are Authority events (`OnJoin`, `OnLeave`) that run for local and remote players alike. A leaving player's entities are saved, handed to the game's rule, or despawned.
 
