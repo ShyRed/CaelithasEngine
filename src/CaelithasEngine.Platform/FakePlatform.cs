@@ -37,6 +37,8 @@ public sealed class FakePlatform : IPlatform
     private readonly List<FakeWindow> _windows = [];
     private readonly PadInfo[] _pads = new PadInfo[PlayerInput.MaxPads];
     private readonly string[] _labels = new string[128];
+    private readonly Queue<PadInfo> _waitingPads = new();
+    private bool _focusedOnce;
     private bool _disposed;
 
     /// <summary>Creates a fake with no windows and no gamepads.</summary>
@@ -96,7 +98,7 @@ public sealed class FakePlatform : IPlatform
     /// <summary>Turns the wheel by <paramref name="notches"/>: y away from the player, x to the right.</summary>
     public void Wheel(float2 notches) => Enqueue(PendingKind.Device, DeviceEvent.WheelScrolled(notches));
 
-    /// <summary>Connects a gamepad; the next poll gives it the lowest free number.</summary>
+    /// <summary>Connects a gamepad; the next poll gives it the lowest free number, or once one frees if all are taken.</summary>
     public void ConnectPad(PadType type, ushort vendorId = 0, ushort productId = 0) =>
         _queue.Add(new Pending(PendingKind.PadAdded, default, null, Info: new PadInfo(true, type, vendorId, productId)));
 
@@ -119,7 +121,7 @@ public sealed class FakePlatform : IPlatform
     public void Type(IWindow window, string text) =>
         _queue.Add(new Pending(PendingKind.Text, default, Window(window), Text: text));
 
-    /// <summary>Gives <paramref name="window"/> keyboard focus, or takes it away.</summary>
+    /// <summary>Gives <paramref name="window"/> keyboard focus, or takes it away. The first focus gain also reports <see cref="PlatformChanges.KeyLabels"/>, as SDL3 does.</summary>
     public void Focus(IWindow window, bool focused) =>
         _queue.Add(new Pending(focused ? PendingKind.FocusGained : PendingKind.FocusLost, default, Window(window)));
 
@@ -127,7 +129,7 @@ public sealed class FakePlatform : IPlatform
     public void Resize(IWindow window, int2 size, int2? pixelSize = null) =>
         _queue.Add(new Pending(PendingKind.Resize, default, Window(window), Size: size, PixelSize: pixelSize ?? size));
 
-    /// <summary>Moves <paramref name="window"/> to <paramref name="display"/>, or changes its display's scale or HDR state.</summary>
+    /// <summary>Moves <paramref name="window"/> to <paramref name="display"/>, or changes its display's scale or HDR state. A display equal to the current one changes nothing.</summary>
     public void ChangeDisplay(IWindow window, DisplayInfo display) =>
         _queue.Add(new Pending(PendingKind.Display, default, Window(window), Display: display));
 
@@ -191,25 +193,32 @@ public sealed class FakePlatform : IPlatform
                 events.Add(DeviceEvent.MouseMoved(delta));
                 break;
             case PendingKind.PadAdded:
-                var free = Array.FindIndex(_pads, static pad => !pad.IsConnected);
-                if (free >= 0)
-                {
-                    _pads[free] = pending.Info;
-                    Changes |= PlatformChanges.Pads;
-                }
-
+                _waitingPads.Enqueue(pending.Info);
+                AdoptWaitingPads();
                 break;
             case PendingKind.PadRemoved when _pads[pending.Pad].IsConnected:
                 _pads[pending.Pad] = default;
                 events.Add(DeviceEvent.PadDisconnected(pending.Pad));
                 Changes |= PlatformChanges.Pads;
+                AdoptWaitingPads();
                 break;
             case PendingKind.Text when window!.IsTextInputActive:
                 window.AppendText(pending.Text!);
                 break;
-            case PendingKind.FocusGained when !window!.IsFocused:
-                window.IsFocused = true;
-                window.Changes |= WindowChanges.FocusGained;
+            case PendingKind.FocusGained:
+                if (!_focusedOnce)
+                {
+                    // As on systems that install the keymap only with the first keyboard focus.
+                    _focusedOnce = true;
+                    Changes |= PlatformChanges.KeyLabels;
+                }
+
+                if (!window!.IsFocused)
+                {
+                    window.IsFocused = true;
+                    window.Changes |= WindowChanges.FocusGained;
+                }
+
                 break;
             case PendingKind.FocusLost when window!.IsFocused:
                 window.IsFocused = false;
@@ -221,8 +230,8 @@ public sealed class FakePlatform : IPlatform
                 window.PixelSize = pending.PixelSize;
                 window.Changes |= WindowChanges.Resized;
                 break;
-            case PendingKind.Display:
-                window!.Display = pending.Display;
+            case PendingKind.Display when window!.Display != pending.Display:
+                window.Display = pending.Display;
                 window.Changes |= WindowChanges.DisplayChanged;
                 break;
             case PendingKind.Minimize when window!.IsMinimized != pending.Flag:
@@ -241,6 +250,18 @@ public sealed class FakePlatform : IPlatform
 
                 Changes |= PlatformChanges.KeyLabels;
                 break;
+        }
+    }
+
+    private void AdoptWaitingPads()
+    {
+        for (var pad = 0; pad < _pads.Length && _waitingPads.Count > 0; pad++)
+        {
+            if (!_pads[pad].IsConnected)
+            {
+                _pads[pad] = _waitingPads.Dequeue();
+                Changes |= PlatformChanges.Pads;
+            }
         }
     }
 

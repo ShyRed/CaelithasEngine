@@ -18,8 +18,8 @@ public sealed record PlatformSettings
 
 /// <summary>Gives the app windows, displays and input devices: SDL3, or the <see cref="IPlatform"/> passed in, such as a <see cref="FakePlatform"/>.</summary>
 /// <remarks>
-/// Requires <c>UseClient(...)</c>. Adds the platform as the client's first device event source, so each Frame starts by
-/// polling it, and requests a stop when the platform reports a quit. Game code reaches it as <c>game.Platform</c>.
+/// Requires <c>UseClient(...)</c>. Adds the platform as a device event source of the client, polled at the start of each
+/// Frame, and requests a stop when the platform reports a quit. Game code reaches it as <c>game.Platform</c>.
 /// Create the app on the main thread: SDL3 needs its windows and events there. A Steam game calls
 /// <c>SteamAPI_InitEx</c> before <c>Build()</c>, so SDL3 sees Steam Input's real pad types.
 /// </remarks>

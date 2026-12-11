@@ -116,6 +116,29 @@ public abstract class PlatformContract
     }
 
     [Fact]
+    public void Poll_APadBeyondTheLastNumber_WaitsAndTakesTheFirstNumberThatFrees()
+    {
+        using var driver = Start();
+        Poll(driver);
+        var first = FreePad(driver.Platform, 0);
+        var free = Enumerable.Range(0, PlayerInput.MaxPads).Count(pad => !driver.Platform.Pad(pad).IsConnected);
+
+        for (var i = 0; i < free; i++)
+        {
+            driver.ConnectPad(PadType.XboxOne);
+        }
+
+        driver.ConnectPad(PadType.PS5);
+        Poll(driver);
+        var waiting = Enumerable.Range(0, PlayerInput.MaxPads).Any(pad => driver.Platform.Pad(pad).Type == PadType.PS5);
+        driver.DisconnectPad(first);
+        Poll(driver);
+
+        Assert.False(waiting);
+        Assert.Equal((true, PadType.PS5), (driver.Platform.Pad(first).IsConnected, driver.Platform.Pad(first).Type));
+    }
+
+    [Fact]
     public void Poll_FocusLostAndRegained_ReleasesHeldInputsOnceAndMarksTheWindow()
     {
         using var driver = Start();
@@ -176,14 +199,24 @@ public abstract class PlatformContract
     }
 
     [Fact]
-    public void DisplayAndKeyLabels_AreAlwaysUsable_AndALayoutChangeIsReported()
+    public void DisplayAndKeyLabels_AreAlwaysUsable_AndTheFirstFocusAndALayoutChangeAreReported()
     {
         using var driver = Start();
         Poll(driver);
         var display = driver.Window.Display;
 
+        // Some systems install the keymap only with the first keyboard focus, so labels read before it may be stale.
+        driver.Focus(true);
+        Poll(driver);
+        var firstFocus = driver.Platform.Changes & PlatformChanges.KeyLabels;
+        driver.Focus(false);
+        driver.Focus(true);
+        Poll(driver);
+        var laterFocus = driver.Platform.Changes & PlatformChanges.KeyLabels;
         driver.ChangeLayout();
         Poll(driver);
+
+        Assert.Equal((PlatformChanges.KeyLabels, PlatformChanges.None), (firstFocus, laterFocus));
 
         Assert.True(display.Size.X > 0 && display.Size.Y > 0 && display.RefreshRate >= 0 && display.ContentScale > 0, $"{display}");
         Assert.True(display.PaperWhiteNits > 0 && display.PeakNits >= display.PaperWhiteNits, $"{display}");

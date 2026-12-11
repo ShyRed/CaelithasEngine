@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace CaelithasEngine.Platform.Sdl3;
 
 // The SDL3 adapter of IPlatform (ADR 0020). One per process, on the main thread. Facts behind the choices, with sources,
-// are in docs/research/input-and-actions.md (section "SDL3 in the Platform adapter").
+// are in docs/research/sdl3-platform.md; the decisions are in docs/design/platform.md.
 internal sealed unsafe partial class SdlPlatform : IPlatform
 {
     // SDL_GamepadButton order to PadButton; SDL's paddles, touchpad and misc buttons are not bound.
@@ -28,6 +28,7 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
     private readonly string[] _labels = new string[128];
     private bool _labelsStale = true;
     private bool _focusedOnce;
+    private bool _padsWaiting;
     private bool _disposed;
 
     public SdlPlatform(PlatformSettings settings, ILogger logger)
@@ -241,9 +242,10 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
 
         if (e.type == SdlEventType.WindowFocusGained && !_focusedOnce)
         {
-            // Some systems install the keymap only once the app has keyboard focus.
+            // Some systems install the keymap only once the app has keyboard focus, and send no KEYMAP_CHANGED for it.
             _focusedOnce = true;
             _labelsStale = true;
+            Changes |= PlatformChanges.KeyLabels;
         }
 
         if (window.Apply(e) && e.type == SdlEventType.WindowFocusLost)
@@ -284,6 +286,7 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         var pad = Array.IndexOf(_padIds, 0u);
         if (pad < 0)
         {
+            _padsWaiting = true;
             LogTooManyPads(_logger, PlayerInput.MaxPads);
             return;
         }
@@ -315,6 +318,35 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         _padInfo[pad] = default;
         events.Add(DeviceEvent.PadDisconnected(pad));
         Changes |= PlatformChanges.Pads;
+        if (_padsWaiting)
+        {
+            AdoptWaitingPads();
+        }
+    }
+
+    // A pad that connected while every number was taken gets the number just freed. SDL sends no new event for it,
+    // so ask for the connected pads again; AddPad skips those that have a number.
+    private void AdoptWaitingPads()
+    {
+        _padsWaiting = false;
+        int count;
+        var ids = Sdl.PInvoke.GetGamepads(&count);
+        if (ids == null)
+        {
+            return;
+        }
+
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                AddPad(ids[i]);
+            }
+        }
+        finally
+        {
+            Sdl.PInvoke.Free(ids);
+        }
     }
 
     private int PadOf(uint id) => id == 0 ? -1 : Array.IndexOf(_padIds, id);
@@ -368,6 +400,6 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
     [LoggerMessage(1, LogLevel.Information, "SDL3 started with video driver {Driver}")]
     private static partial void LogStarted(ILogger logger, string driver);
 
-    [LoggerMessage(2, LogLevel.Warning, "A gamepad connected, but {MaxPads} are already in use; it is ignored until one disconnects")]
+    [LoggerMessage(2, LogLevel.Warning, "A gamepad connected, but {MaxPads} are already in use; it waits for one to disconnect")]
     private static partial void LogTooManyPads(ILogger logger, int maxPads);
 }
