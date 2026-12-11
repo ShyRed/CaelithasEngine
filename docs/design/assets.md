@@ -9,7 +9,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Handles | `Handle<T>`, typed, no `async`; has `IsReady`, fallback until filled | Frame and tick never await ([architecture.md](architecture.md)) |
-| Names | `AssetName` = lower-case path-like string, interned to a 32-bit id at load | Stable in saves and Recipes |
+| Names | `AssetName` = lower-case path-like string, matched exactly on every OS; one load per name | Stable in saves and Recipes |
 | Sources | Loose files (dev), packed archive (ship), Generator (`gen:` names) | One lookup path for all three |
 | Engine Assets | Embedded resources in the package, overridable by a loose file ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)) | Nothing to copy, nothing to lose |
 | Mesh format | glTF 2.0 / .glb with `KHR_materials_*`, `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual` | Common, BRUTAL has a Gltf loader with meshopt and basisu |
@@ -103,7 +103,7 @@ assets.Cache.Stats;          // hits, misses, writes, discarded, evicted
 - Torn writes: temporary file plus rename.
 - Importer change leaves stale cooked data: importer version is in the key.
 - Hitches from decode and upload: workers plus per-frame budgets, no work on the frame thread beyond the budget.
-- Case-sensitive Linux paths: names are lower-case; a test checks the loose folder.
+- Case-sensitive Linux paths: names are lower-case, and the loose source refuses a file that matches only by ignoring case, so Windows fails like Linux.
 - Transfer queue image alignment and ownership transfers ([rendering.md](rendering.md)).
 
 ## Debug Views and tests
