@@ -3,8 +3,8 @@
     Evaluated after the project body, so OutputType is known here.
   -->
 
-  <!-- Libraries: trim/AOT analyzers on (ADR 0009). -->
-  <PropertyGroup Condition="('$(IsEnginePackage)' == 'true' or '$(IsSampleProject)' == 'true') and '$(OutputType)' == 'Library'">
+  <!-- Libraries: trim/AOT analyzers on (ADR 0009). The analyzer project runs inside the compiler, not in a game. -->
+  <PropertyGroup Condition="('$(IsEnginePackage)' == 'true' or '$(IsSampleProject)' == 'true') and '$(OutputType)' == 'Library' and '$(IsAnalyzerProject)' != 'true'">
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 

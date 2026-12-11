@@ -13,4 +13,13 @@
     <PackageReference Include="Ahwoo.BRUTAL.Concurrency" />
     <PackageReference Include="Ahwoo.BRUTAL.Logging" />
   </ItemGroup>
+
+  <!--
+    The analyzers (CE0002, CE0003) ship inside this package, and run on this project's own code too. The Generators
+    project is built first and its assembly goes to analyzers/dotnet/cs; it is not a dependency of consumers.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+    <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
 </Project>

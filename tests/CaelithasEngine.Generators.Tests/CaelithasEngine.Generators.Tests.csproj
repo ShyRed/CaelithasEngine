@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+</Project>
