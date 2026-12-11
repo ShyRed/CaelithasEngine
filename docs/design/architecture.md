@@ -6,7 +6,7 @@ Status: designed, nothing built yet · Read this when a change crosses packages 
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Foundation | BRUTAL packages, .NET 10 (LTS), `net10.0` only | BRUTAL is net10-only. LTS for a long-lived engine ([ADR 0001](../adr/0001-build-on-brutal.md)) |
+| Foundation | BRUTAL packages, .NET 11, `net11.0` only | BRUTAL's `net10.0` builds run on .NET 11. Same end of support as .NET 10 LTS, and SourceLink works ([ADR 0001](../adr/0001-build-on-brutal.md), [ADR 0016](../adr/0016-target-dotnet-11.md)) |
 | Shape | Layered NuGet packages. Headless packages never reference GPU, window, audio or microphone code | A Dedicated Server and tests use the same packages as the game |
 | Play modes | Single-player hosts a real Authority in-process over a loopback Transport | One code path for solo, splitscreen, LAN, internet and dedicated ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)) |
 | Entities | An archetype ECS (Friflo.Engine.ECS, confirmed by a spike first) | Fast, MIT, AOT-friendly ([ADR 0005](../adr/0005-ecs.md)) |
@@ -61,7 +61,7 @@ The diagram mirrors the `ProjectReference`s in `src/*/*.csproj`, and the two mus
 
 Rules:
 
-- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging.Abstractions` only.
+- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging.Abstractions` (part of the .NET 11 shared framework) only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
 - Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
 - Backend adapters (`*.RakNet`, `*.OpenAL`) depend on their seam's package, and nothing depends on an adapter except the app that picks it.

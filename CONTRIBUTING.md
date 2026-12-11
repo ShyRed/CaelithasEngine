@@ -4,7 +4,7 @@ Thanks for helping. The engine is in its design phase, so the most useful contri
 
 ## Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (10.0.300 or later, pinned in `global.json`)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download) (11.0.100 or later, pinned in `global.json`)
 - Windows x64 or Linux x64
 - For running the sample: a Vulkan 1.3 GPU with current drivers. Optional: the Vulkan SDK (validation layers) and RenderDoc.
 - For a NativeAOT publish (`dotnet publish -r win-x64` or `linux-x64`), the [NativeAOT prerequisites](https://aka.ms/nativeaot-prerequisites). On Windows that is Visual Studio or its Build Tools with the C++ workload, and `C:\Program Files (x86)\Microsoft Visual Studio\Installer` must be on `PATH`, or the linker lookup fails with "Platform linker not found". On Linux it is `clang` and `zlib1g-dev`.

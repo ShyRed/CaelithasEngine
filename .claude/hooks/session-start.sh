@@ -8,8 +8,8 @@ set -euo pipefail
 dotnet_root="$HOME/.dotnet"
 
 has_sdk() {
-    # global.json requires SDK 10.0.300 or a later feature band.
-    "$1" --list-sdks 2>/dev/null | grep -Eq '^10\.0\.([3-9][0-9]{2})'
+    # global.json requires SDK 11.0.100 or a later feature band.
+    "$1" --list-sdks 2>/dev/null | grep -Eq '^11\.0\.[1-9][0-9]{2}'
 }
 
 dotnet_cmd=""
@@ -20,7 +20,7 @@ elif [ -x "$dotnet_root/dotnet" ] && has_sdk "$dotnet_root/dotnet"; then
 else
     installer="$(mktemp)"
     curl -sSfL https://dot.net/v1/dotnet-install.sh -o "$installer"
-    bash "$installer" --channel 10.0 --install-dir "$dotnet_root" >/dev/null
+    bash "$installer" --channel 11.0 --install-dir "$dotnet_root" >/dev/null
     rm -f "$installer"
     dotnet_cmd="$dotnet_root/dotnet"
 fi

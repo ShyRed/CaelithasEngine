@@ -1,6 +1,6 @@
 # CaelithasEngine
 
-> Code-first C# (.NET 10) 3D game engine on the BRUTAL framework: universe-scale coordinates, pluggable planet Surfaces, procedural Generators with Detail Levels and Impostors, Vulkan rendering (PBR, Shading Presets, HDR, VR), Jolt physics, RakNet multiplayer with Interest management, Room Acoustics and Voice Chat, ImGui UI, and an optional in-game Editor. AOT and trimming ready. MIT licence, plus BRUTAL's attribution terms.
+> Code-first C# (.NET 11) 3D game engine on the BRUTAL framework: universe-scale coordinates, pluggable planet Surfaces, procedural Generators with Detail Levels and Impostors, Vulkan rendering (PBR, Shading Presets, HDR, VR), Jolt physics, RakNet multiplayer with Interest management, Room Acoustics and Voice Chat, ImGui UI, and an optional in-game Editor. AOT and trimming ready. MIT licence, plus BRUTAL's attribution terms.
 
 ## Start here
 - [Glossary](GLOSSARY.md): the vocabulary used in all code and docs

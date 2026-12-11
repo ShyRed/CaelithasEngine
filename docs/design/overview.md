@@ -2,13 +2,13 @@
 
 Status: designed, nothing built yet · Owner of this doc: whoever changes a goal, principle or package
 
-CaelithasEngine is a code-first 3D engine in C# (.NET 10) on the [BRUTAL](https://github.com/ahwootech/BRUTAL) framework, for Windows and Linux. It is aimed at games set in a universe at true scale: walk through a dense forest, fly to the moon that hangs in the sky, and travel to any star you can see, because every star is a real, generated Star System. Words in **bold** below are defined in [GLOSSARY.md](../../GLOSSARY.md).
+CaelithasEngine is a code-first 3D engine in C# (.NET 11) on the [BRUTAL](https://github.com/ahwootech/BRUTAL) framework, for Windows and Linux. It is aimed at games set in a universe at true scale: walk through a dense forest, fly to the moon that hangs in the sky, and travel to any star you can see, because every star is a real, generated Star System. Words in **bold** below are defined in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## Decisions at a glance
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Foundation | C# on BRUTAL, .NET 10, Windows and Linux | Allocation-free foundations and maintained native bindings ([ADR 0001](../adr/0001-build-on-brutal.md)) |
+| Foundation | C# on BRUTAL, .NET 11, Windows and Linux | Allocation-free foundations and maintained native bindings ([ADR 0001](../adr/0001-build-on-brutal.md), [ADR 0016](../adr/0016-target-dotnet-11.md)) |
 | Authoring | Code first: scenes are C#, and Recipes and settings are data | Diffable, testable, friendly to AI agents |
 | Distribution | Layered NuGet packages plus a meta-package | Games take only what they use. Backends can be swapped |
 | Scale | Hierarchical Universe Positions with Zones | Galaxy to grass blade with float GPUs and single-precision Jolt ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |

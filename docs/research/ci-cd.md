@@ -36,6 +36,7 @@ Current `ci.yml` [V, local]: good (`contents: read`, locked restore, build once,
 ## 5. SourceLink on SHA-256 repos
 - `Unsupported repository extension 'objectformat'`: **fixed in SDK 10.0.200**; older workarounds `SuppressImplicitGitSourceLink=true` / `EnableSourceControlManagerQueries=false` [V][#1097](https://github.com/dotnet/sourcelink/issues/1097).
 - 64-hex commit id rejected by `GetSourceLinkUrl` (#1772): fixed by PR #1774 (merged 2026-10-12), backported to **release/11.0.1xx** only as far as I could see; no 10.0.x backport found [V][#1774](https://github.com/dotnet/sourcelink/pull/1774). So `EnableSourceLink=false` in Directory.Build.props is still correct on SDK 10; retest each servicing release.
+- **Verified 2026-12-11 with SDK 11.0.100:** the build writes a SourceLink mapping to `raw.githubusercontent.com/<owner>/<repo>/<64-hex>/*`, and GitHub serves files at that URL (HTTP 200) [V]. The engine moved to .NET 11 partly for this (ADR 0016).
 - Manual workaround [M, untested]: generate a sourcelink JSON mapping to `raw.githubusercontent.com/<owner>/<repo>/<64-hex>/*` and pass via the `SourceLink` property; unverified that GitHub serves 64-hex raw URLs. Low priority until outside users need it.
 - GitHub SHA-256 is in public preview (2026-12-01); `actions/checkout` reportedly fine; `github.sha` is 64 chars; irreversible per repo [V][discussion](https://github.com/orgs/community/discussions/214481). Dependabot, CodeQL, attestations, MinVer: **unverified, smoke-test first**.
 
