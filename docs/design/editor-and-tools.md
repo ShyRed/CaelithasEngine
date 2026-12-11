@@ -1,6 +1,6 @@
 # Editor and tools
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
+Status: designed; `Bench` skeleton built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
 
 The engine is code first. The **Editor** is a layer on top of the running game that inspects and tunes it, and a game can turn it on or off. Around it sit the tools a human or an AI agent uses to check work: scripted runs, a test host, a benchmark tool and a headless preview tool.
 
@@ -92,7 +92,20 @@ Screenshots come from the renderer's own frames. Canned settings skip first-run 
 
 ### `tools/CaelithasEngine.Bench`
 
-Fixed seeds, JSON output, Release only, alternating runs. It reports time and alloc/op, and `--compare` uses medians with noise floors. The baseline builds in a git worktree of the base commit. A real-time no-GPU "fly" scenario catches hitches.
+Fixed seeds, JSON output, Release only, alternating runs. It reports time and alloc/op, and `--compare` uses medians with noise floors. The baseline builds in a git worktree of the base commit. A real-time no-GPU "fly" scenario catches hitches (not built). It is our own small harness, not BenchmarkDotNet ([ADR 0018](../adr/0018-bench-is-our-own-harness.md)).
+
+```text
+dotnet run -c Release --project tools/CaelithasEngine.Bench                       # run all, print a table
+dotnet run -c Release --project tools/CaelithasEngine.Bench -- --out run.json     # also write JSON
+dotnet run -c Release --project tools/CaelithasEngine.Bench -- --compare main     # alternate main and the working tree
+```
+
+- **Add a benchmark** by deriving from `Benchmark` (`Setup(BenchContext)` builds input from the seed, `Invoke()` does one unit of work) and listing it in `BenchmarkCatalog`. Names read `Area.Scenario`. `--filter` selects by name.
+- **A sample** is as many invokes as fill about 20 ms, after a 300 ms warm-up. A run takes 30 samples per benchmark, in a fresh process, with a GC before each sample. The report holds every sample, their median, their noise and the bytes the measuring thread allocated per operation. Work on other threads is timed but not counted as allocation.
+- **Noise** is the median absolute deviation scaled by 1.4826 (a standard deviation for normal data), as a fraction of the median. One slow sample cannot move it.
+- **`--compare <git-ref>`** makes a worktree of the commit under `artifacts/bench/`, builds its Bench in Release, then runs both Benches in turn for `--rounds` rounds (default 5), swapping who goes first each round. A side's time is the median of its runs' medians. `--compare <report.json>` compares with a saved run instead; that is not alternated, so machine drift shows up as change.
+- **A change counts** when it is more than 3 times the larger side's noise floor and more than 2%. The noise floor is the larger of the typical within-run noise and, from three runs on, the spread of the run medians. Both are noise of single samples and whole runs, not of the median, so the rule is deliberately conservative: it misses small real changes rather than invent them. `--fail-on-regression` exits with 1 when a benchmark is slower or allocates more.
+- **Refuses Debug builds** (exit code 2). It is not a test: `dotnet test` never runs it, and its maths has its own small test project.
 
 ### `tools/CaelithasEngine.Preview`
 

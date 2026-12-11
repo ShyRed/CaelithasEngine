@@ -89,9 +89,12 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 9. Bench skeleton
 
-- Fixed seeds, Release only, JSON output, alternating runs, `--compare` with medians and noise floors ([editor-and-tools.md](../design/editor-and-tools.md)).
-- Decide BenchmarkDotNet against an own harness, by whether alternating baseline runs from a git worktree fit it.
-- First benchmarks: `JobGraph` dependency chain, ECS query, empty Tick.
+- `tools/CaelithasEngine.Bench`: fixed seeds, Release only (a Debug build refuses with exit code 2), JSON output, alternating runs, `--compare` with medians and noise floors ([editor-and-tools.md](../design/editor-and-tools.md#toolscaelithasenginebench)). Not part of `dotnet test`.
+- Decided in [ADR 0018](../adr/0018-bench-is-our-own-harness.md): an own harness, not BenchmarkDotNet. Alternating runs of a baseline commit built in a git worktree don't fit BenchmarkDotNet's model, and what we measure is small. The decision doesn't lean on a tool being allowed reflection.
+- Adding a benchmark is one class plus one line in `BenchmarkCatalog`.
+- First benchmarks: the `JobGraph` dependency chain (64 jobs in a line) and 8 waves of 8 jobs.
+- **Changed from the first plan:** the ECS query and empty Tick benchmarks need the ECS and the Tick loop, which slice 7 builds. Slice 7 adds them in the marked spot in `BenchmarkCatalog`.
+- Its own test project covers the compare and statistics maths and the allocation count. The harness itself is checked by running it.
 
 ### 10. Headless sample
 

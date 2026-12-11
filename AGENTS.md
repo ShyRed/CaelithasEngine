@@ -42,6 +42,7 @@ Policy and reasons: `docs/design/testing-and-ci.md`. In short:
 dotnet build                          # whole solution, warnings are errors
 dotnet test                           # Microsoft.Testing.Platform (global.json)
 dotnet run --project samples/CaelithasKingdoms/CaelithasKingdoms.Game
+dotnet run -c Release --project tools/CaelithasEngine.Bench -- --compare main   # performance: alternating runs, noise floors
 dotnet restore --force-evaluate       # after changing Directory.Packages.props; commit the lock files
 ```
 
