@@ -65,7 +65,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 
 | Workflow | Trigger | Runs | Budget |
 | --- | --- | --- | --- |
-| `ci.yml` | Pull requests, pushes to main | Path filter (docs-only changes skip the build). Linux: locked restore, Release build with warnings as errors, fast tests (`Category!=Slow&Category!=Gpu&Category!=Fuzz&Category!=Quarantine`) with hang dump and TRX. Windows: on main, or on PRs labelled `windows`. One always-on `ci-gate` job is the only required check | < 5 min warm |
+| `ci.yml` | Pull requests, pushes to main | Path filter on pull requests (docs-only changes skip the build; pushes to main always build). Linux: locked restore, Release build with warnings as errors, fast tests (`Category!=Slow&Category!=Gpu&Category!=Fuzz&Category!=Quarantine`) with hang dump and TRX. Windows: on main, or on PRs labelled `windows`. One always-on `ci-gate` job is the only required check | < 5 min warm |
 | `nightly.yml` | Schedule and manual | Both OSes, all traits; Scripted Runs on Mesa lavapipe (software Vulkan, "no adapter" is a failure, not a skip); NativeAOT publish of the sample on both OSes; `restore -p:AuditPipeline=true` (vulnerable packages fail here); Stryker.NET on code changed since the last run (once `stryker-config.json` exists); a report of quarantined tests. A fuzz job joins with the first SharpFuzz target | 20–30 min |
 | `release.yml` | Tag `v*` | Full test, `dotnet pack` once with package validation, `actions/attest` provenance, push through NuGet Trusted Publishing from a protected `release` environment, GitHub Release with generated notes (prerelease when the tag has a `-`) | 10–15 min |
 | Dependabot | Weekly | Grouped updates for GitHub Actions and NuGet (minor/patch), with lock files refreshed | — |
@@ -82,7 +82,7 @@ Rules:
 ## Open questions
 
 - Does Stryker.NET's Microsoft.Testing.Platform runner work with xUnit v3? (Spike in M0. Fallback: the VSTest bridge, nightly only.)
-- Do Dependabot, CodeQL, MinVer and artifact attestations all work on a SHA-256 git repository? (Smoke-test each before relying on it.)
+- Do Dependabot, CodeQL, MinVer and artifact attestations all work on a SHA-256 git repository? (Smoke-test each before relying on it. Known so far: `dorny/paths-filter` fails on git-based diffs, so it runs only on pull requests.)
 - How long does a lavapipe Scripted Run of the sample take? (Measure in M1.)
 
 ## Sources
