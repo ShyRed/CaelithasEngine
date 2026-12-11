@@ -89,6 +89,19 @@
           "Microsoft.Extensions.ObjectPool": "11.0.0-preview.5.26302.115"
         }
       },
+      "Arch": {
+        "type": "Direct",
+        "requested": "[3.2.0, )",
+        "resolved": "3.2.0",
+        "contentHash": "5AJbkkcROySQawbCgQ6714/2DDmWIT83en0W+kkYUjjdTSbhArighy1T2TGQ4SuUXfPoXmmz7q1UnwkaBspJ7w==",
+        "dependencies": {
+          "Arch.LowLevel": "1.1.5",
+          "Collections.Pooled": "2.0.0-preview.27",
+          "CommunityToolkit.HighPerformance": "8.2.2",
+          "Microsoft.Extensions.ObjectPool": "7.0.0",
+          "ZeroAllocJobScheduler": "2.0.1"
+        }
+      },
       "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
         "type": "Direct",
         "requested": "[5.6.0, )",
@@ -106,6 +119,19 @@
         "requested": "[8.0.0, )",
         "resolved": "8.0.0",
         "contentHash": "AJy/KVjXgUbgjf6HiI8wAk4DSSq0SCmvXQF8aU6IB+pnIQq+YJvofvMczug2hqO8yEvnQY557ryew66KPpyCsA=="
+      },
+      "Arch.LowLevel": {
+        "type": "Transitive",
+        "resolved": "1.1.5",
+        "contentHash": "kc6T2qAsgzdb5RV+RIqVQ33LROhgXmA5fZRUhXRK+AJ1J58NML1i2M6XTKIj1ISirCwuqgYnM4qYkhqGcngG1g==",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "8.2.2"
+        }
+      },
+      "Collections.Pooled": {
+        "type": "Transitive",
+        "resolved": "2.0.0-preview.27",
+        "contentHash": "VS3uHc1GNamanS1i1hQ3PoZUddIagCswVMWvucAgqWwY2KVwgL2Q7raGu0hTqP/CWuROoq0RiNbIvu4ST1bMzg=="
       },
       "CommunityToolkit.HighPerformance": {
         "type": "Transitive",
@@ -161,6 +187,14 @@
         "contentHash": "tL9cSl3maS5FPzp/3MtlZI21ExWhni0nnUCF8HY4npTsINw45n9SNDbkKXBMtFyUFGSsQep25fHIDN4f/Vp3AQ==",
         "dependencies": {
           "Microsoft.Extensions.Configuration.Binder": "10.0.0"
+        }
+      },
+      "ZeroAllocJobScheduler": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "0LUN3nLVSXeg74EUpZiZatgkrCZQIJX+m4VgBc+rA5PRvMfWTHWRmNn0uwoyYuyvfu4cRsJTvDxJfwWcnZblUw==",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "8.2.2"
         }
       },
       "Microsoft.Extensions.Logging": {
