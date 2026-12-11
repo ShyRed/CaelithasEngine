@@ -1,120 +1,80 @@
 # HDR output and swapchain research (CaelithasEngine) - 2026-12
 
-Date: 2026-12-11. Legend: [V] = fetched and checked this session; [M] = from memory, or seen only in a search snippet, re-verify.
+Date: 2026-12-11. Legend: [V] = fetched and checked this session; [S] = measured by the slice 1b spike; [M] = from memory, or seen only in a search snippet, re-verify.
 
-Extends `docs/research/rendering.md` section 7.
+Extends `docs/research/rendering.md` section 7. Sections 2 and 3 were redone for slice 1b against primary sources.
 
 ## 1. HDR10 versus scRGB on Windows
 
 **Findings**
-- Microsoft recommends FP16 + scRGB (option 1) for general-purpose apps: it is "the only option that works for all types of Advanced Color displays". HDR10 (R10G10B10A2 + G2084/P2020) is a performance option for HDR-only, D3D11/12, no-alpha-blend, mostly fullscreen cases.  [V] learn.microsoft.com/windows/win32/direct3darticles/high-dynamic-range
-- scRGB: 1.0 = 80 nits on an HDR display, 12.5 = 1000 nits. FP16 costs 64 bits per pixel. On an SDR display the DWM clips an FP16 swapchain to [0,1]. [V] same page.
-- The DWM composes in FP16 scRGB when HDR is on, then the display kernel converts to PQ. So an HDR10 swapchain is converted back to scRGB in windowed mode; the "saving" is bandwidth only. [V] same page.
-- NVIDIA's 2016 paper says scRGB needs fullscreen exclusive; obsolete, the Windows 10 compositor handles HDR. [V] pdf "UHD Color for Games" (Evan Hart, 2016).
-- AMD FreeSync2 native modes still document exclusive fullscreen; the standard EXTENDED_SRGB_LINEAR path does not need it. [M] GPUOpen sample readme.
-- A 2026 NVIDIA forum report (driver 616.64): windowed `R16G16B16A16_SFLOAT` + `EXTENDED_SRGB_LINEAR` gives correct HDR up to 2000 nits, exclusive fullscreen made no difference. Engine name exactly "DXVK" forces the SDR path. [V] forums.developer.nvidia.com (one user's report).
-- Vulkan: `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT` and `HDR10_ST2084_EXT` come from `VK_EXT_swapchain_colorspace` (instance extension). They show in `vkGetPhysicalDeviceSurfaceFormatsKHR` only when Windows HDR is on (and on Wayland when the compositor supports it). [V] spec refpage VkColorSpaceKHR; appearance rule [M].
-- `vkSetHdrMetadataEXT` applies at the next present and persists (primaries, white point, min/max luminance, MaxCLL, MaxFALL). [V]
-- Microsoft: prefer borderless flip-model windows; re-query the display on move, HDR toggle and brightness change. [V] learn.microsoft.com/.../handle-display-changes-in-games
+- Microsoft recommends FP16 + scRGB for general-purpose apps: it is "the only option that works for all types of Advanced Color displays". HDR10 (R10G10B10A2 + G2084/P2020) is a performance option for HDR-only, no-alpha-blend, mostly fullscreen cases. [V] learn.microsoft.com/windows/win32/direct3darticles/high-dynamic-range
+- scRGB: 1.0 = 80 nits, 12.5 = 1000 nits. On an SDR display the DWM clips FP16 to [0,1]. The DWM composes in FP16 scRGB when HDR is on, so a windowed HDR10 swapchain is converted back; the saving is bandwidth only. [V] same page.
+- NVIDIA's 2016 paper says scRGB needs fullscreen exclusive; obsolete. A 2026 NVIDIA forum report (driver 616.64): windowed FP16 + `EXTENDED_SRGB_LINEAR` gives correct HDR; engine name "DXVK" forces SDR. [V] (one user's report)
+- `EXTENDED_SRGB_LINEAR` and `HDR10_ST2084` come from `VK_EXT_swapchain_colorspace`. With Windows HDR off, the RTX 5090 (driver 617.14) lists only `SRGB_NONLINEAR` formats, extension enabled. [V] spec refpage; [S]
+- `vkSetHdrMetadataEXT` applies at the next present and persists. [V]
+- Microsoft: prefer borderless flip-model windows; re-query on move, HDR toggle and brightness change. [V] learn.microsoft.com/.../handle-display-changes-in-games
 
-**Recommendation**
-- Default on Windows: scRGB, borderless windowed. It matches the FP16 linear scene, makes paper white a plain multiply, and avoids PQ maths in UI blending. HDR10 is a setting and the fallback.
-- No exclusive fullscreen. Set `vkSetHdrMetadataEXT` when the extension exists (peak from display, MaxFALL = paper white).
-- Rank: scRGB, HDR10, SDR sRGB. Recreate the swapchain on HDR toggle.
+**Recommendation**: scRGB default on Windows, borderless; HDR10 as setting and fallback; no exclusive fullscreen; recreate the swapchain on HDR toggle.
 
-**Gotchas**
-- scRGB negatives are legal wide-gamut colours; clamp before PQ encode.
-- Straddling displays: Windows reports the one holding the window centre. SDR "WCG" displays are invisible to DXGI. [V]
+**Gotchas**: scRGB negatives are legal wide-gamut colours; clamp before PQ. Straddling displays: use the output with the largest overlap. SDR "WCG" displays are invisible to DXGI. [V]
 
 ## 2. Reading paper white and peak luminance
 
 **Findings**
-- Windows: `DISPLAYCONFIG_SDR_WHITE_LEVEL` via `QueryDisplayConfig` (or `DisplayAdvancedColorInfo.SdrWhiteLevelInNits`); scale = nits / 80. Peak and min from `DXGI_OUTPUT_DESC1`. Pick the output by largest overlap with the window rect, not `GetContainingOutput`; poll `IDXGIFactory1::IsCurrent`. [V] Microsoft page above.
-- SDL3 window properties: `SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN`, `SDL_PROP_WINDOW_SDR_WHITE_LEVEL_FLOAT` (multiplier on sRGB-linear 1.0), `SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT` (peak as a multiple of SDR white); event `SDL_EVENT_WINDOW_HDR_STATE_CHANGED`. [V] wiki.libsdl.org SDL_GetWindowProperties.
-- SDL on Wayland: reads `wp_color_manager_v1` luminances; headroom = max / reference. After a bug (SDL #16460, hard-coded 80 nits) the Oct 2026 commit sets white level to 1.0 and leaves white-point logic to its renderer (203 nits for HDR10 or Wayland linear). Mesa uses 80 for linear swapchains. [V] discourse.libsdl.org commit "Fixed HDR properties on Wayland"; [V] SDL#16460 (KWin also uses 80 for ext_linear).
-- SDL on Windows: not verified this session [M]; likely the same DisplayConfig white level.
-- GLFW exposes nothing: its header has only `GLFW_SRGB_CAPABLE` and gamma ramps; no HDR, white level or luminance identifiers found. [V] glfw3.h (first 100 KB only).
+- Windows: `DISPLAYCONFIG_SDR_WHITE_LEVEL` (type 11, Windows 10 1709+) is "a multiplier of 80 nits, multiplied by 1000"; nits = value / 1000 × 80. [V] learn.microsoft.com ns-wingdi-displayconfig_sdr_white_level. Peak and min from `IDXGIOutput6::GetDesc1`. [V]
+- `DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2` (type 15, SDK 10.0.26100): `highDynamicRangeSupported` (bit 4), `highDynamicRangeUserEnabled` (bit 5), `activeColorMode` (0 SDR, 1 WCG, 2 HDR). Learn has no struct page; the layout comes from `wingdi.h` in SDK 10.0.26100. The older `advancedColorEnabled` is also true for Auto Color Management (WCG), so only `activeColorMode == HDR` means HDR. [V] SDK header; [M] HDRTray PR 15 for the WCG caveat.
+- Measured on this machine (two SDR monitors, HDR off): INFO_2 answers (mode 0, HDR unsupported); white 80 nits; DXGI peak 270 nits, colour space 0. 270 nits is a default, not the panel's. [S]
+- SDL3 on Windows (`SDL_windowsmodes.c` at 15facbae, release-3.4.22): matches `QueryDisplayConfig` paths to the monitor by GDI device name, white level = `SDRWhiteLevel / 1000.0f` (multiplier of 80 nits). Headroom = `(MaxLuminance / 80) / white`, from `IDXGIOutput6::GetDesc1` matched by HMONITOR, and only when the output colour space is G2084/P2020. White level is re-read only on window activation: "There's no notification when the SDR content brightness changes". [V] github.com/libsdl-org/SDL `src/video/windows/SDL_windowsmodes.c` L397-560, `SDL_windowsevents.c` L390
+- SDL3 window properties (`SDL.window.HDR_enabled`, `SDR_white_level`, `HDR_headroom`) exist in BRUTAL's SDL 3.4.12; on SDR they read false / 1.0 / 1.0. [S]
+- GLFW exposes no HDR, white level or luminance. [V] glfw3.h
 
-**Recommendation**
-- A Platform seam returning `{HdrActive, PaperWhiteNits, PeakNits}` per window, with a change event. Windows backend: DisplayConfig + DXGI via source-generated `LibraryImport`. If SDL3 owns the window, use its HDR properties for state and headroom, but compute white ourselves.
-- Paper white defaults to the OS value (Windows) or 203 nits (Linux, BT.2408), with a slider. Peak: OS value, slider, default 1000.
-
-**Gotchas**
-- SDR white changes at runtime; re-query on change. [V]
+**Recommendation**: read Windows values ourselves (DisplayConfig + DXGI via `LibraryImport`), whatever library owns the window; it is the same source SDL uses. Re-read on focus, display change and HDR toggle. Linux: settings, default 203 nits.
 
 ## 3. Linux HDR in Vulkan WSI (end 2026)
 
 **Findings**
-- Mesa 25.1 added Wayland colour management to the Vulkan WSI (author Xaver Hugl; changelog credits Colin Marc), so Mesa Vulkan drivers expose extra colour spaces via `VK_EXT_swapchain_colorspace` and `VK_EXT_hdr_metadata` when the compositor offers `wp_color_management_v1`. No layer needed. [V] docs.mesa3d.org 25.1 notes; [M] Phoronix.
-- NVIDIA proprietary: `VK_EXT_hdr_metadata` on Wayland first in beta 580.94.11 (Nov 2025). 595.104.02 fixed crashes from HDR metadata forwarded to the compositor. 610 added FP16 EGL on Wayland. First stable branch with Vulkan HDR10 on Wayland not confirmed. [V] developer.nvidia.com/vulkan-driver; [M] news snippets.
-- Compositors: KWin (Plasma 6.x) most mature; GNOME 50 lists wp-color-management with an automatic pipeline; Hyprland supports it. Secondary sources only. [M]
-- X11 has no HDR. `vulkaninfo | grep -i HDR10` on the session is a quick check. [M]
-- Vulkan's HDR10 colour space defines no reference white; platforms assume 203 nits (BT.2408), and the Wayland compositor anchors it. [V] blog.sebastianwick.net/posts/blender-hdr-reference-white/
+- Mesa: colour spaces beyond sRGB exist from 25.1.0 (25.0.0 has none). `wsi_common_wayland.c` maps `HDR10_ST2084` to BT.2020 + PQ and `EXTENDED_SRGB_LINEAR` to sRGB primaries + `ext_linear`. A space is listed only if the compositor names its primaries and transfer function; scRGB also needs the `extended_target_volume` feature. It uses the parametric creator and never `set_luminances`; HDR metadata goes out as max_cll / max_fall, and mastering data only with `set_mastering_display_primaries`. [V] gitlab.freedesktop.org/mesa/mesa tags mesa-25.0.0, mesa-25.1.0, main
+- Mesa commit 651a12d3 (2026-11-27, in no tag up to 26.3.2) uses `create_windows_scrgb` / `windows_bt2100` when offered. [V]
+- KWin advertises parametric, `extended_target_volume`, mastering primaries and `windows_scrgb` since v6.4.0 (2025-06-12): PQ and scRGB. [V] invent.kde.org kwin `src/wayland/colormanagement_v1.cpp`. Measured: KWin 6.8.4 `--virtual` + Mesa 26.2.8 lavapipe lists `HDR10_ST2084`, `EXTENDED_SRGB_LINEAR`, `HDR10_HLG` and others; both a PQ and an FP16 scRGB swapchain present. [S]
+- mutter supports `wp_color_management_v1` since 48 (v2 in 50) but advertises neither `extended_target_volume` nor mastering primaries, and rejects `create_windows_scrgb`: PQ only. [V] mutter NEWS, `meta-wayland-color-management.c`. Measured: mutter 51.2 headless + Mesa 26.2.8 lavapipe lists `HDR10_ST2084` (with 8-bit, 10-bit and FP16 formats) and no `EXTENDED_SRGB_LINEAR`; an A2B10G10R10 PQ swapchain presents. [S]
+- NVIDIA (own WSI, not Mesa's): `VK_EXT_hdr_metadata` on Wayland from beta 580.94.11 (2025-11-21) [V] developer.nvidia.com/vulkan-driver; 595.104.02 fixed a metadata crash [M]. First stable branch with Vulkan HDR on Wayland and its colour spaces: unconfirmed.
+- X11 has no HDR. Measured: Xvfb + lavapipe (Mesa 26.2.4) lists only `SRGB_NONLINEAR`; a forced HDR10 mode falls back to SDR. [S]
 
-**Recommendation**
-- Detect by the surface format list, not the desktop name: HDR iff `HDR10_ST2084` (or FP16 + `EXTENDED_SRGB_LINEAR`) is listed. Else SDR sRGB, no error.
-- On Linux prefer HDR10 + PQ; linear/scRGB is secondary because reference white differs (80 vs 203, SDL#16460).
-- Paper white and peak come from our settings on Linux (no portable read-out).
+**Recommendation**: detect HDR by the surface format list, never by desktop name. On Linux prefer HDR10 + PQ (every colour-managed compositor), then scRGB. Let Mesa's WSI bind the protocol: one colour-management object per `wl_surface`. [M]
 
-**Gotchas**: one colour-management object per `wl_surface`, so do not bind the protocol ourselves; let Mesa's WSI do it. [M]
+## 3b. Reference white on Wayland (80 versus 203 nits)
+
+- Protocol (`color-management-v1.xml`, v3): default luminances are 0.2 / 80 / 80 cd/m² (min, max, reference white). `st2084_pq` implies 0.005 / 10000 / 203, the 203 being "a protocol addition" from BT.2408-7. `ext_linear` sets none, so 80 applies. `create_windows_scrgb`: 1.0 = 80 cd/m², reference white "should be" 2.5375 (203 cd/m²). [V] gitlab.freedesktop.org/wayland/wayland-protocols
+- KWin `defaultReferenceLuminanceFor`: 203 for PQ and HLG, 80 for linear and sRGB. [V] `src/core/colorspace.cpp`
+- SDL commit 1ad33adf1 (2026-10-16): Vulkan drivers set no luminances, so PQ uses 203; for linear swapchains "NVIDIA uses a reference white of 203 nits and Mesa uses 80 nits". [V] commit; [M] for NVIDIA itself.
+- **Answer**: scRGB 1.0 = 80 nits everywhere; reference white is 203 nits under PQ, 80 under Mesa's scRGB today, 203 under `windows_scrgb`. Encode absolute nits (PQ: nits; scRGB: nits/80) and treat paper white as our own value, never as "1.0".
 
 ## 4. UI in HDR
 
-**Findings**
-- NVIDIA (2016): UI is output-referred; blend in linear, convert to the same reference frame as the scene, then encode PQ. For heavy transparent UI, composite offscreen, blend once. [V] UHD Color for Games.
-- Microsoft: multiply linear SDR content by `SdrWhiteLevelInNits / 80` when composing SDR and HDR in one surface; in HDR10, convert to linear first. [V]
-- Unity: Paper White sets UI brightness. [M] Unity URP docs.
-
-**Recommendation**
-- Keep `rendering.md`: tonemap to display-referred linear (nits/80), draw UI in linear at `paperWhite/80`, then (HDR10 only) PQ-encode in a last pass. HDR10 needs one extra FP16 target; scRGB needs none.
-- A "UI brightness" multiplier (default 1) on top of paper white. Bright markers may reach 2x.
+- NVIDIA (2016): UI is output-referred; blend in linear, encode PQ last. [V] Microsoft: multiply SDR content by `SdrWhiteLevelInNits / 80`. [V]
+- **Recommendation**: tonemap to display-referred linear (nits/80), draw UI at `paperWhite/80`, PQ-encode last for HDR10. A "UI brightness" multiplier (default 1) on top.
 
 ## 5. Tonemapper default
 
-**Findings**
-- Khronos PBR Neutral: by Emmett Lalish (Google), Khronos release 16 May 2024; sRGB only ; Khronos recommends ACES or AgX for strongly HDR scenes. Repo licence Apache-2.0. It has no peak parameter. [V] khronos.org press release; ToneMapping README; Blender PR notes it produces no HDR values.
-- AgX: Troy Sobotka's view transform, built on Jed Smith's tunable sigmoid. Blender 5.0 ships AgX HDR (reference white 100, peak 1000 nits) and a parameterised node for other peaks. Unreal plugin (krojew/AgXHDR): white point moves half a stop per doubling of peak, shoulder power scales (peak/1000)^log10(2). [V] Blender projects PRs #142758 and #147770; krojew/AgXHDR (licence not stated).
-
-**Recommendation**
-- Default AgX, implemented as our own analytic sigmoid in code (no LUT, so it takes peak and paper white as parameters). PBR Neutral as a "faithful colour" option for SDR and product-style scenes.
-- Licence: Blender is GPL and the krojew plugin states none, so reimplement from the published description, credit Sobotka and Smith, record Provenance.
-
-**Gotchas**
-- Golden tests: tonemapper output is a pure function of (colour, peak, paper white); fix the arithmetic.
+- Khronos PBR Neutral (Apache-2.0) has no peak parameter; Khronos recommends ACES or AgX for strongly HDR scenes. [V] Blender 5.0 AgX HDR and krojew/AgXHDR (no licence) parameterise peak. [V]
+- **Recommendation**: AgX as our own analytic sigmoid taking peak and paper white; PBR Neutral as an option. Reimplement from the description, credit Sobotka and Smith. Golden-test as a pure function of (colour, peak, paper white).
 
 ## 6. Swapchain basics for M1
 
-**Findings**
-- FIFO is the only mode every implementation must support; MAILBOX and IMMEDIATE are optional. [M] (Vulkan spec; the spec page fetched was truncated)
-- `VK_ERROR_OUT_OF_DATE_KHR`: recreate; `VK_SUBOPTIMAL_KHR`: present succeeded, recreate when convenient. Vulkan spec behaviour [M].
-- `VK_EXT_swapchain_maintenance1` was promoted to `VK_KHR_swapchain_maintenance1`: present fences (safe to destroy resources and swapchain), per-present mode switch, scaling on resize, deferred allocation, image release. [V] Vulkan-Docs appendix.
-- `VK_KHR_present_wait` needs `VK_KHR_present_id`; the wait completes when the image is visible. Mesa 26.x adds present_id2/wait2 to several drivers and the headless WSI; lavapipe unconfirmed. [V] refpage; [M] Mesa notes.
-- Lavapipe under Xvfb: works with `xvfb-run`, `mesa-vulkan-drivers`, `VK_DRIVER_FILES`. Mesa's software X11 present hit BadMatch on depth-32 visuals before Mesa 24.0.2. [M] search snippets (third-party PRs).
-
-**Recommendation**
-- M1: FIFO default, optional MAILBOX/IMMEDIATE by setting, 2 frames in flight (as `rendering.md`), semaphores per swapchain image for present (not per frame), fence per frame slot. Recreate on out-of-date, suboptimal after a resize event, HDR toggle, or display change; defer destroying the old swapchain until idle or its present fences signal.
-- Use `swapchain_maintenance1` present fences when available, else keep the old swapchain alive for N+1 frames. `present_id/wait` is for later frame pacing, not M1.
-- CI on lavapipe + Xvfb can check create, acquire, present N frames, resize and recreate, and a window screenshot against a golden. It cannot check HDR or timing.
+- FIFO is the only present mode every implementation must support. [V] spec text in BRUTAL's `VkPresentModeKHR` docs
+- `VK_ERROR_OUT_OF_DATE_KHR`: recreate; `VK_SUBOPTIMAL_KHR`: present worked, recreate soon. [M]
+- `swapchain_maintenance1` (now KHR): present fences, scaling, deferred allocation. [V] Present wait needs present id. [V] The RTX 5090 offers KHR and EXT `swapchain_maintenance1`, `present_id`, `present_wait` and `hdr_metadata`; lavapipe on Mesa 26.2 offers `swapchain_maintenance1` and `hdr_metadata`. [S]
+- Validation (Windows, NVIDIA 617.14): an `_SRGB` swapchain fails `VUID-VkSwapchainCreateInfoKHR-imageFormat-01778` because its implied usage includes `STORAGE`, which `_SRGB` formats lack; `B8G8R8A8_UNORM` is clean. [S]
+- Lavapipe presents to Xvfb on Mesa 26.2.4 (Ubuntu 26.04). [S]
+- **Recommendation**: FIFO, 2 frames in flight, a present semaphore per swapchain image, a fence per frame slot; recreate on out-of-date, suboptimal after resize, HDR toggle or display change. SDR swapchains are UNORM with the final pass encoding sRGB, like PQ.
 
 ## 7. Verifying HDR without a human
 
-**Findings** (analysis; no source states this directly) [M]
-- `Windows.Graphics.Capture` and `DuplicateOutput1` can return FP16 HDR frames, but need a real session and display. [V] Microsoft page.
-- Vulkan swapchain images can be read back if created with `TRANSFER_SRC` usage (check `supportedUsageFlags`). It returns what we wrote, not what the display shows.
-
-**Recommendation**
-- Test the maths, not the panel. (a) A headless render target in `R16G16B16A16_SFLOAT` and one in `A2B10G10R10` goes through the same final pass as the swapchain; read back and compare to goldens and to a CPU reference PQ/BT.2020 encoder (203, 1000 and 10,000 nits). Runs on lavapipe. (b) A white UI pixel equals `paperWhite/80` in scRGB.
-- A human checks the real panel per release. A `--force-hdr-format` debug option runs the HDR pass offscreen.
+- Swapchain readback returns what we wrote, not what the panel shows. Display capture needs a real session. [V]
+- **Recommendation**: test the maths, not the panel: an offscreen FP16 and A2B10G10R10 target through the same final pass, compared with a CPU PQ/scRGB encoder. References from the spike [S]: 80 nits = PQ 0.485857 (10-bit 497), 100 = 0.508078 (520), 203 = 0.580689 (594), 1000 = 0.751827 (769), 10000 = 1.0 (1023); scRGB 203 nits = 2.5375. A person checks a real panel per release.
 
 ## Consequences for M1
 
-- `docs/design/rendering.md` "HDR output": state scRGB default on Windows (borderless, no exclusive), HDR10 PQ default on Linux, format ranking, display-colour seam (paper white, peak), UI brightness multiplier, Linux best-effort with SDR fallback.
-- `docs/design/rendering.md` "Swapchains": add present-fence usage (`swapchain_maintenance1`), per-image present semaphores, recreate triggers.
-- `docs/design/ui-and-input.md`: close the paper-white question (GLFW cannot; DXGI/DisplayConfig; compositor data on Linux).
-- Slice plan: headless HDR final-pass test, Xvfb present test in the nightly, HDR manual checklist.
-
-**Open for the slice session**
-- Is the windowing backend GLFW or SDL3 for M1? SDL3's HDR properties only help if SDL3 owns the window.
-- Verify with primary sources: SDL's Windows white-level code, the NVIDIA stable branch with Wayland HDR10, gamescope, KDE/GNOME protocol versions.
-- Does lavapipe on the CI Mesa present cleanly to Xvfb?
-- Whether BRUTAL's Vulkan bindings cover `VK_EXT_hdr_metadata` and `swapchain_maintenance1`.
+- `docs/design/hdr-output.md` (split out of `rendering.md`) holds the ranking, paper white and peak per OS, and the fallback rules (slice 1b).
+- `ui-and-input.md`: the paper-white question is closed: Windows reads DisplayConfig and DXGI directly, Linux uses settings.
+- Still open: real HDR output on Windows and Linux panels (no HDR display was available), NVIDIA's Wayland colour spaces, and whether Windows exposes `EXTENDED_SRGB_LINEAR` and `HDR10_ST2084` together when HDR is on.

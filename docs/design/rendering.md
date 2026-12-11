@@ -151,7 +151,7 @@ Parallel compile uses one Slang global session per worker (not thread-safe, larg
 
 ### HDR output
 
-Linear FP16 scene; a final pass tonemaps to sRGB, HDR10 (Rec.2020 + PQ) or scRGB. Default tonemapper PBR Neutral or AgX; ACES optional; Anime has its own curve. Paper white and peak nits are settings (HDR metadata set when present). The UI is drawn into the HDR target at paper white. Linux HDR needs compositor colour management and may fall back to SDR.
+Linear FP16 scene; a final pass tonemaps to sRGB, HDR10 (Rec.2020 + PQ) or scRGB. Default tonemapper PBR Neutral or AgX; ACES optional; Anime has its own curve. The UI is drawn into the HDR target at paper white. Swapchain ranking, paper white and peak per OS, and the SDR fallback: [hdr-output.md](hdr-output.md).
 
 ### VR
 

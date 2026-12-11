@@ -29,7 +29,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 
 ### Platform (`CaelithasEngine.Platform`)
 
-Owns windows (several at once), displays (size, refresh, scale, HDR capability and SDR white level), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs. Everything is behind one `IPlatform` seam with a GLFW adapter first. The SDL3 adapter is a spike in the Platform milestone; if it wins it becomes the default. Platform events are polled once per frame on the main thread. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Window and device events enter the frame as plain structs, so the Actions layer is testable with a fake platform.
+Owns windows (several at once), displays (size, refresh, scale, HDR state, paper white and peak; sources per OS in [hdr-output.md](hdr-output.md#paper-white-and-peak)), devices (keyboard, mouse, gamepads), microphones for **Voice Chat**, clipboard and file dialogs. Everything is behind one `IPlatform` seam with a GLFW adapter first. The SDL3 adapter is a spike in the Platform milestone; if it wins it becomes the default. Platform events are polled once per frame on the main thread. Microphone capture runs on its own thread and hands PCM frames to Audio through a ring buffer (see [audio.md](audio.md)). Window and device events enter the frame as plain structs, so the Actions layer is testable with a fake platform.
 
 ### Actions (Core)
 
@@ -143,7 +143,6 @@ Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw
 ## Open questions
 
 - Does the SDL3 spike justify becoming default? Measure pad type accuracy, HDR queries and our ImGui platform backend effort.
-- Is paper-white from Windows' SDR white level available through GLFW or only through SDL3 or DXGI?
 - Is 0.2 ms GPU realistic with a multi-window Editor? Measure on the Preview scenes.
 - VR panel resolution and legibility on target headsets.
 - Which interaction profiles ship with tested default Bindings in v1?
