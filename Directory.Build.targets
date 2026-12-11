@@ -10,10 +10,13 @@
 
   <!-- PublishAot is set in each sample executable's project file: the SDK decides SelfContained before this file loads. -->
 
-  <!-- Fixes the version of the SDK's implicit analyzer package; why in Directory.Packages.props. -->
+  <!-- Fixes the versions of the SDK's implicit ILLink and ILCompiler packages; why in Directory.Packages.props. -->
   <ItemGroup>
     <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks">
       <ILLinkPackVersion Condition="'%(TargetFramework)' == 'net10.0'">$(ILLinkTasksVersion)</ILLinkPackVersion>
     </KnownILLinkPack>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler">
+      <ILCompilerPackVersion Condition="'%(TargetFramework)' == 'net10.0'">$(ILCompilerVersion)</ILCompilerPackVersion>
+    </KnownILCompilerPack>
   </ItemGroup>
 </Project>

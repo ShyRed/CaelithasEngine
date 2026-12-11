@@ -57,6 +57,14 @@
     <ILLinkTasksVersion>10.0.10</ILLinkTasksVersion>
   </PropertyGroup>
 
+  <!--
+    Microsoft.DotNet.ILCompiler (NativeAOT) is the same story: PublishAot adds it implicitly at the SDK's bundled
+    version. This also fixes the matching NativeAOT runtime pack. Bump it on purpose, together with the lock files.
+  -->
+  <PropertyGroup>
+    <ILCompilerVersion>10.0.14</ILCompilerVersion>
+  </PropertyGroup>
+
   <ItemGroup Label="Testing">
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
