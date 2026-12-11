@@ -1,0 +1,144 @@
+using CaelithasEngine.Core.Actions;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Tests.Actions;
+
+namespace CaelithasEngine.Core.Tests.Hosting;
+
+// Serial: a built app routes BRUTAL's process-wide LogSystem, and the allocation test needs a quiet process.
+[Collection(SerialTests.Name)]
+public sealed class ClientTests
+{
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(10);
+
+    [Fact]
+    public void RunFrame_ScriptedInputReachesActionsBeforeFrameSystemsRunInOrder()
+    {
+        var recorded = new List<string>();
+        var script = new ScriptedInput();
+        using var host = StartClient(recorded, script, "A", "B");
+        script.Press(Key.Space, atFrame: 1, holdFrames: 2);
+
+        for (var i = 0; i < 4; i++)
+        {
+            host.RunFrame(Step);
+        }
+
+        Assert.Equal(
+            [
+                "A0 0ms +0ms", "B0 0ms +0ms",
+                "A1 10ms +10ms pressed held", "B1 10ms +10ms pressed held",
+                "A2 20ms +10ms held", "B2 20ms +10ms held",
+                "A3 30ms +10ms", "B3 30ms +10ms",
+            ],
+            recorded);
+        Assert.Equal((4L, true), (host.Client.FramesRun, script.IsDone));
+    }
+
+    [Theory]
+    [InlineData(new[] { "--frames", "3" }, 3)]
+    [InlineData(new[] { "--frames", "0" }, -1)]
+    [InlineData(new[] { "--frames" }, -1)]
+    public void Run_FramesArgument_RunsFramesOnTheCallingThreadThenStopsTheAuthority_OrFailsBuildNamingIt(string[] args, int expected)
+    {
+        if (expected < 0)
+        {
+            var failure = Assert.Throws<ArgumentException>(() => TestHost.Start(builder => builder.UseClient(OnFoot.Map), args));
+            Assert.StartsWith("--frames needs a whole number of Frames above zero", failure.Message, StringComparison.Ordinal);
+            return;
+        }
+
+        var recorded = new List<string>();
+        using var host = StartClient(recorded, new ScriptedInput(), args, "A");
+        var caller = Environment.CurrentManagedThreadId;
+        var threads = new List<int>();
+        host.Client.Add(new ThreadSystem(threads));
+
+        host.App.Run();
+
+        Assert.Equal(expected, host.Client.FramesRun);
+        Assert.Equal(Enumerable.Repeat(caller, expected), threads);
+        Assert.True(host.Game.Stopping.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Run_FrameSystemThrows_EndsTheRunAndRethrowsOnTheCaller()
+    {
+        using var host = StartClient([], new ScriptedInput(), [], "A");
+        host.Client.Add(new ThrowingSystem(atFrame: 2));
+
+        var failure = Assert.Throws<InvalidOperationException>(host.App.Run);
+
+        Assert.Equal(("Frame 2 failed", 2L), (failure.Message, host.Client.FramesRun));
+    }
+
+    [Fact]
+    public void Frame_SteadyStateWithScriptedInputAndFrameSystems_AllocatesNothing()
+    {
+        var script = new ScriptedInput();
+        using var host = StartClient(recorded: null, script, [], "A", "B");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            script.Press(Key.W, frame, 1).At(frame, DeviceEvent.PadStickMoved(0, PadStick.Left, new(0, frame % 2)));
+        }
+
+        host.RunFrame(Step);
+        Allocations.AssertNone(host.Client.RunFrame);
+
+        Assert.Equal(111L, host.Client.FramesRun);
+    }
+
+    private static TestHost StartClient(List<string>? recorded, ScriptedInput script, params string[] systems) =>
+        StartClient(recorded, script, [], systems);
+
+    private static TestHost StartClient(List<string>? recorded, ScriptedInput script, string[] args, params string[] systems) =>
+        TestHost.Start(
+            builder => builder.UseClient(OnFoot.Map, Menu.Map).Use(new RecordingFeature(recorded, script, systems)),
+            args);
+
+    private sealed class RecordingFeature(List<string>? recorded, ScriptedInput script, string[] names) : Feature
+    {
+        public override string UseCall => "UseRecording()";
+
+        protected internal override void Validate(FeatureCheck check) => check.Require<ClientFeature>("UseClient()");
+
+        protected internal override void Start(GameContext game)
+        {
+            game.Client.AddSource(script);
+            game.Client.Input.Push(OnFoot.Map);
+            foreach (var name in names)
+            {
+                game.Client.Add(new RecordingSystem(recorded, name));
+            }
+        }
+    }
+
+    private sealed class RecordingSystem(List<string>? recorded, string name) : IFrameSystem
+    {
+        public void Frame(in FrameContext frame)
+        {
+            if (recorded is null)
+            {
+                return;
+            }
+
+            var jump = (frame.Input.Pressed(OnFoot.Jump) ? " pressed" : "") + (frame.Input.Held(OnFoot.Jump) ? " held" : "");
+            recorded.Add($"{name}{frame.Frame} {frame.Time.TotalMilliseconds}ms +{frame.Delta.TotalMilliseconds}ms{jump}");
+        }
+    }
+
+    private sealed class ThreadSystem(List<int> threads) : IFrameSystem
+    {
+        public void Frame(in FrameContext frame) => threads.Add(Environment.CurrentManagedThreadId);
+    }
+
+    private sealed class ThrowingSystem(long atFrame) : IFrameSystem
+    {
+        public void Frame(in FrameContext frame)
+        {
+            if (frame.Frame == atFrame)
+            {
+                throw new InvalidOperationException($"Frame {frame.Frame} failed");
+            }
+        }
+    }
+}

@@ -107,18 +107,18 @@ public sealed class AssetLibraryTests : IDisposable
     }
 
     [Fact]
-    public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderAndLeavesTheCacheOff()
+    public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderLeavesTheCacheOffAndFramesApplyLoads()
     {
         WriteFile("a.txt", "a");
         var builder = EngineApp.CreateBuilder(["--no-cache"]);
         builder.ConfigureLogging(logging => logging.ClearProviders());
         var options = new AssetOptions { AssetsDirectory = _folder.Combine("assets"), CacheDirectory = _folder.Combine("cache") };
 
-        using var app = builder.UseAssets(options).Build();
+        using var app = builder.UseAssets(options).UseClient().Build();
         var assets = app.Context.Assets;
         assets.AddLoader(new TextLoader());
         var handle = assets.Load<Text>("a.txt");
-        WaitUntilReady(assets, handle);
+        Eventually.Until(() => { app.Context.Client.RunFrame(); return handle.IsReady; }, "a Frame applies the load");
 
         Assert.Equal("a", handle.Value.Content);
         Assert.Equal((false, false), (assets.Cache.IsEnabled, Directory.Exists(_folder.Combine("cache"))));

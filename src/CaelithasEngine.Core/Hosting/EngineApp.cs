@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Brutal.Concurrency.Jobs;
 using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
@@ -39,12 +40,15 @@ public sealed partial class EngineApp : IDisposable
     /// <summary>Starts building an app from the command-line <paramref name="args"/>.</summary>
     public static EngineAppBuilder CreateBuilder(string[] args) => new(args);
 
-    /// <summary>Runs the app until a stop is requested: the Authority thread runs Ticks while the calling thread waits.</summary>
+    /// <summary>Runs the app until a stop is requested: Frames on the calling thread if it is a client, Ticks on the Authority thread.</summary>
     /// <remarks>
-    /// <see cref="GameContext.RequestStop"/> from any thread ends the run within one Tick, and so does <c>--ticks N</c> on
-    /// the command line after N Ticks. If a Tick System throws, the run ends and its exception is rethrown here.
+    /// A client runs Frames back to back on the calling thread, which must be the main thread, while the Authority (if the
+    /// app hosts one) ticks on its own thread. A Dedicated Server's calling thread just waits for the Authority.
+    /// <see cref="GameContext.RequestStop"/> from any thread ends the run within one Frame or Tick, and so do <c>--frames N</c>
+    /// and <c>--ticks N</c> on the command line. If a Frame or Tick System throws, the run ends and its exception is rethrown
+    /// here, the Frame's first.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">The app hosts no Authority, or it already runs.</exception>
+    /// <exception cref="InvalidOperationException">The app hosts neither a client nor an Authority, or it already runs.</exception>
     /// <example>
     /// <code>
     /// using var app = EngineApp.CreateBuilder(args).UseServerDefaults().Build();
@@ -59,13 +63,44 @@ public sealed partial class EngineApp : IDisposable
     public void Run()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!Context.Services.TryGet<Authority>(out var authority))
+        var hasAuthority = Context.Services.TryGet<Authority>(out var authority);
+        if (!Context.Services.TryGet<Client>(out var client))
         {
-            throw new InvalidOperationException(
-                "The app has nothing to run: it hosts no Authority. Call builder.UseServerDefaults() or builder.UseAuthority() before Build().");
+            if (!hasAuthority)
+            {
+                throw new InvalidOperationException(
+                    "The app has nothing to run: it hosts no Authority and runs no client. Call builder.UseServerDefaults(), builder.UseAuthority() or builder.UseClient(...) before Build().");
+            }
+
+            authority!.Run();
+            return;
         }
 
-        authority.Run();
+        authority?.StartThread();
+        try
+        {
+            client.Run();
+        }
+        catch
+        {
+            StopAuthority(authority, frameFailed: true);
+            throw;
+        }
+
+        StopAuthority(authority, frameFailed: false);
+    }
+
+    [SuppressMessage("Design", "CA1031", Justification = "A Frame's exception is already on its way out and wins over the Tick's.")]
+    private void StopAuthority(Authority? authority, bool frameFailed)
+    {
+        Context.RequestStop();
+        try
+        {
+            authority?.Join();
+        }
+        catch (Exception) when (frameFailed)
+        {
+        }
     }
 
     /// <summary>Requests a stop, then disposes the services in reverse order of adding, then ends logging.</summary>
