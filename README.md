@@ -29,7 +29,7 @@ A code-first 3D game engine in C# on [BRUTAL](https://github.com/ahwootech/BRUTA
 
 ## Build
 
-Requires the .NET 10 SDK (see `global.json`), on Windows x64 or Linux x64.
+Requires the .NET 11 SDK (see `global.json`), on Windows x64 or Linux x64.
 
 ```bash
 dotnet build

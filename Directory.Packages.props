@@ -40,8 +40,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Logging">
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup Label="Build">
@@ -54,7 +53,7 @@
     restore on another SDK. It can't be a PackageVersion (NU1009); Directory.Build.targets applies this version.
   -->
   <PropertyGroup>
-    <ILLinkTasksVersion>10.0.10</ILLinkTasksVersion>
+    <ILLinkTasksVersion>11.0.1</ILLinkTasksVersion>
   </PropertyGroup>
 
   <!--
@@ -62,7 +61,7 @@
     version. This also fixes the matching NativeAOT runtime pack. Bump it on purpose, together with the lock files.
   -->
   <PropertyGroup>
-    <ILCompilerVersion>10.0.14</ILCompilerVersion>
+    <ILCompilerVersion>11.0.1</ILCompilerVersion>
   </PropertyGroup>
 
   <ItemGroup Label="Testing">

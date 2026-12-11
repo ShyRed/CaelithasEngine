@@ -77,7 +77,7 @@ Rules:
 - **NuGet audit warnings stay warnings in normal builds** and fail only in the nightly audit job. Otherwise one new advisory would turn every PR red at once.
 - **Real GPUs** stay out of CI for now. A self-hosted GPU runner is added only when lavapipe misses real bugs.
 - **Trusted Publishing setup** is one-time and manual: a nuget.org policy naming this repository, `release.yml` and the `release` environment, plus a `NUGET_USER` repository variable. The steps are at the top of `release.yml`.
-- **SourceLink** stays off until the SDK accepts SHA-256 commit ids (fixed upstream, not yet in .NET 10). Retest on every SDK update ([ci-cd.md](../research/ci-cd.md)).
+- **SourceLink** is on. It needs the .NET 11 SDK, the first to accept SHA-256 commit ids ([ADR 0016](../adr/0016-target-dotnet-11.md), [ci-cd.md](../research/ci-cd.md#5-sourcelink-on-sha-256-repos)).
 
 ## Open questions
 
