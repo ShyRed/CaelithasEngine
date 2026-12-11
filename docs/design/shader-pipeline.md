@@ -40,7 +40,7 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 
 ## Tests and measurements
 
-Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang, edits that must and must not recompile, two-worker byte stability, broken shaders, permutation replay, and the blob header against golden bytes and thirteen kinds of damage. The Bench measures `Shaders.ColdStart` and `Shaders.WarmStart`; numbers are in the [M1 slice notes](../plans/m1-slices.md#6-shader-cache).
+Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang, edits that must and must not recompile, two-worker byte stability, broken shaders, permutation replay, and the blob header against golden bytes and thirteen kinds of damage. The Bench measures `Shaders.ColdStart` and `Shaders.WarmStart`; numbers are in the [M1 slice notes](../plans/m1-slices-rendering-and-ui.md#6-shader-cache).
 
 ## Open questions
 
