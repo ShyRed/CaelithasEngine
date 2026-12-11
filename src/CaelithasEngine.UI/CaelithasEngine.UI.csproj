@@ -10,4 +10,9 @@
   <ItemGroup>
     <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
   </ItemGroup>
+
+  <!-- The kit calls raw ImGui on purpose, so CE0005 checks its format strings here; Core's package brings it to games. -->
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

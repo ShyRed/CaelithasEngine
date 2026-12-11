@@ -1,12 +1,13 @@
 using System.Collections.Immutable;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.UI;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace CaelithasEngine.Generators.Tests;
 
-/// <summary>Compiles a source string against the engine's Core and returns what one analyzer or generator reports.</summary>
+/// <summary>Compiles a source string against the engine's Core and UI and BRUTAL's ImGui, and returns what one analyzer or generator reports.</summary>
 internal static class AnalyzerHarness
 {
     private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(LoadReferences);
@@ -51,9 +52,12 @@ internal static class AnalyzerHarness
             .Where(path =>
             {
                 var name = Path.GetFileName(path);
-                return name.StartsWith("System.", StringComparison.Ordinal) || name is "netstandard.dll" or "mscorlib.dll";
+                return name.StartsWith("System.", StringComparison.Ordinal)
+                    || name.StartsWith("Brutal.", StringComparison.Ordinal)
+                    || name is "netstandard.dll" or "mscorlib.dll";
             })
             .Append(typeof(HotPathAttribute).Assembly.Location)
+            .Append(typeof(IScreen).Assembly.Location)
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToImmutableArray();
     }

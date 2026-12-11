@@ -7,4 +7,6 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 CE0002 | CaelithasEngine.Performance | Warning | An allocation in a [HotPath] method
 CE0003 | CaelithasEngine.Determinism | Warning | A non-deterministic API in [Deterministic] code
+CE0005 | CaelithasEngine.UI | Warning | Text passed as an ImGui format string
 CE0007 | CaelithasEngine.Entities | Error | A [Component] struct can't get a stable id
+CE0008 | CaelithasEngine.UI | Warning | A raw ImGui call in a screen
