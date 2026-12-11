@@ -19,7 +19,11 @@
     <Project Path="src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />
     <Project Path="src/CaelithasEngine/CaelithasEngine.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CaelithasEngine.Bench/CaelithasEngine.Bench.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CaelithasEngine.Bench.Tests/CaelithasEngine.Bench.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Testing.Tests/CaelithasEngine.Testing.Tests.csproj" />
