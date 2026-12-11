@@ -27,5 +27,6 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 
 - [adr/](adr/): decisions that are hard to reverse, one per file.
 - [analyzers/](analyzers/): one page per analyzer rule (`CE0002`, `CE0003`, `CE0007`), each with a bad and a good snippet.
-- [plans/m0-foundations.md](plans/m0-foundations.md): the slice plan for milestone M0.
+- [plans/m0-foundations.md](plans/m0-foundations.md): the plan for milestone M0, its exit criterion and the slice table.
+- [plans/m0-slices.md](plans/m0-slices.md): each M0 slice in detail, with what it measured.
 - [research/](research/): cited research behind the decisions. Claims tagged [M] still need checking against their source.

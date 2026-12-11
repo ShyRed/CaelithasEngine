@@ -1,6 +1,6 @@
 # Sample game: CaelithasKingdoms
 
-Status: designed, nothing built yet · Lives in `samples/CaelithasKingdoms/`
+Status: the Dedicated Server runs headless (M0); nothing else built yet · Lives in `samples/CaelithasKingdoms/`
 
 CaelithasKingdoms is the engine's showcase and its toughest test. It is a fantasy adventure in a realistic style: kingdoms, forests, rivers, castles and dungeons on a planet in a generated Star System, with a sky full of real, visitable stars. It uses every engine feature, and every engine milestone ends with something new working in it.
 
@@ -50,6 +50,8 @@ samples/CaelithasKingdoms/
   Assets/                               the few hand-made or CC0 Assets, with provenance.json
 tests/CaelithasKingdoms.Tests/          rules tests and scripted-run checks
 ```
+
+`CaelithasKingdoms.DedicatedServer` is already a real host. Its `Program.cs` is a dozen lines: `UseServerDefaults()`, the library's `UseKingdoms()` Feature (a few Realms and a `TaxSystem` Tick System), a settings file, and signal handlers that call `RequestStop()`. `tests/CaelithasKingdoms.Tests` tests the rules through `TestHost`, the way a game would.
 
 The sample follows the engine's own rules: no allocations in hot paths, everything AOT-ready, and it publishes as NativeAOT for both Windows and Linux.
 
