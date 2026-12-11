@@ -1,6 +1,6 @@
 # M0 plan: Foundations
 
-Status: slice 1 (spikes) done, slice 2 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1 and 2 done, slice 3 next · The slice plan for milestone M0 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -20,12 +20,12 @@ Already in place before M0: the solution skeleton, CI on Linux for every pull re
 | # | Slice | Delivers | Depends on |
 | --- | --- | --- | --- |
 | 1 | Spikes | ECS and BRUTAL NativeAOT answers, recorded in ADR 0005 and ADR 0009 | — |
-| 2 | Time and logging | Clock seam, fake time, logging conventions in `Core` | 1 |
+| 2 | Time and logging | `TimeProvider` everywhere, Tick pacing, BRUTAL log routing | 1 |
 | 3 | `Testing` basics | `Eventually`, fake time, `Allocations.AssertNone` in the package | 2 |
 | 4 | Task graph | Latency-class schedulers, dependencies, continuations, main-thread queue | 3 |
 | 5 | App host and Features | `EngineApp`, `Use…` Features, `Build()` validation, service wiring ADR | 3 |
 | 6 | Settings | Defaults in code, JSON overrides through source-generated JSON | 5 |
-| 7 | Tick loop and ECS | Authority thread, fixed Tick with capped catch-up, World and systems, clean shutdown, `TestHost` | 4, 5, 6 |
+| 7 | Tick loop and ECS | Authority thread running the Tick, World and systems, clean shutdown, `TestHost` | 4, 5, 6 |
 | 8 | Analyzers | `CaelithasEngine.Generators` with `CE0002` and `CE0003` | 2 |
 | 9 | Bench skeleton | `tools/CaelithasEngine.Bench` with JSON output and `--compare` | 4 |
 | 10 | Headless sample | The DedicatedServer meets the exit criterion | 7 |
@@ -40,14 +40,14 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 2. Time and logging
 
-- Time comes from `TimeProvider` (BCL) everywhere; nothing in the engine reads the system clock directly. Fake time advances by call.
-- Logging uses `Microsoft.Extensions.Logging.Abstractions` with source-generated `[LoggerMessage]` methods only. Decide whether the default sink is BRUTAL Logging or the console provider, and record it in [architecture.md](../design/architecture.md).
-- Measured: one log call on a disabled level allocates nothing.
+- Time comes from `TimeProvider` everywhere; reading the system clock is a build error in engine packages. Tests use `FakeTimeProvider`, which advances by call.
+- `TickClock` paces fixed-rate Ticks with exact integer accumulation and capped catch-up. Pulled forward from slice 7 because client prediction needs it too.
+- Logging: one engine `ILoggerFactory`, console provider by default, with BRUTAL's process-wide `LogSystem` routed into it under `Brutal.*` categories. Recorded in [architecture.md](../design/architecture.md#time-and-logging).
+- Measured: `TickClock` allocates nothing per call (allocation test). The shared `Allocations` and `SerialTests` helpers start in `tests/Common`.
 
 ### 3. `Testing` basics
 
-- Move `Eventually.Until` from `tests/Common` into `CaelithasEngine.Testing` so games get it too.
-- `Allocations.AssertNone(action)`: gen0 GC, then the thread's allocated bytes, with warm-up runs.
+- Move `Eventually.Until` and `Allocations.AssertNone` from `tests/Common` into `CaelithasEngine.Testing` so games get them too, and expose fake time there.
 - Its own test project. Tests use the package the way a game's tests would.
 
 ### 4. Task graph
@@ -70,7 +70,7 @@ Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in para
 
 ### 7. Tick loop and ECS
 
-- The Authority thread owns the authoritative World and runs the Tick at a fixed rate (30 Hz default) with capped catch-up (5 Ticks).
+- The Authority thread owns the authoritative World and runs the Tick paced by `TickClock` (30 Hz default, 5 Ticks catch-up).
 - Features register ECS systems that run in order each Tick. Clean shutdown: stop request, finish the current Tick, dispose in reverse order.
 - `TestHost` runs the host headless; `Advance(TimeSpan)` drives Ticks with fake time.
 - Arch per [ADR 0005](../adr/0005-ecs.md): queries are reused, never built per Tick, and stable component ids are source-generated. Snapshot codecs and dirty marks wait for saves and Replication.

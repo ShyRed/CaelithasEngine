@@ -61,7 +61,7 @@ The diagram mirrors the `ProjectReference`s in `src/*/*.csproj`, and the two mus
 
 Rules:
 
-- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging.Abstractions` (part of the .NET 11 shared framework) only.
+- `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) and `Microsoft.Extensions.Logging`, which BRUTAL Logging brings in, only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
 - Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
 - Backend adapters (`*.RakNet`, `*.OpenAL`) depend on their seam's package, and nothing depends on an adapter except the app that picks it.
@@ -122,6 +122,12 @@ Tick (Authority): receive inputs → simulation systems → physics per Zone →
 ```
 
 Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph reads only the extract, so the next frame's simulation can overlap GPU work.
+
+## Time and logging
+
+- **Time** comes from the `TimeProvider` an engine type is given: `TimeProvider.System` in a game, `FakeTimeProvider` in tests. Reading the system clock directly (`DateTime.Now`, `Stopwatch`, `Environment.TickCount`) is a build error in engine packages (`src/BannedSymbols.txt`).
+- `TickClock` paces fixed-rate Ticks for the Authority and for client prediction. It accumulates time as exact integers, so a rate never drifts, and caps catch-up, counting the Ticks it drops.
+- **Logging** goes through `ILogger` with source-generated `[LoggerMessage]` methods only. The app host owns one `ILoggerFactory`, with the console provider by default. BRUTAL's process-wide `LogSystem` drops messages until it is initialized, so the host routes it into that factory under `Brutal.*` categories (`BrutalLogRouting`): one set of sinks and one level filter cover both.
 
 ## Memory
 
