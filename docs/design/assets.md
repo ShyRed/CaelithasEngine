@@ -15,7 +15,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Mesh format | glTF 2.0 / .glb with `KHR_materials_*`, `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual` | Common, BRUTAL has a Gltf loader with meshopt and basisu |
 | Texture format | KTX2 (zstd, pre-transcoded BC7/BC5/BC6H) for cooked; PNG/JPEG/HDR import via Stb. EXR not in v1 | Desktop GPUs all do BC ([rendering.md](rendering.md)) |
 | Audio format | WAV, Ogg Vorbis, Opus. FLAC not in v1 | Small decoders, permissive licences |
-| Fonts | TTF/OTF via FreeType (BRUTAL) | Already bound |
+| Fonts | Static TTF/OTF, rasterised by Dear ImGui's stb_truetype | No natives to ship; FreeType's hinting is not needed at 18 px and up ([ui-kit.md](ui-kit.md#fonts-and-scale)) |
 | Shaders | Slang source, compiled to SPIR-V and cached | Slang is the engine's shading language |
 | Import vs cook | Dev imports on demand into the Asset Cache; shipping packs cooked output | Fast iteration, fast load |
 | Cache key | `hash(producer id, producer version, input hashes, options)` | Same inputs mean same bytes |
@@ -45,7 +45,7 @@ Assets the engine ships (the default font, the BRUTAL logo) are embedded resourc
 - **Meshes**: glTF 2.0 and `.glb` through BRUTAL's Gltf loader, with MeshOptimizer meshlet building at cook time. Extensions supported: `KHR_materials_*` (PBR set), `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual`, `KHR_texture_transform`. Draco is not supported (to verify need). OBJ and FBX are a deliberate non-goal: FBX needs a proprietary SDK, so convert with an outside tool; a trivial OBJ importer may follow later.
 - **Textures**: cooked KTX2 with full mip chain, BC7 (colour), BC5 (normals), BC6H (HDR), zstd supercompressed, read via BRUTAL's Ktx/Gli. Import accepts PNG, JPEG, HDR via Stb; EXR is not in v1. Textures generated at run time are block-compressed by a GPU compute BC7/BC5 encoder (to verify) and cached; Basis Universal (UASTC) is read when a KTX2 contains it, transcoded on a worker; it is the portable path for later.
 - **Audio**: WAV (own parser), Ogg Vorbis (via the Stb binding if it includes stb_vorbis, otherwise a small decoder; to verify), Opus (Concentus-class pure C# decoder; permissive, to verify). FLAC is import-only if added later.
-- **Fonts**: TTF and OTF through FreeType. Sizes are pre-baked ([ui-and-input.md](ui-and-input.md)).
+- **Fonts**: static TTF and OTF (stb_truetype reads no variable-font axes), loaded into ImGui's dynamic atlas. The Skin's sizes are pre-warmed when it loads ([ui-kit.md](ui-kit.md#fonts-and-scale)).
 - **Shaders**: `.slang` source, SPIR-V output cached; shipping builds can include precompiled SPIR-V.
 
 ### Import and cook
@@ -75,7 +75,7 @@ Streaming is demand-driven. Each streamable (mesh Detail Level, texture mip, aud
 In dev builds, a watcher on loose files re-runs the importer on a worker, then swaps the data under the same handle and bumps its version. Failed imports keep the old data and show the error in the Editor. Shaders recompile in the background and the old pipelines keep drawing until the new set is ready. Disabled in shipping builds.
 
 ### Provenance and licences
-Every shipped file has an entry in `assets/provenance.json`: source, author, licence, URL, and whether it is modified. Allowed licences: own work, CC0, CC BY 3.0/4.0, MIT/BSD/zlib-style permissive; no NC, SA or GPL. A test fails the build if a shipped file has no entry, a disallowed licence, or an entry points to a missing file. Credits are generated from the manifest and shown in the credits screen, together with BRUTAL's required notices ([ADR 0001](../adr/0001-build-on-brutal.md)). AI-generated output is not shipped by the engine ([overview.md](overview.md)).
+Every shipped file has an entry in the `assets/provenance.json` beside it (for an engine package, `src/<package>/assets/provenance.json`, which is not embedded): path, source, author, copyright, licence, version, SHA-256, and whether it is modified. Allowed licences: own work, CC0, CC BY 3.0/4.0, MIT/BSD/zlib-style permissive, and SIL OFL 1.1 for fonts only ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)); no NC, other SA, or GPL. A test fails the build if a shipped file has no entry, a disallowed licence, or an entry points to a missing file. Credits are generated from the manifest and shown in the credits screen, together with BRUTAL's required notices ([ADR 0001](../adr/0001-build-on-brutal.md)). AI-generated output is not shipped by the engine ([overview.md](overview.md)).
 
 ### Missing-asset fallbacks
 Each type has a visible fallback built in code, not a file: a magenta and black checker texture, a unit cube with a question mark texture, a short 440 Hz tone in development builds (silence in shipping builds), the default font. A missing or failed asset logs once with its name and source in either build, is counted for tests, and the game keeps running. Tests can set "fail on fallback" to catch missing content.
