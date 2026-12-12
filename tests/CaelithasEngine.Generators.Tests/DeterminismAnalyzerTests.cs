@@ -45,13 +45,17 @@ public sealed class DeterminismAnalyzerTests
         { "[HotPath] void M() { var x = Math.Sin(1.0); }", 0 },
     };
 
-    // Each row: a [Deterministic] method body, the body after the CE0003 fix, and how many diagnostics remain.
+    // Each row: a [Deterministic] method body, the body after the CE0003 fix, and how many diagnostics remain. Fixing one
+    // diagnostic at a time and Fix All give the same body.
     public static TheoryData<string, string, int> Fixes() => new()
     {
         { "var x = Math.Sin(d);", "var x = DetMath.Sin(d);", 0 },
         { "var x = Math.Pow(d, Math.Exp(d)) + Math.Cosh(d);", "var x = DetMath.Pow(d, DetMath.Exp(d)) + DetMath.Cosh(d);", 0 },
         { "var x = double.Atan2(d, d) * System.Math.Asin(d);", "var x = DetMath.Atan2(d, d) * DetMath.Asin(d);", 0 },
         { "float x = MathF.Sinh(MathF.Log(f));", "float x = (float)DetMath.Sinh((float)DetMath.Log(f));", 0 },
+        { "var s = MathF.Sin(f).ToString();", "var s = ((float)DetMath.Sin(f)).ToString();", 0 },
+        { "var x = Sqrt(Cos(d)) + Sin(d);", "var x = Sqrt(DetMath.Cos(d)) + DetMath.Sin(d);", 0 }, // using static System.Math
+        { "var x = Math.Sin(a: d);", "var x = Math.Sin(a: d);", 1 }, // DetMath names its parameter x
         { "Func<double, double> g = Math.Log;", "Func<double, double> g = DetMath.Log;", 0 },
         { "var x = Math.Tan(d) + Math.Log(d, 2.0);", "var x = Math.Tan(d) + Math.Log(d, 2.0);", 2 },
         { "var x = new Random(1).Next();", "var x = new Random(1).Next();", 2 },
@@ -61,10 +65,11 @@ public sealed class DeterminismAnalyzerTests
     [MemberData(nameof(Fixes))]
     public async Task CodeFix_Rewrites_MathFunctionsThatDetMathHas(string body, string expected, int remaining)
     {
-        foreach (var hasUsing in (bool[])[false, true])
+        foreach (var (hasUsing, fixAll) in ((bool, bool)[])[(false, false), (true, false), (false, true)])
         {
             var source = $$"""
                 using System;
+                using static System.Math;
                 using CaelithasEngine.Core.Analysis;
                 {{(hasUsing ? "using CaelithasEngine.Core.Maths;" : "")}}
 
@@ -78,7 +83,7 @@ public sealed class DeterminismAnalyzerTests
                 }
                 """;
 
-            var (fixedSource, diagnostics) = await AnalyzerHarness.FixAsync(new DeterminismAnalyzer(), new DeterminismCodeFix(), source);
+            var (fixedSource, diagnostics) = await AnalyzerHarness.FixAsync(new DeterminismAnalyzer(), new DeterminismCodeFix(), source, fixAll);
 
             Assert.Contains(expected, fixedSource, StringComparison.Ordinal);
             Assert.Equal(remaining, diagnostics.Length);

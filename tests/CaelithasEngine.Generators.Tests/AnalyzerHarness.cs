@@ -27,9 +27,11 @@ internal static class AnalyzerHarness
         return diagnostics.Where(d => d.Id == analyzer.SupportedDiagnostics[0].Id).ToImmutableArray();
     }
 
-    // Applies the fix's first action to the first diagnostic it can fix, again until none is left, checks that the result
-    // compiles, and returns it with what the analyzer still reports.
-    public static async Task<(string Fixed, ImmutableArray<Diagnostic> Remaining)> FixAsync(DiagnosticAnalyzer analyzer, CodeFixProvider fix, string source)
+    // Applies the fix's first action to the first diagnostic it can fix, again until none is left (or, with fixAll, its
+    // Fix All once to every diagnostic), checks that the resulting text compiles, and returns it with what the analyzer
+    // still reports.
+    public static async Task<(string Fixed, ImmutableArray<Diagnostic> Remaining)> FixAsync(
+        DiagnosticAnalyzer analyzer, CodeFixProvider fix, string source, bool fixAll = false)
     {
         using var workspace = new AdhocWorkspace();
         var project = workspace.CurrentSolution
@@ -56,9 +58,18 @@ internal static class AnalyzerHarness
 
             if (action is null)
             {
-                var compilation = (await document.Project.GetCompilationAsync())!;
-                AssertCompiles(compilation, "The fixed source");
-                return ((await document.GetTextAsync()).ToString(), diagnostics);
+                // Reparsed, since a tree built by hand can compile where its text does not, as a cast missing its parentheses.
+                var text = (await document.GetTextAsync()).ToString();
+                AssertCompiles(Compile(text), "The fixed source");
+                return (text, diagnostics);
+            }
+
+            if (fixAll)
+            {
+                var context = new FixAllContext(
+                    document, fix, FixAllScope.Document, action.EquivalenceKey, fix.FixableDiagnosticIds, new Diagnostics(diagnostics), CancellationToken.None);
+                action = await fix.GetFixAllProvider()!.GetFixAsync(context) ?? throw new InvalidOperationException("Fix All offered no action.");
+                fixAll = false; // once; the next round only checks what is left
             }
 
             var operations = await action.GetOperationsAsync(CancellationToken.None);
@@ -66,6 +77,18 @@ internal static class AnalyzerHarness
         }
 
         throw new InvalidOperationException("The code fix did not converge in 20 rounds.");
+    }
+
+    private sealed class Diagnostics(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
+    {
+        public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken) =>
+            Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
+
+        public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken) =>
+            Task.FromResult<IEnumerable<Diagnostic>>([]);
+
+        public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) =>
+            Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
     }
 
     private static async Task<ImmutableArray<Diagnostic>> DiagnosticsOf(Document document, DiagnosticAnalyzer analyzer)
