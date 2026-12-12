@@ -17,6 +17,7 @@ internal static class BenchmarkCatalog
         new ShaderWarmStart(),
         new ImGuiDemoFrame(),
         new UiMenuFrame(),
+        new UiPromptsFrame(),
         new UiNewContext(),
         new UiSkinLoad(),
     ];

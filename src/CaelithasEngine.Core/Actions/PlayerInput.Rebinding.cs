@@ -236,14 +236,24 @@ public sealed partial class PlayerInput
         return binding.IsEmpty || binding.Family == entry.Family;
     }
 
-    private InputAction? FindAction(string? name)
+    // Settings always name an Action with its Map.
+    private InputAction? FindAction(string? name) => name is not null && name.Contains('/', StringComparison.Ordinal) ? FindAction(name.AsSpan()) : null;
+
+    /// <summary>The Action named <paramref name="name"/>, as <c>Map/Action</c> or as the Action's name alone; null when there is none.</summary>
+    /// <remarks>A name alone gives the first match, in the order the Maps were given. Prompts find their Actions this way.</remarks>
+    /// <example>
+    /// <code>
+    /// var interact = input.FindAction("Interact") ?? input.FindAction("Gameplay/Interact");
+    /// </code>
+    /// </example>
+    public InputAction? FindAction(ReadOnlySpan<char> name)
     {
+        var slash = name.IndexOf('/');
         foreach (var action in _actions)
         {
-            if (name is not null && name.Length == action.Map.Name.Length + 1 + action.Name.Length
-                && name.StartsWith(action.Map.Name, StringComparison.Ordinal)
-                && name[action.Map.Name.Length] == '/'
-                && name.EndsWith(action.Name, StringComparison.Ordinal))
+            if (slash < 0
+                ? name.SequenceEqual(action.Name)
+                : name[..slash].SequenceEqual(action.Map.Name) && name[(slash + 1)..].SequenceEqual(action.Name))
             {
                 return action;
             }
@@ -255,7 +265,9 @@ public sealed partial class PlayerInput
     private int SlotIndex(BindingSlot slot)
     {
         var action = ActionIndex(slot.Action);
-        if (!Enum.IsDefined(slot.Family))
+        // Not Enum.IsDefined: BindingAt runs every Frame for Glyphs, and the runtime rebuilds an enum's value table
+        // after a full collection, which allocates.
+        if (slot.Family is not (DeviceFamily.KeyboardMouse or DeviceFamily.Gamepad))
         {
             throw new ArgumentOutOfRangeException(nameof(slot), slot.Family, "Use a DeviceFamily value.");
         }

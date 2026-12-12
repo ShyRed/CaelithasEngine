@@ -14,9 +14,9 @@ internal sealed class UiTestHost : IDisposable
     private readonly TestHost _host;
     private readonly UiPassStandIn _uiPass;
 
-    public UiTestHost(int2? size = null)
+    public UiTestHost(int2? size = null, ActionMap[]? maps = null)
     {
-        _host = TestHost.Start(builder => builder.UseClient().UsePlatform(Platform));
+        _host = TestHost.Start(builder => builder.UseClient(maps ?? []).UsePlatform(Platform));
         Window = _host.Game.Platform.CreateWindow(new WindowOptions { Title = "ui", Size = size ?? new int2(1280, 800) });
         _uiPass = new UiPassStandIn(Recorder);
         _host.Client.Add(_uiPass);
@@ -34,6 +34,8 @@ internal sealed class UiTestHost : IDisposable
     public ImGuiHost ImGui { get; }
 
     public Ui Ui { get; }
+
+    public PlayerInput Input => _host.Client.Input;
 
     public void RunFrame() => _host.RunFrame(Step);
 

@@ -1,4 +1,5 @@
 using Brutal.ImGuiApi;
+using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
@@ -69,6 +70,9 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
 
     // The input adapter, for the kit's Active Device.
     internal ImGuiInput Input => _input;
+
+    // The Local Player's Actions, whose Bindings prompts show.
+    internal PlayerInput Actions => _client.Input;
 
     /// <summary>How many Frames ImGui has built.</summary>
     public long FramesBuilt { get; private set; }

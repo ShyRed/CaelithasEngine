@@ -1,6 +1,6 @@
 # UI kit and Skins
 
-Status: kit, Light and Dark Skins built (M1 slice 9); High Contrast Skin, Glyphs, prompts, hold-to-confirm and the on-screen keyboard designed · Package: `CaelithasEngine.UI` (`Ui`, `IScreen`, `Skin`, `Dialog`)
+Status: kit, Light and Dark Skins built (M1 slice 9), Glyphs and prompts built (slice 10); High Contrast Skin, hold-to-confirm and the on-screen keyboard designed · Package: `CaelithasEngine.UI` (`Ui`, `IScreen`, `Skin`, `Dialog`)
 
 A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin** owns every colour, size and font, so a Screen only says what is on it. Every control works with mouse, keyboard and gamepad. Mechanics are in the XML docs of `Ui`, `Skin` and `Dialog`; input below the kit is in [ui-and-input.md](ui-and-input.md), the renderer in [imgui-renderer.md](imgui-renderer.md).
 
@@ -9,7 +9,7 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Screens | A **Screen** implements `IScreen.Draw(Ui)`. `Ui.Show` pushes one, `Ui.Back` pops it, `Ui.Close` closes them all for gameplay | One place to restore focus. `CE0008` flags raw `ImGui.*` calls inside a Screen |
-| Controls | `Title`, `Text`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
+| Controls | `Title`, `Text`, `Prompt`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
 | Skin | Palette, metrics in px at 18 px body text, and a font. Light and Dark ship. Dark is the default | Readable bright or dark out of the box |
 | Body font | Noto Sans Regular v2.015, SIL OFL 1.1 ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)) | Latin, Greek and Cyrillic, tabular digits, no Reserved Font Name |
 | Rasterizer | Dear ImGui's built-in stb_truetype | FreeType works under NativeAOT but adds 1 MB of natives and a credit, for hinting we do not need at 18 px and up ([research](../research/ui-fonts.md#4-rasterizer-under-nativeaot)) |
@@ -27,6 +27,7 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 - A slider changes only on input. Each step lands on a multiple of the step from its min, and its max is always reachable, even when the range is not a whole number of steps. A value set off a step stays as it is until the player moves it.
 - `Tabs` page with the bumpers or Ctrl+PageUp/PageDown from anywhere on the Screen, the same input on every Screen (XAG 112). Each tab is a control of its own, so left and right move focus along the row like any controls side by side, and Confirm or a click selects. Selecting on focus would change the tab whenever Up crossed the row.
 - `Tooltip` attaches to the control above it. The text shows in a details strip at the bottom while that control has focus, because a pad cannot hover, and as a hover tooltip for the mouse.
+- `Prompt("{Confirm} Select")` draws a line of text with Glyphs for its markers and takes no focus. Glyph families, markers and the cache are in [ui-and-input.md](ui-and-input.md#glyphs). The families are named Xbox, PlayStation and Switch after the pads they match: these are trademarks of Microsoft, Sony Interactive Entertainment and Nintendo, and CaelithasEngine is not affiliated with them.
 - `Open(dialog)` then `Dialog(dialog)` each Frame shows a modal. It answers `Confirmed` or `Cancelled` once, then focus returns to the control that opened it. A destructive dialog opens with Cancel focused, and Back always answers Cancel.
 
 ## Focus and the Active Device
@@ -75,9 +76,10 @@ Ratios are WCAG 2.2. APCA puts text on the surfaces at Lc 82 to 105 in both Skin
 
 ## Tests
 
-- `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, the game's cursor with no Screen shown, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open, and Skin changes baking text in one Frame, a 4K title over 128 px included.
+- `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, the game's cursor with no Screen shown, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open and a prompt that reads an Action, and Skin changes baking text in one Frame, a 4K title over 128 px included.
 - `SkinTests` check contrast for every pair the kit draws and body text height at three window sizes, at a desk and with a pad.
-- Benches: `Ui.Menu` (one menu Frame, popups closed), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
+- `GlyphTests` check the family per pad type, override and Active Device, the Glyph each family shows per marker with and without the swap, and prompts after a layout change and a rebind.
+- Benches: `Ui.Menu` (one menu Frame, popups closed), `Ui.Prompts` (four cached prompts), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
 
 ## Open questions
 

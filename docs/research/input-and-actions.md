@@ -82,9 +82,9 @@ Scope: M1 slices Actions, Platform, Glyphs ([ui-and-input.md](../design/ui-and-i
 ### Recommendation
 - Families as designed; under SDL map Joy-Con pair to Switch. Face shapes follow position, so the Switch swap needs no case.
 - Joy-Cons: SDL3 merges a left and right one into one `SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR` pad (hint `SDL_JOYSTICK_HIDAPI_COMBINE_JOY_CONS`, default on; no transport check). [V] SDL:include/SDL3/SDL_hints.h#L1740-L1754, SDL:src/joystick/hidapi/SDL_hidapijoystick.c#L1057-L1110 GLFW sees two joysticks with separate half-pad mappings, no pairing. [V] GLFW:src/mappings.h#L224-L227 Treat each as Switch family. Bluetooth pairing: not measured.
-- Draw our own geometry: no logos, platform names or console colours. Symbol trademarks [M]: legal review before a console port.
+- Draw our own geometry: no logos, platform names or console colours. Symbol trademarks and SDL3's face labels per pad type are researched in [glyphs.md](glyphs.md); legal review before a console port.
 - Switching, per Local Player: key, mouse button or mouse move over 8 px per frame goes to keyboard+mouse; pad button or stick past 0.5 to pad; ignore noise below 0.3 and switches within 300 ms.
-- Prompt cache keyed (string, family, language); drop on family change.
+- Prompt cache keyed (string, family, language); drop on family change. As built (slice 10, [glyphs.md](glyphs.md)): keyed by text, family and swap setting, where the translated text stands for the language. A family change keeps the other family's entries, a layout change clears the cache, and a rebind rebuilds the prompts that read the old Binding.
 
 ### Gotchas
 - Unknown pad falls back to Xbox shapes, never blank. Steam's virtual pad looks Xbox: take the family from Steam's real type.

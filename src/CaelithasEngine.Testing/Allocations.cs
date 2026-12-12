@@ -2,7 +2,8 @@ namespace CaelithasEngine.Testing;
 
 /// <summary>Pins "zero bytes per frame, Tick, entity and packet" for hot paths.</summary>
 /// <remarks>
-/// Measures managed bytes allocated on the calling thread, after warm-up runs let the JIT and lazy caches settle.
+/// Measures managed bytes allocated on the calling thread, after warm-up runs let the JIT and lazy caches settle and a
+/// full garbage collection.
 /// Run allocation tests one at a time, apart from parallel tests, so their warm-up isn't disturbed.
 /// </remarks>
 /// <example>
@@ -26,7 +27,10 @@ public static class Allocations
             action();
         }
 
-        GC.Collect(0);
+        // A full collection, as a game meets now and then: caches the runtime holds weakly, such as a type's enum
+        // names, are dropped and must not be rebuilt by the hot path.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < runs; i++)
         {

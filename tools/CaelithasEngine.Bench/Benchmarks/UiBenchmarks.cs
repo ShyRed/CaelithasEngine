@@ -1,5 +1,6 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
+using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Ui;
@@ -97,6 +98,44 @@ internal sealed class UiMenuFrame : Benchmark
 }
 
 /// <summary>
+/// One Frame of a Screen with a title and four cached prompts of eleven Glyphs, keycaps and the mouse among them,
+/// headless at 1280 x 800 with the Dark Skin. Compare with <c>Ui.Menu</c>; a cached prompt must allocate nothing.
+/// </summary>
+internal sealed class UiPromptsFrame : Benchmark
+{
+    private readonly UiBench.NullRecorder _recorder = new();
+    private FakePlatform? _platform;
+    private EngineApp? _app;
+    private ImGuiHost? _imgui;
+
+    public override string Name => "Ui.Prompts";
+
+    public override void Setup(BenchContext context)
+    {
+        (_platform, _app) = UiBench.App(UiBench.Prompts.Map);
+        var window = _platform.CreateWindow(new WindowOptions { Title = Name, Size = new int2(1280, 800) });
+        _imgui = new ImGuiHost(_platform, window, _app.Context.Client, _app.Context.Time);
+        new Ui(_imgui).Show(new UiBench.Prompts());
+
+        // The first Frames load the font, bake the Skin's sizes and format the prompts.
+        for (var i = 0; i < 3; i++)
+        {
+            _imgui.Build(_recorder);
+        }
+    }
+
+    public override void Invoke() => _imgui!.Build(_recorder);
+
+    public override void Dispose()
+    {
+        _imgui?.Dispose();
+        _app?.Dispose();
+        _platform?.Dispose();
+        base.Dispose();
+    }
+}
+
+/// <summary>
 /// Loading the Dark Skin into a new ImGui context: adding the default font (Noto Sans, 431 KB), measuring its glyphs
 /// and the first menu Frame, which bakes the body and title sizes for printable ASCII and Latin-1 (191 characters
 /// each) with stb_truetype. Compare with <c>Ui.NewContext</c>, the same Frame without the kit, for the pre-warm cost.
@@ -165,10 +204,10 @@ internal sealed class UiNewContext : Benchmark
 
 internal static class UiBench
 {
-    public static (FakePlatform Platform, EngineApp App) App()
+    public static (FakePlatform Platform, EngineApp App) App(params ReadOnlySpan<ActionMap> maps)
     {
         var platform = new FakePlatform();
-        var builder = EngineApp.CreateBuilder([]).UseAuthority().UseClient().UsePlatform(platform);
+        var builder = EngineApp.CreateBuilder([]).UseAuthority().UseClient(maps).UsePlatform(platform);
         builder.Workers = new WorkerOptions { ProcessorCount = 2 };
         builder.ConfigureLogging(static logging => logging.ClearProviders());
         return (platform, builder.Build());
@@ -207,6 +246,23 @@ internal static class UiBench
             ui.Slider("Volume", ref _volume, 0f, 1f, 0.05f);
             ui.Dropdown("Quality", ref _quality, Qualities);
             ui.List("Saves", ref _save, Saves, rows: 3);
+        }
+    }
+
+    public sealed class Prompts : IScreen
+    {
+        public static readonly ActionMap Map = new("Bench");
+        private static readonly ButtonAction Interact = new(Map, "Interact", Key.E, PadButton.South);
+        private static readonly ButtonAction Throw = new(Map, "Throw", MouseButton.Left, PadAxis.RightTrigger);
+        private static readonly Axis2DAction Move = new(Map, "Move", Binding.Wasd, DeviceInput.LeftStick);
+
+        public void Draw(Ui ui)
+        {
+            ui.Title("Prompts");
+            ui.Prompt("{Interact} Open");
+            ui.Prompt("{Throw} Throw   {Move} Move");
+            ui.Prompt("{Confirm} Select   {Back} Back");
+            ui.Prompt("{Interact} Talk   {Bench/Throw} Push   {Confirm} Skip");
         }
     }
 

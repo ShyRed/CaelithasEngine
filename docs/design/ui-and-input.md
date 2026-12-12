@@ -1,6 +1,6 @@
 # UI and input
 
-Status: designed; Actions, Platform and the UI kit built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
+Status: designed; Actions, Platform, the UI kit and Glyphs built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
 
 A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGui with custom controls and a Skin that owns all styling. Every screen works with mouse, keyboard and gamepad, shows the right **Glyphs**, stays readable in HDR, and can be placed on a VR panel. Gameplay code reads **Actions**, never devices.
 
@@ -14,7 +14,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 | Styling | Screens never push styles, colours or sizes | Pad focus and readability come free |
 | Platform | SDL3 through BRUTAL's bindings ([ADR 0020](../adr/0020-sdl3-for-platform.md)) | Pad types and IME placement; GLFW has neither |
 | Input | Devices → bindings → **Actions** in Core | Headless tests and Dedicated Servers use Actions too |
-| Glyphs | Drawn in code from vector shapes | Crisp at any scale, no licence |
+| Glyphs | Drawn in code from shape tables, positional like SDL3, in the Skin's colours ([research](../research/glyphs.md)) | Crisp at any scale, no licence, no console logos or colours |
 | Text | Engine string tables, UTF-8, plurals | `string.Format` and resx are not AOT/alloc friendly |
 | Budget | 0.2 ms GPU, 0.5 ms CPU, zero per-frame allocations | UI must never be the hitch |
 
@@ -48,10 +48,16 @@ Built in M1 (`CaelithasEngine.Core.Actions`; mechanics in the XML docs of `Playe
 
 ### Glyphs
 
-- A **Glyph** is drawn with ImGui draw lists from shape tables (face buttons, bumpers, sticks, D-pad, keycaps). No font or image licence applies, and sizes stay crisp at any UI scale and in HDR.
-- Device detection chooses the family: Xbox (default), PlayStation, Switch, generic pad, keyboard+mouse, tracked controller. SDL3 reports the pad type from its vendor and product tables, the real type behind Steam Input, and a Joy-Con pair as one Switch pad. Unknown pads fall back to Xbox shapes. The manual override in settings (`Auto`, or a fixed family) stays. The Glyph set follows the device used last by that Local Player.
-- Keycaps show the key's name for the player's keyboard layout (platform layout lookup), not the QWERTY position.
-- Prompts are written once as `"{Interact} Open"`; the formatter swaps the marker for a Glyph run and caches the result per (string, device family, language).
+Built in M1 slice 10 (`GlyphFamily`, `Ui.GlyphFamily`, `Ui.PadGlyphs`, `Ui.Prompt`; mechanics in their XML docs). Research: [glyphs.md](../research/glyphs.md).
+
+- A **Glyph** is drawn with ImGui draw lists from shape tables: face buttons, bumpers, triggers, sticks and their directions, the D-pad, the centre buttons, keycaps and the mouse. No font or image licence applies, and Glyphs stay crisp at any UI scale and in HDR. They use the Skin's text and background colours, so a mark has the contrast of text in both Skins.
+- **Family.** Xbox, PlayStation, Switch, generic pad, keyboard and mouse. A pad's family follows SDL3's face style for its `PadType`, which SDL reads from vendor and product ids and from Steam Input's real type, and which sees a Joy-Con pair as one pad. Standard and Unknown pads show Xbox shapes, and GameCube pads the generic pad, whose dots imply no layout. The player can fix the pad family with `Ui.PadGlyphs`. The Glyphs follow the **Active Device**: keycaps while keys or the mouse are in use, whatever the override, because Steam Deck's rules forbid keyboard Glyphs while a pad is in use. Tracked controllers come with VR.
+- **Positional faces.** SDL3 buttons are positional, so the bottom button is A (Xbox), the cross (PlayStation) or B (Switch). Glyphs draw what that position is labelled on that pad and never the Xbox letter for a Nintendo pad.
+- **Confirm and Back** are South and East, swapped by `Ui.SwapConfirmAndBack`. SDL3 swaps nothing by region and asks apps to offer the swap, so a Switch pad confirms with its bottom button, B, until the player swaps. The `{Confirm}` and `{Back}` markers follow the swap; with keys they are Enter and Escape.
+- **Keycaps** show the key's label in the player's layout (`IPlatform.KeyLabel`), not the QWERTY position, and change on `PlatformChanges.KeyLabels`.
+- **Prompts** are written once, as `"{Interact} Open"`. A marker names an Action as `{Name}` or `{Map/Name}` and shows its first Binding in the family: each part of a composite, or a dash when unbound. A marker that names nothing stays as written. The formatter caches the result per (text, family, swap setting). Each language's text is its own string, so the text stands for the language. A layout change clears the cache, and a rebind rebuilds the prompts that read the old Binding, so a cached prompt allocates nothing.
+
+Xbox is a trademark of Microsoft, PlayStation of Sony Interactive Entertainment and Nintendo Switch of Nintendo. CaelithasEngine is not affiliated with them; the names only say which pads a Glyph Family's shapes match.
 
 ### UI kit and Skins
 
@@ -125,7 +131,7 @@ sealed class AudioScreen(AudioSettings s) : IScreen
 
 ## Debug Views and tests
 
-Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw cost, widget count), Glyph family. Tests: Action maps, rebinding conflicts and dead zones run headless with a fake platform; contrast tests per Skin; allocation tests pin 0 bytes per UI frame. The **UI gallery CLI** renders every screen x resolution x Skin x Glyph set x pseudo-language to PNG for visual regression, and flags overflow and contrast failures.
+Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw cost, widget count), Glyph Family. Tests: Action maps, rebinding conflicts and dead zones run headless with a fake platform; contrast tests per Skin; allocation tests pin 0 bytes per UI frame. The **UI gallery CLI** renders every screen x resolution x Skin x Glyph Family x pseudo-language to PNG for visual regression, and flags overflow and contrast failures.
 
 ## Open questions
 

@@ -52,6 +52,7 @@ public sealed unsafe partial class Ui
     private const float ReferenceBodyHeight = 18f;
 
     private readonly ImGuiHost _host;
+    private readonly PromptCache _prompts;
     private readonly List<ScreenEntry> _screens = [];
     private readonly Dictionary<SkinFont, LoadedFont> _fonts = [];
     private Skin _skin = Skin.Dark;
@@ -64,6 +65,7 @@ public sealed unsafe partial class Ui
     internal Ui(ImGuiHost host)
     {
         _host = host;
+        _prompts = new PromptCache(host.Actions, host.Input.Platform);
         host.Add(new Drawer(this));
     }
 
