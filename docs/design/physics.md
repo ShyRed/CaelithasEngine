@@ -9,9 +9,9 @@ Physics gives a game one Jolt scene per Zone, a character controller that works 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Engine | Jolt used directly, no seam ([ADR 0015](../adr/0015-jolt-without-a-physics-seam.md)) | One real adapter |
-| Precision | Single (BRUTAL's binding). Never positions beyond a Zone | Zones keep floats near their origin ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |
+| Precision | Single: BRUTAL ships only a single-precision build, not cross-platform deterministic. Never positions beyond a Zone | Zones keep floats near their origin ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |
 | Scenes | One `PhysicsSystem` per Zone | Players on different bodies simulate at once |
-| Origin shift | We move every body ourselves at one point in the tick | Jolt has no automatic shift |
+| Origin shift | `SetPosition` on every body, static Surface Chunks included, then one `OptimizeBroadPhase`, between steps | Jolt has no shift API; 0.15 ms for 700 bodies (M2 spike) |
 | Gravity | Jolt's own gravity is zero; we apply a field per body from the nearest 1-2 Orbital Bodies | Spherical, varies across a body |
 | Character | `CharacterVirtual` with a per-step up vector | Works on a sphere, rides moving ground |
 | Flight | Per-surface lift and drag tables, density from the Atmosphere, `Realism` slider 0..1 | Simple, robust, tunable arcade to sim |
@@ -30,7 +30,7 @@ Physics gives a game one Jolt scene per Zone, a character controller that works 
 
 ### Scenes, Zones and rebasing
 
-Each Zone ([universe.md](universe.md#zones)) owns one Jolt `PhysicsSystem`, stepped on the `Simulation` scheduler by the Authority thread that owns the Zone. Rebase: when a Zone's origin moves, all dynamic and kinematic bodies and all static collision Chunks shift by the float offset in one pass between steps (rebases are rare, so O(bodies) is fine). A Zone's frame has a double velocity that physics tracks outside Jolt, so bodies hold small relative velocities (a ship in orbit sits in a Zone moving with it). Merging Zones converts velocities by the difference of frame velocities and the `ω × r` term for rotating frames. Size Jolt body, constraint and contact budgets from a 500-awake-body Zone (to measure).
+Each Zone ([universe.md](universe.md#zones)) owns one Jolt `PhysicsSystem`, stepped on the `Simulation` scheduler by the Authority thread that owns the Zone. Rebase: when a Zone's origin moves, the owner thread calls `SetPosition(…, DontActivate)` on every body through the no-lock body interface, static Surface Chunk bodies included, then `OptimizeBroadPhase` once, between steps. The M2 Jolt spike measured 0.15 ms for 500 dynamic and 200 static bodies, a first step 1.2x the median, no managed allocations, and rotations, velocities and sleep unchanged ([result](../plans/m2-slices.md#1b-spike-jolt-rebasing)). Without the optimize call, Jolt rebuilds the bloated tree one layer per step: queries stay up to 10x slower for about 10 steps, and the first step is up to 3x the median. Statics are shifted, never rebuilt: their shapes are relative to the chunk origin, and rebuilding 200 meshes took 23 ms. O(bodies) holds with the broadphase counted (0.7 ms at 2,200 bodies). The 1 km rebase holds: bodies stay within about 3 km, where the spike lost 0.34% of a 1 m/s motion and 2.5% of a 5 cm/s creep; slow creep lost 12% at 5 km, and a box stack fell at 100 km. A Zone's frame has a double velocity that physics tracks outside Jolt, so bodies hold small relative velocities (a ship in orbit sits in a Zone moving with it). Merging Zones converts velocities by the difference of frame velocities and the `ω × r` term for rotating frames. Size Jolt body, constraint and contact budgets from a 500-awake-body Zone (to measure).
 
 ### Gravity from nearby bodies
 
@@ -98,11 +98,11 @@ int n = scene.RayMaterials(listener, emitter, crossed);                 // audio
 
 ## Gotchas we design around
 
-- No automatic origin shift in Jolt: our rebase moves everything at one fixed point, with a test that compares before and after poses.
+- No automatic origin shift in Jolt: our rebase moves everything at one fixed point, with a test that compares before and after poses to half an ULP of the new coordinate (0.06 mm under 2 km, 0.12 mm to 4 km). Removing and re-adding bodies instead also works, but loses activation and contact caches and allocates a managed `BodyAddBatch`.
 - Float velocities at orbital speed lose precision: Zone frames carry the big velocity in double, Jolt holds relative velocity.
 - Explicit aero forces blow up at high dynamic pressure: per-surface force limit and angular damping floor.
 - Collision from another sampler makes wheels sink: collision comes from the same `ISurface` data as the render node.
-- Different `PhysicsSystem` allocator or defines between BRUTAL and our build break saves: pin one binary and check on start.
+- Different `PhysicsSystem` allocator or defines between BRUTAL and our build break saves: pin one binary and check on start (`Jolt.VerifyJoltVersionID`, and `Jolt.GetConfigurationString` starts with "Single precision"). Without `JPH_CROSS_PLATFORM_DETERMINISTIC`, Windows and Linux may step differently; the Authority corrects.
 - Character on a rotating ship interior drifts: use the ground body's velocity and a fixed reference step.
 - Jolt's own worker threads can fight engine workers: see open questions.
 - BRUTAL's Jolt `Managed*` callback classes (filters, listeners) find overrides by reflection. Under NativeAOT a subclass is a trim warning, and with the warning ignored the callback is silently never called. Each subclass needs `[DynamicDependency(All, typeof(...))]` and a targeted suppression, pinned by a NativeAOT test that the callback fires ([ADR 0009](../adr/0009-aot-and-trimming-first.md#m0-spike-result)).
@@ -116,12 +116,10 @@ Tests: rebase invariance (pose before and after), a character circling a body of
 ## Open questions
 
 - Jolt job system versus engine workers: use Jolt's own pool with a core share carved from `Simulation`, run Jolt single-threaded and parallelise across Zones, or plug a custom job system (can BRUTAL's binding expose one)? Measure oversubscription with both an Authority and client in one process.
-- Does BRUTAL's Jolt build enable `JPH_CROSS_PLATFORM_DETERMINISTIC` and `JPH_DOUBLE_PRECISION`? If double is available, would it let Zones grow beyond the 2 km core + 1 km margin? Single precision is the plan until verified.
-- Is rebasing static collision Chunks cheaper than rebuilding them in the new origin?
 - Should the prediction scene include nearby dynamic bodies as dynamic, not kinematic?
 - Can a kilometre-scale ship share one Zone with a surface Zone, or does it need its own frame?
 - What is the cost and accuracy of state-vector to Kepler elements for ships that go back on Rails?
 
 ## Sources
 
-[large-worlds.md](../research/large-worlds.md) sections 1 and 6 · [networking-and-architecture.md](../research/networking-and-architecture.md) · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Jolt architecture](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md)
+[large-worlds.md](../research/large-worlds.md) sections 1 and 6 · [precision-and-rebasing.md](../research/precision-and-rebasing.md) sections 4 and 5 · [networking-and-architecture.md](../research/networking-and-architecture.md) · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Jolt architecture](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md)
