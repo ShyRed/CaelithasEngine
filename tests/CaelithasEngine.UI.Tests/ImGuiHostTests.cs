@@ -18,12 +18,18 @@ public sealed class ImGuiHostTests : IDisposable
     private readonly IWindow _window;
     private readonly ImGuiHost _imgui;
     private readonly FakeUiRecorder _recorder = new();
+    private readonly UiPassStandIn _uiPass;
 
     public ImGuiHostTests()
     {
         _host = TestHost.Start(builder => builder.UseClient().UsePlatform(_platform));
         _window = _host.Game.Platform.CreateWindow(new WindowOptions { Title = "test", Size = new int2(1280, 720) });
+
+        // Added first, as the renderer's Frame System is: the UI is built before ImGuiHost's own Frame System runs.
+        _uiPass = new UiPassStandIn(_recorder);
+        _host.Client.Add(_uiPass);
         _imgui = new ImGuiHost(_host.Game.Platform, _window, _host.Client, _host.Time);
+        _uiPass.ImGui = _imgui;
     }
 
     [Fact]
@@ -116,17 +122,40 @@ public sealed class ImGuiHostTests : IDisposable
         Assert.True(probe.Seen, $"{input} never reached ImGui.");
     }
 
+    // Regression: a Frame that skips rendering (minimised, swapchain out of date) never runs the UI pass, and its
+    // input used to be lost, leaving keys held and focus kept. Also: a layout change while a letter is held.
+    [Fact]
+    public void Build_AfterFramesThatSkipTheUiPass_SeesTheirKeyReleasesAndFocusLoss()
+    {
+        var keys = new KeyWatch();
+        _imgui.Add(keys);
+        _platform.ChangeLayout((Key.A, "Q"));
+        _platform.KeyDown(Key.A);
+        _platform.KeyDown(Key.AltLeft);
+        RunFrames(2);
+        var held = (keys.Q, keys.Alt);
+
+        _platform.ChangeLayout((Key.A, "A"));
+        _platform.KeyUp(Key.A);
+        _platform.KeyUp(Key.AltLeft);
+        RunFrameWithoutUi();
+        RunFrames(1);
+        var released = (keys.Q, keys.A, keys.Alt);
+        _platform.Focus(_window, focused: false);
+        RunFrameWithoutUi();
+        RunFrames(1);
+
+        Assert.Equal((true, true), held);
+        Assert.Equal((false, false, false), released);
+        Assert.True(keys.FocusLost);
+    }
+
     [Fact]
     public void Build_DemoWindowFrame_AllocatesNothing()
     {
         _imgui.Add(new DemoWindow());
 
-        Allocations.AssertNone(() =>
-        {
-            _host.RunFrame(Step);
-            _imgui.Build(_recorder);
-            _recorder.EndFrame();
-        });
+        Allocations.AssertNone(() => _host.RunFrame(Step));
 
         Assert.Empty(_recorder.Problems);
     }
@@ -143,9 +172,14 @@ public sealed class ImGuiHostTests : IDisposable
         for (var i = 0; i < count; i++)
         {
             _host.RunFrame(Step);
-            _imgui.Build(_recorder);
-            _recorder.EndFrame();
         }
+    }
+
+    private void RunFrameWithoutUi()
+    {
+        _uiPass.Runs = false;
+        _host.RunFrame(Step);
+        _uiPass.Runs = true;
     }
 
     public enum Input
@@ -155,6 +189,43 @@ public sealed class ImGuiHostTests : IDisposable
         PadSouth,
         Wheel,
         Typing,
+    }
+
+    // Builds the UI inside the Frame, as the renderer's UI pass does, unless the Frame skips rendering.
+    private sealed class UiPassStandIn(FakeUiRecorder recorder) : IFrameSystem
+    {
+        public ImGuiHost? ImGui { get; set; }
+
+        public bool Runs { get; set; } = true;
+
+        public void Frame(in FrameContext frame)
+        {
+            if (Runs && ImGui is not null)
+            {
+                ImGui.Build(recorder);
+                recorder.EndFrame();
+            }
+        }
+    }
+
+    // What ImGui saw of the keyboard and focus in the last Frame it built.
+    private sealed class KeyWatch : IImGuiDrawer
+    {
+        public bool Q { get; private set; }
+
+        public bool A { get; private set; }
+
+        public bool Alt { get; private set; }
+
+        public bool FocusLost { get; private set; }
+
+        public void Draw()
+        {
+            Q = ImGui.IsKeyDown(ImGuiKey.Q);
+            A = ImGui.IsKeyDown(ImGuiKey.A);
+            Alt = ImGui.IsKeyDown(ImGuiKey.LeftAlt);
+            FocusLost = ImGui.GetIO().AppFocusLost;
+        }
     }
 
     private sealed class DemoWindow : IImGuiDrawer

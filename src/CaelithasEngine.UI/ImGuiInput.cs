@@ -20,6 +20,9 @@ internal sealed unsafe class ImGuiInput : IDisposable
     private readonly IPlatform _platform;
     private readonly IWindow _window;
     private readonly PadState[] _pads = new PadState[PlayerInput.MaxPads];
+
+    // The ImGui key each physical key's press sent, so its release clears that key even if the layout changed since.
+    private readonly ImGuiKey[] _pressed = new ImGuiKey[byte.MaxValue + 1];
     private GCHandle _self;
     private ImGuiPlatformImeData _ime;
     private bool _imeChanged;
@@ -48,16 +51,22 @@ internal sealed unsafe class ImGuiInput : IDisposable
         platformIo.Platform_SetImeDataFn = (nint)(delegate* unmanaged[Cdecl]<nint, nint, ImGuiPlatformImeData*, void>)&SetImeData;
     }
 
-    // Feeds what happened since the last Frame, then the Frame's display and time, before NewFrame.
+    // Sets the display and the time step for the Frame about to be built, before NewFrame.
     [HotPath]
-    public void Feed(ImGuiIOPtr io, ReadOnlySpan<DeviceEvent> events, float deltaSeconds)
+    public void FeedDisplay(ImGuiIOPtr io, float deltaSeconds)
     {
         var size = _window.Size;
         var pixels = _window.PixelSize;
         io.DisplaySize = new float2(size.X, size.Y);
         io.DisplayFramebufferScale = size.X > 0 && size.Y > 0 ? new float2((float)pixels.X / size.X, (float)pixels.Y / size.Y) : new float2(1f, 1f);
         io.DeltaTime = deltaSeconds;
+    }
 
+    // Queues one Frame's input: focus, mouse, device events, text and pads. ImGui keeps the queue until the next
+    // NewFrame, so a Frame that builds no UI still hands its input to the next one that does.
+    [HotPath]
+    public void FeedEvents(ImGuiIOPtr io, ReadOnlySpan<DeviceEvent> events)
+    {
         var changes = _window.Changes;
         if ((changes & WindowChanges.FocusGained) != 0)
         {
@@ -233,8 +242,10 @@ internal sealed unsafe class ImGuiInput : IDisposable
     {
         if (deviceEvent.Kind == DeviceEventKind.FocusLost)
         {
+            // ImGui clears its own keys on focus loss; forget what would otherwise be released later.
             ReleaseModifiers();
             Array.Clear(_pads);
+            Array.Clear(_pressed);
             return;
         }
 
@@ -263,7 +274,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
                     io.AddKeyEvent(ImGuiKey.Mod_Super, _metaLeft || _metaRight);
                 }
 
-                var imGuiKey = ToImGuiKey(key);
+                var imGuiKey = Remember(key, down);
                 if (imGuiKey != ImGuiKey.None)
                 {
                     io.AddKeyEvent(imGuiKey, down);
@@ -310,6 +321,21 @@ internal sealed unsafe class ImGuiInput : IDisposable
 
                 break;
         }
+    }
+
+    // A press maps by the current layout and is remembered; a release sends what its press sent.
+    private ImGuiKey Remember(Key key, bool down)
+    {
+        ref var pressed = ref _pressed[(int)key];
+        if (down)
+        {
+            pressed = ToImGuiKey(key);
+            return pressed;
+        }
+
+        var released = pressed != ImGuiKey.None ? pressed : ToImGuiKey(key);
+        pressed = ImGuiKey.None;
+        return released;
     }
 
     private void FeedPads(ImGuiIOPtr io)

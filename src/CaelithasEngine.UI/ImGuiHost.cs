@@ -46,6 +46,8 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
     private readonly ImGuiInput _input;
     private readonly List<IImGuiDrawer> _drawers = [];
     private long _lastBuild;
+    private long _fedFrame = -1;
+    private int _thread;
     private bool _disposed;
 
     internal ImGuiHost(IPlatform platform, IWindow window, Client client, TimeProvider time)
@@ -59,6 +61,10 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset | ImGuiBackendFlags.RendererHasTextures;
         io.Fonts.TexDesiredFormat = ImTextureFormat.RGBA32;
         _input = new ImGuiInput(platform, window, io, ImGui.GetPlatformIO());
+
+        // A Frame that skips rendering (minimised, out of date) never runs the UI pass. This Frame System hands that
+        // Frame's input to ImGui anyway, so a key released or focus lost then is not lost for good.
+        client.Add(new MissedInput(this));
     }
 
     /// <summary>How many Frames ImGui has built.</summary>
@@ -69,7 +75,7 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
     {
         get
         {
-            Use();
+            UseFromOwner();
             return ImGui.GetIO().WantCaptureMouse;
         }
     }
@@ -79,7 +85,7 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
     {
         get
         {
-            Use();
+            UseFromOwner();
             return ImGui.GetIO().WantCaptureKeyboard;
         }
     }
@@ -97,12 +103,13 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
     public bool Remove(IImGuiDrawer drawer) => _drawers.Remove(drawer);
 
     /// <summary>Builds this Frame's UI and hands its textures and draw lists to <paramref name="recorder"/>.</summary>
-    /// <remarks>The UI pass calls it; tests call it with a fake recorder to run ImGui headless.</remarks>
+    /// <remarks>The UI pass calls it inside a Frame; tests call it from a Frame System with a fake recorder to run ImGui headless.</remarks>
     [HotPath]
     public void Build(IUiRecorder recorder)
     {
         ArgumentNullException.ThrowIfNull(recorder);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _thread = Environment.CurrentManagedThreadId;
         Use();
         var io = ImGui.GetIO();
         var now = _time.GetTimestamp();
@@ -110,7 +117,8 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         // ImGui needs a positive step; a first Frame, or a test that holds time still, gets a 60 Hz one.
         var delta = FramesBuilt == 0 ? 0f : (float)_time.GetElapsedTime(_lastBuild, now).TotalSeconds;
         _lastBuild = now;
-        _input.Feed(io, _client.Events, delta > 0f ? delta : 1f / 60f);
+        FeedEvents(_client.FramesRun);
+        _input.FeedDisplay(io, delta > 0f ? delta : 1f / 60f);
 
         ImGui.NewFrame();
         for (var i = 0; i < _drawers.Count; i++)
@@ -149,4 +157,45 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
 
     // ImGui keeps one current context per process; tests run several hosts one after another.
     private void Use() => ImGui.SetCurrentContext(_context);
+
+    // Main-thread state: only the thread that builds the UI may read it, and never after Dispose.
+    private void UseFromOwner()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_thread != 0 && _thread != Environment.CurrentManagedThreadId)
+        {
+            throw new InvalidOperationException("Read Dear ImGui's state on the main thread, which builds the UI.");
+        }
+
+        Use();
+    }
+
+    // Queues a Frame's input exactly once: Build and the Frame System both call it, in whichever order they run.
+    [HotPath]
+    private void FeedEvents(long frame)
+    {
+        if (_fedFrame == frame)
+        {
+            return;
+        }
+
+        _fedFrame = frame;
+        _input.FeedEvents(ImGui.GetIO(), _client.Events);
+    }
+
+    // Runs after or before the UI pass; feeds the Frame's input if the pass did not.
+    private sealed class MissedInput(ImGuiHost host) : IFrameSystem
+    {
+        [HotPath]
+        public void Frame(in FrameContext frame)
+        {
+            if (host._disposed)
+            {
+                return;
+            }
+
+            host.Use();
+            host.FeedEvents(frame.Frame);
+        }
+    }
 }

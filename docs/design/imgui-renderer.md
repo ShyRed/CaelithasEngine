@@ -37,7 +37,7 @@ ImGui sets `RendererHasTextures` and `RendererHasVtxOffset`, and asks for RGBA32
 - **WantUpdates:** upload the update rectangle, mark it OK.
 - **WantDestroy,** once ImGui has not used it for frames in flight + 1 Frames: destroy it and mark it Destroyed. One that never got an id is only marked.
 
-Ids are resolved per draw with `ImDrawCmd.GetTexID()`, since a texture created this Frame gets its id only then. A texture id is a slot in an array of 1024 combined image samplers, bound partially and updated after bind. Slot 0 is never bound, so `ImTextureID_Invalid` never samples. The pass frees a destroyed slot only after `Swapchain.FramesInFlight` more Frames, so no Frame still in flight samples it.
+Ids are resolved per draw with `ImDrawCmd.GetTexID()`, since a texture created this Frame gets its id only then. A texture id is a slot in an array of 1024 combined image samplers, bound partially and updated after bind. Slot 0 is never bound, so `ImTextureID_Invalid` never samples, and a draw with a texture never uploaded is skipped. The pass frees a destroyed slot only after `Swapchain.FramesInFlight` more Frames, so no Frame still in flight samples it.
 
 An upload copies the pixels into the slot's staging buffer and records a barrier to `TRANSFER_DST`, the copy, and a barrier back to `SHADER_READ_ONLY` before the rendering scope. On the one graphics queue these barriers order the copy after earlier Frames' reads, so the queue never idles. A staging buffer that grows mid-Frame is retired until its slot comes round again.
 
@@ -45,11 +45,11 @@ The atlas starts at 512 x 128. A size used for the first time is rasterised on t
 
 ## Input
 
-`ImGuiHost` feeds ImGui from the Frame's `Client.Events` and the window's state, never from SDL:
+`ImGuiHost` feeds ImGui from the Frame's `Client.Events` and the window's state, never from SDL. Every Frame's input reaches ImGui exactly once, even on a Frame that skips rendering (minimised, swapchain out of date) and so never runs the UI pass. A Frame System of the host then queues that Frame's input into ImGui's own input queue, which the next `NewFrame` reads. Without it, a key released or focus lost in such a Frame would stay held.
 
 - Display size and framebuffer scale from `IWindow.Size` and `PixelSize`; focus from `IWindow.Changes`.
 - The mouse position once per Frame, or "no mouse" while it is outside the window. A click and a move in one Frame are seen at the final position. ImGui's trickled input queue still keeps press and release in order.
-- Letters by the layout's label (`IPlatform.KeyLabel`), so ImGui's Ctrl+Z follows AZERTY. The other keys go by position. Modifier keys also send ImGui's `Mod` keys.
+- Letters by the layout's label (`IPlatform.KeyLabel`), so ImGui's Ctrl+Z follows AZERTY. A release sends the key its press sent, even if the layout changed in between. The other keys go by position. Modifier keys also send ImGui's `Mod` keys.
 - Gamepads merged across connected pads, after the Actions' own dead zones (`AxisChain.Apply`). `NavEnableGamepad` and `NavEnableKeyboard` are on.
 - Text from `IWindow.Text`. When ImGui wants text input, the host starts the window's text input at ImGui's IME rectangle, and stops it when ImGui no longer wants it.
 
@@ -57,7 +57,7 @@ Not wired yet: mouse cursor shapes and the clipboard (the platform has no API fo
 
 ## Tests and measurements
 
-- `ImGuiHostTests`: ImGui runs headless on `FakePlatform` with `FakeUiRecorder`, which checks the protocol on every call. Draws name live textures and stay inside their list. Uploads come before `Begin` and inside their texture. No texture is destroyed while a Frame in flight may still sample it. The tests cover the demo window, a font size's first use (uploaded in the same Frame), atlas growth, five kinds of input and zero allocations per UI Frame.
+- `ImGuiHostTests`: ImGui runs headless on `FakePlatform` with `FakeUiRecorder`, which checks the protocol on every call. Draws name live textures and stay inside their list. Uploads come before `Begin` and inside their texture. No texture is destroyed while a Frame in flight may still sample it. A Frame System stands in for the UI pass and can skip a Frame. The tests cover the demo window, a font size's first use (uploaded in the same Frame), atlas growth, five kinds of input, input from Frames that skip the UI pass, and zero allocations per UI Frame.
 - `UiPassTests` (Gpu): a fake source draws two lists with an offset, a scissor and a one-texel update; the read-back pixels match hand-worked premultiplied blending.
 - `ImGuiFeatureTests` (Gpu): the demo window for 61 Frames through `UseImGui()`, with zero validation errors including synchronization, zero allocations, and the `ui` pass timed.
 - `Ui.ImGuiDemo` (bench): the CPU cost of one Frame of the demo window.
