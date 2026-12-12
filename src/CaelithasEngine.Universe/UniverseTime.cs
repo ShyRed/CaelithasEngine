@@ -42,7 +42,8 @@ public readonly record struct UniverseTime(long Microseconds) : IComparable<Univ
     public int CompareTo(UniverseTime other) => Microseconds.CompareTo(other.Microseconds);
 
     /// <summary>The instant <paramref name="microseconds"/> after <paramref name="time"/>.</summary>
-    public static UniverseTime operator +(UniverseTime time, long microseconds) => new(time.Microseconds + microseconds);
+    /// <exception cref="OverflowException">The sum is past the range of a <see cref="long"/>.</exception>
+    public static UniverseTime operator +(UniverseTime time, long microseconds) => new(checked(time.Microseconds + microseconds));
 
     /// <summary>The microseconds from <paramref name="earlier"/> to <paramref name="later"/>.</summary>
     public static long operator -(UniverseTime later, UniverseTime earlier) => later.Microseconds - earlier.Microseconds;

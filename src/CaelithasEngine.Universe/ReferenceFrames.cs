@@ -47,7 +47,7 @@ public sealed class ReferenceFrames
     private Slot[] _slots = new Slot[16];
     private int _used;
     private int _free = -1;
-    private int _version = 1;
+    private long _version = 1;
     private UniverseTime _now;
 
     /// <summary>Creates a chain holding only the Universe root.</summary>
@@ -330,8 +330,8 @@ public sealed class ReferenceFrames
         {
             entry.From = from;
             entry.To = to;
-            entry.Version = _version;
             entry.Transform = Compose(from, to, default);
+            entry.Version = _version; // last, so a throw in Compose leaves the entry stale rather than wrong
         }
 
         return entry.Transform;
@@ -424,7 +424,7 @@ public sealed class ReferenceFrames
     {
         public int From;
         public int To;
-        public int Version;
+        public long Version;
         public FrameTransform Transform;
     }
 }
