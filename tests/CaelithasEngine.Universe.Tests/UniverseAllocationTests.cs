@@ -1,8 +1,12 @@
 using Brutal.Numerics;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Universe.Tests;
 
-/// <summary>A Tick of the Universe allocates nothing: refreshing frames, converting positions and updating Zones.</summary>
+/// <summary>
+/// A Tick of the Universe allocates nothing: refreshing frames, converting positions, updating Zones and selecting
+/// Detail Levels.
+/// </summary>
 [Collection(SerialTests.Name)]
 public sealed class UniverseAllocationTests
 {
@@ -49,5 +53,24 @@ public sealed class UniverseAllocationTests
 
             zones.Update();
         }, runs: 200);
+    }
+
+    [Fact]
+    public void DetailSelection_OverTwentyLevels_AllocatesNothing()
+    {
+        var surface = new SmoothSurface(6.0e6);
+        var selector = new DetailSelector(capacity: 8192);
+        var step = 0;
+        var selected = 0;
+
+        // A camera walking 2 m above the ground, refining to level 20.
+        Allocations.AssertNone(() =>
+        {
+            var camera = new double3(6.0e6 + 2, step++, 0);
+            selected += selector.Select(surface, DetailView.Perspective(camera, 1080, Math.PI / 3, pixelError: 4)).Length;
+        }, runs: 20);
+
+        Assert.False(selector.Truncated);
+        Assert.True(selected > 0);
     }
 }

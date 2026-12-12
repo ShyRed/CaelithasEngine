@@ -1,0 +1,245 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Universe.Surfaces;
+
+/// <summary>
+/// Selects the Nodes to draw for one camera: CDLOD's quadtree selection by screen-space error, balanced so every Node's
+/// neighbours are at most one level away.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The result is a pure function of the <see cref="ISurface"/> and the <see cref="DetailView"/>: the selector only owns
+/// scratch, sized once by its capacity, so <see cref="Select"/> allocates nothing. It belongs to one thread.
+/// </para>
+/// <para>
+/// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
+/// while its bounding sphere (<see cref="CubeSphere.Bounds"/> of <see cref="ISurface.Bounds"/>) shows more than
+/// <see cref="DetailView.PixelError"/> pixels of error, and only if all four Nodes of its level beside it exist. That
+/// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
+/// back by it shows up with a coarser edge. Each Node knows its same-level neighbours from its parent's, and its corner
+/// directions from its parent's, so balancing needs no search and a split costs five new directions.
+/// </para>
+/// <para>
+/// The selected Nodes always cover the sphere exactly once. Selection does not cull by frustum or horizon; the
+/// renderer does. When a level would not fit the capacity, no Node of that level splits and
+/// <see cref="Truncated"/> is set.
+/// </para>
+/// </remarks>
+[Deterministic]
+public sealed class DetailSelector
+{
+    private const int NoNode = -1;
+
+    private readonly SelectedNode[] _selected;
+    private readonly int[] _firstChild;
+    private Level _level;
+    private Level _next;
+
+    /// <summary>A selector that returns at most <paramref name="capacity"/> Nodes.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is under 6, one Node per face.</exception>
+    public DetailSelector(int capacity = 4096)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 6);
+        Capacity = capacity;
+        _selected = new SelectedNode[capacity];
+        _firstChild = new int[capacity];
+        _level = new Level(capacity);
+        _next = new Level(capacity);
+    }
+
+    /// <summary>The most Nodes one selection returns.</summary>
+    public int Capacity { get; }
+
+    /// <summary>Whether the last selection stopped refining because it reached <see cref="Capacity"/>.</summary>
+    public bool Truncated { get; private set; }
+
+    /// <summary>The Nodes to draw for a view, coarsest level first. Valid until the next call.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The view's projection scale or pixel error is not positive, or
+    /// its finest level is outside 0 to <see cref="NodeId.MaxLevel"/>.</exception>
+    [HotPath]
+    public ReadOnlySpan<SelectedNode> Select(ISurface surface, in DetailView view)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        if (!(view.ProjectionScale > 0) || !(view.PixelError > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(view), view, "Expected a positive projection scale and pixel error.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)view.MaxLevel, (uint)NodeId.MaxLevel, nameof(view));
+
+        Truncated = false;
+        var count = 6;
+        for (var face = 0; face < 6; face++)
+        {
+            var node = new NodeId(face, 0, 0, 0);
+            _level.Nodes[face] = node;
+            for (var k = 0; k < 4; k++)
+            {
+                _level.Neighbours[(face * 4) + k] = node.Neighbour(Edge(k)).Face;
+                _level.Corners[(face * 4) + k] = CubeSphere.Lattice(node, k & 1, k >> 1, 1);
+            }
+        }
+
+        var selected = 0;
+        var radius = surface.Radius;
+        for (var level = 0; count > 0; level++)
+        {
+            var splits = DecideSplits(surface, view, level, count, radius);
+            if (selected + count + (3 * splits) > Capacity)
+            {
+                _firstChild.AsSpan(0, count).Fill(NoNode);
+                splits = 0;
+                Truncated = true;
+            }
+
+            var children = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (_firstChild[i] != NoNode)
+                {
+                    _firstChild[i] = children;
+                    children += 4;
+                }
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                if (_firstChild[i] == NoNode)
+                {
+                    _selected[selected++] = Leaf(i);
+                }
+                else
+                {
+                    AddChildren(i);
+                }
+            }
+
+            (_level, _next) = (_next, _level);
+            count = children;
+        }
+
+        return _selected.AsSpan(0, selected);
+    }
+
+    private static NodeEdges Edge(int edge) => (NodeEdges)(1 << edge);
+
+    private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
+
+    /// <summary>Marks the Nodes of this level that split, in <see cref="_firstChild"/>, and counts them.</summary>
+    private int DecideSplits(ISurface surface, in DetailView view, int level, int count, double radius)
+    {
+        var splits = 0;
+        // A Node splits while error · scale / distance > PixelError: while the camera is nearer its sphere than `reach`.
+        var reach = DetailView.NodeError(radius, level) * view.ProjectionScale / view.PixelError;
+        var neighbours = _level.Neighbours;
+        for (var i = 0; i < count; i++)
+        {
+            var split = level < view.MaxLevel
+                && neighbours[i * 4] != NoNode
+                && neighbours[(i * 4) + 1] != NoNode
+                && neighbours[(i * 4) + 2] != NoNode
+                && neighbours[(i * 4) + 3] != NoNode
+                && Within(surface, i, radius, view.Camera, reach);
+            _firstChild[i] = split ? 0 : NoNode;
+            splits += split ? 1 : 0;
+        }
+
+        return splits;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="camera"/> is nearer than <paramref name="reach"/> to the Node's bounding sphere: the same
+    /// sphere as <see cref="CubeSphere.Bounds"/>, from the Node's cached directions, compared without its square root.
+    /// </summary>
+    private bool Within(ISurface surface, int i, double radius, double3 camera, double reach)
+    {
+        var heights = surface.Bounds(_level.Nodes[i]);
+        var corners = _level.Corners.AsSpan(i * 4, 4);
+        var (sphereCentre, radiusSquared) = CubeSphere.Sphere(
+            corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
+        var beyond = double3.Distance(camera, sphereCentre) - reach;
+        return beyond <= 0 || beyond * beyond < radiusSquared;
+    }
+
+    private SelectedNode Leaf(int i)
+    {
+        var coarser = NodeEdges.None;
+        var finer = NodeEdges.None;
+        for (var edge = 0; edge < 4; edge++)
+        {
+            var neighbour = _level.Neighbours[(i * 4) + edge];
+            if (neighbour == NoNode)
+            {
+                coarser |= Edge(edge);
+            }
+            else if (_firstChild[neighbour] != NoNode)
+            {
+                finer |= Edge(edge);
+            }
+        }
+
+        return new SelectedNode(_level.Nodes[i], coarser, finer);
+    }
+
+    /// <summary>Adds a split Node's children to the next level, with their directions and same-level neighbours.</summary>
+    private void AddChildren(int i)
+    {
+        var node = _level.Nodes[i];
+
+        // The parent's 3 by 3 half-grid of directions, row by row: its corners, edge midpoints and centre.
+        Span<double3> grid = stackalloc double3[9];
+        var corners = _level.Corners.AsSpan(i * 4, 4);
+        grid[0] = corners[0];
+        grid[1] = CubeSphere.Lattice(node, 1, 0, 2);
+        grid[2] = corners[1];
+        grid[3] = CubeSphere.Lattice(node, 0, 1, 2);
+        grid[4] = CubeSphere.Lattice(node, 1, 1, 2);
+        grid[5] = CubeSphere.Lattice(node, 2, 1, 2);
+        grid[6] = corners[2];
+        grid[7] = CubeSphere.Lattice(node, 1, 2, 2);
+        grid[8] = corners[3];
+
+        for (var c = 0; c < 4; c++)
+        {
+            var child = node.ChildUnchecked(c);
+            var k = _firstChild[i] + c;
+            var origin = ((c >> 1) * 3) + (c & 1);
+            _next.Nodes[k] = child;
+            _next.Corners[k * 4] = grid[origin];
+            _next.Corners[(k * 4) + 1] = grid[origin + 1];
+            _next.Corners[(k * 4) + 2] = grid[origin + 3];
+            _next.Corners[(k * 4) + 3] = grid[origin + 4];
+
+            for (var edge = 0; edge < 4; edge++)
+            {
+                // A child's edge on its parent's edge looks into the parent's neighbour; the others into a sibling.
+                var onParentEdge = (edge >> 1) == 0 ? (c & 1) == (edge & 1) : (c >> 1) == (edge & 1);
+                var owner = onParentEdge ? _level.Neighbours[(i * 4) + edge] : i;
+                if (owner == NoNode || _firstChild[owner] == NoNode)
+                {
+                    _next.Neighbours[(k * 4) + edge] = NoNode;
+                    continue;
+                }
+
+                // On one face the child across differs in the edge's axis bit; across a face edge the axes turn.
+                var across = _level.Nodes[owner].Face == node.Face
+                    ? c ^ (1 << (edge >> 1))
+                    : ChildIndex(child.Neighbour(Edge(edge)));
+                _next.Neighbours[(k * 4) + edge] = _firstChild[owner] + across;
+            }
+        }
+    }
+
+    /// <summary>One level's Nodes: ids, corner directions and same-level neighbour indices.</summary>
+    private sealed class Level(int capacity)
+    {
+        public NodeId[] Nodes { get; } = new NodeId[capacity];
+
+        /// <summary>Four per Node, by <c>(j &lt;&lt; 1) | i</c> for lattice corner <c>(i, j)</c>.</summary>
+        public double3[] Corners { get; } = new double3[capacity * 4];
+
+        /// <summary>Four per Node, by edge bit; <see cref="NoNode"/> where a coarser Node covers that side.</summary>
+        public int[] Neighbours { get; } = new int[capacity * 4];
+    }
+}

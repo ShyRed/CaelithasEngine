@@ -11,6 +11,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
 | [design/universe-frames.md](design/universe-frames.md) | Universe Positions, Reference Frames, Universe Time, Zones |
+| [design/universe-surfaces.md](design/universe-surfaces.md) | The cube-sphere mapping, Nodes, Detail Level selection and balancing |
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |
 | [design/assets.md](design/assets.md) | Formats, import and cooking, the Asset Cache, Provenance |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |

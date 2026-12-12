@@ -1,6 +1,6 @@
 # Universe
 
-Status: designed; positions, frames, Universe Time and Zones built (M2 slice 3, [universe-frames.md](universe-frames.md)) · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
+Status: designed; positions, frames, Universe Time and Zones built (M2 slice 3, [universe-frames.md](universe-frames.md)); the Surface seam, cube-sphere, Nodes and Detail Level selection built (M2 slice 13, [universe-surfaces.md](universe-surfaces.md)) · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
 
 The Universe package gives a game one coordinate model from Galaxy to blade of grass, Galaxies where every star is a real Star System, Orbital Bodies on Rails, and two plug-in seams (Surface and Atmosphere) so each body can look and play differently. It decides where things are and what exists; it never draws or simulates physics ([rendering.md](rendering.md) and [physics.md](physics.md) consume it).
 
@@ -13,7 +13,7 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 | Galaxy | One Seed, per-Sector integer hash, density from disc, bulge and arms | Every star is visitable; nothing stored |
 | Real stars | Only through the `StarCatalog` data-pack seam | Catalog licences clash with MIT ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)) |
 | Star System placement | Constraint-first with bounded seeded retries, then fill | Art direction (a moon filling the sky) without breaking determinism |
-| Surface | `ISurface`: node-based, one plug-in per body (implementations in Procedural), same data feeds render, physics and gameplay, including the liquid layer | Visuals and collision can never disagree |
+| Surface | `ISurface`: Node-based on S2's cube-sphere, one plug-in per body (implementations in Procedural), same data feeds render, physics and gameplay, including the liquid layer. Mapping, Nodes and Detail Level selection: [universe-surfaces.md](universe-surfaces.md) | Visuals and collision can never disagree |
 | Travel between scales | Zone re-parenting. Warp, jump and travel between Galaxies are game features built on `Universe.Travel` | The engine supplies the mechanism, not the fiction |
 
 ## Goals and non-goals
@@ -59,19 +59,19 @@ Algorithm: (1) place the star and a plausible set of bodies by a seeded, physica
 
 ### Orbital Body and the Surface seam
 
-An Orbital Body is Rails, mass and radius, an `ISurface`, an optional `IAtmosphere`, and a `GravityField` (mass, radius). `ISurface` is created from a Recipe by a Generator and is pure ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); the built-in kinds live in `CaelithasEngine.Procedural`. It speaks in cube-sphere nodes `NodeId(face, level, x, y)`: a **Surface Chunk** is the data for one node id at one Detail Level, and voxel and gas Surfaces map their own structures onto the same ids.
+An Orbital Body is Rails, mass and radius, an `ISurface`, an optional `IAtmosphere`, and a `GravityField` (mass, radius). `ISurface` is created from a Recipe by a Generator and is pure ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); the built-in kinds live in `CaelithasEngine.Procedural`. It speaks in cube-sphere Nodes `NodeId(face, level, x, y)`: a **Surface Chunk** is the data for one Node, whose level is its Detail Level, and voxel and gas Surfaces map their own structures onto the same ids.
 
 | `ISurface` provides | For | Notes |
 | --- | --- | --- |
-| `Bounds(NodeId)` | Renderer, streaming | Height range and bounding sphere, cheap |
+| `Radius`, `Bounds(NodeId)` | Selection, streaming | Reference radius; a `HeightRange` per Node, cheap. `CubeSphere.Bounds` makes the sphere |
 | `Estimate(NodeId)` | Far Detail Levels | Mean height, albedo, water fraction without full generation |
-| `Build(NodeId, DetailLevel, ref NodeBuffer)` | Renderer | Height tiles (65×65 + border) for terrain, voxel meshes, a volume descriptor for gas. Writes into a caller-owned buffer |
+| `Build(NodeId, SurfaceChunk)` | Renderer | Height tiles (65×65 + border) for terrain, voxel meshes, a volume descriptor for gas. Writes into a caller-owned buffer |
 | `BuildCollision(NodeId, ref CollisionBuffer)` | Physics | Same samples and positions as the render node. Heightfield or mesh, plus per-triangle `MaterialId` |
-| `Sample(direction, ref SurfaceSample)` | Gameplay, audio, pathfinding | Height, normal, material, water depth, slope. Pure, thread-safe |
+| `Sample(direction)` | Gameplay, audio, pathfinding | Height and normal now; material and water depth later. Pure, thread-safe |
 | `Liquid` | Rendering, physics, audio | The liquid layer: sea level and water bodies (lakes, rivers as level plus extent), liquid kind, wave parameters. One source for water rendering, buoyancy and underwater audio |
 | `Scatter` hooks | Procedural | Biome and density per node ([procedural.md](procedural.md)) |
 
-Detail Levels are node levels; neighbours differ by at most 1, with geomorphing in the shader ([rendering.md](rendering.md)). Noise is sampled by unit-sphere direction in double and emitted as float relative to a node origin. The Generation scheduler runs `Build` nearest first (paused when the Authority falls behind). Collision Chunks within a Zone's core have top priority, and an entity waits "pending" until its collision exists. Gas bodies return no collision; physics treats them as a deep Atmosphere.
+Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest join with their slices. Detail Levels are Node levels; `DetailSelector` keeps neighbours within 1 and flags the edges the shader's geomorph must snap ([universe-surfaces.md](universe-surfaces.md)). Noise is sampled by unit-sphere direction in double and emitted as float relative to a node origin. The Generation scheduler runs `Build` nearest first (paused when the Authority falls behind). Collision Chunks within a Zone's core have top priority, and an entity waits "pending" until its collision exists. Gas bodies return no collision; physics treats them as a deep Atmosphere.
 
 ### Atmosphere seam
 
@@ -120,7 +120,7 @@ universe.Travel(zone, universe.Galaxy.StarAt(sector, 1).Home);        // game-le
 
 ## Debug Views and tests
 
-Editor views: Zones, frame chain, Rails paths and sphere of influence, Sky Object Sectors, node quadtree, unmet constraints.
+Editor views: Zones, frame chain, Rails paths and sphere of influence, Sky Object Sectors, Node quadtree, unmet constraints.
 
 Tests: golden hashes for Sectors and Star Systems per `GenVersion`; Kepler round trip with exact trig on every CI OS; a frame-conversion property test (round trip under 1 µm inside a Star System); a Zone create/split/merge/rebase script; constraint satisfaction over 10,000 seeds (target above 95%); allocation tests on `Sample` and frame conversion.
 
@@ -133,4 +133,4 @@ Tests: golden hashes for Sectors and Star Systems per `GenVersion`; Kepler round
 
 ## Sources
 
-[universe-frames.md](universe-frames.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
+[universe-frames.md](universe-frames.md) · [universe-surfaces.md](universe-surfaces.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)

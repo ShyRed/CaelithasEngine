@@ -51,6 +51,10 @@ _Avoid_: terrain (that is one kind), landscape, ground
 One streamable piece of a Surface at one Detail Level, with its own mesh, collision and navigation data.
 _Avoid_: tile (a navmesh tile is built from a Surface Chunk), patch
 
+**Node**:
+One square of a body's cube-sphere quadtree: a cube face, a Detail Level and a position in that face's grid. A Surface Chunk holds one Node's data, and neighbouring Nodes differ by at most one Detail Level.
+_Avoid_: cell (S2's word), quad, patch, tile
+
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
@@ -87,7 +91,7 @@ A test that pins the hash of a Generator's output for fixed Recipes, so any chan
 The number that picks one result out of everything a Generator can produce. Child Seeds are derived from parents, never drawn from a shared random source.
 
 **Detail Level**:
-One rendition of the same content at a set cost, from full detail down to an Impostor.
+One rendition of the same content at a set cost, from full detail down to an Impostor. On a Surface it is a Node's level.
 _Avoid_: quality level, LOD (in prose; fine in code)
 
 **Impostor**:
