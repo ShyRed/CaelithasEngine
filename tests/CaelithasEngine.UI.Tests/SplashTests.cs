@@ -80,6 +80,46 @@ public sealed class SplashTests
         Assert.Empty(host.Recorder.Problems);
     }
 
+    // A window that starts with no size, then goes fullscreen while the logo shows: the logo waits for a size, is
+    // scaled again for the larger window instead of drawn magnified, and every texture it used is freed.
+    [Fact]
+    public void Splash_WindowSizedLateThenEnlarged_RedrawsFromAWideEnoughTextureAndFreesEveryOne()
+    {
+        using var host = new UiTestHost(splash: true);
+        host.Platform.Resize(host.Window, new int2(0, 0));
+        host.RunFrames(5);
+        Assert.Equal(0, host.Ui.SplashTextureWidth);
+        Assert.True(host.Ui.IsSplashShowing);
+
+        // The recorder flags the Frames with no display, which the UI pass skips.
+        host.Recorder.Problems.Clear();
+        host.Platform.Resize(host.Window, new int2(1280, 800));
+        ShowLogo(host);
+        var small = host.Ui.SplashTextureWidth;
+        Assert.InRange(small, 640, 1279);
+
+        host.Platform.Resize(host.Window, new int2(3840, 2160));
+        Eventually.Until(
+            () =>
+            {
+                host.RunFrame();
+                return host.Ui.SplashTextureWidth > small || !host.Ui.IsSplashShowing;
+            },
+            "the logo is scaled again for the larger window, or the splash ends");
+        Assert.True(host.Ui.IsSplashShowing, "The splash ended still drawing the logo from the texture for the smaller window.");
+        host.RunFrame();
+        var (min, max) = host.Ui.SplashLogoRect;
+        Assert.InRange(max.X - min.X, 1920f * 0.99f, host.Ui.SplashTextureWidth);
+
+        RunWhileShowing(host);
+        host.RunFrames(10);
+
+        var logos = host.Recorder.Created.Where(created => MathF.Abs(((float)created.Size.X / created.Size.Y) - SplashImage.Aspect) < 0.01f).ToArray();
+        Assert.Equal(2, logos.Length);
+        Assert.All(logos, logo => Assert.Contains(host.Recorder.Destroyed, destroyed => destroyed.Texture == logo.Texture));
+        Assert.Empty(host.Recorder.Problems);
+    }
+
     // An app that renders without UseImGui() would show no splash: Build() fails before any window opens.
     [Fact]
     public void Build_RenderingWithoutTheSplash_FailsNamingUseImGuiAndTheOptOut()

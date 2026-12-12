@@ -5,10 +5,12 @@ using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.UI;
 
-// The BRUTAL splash (BRUTAL License v1.0, 2.2; ADR 0001): BRUTAL's logo, scaled but otherwise unaltered, on the Skin's
+// The BRUTAL splash (BRUTAL License v1.0, 2.2; ADR 0022): BRUTAL's logo, scaled but otherwise unaltered, on the Skin's
 // background before any Screen. It fades in, holds, and fades out by itself; after a 1.5 s hold any press skips it.
-// Decoding and scaling the logo run on a worker, which gets the Asset's bytes and hands back the pixels; the texture is
-// an ImGui user texture, created and destroyed through the same texture protocol as the font atlas.
+// Decoding and scaling the logo run on a worker, which gets the Asset's name and a width and hands back the pixels.
+// The texture is an ImGui user texture, created and destroyed through the same protocol as the font atlas. When the
+// window grows past the texture, or shrinks to under half of it, a worker scales the logo again and the new texture
+// replaces the old, which is freed once no Frame in flight samples it.
 public sealed unsafe partial class Ui
 {
     internal const float SplashFade = 0.25f;
@@ -23,10 +25,11 @@ public sealed unsafe partial class Ui
     private const float SplashMaxStep = 0.1f;
 
     private SplashPhase _splashPhase;
+    private string? _splashAsset;
     private Task<SplashImage>? _splashDecode;
     private ImTextureDataPtr _splashTexture;
+    private ImTextureDataPtr _splashRetired;
     private float _splashTime;
-    private float _splashAspect;
 
     private enum SplashPhase
     {
@@ -50,26 +53,39 @@ public sealed unsafe partial class Ui
     // Where the last Frame drew the logo, in UI coordinates.
     internal (float2 Min, float2 Max) SplashLogoRect { get; private set; }
 
-    // Draws the splash instead of the Screens while it shows; afterwards frees its texture. Returns whether it drew.
+    // The width of the texture the logo draws from; 0 before it loads.
+    internal int SplashTextureWidth => _splashTexture.IsNull() ? 0 : _splashTexture.Width;
+
+    // Draws the splash instead of the Screens while it shows; afterwards frees its textures. Returns whether it drew.
     [HotPath]
     private bool DrawSplash()
     {
-        switch (_splashPhase)
+        if (_splashPhase == SplashPhase.Done)
         {
-            case SplashPhase.Done:
-                return false;
-            case SplashPhase.Releasing:
-                ReleaseSplash();
-                return false;
-            case SplashPhase.Waiting:
-                StartSplash();
-                break;
-            case SplashPhase.Loading when _splashDecode!.IsCompleted:
-                UploadSplash();
-                break;
-            case SplashPhase.Showing:
-                Advance();
-                break;
+            return false;
+        }
+
+        Retire();
+        if (_splashPhase == SplashPhase.Releasing)
+        {
+            ReleaseSplash();
+            return false;
+        }
+
+        var viewport = ImGui.GetMainViewport();
+        var width = TextureWidthFor(viewport.Size);
+        if (_splashDecode is { IsCompleted: true })
+        {
+            UploadSplash();
+        }
+        else if (_splashDecode is null && width > 0 && NeedsTexture(width))
+        {
+            StartDecode(width);
+        }
+
+        if (_splashPhase == SplashPhase.Showing)
+        {
+            Advance();
         }
 
         if (_splashPhase == SplashPhase.Releasing)
@@ -78,7 +94,6 @@ public sealed unsafe partial class Ui
             return false;
         }
 
-        var viewport = ImGui.GetMainViewport();
         var drawList = ImGui.GetForegroundDrawList(viewport);
         var min = viewport.Pos;
         var max = min + viewport.Size;
@@ -92,6 +107,7 @@ public sealed unsafe partial class Ui
             float2? uvMin = null;
             float2? uvMax = null;
             var tint = new ImColor8(255, 255, 255, (byte)MathF.Round(SplashOpacity * 255f));
+
             // Built by hand: the binding's GetTexRef() hands back a reference that draws with a garbage texture id.
             drawList.AddImage(new ImTextureRef { _TexData = _splashTexture }, in logoMin, in logoMax, in uvMin, in uvMax, tint);
             SplashLogoRect = (logoMin, logoMax);
@@ -115,7 +131,6 @@ public sealed unsafe partial class Ui
         if (_splashTime >= fadeOut + SplashFade)
         {
             _splashPhase = SplashPhase.Releasing;
-            _splashTexture.UnusedFrames = 0;
         }
     }
 
@@ -139,25 +154,46 @@ public sealed unsafe partial class Ui
     }
 
     // The logo's size on screen: half the window's width, keeping its aspect.
-    private float2 LogoSize(float2 window)
+    private static float2 LogoSize(float2 window)
     {
-        var width = MathF.Min(window.X * SplashWidthShare, window.Y * SplashHeightShare * _splashAspect);
-        return new float2(width, width / _splashAspect);
+        var width = MathF.Max(MathF.Min(window.X * SplashWidthShare, window.Y * SplashHeightShare * SplashImage.Aspect), 0f);
+        return new float2(width, width / SplashImage.Aspect);
     }
 
-    // On the first Frame: the variant that stands out from the Skin's background, decoded at the size it will show.
-    private void StartSplash()
+    // The texture width the logo needs in this window, in pixels; 0 while the window has no size.
+    private static int TextureWidthFor(float2 window)
     {
-        var light = Contrast.Ratio(_skin.Palette.Background, new Srgb(255, 255, 255)) < Contrast.Ratio(_skin.Palette.Background, new Srgb(0, 0, 0));
-        var asset = light ? SplashImage.BlackLogo : SplashImage.WhiteLogo;
-        var viewport = ImGui.GetMainViewport();
         var scale = ImGui.GetIO().DisplayFramebufferScale.X;
-        var width = (int)MathF.Ceiling(MathF.Min(viewport.Size.X * SplashWidthShare, viewport.Size.Y * SplashHeightShare * SplashImage.Aspect) * scale);
-        _splashDecode = Task.Run(() => SplashImage.Decode(asset, Math.Max(width, 1)));
-        _splashPhase = SplashPhase.Loading;
+        var width = (int)MathF.Ceiling(LogoSize(window).X * scale);
+        return Math.Min(width, SplashImage.SourceWidth);
     }
 
-    // Hands the decoded logo to ImGui as a user texture; the UI pass creates and uploads it this Frame.
+    // A texture serves while it is at least as wide as the logo shows and at most twice as wide, so the GPU's bilinear
+    // filter neither magnifies nor minifies by more than 2. A new one waits until the last one retired is freed.
+    private bool NeedsTexture(int width) =>
+        _splashTexture.IsNull()
+        || (_splashRetired.IsNull() && (width > _splashTexture.Width || width * 2 <= _splashTexture.Width));
+
+    // The variant that stands out from the Skin's background, chosen once, decoded at the width it will show at.
+    private void StartDecode(int width)
+    {
+        if (_splashAsset is null)
+        {
+            var background = _skin.Palette.Background;
+            var light = Contrast.Ratio(background, new Srgb(255, 255, 255)) < Contrast.Ratio(background, new Srgb(0, 0, 0));
+            _splashAsset = light ? SplashImage.BlackLogo : SplashImage.WhiteLogo;
+        }
+
+        var asset = _splashAsset;
+        _splashDecode = Task.Run(() => SplashImage.Decode(asset, width));
+        if (_splashPhase == SplashPhase.Waiting)
+        {
+            _splashPhase = SplashPhase.Loading;
+        }
+    }
+
+    // Hands the decoded logo to ImGui as a user texture; the UI pass creates and uploads it this Frame. A texture it
+    // replaces is retired.
     private void UploadSplash()
     {
         var image = _splashDecode!.IsCompletedSuccessfully
@@ -169,32 +205,63 @@ public sealed unsafe partial class Ui
         var data = (ImTextureData*)NativeMemory.AllocZeroed((nuint)sizeof(ImTextureData));
         data->Status = ImTextureStatus.Destroyed;
         data->TexID = ImTextureID.Invalid;
-        _splashTexture = data;
-        _splashTexture.Create(ImTextureFormat.RGBA32, image.Width, image.Height);
-        image.Pixels.CopyTo(new Span<byte>((byte*)_splashTexture.GetPixels(), image.Pixels.Length));
-        ImGui.Internal.RegisterUserTexture(_splashTexture);
-        _splashAspect = (float)image.Width / image.Height;
-        _splashTime = 0f;
-        _splashPhase = SplashPhase.Showing;
+        ImTextureDataPtr texture = data;
+        texture.Create(ImTextureFormat.RGBA32, image.Width, image.Height);
+        image.Pixels.CopyTo(new Span<byte>((byte*)texture.GetPixels(), image.Pixels.Length));
+        ImGui.Internal.RegisterUserTexture(texture);
+        if (!_splashTexture.IsNull())
+        {
+            _splashRetired = _splashTexture;
+            _splashRetired.UnusedFrames = 0;
+        }
+
+        _splashTexture = texture;
+        if (_splashPhase == SplashPhase.Loading)
+        {
+            _splashTime = 0f;
+            _splashPhase = SplashPhase.Showing;
+        }
     }
 
-    // After the splash: once no Frame in flight samples the logo, asks the UI pass to destroy it, then frees it.
+    // After the splash: retires the last texture, drops a decode still running, and ends once nothing is left to free.
     [HotPath]
     private void ReleaseSplash()
     {
-        if (_splashTexture.Status == ImTextureStatus.Destroyed)
+        if (_splashRetired.IsNull() && !_splashTexture.IsNull())
         {
-            ImGui.Internal.UnregisterUserTexture(_splashTexture);
-            _splashTexture.DestroyPixels();
-            NativeMemory.Free(_splashTexture.Ptr);
+            _splashRetired = _splashTexture;
+            _splashRetired.UnusedFrames = 0;
             _splashTexture = default;
+        }
+
+        _splashDecode = null;
+        if (_splashRetired.IsNull() && _splashTexture.IsNull())
+        {
             _splashPhase = SplashPhase.Done;
+        }
+    }
+
+    // A retired texture is no longer drawn: once no Frame in flight samples it, asks the UI pass to destroy it, then frees it.
+    [HotPath]
+    private void Retire()
+    {
+        if (_splashRetired.IsNull())
+        {
             return;
         }
 
-        if (++_splashTexture.UnusedFrames >= ImGuiDrawData.DestroyAfterUnusedFrames)
+        if (_splashRetired.Status == ImTextureStatus.Destroyed)
         {
-            _splashTexture.Status = ImTextureStatus.WantDestroy;
+            ImGui.Internal.UnregisterUserTexture(_splashRetired);
+            _splashRetired.DestroyPixels();
+            NativeMemory.Free(_splashRetired.Ptr);
+            _splashRetired = default;
+            return;
+        }
+
+        if (++_splashRetired.UnusedFrames >= ImGuiDrawData.DestroyAfterUnusedFrames)
+        {
+            _splashRetired.Status = ImTextureStatus.WantDestroy;
         }
     }
 }

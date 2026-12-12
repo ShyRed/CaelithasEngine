@@ -13,7 +13,8 @@ internal sealed class SplashImage
     public const string BlackLogo = "engine/brutal/brutal-logo-black.png";
 
     // The logos are 4096 x 896 pixels.
-    public const float Aspect = 4096f / 896f;
+    public const int SourceWidth = 4096;
+    public const float Aspect = SourceWidth / 896f;
 
     private SplashImage(byte[] pixels, int width, int height)
     {
