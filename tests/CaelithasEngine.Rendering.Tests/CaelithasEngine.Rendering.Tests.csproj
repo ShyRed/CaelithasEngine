@@ -6,6 +6,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Screenshot goldens per renderer (docs/design/testing-and-ci.md, "Screenshot goldens"). -->
+    <None Include="Goldens/**/*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
   </ItemGroup>
 </Project>
