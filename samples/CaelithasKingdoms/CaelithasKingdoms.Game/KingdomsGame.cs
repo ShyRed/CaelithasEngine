@@ -18,7 +18,7 @@ public static class KingdomsGame
     /// <example>
     /// <code>
     /// using var app = KingdomsGame.Build(args);
-    /// return app.Run();
+    /// return KingdomsGame.Run(app);
     /// </code>
     /// </example>
     public static EngineApp Build(string[] args, Action<EngineAppBuilder>? configure = null)
@@ -32,5 +32,15 @@ public static class KingdomsGame
         var app = builder.Build();
         app.Context.Ui.Show(new MainMenuScreen(app.Context));
         return app;
+    }
+
+    /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them.</summary>
+    /// <returns>The exit code for <c>Main</c>.</returns>
+    public static int Run(EngineApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var code = app.Run();
+        app.Context.Settings.Save();
+        return code;
     }
 }

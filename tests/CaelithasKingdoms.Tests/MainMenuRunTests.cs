@@ -30,7 +30,9 @@ public sealed class MainMenuRunTests
         using var folder = new TemporaryFolder();
         var dark = folder.Combine("out", "dark.png");
         var light = folder.Combine("out", "light.png");
-        var store = new InMemorySettingsStore();
+        // SDR, as on the nightly's lavapipe: with OS HDR on, Automatic would pick PQ, whose screenshots are 16-bit and
+        // whose calibration Screen opens on its slider. The runs still switch the mode and back.
+        var store = new InMemorySettingsStore { Text = """{ "RenderingSettings": { "Hdr": "Sdr" } }""" };
         string[] args = [.. Script(device, dark, light), "--validation", "--timeout", "300"];
         var started = TimeProvider.System.GetTimestamp();
         using var app = KingdomsGame.Build(args, builder =>
@@ -40,7 +42,7 @@ public sealed class MainMenuRunTests
         });
         var renderer = app.Context.Rendering;
 
-        var exitCode = (ExitCode)app.Run();
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
         var took = TimeProvider.System.GetElapsedTime(started);
 
         Assert.Equal(ExitCode.Passed, exitCode);
@@ -175,7 +177,7 @@ public sealed class MainMenuRunTests
             .. Click("Swap Confirm and Back on pads"), .. Click("Swap Confirm and Back on pads"),
             .. Click("Pad button glyphs"), .. Click("Xbox"),
             .. Click("Reduced motion"),
-            .. Click("HDR mode"), .. Click("Off (SDR)"),
+            .. Click("HDR mode"), .. Click("HDR10"), .. Click("HDR mode"), .. Click("Off (SDR)"),
             .. Click("Calibrate HDR"), .. Click("Back"),
 
             // A click on a rebinding row listens; the middle button binds Jump.

@@ -51,7 +51,7 @@ samples/CaelithasKingdoms/
 tests/CaelithasKingdoms.Tests/          rules tests and scripted-run checks
 ```
 
-`CaelithasKingdoms.Game` is the M1 main menu: `KingdomsGame.Build(args)` uses `UseGameDefaults()` and shows the BRUTAL splash, then Play (a placeholder until M2), Settings (Skin, UI scale, Confirm swap, pad Glyphs, reduced motion, HDR mode, HDR calibration, Controls with rebinding rows), Credits and Quit. Settings apply at once and are saved to the player's settings folder (`FileSettingsStore.DefaultPath`) when the player leaves Settings. Its Screens are internal and draw through the UI kit only; the engine's analyzers run on the project. `MainMenuRunTests` (Gpu) drive it by pad, keys and mouse alone in Scripted Runs.
+`CaelithasKingdoms.Game` is the M1 main menu: `KingdomsGame.Build(args)` uses `UseGameDefaults()` and shows the BRUTAL splash, then Play (a placeholder until M2), Settings (Skin, UI scale, Confirm swap, pad Glyphs, reduced motion, HDR mode, HDR calibration, Controls with rebinding rows), Credits and Quit. Settings apply at once and are saved to the player's settings folder (`FileSettingsStore.DefaultPath`) when the player leaves Settings and when the game stops. Its Screens are internal and draw through the UI kit only; the engine's analyzers run on the project. `MainMenuRunTests` (Gpu) drive it by pad, keys and mouse alone in Scripted Runs.
 
 `CaelithasKingdoms.DedicatedServer` is already a real host. Its `Program.cs` is a dozen lines: `UseServerDefaults()`, the library's `UseKingdoms()` Feature (a few Realms and a `TaxSystem` Tick System), a settings file, and signal handlers that call `RequestStop()`. `tests/CaelithasKingdoms.Tests` tests the rules through `TestHost`, the way a game would.
 
