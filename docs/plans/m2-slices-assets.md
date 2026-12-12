@@ -1,0 +1,82 @@
+# M2 slices: Asset import and streaming
+
+Status: planned · Slices 7 to 11 (with 8a and 8b) of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 6 are in [m2-slices.md](m2-slices.md), and 12 to 20 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+### 7. Streaming core
+
+- In `Core`, `StreamingWorkers` moves from a FIFO to a priority heap, as [threading.md](../design/threading.md) promised for M2:
+  - Requests carry a priority (screen size, distance, Interest) that the owner thread can raise or lower.
+  - A request is cancelled at the edge between stages: read, decode, upload.
+  - Back-pressure counts bytes in flight, against a budget.
+  - Reads are synchronous `RandomAccess` calls on the dedicated `Streaming` threads, with no thread-pool hops.
+- Measured:
+  - a property test: the highest priority is always served first, and a cancelled request never completes;
+  - enqueue and dequeue allocate nothing;
+  - throughput on a 1 GiB file set, locally.
+- Research first: how Unreal's IO dispatcher and id Tech orders reads and caps memory in flight; `FileOptions` for sequential versus random reads on Windows and Linux.
+
+### 8a. Packs and KTX2
+
+- `.cpack`, as [assets.md](../design/assets.md) designs it: a zstd table of contents, memory-mapped read-only entries, and an `IAssetSource` for it. The open question "is our own format justified, or does a zip do?" is answered first, with measurements.
+- A KTX2 reader for cooked files, our own and not BRUTAL's Ktx/Gli: the header, level index, supercompression through the BCL `ZstandardDecoder`, and BC1–BC7 formats. Each mip is read separately for streaming. [assets.md](../design/assets.md) gets updated to say so.
+- The nightly `Fuzz` job, as [testing-and-ci.md](../design/testing-and-ci.md) plans it, with SharpFuzz targets for the pack table of contents and the KTX2 header.
+- Measured:
+  - pack round-trip goldens;
+  - mapping a pack and reading its table of contents allocates only at open.
+- Research first: memory-mapped files under NativeAOT on both OSes; KTX2 level index alignment; SharpFuzz under .NET 11.
+
+### 8b. Cook
+
+- `tools/CaelithasEngine.Cook`, a CLI:
+  - turns a folder of sources into a `.cpack`, through importers that register by id and version;
+  - uses the importer cache keys in the Asset Cache, so an unchanged source is not imported again;
+  - `--check` fails on any missing Provenance or stale output.
+- Measured: `Cook --check` runs in PR CI on the sample's Assets; a second `Cook` run with no changes imports nothing.
+- Research first: how other engines' cook tools key and invalidate imports (Unreal's DDC, Godot's `.import` files).
+
+### 9. Texture and Ogg import
+
+- Texture importer (in `Cook`):
+  - PNG, JPEG and Radiance HDR through BRUTAL.Stb;
+  - deterministic mips, sRGB-aware;
+  - BC7 for colour, BC5 for normals and BC6H for HDR, with the encoder slice 1c picked;
+  - output as KTX2 with zstd.
+- `KHR_texture_basisu` sources are transcoded to BC7 here, never at load.
+- Ogg Vorbis is imported unchanged. The importer validates the stream with the decoder slice 1c picked, inside `Cook` only, and writes its length and channel layout to the metadata. The run-time decoder waits for M6.
+- A SharpFuzz target for the Ogg page and header parser.
+- Measured:
+  - importer golden hashes;
+  - PSNR floors per format;
+  - import time per megapixel.
+- Research first: sRGB-correct mip filtering (box against Kaiser); normal-map mips that keep length; BC6H encoders and their licences.
+
+### 10. glTF import
+
+- Our own glTF 2.0 and GLB reader, with source-generated `System.Text.Json` and no reflection. It handles:
+  - the core spec;
+  - `KHR_mesh_quantization`, `KHR_texture_transform`, `KHR_materials_emissive_strength` and `KHR_texture_basisu`;
+  - `EXT_meshopt_compression`, decoded with BRUTAL.MeshOptimizer.
+  - It rejects Draco with a clear error.
+- Mesh cooking:
+  - vertex cache and fetch optimisation;
+  - meshlets for later;
+  - a cooked mesh format with bounds;
+  - glTF materials mapped onto the engine's material description.
+- Fuzz targets for the JSON, the GLB chunks and the accessors join the nightly `Fuzz` job.
+- Measured:
+  - goldens on a set of Khronos glTF-Sample-Assets, each with its licence recorded (DamagedHelmet is avoided);
+  - reading a 10 MB GLB allocates only its output buffers.
+- Research first: the GLB byte layout and alignment rules at the spec; which glTF-Sample-Assets models are CC0 or CC BY; the glTF-Validator's checks worth porting.
+
+### 11. GPU upload and residency
+
+- In `Rendering`:
+  - **Uploads:** a staging ring with an upload budget of 8 MiB and 2 ms per Frame. The transfer queue is used if the device has one; otherwise the graphics queue. Ownership transfers follow the Vulkan rules.
+  - **Loaders:** mesh and texture loaders for Handles. The tail mips and lowest detail stay resident.
+  - **Eviction:** by `VK_EXT_memory_budget`, with the split [rendering.md](../design/rendering.md) budgets (60% textures, 15% meshes, 25% targets).
+- Measured:
+  - a lavapipe test streams a pack of textures and meshes in and out with zero validation errors;
+  - uploads stay within budget per Frame;
+  - a steady-state Frame allocates nothing while streaming is idle.
+- Answers ([assets.md](../design/assets.md#open-questions)): the default Asset Cache budget.
+- Research first: the transfer queue's `minImageTransferGranularity` and queue-family ownership transfers; how Unreal and id Tech pick mips by screen size.
