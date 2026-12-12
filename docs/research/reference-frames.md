@@ -67,6 +67,6 @@ Line numbers are universe.md's before slice 3 moved positions, frames, time and 
 ## 6. Slice 3 results
 
 - **Convention checked**: `Spin.FromPole` builds `Rz(α0 + 90°) · Rx(90° − δ0)`, the inverse of the matrix above; a test confirms body +z lands on (α0, δ0) and W = 0 puts +x at right ascension α0 + 90° for Earth's J2000 pole, the Moon's (no libration terms) and an arbitrary one. This checks our code against the geometry the 2009 report states, not the glyphs that did not extract.
-- **Precision** (measured): with plain dot products and quaternion-built matrices, round trips through rotated frames 1e9 m out lost up to 1.2 µm; the matrices' non-orthogonality dominated. Building entries in double-double brought the worst case to 0.34 µm over 200,000 chains; compensated dot products on top gave 0.26 µm at 12 times the cost, so they were left out.
+- **Precision** (measured): with plain dot products and quaternion-built matrices, round trips through rotated frames 1e9 m out lost up to 1.2 µm; the matrices' non-orthogonality dominated. Building entries in double-double brought the worst case to 0.34 µm over 200,000 chains (0.42 µm once the chain gained a Zone in open space and a Star System in the next Sector); compensated dot products on top gave 0.26 µm at 12 times the cost, so they were left out.
 - **Rebase**: kept at 1 km, at one fixed point per Tick, as section 5 says.
 
