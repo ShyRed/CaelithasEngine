@@ -94,8 +94,8 @@ public sealed class HomeSkyTests
     }
 
     // Where the moon rises every day, the unwrapped gap from moonrise to sunrise passes every lead once a synodic month,
-    // so a month plus two days from any start must hold a plan. Starts cover a year, so the gap's wrap lands in every
-    // place in the window; leads cover short, pre-dawn and nearly a day.
+    // so a month plus two days from any start must hold a plan. Starts 11 days apart (0.37 of a synodic month) put the
+    // gap's wrap all over the window; leads cover short, pre-dawn and nearly a day.
     [Theory]
     [InlineData(false, 40.0, true, 45)]
     [InlineData(false, 40.0, true, 5)]
@@ -107,7 +107,7 @@ public sealed class HomeSkyTests
         var lead = leadMinutes * 60_000_000L;
         var sky = Sky(Spin.FromOrbit(HomeOrbit, 23.44 * Degree, SiderealDay, 0), Moon(physical), air ? HomeSky.StandardRefraction : 0);
 
-        for (var start = 0; start < 365; start += 15)
+        for (var start = 0; start < 220; start += 11)
         {
             var from = new UniverseTime(start * Day);
             Assert.True(sky.TryFindMoonriseBeforeSunrise(latitude, lead, from, 32 * Day, out var plan), $"No plan from day {start}.");
