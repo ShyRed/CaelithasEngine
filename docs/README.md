@@ -11,7 +11,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Universe Positions, Reference Frames, Zones, Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |
-| [design/assets.md](design/assets.md) | Formats, import and cooking, the Asset Cache, streaming, Provenance |
+| [design/assets.md](design/assets.md) | Formats, import and cooking, the Asset Cache, Provenance |
+| [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |
 | [design/device-and-swapchain.md](design/device-and-swapchain.md) | Device check and order, VMA budget, BRUTAL binding coverage, swapchain synchronisation and recreation, validation (split out of rendering.md) |

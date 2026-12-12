@@ -20,7 +20,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Import vs cook | Dev imports on demand into the Asset Cache; shipping packs cooked output | Fast iteration, fast load |
 | Cache key | `hash(producer id, producer version, input hashes, options)` | Same inputs mean same bytes |
 | Cache safety | Header-validated, tmp+rename, never fails a start, LRU budget, `--no-cache` | A cache is disposable |
-| Streaming | Priority by screen size, distance and Interest; per-frame decode and upload budgets | Hitch-free |
+| Streaming | Priority by screen size, distance and Interest; per-frame decode and upload budgets ([asset-streaming.md](asset-streaming.md)) | Hitch-free |
 | Provenance | Manifest entry per shipped file, test-enforced, credits generated | Licence-clean ([overview.md](overview.md)) |
 
 ## Goals and non-goals
@@ -63,13 +63,7 @@ In dev, `Load` of a source file imports it on demand: decode, validate, convert 
 - **When to cache generated content**: only when generation takes more than about 1 ms per output kilobyte or needs a GPU step (impostors). Cheap noise lookups and Surface Chunks are recomputed.
 
 ### Streaming
-Streaming is demand-driven. Each streamable (mesh Detail Level, texture mip, audio stream) has a priority computed per frame: projected screen size, distance, and for networked content the player's Interest; a request nobody wants is cancelled.
-
-- The tail mips and the lowest mesh Detail Level stay resident, so a missing page never drops geometry or leaves a black texture ([rendering.md](rendering.md) section 5).
-- Reads, decompression and Basis transcoding run on `StreamingScheduler` ([threading.md](threading.md)): best priority first, cancelled at stage edges, bytes from pick to released upload under a budget. Uploads go through staging on the transfer queue, bounded per frame (default 8 MiB and 2 ms of render-thread time).
-- A residency budget (from `VK_EXT_memory_budget`, leaving headroom) drives eviction: farthest and least recently needed first. An old Detail Level stays until its replacement has fully uploaded.
-- Streamed audio decodes into small buffers on workers ahead of playback ([audio.md](audio.md)).
-- Terrain and Surface streaming use the same scheduler but their own node cache ([universe.md](universe.md)).
+Moved to [asset-streaming.md](asset-streaming.md): priorities, the scheduler, budgets and residency.
 
 ### Hot reload
 In dev builds, a watcher on loose files re-runs the importer on a worker, then swaps the data under the same handle and bumps its version. Failed imports keep the old data and show the error in the Editor. Shaders recompile in the background and the old pipelines keep drawing until the new set is ready. Disabled in shipping builds.
