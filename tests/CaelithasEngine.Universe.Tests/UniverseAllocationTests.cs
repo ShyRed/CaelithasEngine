@@ -33,7 +33,7 @@ public sealed class UniverseAllocationTests
         var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
         var planet = frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(default));
         var surface = frames.AddBodyFixed(planet, new Spin(doubleQuat.Identity, 86_400_000_000, UniverseTime.Epoch, 0));
-        var zones = new Zones(frames);
+        var zones = new Zones(frames, ticksPerSecond: 30);
         for (var i = 0; i < 64; i++)
         {
             zones.Add(i, new UniversePosition(surface, new double3(6.4e6, i * 10, 0)), isPlayer: i == 0);
@@ -47,7 +47,7 @@ public sealed class UniverseAllocationTests
                 zones.Move(i, zones.PositionOf(i).Offset + new double3(0, 0, 50));
             }
 
-            zones.Update(TimeSpan.FromSeconds(1.0 / 30));
+            zones.Update();
         }, runs: 200);
     }
 }

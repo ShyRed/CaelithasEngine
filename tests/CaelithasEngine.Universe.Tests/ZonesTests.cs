@@ -11,7 +11,6 @@ namespace CaelithasEngine.Universe.Tests;
 public sealed class ZonesTests
 {
     private const int TicksPerSecond = 30;
-    private static readonly TimeSpan TickLength = TimeSpan.FromSeconds(1.0 / TicksPerSecond);
     private static readonly double3 Spawn = new(6.4e6, 0, 0);
 
     [Fact]
@@ -35,7 +34,7 @@ public sealed class ZonesTests
 
         var retired = Assert.Single(world.Tick().ToArray());
         Assert.Equal(new ZoneEvent(ZoneEventKind.Retired, rock, default, default, 0, 1), retired);
-        Assert.Equal([3L], zones.RetiredMembers.ToArray());
+        Assert.Equal([new RetiredMember(3, new UniversePosition(world.BodyFixed, Spawn + new double3(0, 0, 5_000)))], zones.RetiredMembers.ToArray());
         Assert.Equal(1, zones.All.Length);
 
         // Player 2 walks east 100 m per Tick. At 2 km apart the centroid has drifted 1 km: the origin follows it.
@@ -77,6 +76,29 @@ public sealed class ZonesTests
     }
 
     [Fact]
+    public void Rebasing_FarFromTheParentOrigin_LosesNothing()
+    {
+        // A ship 1 AU from its star, moved by physics in Zone-local metres, rebases on every one of 20,000 Ticks. The
+        // origin rounds to 31 µm there, so each rebase must move members back by exactly what the origin moved.
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zones = new Zones(frames, TicksPerSecond);
+        var start = new double3(1.5e11, 0, 0);
+        zones.Add(1, new UniversePosition(system, start), isPlayer: true);
+        var step = new double3(1_000.3, 0, 0);
+        const int Ticks = 20_000;
+        for (var tick = 0; tick < Ticks; tick++)
+        {
+            zones.Move(1, zones.PositionOf(1).Offset + step);
+            Assert.Equal(ZoneEventKind.Rebased, Assert.Single(zones.Update().ToArray()).Kind);
+        }
+
+        var at = frames.Convert(zones.PositionOf(1), system).Offset;
+        Assert.True(double3.Distance(at, start + (Ticks * step)) < 1e-4, $"Drifted to {at}.");
+    }
+
+    [Fact]
     public void RandomWalks_KeepEveryPositionAndEveryZoneRule()
     {
         var steps = Gen.Double[-250, 250].Select(Gen.Double[-250, 250], (y, z) => new double3(0, y, z)).Array[12];
@@ -113,7 +135,7 @@ public sealed class ZonesTests
             var system = Frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
             var planet = Frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(new double3(1.5e11, 0, 0)));
             BodyFixed = Frames.AddBodyFixed(planet, new Spin(doubleQuat.Identity, 86_164_090_500, UniverseTime.Epoch, 0));
-            Zones = new Zones(Frames);
+            Zones = new Zones(Frames, TicksPerSecond);
         }
 
         public ReferenceFrames Frames { get; } = new();
@@ -136,7 +158,7 @@ public sealed class ZonesTests
             Zones.Move(member, _truth[member] - Zones.OriginOf(zone).Offset);
         }
 
-        public ReadOnlySpan<ZoneEvent> Tick() => Zones.Update(TickLength);
+        public ReadOnlySpan<ZoneEvent> Tick() => Zones.Update();
 
         public double Gap(long a, long b) => double3.Distance(_truth[a], _truth[b]);
 

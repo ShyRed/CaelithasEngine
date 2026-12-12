@@ -23,11 +23,11 @@ namespace CaelithasEngine.Universe;
 /// </remarks>
 /// <example>
 /// <code>
-/// var zones = new Zones(frames);
+/// var zones = new Zones(frames, ticksPerSecond: 30);
 /// var zone = zones.Add(player.Id, spawn, isPlayer: true);       // spawn: a body-fixed Universe Position
 ///
 /// zones.Move(player.Id, physicsLocalPosition);                 // per member, each Tick
-/// foreach (var change in zones.Update(tick.Duration))          // once per Tick
+/// foreach (var change in zones.Update())                       // once per Tick
 /// {
 ///     // Rebased: shift every body by -change.Shift. Split / Merged: move members' bodies between scenes.
 /// }
@@ -41,7 +41,8 @@ public sealed class Zones
     private readonly Dictionary<FrameId, ZoneState> _byFrame = [];
     private readonly Dictionary<long, Location> _where = [];
     private readonly List<ZoneEvent> _events = new(16);
-    private readonly List<long> _retired = new(16);
+    private readonly List<RetiredMember> _retired = new(16);
+    private readonly long _retireTicks;
     private int[] _groups = new int[64];
     private ZoneState?[] _targets = new ZoneState?[64];
     private double3[] _sums = new double3[64];
@@ -50,18 +51,24 @@ public sealed class Zones
 
     /// <summary>Creates an empty set of Zones whose frames live in <paramref name="frames"/>.</summary>
     /// <param name="frames">The Reference Frame chain the Zones' frames go in.</param>
+    /// <param name="ticksPerSecond">How many Ticks, and so calls to <see cref="Update"/>, make a second.</param>
     /// <param name="rules">Distances and times; <see cref="ZoneRules.Default"/> when null.</param>
-    public Zones(ReferenceFrames frames, ZoneRules? rules = null)
+    public Zones(ReferenceFrames frames, int ticksPerSecond, ZoneRules? rules = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ticksPerSecond);
         rules ??= ZoneRules.Default;
-        if (!(rules.MergeGap < rules.SplitGap) || !(rules.RebaseDistance > 0) || !(rules.CoreRadius > 0))
+        if (!(rules.MergeGap < rules.SplitGap) || !(rules.RebaseDistance > 0) || !(rules.CoreRadius > 0) || rules.RetireAfter < TimeSpan.Zero)
         {
-            throw new ArgumentException($"Zone rules need a positive core and rebase distance and a merge gap below the split gap; got {rules}.", nameof(rules));
+            throw new ArgumentException($"Zone rules need a positive core and rebase distance, a merge gap below the split gap and a retire time of zero or more; got {rules}.", nameof(rules));
         }
 
         _frames = frames;
         Rules = rules;
+
+        // Whole Ticks, rounded up, so a Zone never retires early: 900 for 30 s at 30 Hz.
+        var span = (Int128)rules.RetireAfter.Ticks * ticksPerSecond;
+        _retireTicks = (long)((span + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond);
     }
 
     /// <summary>The distances and times Zones follow.</summary>
@@ -70,8 +77,11 @@ public sealed class Zones
     /// <summary>Every Zone, oldest first.</summary>
     public ReadOnlySpan<FrameId> All => CollectionsMarshal.AsSpan(_ids);
 
-    /// <summary>The members of the Zones retired by the last <see cref="Update"/>, as its events index them.</summary>
-    public ReadOnlySpan<long> RetiredMembers => CollectionsMarshal.AsSpan(_retired);
+    /// <summary>
+    /// The members of the Zones retired by the last <see cref="Update"/>, as its events index them, each with its Universe
+    /// Position in the frame its Zone sat in: what to save and freeze.
+    /// </summary>
+    public ReadOnlySpan<RetiredMember> RetiredMembers => CollectionsMarshal.AsSpan(_retired);
 
     /// <summary>Puts a member in the Zone whose origin is nearest within the core radius, or in a new Zone centred on it.</summary>
     /// <param name="member">The caller's id for it, such as an entity id; unique among members.</param>
@@ -162,14 +172,13 @@ public sealed class Zones
     public ReadOnlySpan<long> MembersOf(FrameId zone) => CollectionsMarshal.AsSpan(Get(zone).Ids);
 
     /// <summary>Retires, splits, merges and rebases Zones. Call once per Tick, at one fixed point, after physics reported positions.</summary>
-    /// <param name="elapsed">The Tick's length, towards <see cref="ZoneRules.RetireAfter"/>.</param>
     /// <returns>What changed, valid until the next call.</returns>
     [HotPath]
-    public ReadOnlySpan<ZoneEvent> Update(TimeSpan elapsed)
+    public ReadOnlySpan<ZoneEvent> Update()
     {
         _events.Clear();
         _retired.Clear();
-        Retire(elapsed);
+        Retire();
         Split();
         while (MergeOne())
         {
@@ -201,7 +210,7 @@ public sealed class Zones
         return radius;
     }
 
-    private void Retire(TimeSpan elapsed)
+    private void Retire()
     {
         for (var i = 0; i < _zones.Count;)
         {
@@ -214,8 +223,8 @@ public sealed class Zones
 
             if (zone.Ids.Count > 0)
             {
-                zone.Idle = active ? TimeSpan.Zero : zone.Idle + elapsed;
-                if (active || zone.Idle + (elapsed / 2) < Rules.RetireAfter)
+                zone.IdleTicks = active ? 0 : zone.IdleTicks + 1;
+                if (active || zone.IdleTicks < _retireTicks)
                 {
                     i++;
                     continue;
@@ -223,9 +232,10 @@ public sealed class Zones
             }
 
             var first = _retired.Count;
-            foreach (var id in zone.Ids)
+            for (var m = 0; m < zone.Ids.Count; m++)
             {
-                _retired.Add(id);
+                var id = zone.Ids[m];
+                _retired.Add(new RetiredMember(id, new UniversePosition(zone.Parent, zone.Origin + zone.Members[m].Local)));
                 _where.Remove(id);
             }
 
@@ -299,9 +309,10 @@ public sealed class Zones
                 var group = Group(i);
                 if (group != keeper && _targets[group] is null)
                 {
-                    var shift = _sums[group] / _sizes[group];
+                    var origin = zone.Origin + (_sums[group] / _sizes[group]);
+                    var shift = Moved(zone.Origin, origin);
                     _sums[group] = shift;
-                    _targets[group] = Create(zone.Parent, zone.Origin + shift);
+                    _targets[group] = Create(zone.Parent, origin);
                     _events.Add(new ZoneEvent(ZoneEventKind.Split, zone.Frame, _targets[group]!.Frame, shift, 0, 0));
                 }
             }
@@ -395,13 +406,15 @@ public sealed class Zones
                 continue;
             }
 
-            var shift = Centroid(zone.Members);
-            if (shift.Length() < Rules.RebaseDistance)
+            var centroid = Centroid(zone.Members);
+            if (centroid.Length() < Rules.RebaseDistance)
             {
                 continue;
             }
 
-            zone.Origin += shift;
+            var origin = zone.Origin + centroid;
+            var shift = Moved(zone.Origin, origin);
+            zone.Origin = origin;
             foreach (ref var member in CollectionsMarshal.AsSpan(zone.Members))
             {
                 member.Local -= shift;
@@ -411,6 +424,11 @@ public sealed class Zones
             _events.Add(new ZoneEvent(ZoneEventKind.Rebased, zone.Frame, default, shift, 0, 0));
         }
     }
+
+    // How far an origin really moved once rounded to the new origin: members move back by exactly this, so their
+    // Universe Positions keep every bit the parent frame can hold however often the Zone rebases. The difference is exact
+    // whenever the move is no bigger than the origin (Dekker's Fast2Sum); otherwise it is off by under an ulp of the move.
+    private static double3 Moved(double3 from, double3 to) => to - from;
 
     private int Group(int member)
     {
@@ -509,7 +527,7 @@ public sealed class Zones
 
         public double3 Origin { get; set; } = origin;
 
-        public TimeSpan Idle { get; set; }
+        public long IdleTicks { get; set; }
 
         public List<long> Ids { get; } = [];
 

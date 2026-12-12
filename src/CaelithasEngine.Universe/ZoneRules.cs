@@ -24,7 +24,7 @@ public sealed record ZoneRules
     /// <summary>Zones in the same frame whose nearest members are closer than this merge. Metres; below <see cref="SplitGap"/>.</summary>
     public double MergeGap { get; init; } = 2_000;
 
-    /// <summary>A Zone with no player and nothing awake retires after this long.</summary>
+    /// <summary>A Zone with no player and nothing awake retires after this long, counted in whole Ticks and rounded up.</summary>
     public TimeSpan RetireAfter { get; init; } = TimeSpan.FromSeconds(30);
 }
 
@@ -40,7 +40,7 @@ public enum ZoneEventKind
     /// <summary>Zone <see cref="ZoneEvent.Other"/>'s members joined the Zone; their local positions moved back by <see cref="ZoneEvent.Shift"/>. The other Zone is gone.</summary>
     Merged,
 
-    /// <summary>The Zone is gone; its members are in <see cref="Zones.RetiredMembers"/>, to be saved and frozen.</summary>
+    /// <summary>The Zone is gone; its members and their positions are in <see cref="Zones.RetiredMembers"/>, to be saved and frozen.</summary>
     Retired,
 }
 
@@ -52,3 +52,8 @@ public enum ZoneEventKind
 /// <param name="FirstMember">For <see cref="ZoneEventKind.Retired"/>, where its members start in <see cref="Zones.RetiredMembers"/>.</param>
 /// <param name="MemberCount">For <see cref="ZoneEventKind.Retired"/>, how many members it had.</param>
 public readonly record struct ZoneEvent(ZoneEventKind Kind, FrameId Zone, FrameId Other, double3 Shift, int FirstMember, int MemberCount);
+
+/// <summary>A member of a retired Zone, handed back to be saved and frozen.</summary>
+/// <param name="Id">The caller's id for it, as given to <see cref="Zones.Add"/>.</param>
+/// <param name="Position">Where it was, in the frame its Zone sat in.</param>
+public readonly record struct RetiredMember(long Id, UniversePosition Position);
