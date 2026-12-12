@@ -1,0 +1,20 @@
+{
+  "notices": [
+    {
+      "title": "UnrealEngineSkyAtmosphere (Atmosphere table parametrisations)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2020 Epic Games, Inc.",
+      "source": "https://github.com/sebh/UnrealEngineSkyAtmosphere",
+      "packages": {},
+      "files": ["CaelithasEngine.Procedural/UnrealEngineSkyAtmosphere-LICENSE.txt"]
+    },
+    {
+      "title": "Precomputed Atmospheric Scattering (transmittance mapping)",
+      "licence": "BSD-3-Clause",
+      "copyright": "Copyright (c) 2017 Eric Bruneton",
+      "source": "https://github.com/ebruneton/precomputed_atmospheric_scattering",
+      "packages": {},
+      "files": ["CaelithasEngine.Procedural/precomputed_atmospheric_scattering-LICENSE.txt"]
+    }
+  ]
+}

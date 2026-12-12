@@ -27,7 +27,7 @@
     buildTransitive flows, and its targets add the assemblies as Analyzers. They are not dependencies of consumers.
   -->
   <ItemGroup>
-    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+    <!-- The Generators analyzer reference itself comes from Directory.Build.props, as for every engine package. -->
     <ProjectReference Include="../CaelithasEngine.Generators.CodeFixes/CaelithasEngine.Generators.CodeFixes.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
     <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.dll" Pack="true" PackagePath="buildTransitive/analyzers" Visible="false" />
     <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators.CodeFixes/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.CodeFixes.dll" Pack="true" PackagePath="buildTransitive/analyzers" Visible="false" />

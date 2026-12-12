@@ -24,5 +24,6 @@ internal static class BenchmarkCatalog
         new FrameConversionTick(perEntity: false),
         new FrameConversionTick(perEntity: true),
         .. MathFunctions.All(),
+        .. AtmosphereTable.All(),
     ];
 }
