@@ -53,7 +53,8 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 
 | Write-up | Feeds slices |
 | --- | --- |
-| [precision-and-rebasing.md](../research/precision-and-rebasing.md) | 1a, 1b, 3, 12 |
+| [precision-and-rebasing.md](../research/precision-and-rebasing.md) | 1a, 3, 12 |
+| [jolt-rebasing.md](../research/jolt-rebasing.md) | 1b |
 | [orbits-and-star-systems.md](../research/orbits-and-star-systems.md) | 2, 3, 4, 5, 6, 19 |
 | [cube-sphere-terrain.md](../research/cube-sphere-terrain.md) | 13, 14, 15 |
 | [atmosphere.md](../research/atmosphere.md) | 16, 17, 18, 19 |
