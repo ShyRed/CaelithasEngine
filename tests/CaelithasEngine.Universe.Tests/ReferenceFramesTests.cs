@@ -153,7 +153,7 @@ public sealed class ReferenceFramesTests
             hash.Add(result.Offset.X).Add(result.Offset.Y).Add(result.Offset.Z);
         }
 
-        Assert.Equal("47b5994fb31ae33d64e14ae2a5159ca7", hash.ToString());
+        Assert.Equal("69a435d0238ed2db6d62e9d5bc485706", hash.ToString());
     }
 
     private static void AssertNear(double3 expected, double3 actual) =>

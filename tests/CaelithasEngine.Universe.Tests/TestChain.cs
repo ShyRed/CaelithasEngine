@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
 
 namespace CaelithasEngine.Universe.Tests;
 
@@ -86,7 +87,7 @@ internal sealed record TestChain(
         var z = Uniform(seed.Derive("z"), -1, 1);
         var phi = Uniform(seed.Derive("phi"), 0, 2 * Math.PI);
         var r = Math.Sqrt(1 - (z * z));
-        return new double3(r * Math.Cos(phi), r * Math.Sin(phi), z);
+        return new double3(r * DetMath.Cos(phi), r * DetMath.Sin(phi), z); // the runtime's own trig differs by OS
     }
 
     public static doubleQuat RandomRotation(Seed seed) =>
