@@ -27,7 +27,7 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 - A slider changes only on input. Each step lands on a multiple of the step from its min, and its max is always reachable, even when the range is not a whole number of steps. A value set off a step stays as it is until the player moves it.
 - `Tabs` page with the bumpers or Ctrl+PageUp/PageDown from anywhere on the Screen, the same input on every Screen (XAG 112). Each tab is a control of its own, so left and right move focus along the row like any controls side by side, and Confirm or a click selects. Selecting on focus would change the tab whenever Up crossed the row.
 - `Tooltip` attaches to the control above it. The text shows in a details strip at the bottom while that control has focus, because a pad cannot hover, and as a hover tooltip for the mouse.
-- `Prompt("{Confirm} Select")` draws a line of text with Glyphs for its markers and takes no focus. Glyph families, markers and the cache are in [ui-and-input.md](ui-and-input.md#glyphs).
+- `Prompt("{Confirm} Select")` draws a line of text with Glyphs for its markers and takes no focus. Glyph families, markers and the cache are in [ui-and-input.md](ui-and-input.md#glyphs). The families are named Xbox, PlayStation and Switch after the pads they match: these are trademarks of Microsoft, Sony Interactive Entertainment and Nintendo, and CaelithasEngine is not affiliated with them.
 - `Open(dialog)` then `Dialog(dialog)` each Frame shows a modal. It answers `Confirmed` or `Cancelled` once, then focus returns to the control that opened it. A destructive dialog opens with Cancel focused, and Back always answers Cancel.
 
 ## Focus and the Active Device

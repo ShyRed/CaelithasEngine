@@ -57,6 +57,8 @@ Built in M1 slice 10 (`GlyphFamily`, `Ui.GlyphFamily`, `Ui.PadGlyphs`, `Ui.Promp
 - **Keycaps** show the key's label in the player's layout (`IPlatform.KeyLabel`), not the QWERTY position, and change on `PlatformChanges.KeyLabels`.
 - **Prompts** are written once, as `"{Interact} Open"`. A marker names an Action as `{Name}` or `{Map/Name}` and shows its first Binding in the family: each part of a composite, or a dash when unbound. A marker that names nothing stays as written. The formatter caches the result per (text, family, swap setting). Each language's text is its own string, so the text stands for the language. A layout change clears the cache, and a rebind rebuilds the prompts that read the old Binding, so a cached prompt allocates nothing.
 
+Xbox is a trademark of Microsoft, PlayStation of Sony Interactive Entertainment and Nintendo Switch of Nintendo. CaelithasEngine is not affiliated with them; the names only say which pads a Glyph Family's shapes match.
+
 ### UI kit and Skins
 
 The kit, the Skins, focus and the Active Device, fonts and scale, and the usability rules are in [ui-kit.md](ui-kit.md). In short: a **Screen** implements `IScreen.Draw(Ui)` and calls only kit controls, each a custom ImGui control that draws from the Skin and registers a **focus twin**. Art is optional: Skins draw flat shapes, and a Skin may add nine-slice textures later. Colours are authored in sRGB and stay sRGB: the UI target is sRGB-encoded and the final pass linearises it ([imgui-renderer.md](imgui-renderer.md#colour)).
