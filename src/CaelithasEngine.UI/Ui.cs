@@ -259,7 +259,8 @@ public sealed unsafe partial class Ui
 
         _settings.Value = new UiSettings
         {
-            Skin = _skin.Name,
+            // The default Skin is saved as none, so the file holds only what the player changed (app-host.md).
+            Skin = ReferenceEquals(_skin, _skins[0]) ? string.Empty : _skin.Name,
             Scale = _scale,
             SwapConfirmAndBack = _swapConfirmAndBack,
             ReducedMotion = _reducedMotion,

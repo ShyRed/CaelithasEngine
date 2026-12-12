@@ -340,7 +340,7 @@ public sealed class UiKitTests : IDisposable
     }
 
     // The player's UI settings are saved through AppSettings and are back in the next run, so the Settings Screen
-    // only sets them. A Skin the game no longer offers falls back to its first.
+    // only sets them. A Skin the game no longer offers falls back to its first, and the first is saved as none.
     [Fact]
     public void Settings_SetOnTheKit_AreBackInTheNextRun()
     {
@@ -363,9 +363,15 @@ public sealed class UiKitTests : IDisposable
 
         store.Text = store.Text!.Replace("\"Light\"", "\"Sepia\"", StringComparison.Ordinal);
         using var third = new UiTestHost(settings: store);
+        var fallback = (third.Ui.Skin, third.Ui.Scale);
+
+        // Back on the default Skin, the file no longer names one.
+        third.Ui.Skin = Skin.Dark;
+        third.Settings.Save();
 
         Assert.Equal(("Light", 1.5f, true, true, (GlyphFamily?)GlyphFamily.PlayStation), restored);
-        Assert.Equal((Skin.Dark, 1.5f), (third.Ui.Skin, third.Ui.Scale));
+        Assert.Equal((Skin.Dark, 1.5f), fallback);
+        Assert.DoesNotContain("\"Skin\"", store.Text, StringComparison.Ordinal);
     }
 
     // The calibration Screen sets peak against a pattern at absolute nits, then paper white, each applied at once and

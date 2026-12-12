@@ -37,6 +37,8 @@ public sealed class HdrCalibrationScreen : IScreen
     private float _paperWhite;
 
     /// <summary>A Screen that calibrates <paramref name="renderer"/>'s main window.</summary>
+    /// <param name="renderer">The renderer whose settings and calibration pattern the Screen sets, usually <c>game.Rendering</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="renderer"/> is <see langword="null"/>.</exception>
     public HdrCalibrationScreen(Renderer renderer)
         : this(new RendererDisplay(renderer ?? throw new ArgumentNullException(nameof(renderer))))
     {
