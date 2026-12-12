@@ -62,4 +62,4 @@ Epoch J2000 (JD 2451545.0), `T` in Julian centuries [M, standard for this table;
 - The slow cases cluster near `M = 0.57` (and `2 pi - 0.57`) for `e >= 0.9`: 232 of 1.6 million solves took 7 to 9 steps. The sibling note measured at most 6 unguarded steps with uniform `M`; the bracket's halving steps cost up to 3 more in this band, well inside the cap of 12, which is never reached.
 - Residual: worst under 1e-14 for every `e` up to 0.999 (the property test's bound). Energy `v^2/2 - mu/r` holds to 1e-12 over 1,000 years for `e` up to 0.999.
 - Bench (Ryzen 7 9800X3D): 70 ns a solve, 107 ns a position.
-- h0: an equatorial sunrise on a zero-tilt body comes 1.06 min before a quarter day with the sun's 16' alone, 3.40 min with 34' refraction added, as `50' / 15' per min` predicts.
+- h0: an equatorial sunrise on a zero-tilt body comes 1.06 min before a quarter day with the sun's 16' alone, and 3.3 min with 34' refraction added, as `50' / 15' per min` predicts (3.40 min on a body tilted 23.44 deg).
