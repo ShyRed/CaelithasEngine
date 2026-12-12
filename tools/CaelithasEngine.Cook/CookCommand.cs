@@ -14,8 +14,9 @@ namespace CaelithasEngine.Cook;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A source is every file in the folder except <c>provenance.json</c>, <c>cook.lock.json</c> and the licence texts its
-/// Provenance lists (kind <c>licence</c>, which ship as notices). Each source needs a Provenance entry and an importer
+/// A source is every file in the folder except files named <c>provenance*</c> or <c>cook.lock.json</c> at any depth, as
+/// <c>NoticeTests</c> skips them, and the licence texts the root <c>provenance.json</c> lists (kind <c>licence</c>,
+/// which ship as notices). The Pack must be outside the folder. Each source needs a Provenance entry and an importer
 /// for its extension. Its import is keyed in the Asset Cache by the importer's id and version, its Asset name, the
 /// importer's settings and the SHA-256 of its content, so an unchanged source is never imported twice.
 /// </para>
@@ -45,6 +46,9 @@ public static class CookCommand
     private const int Done = 0;
     private const int Problems = 1;
     private const int BadUsage = 2;
+
+    // The layout of an import's Asset Cache entry (WriteEntry); bump it when that layout changes, so old entries miss.
+    private const int EntryFormatVersion = 1;
 
     /// <summary>Runs Cook with <paramref name="args"/>, writing what it does and every problem to <paramref name="output"/>.</summary>
     /// <param name="args">The source folder, then the options in <see cref="Usage"/>.</param>
@@ -83,7 +87,7 @@ public static class CookCommand
     private static int Cook(Options options, ImporterSet importers, TextWriter output)
     {
         var problems = new List<string>();
-        var sources = FindSources(options.Sources, importers, problems);
+        var sources = FindSources(options.Sources, importers, problems, out _);
         foreach (var source in sources)
         {
             if (source.Content is null)
@@ -156,7 +160,7 @@ public static class CookCommand
     private static int Check(Options options, ImporterSet importers, TextWriter output)
     {
         var problems = new List<string>();
-        var sources = FindSources(options.Sources, importers, problems);
+        var sources = FindSources(options.Sources, importers, problems, out var present);
         var lockPath = Path.Combine(options.Sources, CookLock.FileName);
         var cookLock = File.Exists(lockPath) ? SourceFiles.ReadJson(lockPath, CookJson.Default.CookLock) : null;
         if (cookLock is null || cookLock.Version != CookLock.CurrentVersion)
@@ -165,7 +169,15 @@ public static class CookCommand
             return Fail(problems, output);
         }
 
-        var byPath = cookLock.Sources.ToDictionary(s => s.Path, StringComparer.Ordinal);
+        var byPath = new Dictionary<string, CookLockSource>(StringComparer.Ordinal);
+        foreach (var entry in cookLock.Sources)
+        {
+            if (!byPath.TryAdd(entry.Path, entry))
+            {
+                problems.Add($"{CookLock.FileName}: lists {entry.Path} twice; cook the folder again");
+            }
+        }
+
         foreach (var source in sources)
         {
             if (!byPath.Remove(source.Name.Value, out var entry))
@@ -178,7 +190,8 @@ public static class CookCommand
             }
         }
 
-        problems.AddRange(byPath.Keys.Select(path => $"{path}: cooked, but the source is gone"));
+        // A source reported above (no importer, a bad name, a damaged pointer) is present, so it is not "gone" too.
+        problems.AddRange(byPath.Keys.Where(path => !present.Contains(path)).Select(path => $"{path}: cooked, but the source is gone"));
         if (options.Out is { } packPath)
         {
             CheckPack(packPath, cookLock, problems);
@@ -222,9 +235,13 @@ public static class CookCommand
         var outputs = cookLock.Sources.SelectMany(s => s.Outputs).ToArray();
         foreach (var expected in outputs)
         {
-            if (!AssetName.TryParse(expected.Name, out var name) || !pack.TryFind(name, out var entry) || HashText(entry.Hash) != expected.Hash)
+            if (!AssetName.TryParse(expected.Name, out var name) || !pack.TryFind(name, out var entry))
             {
-                problems.Add($"{packPath}: stale, {expected.Name} is missing or differs from {CookLock.FileName}");
+                problems.Add($"{packPath}: stale, {expected.Name} is missing");
+            }
+            else if (HashText(entry.Hash) != expected.Hash || entry.Length != expected.Length || CompressionText(entry.Compression) != expected.Compression)
+            {
+                problems.Add($"{packPath}: stale, {expected.Name} differs from {CookLock.FileName} in its content, length or compression");
             }
         }
 
@@ -234,8 +251,9 @@ public static class CookCommand
         }
     }
 
-    private static List<Source> FindSources(string folder, ImporterSet importers, List<string> problems)
+    private static List<Source> FindSources(string folder, ImporterSet importers, List<string> problems, out HashSet<string> present)
     {
+        present = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(folder))
         {
             throw new IOException($"{folder}: no such source folder");
@@ -246,13 +264,16 @@ public static class CookCommand
         var kinds = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var entry in provenance)
         {
-            kinds.TryAdd(entry.Path, entry.Kind);
+            if (!kinds.TryAdd(entry.Path, entry.Kind))
+            {
+                problems.Add($"{entry.Path}: has two Provenance entries in provenance.json");
+            }
         }
 
         var sources = new List<Source>();
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/'))
-            .Where(path => path is not ("provenance.json" or CookLock.FileName))
+            .Where(path => !IsCookFile(path))
             .Order(StringComparer.Ordinal);
         foreach (var path in files)
         {
@@ -267,6 +288,8 @@ public static class CookCommand
                 continue;
             }
 
+            present.Add(path);
+
             if (!AssetName.TryParse(path, out var name))
             {
                 problems.Add($"{path}: is not an Asset name; use lower-case letters, digits, '.', '_', '-' and '/'");
@@ -279,14 +302,27 @@ public static class CookCommand
                 continue;
             }
 
-            var sha256 = SourceFiles.Sha256(Path.Combine(folder, path), out var content);
+            var read = SourceFiles.Read(Path.Combine(folder, path));
+            if (read.Sha256 is not { } sha256)
+            {
+                problems.Add($"{path}: {read.Problem}");
+                continue;
+            }
+
             var settings = importer.Settings(name);
             using var key = new AssetCacheKeyBuilder(AssetCacheSection.Imported, importer.Id, importer.Version);
-            key.Add(name.Value).Add(settings).AddBytes(Convert.FromHexString(sha256));
-            sources.Add(new Source(name, sha256, content, importer, settings, key.Build()));
+            key.Add(EntryFormatVersion).Add(name.Value).Add(settings).AddBytes(Convert.FromHexString(sha256));
+            sources.Add(new Source(name, sha256, read.Content, importer, settings, key.Build()));
         }
 
         return sources;
+    }
+
+    // Provenance files and Cook Locks at any depth are Cook's own, as NoticeTests treats them; only the root's are read.
+    private static bool IsCookFile(string path)
+    {
+        var name = path[(path.LastIndexOf('/') + 1)..];
+        return name.StartsWith("provenance", StringComparison.Ordinal) || name == CookLock.FileName;
     }
 
     private static bool WritePack(string path, IEnumerable<CookedAsset> assets)
@@ -360,9 +396,11 @@ public static class CookCommand
 
     private static CookLockOutput OutputOf(CookedAsset asset) => new(
         asset.Name.Value,
-        asset.Compression == PackCompression.Stored ? "stored" : "zstandard",
+        CompressionText(asset.Compression),
         asset.Content.Length,
         HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))));
+
+    private static string CompressionText(PackCompression compression) => compression == PackCompression.Stored ? "stored" : "zstandard";
 
     private static string HashText(UInt128 hash) => hash.ToString("x32", CultureInfo.InvariantCulture);
 
@@ -450,7 +488,7 @@ public static class CookCommand
                     break;
                 case "--no-cache" or "--rebuild-cache":
                     break;
-                case "--out" or "--cache" when i + 1 == args.Count:
+                case "--out" or "--cache" when i + 1 == args.Count || args[i + 1].StartsWith('-'):
                     error = $"{args[i]} needs a value.";
                     return false;
                 case "--out":
@@ -474,8 +512,16 @@ public static class CookCommand
         options = options with { CacheMode = AssetCache.ModeFromArgs(args) };
         error = options.Sources.Length == 0 ? "Name the source folder."
             : !options.Check && options.Out is null ? "Name the Pack to write with --out."
+            : options.Out is { } pack && IsInside(pack, options.Sources) ? "Write the Pack outside the source folder, or it becomes a source."
             : null;
         return error is null;
+    }
+
+    private static bool IsInside(string path, string folder)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Path.GetFullPath(path).StartsWith(root, comparison);
     }
 
     private sealed record Options

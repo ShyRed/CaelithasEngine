@@ -7,7 +7,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "d21d07bc08a1e0397c11fc19bc25e7b8",
+      "key": "ea03ae4b6232e45ca070f37be23088ac",
       "outputs": [
         {
           "name": "audio/scroll_003.ogg",
@@ -23,7 +23,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "zstandard",
-      "key": "15d1833c7015312ee23990402c76eed4",
+      "key": "88fa6993d1947e4c22dccf17310c69f8",
       "outputs": [
         {
           "name": "props/avocado/avocado.glb",
@@ -39,7 +39,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "92db4684d1d1b3d7197230e70332949b",
+      "key": "5d8e3d22f06a7d31bb8938bce0d63b07",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
@@ -55,7 +55,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "4c7a9a44a880023289a532c08566148d",
+      "key": "d13e2e77ad97d0aa35dbf5bce5c065d4",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
@@ -71,7 +71,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "ac1ae2c51edfb48710867663731dbea1",
+      "key": "c623f5b7144ddf1ba5a37cb47c675dd5",
       "outputs": [
         {
           "name": "terrain/brown-mud/brown_mud_diff_1k.jpg",
@@ -87,7 +87,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "d2b23c21cee946bf28b287544aa63332",
+      "key": "b51341e6dfa65b105bb37c048680d7b1",
       "outputs": [
         {
           "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
@@ -103,7 +103,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "4a92f1f00d31eb4e909eedf04c8e6782",
+      "key": "b12b178696afde25faf679b16cb9df27",
       "outputs": [
         {
           "name": "terrain/rock-face/rock_face_diff_1k.jpg",
@@ -119,7 +119,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "fd5e746023bc2bebc0af06a100d01b95",
+      "key": "4dfd1e1f8a45dc5c9cf11652e52c6bef",
       "outputs": [
         {
           "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg",

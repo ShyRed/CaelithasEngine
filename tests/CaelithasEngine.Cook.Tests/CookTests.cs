@@ -61,6 +61,13 @@ public sealed class CookTests : IDisposable
     [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
     [InlineData("removed source", "props/crate.glb: cooked, but the source is gone")]
     [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
+    [InlineData("pack entry", "game.cpack: stale, textures/bark.png differs from cook.lock.json in its content, length or compression")]
+    [InlineData("settings", "textures/bark.png: stale, its settings changed from 'stored' to 'stored fast'")]
+    [InlineData("damaged lfs pointer", "textures/bark.png: a damaged Git LFS pointer")]
+    [InlineData("no importer", "textures/bark.png: no importer takes this extension")]
+    [InlineData("lock duplicate", "cook.lock.json: lists props/crate.glb twice")]
+    [InlineData("lock null sources", "cook.lock.json is not valid")]
+    [InlineData("provenance null path", "provenance.json is not valid")]
     public void Check_AfterCook_FailsOnlyOnStaleLockOrPackOrMissingProvenance(string change, string expected)
     {
         var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
@@ -76,8 +83,31 @@ public sealed class CookTests : IDisposable
             case "content":
                 File.AppendAllText(Path.Combine(Sources, "textures", "bark.png"), "!");
                 break;
+            case "damaged lfs pointer":
+                File.WriteAllText(
+                    Path.Combine(Sources, "textures", "bark.png"),
+                    "version https://git-lfs.github.com/spec/v1\noid sha256:" + new string('z', 64) + "\nsize 22\n");
+                break;
             case "importer version":
-                importers = new ImporterSet().Add(new BumpedCopyImporter());
+                importers = new ImporterSet().Add(new ChangedCopyImporter(versionBump: 1, settingsSuffix: ""));
+                break;
+            case "settings":
+                importers = new ImporterSet().Add(new ChangedCopyImporter(versionBump: 0, settingsSuffix: " fast"));
+                break;
+            case "no importer":
+                importers = new ImporterSet().Add(new GlbOnlyImporter());
+                break;
+            case "lock duplicate":
+                var lockFile = Path.Combine(Sources, "cook.lock.json");
+                var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(lockFile))!;
+                root["sources"]!.AsArray().Add(root["sources"]![0]!.DeepClone());
+                File.WriteAllText(lockFile, root.ToJsonString());
+                break;
+            case "lock null sources":
+                File.WriteAllText(Path.Combine(Sources, "cook.lock.json"), "{ \"version\": 1, \"sources\": null }");
+                break;
+            case "provenance null path":
+                File.WriteAllText(Path.Combine(Sources, "provenance.json"), "{ \"files\": [ { \"path\": null } ] }");
                 break;
             case "new source":
                 AddSource("audio/wind.ogg", "an ogg");
@@ -88,11 +118,16 @@ public sealed class CookTests : IDisposable
             case "removed source":
                 File.Delete(Path.Combine(Sources, "props", "crate.glb"));
                 break;
-            case "pack":
+            case "pack" or "pack entry":
                 using (var file = File.Create(Pack))
                 {
                     var writer = new PackWriter(file);
                     writer.Add(AssetName.Parse("props/crate.glb"), "a glb, compressed with zstd"u8, PackCompression.Zstandard);
+                    if (change == "pack entry")
+                    {
+                        writer.Add(AssetName.Parse("textures/bark.png"), "another png"u8, PackCompression.Stored);
+                    }
+
                     writer.Finish();
                 }
 
@@ -103,6 +138,12 @@ public sealed class CookTests : IDisposable
         (code, output) = Run(importers, "--check", "--out", Pack);
         Assert.Contains(expected, output, StringComparison.Ordinal);
         Assert.Equal(expected.StartsWith("Up to date", StringComparison.Ordinal) ? 0 : 1, code);
+        if (change != "removed source")
+        {
+            // Each problem is reported once: a present source that can't be checked is not also "gone".
+            Assert.DoesNotContain("the source is gone", output, StringComparison.Ordinal);
+        }
+
         Assert.Equal(lockBefore, File.ReadAllBytes(Path.Combine(Sources, "cook.lock.json")));
     }
 
@@ -119,6 +160,21 @@ public sealed class CookTests : IDisposable
         Assert.Equal(1, code);
         Assert.Contains("textures/bark.png: is a Git LFS pointer. Run 'git lfs pull' first", output, StringComparison.Ordinal);
         Assert.False(File.Exists(Pack));
+        Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    // Bad usage exits 2 and writes nothing: an option missing its value, or a Pack that would become a source.
+    [Theory]
+    [InlineData("--out", "--check")]
+    [InlineData("--out", "{sources}/game.cpack")]
+    [InlineData("--check", "--out", "{sources}/textures/game.cpack")]
+    public void Run_BadUsage_ExitsTwoAndWritesNothing(params string[] options)
+    {
+        var (code, output) = Run([.. options.Select(o => o.Replace("{sources}", Sources, StringComparison.Ordinal))]);
+
+        Assert.True(code == 2, output);
+        Assert.Empty(Directory.GetFiles(_folder.Path, "*.cpack", SearchOption.AllDirectories));
+        Assert.False(File.Exists(_folder.Combine("--check")));
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
     }
 
@@ -144,15 +200,30 @@ public sealed class CookTests : IDisposable
         return (code, output.ToString());
     }
 
-    private sealed class BumpedCopyImporter : IImporter
+    private sealed class ChangedCopyImporter(int versionBump, string settingsSuffix) : IImporter
     {
         private readonly CopyImporter _copy = new();
 
         public string Id => _copy.Id;
 
-        public int Version => _copy.Version + 1;
+        public int Version => _copy.Version + versionBump;
 
         public IReadOnlyList<string> Extensions => _copy.Extensions;
+
+        public string Settings(AssetName source) => _copy.Settings(source) + settingsSuffix;
+
+        public void Import(ImportSource source, ImportOutput output) => _copy.Import(source, output);
+    }
+
+    private sealed class GlbOnlyImporter : IImporter
+    {
+        private readonly CopyImporter _copy = new();
+
+        public string Id => _copy.Id;
+
+        public int Version => _copy.Version;
+
+        public IReadOnlyList<string> Extensions => [".glb"];
 
         public string Settings(AssetName source) => _copy.Settings(source);
 

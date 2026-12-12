@@ -44,9 +44,11 @@ internal sealed record CookLockOutput(string Name, string Compression, long Leng
 internal sealed record ProvenanceFile(IReadOnlyList<ProvenanceFileEntry> Files);
 
 /// <summary>One Provenance entry: Cook needs only its path and kind.</summary>
-internal sealed record ProvenanceFileEntry(string Path, string? Kind);
+internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
 
 [JsonSourceGenerationOptions(
+    RespectNullableAnnotations = true,
+    RespectRequiredConstructorParameters = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     WriteIndented = true,
     NewLine = "\n",
@@ -56,47 +58,80 @@ internal sealed record ProvenanceFileEntry(string Path, string? Kind);
 [JsonSerializable(typeof(ProvenanceFile))]
 internal sealed partial class CookJson : JsonSerializerContext;
 
+/// <summary>A source as read: its SHA-256 and content, or for a Git LFS pointer the SHA-256 alone, or a problem.</summary>
+internal sealed record SourceRead(string? Sha256, byte[]? Content, string? Problem);
+
 /// <summary>Reads source files and the SHA-256 of their content, from the bytes or from a Git LFS pointer.</summary>
 internal static class SourceFiles
 {
     private const string LfsHeader = "version https://git-lfs.github.com/spec/v1";
     private const string LfsOid = "oid sha256:";
+    private const int MaxPointerLength = 1024;
 
     /// <summary>
-    /// The SHA-256 of a source's content as 64 lower-case hex digits. For a Git LFS pointer it is the pointer's oid, the
-    /// SHA-256 of the content it stands for, and <paramref name="content"/> is null.
+    /// Reads a source: its content and the SHA-256 of it as 64 lower-case hex digits. For a Git LFS pointer the SHA-256
+    /// is the pointer's oid, the SHA-256 of the content it stands for, and the content is null. A file that starts like
+    /// a pointer but breaks the pointer format gives a problem instead.
     /// </summary>
-    public static string Sha256(string path, out byte[]? content)
+    public static SourceRead Read(string path)
     {
         var bytes = File.ReadAllBytes(path);
-        if (LfsPointerOid(bytes) is { } oid)
+        if (bytes.Length > MaxPointerLength || !bytes.AsSpan().StartsWith("version https://git-lfs"u8))
         {
-            content = null;
-            return oid;
+            return new SourceRead(Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes, null);
         }
 
-        content = bytes;
-        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return TryReadPointer(Encoding.ASCII.GetString(bytes), out var oid)
+            ? new SourceRead(oid, null, null)
+            : new SourceRead(null, null, "a damaged Git LFS pointer: it needs the spec/v1 version line, then 'oid sha256:' and 64 lower-case hex digits, then 'size' and a length, each ending in a line feed");
     }
 
-    private static string? LfsPointerOid(byte[] bytes)
+    // The Git LFS pointer format (docs/spec.md in git-lfs): the version line first, then keys in order, each line
+    // ending in '\n'. Cook needs the oid and requires the size; other keys (extensions) are allowed.
+    private static bool TryReadPointer(string text, out string oid)
     {
-        // The Git LFS spec caps a pointer at 1024 bytes and starts it with the version line.
-        if (bytes.Length > 1024 || !bytes.AsSpan().StartsWith(Encoding.ASCII.GetBytes(LfsHeader)))
+        oid = "";
+        if (!text.EndsWith('\n'))
         {
-            return null;
+            return false;
         }
 
-        foreach (var line in Encoding.ASCII.GetString(bytes).Split('\n'))
+        var lines = text[..^1].Split('\n');
+        if (lines[0] != LfsHeader)
         {
-            var oid = line.TrimEnd('\r');
-            if (oid.StartsWith(LfsOid, StringComparison.Ordinal) && oid.Length == LfsOid.Length + 64)
+            return false;
+        }
+
+        var size = false;
+        foreach (var line in lines.AsSpan(1))
+        {
+            if (line.StartsWith(LfsOid, StringComparison.Ordinal))
             {
-                return oid[LfsOid.Length..].ToLowerInvariant();
+                var hex = line[LfsOid.Length..];
+                if (oid.Length > 0 || hex.Length != 64 || !hex.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f')))
+                {
+                    return false;
+                }
+
+                oid = hex;
+            }
+            else if (line.StartsWith("size ", StringComparison.Ordinal))
+            {
+                var digits = line[5..];
+                if (size || digits.Length is 0 or > 19 || !digits.All(char.IsAsciiDigit))
+                {
+                    return false;
+                }
+
+                size = true;
+            }
+            else if (!line.Contains(' ', StringComparison.Ordinal))
+            {
+                return false;
             }
         }
 
-        return null;
+        return oid.Length > 0 && size;
     }
 
     public static T? ReadJson<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
