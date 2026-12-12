@@ -30,6 +30,8 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 | [gpu-timing.md](../research/gpu-timing.md) | 7, 12 |
 | [imgui-backends.md](../research/imgui-backends.md) | 1a, 8, 9 |
 | [ui-accessibility.md](../research/ui-accessibility.md) | 2, 9, 11, 14 |
+| [hdr-calibration.md](../research/hdr-calibration.md) | 14 |
+| [settings-menus.md](../research/settings-menus.md) | 14 |
 
 Where research shows a better approach than a design doc, the slice named here updates that doc in its pull request:
 
