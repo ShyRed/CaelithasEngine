@@ -1,0 +1,161 @@
+using System.Text;
+using CaelithasEngine.Core.Assets;
+
+namespace CaelithasEngine.Cook.Tests;
+
+/// <summary>Cook's behaviours through its command line (<see cref="CookCommand.Run"/>), on real temporary folders.</summary>
+public sealed class CookTests : IDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+    private readonly List<string> _provenance = [];
+
+    public CookTests()
+    {
+        Directory.CreateDirectory(Sources);
+        AddSource("textures/bark.png", "a png, stored as it is");
+        AddSource("props/crate.glb", "a glb, compressed with zstd");
+    }
+
+    public void Dispose() => _folder.Dispose();
+
+    private string Sources => _folder.Combine("assets");
+
+    private string Pack => _folder.Combine("out", "game.cpack");
+
+    // Cooking is deterministic and cached: the Pack holds every source, an unchanged second run imports nothing, and
+    // a run with an empty Asset Cache writes the same bytes.
+    [Fact]
+    public void Cook_UnchangedSources_SecondRunImportsNothingAndWritesTheSameBytes()
+    {
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        Assert.Contains("2 imported, 0 from the Asset Cache", output, StringComparison.Ordinal);
+        var first = File.ReadAllBytes(Pack);
+        using (var pack = new PackSource(Pack))
+        {
+            Assert.True(pack.TryFind(AssetName.Parse("props/crate.glb"), out var crate));
+            Assert.Equal(PackCompression.Zstandard, crate.Compression);
+            Assert.True(pack.TryRead(AssetName.Parse("textures/bark.png"), out var bark));
+            Assert.Equal("a png, stored as it is", Encoding.UTF8.GetString(bark));
+        }
+
+        (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        Assert.Contains("0 imported, 2 from the Asset Cache", output, StringComparison.Ordinal);
+        Assert.Equal(first, File.ReadAllBytes(Pack));
+
+        var other = _folder.Combine("other", "game.cpack");
+        (code, output) = Run("--out", other, "--cache", _folder.Combine("other-cache"));
+        Assert.True(code == 0, output);
+        Assert.Equal(first, File.ReadAllBytes(other));
+    }
+
+    // --check recomputes every key from the sources and the importers and compares it with cook.lock.json, without
+    // writing anything. A Git LFS pointer counts as the content it stands for, so CI jobs without LFS can check.
+    [Theory]
+    [InlineData("nothing", "Up to date: 2 sources match cook.lock.json and")]
+    [InlineData("lfs pointer", "Up to date: 2 sources match cook.lock.json and")]
+    [InlineData("content", "textures/bark.png: stale, its content changed")]
+    [InlineData("importer version", "textures/bark.png: stale, its importer changed from copy 1 to copy 2")]
+    [InlineData("new source", "audio/wind.ogg: not cooked yet")]
+    [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
+    [InlineData("removed source", "props/crate.glb: cooked, but the source is gone")]
+    [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
+    public void Check_AfterCook_FailsOnlyOnStaleLockOrPackOrMissingProvenance(string change, string expected)
+    {
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        var importers = ImporterSet.CreateDefault();
+        switch (change)
+        {
+            case "lfs pointer":
+                var bark = Path.Combine(Sources, "textures", "bark.png");
+                var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(bark)));
+                File.WriteAllText(bark, $"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize 22\n");
+                break;
+            case "content":
+                File.AppendAllText(Path.Combine(Sources, "textures", "bark.png"), "!");
+                break;
+            case "importer version":
+                importers = new ImporterSet().Add(new BumpedCopyImporter());
+                break;
+            case "new source":
+                AddSource("audio/wind.ogg", "an ogg");
+                break;
+            case "no provenance":
+                AddSource("audio/wind.ogg", "an ogg", withProvenance: false);
+                break;
+            case "removed source":
+                File.Delete(Path.Combine(Sources, "props", "crate.glb"));
+                break;
+            case "pack":
+                using (var file = File.Create(Pack))
+                {
+                    var writer = new PackWriter(file);
+                    writer.Add(AssetName.Parse("props/crate.glb"), "a glb, compressed with zstd"u8, PackCompression.Zstandard);
+                    writer.Finish();
+                }
+
+                break;
+        }
+
+        var lockBefore = File.ReadAllBytes(Path.Combine(Sources, "cook.lock.json"));
+        (code, output) = Run(importers, "--check", "--out", Pack);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+        Assert.Equal(expected.StartsWith("Up to date", StringComparison.Ordinal) ? 0 : 1, code);
+        Assert.Equal(lockBefore, File.ReadAllBytes(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    // Cooking needs the content: a Git LFS pointer is refused with what to do, and nothing is written.
+    [Fact]
+    public void Cook_LfsPointer_IsRefusedAndWritesNothing()
+    {
+        File.WriteAllText(
+            Path.Combine(Sources, "textures", "bark.png"),
+            "version https://git-lfs.github.com/spec/v1\noid sha256:" + new string('a', 64) + "\nsize 22\n");
+
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.Equal(1, code);
+        Assert.Contains("textures/bark.png: is a Git LFS pointer. Run 'git lfs pull' first", output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Pack));
+        Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    private void AddSource(string name, string content, bool withProvenance = true)
+    {
+        var path = Path.Combine(Sources, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        if (withProvenance)
+        {
+            _provenance.Add(name);
+            var entries = _provenance.Select(p => $"{{ \"path\": \"{p}\", \"licence\": \"CC0-1.0\" }}");
+            File.WriteAllText(Path.Combine(Sources, "provenance.json"), $"{{ \"files\": [ {string.Join(", ", entries)} ] }}");
+        }
+    }
+
+    private (int Code, string Output) Run(params string[] options) => Run(ImporterSet.CreateDefault(), options);
+
+    private (int Code, string Output) Run(ImporterSet importers, params string[] options)
+    {
+        using var output = new StringWriter();
+        var code = CookCommand.Run([Sources, .. options], importers, output);
+        return (code, output.ToString());
+    }
+
+    private sealed class BumpedCopyImporter : IImporter
+    {
+        private readonly CopyImporter _copy = new();
+
+        public string Id => _copy.Id;
+
+        public int Version => _copy.Version + 1;
+
+        public IReadOnlyList<string> Extensions => _copy.Extensions;
+
+        public string Settings(AssetName source) => _copy.Settings(source);
+
+        public void Import(ImportSource source, ImportOutput output) => _copy.Import(source, output);
+    }
+}

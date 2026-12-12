@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Cook: turns a folder of source Assets into a Pack through versioned importers, with the Asset Cache and a --check staleness mode (docs/design/asset-cook.md).</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+  </ItemGroup>
+</Project>

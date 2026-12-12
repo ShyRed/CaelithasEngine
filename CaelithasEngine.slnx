@@ -23,11 +23,13 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/CaelithasEngine.Bench/CaelithasEngine.Bench.csproj" />
+    <Project Path="tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
     <Project Path="tools/CaelithasEngine.Fuzz/CaelithasEngine.Fuzz.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CaelithasEngine.Bench.Tests/CaelithasEngine.Bench.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Architecture.Tests/CaelithasEngine.Architecture.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Cook.Tests/CaelithasEngine.Cook.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Generators.Tests/CaelithasEngine.Generators.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Platform.Tests/CaelithasEngine.Platform.Tests.csproj" />

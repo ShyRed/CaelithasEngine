@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
+  </ItemGroup>
+</Project>
