@@ -239,7 +239,8 @@ jobs:
           AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES: 1
           AFL_NO_UI: 1
         run: |
-          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2
+          echo core | sudo tee /proc/sys/kernel/core_pattern # crashes reach afl-fuzz at once, not through apport
+          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2 artifacts/fuzz-findings # afl-fuzz creates only the last folder
           cp tests/CaelithasEngine.Core.Tests/Assets/packs/*.cpack artifacts/fuzz-seeds/pack/
           cp tests/CaelithasEngine.Core.Tests/Assets/ktx2/*.ktx2 artifacts/fuzz-seeds/ktx2/
           for target in pack ktx2; do
