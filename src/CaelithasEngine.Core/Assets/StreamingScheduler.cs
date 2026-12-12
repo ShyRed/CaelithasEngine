@@ -58,7 +58,7 @@ public readonly record struct StreamingStats
     public long BytesInFlight { get; init; }
 
     /// <summary>The best queued request waits because its bytes do not fit in the budget.</summary>
-    public bool Throttled { get; init; }
+    public bool IsThrottled { get; init; }
 }
 
 /// <summary>The Streaming scheduler: engine-owned threads that read and decode requests, best priority first.</summary>
@@ -147,7 +147,7 @@ public sealed class StreamingScheduler : IDisposable
                     Running = _running,
                     Finished = _finishedCount + _taken - CountCancelledFinished(),
                     BytesInFlight = _bytesInFlight,
-                    Throttled = _heapCount > 0 && !Fits(_heap[0]),
+                    IsThrottled = _heapCount > 0 && !Fits(_heap[0]),
                 };
             }
         }
@@ -194,6 +194,8 @@ public sealed class StreamingScheduler : IDisposable
                 SiftDown(slot.HeapIndex);
             }
 
+            // The head may have changed to one that fits the budget.
+            Monitor.PulseAll(_lock);
             return true;
         }
     }
@@ -227,6 +229,7 @@ public sealed class StreamingScheduler : IDisposable
                     RemoveFromHeap(slot.HeapIndex);
                     cancelled = slot.Work;
                     FreeSlot(request.Slot);
+                    Monitor.PulseAll(_lock); // the new head may fit the budget
                     break;
                 case State.Finished:
                     // Still in the finished ring: TryTakeFinished frees the slot when it comes to it.
@@ -408,33 +411,31 @@ public sealed class StreamingScheduler : IDisposable
             }
 
             work!.Read();
-            if (DropIfCancelled(index, work))
+            if (DropIfCancelled(index, work, publish: false))
             {
                 continue;
             }
 
             work.Decode();
-            if (DropIfCancelled(index, work))
-            {
-                continue;
-            }
-
-            lock (_lock)
-            {
-                _running--;
-                _slots[index].State = State.Finished;
-                _finished[(_finishedHead + _finishedCount) % _finished.Length] = index;
-                _finishedCount++;
-            }
+            DropIfCancelled(index, work, publish: true);
         }
     }
 
-    private bool DropIfCancelled(int index, IStreamingWork work)
+    // A stage edge. The check and the publish share one lock, so a cancel can't slip in between them.
+    private bool DropIfCancelled(int index, IStreamingWork work, bool publish)
     {
         lock (_lock)
         {
             if (!_slots[index].Cancelled)
             {
+                if (publish)
+                {
+                    _running--;
+                    _slots[index].State = State.Finished;
+                    _finished[(_finishedHead + _finishedCount) % _finished.Length] = index;
+                    _finishedCount++;
+                }
+
                 return false;
             }
 

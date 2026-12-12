@@ -79,21 +79,56 @@ public sealed class StreamingSchedulerTests
         scheduler.Enqueue(new RecordingWork(0, reads), priority: 2f, bytes: 60);
         scheduler.Enqueue(new RecordingWork(1, reads), priority: 1f, bytes: 60);
         scheduler.Enqueue(new RecordingWork(2, reads), priority: 0f, bytes: 500);
-        Eventually.Until(() => scheduler.Stats is { Finished: 1, Throttled: true }, "the first request finishes and the second waits");
+        Eventually.Until(() => scheduler.Stats is { Finished: 1, IsThrottled: true }, "the first request finishes and the second waits");
         var throttled = scheduler.Stats;
         Assert.True(scheduler.TryTakeFinished(out var first, out _));
         scheduler.Release(first);
-        Eventually.Until(() => scheduler.Stats is { Finished: 1, Queued: 1, Throttled: true }, "the second finishes and the oversized one waits");
+        Eventually.Until(() => scheduler.Stats is { Finished: 1, Queued: 1, IsThrottled: true }, "the second finishes and the oversized one waits");
         Assert.True(scheduler.TryTakeFinished(out var second, out _));
         scheduler.Release(second);
         Eventually.Until(() => scheduler.Stats.Finished == 1, "the oversized request runs alone");
 
-        Assert.Equal(new StreamingStats { Queued = 2, Finished = 1, BytesInFlight = 60, Throttled = true }, throttled);
+        Assert.Equal(new StreamingStats { Queued = 2, Finished = 1, BytesInFlight = 60, IsThrottled = true }, throttled);
         Assert.Equal(new StreamingStats { Finished = 1, BytesInFlight = 500 }, scheduler.Stats);
         lock (reads)
         {
             Assert.Equal([0, 1, 2], reads);
         }
+    }
+
+    // Regression: a cancel that landed between the last stage edge and the publish let the request finish anyway.
+    [Fact]
+    public void Cancel_RightAfterDecodeReturns_NeverFinishesAndRunsCancelledOnce()
+    {
+        using var scheduler = new StreamingScheduler(OneThread);
+        for (var i = 0; i < 2_000; i++)
+        {
+            var work = new RecordingWork(i, []);
+            var request = scheduler.Enqueue(work, priority: 0f, bytes: 1);
+            Eventually.Until(() => work.Decoded, "the decode returns");
+
+            Assert.True(scheduler.Cancel(request));
+            Eventually.Until(() => work.CancelCount == 1 && scheduler.Stats.Running == 0, "the cancel runs");
+            Assert.False(scheduler.TryTakeFinished(out _, out _));
+            Assert.Equal(new StreamingStats(), scheduler.Stats);
+        }
+    }
+
+    // Regression: the head of the queue waited for the budget, and cancelling or lowering it left a request that fits
+    // with no thread woken to run it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThrottledHead_CancelledOrLowered_TheNextRequestThatFitsRuns(bool cancel)
+    {
+        using var scheduler = new StreamingScheduler(OneThread with { BudgetBytes = 100 });
+        scheduler.Enqueue(new RecordingWork(0, []), priority: 3f, bytes: 60);
+        var head = scheduler.Enqueue(new RecordingWork(1, []), priority: 2f, bytes: 50);
+        scheduler.Enqueue(new RecordingWork(2, []), priority: 1f, bytes: 10);
+        Eventually.Until(() => scheduler.Stats is { Finished: 1, IsThrottled: true }, "the head waits for the budget");
+
+        Assert.True(cancel ? scheduler.Cancel(head) : scheduler.SetPriority(head, 0f));
+        Eventually.Until(() => scheduler.Stats.Finished == 2, "the request that fits runs");
     }
 
     // Queuing, re-prioritising, cancelling, taking and releasing run every Frame on the owner thread.
@@ -134,6 +169,7 @@ public sealed class StreamingSchedulerTests
     private sealed class RecordingWork(int id, List<int> reads, ManualResetEventSlim? gate = null) : IStreamingWork
     {
         private int _cancelCount;
+        private bool _decoded;
 
         public int Id => id;
 
@@ -149,9 +185,9 @@ public sealed class StreamingSchedulerTests
             gate?.Wait();
         }
 
-        public void Decode()
-        {
-        }
+        public bool Decoded => Volatile.Read(ref _decoded);
+
+        public void Decode() => Volatile.Write(ref _decoded, true);
 
         public void Cancelled() => Interlocked.Increment(ref _cancelCount);
     }
