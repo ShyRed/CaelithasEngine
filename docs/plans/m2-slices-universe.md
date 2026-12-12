@@ -1,6 +1,6 @@
 # M2 slices: Universe
 
-Status: planned · Slices 3 to 6 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 2 are in [m2-slices.md](m2-slices.md), 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md), and 12 to 20 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: slice 3 done · Slices 3 to 6 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 2 are in [m2-slices.md](m2-slices.md), 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md), and 12 to 20 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 3. Positions, time and frames
 
