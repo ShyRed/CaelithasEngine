@@ -8,7 +8,8 @@ public sealed class RenderPlanProperties
 {
     private static readonly VkFormat[] Formats = [VkFormat.R16G16B16A16SFloat, VkFormat.R8G8B8A8UNorm, VkFormat.R32SFloat];
 
-    // A use: which resource (0 is the swapchain, 1 an imported texture), how, and whether it is an IfWritten read.
+    // A use: which resource (0 is the swapchain, 1 an imported texture kept across Frames), how, and whether it is an
+    // IfWritten read.
     private static readonly Gen<(int Resource, ResourceAccess Access, bool IfWritten)> Uses = Gen.Select(
         Gen.Int[0, 5], Gen.Enum<ResourceAccess>(), Gen.Int[0, 9], (resource, access, roll) => (resource, access, roll == 0));
 
@@ -43,10 +44,12 @@ public sealed class RenderPlanProperties
                 simulator.RunFrames(2);
                 Assert.True(simulator.Hazards.Count == 0, string.Join('\n', simulator.Hazards) + "\n\n" + plan);
 
-                // Culling never changes what a running pass reads, nor what the swapchain ends with.
+                // Culling never changes what a running pass reads, nor what the swapchain ends with. The second
+                // Frame's texture still holds what the first Frame last wrote.
                 foreach (var (pass, resource, writer) in simulator.Reads)
                 {
-                    Assert.Equal(LastWriterBefore(order, pass, resource), writer);
+                    var expected = LastWriterBefore(order, pass, resource) ?? (resource == 1 ? LastWriterBefore(order, null, 1) : null);
+                    Assert.Equal(expected, writer);
                 }
 
                 Assert.Equal(LastWriterBefore(order, null, 0), simulator.ContentWriters[0]);

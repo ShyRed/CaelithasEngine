@@ -9,7 +9,10 @@ namespace CaelithasEngine.Rendering.Tests.Graph;
 //   source stages include the operation's stage, or a stage an earlier barrier already ordered it before (a chain);
 // - a write is made available by a barrier whose source access covers it, and visible to the destination stages and
 //   accesses of a barrier chained after it;
-// - a layout transition is a write that is ordered after the source scope and visible to the destination scope.
+// - a layout transition is a write that is ordered after the source scope and visible to the destination scope; one
+//   from UNDEFINED discards the content.
+// An image a semaphore hands over each Frame arrives afresh; every other image, kept imports included, carries its
+// state into the next Frame on the same queue.
 // It is stricter than Vulkan: stage masks are never widened to logically earlier or later stages, and an image
 // barrier orders only its own image's operations.
 internal sealed class HazardSimulator
@@ -35,7 +38,7 @@ internal sealed class HazardSimulator
     // Each kept read of content, with the pass that wrote what it read.
     public List<(string Pass, int Resource, string? Writer)> Reads { get; } = [];
 
-    // Replays the plan for consecutive Frames on one queue: targets keep their state, imports arrive afresh.
+    // Replays the plan for consecutive Frames on one queue: handed-over images arrive afresh, the rest keep their state.
     public void RunFrames(int frames)
     {
         for (var frame = 0; frame < frames; frame++)
@@ -43,7 +46,7 @@ internal sealed class HazardSimulator
             Reads.Clear();
             for (var r = 0; r < _images.Length; r++)
             {
-                if (_plan.Resources[r].Import is { } import)
+                if (_plan.Resources[r].Import is { } import && (import.HandedOverEachFrame || frame == 0))
                 {
                     _images[r] = new Image
                     {
@@ -128,6 +131,11 @@ internal sealed class HazardSimulator
         }
 
         target.Layout = barrier.NewLayout;
+        if (barrier.OldLayout == VkImageLayout.Undefined)
+        {
+            target.ContentWriter = null;
+        }
+
         target.Readers.Clear();
         var transition = new Operation { Synced = barrier.DstStages, Available = true };
         transition.Visible.Add((barrier.DstStages, barrier.DstAccess));

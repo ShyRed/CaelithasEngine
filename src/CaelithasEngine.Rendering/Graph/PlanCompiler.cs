@@ -35,7 +35,7 @@ internal static class PlanCompiler
         var barriers = ImmutableArray.CreateBuilder<GraphBarrier>();
         var passes = ImmutableArray.CreateBuilder<PlannedPass>(running.Count);
 
-        // Transient targets start each Frame after the previous Frame's last use: one dry run finds that state.
+        // Targets and kept imports start each Frame after the previous Frame's last use: one dry run finds that state.
         var states = InitialStates(resources, previous: null);
         var dry = ImmutableArray.CreateBuilder<GraphBarrier>();
         for (var i = 0; i < running.Count; i++)
@@ -43,6 +43,7 @@ internal static class PlanCompiler
             PassBarriers(uses[i], resources, states, lifetimes, i, dry);
         }
 
+        Export(resources, states, uses, dry);
         states = InitialStates(resources, previous: states);
         for (var i = 0; i < running.Count; i++)
         {
@@ -52,7 +53,7 @@ internal static class PlanCompiler
         }
 
         var exportStart = barriers.Count;
-        Export(resources, states, barriers);
+        Export(resources, states, uses, barriers);
         return new RenderPlan(
             graph.Version, resources, passes.MoveToImmutable(), culled.ToImmutable(), barriers.ToImmutable(), exportStart, lifetimes);
     }
@@ -177,13 +178,22 @@ internal static class PlanCompiler
         var states = new State[resources.Length];
         for (var r = 0; r < resources.Length; r++)
         {
-            if (resources[r].Import is { } import)
+            if (resources[r].Import is { } import && (import.HandedOverEachFrame || previous is null))
             {
                 // The image arrives from outside the Frame: chain onto the stage that handed it over, such as the
                 // acquire semaphore's wait stage.
                 states[r] = new State
                 {
                     Layout = import.InitialLayout, HasWrite = true, WriteStages = import.InitialStage,
+                };
+            }
+            else if (resources[r].Import is { } kept)
+            {
+                // A kept import: after the previous Frame's last use, and after its producer on the first Frame, which
+                // runs the same plan. Nothing is assumed visible yet.
+                states[r] = previous![r] with
+                {
+                    HasWrite = true, WriteStages = previous[r].WriteStages | kept.InitialStage, Visible = default,
                 };
             }
             else if (previous is not null)
@@ -213,7 +223,7 @@ internal static class PlanCompiler
             // may be new.
             var fresh = resources[r].IsTarget && lifetimes[r].First == position;
             var transition = fresh || state.Layout != info.Layout;
-            var srcStages = (state.HasWrite ? state.WriteStages : 0) | state.ReadStages;
+            var srcStages = (state.HasWrite ? state.WriteStages : VkPipelineStageFlags2.None) | state.ReadStages;
             var srcAccess = state.HasWrite ? state.WriteAccess : VkAccessFlags2.None;
 
             if (transition)
@@ -248,16 +258,16 @@ internal static class PlanCompiler
                 state = new State
                 {
                     Layout = info.Layout, HasWrite = true, WriteStages = info.Stages, ReadStages = info.Stages,
-                    VisibleStages = info.Stages, VisibleAccess = info.Access,
+                    Visible = [(info.Stages, info.Access)],
                 };
             }
             else
             {
+                // The write is visible to this read now: it already was, or this pass's barrier made it so.
                 state.ReadStages |= info.Stages;
                 if (state.HasWrite)
                 {
-                    state.VisibleStages |= info.Stages;
-                    state.VisibleAccess |= info.Access;
+                    state.Visible = state.Visible.IsDefault ? [(info.Stages, info.Access)] : state.Visible.Add((info.Stages, info.Access));
                 }
             }
         }
@@ -274,8 +284,10 @@ internal static class PlanCompiler
         }
     }
 
-    // Leaves each import in its final layout, after everything the Frame did to it.
-    private static void Export(ImmutableArray<GraphResourceInfo> resources, State[] states, ImmutableArray<GraphBarrier>.Builder barriers)
+    // Leaves each import in its final layout, after everything the Frame did to it. A semaphore orders a handed-over
+    // image after the transition; a kept import's next Frame chains on through the stages of its first use.
+    private static void Export(
+        ImmutableArray<GraphResourceInfo> resources, State[] states, ImmutableArray<GraphUse>[] uses, ImmutableArray<GraphBarrier>.Builder barriers)
     {
         for (var r = 0; r < resources.Length; r++)
         {
@@ -285,10 +297,28 @@ internal static class PlanCompiler
             }
 
             ref var state = ref states[r];
+            var dstStages = import.HandedOverEachFrame ? VkPipelineStageFlags2.None : FirstUseStages(uses, r);
             barriers.Add(new GraphBarrier(
-                r, Or(state.WriteStages | state.ReadStages), state.WriteAccess, VkPipelineStageFlags2.None, VkAccessFlags2.None,
+                r, Or(state.WriteStages | state.ReadStages), state.WriteAccess, dstStages, VkAccessFlags2.None,
                 state.Layout, import.FinalLayout));
+            state = new State { Layout = import.FinalLayout, HasWrite = true, WriteStages = dstStages };
         }
+    }
+
+    private static VkPipelineStageFlags2 FirstUseStages(ImmutableArray<GraphUse>[] uses, int resource)
+    {
+        foreach (var pass in uses)
+        {
+            foreach (var use in pass)
+            {
+                if (use.Resource.Index == resource)
+                {
+                    return ResourceAccesses.Of(use.Access).Stages;
+                }
+            }
+        }
+
+        return VkPipelineStageFlags2.None;
     }
 
     private static VkPipelineStageFlags2 Or(VkPipelineStageFlags2 stages) => stages == 0 ? VkPipelineStageFlags2.None : stages;
@@ -301,10 +331,27 @@ internal static class PlanCompiler
         public VkPipelineStageFlags2 WriteStages;
         public VkAccessFlags2 WriteAccess;
         public VkPipelineStageFlags2 ReadStages;
-        public VkPipelineStageFlags2 VisibleStages;
-        public VkAccessFlags2 VisibleAccess;
 
-        public readonly bool IsVisibleTo(in AccessInfo info) =>
-            (VisibleStages & info.Stages) == info.Stages && (VisibleAccess & info.Access) == info.Access;
+        // The (stages, access) pairs the last write is visible to: a pair, never a union, since visibility to a
+        // sampled read in the fragment stage says nothing about a storage read in the compute stage.
+        public ImmutableArray<(VkPipelineStageFlags2 Stages, VkAccessFlags2 Access)> Visible;
+
+        public readonly bool IsVisibleTo(in AccessInfo info)
+        {
+            if (Visible.IsDefault)
+            {
+                return false;
+            }
+
+            foreach (var (stages, access) in Visible)
+            {
+                if ((stages & info.Stages) == info.Stages && (access & info.Access) == info.Access)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }

@@ -61,15 +61,29 @@ public enum TargetSize
 }
 
 /// <summary>An image the graph uses but does not own, such as the swapchain image: its state on entry and on exit.</summary>
+/// <remarks>
+/// <para>
+/// An image a semaphore hands over each Frame (<paramref name="HandedOverEachFrame"/>, the swapchain image) starts every
+/// Frame from <paramref name="InitialLayout"/> and <paramref name="InitialStage"/>: the semaphore orders it after
+/// whatever used it before.
+/// </para>
+/// <para>
+/// Any other import, such as a history buffer or an uploaded texture, is kept across Frames: each Frame's first use
+/// waits on the previous Frame's last use, as for a render target, because two Frames are in flight on one queue. It
+/// must enter and leave in the same defined layout, and from its first Frame only passes may touch it.
+/// <paramref name="InitialStage"/> is where its producer (an upload, say) left it, with its writes made available.
+/// </para>
+/// </remarks>
 /// <param name="InitialLayout">Its layout when the Frame starts; <see cref="VkImageLayout.Undefined"/> when its content is undefined.</param>
 /// <param name="InitialStage">The stage that last touched it before the Frame, such as the stage the acquire semaphore is waited on.</param>
 /// <param name="FinalLayout">The layout the Frame must leave it in.</param>
+/// <param name="HandedOverEachFrame">Whether a semaphore hands it to each Frame, as acquire does the swapchain image.</param>
 public readonly record struct ImportedImage(
-    VkImageLayout InitialLayout, VkPipelineStageFlags2 InitialStage, VkImageLayout FinalLayout)
+    VkImageLayout InitialLayout, VkPipelineStageFlags2 InitialStage, VkImageLayout FinalLayout, bool HandedOverEachFrame = false)
 {
     /// <summary>A swapchain image: undefined after acquire, waited on at colour attachment output, left ready to present.</summary>
     public static ImportedImage Swapchain => new(
-        VkImageLayout.Undefined, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkImageLayout.PresentSrcKHR);
+        VkImageLayout.Undefined, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkImageLayout.PresentSrcKHR, HandedOverEachFrame: true);
 }
 
 /// <summary>An image in a <see cref="RenderGraph"/>: a render target it owns or an image it imports.</summary>
@@ -240,9 +254,21 @@ public sealed class RenderGraph
     /// <summary>Declares an image the graph does not own, such as the swapchain image, bound each Frame.</summary>
     /// <param name="name">Its name in plan dumps and logs; unique in the graph.</param>
     /// <param name="import">Its layout and stage on entry, and the layout to leave it in.</param>
-    /// <exception cref="ArgumentException">The name is empty or taken.</exception>
-    public GraphResource Import(string name, ImportedImage import) =>
-        AddResource(new GraphResourceInfo(name, VkFormat.Undefined, TargetSize.Full, import));
+    /// <exception cref="ArgumentException">
+    /// The name is empty or taken, or an image kept across Frames enters undefined or leaves in another layout.
+    /// </exception>
+    public GraphResource Import(string name, ImportedImage import)
+    {
+        if (!import.HandedOverEachFrame && (import.InitialLayout == VkImageLayout.Undefined || import.InitialLayout != import.FinalLayout))
+        {
+            throw new ArgumentException(
+                $"Import '{name}' is kept across Frames, so it must leave each Frame in the defined layout it enters the next one, " +
+                $"not {import.InitialLayout} to {import.FinalLayout}. Set HandedOverEachFrame if a semaphore hands it over each Frame.",
+                nameof(import));
+        }
+
+        return AddResource(new GraphResourceInfo(name, VkFormat.Undefined, TargetSize.Full, import));
+    }
 
     /// <summary>Adds a pass. Declare the images it uses on the returned pass.</summary>
     /// <param name="name">Its name in plan dumps and timings; unique in the graph.</param>

@@ -21,7 +21,10 @@ How a Frame's GPU work is declared, compiled into a Render Plan and recorded. Sp
 
 ## Declaring
 
-A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, state)` and declares each use with `Use(resource, access)`. Targets come from `CreateTarget(name, format, size)` and start each Frame undefined; the first use in a Frame must be a write that discards (`ColorWrite`, `StorageWrite`, `TransferDestination`), or `Compile` throws and names the pass. `Import` brings in an image the graph does not own, with its layout and stage on entry and its layout on exit; the swapchain image enters at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
+A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, state)` and declares each use with `Use(resource, access)`. Targets come from `CreateTarget(name, format, size)` and start each Frame undefined. The first use in a Frame must be a write, or `Compile` throws and names the pass. `ColorWrite` and `TransferDestination` discard what was there; `StorageWrite` keeps it, since a shader may write only part of the image. `Import` brings in an image the graph does not own, with its layout and stage on entry and its layout on exit. There are two kinds:
+
+- **Handed over each Frame** (`HandedOverEachFrame`, the swapchain image): a semaphore orders it after its last user, so each Frame starts from the declared entry state. The swapchain enters undefined at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`.
+- **Kept across Frames** (the default, such as a history buffer or an uploaded texture): it is treated like a target. Each Frame's first use waits on the previous Frame's last use. It must enter and leave in the same defined layout, or `Import` throws. Its entry stage covers the producer before the first Frame. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
 
 The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). Slice 8 adds the UI pass at `RenderPhase.Ui`; slice 12 adds a readback at `RenderPhase.Capture`, which needs transfer-source usage on the swapchain.
 
@@ -32,10 +35,11 @@ The compiler walks the plan with each resource's state: its layout, its last wri
 - A layout change, or the first use of a target in a Frame, is an image barrier. A discarding write transitions from `UNDEFINED`.
 - A hazard in the same layout (write after write, write after read, read after write) folds into one global memory barrier per pass.
 - Source stages are the last write's stages plus every read since; source access is the write's access only, since reads need no flush.
-- A target's first barrier waits on its last use in the previous Frame, because two Frames are in flight on one queue.
-- After the last pass, export barriers move imports to their exit layout.
+- A target's or kept import's first barrier waits on its last use in the previous Frame, because two Frames are in flight on one queue.
+- After the last pass, export barriers move imports to their exit layout. A handed-over image's export has no destination stages, since the semaphore orders what follows. A kept import's export ends at the stages of its first use, so the next Frame's first barrier chains onto it.
+- Visibility is tracked as (stages, access) pairs, never as two separate unions.
 
-The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardSimulator.cs) is an independent model of execution chains, availability, visibility and layout transitions. It is stricter than Vulkan: it never widens stage masks, and an image barrier orders only its own image.
+The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardSimulator.cs) is an independent model of execution chains, availability, visibility and layout transitions. It is stricter than Vulkan: it never widens stage masks, and an image barrier orders only its own image. Like the compiler, it carries kept imports across Frames, and it treats a transition from `UNDEFINED` as discarding content. Separately, a theory written from the spec's tables checks `ResourceAccesses`, which both the compiler and the simulator read. Shader uses cover the vertex, fragment and compute stages.
 
 ## The Frame
 
@@ -48,13 +52,13 @@ The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardS
 
 ## GPU timings
 
-`Renderer.Timings` (`GpuTimings`) writes a timestamp at `ALL_COMMANDS` before each pass and after the last, so n passes take n + 1 queries. Each frame slot has its own pool, reset inside the command buffer. A slot's results are read when it comes round again, after its fence: `64_BIT | WITH_AVAILABILITY`, masked to `timestampValidBits`, never `WAIT`. A Frame with any query unavailable is dropped and counted. A queue without timestamps reports `IsSupported = false` and zeros.
+`Renderer.Timings` (`GpuTimings`) writes a timestamp at `ALL_COMMANDS` before each pass and after the last, so n passes take n + 1 queries. Each frame slot has its own pool, reset with `vkCmdResetQueryPool` at the start of the slot's command buffer, not the host `vkResetQueryPool` the [research](../research/gpu-timing.md) prefers. The host reset needs the `hostQueryReset` feature, which the device does not enable yet. The command reset needs no feature and runs in queue order after the results were read. It costs one command per Frame. A slot's results are read when it comes round again, after its fence: `64_BIT | WITH_AVAILABILITY`, masked to `timestampValidBits`, never `WAIT`. A Frame with any query unavailable is dropped and counted. A queue without timestamps reports `IsSupported = false` and zeros.
 
 `GpuTimings.Report()` gives mean, min and max per pass in milliseconds, and `ToJson()` names the GPU, the driver, the timestamp period and whether clocks were locked (null: not known yet). Scripted runs write it next to their screenshots.
 
 ## Tests and measurements
 
-- `RenderPlanProperties`: 2000 random graphs replayed over two Frames by the hazard simulator. Every plan that compiles has zero hazards, every read sees its writer, and culled passes are not kept alive. Planted bugs it caught: a missing read in the source stages, a missing read-after-write barrier, a target that forgot the previous Frame.
+- `RenderPlanProperties`: 2000 random graphs replayed over two Frames by the hazard simulator, with the swapchain, a kept texture import and up to four targets. Every plan that compiles has zero hazards, every read sees its writer (the second Frame's texture holds the first Frame's last write), and culled passes are not kept alive. Planted bugs it caught: a missing read in the source stages, a missing read-after-write barrier, a target that forgot the previous Frame, a kept import reset each Frame, and transitions from `UNDEFINED` that drop content.
 - `RenderGraphTests`: one exact plan dump, with and without a UI pass, and `Execute` with a fake recorder that allocates nothing.
 - `PresentTests` (Gpu): 61 Frames under synchronization validation, zero errors and zero allocations, every pass timed; a second start loads the stored pipeline cache.
 - `OutputPassTests` (Gpu): the final pass writes each output format as `OutputColor` computes it.

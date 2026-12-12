@@ -15,7 +15,9 @@ public readonly record struct AccessInfo(
 /// <summary>Maps each <see cref="ResourceAccess"/> to its <see cref="AccessInfo"/>, as the plan and its tests read it.</summary>
 public static class ResourceAccesses
 {
-    private const VkPipelineStageFlags2 Shaders = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit;
+    // Any shader that may read or write an image: a vertex shader can sample a height map as well as a fragment shader.
+    private const VkPipelineStageFlags2 Shaders =
+        VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit;
 
     /// <summary>The stages, access and layout of <paramref name="access"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="access"/> is not a defined value.</exception>

@@ -5,6 +5,33 @@ namespace CaelithasEngine.Rendering.Tests.Graph;
 
 public sealed class RenderGraphTests
 {
+    private const VkPipelineStageFlags2 Shaders =
+        VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit;
+
+    // Written from the Vulkan spec's tables of stages, accesses and layouts, apart from ResourceAccesses, which both the
+    // compiler and the hazard simulator read: a wrong row there would pass every other test.
+    [Theory]
+    [InlineData(ResourceAccess.ColorWrite, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit, VkImageLayout.ColorAttachmentOptimal, true, true, false)]
+    [InlineData(ResourceAccess.ColorBlend, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit, VkImageLayout.ColorAttachmentOptimal, true, false, true)]
+    [InlineData(ResourceAccess.Sampled, VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.ShaderSampledReadBit, VkImageLayout.ShaderReadOnlyOptimal, false, false, true)]
+    [InlineData(ResourceAccess.Sampled, VkPipelineStageFlags2.FragmentShaderBit, VkAccessFlags2.ShaderSampledReadBit, VkImageLayout.ShaderReadOnlyOptimal, false, false, true)]
+    [InlineData(ResourceAccess.Sampled, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderSampledReadBit, VkImageLayout.ShaderReadOnlyOptimal, false, false, true)]
+    [InlineData(ResourceAccess.StorageRead, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit, VkImageLayout.General, false, false, true)]
+    [InlineData(ResourceAccess.StorageWrite, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkImageLayout.General, true, false, false)]
+    [InlineData(ResourceAccess.StorageWrite, VkPipelineStageFlags2.FragmentShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkImageLayout.General, true, false, false)]
+    [InlineData(ResourceAccess.TransferSource, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit, VkImageLayout.TransferSrcOptimal, false, false, true)]
+    [InlineData(ResourceAccess.TransferDestination, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, true, true, false)]
+    public void ResourceAccesses_EachUse_CoversTheStageItRunsInWithTheSpecsAccessAndLayout(
+        ResourceAccess access, VkPipelineStageFlags2 stage, VkAccessFlags2 flags, VkImageLayout layout, bool isWrite, bool discards, bool readsContent)
+    {
+        var info = ResourceAccesses.Of(access);
+
+        Assert.Equal(stage, info.Stages & stage);
+        Assert.Equal(flags, info.Access);
+        Assert.Equal(layout, info.Layout);
+        Assert.Equal((isWrite, discards, readsContent), (info.IsWrite, info.Discards, info.ReadsContent));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -37,13 +64,13 @@ public sealed class RenderGraphTests
         // The scene starts undefined after the previous Frame's read, and is sampled after its write.
         var first = Assert.Single(plan.BarriersBefore(plan.Passes[0]).ToArray());
         Assert.Equal(new GraphBarrier(
-            scene.Index, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.None,
+            scene.Index, Shaders, VkAccessFlags2.None,
             VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
             VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal), first);
         var output = plan.BarriersBefore(plan.Passes[^1]).ToArray();
         Assert.Contains(new GraphBarrier(
             scene.Index, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
-            VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderSampledReadBit,
+            Shaders, VkAccessFlags2.ShaderSampledReadBit,
             VkImageLayout.ColorAttachmentOptimal, VkImageLayout.ShaderReadOnlyOptimal), output);
 
         // The swapchain image chains onto the acquire semaphore's wait stage, then leaves for present.
