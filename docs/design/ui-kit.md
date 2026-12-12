@@ -1,6 +1,6 @@
 # UI kit and Skins
 
-Status: kit, Light and Dark Skins built (M1 slice 9), Glyphs and prompts built (slice 10); High Contrast Skin, hold-to-confirm and the on-screen keyboard designed · Package: `CaelithasEngine.UI` (`Ui`, `IScreen`, `Skin`, `Dialog`)
+Status: kit, Light and Dark Skins built (M1 slice 9), Glyphs and prompts built (slice 10); BRUTAL splash, Credits and `LongText` built (slice 11); High Contrast Skin, hold-to-confirm and the on-screen keyboard designed · Package: `CaelithasEngine.UI` (`Ui`, `IScreen`, `Skin`, `Dialog`)
 
 A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin** owns every colour, size and font, so a Screen only says what is on it. Every control works with mouse, keyboard and gamepad. Mechanics are in the XML docs of `Ui`, `Skin` and `Dialog`; input below the kit is in [ui-and-input.md](ui-and-input.md), the renderer in [imgui-renderer.md](imgui-renderer.md).
 
@@ -9,13 +9,15 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Screens | A **Screen** implements `IScreen.Draw(Ui)`. `Ui.Show` pushes one, `Ui.Back` pops it, `Ui.Close` closes them all for gameplay | One place to restore focus. `CE0008` flags raw `ImGui.*` calls inside a Screen |
-| Controls | `Title`, `Text`, `Prompt`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
+| Controls | `Title`, `Text`, `Prompt`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`, `LongText`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
 | Skin | Palette, metrics in px at 18 px body text, and a font. Light and Dark ship. Dark is the default | Readable bright or dark out of the box |
 | Body font | Noto Sans Regular v2.015, SIL OFL 1.1 ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)) | Latin, Greek and Cyrillic, tabular digits, no Reserved Font Name |
 | Rasterizer | Dear ImGui's built-in stb_truetype | FreeType works under NativeAOT but adds 1 MB of natives and a credit, for hinting we do not need at 18 px and up ([research](../research/ui-fonts.md#4-rasterizer-under-nativeaot)) |
 | Contrast | 7:1 for text and 3:1 for marks in both Skins, unit tested. APCA is reported, not gated | 7:1 holds without a separate High Contrast Skin for most players |
 | Text size | Body text at least max(18 px, 1.7% of window height), or 2.4% once a pad is used, measured from the baked glyphs | Desk and couch floors from [ui-accessibility.md](../research/ui-accessibility.md) section 2 |
 | Active Device | Mouse, Keyboard or Gamepad, from the last real input. While a Screen is shown, the cursor hides unless it is Mouse | Hover never fights pad focus, and gameplay keeps its own cursor |
+| Splash | BRUTAL's logo before any Screen on every launch; any press skips it after 1.5 s at full opacity ([ADR 0022](../adr/0022-notices-ship-as-files-beside-the-game.md)) | The BRUTAL License 2.2 asks for it, unaltered, legible and before gameplay |
+| Credits | `CreditsScreen` lists `Credits.Load()`, read from the `notices/` folder beside the game | The notices the licences ask for, from the files that ship, never stale |
 | Budget | Zero bytes per menu Frame, tested. The Skin's sizes are baked once when the Skin, scale or window height changes | A menu must never hitch |
 
 ## Screens and controls
@@ -74,9 +76,18 @@ The kit enforces these, and its tests check them. Rules 4, 7, 8 and 9 were revis
 
 Ratios are WCAG 2.2. APCA puts text on the surfaces at Lc 82 to 105 in both Skins, and text on the accent at 92 (Light) and 69 (Dark). The test output lists every pair. The High Contrast Skin ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)) is not built: at 7:1 it would add pure black and white and thicker focus rings, which waits on the gallery.
 
+## Splash and Credits
+
+- `UseImGui()` shows the splash; `UiOptions.BrutalSplashPermission` names the written permission that leaves it out. `Ui.IsSplashShowing` is true until it ends. Screens shown meanwhile wait, and gameplay should wait too.
+- The logo is the Dark or Light variant that stands out from the Skin's background. It is half the window wide, at most 40% of its height, and centred on the background. A worker decodes it and box-filters it to the size it shows at. The texture is an ImGui user texture, destroyed once no Frame in flight samples it.
+- Timing: 0.25 s fade in, 2.5 s hold, 0.25 s fade out. Presses in the first 1.5 s of the hold do nothing, so a player mashing Confirm at launch still sees it. A Frame's step counts at most 0.1 s, so a hitch can't eat the hold.
+- `CreditsScreen` shows BRUTAL's `NOTICE.txt` (License 2.1), then a `List` of entries. Confirm opens an entry: its licence, copyright and source, then its licence texts in a `LongText`.
+- `LongText` fills the rest of the column and is one control. Up and down scroll it by a line, the right stick and Page Up and Page Down by a page, and the wheel scrolls it too. At the top or the end, up and down move focus instead. Text is wrapped once per text, Skin and scale, and only lines in view are drawn.
+
 ## Tests
 
 - `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, the game's cursor with no Screen shown, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open and a prompt that reads an Action, and Skin changes baking text in one Frame, a 4K title over 128 px included.
+- `SplashTests` check that a press during the hold is ignored and one after it skips, by key, pad and click. They check the logo keeps its aspect and is never drawn larger than its texture, that most of it reaches 3:1 on each Skin, that a splash Frame allocates nothing, and that the splash ends near 3 s and frees its texture. `CreditsTests` load the test's own `notices/` and scroll an entry's texts to the end by pad, keys and wheel.
 - `SkinTests` check contrast for every pair the kit draws and body text height at three window sizes, at a desk and with a pad.
 - `GlyphTests` check the family per pad type, override and Active Device, the Glyph each family shows per marker with and without the swap, and prompts after a layout change and a rebind.
 - Benches: `Ui.Menu` (one menu Frame, popups closed), `Ui.Prompts` (four cached prompts), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
