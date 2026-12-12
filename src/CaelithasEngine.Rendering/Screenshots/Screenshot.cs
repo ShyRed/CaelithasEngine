@@ -16,7 +16,7 @@ namespace CaelithasEngine.Rendering.Screenshots;
 /// the swapchain is opaque.
 /// </para>
 /// <para>
-/// Immutable, so a worker can encode it while the main thread renders. Encoding allocates the whole image twice
+/// Immutable: it keeps its own copy of the pixels, so a worker can encode it while the main thread renders. Encoding allocates the whole image twice
 /// (filtered rows, compressed data): it is for Scripted Runs and bug reports, not every Frame.
 /// </para>
 /// </remarks>
@@ -30,13 +30,18 @@ public sealed class Screenshot
 {
     private readonly ReadOnlyMemory<byte> _pixels;
 
-    /// <summary>Wraps tightly packed pixels in a swapchain format.</summary>
+    /// <summary>Copies tightly packed pixels in a swapchain format.</summary>
     /// <param name="size">The width and height in pixels.</param>
     /// <param name="format">The swapchain format the pixels are in, such as <see cref="VkFormat.B8G8R8A8UNorm"/>.</param>
     /// <param name="encoding">What the final pass wrote into them.</param>
     /// <param name="pixels">Rows top to bottom, with no padding between them.</param>
     /// <exception cref="ArgumentException">The format, the encoding and the byte count do not fit together.</exception>
     public Screenshot(int2 size, VkFormat format, OutputEncoding encoding, ReadOnlyMemory<byte> pixels)
+        : this(size, format, encoding, pixels, copy: true)
+    {
+    }
+
+    private Screenshot(int2 size, VkFormat format, OutputEncoding encoding, ReadOnlyMemory<byte> pixels, bool copy)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.X, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Y, nameof(size));
@@ -50,7 +55,7 @@ public sealed class Screenshot
         Size = size;
         Format = format;
         Encoding = encoding;
-        _pixels = pixels;
+        _pixels = copy ? pixels.ToArray() : pixels;
     }
 
     /// <summary>The width and height in pixels.</summary>
@@ -175,6 +180,10 @@ public sealed class Screenshot
         var e = Math.Pow(signal, 1.0 / m2);
         return 10000.0 * Math.Pow(Math.Max(e - c1, 0.0) / (c2 - (c3 * e)), 1.0 / m1);
     }
+
+    // Takes the pixels without a copy: the readback hands over an array nothing else holds.
+    internal static Screenshot Adopt(int2 size, VkFormat format, OutputEncoding encoding, byte[] pixels) =>
+        new(size, format, encoding, pixels, copy: false);
 
     internal static int BytesPerPixel(VkFormat format, OutputEncoding encoding) => (format, encoding) switch
     {

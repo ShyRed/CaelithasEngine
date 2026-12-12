@@ -50,8 +50,12 @@ public sealed class ScreenshotTests
             random.NextBytes(pixels);
         }
 
+        // The screenshot keeps its own copy: the caller's buffer is cleared before the encode.
+        var screenshot = new Screenshot(new int2(Width, Height), format, encoding, pixels);
+        var source = pixels.ToArray();
+        Array.Clear(pixels);
         using var stream = new MemoryStream();
-        new Screenshot(new int2(Width, Height), format, encoding, pixels).WritePng(stream);
+        screenshot.WritePng(stream);
         var png = PngImage.Read(stream.ToArray());
 
         var hdr = encoding is OutputEncoding.Pq or OutputEncoding.ScRgb;
@@ -64,7 +68,7 @@ public sealed class ScreenshotTests
         {
             for (var x = 0; x < Width; x++)
             {
-                var expected = Expected(format, encoding, pixels.AsSpan((((y * Width) + x) * bytesPerPixel), bytesPerPixel));
+                var expected = Expected(format, encoding, source.AsSpan((((y * Width) + x) * bytesPerPixel), bytesPerPixel));
                 var tolerance = format == VkFormat.R16G16B16A16SFloat ? 2 : 0;
                 var brightest = 0.0;
                 for (var c = 0; c < 3; c++)

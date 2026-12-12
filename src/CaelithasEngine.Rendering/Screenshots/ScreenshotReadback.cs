@@ -166,7 +166,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(slot.Memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)slot.Bytes), "vmaInvalidateAllocation");
         var pixels = GC.AllocateUninitializedArray<byte>(checked((int)slot.Bytes));
         new ReadOnlySpan<byte>(slot.Mapped, pixels.Length).CopyTo(pixels);
-        var screenshot = new Screenshot(slot.Size, slot.Format.Format, slot.Format.Encoding, pixels);
+        var screenshot = Screenshot.Adopt(slot.Size, slot.Format.Format, slot.Format.Encoding, pixels);
         _encoding.RemoveAll(static task => task.IsCompleted);
         _encoding.Add(Task.Run(() => Write(screenshot, request)));
     }
