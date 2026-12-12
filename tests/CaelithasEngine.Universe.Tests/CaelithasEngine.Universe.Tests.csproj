@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Property tests (MIT): laws that hold for all inputs, see docs/design/testing-and-ci.md. -->
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
+  </ItemGroup>
+</Project>

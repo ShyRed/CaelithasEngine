@@ -5,5 +5,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <!-- Checks this package's [HotPath] and [Deterministic] code (CE0002, CE0003); Core's package ships them to games. -->
+    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
   </ItemGroup>
 </Project>
