@@ -117,6 +117,15 @@
     <None Include="README.md" Pack="true" PackagePath="\" Condition="Exists('README.md')" />
   </ItemGroup>
 
+  <!--
+    The engine's own analyzers (CE0002 hot paths, CE0003 determinism, CE0005 ImGui formats, ...) check every engine
+    package, not only Core: a [Deterministic] Generator in Procedural must fail the build on Math.Exp. Core's package
+    brings them to games through buildTransitive; PrivateAssets keeps these project references from flowing.
+  -->
+  <ItemGroup Condition="'$(IsEnginePackage)' == 'true' and '$(MSBuildProjectName)' != 'CaelithasEngine.Generators' and '$(MSBuildProjectName)' != 'CaelithasEngine.Generators.CodeFixes'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+  </ItemGroup>
+
   <!-- Engine code never reads the system clock: time comes from a TimeProvider (src/BannedSymbols.txt). -->
   <ItemGroup Condition="'$(IsEnginePackage)' == 'true'">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
