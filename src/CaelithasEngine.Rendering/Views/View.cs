@@ -8,7 +8,8 @@ namespace CaelithasEngine.Rendering.Views;
 /// <para>
 /// Create one with <see cref="Renderer.AddView"/>. Every View draws the renderer's meshes with its own camera, in its
 /// own area, in one Views pass that shares the Scene Target and the depth target: two Views side by side make a
-/// splitscreen. Owned by the main thread; the renderer reads it while recording the Frame.
+/// splitscreen. Each View clears depth over its own area first, so a later View may overlap an earlier one, such as an
+/// inset mirror. Owned by the main thread; the renderer reads it before and while recording the Frame.
 /// </para>
 /// <para>
 /// Not yet: a View per window, VR eye or Editor panel, per-View Shading Presets and resolution scale, and its own cull

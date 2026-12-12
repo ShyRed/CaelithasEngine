@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
@@ -62,6 +63,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private UiPass? _ui;
     private ViewPass? _views;
     private GraphPass? _viewsPass;
+    private readonly ReadOnlyCollection<View> _viewList;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
@@ -70,6 +72,7 @@ public sealed unsafe partial class Renderer : IDisposable
     internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger)
     {
         _logger = logger;
+        _viewList = _content.Views.AsReadOnly();
         _settings = section;
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
@@ -151,11 +154,13 @@ public sealed unsafe partial class Renderer : IDisposable
     /// </remarks>
     public GraphResource DepthTarget { get; }
 
-    /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread as each Frame records.</summary>
+    /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
     /// Needed only when a mesh or the light is in another frame than a camera. Until the Extract carries frame transforms
-    /// to the renderer (docs/design/threading.md), the chain must not change while a Frame records: keep it on the main
-    /// thread, or leave this null and keep everything in the cameras' frames.
+    /// to the renderer (docs/design/threading.md), this must be a chain only the main thread touches, never the
+    /// Authority's: <see cref="ReferenceFrames"/> is not thread-safe, and even <see cref="ReferenceFrames.Between"/>
+    /// writes its cache. A game whose frames live on the Authority keeps its meshes and light in the cameras' frames
+    /// and leaves this null.
     /// </remarks>
     public ReferenceFrames? Frames
     {
@@ -171,7 +176,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>The Views drawn each Frame, in the order they were added.</summary>
-    public IReadOnlyList<View> Views => _content.Views;
+    public IReadOnlyList<View> Views => _viewList;
 
     /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
     public GraphResource OutputImage { get; }
@@ -319,7 +324,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ArgumentNullException.ThrowIfNull(camera);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
-        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, DepthTarget, _content);
+        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content);
         _viewsPass ??= Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
             .Use(SceneTarget, ResourceAccess.ColorBlend)
             .Use(DepthTarget, ResourceAccess.DepthWrite);
@@ -423,6 +428,12 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             // Before acquiring: a graph that fails to compile must not leave an acquired image behind.
             Compile();
+        }
+
+        // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset.
+        if (_viewsPass is not null)
+        {
+            _views!.Prepare();
         }
 
         if (!MainSwapchain.TryBeginFrame(out var frame))

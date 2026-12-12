@@ -75,8 +75,69 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A user error must throw before the Frame acquires an image and resets its fence: thrown while recording, it left
+    // the frame slot's fence unsignalled, and the next Frame on that slot, or disposing the renderer, waited forever.
+    [Theory]
+    [InlineData("no Frames")]
+    [InlineData("a disposed mesh")]
+    [InlineData("a camera in a Sector")]
+    [InlineData("a removed frame")]
+    public void A_View_that_cannot_draw_throws_and_once_mended_the_next_Frames_draw(string mistake)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " mistake", folder, new int2(32, 32));
+        var renderer = host.Game.Rendering;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(default));
+        renderer.Frames = frames;
+        var camera = new Camera { Position = new UniversePosition(system, new double3(0, 0, 5)) };
+        renderer.AddView(camera);
+        var (vertices, indices) = Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var instance = renderer.AddMesh(cube, new UniversePosition(zone, default));
+        host.Client.RunFrame();
+
+        Action mend = () => renderer.RemoveMesh(instance);
+        switch (mistake)
+        {
+            case "no Frames":
+                renderer.Frames = null;
+                mend = () => renderer.Frames = frames;
+                break;
+            case "a disposed mesh":
+                cube.Dispose();
+                break;
+            case "a camera in a Sector":
+                var position = camera.Position;
+                camera.Position = new UniversePosition(galaxy, new long3(1, 0, 0), default);
+                mend = () => camera.Position = position;
+                break;
+            case "a removed frame":
+                var lost = frames.Add(FrameKind.Zone, system, FramePlacement.At(default));
+                var stray = renderer.AddMesh(cube, new UniversePosition(lost, default));
+                frames.Remove(lost);
+                mend = () => renderer.RemoveMesh(stray);
+                break;
+        }
+
+        var thrown = Record.Exception(host.Client.RunFrame);
+        Assert.True(thrown is InvalidOperationException or ArgumentException, $"{mistake}: {thrown}");
+
+        mend();
+        var presented = renderer.FramesPresented;
+        for (var i = 0; i < Swapchain.FramesInFlight + 1; i++)
+        {
+            host.Client.RunFrame();
+        }
+
+        Assert.Equal(presented + Swapchain.FramesInFlight + 1, renderer.FramesPresented);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     [Fact]
-    public void Depth_keeps_the_nearer_of_two_surfaces_1e_5_apart_from_20_cm_to_1_AU_whatever_the_draw_order()
+    public void Depth_keeps_the_nearer_of_two_surfaces_1e_5_apart_from_20_cm_to_1_AU_whatever_the_draw_order_and_each_View_starts_clear()
     {
         // Bands of two overlapping quads facing the camera, the second 1e-5 farther; even bands draw the near one first.
         double[] distances = [0.2, 1, 30, 1e3, 6.4e4, 6.4e6, 3.84e8, Au];
@@ -89,6 +150,11 @@ public sealed unsafe class ViewTests : IDisposable
         var frame = new ReferenceFrames().Root;
         var camera = new Camera { Position = new UniversePosition(frame, new double3(6.4e6, 0, 0)) };
         renderer.AddView(camera);
+
+        // An inset View over the left end of the farthest band, looking away from every quad: it must start from clear
+        // depth, not test against the View drawn under it.
+        var away = new Camera { Position = camera.Position, Orientation = Rotation.About(double3.UnitY, Math.PI) };
+        renderer.AddView(away, new ViewArea(0, 0.875f, 0.125f, 0.125f));
         var quad = renderer.CreateMesh(QuadVertices, QuadIndices);
         var band = size.Y / distances.Length;
         var tan = Math.Tan(camera.VerticalFieldOfView / 2);
@@ -136,6 +202,12 @@ public sealed unsafe class ViewTests : IDisposable
             {
                 problems.Add($"{distances[b]} m: a pixel no quad covers holds depth {depth[(row * size.X) + 1]:E9}, not the clear value 0.");
             }
+        }
+
+        var inset = depth[((((distances.Length - 1) * band) + (band / 2)) * size.X) + (size.X * 3 / 32)];
+        if (inset != 0)
+        {
+            problems.Add($"The inset View holds depth {inset:E9} from the View under it, not the clear value 0.");
         }
 
         Assert.Empty(problems);

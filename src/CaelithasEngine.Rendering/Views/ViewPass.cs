@@ -21,10 +21,13 @@ internal sealed class ViewContent
 }
 
 // The Views pass (engine/shaders/mesh.slang): one dynamic-rendering scope over the Scene Target, which it keeps, and
-// the depth target, which it clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, writes its
-// constants into the frame slot's ring buffer, draws every mesh with a push-constant block that names them by device
-// address, and draws the sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off. Views share the pass
-// and its targets (docs/research/views-and-depth.md section 1). Recording allocates nothing once the ring has grown.
+// the depth target, which it clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth
+// over its area so Views may overlap, writes its constants into the frame slot's ring buffer, draws every mesh with a
+// push-constant block that names them by device address, and draws the sky fill last at clip z = 0 with
+// GREATER_OR_EQUAL and depth writes off. Views share the pass and its targets (docs/design/views-and-depth.md).
+// Prepare runs before the Frame acquires its image and does everything a user's mistake can make throw; recording only
+// reads what it prepared, so it cannot leave the frame slot's fence reset and unsubmitted. Neither allocates once the
+// arrays and the ring have grown.
 internal sealed unsafe class ViewPass : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "skyVertex", "skyFragment");
@@ -43,10 +46,19 @@ internal sealed unsafe class ViewPass : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _meshPipeline;
     private readonly VkPipeline _skyPipeline;
+    private readonly VkFormat _sceneFormat;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
+
+    // What Prepare worked out for this Frame: per View the direction to the light, per View and mesh the draw's constants
+    // (all but the View constants' address, known only once the ring is) and the mesh it draws.
+    private float3[] _toLight = [];
+    private DrawConstants[] _draws = [];
+    private Mesh[] _drawn = [];
+    private int _preparedViews;
+    private int _preparedMeshes;
     private bool _disposed;
 
-    public ViewPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, GraphResource depth, ViewContent content)
+    public ViewPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat, GraphResource depth, ViewContent content)
     {
         if (!shader.Succeeded)
         {
@@ -70,6 +82,7 @@ internal sealed unsafe class ViewPass : IDisposable
         _device = gpu.Device;
         _content = content;
         _scene = scene;
+        _sceneFormat = sceneFormat;
         _depth = depth;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
@@ -91,6 +104,57 @@ internal sealed unsafe class ViewPass : IDisposable
     }
 
     public static void Record(in PassContext pass) => ((ViewPass)pass.State!).RecordInto(pass);
+
+    // Before the Frame acquires its image: every View's camera and light, and every draw's transform relative to its
+    // camera, in double. A missing or unknown frame, a disposed mesh or a camera in a Sector throws here.
+    [HotPath]
+    public void Prepare()
+    {
+        _preparedViews = 0;
+        _preparedMeshes = 0;
+        var views = _content.Views;
+        var meshes = _content.Meshes;
+        if (_toLight.Length < views.Count || _drawn.Length < meshes.Count || _draws.Length < views.Count * meshes.Count)
+        {
+            Grow(views.Count, meshes.Count);
+        }
+
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            var mesh = meshes[i].Mesh;
+            mesh.ThrowIfDisposed();
+            _drawn[i] = mesh;
+        }
+
+        var light = _content.Light;
+        for (var v = 0; v < views.Count; v++)
+        {
+            // The aspect only sets the projection, which recording works out for the View's area.
+            var camera = new CameraView(views[v].Camera, 1);
+            _toLight[v] = light.Frame == default
+                ? camera.Direction(FrameTransform.Identity, light.Direction)
+                : camera.Direction(ToCamera(light.Frame, camera.Frame), light.Direction);
+            var first = v * meshes.Count;
+            for (var i = 0; i < meshes.Count; i++)
+            {
+                var instance = meshes[i];
+                var position = instance.Position;
+                var relative = camera.Relative(ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
+                _draws[first + i] = new DrawConstants
+                {
+                    Model0 = new float4(relative.Row0, 0),
+                    Model1 = new float4(relative.Row1, 0),
+                    Model2 = new float4(relative.Row2, 0),
+                    OffsetHigh = new float4(relative.OffsetHigh, 0),
+                    OffsetLow = new float4(relative.OffsetLow, 0),
+                    Albedo = new float4(instance.Albedo, 1),
+                };
+            }
+        }
+
+        _preparedViews = views.Count;
+        _preparedMeshes = meshes.Count;
+    }
 
     public void Dispose()
     {
@@ -118,13 +182,13 @@ internal sealed unsafe class ViewPass : IDisposable
         ref var table = ref _device.PInvoke;
         var commands = pass.Commands;
         var size = pass.Images.Size(_scene);
-        var views = _content.Views;
+        var views = _preparedViews;
         ref var ring = ref _rings[pass.Slot];
-        if (ring.Views < views.Count)
+        if (ring.Views < views)
         {
             // The slot's previous Frame has finished (its fence was waited on before acquire), so its ring is free.
             Destroy(ring);
-            ring = CreateRing(Math.Max(MinimumRingViews, views.Count * 2));
+            ring = CreateRing(Math.Max(MinimumRingViews, views * 2));
         }
 
         var color = new VkRenderingAttachmentInfo
@@ -151,15 +215,15 @@ internal sealed unsafe class ViewPass : IDisposable
             DepthAttachment = &depth,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
-        for (var v = 0; v < views.Count; v++)
+        for (var v = 0; v < views; v++)
         {
-            RecordView(commands, views[v], v, size, ring);
+            RecordView(commands, _content.Views[v], v, size, ring);
         }
 
         table.vkCmdEndRendering.Invoke(commands);
-        if (views.Count > 0)
+        if (views > 0)
         {
-            GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)(views.Count * sizeof(ViewConstants))), "vmaFlushAllocation");
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)(views * sizeof(ViewConstants))), "vmaFlushAllocation");
         }
     }
 
@@ -168,12 +232,10 @@ internal sealed unsafe class ViewPass : IDisposable
     {
         ref var table = ref _device.PInvoke;
         var (offset, size) = view.Area.Pixels(target);
-        var camera = new CameraView(view.Camera, size.X / (double)size.Y);
 
+        // Prepare built this camera at aspect 1, so the area's aspect is the only new input and it is positive.
+        var camera = new CameraView(view.Camera, size.X / (double)size.Y);
         var light = _content.Light;
-        var toLight = light.Frame == default
-            ? camera.Direction(FrameTransform.Identity, light.Direction)
-            : camera.Direction(ToCamera(light.Frame, camera.Frame), light.Direction);
         var sky = view.SkyColor;
         var constants = (ViewConstants*)ring.Mapped + index;
         *constants = new ViewConstants
@@ -182,7 +244,7 @@ internal sealed unsafe class ViewPass : IDisposable
             View1 = new float4(camera.ViewRow1, 0),
             View2 = new float4(camera.ViewRow2, 0),
             Projection = camera.Projection,
-            ToLight = new float4(toLight, 0),
+            ToLight = new float4(_toLight[index], 0),
             Light = new float4(light.Color, light.Ambient),
             Sky = new float4(sky, 1),
         };
@@ -191,27 +253,29 @@ internal sealed unsafe class ViewPass : IDisposable
         var scissor = new VkRect2D { Offset = new VkOffset2D { X = offset.X, Y = offset.Y }, Extent = new VkExtent2D(size.X, size.Y) };
         table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
         table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+        if (index > 0)
+        {
+            // The pass cleared the whole depth target for the first View; a later one may overlap it, so it starts
+            // from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
+            var clear = new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit };
+            clear.ClearValue.DepthStencil.Depth = 0f;
+            var rect = new VkClearRect { Rect = scissor, LayerCount = 1 };
+            table.vkCmdClearAttachments.Invoke(commands, 1, &clear, 1, &rect);
+        }
 
-        var draw = new DrawConstants { View = ring.Address + (ulong)(index * sizeof(ViewConstants)) };
+        var address = ring.Address + (ulong)(index * sizeof(ViewConstants));
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipeline);
         Mesh? bound = null;
-        var meshes = _content.Meshes;
-        for (var i = 0; i < meshes.Count; i++)
+        var first = index * _preparedMeshes;
+        var draw = default(DrawConstants);
+        for (var i = 0; i < _preparedMeshes; i++)
         {
-            var instance = meshes[i];
-            var position = instance.Position;
-            var relative = camera.Relative(ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
-            draw.Model0 = new float4(relative.Row0, 0);
-            draw.Model1 = new float4(relative.Row1, 0);
-            draw.Model2 = new float4(relative.Row2, 0);
-            draw.OffsetHigh = new float4(relative.OffsetHigh, 0);
-            draw.OffsetLow = new float4(relative.OffsetLow, 0);
-            draw.Albedo = new float4(instance.Albedo, 1);
+            draw = _draws[first + i];
+            draw.View = address;
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
-            var mesh = instance.Mesh;
+            var mesh = _drawn[i];
             if (mesh != bound)
             {
-                mesh.ThrowIfDisposed();
                 var vertices = mesh.Vertices;
                 var zero = default(Brutal.ByteSize64);
                 table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &vertices, &zero);
@@ -222,7 +286,9 @@ internal sealed unsafe class ViewPass : IDisposable
             table.vkCmdDrawIndexed.Invoke(commands, mesh.IndexCount, 1, 0, 0, 0);
         }
 
-        // Last, so it fills only what no mesh covered: depth still at the clear value 0.
+        // Last, so it fills only what no mesh covered: depth still at the clear value 0. The sky reads only the View
+        // constants' address, so the block keeps the last mesh's other fields.
+        draw.View = address;
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
         table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
@@ -248,6 +314,13 @@ internal sealed unsafe class ViewPass : IDisposable
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     private static void ThrowNoFrames(FrameId from, FrameId camera) => throw new InvalidOperationException(
         $"A mesh or the light is in frame {from} and a camera in frame {camera}. Set Renderer.Frames to the Reference Frame chain that holds both.");
+
+    private void Grow(int views, int meshes)
+    {
+        _toLight = new float3[Math.Max(views, _toLight.Length)];
+        _draws = new DrawConstants[Math.Max(views * meshes * 2, _draws.Length)];
+        _drawn = new Mesh[Math.Max(meshes * 2, _drawn.Length)];
+    }
 
     private Ring CreateRing(int views)
     {
@@ -329,7 +402,7 @@ internal sealed unsafe class ViewPass : IDisposable
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
-            var colorFormat = VkFormat.R16G16B16A16SFloat;
+            var colorFormat = _sceneFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
                 ColorAttachmentCount = 1,
