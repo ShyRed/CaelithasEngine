@@ -158,7 +158,7 @@ public sealed class Screenshot
         return 10000.0 * Math.Pow(Math.Max(e - c1, 0.0) / (c2 - (c3 * e)), 1.0 / m1);
     }
 
-    private static int BytesPerPixel(VkFormat format, OutputEncoding encoding) => (format, encoding) switch
+    internal static int BytesPerPixel(VkFormat format, OutputEncoding encoding) => (format, encoding) switch
     {
         (VkFormat.B8G8R8A8UNorm or VkFormat.R8G8B8A8UNorm, OutputEncoding.Srgb) => 4,
         (VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8SRGB, OutputEncoding.SrgbByFormat) => 4,
