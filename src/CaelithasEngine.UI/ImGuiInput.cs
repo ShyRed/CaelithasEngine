@@ -446,6 +446,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
                 ref var pad = ref _pads[deviceEvent.Pad];
                 var bit = (ushort)(1 << input.Code);
                 pad.Buttons = down ? (ushort)(pad.Buttons | bit) : (ushort)(pad.Buttons & ~bit);
+                pad.Seen = true;
                 break;
             case DeviceInputKind.PadStick:
                 if ((PadStick)input.Code == PadStick.Left)
@@ -453,8 +454,10 @@ internal sealed unsafe class ImGuiInput : IDisposable
                     _pads[deviceEvent.Pad].LeftStick = deviceEvent.Value;
                 }
 
+                _pads[deviceEvent.Pad].Seen = true;
                 break;
             case DeviceInputKind.PadAxis:
+                _pads[deviceEvent.Pad].Seen = true;
                 if ((PadAxis)input.Code == PadAxis.LeftTrigger)
                 {
                     _pads[deviceEvent.Pad].LeftTrigger = deviceEvent.Value.X;
@@ -493,7 +496,8 @@ internal sealed unsafe class ImGuiInput : IDisposable
         var rightTrigger = 0f;
         for (var i = 0; i < _pads.Length; i++)
         {
-            if (!_platform.Pad(i).IsConnected)
+            // A pad that sent input is there even if the platform has none, as a Scripted Run's pad on a CI machine.
+            if (!_platform.Pad(i).IsConnected && !_pads[i].Seen)
             {
                 continue;
             }
@@ -584,5 +588,8 @@ internal sealed unsafe class ImGuiInput : IDisposable
         public float2 LeftStick;
         public float LeftTrigger;
         public float RightTrigger;
+
+        // Whether this pad sent input since it was last disconnected or focus was lost.
+        public bool Seen;
     }
 }

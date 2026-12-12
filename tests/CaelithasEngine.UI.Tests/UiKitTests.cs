@@ -320,17 +320,18 @@ public sealed class UiKitTests : IDisposable
     }
 
     // Scripted Runs name controls by what they show: --point puts the pointer on one, for runs by mouse alone, and
-    // --expect-focus fails the run unless focus is on the named control.
+    // --expect-focus fails the run unless focus is on the named control. No pad is connected: a scripted pad's input
+    // counts as a pad, as on a CI machine.
     [Theory]
     [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true)]
     [InlineData("--expect-focus Game --press Key/Down --expect-focus Play --quit", ExitCode.Passed, false)]
-    [InlineData("--press PadButton/DPadDown --expect-focus Quit --quit", ExitCode.StepFailed, false)]
+    [InlineData("--expect-focus Game --press PadButton/DPadDown --expect-focus Play --quit", ExitCode.Passed, false)]
+    [InlineData("--press Key/Down --expect-focus Quit --quit", ExitCode.StepFailed, false)]
     [InlineData("--point Credits --quit", ExitCode.StepFailed, false)]
     public void ScriptedRun_UiSteps_FindControlsByTheirText(string commandLine, ExitCode expected, bool childShown)
     {
         var menu = new Menu();
         using var host = new UiTestHost(maps: [Menu.Map], args: commandLine.Split(' '));
-        host.Platform.ConnectPad(PadType.Xbox360);
         host.Ui.Show(menu);
 
         var exitCode = host.Run();

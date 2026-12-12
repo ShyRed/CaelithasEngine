@@ -81,6 +81,7 @@ public sealed class CreditsTests
         }
 
         Assert.True(host.Ui.LongTextAtEnd, $"{device} input never scrolled the text to its end.");
+        Assert.True(device != Device.Mouse || host.Ui.HoveredControl == text.Id, "The pointer is on the text but it is not hovered.");
         Assert.Equal(text.Id, host.Ui.FocusedControl);
         Allocations.AssertNone(host.RunFrame);
 

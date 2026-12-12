@@ -370,8 +370,12 @@ public sealed unsafe partial class Ui
             }
         }
 
-        // ImGui counts the nav-focused item as hovered unless asked not to.
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.NoNavOverride))
+        // ImGui counts the nav-focused item as hovered unless asked not to. LongText's scrolling child lies over its own
+        // focus twin, so the pointer is on the child's window and the twin counts as hovered through it.
+        var hover = kind == ControlKind.LongText
+            ? ImGuiHoveredFlags.NoNavOverride | ImGuiHoveredFlags.AllowWhenOverlappedByWindow
+            : ImGuiHoveredFlags.NoNavOverride;
+        if (ImGui.IsItemHovered(hover))
         {
             HoveredControl = (uint)id;
         }
