@@ -81,7 +81,7 @@ The Editor changes Recipes and settings and writes JSON files that code names. "
 A run is a command line of steps with meaningful exit codes. This is the base for human QA and for AI agents checking their work.
 
 ```text
-game --press Key/ArrowDown --press Key/Enter --wait 30 --screenshot out/a.png --gpu-timing out/t.json --quit --timeout 60
+game --press Key/Down --press Key/Enter --wait 30 --screenshot out/a.png --gpu-timing out/t.json --quit --timeout 60
 ```
 
 - **Where steps live** (M1 slice 12): in the host. `GameContext.ScriptedRun` reads them after every Feature started, so every app has them, a Dedicated Server included. A game runs them before each Frame, ahead of input polling, on the main thread; an app without a client runs them before each Tick, on the Authority thread. Steps run in command-line order, one at a time, and a finished step lets the next start in the same Frame.

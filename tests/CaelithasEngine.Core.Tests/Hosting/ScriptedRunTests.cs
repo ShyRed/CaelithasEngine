@@ -14,7 +14,7 @@ public sealed class ScriptedRunTests
     // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. Every Frame
     // moves fake time by one second.
     [Theory]
-    [InlineData("--press Key/Space --capture a --wait 2 --capture b --quit", ExitCode.Passed, "F0 jump, F1, F2, a@3, F3, F4, F5, b@6, F6")]
+    [InlineData("--press Key/Down --press Key/Space --capture a --wait 2 --capture b --quit --timeout 60", ExitCode.Passed, "F0, F1, F2 jump, F3, F4, a@5, F5, F6, F7, b@8, F8")]
     [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
     [InlineData("--capture a --capture throw --quit", ExitCode.Crashed, "F0, a@1, F1")]
     [InlineData("--capture a --break --quit", ExitCode.Crashed, "F0, a@1")]

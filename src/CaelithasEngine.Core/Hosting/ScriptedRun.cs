@@ -78,7 +78,7 @@ public interface IScriptedStep
 /// </remarks>
 /// <example>
 /// <code>
-/// // game --press Key/ArrowDown --press Key/Enter --wait 30 --screenshot out/settings.png --quit --timeout 60
+/// // game --press Key/Down --press Key/Enter --wait 30 --screenshot out/settings.png --quit --timeout 60
 /// // In a Feature's Start, a step of its own:
 /// game.ScriptedRun.AddStep("--skin", name => new SkinStep(game.Ui, name), example: "Dark");
 /// </code>
