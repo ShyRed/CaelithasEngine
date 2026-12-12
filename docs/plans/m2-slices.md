@@ -94,6 +94,10 @@ Status: planned · Slices 1a to 6 of the [M2 plan](m2-a-world-to-stand-on.md). S
 - Answers ([procedural.md](../design/procedural.md#open-questions)): how fast exact `sin` and `exp` are.
 - Research first: argument reduction for large inputs (Payne–Hanek against Cody–Waite) and what .NET's JIT may fuse or reorder in Release.
 
+**Result:** in `Core`, headless: `Seed` (`Derive`, `At`), `Generator<TRecipe, TOutput>` with `Key(recipe)` (SHA-256 over Id, Version and `IRecipe.Write`'s bytes), `GenContext` with a `GenScratch` memory budget (the plan's "progress budget"), and `DetMath`, a port of FDLIBM 5.3 with Payne–Hanek reduction (Sun's notice, SPDX `SunPro`). `GoldenTest.Check` in `Testing` reruns a Generator on a dirtied stack and names a stale hash or Version. [Research](../research/deterministic-maths.md): RyuJIT never fuses or reassociates; fdlibm's `pow` was up to 247 ulp off for |y| > 2^31 near 1, fixed here. The `CE0003` fix lives in `CaelithasEngine.Generators.CodeFixes` (RS1038).
+
+- **Measured:** golden hashes over 1e6 inputs per function, equal on Linux and Windows. Error: within 1 ulp of `Math` for Sin to Atan2; Sinh and Cosh, checked against correctly rounded `decimal` values since glibc and UCRT each err by an ulp near overflow, within 1 ulp, 2 past 709.78. DetMath against Math, ns (Ryzen 7 9800X3D): Sin 5.9/3.7, Exp 4.2/2.3, Log 4.1/2.8, Pow 23.5/8.4, Atan2 5.1/6.4, Sin of 1e10+ 82.8/9.0; so no table variant. Not done: a C build cross-check, a `Random` fix, a NativeAOT golden run.
+
 ### 3. Positions, time and frames
 
 - In `Universe`, headless:

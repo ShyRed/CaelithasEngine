@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!--
+      Code fixes for the engine's analyzers. They need Roslyn's Workspaces, which the compiler does not load, so they live
+      apart from CaelithasEngine.Generators (RS1038). Only an IDE runs them. Ships inside CaelithasEngine.Core's package
+      beside the analyzers, never as a package of its own. netstandard2.0 for the same reason as the analyzers (ADR 0016).
+    -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsAnalyzerProject>true</IsAnalyzerProject>
+    <IsPackable>false</IsPackable>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <Description>Code fixes for the engine's analyzers (CE0003). Shipped inside CaelithasEngine.Core.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+    <Compile Include="../CaelithasEngine.Generators/IsExternalInit.cs;../CaelithasEngine.Generators/SkipLocalsInitAttribute.cs" Link="Polyfills/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

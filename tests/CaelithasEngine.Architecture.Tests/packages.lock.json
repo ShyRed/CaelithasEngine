@@ -442,6 +442,12 @@
       "caelithasengine.generators": {
         "type": "Project"
       },
+      "caelithasengine.generators.codefixes": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Generators": "[1.0.0, )"
+        }
+      },
       "caelithasengine.networking": {
         "type": "Project",
         "dependencies": {

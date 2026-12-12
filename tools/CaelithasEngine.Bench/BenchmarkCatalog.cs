@@ -21,5 +21,6 @@ internal static class BenchmarkCatalog
         new UiPromptsFrame(),
         new UiNewContext(),
         new UiSkinLoad(),
+        .. MathFunctions.All(),
     ];
 }

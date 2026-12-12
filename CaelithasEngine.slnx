@@ -7,6 +7,7 @@
     <Project Path="src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
     <Project Path="src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
     <Project Path="src/CaelithasEngine.Gameplay/CaelithasEngine.Gameplay.csproj" />
+    <Project Path="src/CaelithasEngine.Generators.CodeFixes/CaelithasEngine.Generators.CodeFixes.csproj" />
     <Project Path="src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" />
     <Project Path="src/CaelithasEngine.Networking.RakNet/CaelithasEngine.Networking.RakNet.csproj" />
     <Project Path="src/CaelithasEngine.Networking/CaelithasEngine.Networking.csproj" />
