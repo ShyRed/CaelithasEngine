@@ -6,11 +6,13 @@
     substitutions below remove the converter factory's body. Why: docs/adr/0009-aot-and-trimming-first.md.
   -->
   <!--
-    The engine's analyzers and generators (CE0002 to CE0008), for every project that gets Core, directly or through another
-    engine package. In the repository the folder does not exist: projects there reference the Generators project.
+    The engine's analyzers and generators (CE0002 to CE0008) and their code fixes, for every project that gets Core,
+    directly or through another engine package. Only an IDE runs the code fixes. In the repository the folder does not
+    exist: projects there reference the Generators projects.
   -->
   <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.dll')">
     <Analyzer Include="$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.dll" />
+    <Analyzer Include="$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.CodeFixes.dll" Condition="Exists('$(MSBuildThisFileDirectory)analyzers/CaelithasEngine.Generators.CodeFixes.dll')" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(PublishAot)' == 'true'">

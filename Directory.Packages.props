@@ -73,9 +73,13 @@
     <ILCompilerVersion>11.0.1</ILCompilerVersion>
   </PropertyGroup>
 
-  <!-- Roslyn, MIT. Only the analyzer project and its tests use it; the analyzer never ships it (the compiler has it). -->
+  <!--
+    Roslyn, MIT. Only the analyzer and code-fix projects and their tests use it; neither ships it (the compiler and the
+    IDE have it). Workspaces is for the code fixes alone, so it stays out of the analyzer assembly (RS1038).
+  -->
   <ItemGroup Label="Analyzers">
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">

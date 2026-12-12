@@ -21,13 +21,15 @@
   </ItemGroup>
 
   <!--
-    The analyzers and generators ship inside this package, and run on this project's own code too. The Generators project
-    is built first. Its assembly goes to buildTransitive/analyzers, not analyzers/dotnet/cs: NuGet's default PrivateAssets
-    keeps the analyzers folder from flowing to a game that gets Core through UI or CaelithasEngine, while buildTransitive
-    flows, and its targets add the assembly as an Analyzer. It is not a dependency of consumers.
+    The analyzers, generators and code fixes ship inside this package, and run on this project's own code too. Their
+    projects are built first. The assemblies go to buildTransitive/analyzers, not analyzers/dotnet/cs: NuGet's default
+    PrivateAssets keeps the analyzers folder from flowing to a game that gets Core through UI or CaelithasEngine, while
+    buildTransitive flows, and its targets add the assemblies as Analyzers. They are not dependencies of consumers.
   -->
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
+    <ProjectReference Include="../CaelithasEngine.Generators.CodeFixes/CaelithasEngine.Generators.CodeFixes.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
     <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.dll" Pack="true" PackagePath="buildTransitive/analyzers" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/CaelithasEngine.Generators.CodeFixes/$(Configuration.ToLowerInvariant())/CaelithasEngine.Generators.CodeFixes.dll" Pack="true" PackagePath="buildTransitive/analyzers" Visible="false" />
   </ItemGroup>
 </Project>

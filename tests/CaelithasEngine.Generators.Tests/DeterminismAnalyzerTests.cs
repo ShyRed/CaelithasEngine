@@ -1,4 +1,5 @@
 using System.Globalization;
+using CaelithasEngine.Generators.CodeFixes;
 
 namespace CaelithasEngine.Generators.Tests;
 
@@ -43,6 +44,48 @@ public sealed class DeterminismAnalyzerTests
         { "void M() { var x = Math.Sin(1.0); }", 0 },
         { "[HotPath] void M() { var x = Math.Sin(1.0); }", 0 },
     };
+
+    // Each row: a [Deterministic] method body, the body after the CE0003 fix, and how many diagnostics remain.
+    public static TheoryData<string, string, int> Fixes() => new()
+    {
+        { "var x = Math.Sin(d);", "var x = DetMath.Sin(d);", 0 },
+        { "var x = Math.Pow(d, Math.Exp(d)) + Math.Cosh(d);", "var x = DetMath.Pow(d, DetMath.Exp(d)) + DetMath.Cosh(d);", 0 },
+        { "var x = double.Atan2(d, d) * System.Math.Asin(d);", "var x = DetMath.Atan2(d, d) * DetMath.Asin(d);", 0 },
+        { "float x = MathF.Sinh(MathF.Log(f));", "float x = (float)DetMath.Sinh((float)DetMath.Log(f));", 0 },
+        { "Func<double, double> g = Math.Log;", "Func<double, double> g = DetMath.Log;", 0 },
+        { "var x = Math.Tan(d) + Math.Log(d, 2.0);", "var x = Math.Tan(d) + Math.Log(d, 2.0);", 2 },
+        { "var x = new Random(1).Next();", "var x = new Random(1).Next();", 2 },
+    };
+
+    [Theory]
+    [MemberData(nameof(Fixes))]
+    public async Task CodeFix_Rewrites_MathFunctionsThatDetMathHas(string body, string expected, int remaining)
+    {
+        foreach (var hasUsing in (bool[])[false, true])
+        {
+            var source = $$"""
+                using System;
+                using CaelithasEngine.Core.Analysis;
+                {{(hasUsing ? "using CaelithasEngine.Core.Maths;" : "")}}
+
+                public class C
+                {
+                    [Deterministic]
+                    public void M(double d, float f)
+                    {
+                        {{body}}
+                    }
+                }
+                """;
+
+            var (fixedSource, diagnostics) = await AnalyzerHarness.FixAsync(new DeterminismAnalyzer(), new DeterminismCodeFix(), source);
+
+            Assert.Contains(expected, fixedSource, StringComparison.Ordinal);
+            Assert.Equal(remaining, diagnostics.Length);
+            var usings = fixedSource.Split("using CaelithasEngine.Core.Maths;").Length - 1;
+            Assert.Equal(hasUsing || body != expected ? 1 : 0, usings);
+        }
+    }
 
     [Theory]
     [MemberData(nameof(Bodies))]

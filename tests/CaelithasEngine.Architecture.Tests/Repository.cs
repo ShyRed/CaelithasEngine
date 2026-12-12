@@ -16,7 +16,7 @@ internal static class Repository
     ];
 
     // Engine packages a game never ships: the analyzers run in the compiler, Testing in a game's tests.
-    private static readonly string[] UnshippedEnginePackages = ["CaelithasEngine.Generators", "CaelithasEngine.Testing"];
+    private static readonly string[] UnshippedEnginePackages = ["CaelithasEngine.Generators", "CaelithasEngine.Generators.CodeFixes", "CaelithasEngine.Testing"];
 
     public static string Root { get; } = Metadata("RepositoryRoot");
 
