@@ -1,0 +1,194 @@
+using System.Reflection;
+using System.Text.Json;
+
+namespace CaelithasEngine.Architecture.Tests;
+
+/// <summary>
+/// The repository as the notice tests see it: engine packages, their lock files, Credits manifests (notices.json),
+/// Provenance manifests (assets/provenance.json) and the NuGet package folders. Paths come from the build.
+/// </summary>
+internal static class Repository
+{
+    // Packages that run in the build or the compiler and never reach a game.
+    private static readonly string[] BuildOnlyPackages =
+    [
+        "MinVer", "Microsoft.CodeAnalysis.BannedApiAnalyzers", "Microsoft.NET.ILLink.Tasks", "Microsoft.DotNet.ILCompiler",
+    ];
+
+    // Engine packages a game never ships: the analyzers run in the compiler, Testing in a game's tests.
+    private static readonly string[] UnshippedEnginePackages = ["CaelithasEngine.Generators", "CaelithasEngine.Testing"];
+
+    public static string Root { get; } = Metadata("RepositoryRoot");
+
+    public static string PackageRoot { get; } = Metadata("NuGetPackageRoot");
+
+    /// <summary>Every engine package under src/ that a game can ship.</summary>
+    public static IReadOnlyList<string> ShippedEnginePackages { get; } = Directory.GetDirectories(Path.Combine(Root, "src"))
+        .Select(Path.GetFileName)
+        .Where(name => File.Exists(Path.Combine(Root, "src", name!, name + ".csproj")) && !UnshippedEnginePackages.Contains(name))
+        .Select(name => name!)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    public static string Source(string enginePackage, params string[] parts) => Path.Combine([Root, "src", enginePackage, .. parts]);
+
+    /// <summary>The engine projects and NuGet packages (id to version) a project's lock file resolves.</summary>
+    public static (IReadOnlyList<string> EnginePackages, IReadOnlyDictionary<string, string> Packages) ReadLockFile(string path)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        var projects = new SortedSet<string>(StringComparer.Ordinal);
+        var packages = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var framework in document.RootElement.GetProperty("dependencies"u8).EnumerateObject())
+        {
+            foreach (var dependency in framework.Value.EnumerateObject())
+            {
+                var type = dependency.Value.GetProperty("type"u8).GetString();
+                if (type == "Project")
+                {
+                    var engine = ShippedEnginePackages.FirstOrDefault(p => string.Equals(p, dependency.Name, StringComparison.OrdinalIgnoreCase));
+                    if (engine is not null)
+                    {
+                        projects.Add(engine);
+                    }
+                }
+                else if (!IsBuildOnly(dependency.Name))
+                {
+                    packages[dependency.Name] = dependency.Value.GetProperty("resolved"u8).GetString()!;
+                }
+            }
+        }
+
+        return (projects.ToArray(), packages);
+    }
+
+    /// <summary>The engine packages <paramref name="enginePackage"/> ships with, itself included.</summary>
+    public static IReadOnlyList<string> Closure(string enginePackage) =>
+        [enginePackage, .. ReadLockFile(Source(enginePackage, "packages.lock.json")).EnginePackages];
+
+    /// <summary>The Credits entries in an engine package's notices/notices.json, or none.</summary>
+    public static IReadOnlyList<NoticeEntry> ReadNotices(string enginePackage)
+    {
+        var path = Source(enginePackage, "notices", "notices.json");
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        return document.RootElement.GetProperty("notices"u8).EnumerateArray().Select(entry => new NoticeEntry(
+            enginePackage,
+            entry.GetProperty("title"u8).GetString()!,
+            entry.GetProperty("licence"u8).GetString()!,
+            entry.TryGetProperty("copyright"u8, out var copyright) ? copyright.GetString() ?? string.Empty : string.Empty,
+            entry.TryGetProperty("source"u8, out var source) ? source.GetString() ?? string.Empty : string.Empty,
+            entry.TryGetProperty("dynamicLibrary"u8, out var dynamic) && dynamic.GetBoolean(),
+            entry.GetProperty("packages"u8).EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.OrdinalIgnoreCase),
+            entry.GetProperty("files"u8).EnumerateArray().Select(f => f.GetString()!).ToArray())).ToArray();
+    }
+
+    /// <summary>
+    /// An engine package's assets/ folder, or null. Matched by exact case: Core's Assets/ holds code, and Windows would
+    /// otherwise take it for the other.
+    /// </summary>
+    public static string? AssetFolder(string enginePackage) => Directory.GetDirectories(Source(enginePackage))
+        .FirstOrDefault(d => Path.GetFileName(d) == "assets");
+
+    /// <summary>The Provenance entries in an engine package's assets/provenance.json, or none.</summary>
+    public static IReadOnlyList<ProvenanceEntry> ReadProvenance(string enginePackage)
+    {
+        var path = Path.Combine(AssetFolder(enginePackage) ?? Source(enginePackage, "assets"), "provenance.json");
+        if (AssetFolder(enginePackage) is null || !File.Exists(path))
+        {
+            return [];
+        }
+
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        return document.RootElement.GetProperty("files"u8).EnumerateArray().Select(entry => new ProvenanceEntry(
+            entry.GetProperty("path"u8).GetString()!,
+            entry.GetProperty("kind"u8).GetString()!,
+            entry.GetProperty("licence"u8).GetString()!,
+            Optional(entry, "author"u8),
+            Optional(entry, "copyright"u8),
+            Optional(entry, "licenceFile"u8),
+            Optional(entry, "source"u8),
+            Optional(entry, "sha256"u8))).ToArray();
+    }
+
+    /// <summary>The files a package folder holds that the build copies to notices/&lt;id&gt;/ (Core's Notices targets).</summary>
+    public static IReadOnlyList<string> PackageNoticeFiles(string id, string version)
+    {
+        var folder = PackageFolder(id, version);
+        string[] prefixes = ["LICENSE", "NOTICE", "THIRD-PARTY-NOTICES", "ThirdPartyNotices"];
+        var root = Directory.GetFiles(folder)
+            .Where(f => prefixes.Any(p => Path.GetFileName(f).StartsWith(p, StringComparison.OrdinalIgnoreCase)));
+        var licences = Path.Combine(folder, "LICENSES");
+        var nested = Directory.Exists(licences) ? Directory.GetFiles(licences, "*", SearchOption.AllDirectories) : [];
+        return [.. root, .. nested];
+    }
+
+    /// <summary>
+    /// Whether a package puts files into a game's output: it has run-time or native assets, unlike analyzers, build
+    /// tools and meta-packages, which the build's copy-local items leave out too.
+    /// </summary>
+    public static bool Ships(string id, string version)
+    {
+        var folder = PackageFolder(id, version);
+        return Directory.Exists(Path.Combine(folder, "lib")) || Directory.Exists(Path.Combine(folder, "runtimes"));
+    }
+
+    public static string PackageFolder(string id, string version) =>
+        Path.Combine(PackageRoot, id.ToLowerInvariant(), version.ToLowerInvariant());
+
+    /// <summary>
+    /// Where a file named in a Credits entry, as a path under the app's notices/ folder, comes from: an engine package's
+    /// notices/ or assets/ folder, or a NuGet package folder.
+    /// </summary>
+    public static string? SourceOfNoticeFile(string noticePath, IReadOnlyDictionary<string, string> packages)
+    {
+        var slash = noticePath.IndexOf('/', StringComparison.Ordinal);
+        var owner = noticePath[..slash];
+        var rest = noticePath[(slash + 1)..];
+        if (ShippedEnginePackages.Contains(owner))
+        {
+            var vendored = Source(owner, "notices", rest);
+            return File.Exists(vendored) ? vendored : Source(owner, "assets", rest);
+        }
+
+        return packages.TryGetValue(owner, out var version) ? Path.Combine(PackageFolder(owner, version), rest) : null;
+    }
+
+    private static bool IsBuildOnly(string id) =>
+        BuildOnlyPackages.Contains(id) || id.StartsWith("runtime.", StringComparison.Ordinal) || id.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal);
+
+    private static string? Optional(JsonElement element, ReadOnlySpan<byte> name) =>
+        element.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    private static string Metadata(string key) =>
+        typeof(Repository).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == key).Value!;
+}
+
+internal sealed record NoticeEntry(
+    string Owner,
+    string Title,
+    string Licence,
+    string Copyright,
+    string Source,
+    bool DynamicLibrary,
+    IReadOnlyDictionary<string, string> Packages,
+    IReadOnlyList<string> Files)
+{
+    /// <summary>Whether this entry credits package <paramref name="id"/> at <paramref name="version"/>.</summary>
+    public bool Covers(string id, string version) => Packages.Any(p =>
+        (p.Key.EndsWith('*') ? id.StartsWith(p.Key[..^1], StringComparison.OrdinalIgnoreCase) : string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase))
+        && (p.Value == "*" || string.Equals(p.Value, version, StringComparison.OrdinalIgnoreCase)));
+}
+
+internal sealed record ProvenanceEntry(
+    string Path,
+    string Kind,
+    string Licence,
+    string? Author,
+    string? Copyright,
+    string? LicenceFile,
+    string? Source,
+    string? Sha256);
