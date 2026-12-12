@@ -253,7 +253,7 @@ _Avoid_: fast path, critical path
 A rendering or overlay of what the engine is doing, such as wireframe, Detail Levels, Interest, Zones, physics or audio rays.
 
 **Scripted Run**:
-A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code. People and AI agents use it to check work.
+A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents use it to check work. Its steps run before each Frame, or before each Tick on a Dedicated Server.
 _Avoid_: smoke test, automation run
 
 **Bench**:

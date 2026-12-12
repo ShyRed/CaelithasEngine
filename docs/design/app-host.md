@@ -1,6 +1,6 @@
 # App host
 
-Status: the builder, Features, contexts, schedulers, settings, the Authority with its Tick loop, and `TestHost` are built (M0 slices 5 to 7); the client and its Frame loop are built (M1 slice 4) · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
+Status: the builder, Features, contexts, schedulers, settings, the Authority with its Tick loop, and `TestHost` are built (M0 slices 5 to 7); the client and its Frame loop are built (M1 slice 4); Scripted Run steps and exit codes (M1 slice 12) · Package: `CaelithasEngine.Core` (`CaelithasEngine.Core.Hosting`)
 
 How an app is put together: the builder, Features, services, settings, the context objects, the Authority and its Tick Systems, the client and its Frame Systems, and the worker schedulers the host creates. Split out of [architecture.md](architecture.md); threads and schedulers are in [threading.md](threading.md).
 
@@ -83,7 +83,7 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 - **Ownership.** Until `Run()`, the thread that built the app owns the World, so Features can create entities in `Start`. `Run()` hands the World to the Authority thread. Adding a Tick System, or running Ticks from elsewhere, while Ticks run throws.
 - **Rate.** `AuthoritySettings` (`TicksPerSecond` 30, `MaxCatchUpTicks` 5) come from the settings file. A value that isn't above zero means its default and one warning.
 - **Running.** `EngineApp.Run()` starts the Authority thread and blocks until it ends. The thread paces Ticks with `TickClock` and waits on a timer from the app's `TimeProvider`, so fake time drives it too. A Tick System that throws ends the run, and `Run()` rethrows the exception on the caller after logging it.
-- **Stopping.** `game.RequestStop()` works from any thread, such as a signal handler, and from inside a Tick. The current Tick finishes, no more run, and a waiting Authority thread wakes at once, so a stop takes at most one Tick. `game.Stopping` is the matching `CancellationToken`. `--ticks N` on the command line requests a stop after N Ticks, for Scripted Runs and smoke tests; a bad N fails `Build()` naming the flag. Wiring Ctrl+C and SIGTERM is one `PosixSignalRegistration` per signal in the game's `Main`, calling `RequestStop()`; after `Run()` returns, `return 0` is a clean exit. The Dedicated Server sample does exactly this and is the reference for a headless `Main`.
+- **Stopping.** `game.RequestStop()` works from any thread, such as a signal handler, and from inside a Tick. The current Tick finishes, no more run, and a waiting Authority thread wakes at once, so a stop takes at most one Tick. `game.Stopping` is the matching `CancellationToken`. `--ticks N` on the command line requests a stop after N Ticks, for Scripted Runs and smoke tests; a bad N fails `Build()` naming the flag. Wiring Ctrl+C and SIGTERM is one `PosixSignalRegistration` per signal in the game's `Main`, calling `RequestStop()`; `return app.Run();` returns 0 after a clean stop. The Dedicated Server sample does exactly this and is the reference for a headless `Main`.
 - **Shutdown.** `EngineApp.Dispose()` requests a stop and waits for the Authority thread, then disposes services in reverse order. The Authority disposes its Tick Systems in reverse order of adding, then the World.
 
 ## The client and the Frame
@@ -95,6 +95,10 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 - **Time.** `FrameContext.Time` counts from the first Frame on the app's `TimeProvider`, so fake time drives Frames too; the first Frame's `Delta` is zero.
 - **Running.** With a client, `EngineApp.Run()` starts the Authority thread (if any) and runs Frames back to back on the calling thread, which must be the main thread, until a stop request. There is no frame cap: present waits for vsync, which paces the loop once rendering lands (slice 5). A Frame System that throws stops the Authority, and `Run()` rethrows the Frame's exception; a Tick failure stops the Frames, and `Run()` rethrows it after the loop ends. `--frames N` requests a stop after N Frames, like `--ticks N`.
 - **Scripted input.** `ScriptedInput` is a device event source that emits `DeviceEvent`s at given Frame numbers, for Scripted Runs and tests. It lives in `Core` with the loop for the same reason.
+
+## Scripted Runs and exit codes
+
+`GameContext.ScriptedRun` holds a Scripted Run's steps, read from the command line once every Feature started; Features add step kinds in `Start`. The client runs them before each Frame's input poll, and an app without a client before each Tick, so a Dedicated Server gets `--quit`, `--wait` and `--timeout` too. `Run()` returns the exit code (0 passed, 1 step failed, 2 timed out, 3 crashed) for `Main` to return; during a Scripted Run a Frame or Tick exception becomes 3 instead of being rethrown. Steps and codes: [editor-and-tools.md](editor-and-tools.md#scripted-runs).
 
 ## TestHost
 

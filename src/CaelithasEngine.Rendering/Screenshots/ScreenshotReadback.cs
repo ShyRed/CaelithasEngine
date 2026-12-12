@@ -171,6 +171,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         _encoding.Add(Task.Run(() => Write(screenshot, request)));
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031", Justification = "Any failure belongs to the request's task, which its caller reads.")]
     private static void Write(Screenshot screenshot, Request request)
     {
         try
@@ -188,7 +189,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
 
             request.Done.TrySetResult();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception exception)
         {
             request.Done.TrySetException(exception);
         }
