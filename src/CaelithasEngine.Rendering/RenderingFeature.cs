@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Output;
+using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering;
@@ -42,7 +43,9 @@ public sealed record RenderingOptions
 /// <remarks>
 /// Requires <c>UsePlatform()</c>, which polls the window, and <c>UseAssets()</c>, whose Asset Cache keeps compiled shaders
 /// and the pipeline cache. Start opens the main window through the Platform, creates the Vulkan device, the window's
-/// swapchain and the render graph, and adds the Frame System that renders. Game code reaches the
+/// swapchain and the render graph, and adds the Frame System that renders. It adds two Scripted Run steps:
+/// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot"/>, done when the file is written) and
+/// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured). Game code reaches the
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
 /// acceptable GPU.
 /// </remarks>
@@ -75,12 +78,72 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
         var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"));
         game.Services.Add(renderer);
         game.Client.Add(new RenderSystem(renderer));
+        game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path), example: "out/menu.png");
+        game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, path), example: "out/timings.json");
     }
 
     private sealed class RenderSystem(Renderer renderer) : IFrameSystem
     {
         [Core.Analysis.HotPath]
         public void Frame(in FrameContext frame) => renderer.RenderFrame();
+    }
+
+    // --screenshot <path>: the next rendered Frame as a PNG; done when the file is written.
+    private sealed class ScreenshotStep : IScriptedStep
+    {
+        private readonly Renderer _renderer;
+        private readonly string _path;
+        private ScreenshotHandle _saved;
+
+        public ScreenshotStep(Renderer renderer, string path)
+        {
+            _renderer = renderer;
+            _path = path;
+
+            // At Build, so the plan and its timings don't change in the middle of the run.
+            renderer.EnableScreenshots();
+        }
+
+        public StepStatus Advance()
+        {
+            if (_saved == default)
+            {
+                _saved = _renderer.TakeScreenshot(_path);
+            }
+
+            return !_saved.IsFinished ? StepStatus.Running
+                : _saved.Failure is { } reason ? StepStatus.Failed(reason)
+                : StepStatus.Done;
+        }
+    }
+
+    // --gpu-timing <path>: the pass timings so far as JSON, once a Frame was measured (or at once without timestamps).
+    private sealed class GpuTimingStep(Renderer renderer, string path) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            var timings = renderer.Timings;
+            if (timings.IsSupported && timings.Frames == 0)
+            {
+                return StepStatus.Running;
+            }
+
+            try
+            {
+                var folder = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    Directory.CreateDirectory(folder);
+                }
+
+                File.WriteAllText(path, timings.Report().ToJson());
+                return StepStatus.Done;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return StepStatus.Failed($"{path} can't be written: {exception.Message}");
+            }
+        }
     }
 }
 

@@ -34,6 +34,16 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | Nightly `Gpu` job |
 | **Fuzz** (SharpFuzz) | Parsers and network message readers | Nightly `Fuzz` job, crashes become regression tests |
 
+### Screenshot goldens
+
+Decided in M1 slice 12 ([research](../research/screenshots.md)):
+
+- **Per renderer, never across GPUs.** A golden lives at `tests/<Project>/Goldens/<renderer>/<name>.png`, next to the test that takes it, copied to the build output. The renderer key is the driver's first word from the timing report (`llvmpipe`, `nvidia`).
+- **CI compares lavapipe with lavapipe only.** The nightly fails when an `llvmpipe` golden is missing. A GPU without goldens saves its screenshot for a person to check and passes.
+- **Rule:** decoded pixels, never PNG bytes. Fail when any channel is more than 16/255 off, or more than 0.1% of pixels are more than 2/255 off (×257 for 16-bit). Mesa's own trace CI is exact per device; we allow a little for llvmpipe's per-CPU code paths until nightlies show it is bit-exact, then tighten.
+- **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, which the nightly uploads. A golden changes in a reviewed commit; a Mesa bump updates every golden in one commit.
+- A test that screenshots also checks what it can compute: a known clear colour against `OutputColor`.
+
 ## What we never test
 
 - Private or internal members reached around the public interface. Internal types are tested only where they form an internal seam with its own contract (a module's adapter); the test says so in its class summary.

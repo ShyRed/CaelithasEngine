@@ -1,6 +1,6 @@
 # Editor and tools
 
-Status: designed; `Bench` skeleton built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
+Status: designed; `Bench` and Scripted Runs (steps, exit codes, screenshots, timing JSON; M1 slice 12) built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
 
 The engine is code first. The **Editor** is a layer on top of the running game that inspects and tunes it, and a game can turn it on or off. Around it sit the tools a human or an AI agent uses to check work: scripted runs, a test host, a benchmark tool and a headless preview tool.
 
@@ -14,7 +14,7 @@ The engine is code first. The **Editor** is a layer on top of the running game t
 | Inspection | Source-generated component metadata, no reflection | AOT/trim safe ([ADR 0009](../adr/0009-aot-and-trimming-first.md)) |
 | Gizmos | Our own | BRUTAL has no ImGuizmo |
 | Hot reload | `dotnet watch`, one `MetadataUpdateHandler` | Dev only; not under AOT |
-| Verification | Scripted runs with exit codes, screenshots, timing JSON | Same tool for human QA and AI agents |
+| Verification | Scripted runs with exit codes, screenshots, timing JSON; steps live in the host | Same tool for human QA and AI agents, and a Dedicated Server gets `--quit` and `--timeout` |
 | Perf | `Bench` with fixed seeds, `--compare`, noise floors | Measure, never guess |
 
 ## Goals and non-goals
@@ -81,10 +81,15 @@ The Editor changes Recipes and settings and writes JSON files that code names. "
 A run is a command line of steps with meaningful exit codes. This is the base for human QA and for AI agents checking their work.
 
 ```text
-game --exec "debug zones on" --pose home --screenshot out/a.png --gpu-timing out/t.json --audio-capture out/a.wav --quit --timeout 60
+game --press Key/Down --press Key/Enter --wait 30 --screenshot out/a.png --gpu-timing out/t.json --quit --timeout 60
 ```
 
-Screenshots come from the renderer's own frames. Canned settings skip first-run dialogs. Exit codes: 0 pass, 1 step failed, 2 timeout, 3 crash. GPU pass timing is written as JSON.
+- **Where steps live** (M1 slice 12): in the host. `GameContext.ScriptedRun` reads them after every Feature started, so every app has them, a Dedicated Server included. A game runs them before each Frame, ahead of input polling, on the main thread; an app without a client runs them before each Tick, on the Authority thread. Steps run in command-line order, one at a time, and a finished step lets the next start in the same Frame.
+- **Core's steps:** `--wait N` (Frames, or Ticks without a client), `--press <input>` (a key, mouse button or pad button written as in settings, `Key/Enter`; down one Frame, up the next, through the run's own `ScriptedInput`), `--quit` (must be last: stop, exit 0). `--timeout S` is a limit, not a step: S seconds on the app's clock, armed at the first Frame or Tick. A Feature adds its own steps in `Start` (`AddStep`): Rendering adds `--screenshot` and `--gpu-timing`; `--exec`, `--pose` and `--audio-capture` come with their Features. A bad step fails `Build()` naming the flag and the fix. Other arguments are the game's.
+- **Exit codes:** `EngineApp.Run()` returns them, so `Main` ends with `return app.Run();`. 0 pass (also any normal stop), 1 a step failed or the run stopped before its steps finished, 2 timeout, 3 crash. With steps or a timeout on the command line, a Frame or Tick exception is logged and returns 3 instead of being rethrown. A Frame that never returns is not caught; the caller's own timeout is the backstop.
+- **Screenshots** come from the renderer's own frames: the encoded swapchain image after the final pass, with the UI, read back by a pass at `RenderPhase.Capture` ([render-graph.md](render-graph.md#screenshots)). Not the final pass's input, which has no UI. SDR is an 8-bit sRGB PNG (`cICP` 1/13/0/1, `sRGB`); HDR is a 16-bit Rec. 2020 PQ PNG (`cICP` 9/16/0/1) with a measured `cLLI`, written by our own encoder ([research](../research/screenshots.md)).
+- **GPU pass timing** is `GpuTimings` JSON, written once a Frame was measured. Canned settings skip first-run dialogs.
+- **Goldens** are kept per renderer, never one threshold across GPUs ([testing-and-ci.md](testing-and-ci.md#screenshot-goldens)).
 
 ### `CaelithasEngine.Testing`
 
@@ -152,7 +157,8 @@ The Editor's own tests: panels build headless against fakes; the trimmed build c
 - Which console command syntax do both humans and agents find easiest?
 - Can "Copy as C#" be generated from Recipe metadata without reflection?
 - Should clients ever get write access, or only inspection?
-- Which screenshot comparison threshold avoids false failures across GPUs?
+- ~~Which screenshot comparison threshold avoids false failures across GPUs?~~ None: goldens per renderer, and CI compares lavapipe with lavapipe only ([testing-and-ci.md](testing-and-ci.md#screenshot-goldens)). FLIP stays a local, advisory cross-GPU check.
+- Should a watchdog end a run whose Frame hangs, past `--timeout`?
 
 ## Sources
 

@@ -166,6 +166,20 @@ public sealed partial class AssetLibrary : IDisposable
         return count;
     }
 
+    /// <summary>Queues file work that must not hold up a Frame, such as encoding and writing a screenshot, on a Streaming worker.</summary>
+    /// <remarks>
+    /// The work runs after the loads queued before it, below normal priority. It gets immutable inputs, touches no world,
+    /// GPU or window state, and reports back through something its owner polls, such as a handle. It catches its own
+    /// exceptions: one that escapes ends the process. <see cref="Dispose"/> runs every queued item before it returns.
+    /// </remarks>
+    /// <param name="work">The work, which catches its own exceptions.</param>
+    /// <exception cref="ObjectDisposedException">The library is disposed.</exception>
+    public void QueueFileWork(Action work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        _workers.Enqueue(work);
+    }
+
     /// <summary>Finishes the queued loads and stops the Streaming workers.</summary>
     public void Dispose()
     {

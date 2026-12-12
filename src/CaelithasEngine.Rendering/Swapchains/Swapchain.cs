@@ -116,6 +116,9 @@ public sealed unsafe partial class Swapchain : IDisposable
     /// <summary>The images' size in pixels; zero while the window is minimised.</summary>
     public int2 Extent { get; private set; }
 
+    /// <summary>Whether the images can be copied from, as screenshots need: the surface allows transfer-source usage.</summary>
+    public bool CanCopyFrom { get; private set; }
+
     /// <summary>How many images the swapchain holds.</summary>
     public int ImageCount => _images.Length;
 
@@ -303,7 +306,10 @@ public sealed unsafe partial class Swapchain : IDisposable
             images = Math.Min(images, capabilities.MaxImageCount);
         }
 
-        var usage = VkImageUsageFlags.ColorAttachmentBit | (capabilities.SupportedUsageFlags & VkImageUsageFlags.TransferDstBit);
+        // Transfer source for screenshots, transfer destination for blits; each only where the surface allows it.
+        var usage = VkImageUsageFlags.ColorAttachmentBit
+            | (capabilities.SupportedUsageFlags & (VkImageUsageFlags.TransferDstBit | VkImageUsageFlags.TransferSrcBit));
+        CanCopyFrom = (usage & VkImageUsageFlags.TransferSrcBit) != 0;
         var alpha = (capabilities.SupportedCompositeAlpha & VkCompositeAlphaFlagsKHR.OpaqueBitKHR) != 0
             ? VkCompositeAlphaFlagsKHR.OpaqueBitKHR
             : (VkCompositeAlphaFlagsKHR)((int)capabilities.SupportedCompositeAlpha & -(int)capabilities.SupportedCompositeAlpha);

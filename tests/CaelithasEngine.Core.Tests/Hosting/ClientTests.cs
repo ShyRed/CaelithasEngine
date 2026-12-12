@@ -66,7 +66,7 @@ public sealed class ClientTests
         using var host = StartClient([], new ScriptedInput(), [], "A");
         host.Client.Add(new ThrowingSystem(atFrame: 2));
 
-        var failure = Assert.Throws<InvalidOperationException>(host.App.Run);
+        var failure = Assert.Throws<InvalidOperationException>(() => host.App.Run());
 
         Assert.Equal(("Frame 2 failed", 2L), (failure.Message, host.Client.FramesRun));
     }

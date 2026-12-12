@@ -7,6 +7,7 @@ using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
+using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Timings;
@@ -48,6 +49,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly PipelineCache _pipelineCache = null!;
     private readonly OutputPass _output = null!;
     private readonly GraphPass _outputPass = null!;
+    private readonly ScreenshotReadback _screenshots = null!;
+    private GraphPass? _screenshotPass;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
@@ -82,6 +85,8 @@ public sealed unsafe partial class Renderer : IDisposable
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage);
             cleanup.Add(_output);
+            _screenshots = new ScreenshotReadback(Gpu, OutputImage, assets);
+            cleanup.Add(_screenshots);
             Graph.AddPass("scene clear", RenderPhase.Scene, ClearScene, this).Use(SceneTarget, ResourceAccess.ColorWrite);
             _outputPass = Graph.AddPass("output", RenderPhase.Output, OutputPass.Record, _output)
                 .Use(SceneTarget, ResourceAccess.Sampled)
@@ -167,6 +172,37 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>The wall-clock time from the start of <c>UseRendering()</c> to the first present returning; zero before it.</summary>
     public TimeSpan FirstPresentTime { get; private set; }
 
+    /// <summary>Saves the next Frame's output image, as the window shows it with the UI, as a PNG at <paramref name="path"/>.</summary>
+    /// <remarks>
+    /// <para>
+    /// 8-bit sRGB in SDR, 16-bit Rec. 2020 PQ with a <c>cICP</c> chunk in HDR (<see cref="Screenshot"/>). A pass at
+    /// <see cref="RenderPhase.Capture"/> copies the swapchain image into a buffer of the frame slot; two Frames later a
+    /// Streaming worker (<see cref="AssetLibrary.QueueFileWork"/>) encodes and writes the file. The Frame never waits, and only the copy costs GPU time. The pass joins the
+    /// graph at the first request, which compiles a new plan once and restarts <see cref="Timings"/>.
+    /// </para>
+    /// <para>Call it on the main thread. One request is served per Frame, in the order they came.</para>
+    /// </remarks>
+    /// <returns>A handle that finishes when the file is written, or with the reason it could not be.</returns>
+    /// <example>
+    /// <code>
+    /// var saved = renderer.TakeScreenshot("out/menu.png");
+    /// // Frames later: saved.IsWritten
+    /// </code>
+    /// </example>
+    public ScreenshotHandle TakeScreenshot(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!EnableScreenshots())
+        {
+            var refused = new ScreenshotRequest(path);
+            refused.Fail($"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {path} can't be taken.");
+            return new ScreenshotHandle(refused);
+        }
+
+        return _screenshots.Take(path);
+    }
+
     /// <summary>Waits for the GPU, stores the pipeline cache, then closes the graph's targets, the swapchain, the device and the window.</summary>
     public void Dispose()
     {
@@ -178,6 +214,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _disposed = true;
         Gpu.Device.WaitIdle();
         _pipelineCache.Save();
+        _screenshots.Dispose();
         _output.Dispose();
         _targets.Dispose();
         Timings.Dispose();
@@ -208,6 +245,9 @@ public sealed unsafe partial class Renderer : IDisposable
             Prepare(frame);
         }
 
+        _screenshots.Collect(frame.Slot);
+        _screenshots.Format = frame.Format;
+
         _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
@@ -219,6 +259,21 @@ public sealed unsafe partial class Renderer : IDisposable
             FirstPresentTime = TimeProvider.System.GetElapsedTime(_started);
             LogFirstPresent(_logger, FirstPresentTime.TotalMilliseconds);
         }
+    }
+
+    // Adds the screenshot pass once, if the swapchain can be copied from. Scripted Runs call it at Build, so the plan and
+    // the timings don't change in the middle of the run.
+    internal bool EnableScreenshots()
+    {
+        if (!MainSwapchain.CanCopyFrom)
+        {
+            return false;
+        }
+
+        _screenshotPass ??= Graph.AddPass("screenshot", RenderPhase.Capture, ScreenshotReadback.Record, _screenshots)
+            .Use(OutputImage, ResourceAccess.TransferSource)
+            .KeepAlive();
+        return true;
     }
 
     private static void ClearScene(in PassContext pass)

@@ -31,6 +31,7 @@ public sealed partial class Authority : IDisposable
     private readonly ILogger _logger;
     private readonly List<ITickSystem> _systems = [];
     private readonly long _tickLimit;
+    private readonly bool _runsSteps;
     private Thread? _thread;
     private ExceptionDispatchInfo? _failure;
     private int _state;
@@ -41,6 +42,7 @@ public sealed partial class Authority : IDisposable
         _game = game;
         _logger = logger;
         _tickLimit = tickLimit;
+        _runsSteps = (game.Roles & ProcessRoles.Client) == 0;
         TicksPerSecond = settings.TicksPerSecond;
         MaxCatchUpTicks = settings.MaxCatchUpTicks;
         TickDuration = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / TicksPerSecond);
@@ -210,6 +212,12 @@ public sealed partial class Authority : IDisposable
         var ran = 0;
         while (ran < count && !_game.Stopping.IsCancellationRequested)
         {
+            if (_runsSteps)
+            {
+                // Without a client, the Scripted Run's steps run before each Tick.
+                _game.ScriptedRun.Advance();
+            }
+
             var tick = new TickContext(_game, World, TicksRun, TickDuration);
             for (var i = 0; i < _systems.Count; i++)
             {
