@@ -1,0 +1,21 @@
+{
+  "files": [
+    {
+      "path": "engine/shaders/output.slang",
+      "kind": "shader",
+      "title": "Output pass shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Its AgX tonemapper follows Godot, three.js and Allen Pestaluky (all MIT); their notices ship as notices/CaelithasEngine.Rendering/AgX-LICENSE.txt.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/ui.slang",
+      "kind": "shader",
+      "title": "UI shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    }
+  ]
+}

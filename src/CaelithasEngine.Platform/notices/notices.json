@@ -1,0 +1,15 @@
+{
+  "notices": [
+    {
+      "title": "SDL and the code compiled into it",
+      "licence": "Zlib AND LicenseRef-HIDAPI AND BSD-3-Clause AND (MIT OR Unlicense) AND MIT AND LicenseRef-XSettings AND HPND AND HPND-sell-variant",
+      "copyright": "Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>",
+      "source": "https://github.com/libsdl-org/SDL",
+      "packages": { "Ahwoo.BRUTAL.Sdl": "2026.10.3", "Ahwoo.BRUTAL.Sdl.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.Sdl.Native/LICENSES/BRUTAL-SDL-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Sdl/LICENSES/BRUTAL-SDL-THIRD-PARTY-NOTICES.txt"
+      ]
+    }
+  ]
+}

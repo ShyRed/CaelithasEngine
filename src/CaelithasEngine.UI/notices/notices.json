@@ -1,0 +1,29 @@
+{
+  "notices": [
+    {
+      "title": "Dear ImGui, ImPlot and stb",
+      "licence": "MIT AND (MIT OR Unlicense)",
+      "copyright": "Copyright (c) 2014-2025 Omar Cornut",
+      "source": "https://github.com/ocornut/imgui",
+      "packages": {
+        "Ahwoo.BRUTAL.ImGui": "2026.10.3",
+        "Ahwoo.BRUTAL.ImGui.Native": "2026.10.3"
+      },
+      "files": [
+        "Ahwoo.BRUTAL.ImGui.Native/LICENSES/BRUTAL-IMGUI-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "ResX.NET",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2024 winscripter",
+      "source": "https://github.com/winscripter/resx-net",
+      "packages": {
+        "Ahwoo.BRUTAL.Localization": "2026.10.3"
+      },
+      "files": [
+        "Ahwoo.BRUTAL.Localization/LICENSES/BRUTAL-LOCALIZATION-THIRD-PARTY-NOTICES.txt"
+      ]
+    }
+  ]
+}

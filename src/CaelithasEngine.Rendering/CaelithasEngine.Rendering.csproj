@@ -22,7 +22,7 @@
 
   <!-- Engine-shipped Assets are embedded resources named assets/<Asset name> (ADR 0019), such as engine/shaders/output.slang. -->
   <ItemGroup>
-    <EmbeddedResource Include="assets/**" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="assets/**" Exclude="assets/provenance.json" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--

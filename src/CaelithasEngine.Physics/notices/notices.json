@@ -1,0 +1,15 @@
+{
+  "notices": [
+    {
+      "title": "Jolt Physics",
+      "licence": "MIT",
+      "copyright": "Copyright 2021 Jorrit Rouwe",
+      "source": "https://github.com/jrouwe/JoltPhysics",
+      "packages": { "Ahwoo.BRUTAL.Jolt": "2026.10.4", "Ahwoo.BRUTAL.Jolt.Native": "2026.10.4" },
+      "files": [
+        "Ahwoo.BRUTAL.Jolt.Native/LICENSES/BRUTAL-JOLT-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Jolt/LICENSES/BRUTAL-JOLT-THIRD-PARTY-NOTICES.txt"
+      ]
+    }
+  ]
+}

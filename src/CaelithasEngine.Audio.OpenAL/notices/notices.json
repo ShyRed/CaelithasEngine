@@ -1,0 +1,21 @@
+{
+  "notices": [
+    {
+      "title": "OpenAL Soft",
+      "licence": "LGPL-2.0-or-later AND BSD-3-Clause AND LicenseRef-PFFFT AND MIT",
+      "copyright": "OpenAL Soft contributors; built from unmodified source at commit dd4e07de0fe73d8c0326c4502f63e71da8ef268b",
+      "source": "https://github.com/kcat/openal-soft",
+      "dynamicLibrary": true,
+      "packages": { "Ahwoo.BRUTAL.OpenAl": "2026.10.3", "Ahwoo.BRUTAL.OpenAl.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/BRUTAL-OPENAL-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.OpenAl/LICENSES/BRUTAL-OPENAL-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/openal-soft-COPYING.txt",
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/openal-soft-BSD-3Clause.txt",
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/openal-soft-LICENSE-pffft.txt",
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/openal-soft-fmt-LICENSE.txt",
+        "Ahwoo.BRUTAL.OpenAl.Native/LICENSES/openal-soft-gsl-LICENSE.txt"
+      ]
+    }
+  ]
+}
