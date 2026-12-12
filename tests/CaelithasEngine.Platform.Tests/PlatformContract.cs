@@ -230,10 +230,11 @@ public abstract class PlatformContract
     {
         using var driver = Start();
         driver.Focus(true);
+        Poll(driver);
+        var pad = FreePad(driver.Platform, 0);
         driver.ConnectPad(PadType.XboxOne);
         driver.Window.StartTextInput(new TextInputArea(default, new int2(100, 20), 0));
         Poll(driver);
-        var pad = Enumerable.Range(0, PlayerInput.MaxPads).First(p => driver.Platform.Pad(p).IsConnected);
         var frame = 0;
 
         Allocations.AssertNone(() =>
