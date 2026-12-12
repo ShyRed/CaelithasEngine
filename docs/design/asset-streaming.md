@@ -29,7 +29,7 @@ Streaming is demand-driven. Each streamable (mesh Detail Level, texture mip, aud
 
 ## Packs
 
-A shipped game reads cooked Assets from Packs (`.cpack`): `PackWriter` writes them (`Cook`, slice 8b), `PackSource` reads them as an `IAssetSource`. Why not zip, and the layout: [ADR 0024](../adr/0024-packs-are-our-own-format.md).
+A shipped game reads cooked Assets from Packs (`.cpack`): `Cook` writes them with `PackWriter` ([asset-cook.md](asset-cook.md)), `PackSource` reads them as an `IAssetSource`. Why not zip, and the layout: [ADR 0024](../adr/0024-packs-are-our-own-format.md).
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ Cooked textures are KTX2, read by our own `Ktx2File`, not BRUTAL's libktx bindin
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Scope | BC1 to BC7; 2D, array or cubemap; every level stored; no supercompression or Zstandard | What `Cook` writes. BasisLZ transcodes at import, never at load ([assets.md](assets.md#formats)) |
+| Scope | BC1 to BC7; 2D, array or cubemap; every level stored; no supercompression or Zstandard | What `Cook` writes. BasisLZ transcodes at import, never at load ([asset-cook.md](asset-cook.md#source-formats)) |
 | Package | `Core`, beside Packs | No GPU code; `Cook`, `Rendering` and the fuzz harness all read it |
 | Streaming | Read the header and level index (at most 464 bytes), then each level's stored bytes on their own, decoded into the upload buffer | Levels are independent zstd frames and the smallest come first, so tail mips arrive first |
 | Errors | A damaged or unsupported file gives a reason, not an exception | Content errors fall back and log once in a running game |

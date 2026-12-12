@@ -1,6 +1,6 @@
 # Assets
 
-Status: names, handles, loose and embedded sources and the Asset Cache built (M1); the streaming scheduler, Packs and the KTX2 reader built (M2); import and residency designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
+Status: names, handles, loose and embedded sources and the Asset Cache built (M1); the streaming scheduler, Packs, the KTX2 reader and `Cook` built (M2); importers and residency designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
 
 An **Asset** is content the engine loads by name, from a file or from a **Generator**. Game code asks for a typed handle and gets it at once; the handle fills in when the data arrives. Compiled shaders and generated content are stored in the **Asset Cache** so they are built once, and large meshes and textures stream in by priority.
 
@@ -17,7 +17,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Audio format | WAV, Ogg Vorbis (NVorbis, AOT-safe), Opus. FLAC not in v1 | Small managed decoders, permissive licences |
 | Fonts | Static TTF/OTF, rasterised by Dear ImGui's stb_truetype | No natives to ship; FreeType's hinting is not needed at 18 px and up ([ui-kit.md](ui-kit.md#fonts-and-scale)) |
 | Shaders | Slang source, compiled to SPIR-V and cached | Slang is the engine's shading language |
-| Import vs cook | Dev imports on demand into the Asset Cache; shipping Packs cooked output | Fast iteration, fast load |
+| Import vs cook | Dev imports on demand into the Asset Cache; shipping Packs cooked output by `Cook` ([asset-cook.md](asset-cook.md)) | Fast iteration, fast load |
 | Cache key | `hash(producer id, producer version, input hashes, options)` | Same inputs mean same bytes |
 | Cache safety | Header-validated, tmp+rename, never fails a start, LRU budget, `--no-cache` | A cache is disposable |
 | Streaming | Priority by screen size, distance and Interest; per-frame decode and upload budgets ([asset-streaming.md](asset-streaming.md)) | Hitch-free |
@@ -42,14 +42,10 @@ An `IAssetSource` lists and reads bytes; sources are layered in order, first mat
 The default font and the BRUTAL logo are embedded resources named `assets/engine/…` in the package that owns them, read by `EmbeddedAssetSource`, which that package's Feature adds. They survive build, publish, single file and NativeAOT, and a loose file of the same name overrides them. `contentFiles` and `buildTransitive` copying were rejected ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md), [research](../research/asset-cache.md)).
 
 ### Formats
-- **Meshes**: glTF 2.0 and `.glb` through BRUTAL's Gltf loader, with MeshOptimizer meshlet building at cook time. Extensions supported: `KHR_materials_*` (PBR set), `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual`, `KHR_texture_transform`. Draco is not supported (to verify need). OBJ and FBX are a deliberate non-goal: FBX needs a proprietary SDK, so convert with an outside tool; a trivial OBJ importer may follow later.
-- **Textures**: cooked KTX2 with full mip chain, BC7 (colour), BC5 (normals), BC6H (HDR), zstd supercompressed per level, read one level at a time by our own `Ktx2File`, not BRUTAL's Ktx ([asset-streaming.md](asset-streaming.md#ktx2-textures)). Import accepts PNG, JPEG, HDR via Stb; EXR is not in v1. `Cook` encodes BC7 and BC5 with bc7enc_rdo (MIT or Unlicense; our own native build with `-ffp-contract=off`, so both OSes give the same bytes; never shipped), which beat libktx on PSNR ([research](../research/asset-import-toolchain.md)). libktx (BRUTAL.Ktx.Native, both OSes) transcodes `KHR_texture_basisu` sources to BC7 at import, never at load. Generated textures use a GPU BC7/BC5 encoder (to verify).
-- **Audio**: WAV (own parser), Ogg Vorbis through NVorbis (MIT, managed, AOT-safe on both OSes), Opus (Concentus-class C# decoder; to verify). `Cook` validates Ogg and keeps its bytes; the M6 run-time decoder is ShyRed.NVorbis, a fork that allocates nothing per packet. FLAC is import-only if added later.
-- **Fonts**: static TTF and OTF (stb_truetype reads no variable-font axes), loaded into ImGui's dynamic atlas. The Skin's sizes are pre-warmed when it loads ([ui-kit.md](ui-kit.md#fonts-and-scale)).
-- **Shaders**: `.slang` source, SPIR-V output cached; shipping builds can include precompiled SPIR-V.
+Meshes are glTF 2.0, textures KTX2 cooked from PNG, JPEG or HDR, audio WAV, Ogg Vorbis or Opus, fonts static TTF or OTF, and shaders Slang (table above). What each format supports and which tool imports it: [asset-cook.md](asset-cook.md#source-formats).
 
 ### Import and cook
-In dev, `Load` of a source file imports it on demand: decode, validate, convert to the renderer's layout (meshlets, mip chain, BC compression), and store the result in the Asset Cache keyed by (importer id, importer version, source file hash, options). Second launch loads the cooked result. `tools/CaelithasEngine.Cook` (a CLI over the same importers) cooks a whole folder into Packs for shipping and has a `--check` staleness mode that tests run. Shipping builds contain cooked data only and no importers (trimmed), so import code never runs on players' machines.
+In dev, `Load` of a source file imports it on demand: decode, validate, convert to the renderer's layout (meshlets, mip chain, BC compression), and store the result in the Asset Cache keyed by (importer id, importer version, source name, settings, source content hash). Second launch loads the cooked result. `tools/CaelithasEngine.Cook` runs the same importers over a whole folder into a Pack for shipping, records what it cooked in a committed `cook.lock.json`, and has a `--check` mode CI runs; its decisions are in [asset-cook.md](asset-cook.md). Shipping builds contain cooked data only and no importers (trimmed), so import code never runs on players' machines.
 
 ### Asset Cache
 - **Key** (`AssetCacheKeyBuilder`): SHA-256 (128 bits kept) of a key format version, section, producer id, producer version, then every input, each tagged with its kind and length so no two input lists collide. Never pointers, absolute paths or timestamps. Layout `<section>/<hash[0:2]>/<hash>`, immutable once written. A golden test pins the format.
