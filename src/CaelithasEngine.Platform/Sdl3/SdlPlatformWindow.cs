@@ -13,6 +13,7 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
     private int _textLength;
     private bool _displayStale = true;
     private bool _disposed;
+    private bool _cursorVisible = true;
 
     public SdlPlatformWindow(SdlPlatform owner, SdlWindow handle, PlatformSettings settings)
     {
@@ -49,6 +50,30 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
     public float2 MousePosition { get; private set; }
 
     public bool HasMouse { get; private set; }
+
+    // SDL3 shows or hides the cursor for the whole app; the engine has one main window.
+    public bool IsCursorVisible
+    {
+        get => _cursorVisible;
+        set
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (value == _cursorVisible)
+            {
+                return;
+            }
+
+            _cursorVisible = value;
+            if (value)
+            {
+                Sdl.Mouse.ShowCursor();
+            }
+            else
+            {
+                Sdl.Mouse.HideCursor();
+            }
+        }
+    }
 
     public bool IsTextInputActive { get; private set; }
 

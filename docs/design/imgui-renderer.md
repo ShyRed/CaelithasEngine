@@ -15,7 +15,7 @@ How Dear ImGui reaches the screen: our own renderer ([ADR 0011](../adr/0011-own-
 | Uploads | Copies and barriers recorded in the Frame's command buffer before the draws | No queue idle, unlike the stock Vulkan backend |
 | Buffers | Vertices, indices and staging in persistent mapped buffers per frame in flight, grown by doubling | Nothing to wait for; no allocation per Frame |
 | Input | A thin adapter over `Client.Events` and `IWindow`, not a port of `imgui_impl_sdl3` | One device path for Actions and ImGui, and the fake platform tests both |
-| Fonts | The 1.92 dynamic atlas; the Skin's sizes are baked when the Skin loads (slice 9) | A size's first use rasterises on the main thread in that Frame |
+| Fonts | The 1.92 dynamic atlas; the Skin's sizes are pre-warmed when the Skin loads ([ui-kit.md](ui-kit.md#fonts-and-scale)) | A size's first use rasterises on the main thread in that Frame |
 
 ## The seam and the order
 
@@ -51,7 +51,10 @@ The atlas starts at 512 x 128. A size used for the first time is rasterised on t
 - The mouse position once per Frame, or "no mouse" while it is outside the window. A click and a move in one Frame are seen at the final position. ImGui's trickled input queue still keeps press and release in order.
 - Letters by the layout's label (`IPlatform.KeyLabel`), so ImGui's Ctrl+Z follows AZERTY. A release sends the key its press sent, even if the layout changed in between. The other keys go by position. Modifier keys also send ImGui's `Mod` keys.
 - Gamepads merged across connected pads, after the Actions' own dead zones (`AxisChain.Apply`). `NavEnableGamepad` and `NavEnableKeyboard` are on.
+- The **Active Device** (slice 9): while the kit shows a Screen, the mouse position reaches ImGui only while the mouse is the Active Device, and the host sets `IWindow.IsCursorVisible` to match. With no Screen, both are left alone ([ui-kit.md](ui-kit.md#focus-and-the-active-device)). Escape never clears focus, the nav cursor stays on after a click, and pad and Ctrl+Tab window cycling are off, so a Screen keeps its focus.
 - Text from `IWindow.Text`. When ImGui wants text input, the host starts the window's text input at ImGui's IME rectangle, and stops it when ImGui no longer wants it.
+
+The host resets `ImString.SharedStorage` at the start of every Frame. BRUTAL's `ImString` copies `char` text into that shared arena and never frees it, so without the reset a long-running UI fills it and throws after about 8 million characters.
 
 Not wired yet: mouse cursor shapes and the clipboard (the platform has no API for them), native draw callbacks (skipped, except "reset render state"), and multi-viewport (the Editor milestone).
 
@@ -61,11 +64,11 @@ Not wired yet: mouse cursor shapes and the clipboard (the platform has no API fo
 - `UiPassTests` (Gpu): a fake source draws two lists with an offset, a scissor and a one-texel update; the read-back pixels match hand-worked premultiplied blending.
 - `ImGuiFeatureTests` (Gpu): the demo window for 61 Frames through `UseImGui()`, with zero validation errors including synchronization, zero allocations, and the `ui` pass timed.
 - `Ui.ImGuiDemo` (bench): the CPU cost of one Frame of the demo window.
+- Font cost (slice 9): loading the Skin font and pre-warming printable ASCII and Latin-1 at two sizes takes about 2 ms, once per Skin, scale or window-height change (`Ui.SkinLoad` minus `Ui.NewContext`). The kit draws only those two sizes, so a menu Frame never rasterises a pre-warmed glyph.
 - Measured numbers: [slice 8 result](../plans/m1-slices-rendering-and-ui.md#8-imgui-renderer).
 
 ## Open questions
 
 - The pass keeps its own bindless table; [rendering.md](rendering.md) plans one global update-after-bind set. Merge them when the scene's bindless set lands.
-- Font upload cost on a size's first use, and whether baking at Skin load covers every size the kit uses. Measure in slice 9.
 - A UI wider than 8 bits, if a Skin wants markers brighter than paper white.
 - Cursor shapes and the clipboard, once the platform exposes them.

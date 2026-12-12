@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>Dear ImGui with the engine's own HDR renderer, UI kit, Light and Dark Skins, gamepad navigation, Glyphs and on-screen keyboard.</Description>
+    <!-- The code is MIT; the embedded default font, Noto Sans, is under the SIL OFL 1.1 (ADR 0021). -->
+    <PackageLicenseExpression>MIT AND OFL-1.1</PackageLicenseExpression>
   </PropertyGroup>
 
   <ItemGroup>
@@ -9,6 +11,12 @@
 
   <ItemGroup>
     <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
+  </ItemGroup>
+
+  <!-- Engine Assets travel inside the assembly (ADR 0019): the default Skin font and its licence notice.
+       provenance.json records where each one came from (ADR 0021) and is not an Asset itself. -->
+  <ItemGroup>
+    <EmbeddedResource Include="assets/**" Exclude="assets/provenance.json" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- The benchmark tool builds ImGui headless on the fake platform, as the tests do. -->

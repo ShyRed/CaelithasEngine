@@ -150,6 +150,18 @@ public sealed class ImGuiHostTests : IDisposable
         Assert.True(keys.FocusLost);
     }
 
+    // Regression: text passed as char spans goes through BRUTAL's ImString arena (about 8 MB), which only a reset
+    // empties. The host never reset it, so a menu ran out after some minutes of Frames.
+    [Fact]
+    public void Build_TextFromCharSpansOverManyFrames_KeepsWorking()
+    {
+        _imgui.Add(new LongText());
+
+        RunFrames(200);
+
+        Assert.Equal(200, _imgui.FramesBuilt);
+    }
+
     [Fact]
     public void Build_DemoWindowFrame_AllocatesNothing()
     {
@@ -225,6 +237,19 @@ public sealed class ImGuiHostTests : IDisposable
             A = ImGui.IsKeyDown(ImGuiKey.A);
             Alt = ImGui.IsKeyDown(ImGuiKey.LeftAlt);
             FocusLost = ImGui.GetIO().AppFocusLost;
+        }
+    }
+
+    // 64 K characters of text a Frame, as a char span: 200 Frames pass more through the arena than it holds.
+    private sealed class LongText : IImGuiDrawer
+    {
+        private static readonly string Text = new('x', 64 * 1024);
+
+        public void Draw()
+        {
+            ImGui.Begin("long"u8);
+            ImGui.Text(Text.AsSpan());
+            ImGui.End();
         }
     }
 

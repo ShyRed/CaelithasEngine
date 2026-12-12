@@ -1,0 +1,203 @@
+using Brutal.ImGuiApi;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.UI;
+
+/// <summary>The UI kit: the Screens a game shows and the controls they draw with, styled only by the <see cref="Skin"/>.</summary>
+/// <remarks>
+/// <para>
+/// <c>UseImGui()</c> creates it on the main thread, which owns it; reach it as <c>game.Ui</c>. Each Frame it draws the
+/// top Screen over the whole window, in one column, and calls <see cref="IScreen.Draw"/> with itself. Controls are
+/// immediate-mode: a Screen calls them every Frame and they report what the player did.
+/// </para>
+/// <para>
+/// The kit keeps the usability rules (ui-and-input.md): every control is reachable with a pad, the keyboard or the
+/// mouse; focus is always on a control and always drawn; Back closes the Screen or dialog and focus returns to the
+/// control that opened it; the cursor hides while a pad or keys are in use; text is at least 18 px tall.
+/// </para>
+/// <para>
+/// A Frame allocates nothing: pass labels as constants or cached strings, never strings built per Frame. Text after
+/// <c>##</c> in a label is hidden and only tells two controls with the same text apart.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// sealed class MainMenu : IScreen
+/// {
+///     static readonly Dialog Quit = new("Quit the game?") { Confirm = "Quit", IsDestructive = true };
+///     readonly SettingsScreen _settings = new();
+///
+///     public void Draw(Ui ui)
+///     {
+///         ui.Title("Main menu");
+///         if (ui.Button("Play")) StartGame();
+///         if (ui.Button("Settings")) ui.Show(_settings);
+///         if (ui.Button("Quit")) ui.Open(Quit);
+///         if (ui.Dialog(Quit) == DialogAnswer.Confirmed) QuitGame();
+///     }
+/// }
+///
+/// game.Ui.Show(new MainMenu());
+/// </code>
+/// </example>
+public sealed unsafe partial class Ui
+{
+    // Rule 7 (research/ui-accessibility.md, section 2): body text is never under 18 px, and is at least this share of
+    // the window height at a desk, or on the couch once a pad has been used.
+    private const float MinimumBodyHeight = 18f;
+    private const float DeskShare = 0.017f;
+    private const float CouchShare = 0.024f;
+
+    // SkinMetrics are in pixels at this body height.
+    private const float ReferenceBodyHeight = 18f;
+
+    private readonly ImGuiHost _host;
+    private readonly List<ScreenEntry> _screens = [];
+    private readonly Dictionary<SkinFont, LoadedFont> _fonts = [];
+    private Skin _skin = Skin.Dark;
+    private float _scale = 1f;
+    private bool _swapConfirmAndBack;
+    private Change _pending;
+    private IScreen? _pendingScreen;
+    private bool _drawing;
+
+    internal Ui(ImGuiHost host)
+    {
+        _host = host;
+        host.Add(new Drawer(this));
+    }
+
+    private enum Change
+    {
+        None,
+        Show,
+        Back,
+        Close,
+    }
+
+    /// <summary>The Screen on top, which the kit draws; null before the first <see cref="Show"/>.</summary>
+    public IScreen? Current => _screens.Count == 0 ? null : _screens[^1].Screen;
+
+    /// <summary>The look of every Screen. Setting it bakes the new font sizes in the next Frame. Default: <see cref="Skin.Dark"/>.</summary>
+    public Skin Skin
+    {
+        get => _skin;
+        set => _skin = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>The player's UI scale on top of the automatic size, from 0.75 to 2. Text never drops below 18 px.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is outside 0.75 to 2.</exception>
+    public float Scale
+    {
+        get => _scale;
+        set
+        {
+            if (!(value is >= 0.75f and <= 2f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "UI scale goes from 0.75 (75%) to 2 (200%).");
+            }
+
+            _scale = value;
+        }
+    }
+
+    /// <summary>Whether the pad's East button confirms and South goes back, as some players expect. Default: false.</summary>
+    public bool SwapConfirmAndBack
+    {
+        get => _swapConfirmAndBack;
+        set => _swapConfirmAndBack = value;
+    }
+
+    /// <summary>Whether moving past the last control of a Screen's column goes to the first, and back. Default: true.</summary>
+    public bool WrapsFocus { get; set; } = true;
+
+    /// <summary>The kind of device the player used last. While a Screen is shown and it is not the mouse, the cursor hides and hover is off.</summary>
+    public ActiveDevice ActiveDevice => _host.Input.ActiveDevice;
+
+    /// <summary>Shows <paramref name="screen"/> on top, with focus on its first control. Back returns to the one below.</summary>
+    /// <remarks>Called while a Screen draws, it takes effect after this Frame's Screen is drawn.</remarks>
+    public void Show(IScreen screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        _pending = Change.Show;
+        _pendingScreen = screen;
+        if (!_drawing)
+        {
+            ApplyPending();
+        }
+    }
+
+    /// <summary>Closes the Screen on top and returns focus to the control that showed it. The first Screen stays.</summary>
+    /// <remarks>The kit calls it when the player presses Back (B or Escape) with no dialog or dropdown open.</remarks>
+    public void Back()
+    {
+        _pending = Change.Back;
+        if (!_drawing)
+        {
+            ApplyPending();
+        }
+    }
+
+    /// <summary>Closes every Screen, for gameplay. The kit draws nothing and gives the cursor back to the game as it was before the first Screen.</summary>
+    /// <remarks>Called while a Screen draws, it takes effect after this Frame's Screen is drawn.</remarks>
+    public void Close()
+    {
+        _pending = Change.Close;
+        if (!_drawing)
+        {
+            ApplyPending();
+        }
+    }
+
+    private void ApplyPending()
+    {
+        switch (_pending)
+        {
+            case Change.Show:
+                if (_screens.Count > 0)
+                {
+                    _screens[^1] = _screens[^1] with { Focus = _focus };
+                }
+
+                _screens.Add(new ScreenEntry(_pendingScreen!, default));
+                EnterScreen(default);
+                break;
+            case Change.Back when _screens.Count > 1:
+                _screens.RemoveAt(_screens.Count - 1);
+                EnterScreen(_screens[^1].Focus);
+                break;
+            case Change.Close:
+                _screens.Clear();
+                EnterScreen(default);
+                break;
+        }
+
+        _host.Input.OwnsPointer = _screens.Count > 0;
+
+        _pending = Change.None;
+        _pendingScreen = null;
+    }
+
+    private void EnterScreen(ImGuiID focus)
+    {
+        _wantFocus = focus;
+        _focusFirst = true;
+        _focus = default;
+        _dialog = null;
+    }
+
+    private readonly record struct ScreenEntry(IScreen Screen, ImGuiID Focus);
+
+    private readonly record struct LoadedFont(ImFontPtr Font)
+    {
+        // Body text height per pixel of ImGui font size, measured from the glyphs once the font is first used.
+        public float GlyphRatio { get; init; }
+    }
+
+    // Draws the kit first among the host's drawers, inside the UI pass.
+    private sealed class Drawer(Ui ui) : IImGuiDrawer
+    {
+        [HotPath]
+        public void Draw() => ui.DrawFrame();
+    }
+}

@@ -67,6 +67,9 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         client.Add(new MissedInput(this));
     }
 
+    // The input adapter, for the kit's Active Device.
+    internal ImGuiInput Input => _input;
+
     /// <summary>How many Frames ImGui has built.</summary>
     public long FramesBuilt { get; private set; }
 
@@ -111,6 +114,9 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _thread = Environment.CurrentManagedThreadId;
         Use();
+
+        // Text passed to ImGui as strings or char spans lives in BRUTAL's ImString arena for one Frame at most.
+        ImString.SharedStorage.Reset();
         var io = ImGui.GetIO();
         var now = _time.GetTimestamp();
 

@@ -1,6 +1,6 @@
 # UI and input
 
-Status: designed; Actions and Platform built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
+Status: designed; Actions, Platform and the UI kit built (M1) · Packages: `CaelithasEngine.UI` (ImGui, UI kit, Skins), `CaelithasEngine.Platform` (windows, displays, devices), `CaelithasEngine.Core` (**Actions**, headless)
 
 A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGui with custom controls and a Skin that owns all styling. Every screen works with mouse, keyboard and gamepad, shows the right **Glyphs**, stays readable in HDR, and can be placed on a VR panel. Gameplay code reads **Actions**, never devices.
 
@@ -10,7 +10,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 | --- | --- | --- |
 | Toolkit | Dear ImGui docking branch plus a UI kit ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)) | One toolkit for Editor and game |
 | Renderer | Our own ImGui renderer: dynamic rendering, bindless textures, UI composited at paper white by the final pass | BRUTAL's backend needs a render pass and caps at SDR white |
-| Skin | Palette + metrics + fonts. Light, Dark, High Contrast ship | Editor is usable bright or dark out of the box |
+| Skin | Palette + metrics + font. Light and Dark built, High Contrast designed ([ui-kit.md](ui-kit.md)) | Editor is usable bright or dark out of the box |
 | Styling | Screens never push styles, colours or sizes | Pad focus and readability come free |
 | Platform | SDL3 through BRUTAL's bindings ([ADR 0020](../adr/0020-sdl3-for-platform.md)) | Pad types and IME placement; GLFW has neither |
 | Input | Devices → bindings → **Actions** in Core | Headless tests and Dedicated Servers use Actions too |
@@ -53,31 +53,9 @@ Built in M1 (`CaelithasEngine.Core.Actions`; mechanics in the XML docs of `Playe
 - Keycaps show the key's name for the player's keyboard layout (platform layout lookup), not the QWERTY position.
 - Prompts are written once as `"{Interact} Open"`; the formatter swaps the marker for a Glyph run and caches the result per (string, device family, language).
 
-### UI kit on ImGui
+### UI kit and Skins
 
-- **Skin** = palette + metrics (spacing, radii, row heights, focus ring width) + fonts. Ships as Light, Dark and High Contrast. A game supplies its own Skin as one C# object; the Editor uses the user's pick, default Dark.
-- The kit exposes `Ui.Button`, `Ui.Toggle`, `Ui.Slider`, `Ui.Dropdown`, `Ui.List`, `Ui.Dialog`, `Ui.Tooltip`, `Ui.Tabs`, `Ui.Prompt` and others. Each is a custom ImGui control that draws from the Skin and registers a **focus twin** for pad navigation. A **Screen** is a type that implements `IScreen`; raw `ImGui.*` calls inside one are flagged by `CE0008`.
-- Art is optional: Skins draw with flat shapes by default; a Skin may add nine-slice textures for panels and buttons.
-- Colours are authored in sRGB and stay sRGB: the UI target is sRGB-encoded and the final pass linearises it ([imgui-renderer.md](imgui-renderer.md#colour)).
-
-### Usability rules
-
-The kit enforces these, and the gallery CLI checks them.
-
-1. Keyboard, pad and mouse reach every action; every mouse affordance has a focus twin.
-2. A confirms, B goes back, everywhere. Focus is visible from the first frame and restored when a dialog closes.
-3. Hover never moves pad focus. The cursor hides while a pad is in use.
-4. Destructive actions need a hold (0.6 s, with a progress ring) or a dialog with Cancel focused.
-5. Tooltip content also appears in a fixed details area, because pads cannot hover.
-6. A pad on-screen keyboard opens for text fields.
-7. Minimum body text 18 px at 1280x800; larger scale by setting.
-8. Contrast 7:1 for text and 3:1 for marks, unit tested for every Skin.
-9. Motion 150-200 ms eased; instant under reduced motion.
-10. UI budget 0.2 ms GPU and 0.5 ms CPU; no per-frame allocations (allocation tests).
-
-### Fonts and scale
-
-The sizes the Skin names are baked when the Skin loads: ImGui 1.92 rasterises a size's first use on the main thread and uploads it in that Frame. UI scale is `Auto` (from display DPI and window height) or manual, from 75% to 200%. Digits use fixed advance so changing numbers do not shake layout. Fallback fonts cover CJK and symbols on demand, in the same dynamic atlas.
+The kit, the Skins, focus and the Active Device, fonts and scale, and the usability rules are in [ui-kit.md](ui-kit.md). In short: a **Screen** implements `IScreen.Draw(Ui)` and calls only kit controls, each a custom ImGui control that draws from the Skin and registers a **focus twin**. Art is optional: Skins draw flat shapes, and a Skin may add nine-slice textures later. Colours are authored in sRGB and stay sRGB: the UI target is sRGB-encoded and the final pass linearises it ([imgui-renderer.md](imgui-renderer.md#colour)).
 
 ### Strings and localisation
 
@@ -93,7 +71,7 @@ ImGui platform windows serve the Editor: panels can leave the main window. Each 
 
 ### VR UI
 
-In VR, screens render into world-space panels (a quad texture per panel, 1:1 pixel density at 1.5 m). The tracked controller's pointer ray hits the panel; the hit point becomes the mouse position and the trigger becomes click. Focus navigation still works with thumbstick, so rules 1-3 hold. Panels follow the head only on request, to avoid sickness (VR rendering is in [rendering.md](rendering.md)).
+In VR, screens render into world-space panels (a quad texture per panel, 1:1 pixel density at 1.5 m). The tracked controller's pointer ray hits the panel; the hit point becomes the mouse position and the trigger becomes click. Focus navigation still works with thumbstick, so rules 1-3 ([ui-kit.md](ui-kit.md#usability-rules)) hold. Panels follow the head only on request, to avoid sickness (VR rendering is in [rendering.md](rendering.md)).
 
 ### VR input
 
@@ -123,13 +101,15 @@ character.Move(input.Value(Gameplay.Move));      // dead zones already applied
 input.Push(Menu.Map);                            // context stack
 
 // UI: the kit only. No styles in screens.
-void Draw(Ui ui, SettingsScreen s)
+sealed class AudioScreen(AudioSettings s) : IScreen
 {
-    if (ui.Window("Audio"))
+    public void Draw(Ui ui)
     {
-        ui.Slider("Master", ref s.Master, 0, 1, tip: Str.MasterTip);
+        ui.Title("Audio");
+        ui.Slider("Master", ref s.Master, 0, 1, step: 0.05f);
+        ui.Tooltip("Volume of everything.");     // also shown in the details strip for pads
         ui.Toggle("Subtitles", ref s.Subtitles);
-        ui.Prompt("{Back} Close");               // Glyph marker, formatted once
+        if (ui.Button("Done")) ui.Back();
     }
 }
 ```
@@ -138,8 +118,8 @@ void Draw(Ui ui, SettingsScreen s)
 
 - BRUTAL's ImGui bindings pass the text of `BulletText`, `LabelText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like to printf as its format; of the plain text calls, `Text` is the unformatted one. The kit shows text through `Text` or a literal `"%s"` format. `CE0005` flags any other text passed to the raw calls, so chat, names and model output never become a format.
 - ImGui colours are sRGB; feeding them to a linear target looks washed out. The UI target is sRGB-encoded, so they go in unconverted.
-- A font size's first use rasterises glyphs on the main thread in that Frame. Bake the Skin's sizes when it loads.
-- Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.
+- A font size's first use rasterises glyphs on the main thread in that Frame. The kit bakes the Skin's sizes when it loads.
+- Hover moving pad focus makes menus jump. The mouse counts only after it travels 4 px, and ImGui sees no mouse while another device is active.
 - Steam Input shows the game an Xbox pad. SDL3 reads Steam's real type, so call `SteamAPI_InitEx` before `SDL_Init`.
 - Window focus loss leaves keys "held". Actions release all held inputs on focus loss.
 
