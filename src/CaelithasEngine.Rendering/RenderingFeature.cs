@@ -1,6 +1,8 @@
 using System.Text.Json.Serialization;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering;
@@ -14,6 +16,16 @@ public sealed record RenderingSettings
 
     /// <summary>Part of the name of the GPU to render with, such as "RTX"; empty for the best one.</summary>
     public string Device { get; init; } = "";
+
+    /// <summary>The curve from scene light to the display. Defaults to <see cref="Tonemapper.AgX"/>, adapted to the display's peak.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<Tonemapper>))]
+    public Tonemapper Tonemapper { get; init; } = Tonemapper.AgX;
+
+    /// <summary>The brightness of SDR white and the UI in HDR, in nits; 0 to use the display's, or 203 where the OS has none.</summary>
+    public float PaperWhiteNits { get; init; }
+
+    /// <summary>The display's peak in HDR, in nits; 0 to use the display's, or 1000 where the OS has none.</summary>
+    public float PeakNits { get; init; }
 }
 
 /// <summary>How the game sets up rendering in code.</summary>
@@ -26,10 +38,11 @@ public sealed record RenderingOptions
     public bool Validation { get; init; }
 }
 
-/// <summary>Opens the main window, chooses the GPU and presents a Frame into the window's swapchain at the end of each Frame.</summary>
+/// <summary>Opens the main window, chooses the GPU and renders the render graph into the window's swapchain each Frame.</summary>
 /// <remarks>
-/// Requires <c>UsePlatform()</c>, which polls the window. Start opens the main window through the Platform, creates the
-/// Vulkan device and the window's swapchain, and adds the Frame System that presents. Game code reaches the
+/// Requires <c>UsePlatform()</c>, which polls the window, and <c>UseAssets()</c>, whose Asset Cache keeps compiled shaders
+/// and the pipeline cache. Start opens the main window through the Platform, creates the Vulkan device, the window's
+/// swapchain and the render graph, and adds the Frame System that renders. Game code reaches the
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
 /// acceptable GPU.
 /// </remarks>
@@ -43,7 +56,11 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     public override ProcessRoles Roles => ProcessRoles.Client;
 
     /// <inheritdoc/>
-    protected override void Validate(FeatureCheck check) => check.Require<PlatformFeature>("UsePlatform()");
+    protected override void Validate(FeatureCheck check)
+    {
+        check.Require<PlatformFeature>("UsePlatform()");
+        check.Require<AssetsFeature>("UseAssets()");
+    }
 
     /// <inheritdoc/>
     protected override void Start(GameContext game)
@@ -55,15 +72,15 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
             chosen = chosen with { Validation = true };
         }
 
-        var renderer = new Renderer(game.Platform, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"));
+        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"));
         game.Services.Add(renderer);
-        game.Client.Add(new PresentSystem(renderer));
+        game.Client.Add(new RenderSystem(renderer));
     }
 
-    private sealed class PresentSystem(Renderer renderer) : IFrameSystem
+    private sealed class RenderSystem(Renderer renderer) : IFrameSystem
     {
         [Core.Analysis.HotPath]
-        public void Frame(in FrameContext frame) => renderer.PresentFrame();
+        public void Frame(in FrameContext frame) => renderer.RenderFrame();
     }
 }
 
@@ -76,6 +93,7 @@ public static class RenderingFeatures
     /// using var app = EngineApp.CreateBuilder(args)
     ///     .UseClient(Menu.Map)
     ///     .UsePlatform()
+    ///     .UseAssets()
     ///     .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Caelithas" } })
     ///     .Build();
     /// app.Run();

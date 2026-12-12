@@ -40,7 +40,8 @@ public readonly record struct OutputSettings(OutputEncoding Encoding, float Pape
 /// the headroom and the outset matrix, back to Rec. 709. The matrices are three.js's (MIT). The curve is Allen
 /// Pestaluky's (published under MIT, 2025): a toe <c>x^c / (x^c + a)</c> that keeps 0.18 at 0.18, joined at 0.18
 /// to a shoulder that reaches the headroom at 16.29 × headroom, so the midtones are the same at every peak. Written
-/// from the published description; Blender's code (GPL) was not used.
+/// from the published description; Blender's code (GPL) was not used. MIT notices: Copyright (c) 2025 Allen Pestaluky;
+/// Copyright (c) 2010-2025 three.js authors; Copyright (c) 2014-present Godot Engine contributors.
 /// </para>
 /// </remarks>
 public static class OutputColor

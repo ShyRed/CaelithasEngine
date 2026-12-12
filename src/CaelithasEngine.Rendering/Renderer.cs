@@ -1,64 +1,136 @@
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Output;
+using CaelithasEngine.Rendering.Pipelines;
+using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Timings;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
 
-/// <summary>The renderer: the GPU, the main window and its swapchain, presented once per Frame.</summary>
+/// <summary>The renderer: the GPU, the main window and its swapchain, and the render graph that draws each Frame.</summary>
 /// <remarks>
-/// Created by <c>UseRendering()</c> on the main thread, which owns it. Until the render graph lands (M1 slice 7) a Frame
-/// clears the main window to black and presents it, which proves the device, the swapchain and their recreation. The
-/// Frame System that presents runs in the order <c>UseRendering()</c> started.
+/// <para>
+/// Created by <c>UseRendering()</c> on the main thread, which owns it. It declares the scene target (FP16, linear,
+/// 1.0 = paper white), the UI target (RGBA8, sRGB-encoded, premultiplied alpha) and the swapchain image in
+/// <see cref="Graph"/>, with two passes: a scene clear and the final pass, which tonemaps, composites the UI at paper
+/// white and encodes for the swapchain. Features add their passes to <see cref="Graph"/>; the order comes from their
+/// <see cref="RenderPhase"/>, not from the order Features start.
+/// </para>
+/// <para>
+/// Each Frame acquires, walks the plan (compiled again only when the graph changed), submits and presents, and
+/// allocates nothing. A new plan or a new swapchain size waits for the GPU to go idle and resolves the pooled targets.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
 /// var renderer = game.Rendering;
 /// renderer.Hdr = HdrMode.Sdr;   // recreates the swapchain before the next Frame
+/// renderer.Graph.AddPass("ui", RenderPhase.Ui, static (in PassContext p) => { /* draw */ })
+///     .Use(renderer.UiTarget, ResourceAccess.ColorWrite);
 /// </code>
 /// </example>
 public sealed unsafe partial class Renderer : IDisposable
 {
     private readonly ILogger _logger;
+    private readonly RenderingSettings _settings;
+
     // A cost, not game time: measured on the real clock even when a test fakes the app's TimeProvider.
     private readonly long _started = TimeProvider.System.GetTimestamp();
+    private readonly GraphImages _images = new();
+    private readonly RenderTargets _targets = null!;
+    private readonly PipelineCache _pipelineCache = null!;
+    private readonly OutputPass _output = null!;
+    private readonly GraphPass _outputPass = null!;
+    private RenderPlan _plan = null!;
+    private int _preparedVersion = -1;
+    private int _preparedGeneration;
     private bool _disposed;
 
-    internal Renderer(IPlatform platform, RenderingOptions options, RenderingSettings settings, ILogger logger)
+    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, RenderingSettings settings, ILogger logger)
     {
         _logger = logger;
+        _settings = settings;
+        var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
+        assets.AddSource(engineAssets);
+        var shader = new ShaderCompiler([engineAssets], assets.Cache, logger).Compile(OutputPass.Shader);
+
         MainWindow = platform.CreateWindow(options.MainWindow);
+        var cleanup = new List<IDisposable> { MainWindow };
         try
         {
             Gpu = GpuDevice.Create(
                 platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device }, logger);
-            try
-            {
-                MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
-            }
-            catch
-            {
-                Gpu.Dispose();
-                throw;
-            }
+            cleanup.Add(Gpu);
+            MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
+            cleanup.Add(MainSwapchain);
+            _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
+            cleanup.Add(_pipelineCache);
+            Timings = CreateTimings(Gpu);
+            cleanup.Add(Timings);
+            _targets = new RenderTargets(Gpu);
+            cleanup.Add(_targets);
+
+            SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
+            UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
+            OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
+            _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage);
+            cleanup.Add(_output);
+            Graph.AddPass("scene clear", RenderPhase.Scene, ClearScene, this).Use(SceneTarget, ResourceAccess.ColorWrite);
+            _outputPass = Graph.AddPass("output", RenderPhase.Output, OutputPass.Record, _output)
+                .Use(SceneTarget, ResourceAccess.Sampled)
+                .UseIfWritten(UiTarget, ResourceAccess.Sampled)
+                .Use(OutputImage, ResourceAccess.ColorWrite);
+            Compile();
         }
         catch
         {
-            MainWindow.Dispose();
+            // Nothing was submitted yet, so nothing to wait for.
+            for (var i = cleanup.Count - 1; i >= 0; i--)
+            {
+                cleanup[i].Dispose();
+            }
+
             throw;
         }
     }
 
     /// <summary>The Vulkan device rendering runs on.</summary>
-    public GpuDevice Gpu { get; }
+    public GpuDevice Gpu { get; } = null!;
 
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
 
     /// <summary>The main window's swapchain.</summary>
-    public Swapchain MainSwapchain { get; }
+    public Swapchain MainSwapchain { get; } = null!;
+
+    /// <summary>The Frame's GPU work. Add passes to it; the plan is compiled again before the next Frame.</summary>
+    public RenderGraph Graph { get; } = new();
+
+    /// <summary>The plan the Frames run, compiled from <see cref="Graph"/>.</summary>
+    public RenderPlan Plan => _plan;
+
+    /// <summary>The scene target: <c>R16G16B16A16_SFLOAT</c>, linear Rec. 709, 1.0 = paper white, 0.18 = middle grey.</summary>
+    public GraphResource SceneTarget { get; }
+
+    /// <summary>The UI target: <c>R8G8B8A8_UNORM</c>, sRGB-encoded, premultiplied alpha, composited at paper white.</summary>
+    /// <remarks>Allocated only while a pass writes it; the final pass reads it with <see cref="GraphPass.UseIfWritten"/>.</remarks>
+    public GraphResource UiTarget { get; }
+
+    /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
+    public GraphResource OutputImage { get; }
+
+    /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
+    public GpuTimings Timings { get; } = null!;
+
+    /// <summary>The colour the scene clear pass fills the scene target with, in its units; black by default.</summary>
+    public float4 ClearColor { get; set; } = new(0f, 0f, 0f, 1f);
 
     /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame; save it in <see cref="RenderingSettings"/> to keep it.</summary>
     public HdrMode Hdr
@@ -67,13 +139,35 @@ public sealed unsafe partial class Renderer : IDisposable
         set => MainSwapchain.Mode = value;
     }
 
+    /// <summary>What the final pass encodes with now: the swapchain's encoding, paper white, peak and tonemapper.</summary>
+    /// <remarks>Paper white and peak come from <see cref="RenderingSettings"/> when set, else from the window's display, else 203 and 1000 nits.</remarks>
+    public OutputSettings Output
+    {
+        get
+        {
+            var display = MainWindow.Display;
+            var peak = _settings.PeakNits > 0 ? _settings.PeakNits : display.PeakNits > 0 ? display.PeakNits : 1000f;
+            var paper = _settings.PaperWhiteNits > 0 ? _settings.PaperWhiteNits : display.PaperWhiteNits > 0 ? display.PaperWhiteNits : 203f;
+            var encoding = MainSwapchain.Format.Encoding;
+            if (encoding is OutputEncoding.Pq or OutputEncoding.ScRgb)
+            {
+                paper = MathF.Min(paper, peak);
+            }
+
+            return new OutputSettings(encoding, paper, peak, _settings.Tonemapper);
+        }
+    }
+
+    /// <summary>Whether the pipeline cache started from the driver data the last clean exit stored.</summary>
+    public bool PipelineCacheLoaded => _pipelineCache.LoadedBytes > 0;
+
     /// <summary>How many Frames were presented so far.</summary>
     public long FramesPresented { get; private set; }
 
     /// <summary>The wall-clock time from the start of <c>UseRendering()</c> to the first present returning; zero before it.</summary>
     public TimeSpan FirstPresentTime { get; private set; }
 
-    /// <summary>Closes the swapchain, the device and the main window.</summary>
+    /// <summary>Waits for the GPU, stores the pipeline cache, then closes the graph's targets, the swapchain, the device and the window.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -82,68 +176,43 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _disposed = true;
+        Gpu.Device.WaitIdle();
+        _pipelineCache.Save();
+        _output.Dispose();
+        _targets.Dispose();
+        Timings.Dispose();
+        _pipelineCache.Dispose();
         MainSwapchain.Dispose();
         Gpu.Dispose();
         MainWindow.Dispose();
     }
 
-    // Clears the main window to black and presents it. Black is black in every output encoding.
+    // Records and presents one Frame through the plan.
     [HotPath]
-    internal void PresentFrame()
+    internal void RenderFrame()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Graph.Version != _plan.Version)
+        {
+            // Before acquiring: a graph that fails to compile must not leave an acquired image behind.
+            Compile();
+        }
+
         if (!MainSwapchain.TryBeginFrame(out var frame))
         {
             return;
         }
 
-        ref var table = ref Gpu.Device.PInvoke;
-        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 };
-        var toAttachment = new VkImageMemoryBarrier2
+        if (_preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation)
         {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            OldLayout = VkImageLayout.Undefined,
-            NewLayout = VkImageLayout.ColorAttachmentOptimal,
-            SrcQueueFamilyIndex = -1,
-            DstQueueFamilyIndex = -1,
-            Image = frame.Image,
-            SubresourceRange = range,
-        };
-        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &toAttachment };
-        table.vkCmdPipelineBarrier2.Invoke(frame.Commands, &dependency);
+            Prepare(frame);
+        }
 
-        var attachment = new VkRenderingAttachmentInfo
-        {
-            ImageView = frame.View,
-            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
-            LoadOp = VkAttachmentLoadOp.Clear,
-            StoreOp = VkAttachmentStoreOp.Store,
-        };
-        attachment.ClearValue.Color.Float32[3] = 1;
-        var rendering = new VkRenderingInfo
-        {
-            RenderArea = new VkRect2D { Extent = new VkExtent2D(frame.Extent.X, frame.Extent.Y) },
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            ColorAttachments = &attachment,
-        };
-        table.vkCmdBeginRendering.Invoke(frame.Commands, &rendering);
-        table.vkCmdEndRendering.Invoke(frame.Commands);
-
-        var toPresent = toAttachment with
-        {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.None,
-            DstAccessMask = VkAccessFlags2.None,
-            OldLayout = VkImageLayout.ColorAttachmentOptimal,
-            NewLayout = VkImageLayout.PresentSrcKHR,
-        };
-        dependency.ImageMemoryBarriers = &toPresent;
-        table.vkCmdPipelineBarrier2.Invoke(frame.Commands, &dependency);
-
+        _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
+        Timings.BeginFrame(frame.Commands, frame.Slot);
+        _output.Settings = Output;
+        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
+        _plan.Execute(ref recorder);
         MainSwapchain.EndFrame(frame);
         if (FramesPresented++ == 0)
         {
@@ -152,6 +221,82 @@ public sealed unsafe partial class Renderer : IDisposable
         }
     }
 
+    private static void ClearScene(in PassContext pass)
+    {
+        var renderer = (Renderer)pass.State!;
+        ref var table = ref pass.Device!.PInvoke;
+        var size = pass.Images.Size(renderer.SceneTarget);
+        var attachment = new VkRenderingAttachmentInfo
+        {
+            ImageView = pass.Images.View(renderer.SceneTarget),
+            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
+            LoadOp = VkAttachmentLoadOp.Clear,
+            StoreOp = VkAttachmentStoreOp.Store,
+        };
+        var color = renderer.ClearColor;
+        attachment.ClearValue.Color.Float32[0] = color.X;
+        attachment.ClearValue.Color.Float32[1] = color.Y;
+        attachment.ClearValue.Color.Float32[2] = color.Z;
+        attachment.ClearValue.Color.Float32[3] = color.W;
+        var rendering = new VkRenderingInfo
+        {
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(size.X, size.Y) },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            ColorAttachments = &attachment,
+        };
+        table.vkCmdBeginRendering.Invoke(pass.Commands, &rendering);
+        table.vkCmdEndRendering.Invoke(pass.Commands);
+    }
+
+    private static GpuTimings CreateTimings(GpuDevice gpu)
+    {
+        var count = gpu.Physical.GetQueueFamilyProperties_Count();
+        Span<VkQueueFamilyProperties> families = stackalloc VkQueueFamilyProperties[count];
+        families.Clear();
+        gpu.Physical.GetQueueFamilyProperties_Write(families);
+        var driver = new VkPhysicalDeviceDriverProperties();
+        var properties = new VkPhysicalDeviceProperties2 { Next = &driver };
+        gpu.Physical.PInvoke.vkGetPhysicalDeviceProperties2.Invoke(gpu.Physical.Handle, &properties);
+        var name = $"{DeviceQuery.Text(driver.DriverName)} {DeviceQuery.Text(driver.DriverInfo)}".Trim();
+        return new GpuTimings(gpu, families[gpu.QueueFamily].TimestampValidBits, properties.Properties.Limits.TimestampPeriod, name);
+    }
+
+    // A new plan: the GPU goes idle so no Frame in flight still uses the old one's targets or timestamps.
+    private void Compile()
+    {
+        var plan = Graph.Compile();
+        Gpu.Device.WaitIdle();
+        _plan = plan;
+        Timings.Use(plan);
+        LogPlan(_logger, plan.Passes.Length, plan.Culled.Length, plan.Barriers.Length, plan);
+    }
+
+    // Binds targets at the swapchain's size and picks the final pass's pipeline for its format. Rare: the GPU goes idle.
+    private void Prepare(in SwapchainFrame frame)
+    {
+        Gpu.Device.WaitIdle();
+        _targets.Resolve(_plan, frame.Extent, _images);
+        var hasUi = false;
+        foreach (var planned in _plan.Passes)
+        {
+            if (planned.Pass == _outputPass)
+            {
+                foreach (var use in planned.Uses)
+                {
+                    hasUi |= use.Resource == UiTarget;
+                }
+            }
+        }
+
+        _output.Prepare(_images, frame.Format.Format, hasUi);
+        _preparedVersion = _plan.Version;
+        _preparedGeneration = MainSwapchain.Generation;
+    }
+
     [LoggerMessage(Level = LogLevel.Information, Message = "First present {Milliseconds:F0} ms after rendering started")]
     private static partial void LogFirstPresent(ILogger logger, double milliseconds);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Render plan: {Passes} passes, {Culled} culled, {Barriers} barriers\n{Plan}")]
+    private static partial void LogPlan(ILogger logger, int passes, int culled, int barriers, RenderPlan plan);
 }
