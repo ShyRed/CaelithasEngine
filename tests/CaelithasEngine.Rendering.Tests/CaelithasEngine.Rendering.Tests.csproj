@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Slang is a CPU compiler, so the shader tests run without a GPU. Vulkan objects are tested under the Gpu trait. -->
   <ItemGroup>
+    <!-- Property tests (MIT): random render graphs replayed on a hazard simulator, see docs/design/testing-and-ci.md. -->
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
   </ItemGroup>
 </Project>

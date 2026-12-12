@@ -1,0 +1,129 @@
+using Brutal.VulkanApi;
+using CaelithasEngine.Rendering.Graph;
+
+namespace CaelithasEngine.Rendering.Tests.Graph;
+
+public sealed class RenderGraphTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Compile_SceneUiAndOutput_OrdersByPhaseCullsUnreadPassesAndLeavesTheSwapchainReadyToPresent(bool withUi)
+    {
+        var graph = new RenderGraph();
+        var scene = graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
+        var ui = graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
+        var bloom = graph.CreateTarget("bloom", VkFormat.R16G16B16A16SFloat, TargetSize.Half);
+        var swapchain = graph.Import("swapchain", ImportedImage.Swapchain);
+
+        // Added out of order: the output first, as the renderer does at start, then a game's passes.
+        graph.AddPass("output", RenderPhase.Output, Nothing)
+            .Use(scene, ResourceAccess.Sampled).UseIfWritten(ui, ResourceAccess.Sampled).Use(swapchain, ResourceAccess.ColorWrite);
+        graph.AddPass("scene", RenderPhase.Scene, Nothing).Use(scene, ResourceAccess.ColorWrite);
+        graph.AddPass("bloom", RenderPhase.PostProcess, Nothing).Use(scene, ResourceAccess.Sampled).Use(bloom, ResourceAccess.ColorWrite);
+        if (withUi)
+        {
+            graph.AddPass("ui", RenderPhase.Ui, Nothing).Use(ui, ResourceAccess.ColorWrite);
+        }
+
+        var plan = graph.Compile();
+
+        Assert.Equal(withUi ? ["scene", "ui", "output"] : ["scene", "output"], plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["bloom"], plan.Culled);
+        Assert.Equal(withUi, plan.Passes[^1].Uses.Any(u => u.Resource == ui));
+        Assert.False(plan.Lifetimes[bloom.Index].IsUsed);
+        Assert.Equal(new ResourceLifetime(0, withUi ? 2 : 1), plan.Lifetimes[scene.Index]);
+
+        // The scene starts undefined after the previous Frame's read, and is sampled after its write.
+        var first = Assert.Single(plan.BarriersBefore(plan.Passes[0]).ToArray());
+        Assert.Equal(new GraphBarrier(
+            scene.Index, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.None,
+            VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
+            VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal), first);
+        var output = plan.BarriersBefore(plan.Passes[^1]).ToArray();
+        Assert.Contains(new GraphBarrier(
+            scene.Index, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
+            VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderSampledReadBit,
+            VkImageLayout.ColorAttachmentOptimal, VkImageLayout.ShaderReadOnlyOptimal), output);
+
+        // The swapchain image chains onto the acquire semaphore's wait stage, then leaves for present.
+        Assert.Contains(new GraphBarrier(
+            swapchain.Index, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.None,
+            VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
+            VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal), output);
+        Assert.Equal(
+            [new GraphBarrier(swapchain.Index, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
+                VkPipelineStageFlags2.None, VkAccessFlags2.None, VkImageLayout.ColorAttachmentOptimal, VkImageLayout.PresentSrcKHR)],
+            plan.ExportBarriers.ToArray());
+    }
+
+    [Fact]
+    public void Compile_PassReadsAnImageNoEarlierPassWrites_FailsNamingThePassAndTheImage()
+    {
+        var graph = new RenderGraph();
+        var scene = graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
+        var swapchain = graph.Import("swapchain", ImportedImage.Swapchain);
+        graph.AddPass("output", RenderPhase.Output, Nothing).Use(scene, ResourceAccess.Sampled).Use(swapchain, ResourceAccess.ColorWrite);
+        graph.AddPass("late scene", RenderPhase.Capture, Nothing).Use(scene, ResourceAccess.ColorWrite).KeepAlive();
+
+        var error = Assert.Throws<InvalidOperationException>(graph.Compile);
+
+        Assert.Contains("'output' reads 'scene'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Execute_Plan_RecordsTimestampsBarriersAndPassesInOrderWithoutAllocating()
+    {
+        var graph = new RenderGraph();
+        var scene = graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
+        var swapchain = graph.Import("swapchain", ImportedImage.Swapchain);
+        var recorded = new int[1];
+        graph.AddPass("scene", RenderPhase.Scene, static (in PassContext p) => ((int[])p.State!)[0]++, recorded)
+            .Use(scene, ResourceAccess.ColorWrite);
+        graph.AddPass("output", RenderPhase.Output, static (in PassContext p) => ((int[])p.State!)[0]++, recorded)
+            .Use(scene, ResourceAccess.Sampled).Use(swapchain, ResourceAccess.ColorWrite);
+        var plan = graph.Compile();
+        var recorder = new FakeRecorder(capacity: 64);
+
+        plan.Execute(ref recorder);
+
+        Assert.Equal(
+            ["timestamp 0", "barriers 1", "begin scene", "end scene", "timestamp 1", "barriers 2", "begin output", "end output", "timestamp 2", "barriers 1"],
+            recorder.Events());
+        Assert.Equal(2, recorded[0]);
+        Allocations.AssertNone(() =>
+        {
+            recorder.Clear();
+            plan.Execute(ref recorder);
+        });
+    }
+
+    private static void Nothing(in PassContext pass)
+    {
+    }
+
+    // Stores what the plan asked for in a preallocated array: no Vulkan, no allocation per Frame.
+    private struct FakeRecorder(int capacity) : IGraphRecorder
+    {
+        private readonly (string Kind, int Value, string? Pass)[] _events = new (string, int, string?)[capacity];
+        private readonly GraphImages _images = new();
+        private int _count;
+
+        public void Timestamp(int boundary) => _events[_count++] = ("timestamp", boundary, null);
+
+        public void Barriers(ReadOnlySpan<GraphBarrier> barriers) => _events[_count++] = ("barriers", barriers.Length, null);
+
+        public PassContext BeginPass(in PlannedPass pass)
+        {
+            _events[_count++] = ("begin", 0, pass.Pass.Name);
+            return new PassContext(default, null, _images, pass, 0);
+        }
+
+        public void EndPass(in PlannedPass pass) => _events[_count++] = ("end", 0, pass.Pass.Name);
+
+        public void Clear() => _count = 0;
+
+        public readonly string[] Events() =>
+            [.. _events.Take(_count).Select(e => e.Pass is null ? $"{e.Kind} {e.Value}" : $"{e.Kind} {e.Pass}")];
+    }
+}
