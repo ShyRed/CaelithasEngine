@@ -54,6 +54,14 @@ internal sealed unsafe class ImGuiInput : IDisposable
     // Whether a pad was ever used: the kit then keeps text at couch size, so the layout doesn't jump with the device.
     public bool PadUsed { get; private set; }
 
+    // The type of the pad used last, for its Glyphs; Unknown before any pad is used.
+    public PadType LastPadType { get; private set; }
+
+    // Counts keyboard layout changes, so keycap Glyphs are named again after one.
+    public int KeyLabelsVersion { get; private set; }
+
+    public IPlatform Platform => _platform;
+
     // Whether the kit shows a Screen and so owns the cursor. Taking it remembers the game's choice; giving it back
     // restores that choice, so a cursor hidden for mouse-look is hidden again after a menu.
     public bool OwnsPointer
@@ -118,6 +126,11 @@ internal sealed unsafe class ImGuiInput : IDisposable
     [HotPath]
     public void FeedEvents(ImGuiIOPtr io, ReadOnlySpan<DeviceEvent> events)
     {
+        if ((_platform.Changes & PlatformChanges.KeyLabels) != 0)
+        {
+            KeyLabelsVersion++;
+        }
+
         var changes = _window.Changes;
         if ((changes & WindowChanges.FocusGained) != 0)
         {
@@ -226,7 +239,11 @@ internal sealed unsafe class ImGuiInput : IDisposable
 
         ActiveDevice = device;
 
-        PadUsed |= device == ActiveDevice.Gamepad;
+        if (device == ActiveDevice.Gamepad)
+        {
+            PadUsed = true;
+            LastPadType = _platform.Pad(deviceEvent.Pad).Type;
+        }
     }
 
     // Mouse movement takes over once it adds up to more than the dead zone, so a bumped desk changes nothing.

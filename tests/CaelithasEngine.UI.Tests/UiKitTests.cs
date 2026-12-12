@@ -9,7 +9,7 @@ namespace CaelithasEngine.UI.Tests;
 [Collection(SerialTests.Name)]
 public sealed class UiKitTests : IDisposable
 {
-    private readonly UiTestHost _host = new();
+    private readonly UiTestHost _host = new(maps: [Menu.Map]);
     private readonly Menu _menu = new();
 
     public UiKitTests()
@@ -207,7 +207,7 @@ public sealed class UiKitTests : IDisposable
             (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab, MathF.Round(_menu.Gamma, 3)));
     }
 
-    // Rule 10: a menu Frame with every control, a tooltip and an open dropdown allocates nothing.
+    // Rule 10: a menu Frame with every control, a tooltip, a cached prompt and an open dropdown allocates nothing.
     [Fact]
     public void MenuFrame_AllocatesNothing()
     {
@@ -276,6 +276,8 @@ public sealed class UiKitTests : IDisposable
     // A main menu with one of every control. Strings are constants, so drawing it allocates nothing.
     private sealed class Menu : IScreen
     {
+        public static readonly ActionMap Map = new("Menu");
+        private static readonly ButtonAction Help = new(Map, "Help", Key.F1, PadButton.North);
         private static readonly string[] Tabs = ["Game", "Audio"];
         private static readonly string[] Qualities = ["Low", "Medium", "High"];
         private static readonly string[] Saves = ["Autosave", "Before the gate", "Harbour"];
@@ -308,6 +310,7 @@ public sealed class UiKitTests : IDisposable
         {
             ui.Tabs(ref _tab, Tabs);
             ui.Title("Main menu");
+            ui.Prompt("{Confirm} Select   {Back} Back   {Help} Help");
             ui.Button("Play");
             if (ui.Button("Settings"))
             {
