@@ -150,17 +150,27 @@ public readonly record struct HomeSky
     /// before the sun, searching forward from <paramref name="from"/>: the rise search for a scene like a pre-dawn moonrise.
     /// </summary>
     /// <remarks>
-    /// At longitude 0 it walks moonrises until the gap to the next sunrise passes the lead, then moves west between two
-    /// moonrises, which slides both rises smoothly by up to a day, and bisects the longitude until the gap is within a
-    /// microsecond of the lead. Both rises then hold to 1e-8° of the horizon. It costs a few milliseconds: run it when
-    /// authoring a Recipe, or once at start-up, not per Tick.
+    /// <para>
+    /// At longitude 0 it walks moonrises. The gap from each to the next sunrise moves by a steady amount per moonrise
+    /// (it shrinks by 40 to 75 minutes for a moon like ours) and wraps by a day once a synodic month; unwrapped, it passes
+    /// every lead once a synodic month. Between the two moonrises whose unwrapped gaps straddle the lead (or the lead
+    /// plus or minus a day, across the wrap), moving west by a fraction of a turn slides both rises smoothly toward the
+    /// next pair, so the search bisects the longitude until the gap is within 10 µs of the lead. Both rises then hold to
+    /// 1e-8° of the horizon.
+    /// </para>
+    /// <para>
+    /// Where the moon rises and sets every day, a window of one synodic month plus two days always holds a plan. It costs
+    /// a few milliseconds (Bench <c>Universe.RiseSearch</c>): run it when authoring a Recipe or once at start-up, not per Tick.
+    /// </para>
     /// </remarks>
     /// <param name="latitudeDegrees">The latitude to search along.</param>
-    /// <param name="leadMicroseconds">How long before sunrise the moon should rise; less than a day.</param>
+    /// <param name="leadMicroseconds">How long before sunrise the moon should rise; less than a solar day.</param>
     /// <param name="from">The earliest moonrise to consider.</param>
-    /// <param name="withinMicroseconds">How far past <paramref name="from"/> to search; a synodic month or two finds every lead.</param>
+    /// <param name="withinMicroseconds">How far past <paramref name="from"/> to search; a synodic month plus two days finds every lead.</param>
     /// <param name="plan">The place and both rise times.</param>
     /// <returns>Whether such a place and time exist in the window; the moon may never rise at a high latitude.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The lead is not positive or not shorter than a solar day.</exception>
+    /// <exception cref="InvalidOperationException">The home body turns once per orbit, so its sun never rises.</exception>
     public bool TryFindMoonriseBeforeSunrise(double latitudeDegrees, long leadMicroseconds, UniverseTime from, long withinMicroseconds, out RisePlan plan)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(leadMicroseconds);
@@ -168,7 +178,7 @@ public readonly record struct HomeSky
         var day = SolarDay();
         if (leadMicroseconds >= day)
         {
-            throw new ArgumentOutOfRangeException(nameof(leadMicroseconds), leadMicroseconds, "The lead must be shorter than a solar day.");
+            throw new ArgumentOutOfRangeException(nameof(leadMicroseconds), leadMicroseconds, $"The lead must be shorter than a solar day, {day} µs.");
         }
 
         var origin = SurfacePoint(latitudeDegrees, 0);
@@ -185,44 +195,51 @@ public readonly record struct HomeSky
                 return false;
             }
 
-            // The gap shrinks (or grows, for a moon that rises in the west) by a steady amount each moonrise and wraps
-            // once a synodic month; a crossing of the lead without a wrap is one the longitude can slide across.
-            if ((gap - leadMicroseconds >= 0) != (nextGap - leadMicroseconds >= 0) && Math.Abs(nextGap - gap) < day / 2)
+            // From one moonrise to the next the gap moves by well under half a day, so a bigger jump is the wrap.
+            var unwrapped = Unwrap(nextGap, gap, day);
+            for (var turns = -1; turns <= 1; turns++)
             {
-                return Refine(latitudeDegrees, leadMicroseconds, moonrise, nextMoonrise, gap, day, out plan);
+                var target = leadMicroseconds + (turns * day);
+                if (target >= Math.Min(gap, unwrapped) && target <= Math.Max(gap, unwrapped)
+                    && Refine(latitudeDegrees, target, moonrise, nextMoonrise, gap, unwrapped, day, out plan))
+                {
+                    return true;
+                }
             }
 
             (moonrise, gap) = (nextMoonrise, nextGap);
         }
     }
 
-    // Moving west by u turns slides every rise later by about u of the way to the next one, so the gap moves smoothly
-    // from one moonrise's to the next one's. Bisect u until the gap is the lead.
-    private bool Refine(double latitudeDegrees, long lead, UniverseTime first, UniverseTime second, long firstGap, long day, out RisePlan plan)
+    // Moving west by u turns slides every rise later by about u of the way to the next pair, so the unwrapped gap moves
+    // smoothly from the first moonrise's to the second's. Bisect u until it is the target: the lead, or the lead plus or
+    // minus a day where the gap wraps. Success only when the gap matches; a jump the bisection closes in on is a failure.
+    private bool Refine(double latitudeDegrees, long target, UniverseTime first, UniverseTime second, long firstGap, long secondGap, long day, out RisePlan plan)
     {
+        const long close = 10;
         var low = 0.0;
         var high = 1.0;
-        var lowAbove = firstGap >= lead;
+        var lowAbove = firstGap >= target;
         var spacing = second - first;
         plan = default;
-        for (var step = 0; step < 48; step++)
+        while (high - low > 1e-12)
         {
             var u = 0.5 * (low + high);
             var longitude = -360 * u;
             var point = SurfacePoint(latitudeDegrees, longitude);
-            var expected = first + (long)(u * spacing);
-            if (!TryGap(point, expected + (-spacing / 4), spacing / 2, 2 * day, out var moonrise, out var gap))
+            if (!TryGap(point, first + ((long)(u * spacing) - (spacing / 4)), spacing / 2, 2 * day, out var moonrise, out var gap))
             {
                 return false;
             }
 
-            plan = new RisePlan(latitudeDegrees, longitude < -180 ? longitude + 360 : longitude, moonrise, moonrise + gap);
-            if (gap == lead || high - low < 1e-12)
+            var unwrapped = Unwrap(gap, firstGap + (long)(u * (secondGap - firstGap)), day);
+            if (Math.Abs(unwrapped - target) <= close)
             {
+                plan = new RisePlan(latitudeDegrees, longitude < -180 ? longitude + 360 : longitude, moonrise, moonrise + gap);
                 return true;
             }
 
-            if ((gap >= lead) == lowAbove)
+            if ((unwrapped >= target) == lowAbove)
             {
                 low = u;
             }
@@ -232,8 +249,11 @@ public readonly record struct HomeSky
             }
         }
 
-        return Math.Abs((plan.Sunrise - plan.Moonrise) - lead) <= UniverseTime.MicrosecondsPerSecond;
+        return false;
     }
+
+    // The gap plus the whole number of days that brings it within half a day of the reference.
+    private static long Unwrap(long gap, long reference, long day) => gap + (day * (long)Math.Round((reference - gap) / (double)day));
 
     // The first moonrise in the window, and the time from it to the next sunrise.
     private bool TryGap(double3 point, UniverseTime from, long within, long day, out UniverseTime moonrise, out long gap)
@@ -248,13 +268,20 @@ public readonly record struct HomeSky
         return true;
     }
 
-    // The sun's return to the same hour angle: 1 / (1/P_spin − 1/P_orbit) for a prograde spin, longer for a retrograde one.
+    // The sun's return to the same hour angle: |1 / (1/P_spin − 1/P_orbit)| for a prograde spin, 1 / (1/P_spin + 1/P_orbit)
+    // for a retrograde one. A prograde spin slower than the orbit has its sun cross the sky backwards, still once a day.
     private long SolarDay()
     {
         var spin = (double)Spin.PeriodMicroseconds;
         var year = (double)Orbit.PeriodMicroseconds;
         var prograde = double3.Dot(Rotate(Spin.RotationAt(Orbit.Elements.Epoch), double3.UnitZ), Orbit.Normal) >= 0;
-        return (long)(spin * year / (prograde ? year - spin : year + spin));
+        var day = Math.Abs(spin * year / (prograde ? year - spin : year + spin));
+        if (!(day < long.MaxValue / 4))
+        {
+            throw new InvalidOperationException("The home body turns once per orbit, so its sun never rises or sets.");
+        }
+
+        return (long)day;
     }
 
     private UniverseTime Bisect(SkyBody body, double3 point, UniverseTime below, UniverseTime above)

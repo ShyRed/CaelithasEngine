@@ -22,17 +22,22 @@ public sealed class HomeSkyTests
     private static readonly Orbit HomeOrbit = Orbit.Physical(SunMass, EarthMass, Au, default);
     private static readonly long SiderealDay = (long)((Int128)Day * HomeOrbit.PeriodMicroseconds / (HomeOrbit.PeriodMicroseconds + Day));
 
-    [Fact]
-    public void EquatorialSunrise_WithoutTiltOrAir_ComesAQuarterDayAfterMidnight()
+    // Longitude 0 faces away from the sun at the epoch, so the centre rises a quarter of a 24 h day later. The upper limb
+    // clears the horizon earlier by the sun's 16' (and 34' of refraction) at 15' a minute: 1.07 min airless, 3.33 with air.
+    // The spec's "a quarter day ± 2 min" holds airless; refraction alone moves it further.
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(HomeSky.StandardRefraction)]
+    public void EquatorialSunrise_WithoutTilt_ComesAQuarterDayAfterMidnight_LessTheLimbAndRefraction(double refraction)
     {
-        // Longitude 0 faces away from the sun at the epoch. Without refraction the limb clears the horizon 16' early,
-        // which is a minute at the equator; 34' of refraction would add 2.3 more.
-        var sky = Sky(Spin.FromOrbit(HomeOrbit, axialTilt: 0, SiderealDay, primeMeridianAtEpoch: 0), Moon(physical: true), refraction: 0);
+        var sky = Sky(Spin.FromOrbit(HomeOrbit, axialTilt: 0, SiderealDay, primeMeridianAtEpoch: 0), Moon(physical: true), refraction);
 
         Assert.True(sky.TryFindRise(SkyBody.Sun, sky.SurfacePoint(0, 0), UniverseTime.Epoch, Day, out var sunrise));
 
         var minutesFromQuarterDay = (sunrise.Microseconds - (Day / 4)) / 60e6;
-        Assert.True(Math.Abs(minutesFromQuarterDay) < 2, $"Sunrise {minutesFromQuarterDay:F2} min from a quarter day.");
+        var expected = -(Math.Asin(6.957e8 / Au) + refraction) / (2 * Math.PI / (24 * 60));
+        Assert.True(Math.Abs(minutesFromQuarterDay - expected) < 0.05, $"Sunrise {minutesFromQuarterDay:F3} min from a quarter day, expected {expected:F3}.");
+        Assert.True(refraction > 0 || Math.Abs(minutesFromQuarterDay) < 2);
         Assert.InRange(sky.At(SkyBody.Sun, sky.SurfacePoint(0, 0), sunrise).Azimuth, 89.9 * Degree, 90.1 * Degree); // due east
     }
 
@@ -88,23 +93,34 @@ public sealed class HomeSkyTests
         Assert.Equal(expected, sky.MoonPhaseAngle(UniverseTime.Epoch), 1e-9);
     }
 
+    // Where the moon rises every day, the unwrapped gap from moonrise to sunrise passes every lead once a synodic month,
+    // so a month plus two days from any start must hold a plan. Starts cover a year, so the gap's wrap lands in every
+    // place in the window; leads cover short, pre-dawn and nearly a day.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RiseSearch_FindsMoonriseALeadBeforeSunrise_WithBothLimbsOnTheHorizon(bool physical)
+    [InlineData(false, 40.0, true, 45)]
+    [InlineData(false, 40.0, true, 5)]
+    [InlineData(false, 40.0, true, 1420)]
+    [InlineData(true, 0.0, false, 10)]
+    [InlineData(true, -35.0, true, 30)]
+    public void RiseSearch_FromAnyStart_FindsMoonriseALeadBeforeSunrise_WithBothLimbsOnTheHorizon(bool physical, double latitude, bool air, int leadMinutes)
     {
-        var lead = 45 * 60_000_000L;
-        var sky = Sky(Spin.FromOrbit(HomeOrbit, 23.44 * Degree, SiderealDay, 0), Moon(physical), HomeSky.StandardRefraction);
+        var lead = leadMinutes * 60_000_000L;
+        var sky = Sky(Spin.FromOrbit(HomeOrbit, 23.44 * Degree, SiderealDay, 0), Moon(physical), air ? HomeSky.StandardRefraction : 0);
 
-        Assert.True(sky.TryFindMoonriseBeforeSunrise(latitudeDegrees: 40, lead, UniverseTime.Epoch, 60 * Day, out var plan));
+        for (var start = 0; start < 365; start += 15)
+        {
+            var from = new UniverseTime(start * Day);
+            Assert.True(sky.TryFindMoonriseBeforeSunrise(latitude, lead, from, 32 * Day, out var plan), $"No plan from day {start}.");
 
-        var point = sky.SurfacePoint(plan.LatitudeDegrees, plan.LongitudeDegrees);
-        Assert.Equal(40, plan.LatitudeDegrees);
-        Assert.InRange(plan.Sunrise - plan.Moonrise, lead - 1_000_000, lead + 1_000_000);
-        AssertOnHorizon(sky, SkyBody.Moon, point, plan.Moonrise);
-        AssertOnHorizon(sky, SkyBody.Sun, point, plan.Sunrise);
-        Assert.True(sky.TryFindRise(SkyBody.Sun, point, plan.Moonrise, Day, out var nextSunrise));
-        Assert.Equal(plan.Sunrise, nextSunrise); // no other sunrise in between
+            var point = sky.SurfacePoint(plan.LatitudeDegrees, plan.LongitudeDegrees);
+            Assert.Equal(latitude, plan.LatitudeDegrees);
+            Assert.True(plan.Moonrise >= from, $"Moonrise {plan.Moonrise} before the start, day {start}.");
+            Assert.InRange(plan.Sunrise - plan.Moonrise, lead - 1_000_000, lead + 1_000_000);
+            AssertOnHorizon(sky, SkyBody.Moon, point, plan.Moonrise);
+            AssertOnHorizon(sky, SkyBody.Sun, point, plan.Sunrise);
+            Assert.True(sky.TryFindRise(SkyBody.Sun, point, plan.Moonrise, Day, out var nextSunrise));
+            Assert.Equal(plan.Sunrise, nextSunrise); // no other sunrise in between
+        }
     }
 
     private static void AssertOnHorizon(HomeSky sky, SkyBody body, double3 point, UniverseTime time)
