@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>SharpFuzz harness for the nightly Fuzz job: one target per parser of untrusted bytes (docs/design/testing-and-ci.md).</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <!-- SharpFuzz (MIT): AFL's fork server and coverage map for IL that its command-line tool instrumented. -->
+    <PackageReference Include="SharpFuzz" />
+  </ItemGroup>
+</Project>

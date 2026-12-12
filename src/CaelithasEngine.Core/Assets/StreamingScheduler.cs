@@ -65,7 +65,7 @@ public readonly record struct StreamingStats
 /// <remarks>
 /// <para>
 /// The owner thread queues work with a priority it computes from screen size, distance and Interest (higher runs
-/// sooner; ties run in the order queued). It may raise or lower it until a thread picks it, and cancel it until it is
+/// sooner; ties run by position in their Pack, then in the order queued). It may raise or lower it until a thread picks it, and cancel it until it is
 /// released. Each Frame the owner
 /// takes finished requests with <see cref="TryTakeFinished"/>, uploads them, then calls <see cref="Release"/>, which
 /// gives their bytes back to the budget. Cancel is checked at the edges between read, decode and upload, never
@@ -171,7 +171,25 @@ public sealed class StreamingScheduler : IDisposable
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ThrowIfNotFinite(priority);
-        return Add(work, null, priority, bytes);
+        return Add(work, null, priority, bytes, position: 0);
+    }
+
+    /// <summary>Queues <paramref name="work"/> that reads from a Pack: at equal priority, lower positions run first.</summary>
+    /// <param name="work">The work; the scheduler keeps it until the request ends.</param>
+    /// <param name="priority">Higher runs sooner.</param>
+    /// <param name="bytes">What the request holds from its read until its release, such as the decoded mip.</param>
+    /// <param name="position">Where the read starts in its Pack, such as <see cref="PackEntry.Offset"/> plus a KTX2 level's
+    /// offset, so ties read forward through the file. Requests queued without one have position 0.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number, or the bytes or position are negative.</exception>
+    /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
+    [HotPath]
+    public StreamingRequest Enqueue(IStreamingWork work, float priority, long bytes, long position)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
+        ThrowIfNotFinite(priority);
+        return Add(work, null, priority, bytes, position);
     }
 
     /// <summary>Raises or lowers a queued request's priority.</summary>
@@ -332,7 +350,7 @@ public sealed class StreamingScheduler : IDisposable
     }
 
     // File work for AssetLibrary: ahead of every priority, first in first out, and it ends on its thread.
-    internal void Enqueue(Action work) => Add(null, work, float.PositiveInfinity, 0);
+    internal void Enqueue(Action work) => Add(null, work, float.PositiveInfinity, 0, position: 0);
 
     private static void ThrowIfNotFinite(float priority)
     {
@@ -343,7 +361,7 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    private StreamingRequest Add(IStreamingWork? work, Action? action, float priority, long bytes)
+    private StreamingRequest Add(IStreamingWork? work, Action? action, float priority, long bytes, long position)
     {
         lock (_lock)
         {
@@ -359,6 +377,7 @@ public sealed class StreamingScheduler : IDisposable
             slot.Action = action;
             slot.Priority = priority;
             slot.Bytes = bytes;
+            slot.Position = position;
             slot.Sequence = _sequence++;
             slot.Cancelled = false;
             slot.State = State.Queued;
@@ -518,12 +537,13 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    // Best first: the higher priority, then the earlier sequence.
+    // Best first: the higher priority, then the lower position in a Pack, then the earlier sequence.
     private bool Before(int a, int b)
     {
         ref var x = ref _slots[a];
         ref var y = ref _slots[b];
-        return x.Priority > y.Priority || (x.Priority == y.Priority && x.Sequence < y.Sequence);
+        return x.Priority > y.Priority
+            || (x.Priority == y.Priority && (x.Position < y.Position || (x.Position == y.Position && x.Sequence < y.Sequence)));
     }
 
     private void RemoveFromHeap(int position)
@@ -598,6 +618,7 @@ public sealed class StreamingScheduler : IDisposable
         public Action? Action;
         public float Priority;
         public long Sequence;
+        public long Position;
         public long Bytes;
         public int Generation;
         public int HeapIndex;

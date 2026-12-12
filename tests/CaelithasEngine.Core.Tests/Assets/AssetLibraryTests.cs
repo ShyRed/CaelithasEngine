@@ -60,19 +60,28 @@ public sealed class AssetLibraryTests : IDisposable
         }
     }
 
-    // Sources are searched in order, so a game's folder can replace an engine Asset embedded in a package.
+    // Sources are searched in order, so a game's folder can replace an engine Asset embedded in a package, and a
+    // shipped pack sits between them.
     [Fact]
     public void Load_NameInTwoSources_TheEarlierSourceWins()
     {
         WriteFile("hello.txt", "from the folder");
-        using var library = Open(Folder(), new EmbeddedAssetSource(typeof(AssetLibraryTests).Assembly));
+        WriteFile("a.txt", "from the folder");
+        using var pack = new PackSource(Path.Combine(AppContext.BaseDirectory, "Assets", "packs", "golden.cpack"));
+        using var library = Open(Folder(), pack, new EmbeddedAssetSource(typeof(AssetLibraryTests).Assembly));
 
         var overridden = library.Load<Text>("hello.txt");
+        var overriddenPacked = library.Load<Text>("a.txt");
+        var packed = library.Load<Text>("meshes/barrel.bin"); // zstd in the pack
         var embedded = library.Load<Text>("nested/embedded.txt");
         WaitUntilReady(library, overridden);
+        WaitUntilReady(library, overriddenPacked);
+        WaitUntilReady(library, packed);
         WaitUntilReady(library, embedded);
 
-        Assert.Equal(("from the folder", "embedded in the test assembly\n"), (overridden.Value.Content, embedded.Value.Content.ReplaceLineEndings("\n")));
+        Assert.Equal(("from the folder", "from the folder"), (overridden.Value.Content, overriddenPacked.Value.Content));
+        Assert.Equal(string.Concat(Enumerable.Range(0, 1000).Select(i => (char)(i % 13))), packed.Value.Content);
+        Assert.Equal("embedded in the test assembly\n", embedded.Value.Content.ReplaceLineEndings("\n"));
     }
 
     [Theory]

@@ -104,6 +104,10 @@ Content the engine can load by name: imported from a file or produced by a Gener
 **Asset Cache**:
 Stored compiled or generated Assets (shaders, meshes, textures), keyed by what produced them, so they are not built twice.
 
+**Pack**:
+One file of cooked Assets that a game ships (`.cpack`), read by `PackSource` and written by `Cook`.
+_Avoid_: archive
+
 **Provenance**:
 The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.
 _Avoid_: attribution (that is one part of it), metadata

@@ -14,4 +14,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets/embedded/**" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <!-- Binary fixtures read from the output folder: KTX2 files libktx wrote (Assets/ktx2/README.md) and the golden pack. -->
+  <ItemGroup>
+    <None Include="Assets/ktx2/*.ktx2;Assets/packs/*.cpack" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

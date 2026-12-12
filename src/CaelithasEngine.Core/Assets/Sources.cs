@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace CaelithasEngine.Core.Assets;
 
-/// <summary>Where Asset bytes come from: a folder, an archive or a package's embedded resources.</summary>
+/// <summary>Where Asset bytes come from: a folder, a Pack or a package's embedded resources.</summary>
 /// <remarks>
 /// <see cref="AssetLibrary"/> asks its sources in order and takes the first that has the name, so an earlier source
 /// overrides a later one. Called on Streaming workers, so an implementation must be thread safe. It may throw
