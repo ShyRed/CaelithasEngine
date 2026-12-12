@@ -303,3 +303,11 @@ _Avoid_: input mode (that sounds like the Context Stack), last device
 **Glyph**:
 The icon of the key or button currently bound to an Action, matching the device in use.
 _Avoid_: button prompt icon, key icon
+
+**Glyph Family**:
+A set of Glyph shapes: Xbox, PlayStation, Switch, generic pad, or keyboard and mouse. A pad's comes from its type or the player's override; keys or the mouse in use always show keyboard and mouse.
+_Avoid_: glyph set, controller style, button style
+
+**Prompt**:
+A line of UI text whose `{Action}` markers show as Glyphs, such as "{Interact} Open".
+_Avoid_: button hint, input hint
