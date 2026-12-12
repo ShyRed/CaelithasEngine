@@ -136,6 +136,10 @@ The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper Wh
 The brightness in nits that SDR white and UI white are shown at on an HDR display.
 _Avoid_: SDR white level (Windows' name for the same value), reference white
 
+**Calibration Pattern**:
+Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
+_Avoid_: test card, HGIG pattern
+
 ## Simulation and play
 
 **World**:

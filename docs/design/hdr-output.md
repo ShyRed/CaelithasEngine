@@ -65,7 +65,7 @@ The last pass before present (`RenderPhase.Output`, `engine/shaders/output.slang
 
 ## Open questions
 
-- Real HDR output on a Windows and a Linux panel, checked against the manual checklist: UI at paper white, no clipping below peak, a clean switch to SDR. Does AgX need Blender's purity mix on a real panel?
+- Real HDR output on a Windows and a Linux panel, checked against the manual [checklist](hdr-checklist.md): UI at paper white, no clipping below peak, a clean switch to SDR. Does AgX need Blender's purity mix on a real panel?
 - A UI brightness setting on top of paper white (NVIDIA and Unreal offer one); not built yet.
 - When Windows HDR is on, does NVIDIA list scRGB and HDR10 together? Does toggling HDR make the swapchain out-of-date, or only change the format list?
 - Which colour spaces NVIDIA's own Wayland WSI lists, and from which stable branch.
