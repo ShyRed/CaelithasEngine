@@ -122,4 +122,4 @@ Tests: rebase invariance (pose before and after), a character circling a body of
 
 ## Sources
 
-[large-worlds.md](../research/large-worlds.md) sections 1 and 6 · [precision-and-rebasing.md](../research/precision-and-rebasing.md) sections 4 and 5 · [networking-and-architecture.md](../research/networking-and-architecture.md) · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Jolt architecture](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md)
+[large-worlds.md](../research/large-worlds.md) sections 1 and 6 · [jolt-rebasing.md](../research/jolt-rebasing.md) · [networking-and-architecture.md](../research/networking-and-architecture.md) · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Jolt architecture](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md)
