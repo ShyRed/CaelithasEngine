@@ -111,6 +111,9 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _thread = Environment.CurrentManagedThreadId;
         Use();
+
+        // Text passed to ImGui as strings or char spans lives in BRUTAL's ImString arena for one Frame at most.
+        ImString.SharedStorage.Reset();
         var io = ImGui.GetIO();
         var now = _time.GetTimestamp();
 
