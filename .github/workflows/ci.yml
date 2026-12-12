@@ -92,6 +92,7 @@ jobs:
   # cooks the sample's Pack. The cache keeps LFS bandwidth to one download per change of the Asset set
   # (docs/design/testing-and-ci.md, "Git LFS").
   lfs-assets:
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -104,14 +105,19 @@ jobs:
       - run: git lfs pull
       - run: git lfs fsck --objects
       # With the content here, cook the sample's Pack: the lock it writes must be the committed one, byte for byte.
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      # Docs-only pull requests skip it, as they skip build-test; sample Assets count as code in the filter.
+      - if: needs.changes.outputs.code == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
           cache: true
           cache-dependency-path: '**/packages.lock.json'
-      - run: dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
-      - run: git diff --exit-code -- samples/CaelithasKingdoms/assets/cook.lock.json
-      - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
+      - if: needs.changes.outputs.code == 'true'
+        run: dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
+      - if: needs.changes.outputs.code == 'true'
+        run: git diff --exit-code -- samples/CaelithasKingdoms/assets/cook.lock.json
+      - if: needs.changes.outputs.code == 'true'
+        run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
 
   # The only required status check: passes when build-test passed or was skipped by the path filter.
   ci-gate:
