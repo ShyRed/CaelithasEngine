@@ -36,6 +36,6 @@ Result (Windows, Ryzen 7 9800X3D, NativeAOT, Jolt single-threaded). Linux and Wi
 ## 3. Consequences for M2
 
 - Rebase a Zone with `SetPosition(…, DontActivate)` on every body, static Surface Chunks included, then one `OptimizeBroadPhase`, between steps on the owner thread ([physics.md](../design/physics.md#scenes-zones-and-rebasing)).
-- Keep the 1 km rebase and the 2 km core + 1 km margin ([universe.md](../design/universe.md#zones)); single precision gives no reason to grow Zones.
+- Keep the 1 km rebase and the 2 km core + 1 km margin ([universe-frames.md](../design/universe-frames.md#zones)); single precision gives no reason to grow Zones.
 - Check the build on start: `Jolt.VerifyJoltVersionID`, and a configuration string that starts with "Single precision".
 - Test rebase invariance to half an ULP of the new coordinate; time shifts in the Bench tool, not in PR tests.

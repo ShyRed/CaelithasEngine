@@ -1,6 +1,6 @@
 # Universe
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
+Status: designed; positions, frames, Universe Time and Zones built (M2 slice 3, [universe-frames.md](universe-frames.md)) · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
 
 The Universe package gives a game one coordinate model from Galaxy to blade of grass, Galaxies where every star is a real Star System, Orbital Bodies on Rails, and two plug-in seams (Surface and Atmosphere) so each body can look and play differently. It decides where things are and what exists; it never draws or simulates physics ([rendering.md](rendering.md) and [physics.md](physics.md) consume it).
 
@@ -8,10 +8,7 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Position | `UniversePosition` = Reference Frame id + `double3`. At galaxy scale the frame is a Sector (`long3`, 8 ly edge) | One double cannot span a galaxy ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |
-| Float space | Only inside a Zone or camera-relative | Jolt and GPUs are single precision |
-| Frame chain | Universe root → Galaxy → Star System → planet inertial → moon inertial → body-fixed → Zone. Max depth 7 (a Zone on a moon); 5 steps inside a Star System | Conversions stay ~100 flops, cached per tick; per-entity conversion is one transform |
-| Zones | Sphere, 2 km core + 1 km margin, created and merged by the Authority | One Authority simulates players on different bodies |
+| Positions, frames, time, Zones | `UniversePosition` (frame + `double3`, Sectors at Galaxy scale), the frame chain from the root to Zones, `long` microsecond Universe Time, Zones of 2 km core: [universe-frames.md](universe-frames.md) | One double cannot span a Galaxy ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)); one Authority simulates players on different bodies |
 | Rails | Kepler orbits as a pure function of Universe Time, exact trig from Core | Warp, saves and multiplayer agree for free ([ADR 0006](../adr/0006-pure-deterministic-generators.md)) |
 | Galaxy | One Seed, per-Sector integer hash, density from disc, bulge and arms | Every star is visitable; nothing stored |
 | Real stars | Only through the `StarCatalog` data-pack seam | Catalog licences clash with MIT ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)) |
@@ -27,46 +24,17 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 
 ## Design
 
-### Universe Position and the precision budget
+### Positions, frames and Zones
 
-A `UniversePosition` names a Reference Frame and a `double3` offset in it. Adding or comparing two of them walks both chains to the common ancestor, subtracts there in double, and only then narrows to float.
-
-| Scale | Frame | Unit | Spacing of the offset | Use |
-| --- | --- | --- | --- | --- |
-| Galaxy | Sector (`long3`, 8 ly) + `double3` | m | ~8 m at the edge | Star placement, sky queries |
-| Star System | Star barycentre, inertial | m | ~30 µm at 1 AU, ~1 mm at Neptune | Rails, ship navigation |
-| Orbital Body | Body-fixed (rotates with body) | m | sub-µm at 10,000 km | Surface Zones, buildings |
-| Zone | Zone origin | m, `float` | ~0.06 mm at 1 km, ~1 mm at 10 km | Physics, animation, render offsets |
-
-Float spacing: [large-worlds.md](../research/large-worlds.md#1-coordinates). `int64` Sectors reach about 7e19 ly, enough for many Galaxies. The Sector edge is a save-format constant (`GenVersion`).
-
-### Reference Frame chain and conversion costs
-
-A `ReferenceFrame` holds a parent id, a `double3` translation, a `doubleQuat` rotation and (for moving frames) a `double3` velocity and angular velocity. The chain, top down: **Universe root** (places each Galaxy; travel between Galaxies is a game-level feature on `Universe.Travel`), Galaxy, Star System, planet inertial, moon inertial, body-fixed, Zone. A ship is a frame under the inertial frame it flies in. The Sector is the coarsest step of a Universe Position, not a frame. The Authority refreshes all Rails-driven frames once per tick and caches them. A conversion inside one Star System is at most five rotate-and-translate steps (~100 flops). Rules: compose from the nearer frame upward and never through the Galaxy or Universe root; each Zone caches its `Zone ← body-fixed` transform, so per-entity conversion stays one transform.
-
-### Zones
-
-A Zone is a Reference Frame with a float origin, a physics scene and a set of entities. The Authority owns them; clients mirror them.
-
-| Rule | Default |
-| --- | --- |
-| Shape | Sphere, 2 km core radius plus 1 km margin for physics and streaming |
-| Frame | Surface Zones: body-fixed. Space Zones: the body's inertial frame or a ship's frame |
-| Create / join | An entity outside every core makes a new Zone centred on it; inside a core it joins that Zone |
-| Rebase | Origin moves to the entities' centroid when it drifts 1 km, at one fixed point in the tick. Holds: bodies stay within 3 km, where single-precision Jolt is stable ([physics.md](physics.md#scenes-zones-and-rebasing)) |
-| Split | When two groups are more than 4 km apart, each gets its own Zone |
-| Merge | When two Zones' cores are less than 2 km apart and their frames match |
-| Retire | A Zone with no player and no awake entity for 30 s is serialised and frozen |
-
-The 2 km / 4 km gap is hysteresis, so players walking apart do not thrash. Players on different bodies are in different Zones with different frame chains; the Authority runs Zones in parallel on the `Simulation` scheduler, one owner per Zone per tick ([threading.md](threading.md)). Cross-Zone interaction goes through Universe Positions.
+Moved to [universe-frames.md](universe-frames.md): Universe Positions and the precision budget, the Reference Frame chain and its conversion rules and costs, body-fixed `Spin`, Universe Time and Zones.
 
 ### Rails
 
 An Orbital Body stores `(parent, a, e, i, Ω, ω, M0, epoch)`, rotation period, axial tilt and rotation phase. Position is a pure function of Universe Time: `M = M0 + n(t − t0)`, Newton on Kepler's equation (start `E=M` for `e<0.8`, else π; tolerance 1e-12; max 8 iterations; hyperbolic variant for `e>1`), then perifocal to parent frame. Nesting handles moons: a moon is Kepler around its parent body, that body Kepler around the star. Nothing is simulated, so a moon does not feel its parent physically.
 
-- **Universe Time** is `double` seconds since the Universe epoch, owned by the Authority and replicated. Warp scales its rate. Warp above 1x is allowed only when no Zone holds simulated bodies that need real time.
+- **Universe Time** is `long` microseconds since the Universe epoch, owned by the Authority and replicated; warp scales its rate ([universe-frames.md](universe-frames.md#universe-time)). Periods are whole microseconds, and `M = M0 + 2π · PhaseOf(P, t0) / P` reduces in integers first, so precision does not decay with age.
 - Rails use Core's exact trig ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); the result drives gravity and rendering, so it must agree across machines.
-- **Rotation**: body-fixed angle `= phase + 2πt/period` about the tilted axis. **Tidal lock** is a per-body flag that sets the rotation period to the orbital period (same face to the parent).
+- **Rotation**: a body-fixed frame's `Spin` (IAU pole, `W = W0 + 2π · PhaseOf(P, epoch) / P`). **Tidal lock** is a per-body flag that sets the rotation period to the orbital period (same face to the parent).
 - Unattended spacecraft in orbit convert to Rails and back when a Zone needs them ([physics.md](physics.md)).
 
 ### Galaxy generation
@@ -165,4 +133,4 @@ Tests: golden hashes for Sectors and Star Systems per `GenVersion`; Kepler round
 
 ## Sources
 
-[large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
+[universe-frames.md](universe-frames.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)

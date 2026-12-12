@@ -2,7 +2,7 @@
 
 Date: 2026-12-12. Legend: [V] checked at the source this session; [S] secondary source; [M] from memory or proposed, re-verify.
 
-Feeds slice 3 (`UniverseTime`, `UniversePosition`, the Reference Frame chain, Zones). Floating origin in general is in [large-worlds.md](large-worlds.md); error budgets in [precision-and-rebasing.md](precision-and-rebasing.md). Decisions: [universe.md](../design/universe.md#reference-frame-chain-and-conversion-costs).
+Feeds slice 3 (`UniverseTime`, `UniversePosition`, the Reference Frame chain, Zones). Floating origin in general is in [large-worlds.md](large-worlds.md); error budgets in [precision-and-rebasing.md](precision-and-rebasing.md). Decisions: [universe-frames.md](../design/universe-frames.md#reference-frame-chain).
 
 ## 1. Kerbal Space Program
 
@@ -50,6 +50,9 @@ Sources: the 2009 report (Archinal et al. 2011, 109:101) [V] Archinaletal2011a.p
 
 ## 5. Consequences for M2
 
+Line numbers are universe.md's before slice 3 moved positions, frames, time and Zones to [universe-frames.md](../design/universe-frames.md).
+
+
 - **Time type**: `UniverseTime` as `long` microseconds contradicts [universe.md](../design/universe.md) line 67 (`double` seconds). Change that line in the same commit. KSP's double UT needed later threshold tuning (section 1); an integer is exact at any warp.
 - **Spin as data**: store a unit pole direction (or α0, δ0), W0 and the rate, not "tilt about up" (KSP's limit). Reduce phase in integers first, `(t − t0) mod period`, then convert to radians. This refines line 69 (`phase + 2πt/period`), which loses precision at large t.
 - **Convention**: right-handed axes; every body has a positive pole by the right-hand rule (the 2009 dwarf-planet rule); W rises with time. A retrograde body gets a flipped pole, not a negative rate. Longitude is east-positive in code; west-positive display is a UI choice.
@@ -60,3 +63,10 @@ Sources: the 2009 report (Archinal et al. 2011, 109:101) [V] Archinaletal2011a.p
 - **Rebase threshold**: KSP found high thresholds caused drift. Keep 1 km (line 56), well under Jolt's comfort limit ([jolt-rebasing.md](jolt-rebasing.md)); never raise it, and rebase at one fixed point per tick.
 - **Rendering**: KSA's camera-relative drawing matches the renderer split in [large-worlds.md](large-worlds.md); nothing public from either game contradicts the design.
 - **Unverified**: KSP floating-origin and Krakensbane numbers (750 m/s is [S]), the IAU 2015 formulas, the matrix angle glyphs, the IERS bias numbers.
+
+## 6. Slice 3 results
+
+- **Convention checked**: `Spin.FromPole` builds `Rz(α0 + 90°) · Rx(90° − δ0)`, the inverse of the matrix above; a test confirms body +z lands on (α0, δ0) and W = 0 puts +x at right ascension α0 + 90° for Earth's J2000 pole, the Moon's (no libration terms) and an arbitrary one. This checks our code against the geometry the 2009 report states, not the glyphs that did not extract.
+- **Precision** (measured): with plain dot products and quaternion-built matrices, round trips through rotated frames 1e9 m out lost up to 1.2 µm; the matrices' non-orthogonality dominated. Building entries in double-double brought the worst case to 0.34 µm over 200,000 chains; compensated dot products on top gave 0.26 µm at 12 times the cost, so they were left out.
+- **Rebase**: kept at 1 km, at one fixed point per Tick, as section 5 says.
+
