@@ -35,7 +35,8 @@ A shipped game reads cooked Assets from Packs (`.cpack`): `PackWriter` writes th
 | --- | --- | --- |
 | Reads | The file is mapped read-only; `TryFind` and `Read` copy a range of an entry into the caller's buffer and allocate nothing | A Streaming thread reads one mip straight into its upload buffer; a read after `Dispose` throws instead of touching unmapped memory |
 | Open | Reads and checks the whole table of contents, then maps; the only allocation | A damaged Pack fails at start with a message naming it, never mid-game |
-| Compression | Per entry: stored, or one Zstandard frame read whole | KTX2 compresses per level already, so textures are stored and their mips read alone; meshes and other data use zstd |
+| Compression | Per entry: stored, or one Zstandard frame read whole; a frame whose header bounds it below the entry's length is refused before the length is allocated | KTX2 compresses per level already, so textures are stored and their mips read alone; meshes and other data use zstd. A damaged table of contents can't make a Streaming thread allocate gigabytes |
+| Overlap | Entries may share bytes; the reader checks only that each lies inside the data | A later Cook may store identical content once; nothing a reader does depends on entries being apart |
 | Alignment | Entries start on 16 bytes by default (a power of two up to 64 KiB) | Keeps each BC level's 8- or 16-byte alignment from the KTX2 file; 4096 suits unbuffered reads later |
 | Hash | 128 bits of the content's SHA-256 per entry, not checked on reads | For `Cook --check` and patch diffs; reads trust the checked table of contents |
 | Replacing | Write a new file and rename it; never rewrite a Pack in use | Windows refuses to change a mapped file; Linux ends a process reading a mapped file cut short |

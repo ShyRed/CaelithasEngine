@@ -14,7 +14,8 @@ namespace CaelithasEngine.Core.Assets;
 /// <see cref="TryFind"/> and <see cref="Read"/> then allocate nothing, so a Streaming thread reads one KTX2 mip of a
 /// stored entry straight into its upload buffer. <see cref="TryRead"/> reads a whole Asset, undoing Zstandard.
 /// Entries start on the Pack's alignment (16 bytes or more), so a KTX2 level keeps the alignment its file gives it.
-/// The layout and why Packs are not zip files: ADR 0024.
+/// Entries may overlap, so a writer could share identical bytes; every entry lies inside the entry data, so reads stay
+/// inside the file. The layout and why Packs are not zip files: ADR 0024.
 /// </para>
 /// <para>
 /// Threads: every member is safe from any thread. <see cref="Dispose"/> waits for no read, but a read that starts
@@ -154,19 +155,27 @@ public sealed class PackSource : IAssetSource, IDisposable
             return false;
         }
 
-        var content = new byte[entry.Length];
         if (entry.Compression == PackCompression.Stored)
         {
-            Read(entry, 0, content);
-            bytes = content;
+            bytes = new byte[entry.Length];
+            Read(entry, 0, bytes);
             return true;
         }
 
+        byte[] content;
         var stored = ArrayPool<byte>.Shared.Rent((int)entry.StoredLength);
         try
         {
             var frame = stored.AsSpan(0, (int)entry.StoredLength);
             Read(entry, 0, frame);
+
+            // The frame's header bounds what it can decode to, so a damaged length can't make this allocate gigabytes.
+            if (!ZstandardDecoder.TryGetMaxDecompressedLength(frame, out var most) || most < entry.Length)
+            {
+                throw Damaged($"has a Zstandard entry '{name}' whose frame can't hold the {entry.Length} bytes its table of contents records. Cook the Pack again.");
+            }
+
+            content = new byte[entry.Length];
             if (!ZstandardDecoder.TryDecompress(frame, content, out var written) || written != content.Length)
             {
                 throw Damaged($"has a damaged Zstandard entry '{name}': it does not decode to its {content.Length} bytes. Cook the Pack again.");

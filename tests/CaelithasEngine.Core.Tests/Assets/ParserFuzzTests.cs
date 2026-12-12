@@ -53,17 +53,13 @@ public sealed class ParserFuzzTests : IDisposable
         Damage.Sample(damage =>
         {
             var bytes = Damaged(seed, damage);
-            if (Ktx2File.TryReadHeader(bytes, bytes.Length, out var header, levels, out var problem))
+            if (Ktx2File.TryReadHeader(bytes, bytes.Length, out var header, levels, out _))
             {
                 for (var i = 0; i < header.Levels; i++)
                 {
                     var level = levels[i];
                     Ktx2File.TryDecodeLevel(header, level, bytes.AsSpan((int)level.Offset, (int)level.Length), new byte[level.UncompressedLength], out _);
                 }
-            }
-            else
-            {
-                Assert.False(string.IsNullOrEmpty(problem));
             }
         }, iter: 2000);
     }

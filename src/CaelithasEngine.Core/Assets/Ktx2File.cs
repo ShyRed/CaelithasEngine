@@ -232,6 +232,7 @@ public static class Ktx2File
             var expected = (ulong)header.LevelLength(i);
             var fits = offset >= (ulong)indexEnd && offset <= (ulong)fileLength && length <= (ulong)fileLength - offset;
             problem = !fits ? $"The level {i} data lies outside the file or over its header."
+                : expected > (ulong)Array.MaxLength ? $"The level {i} is {expected} bytes uncompressed, more than one buffer can hold."
                 : uncompressed != expected ? $"The level {i} uncompressed length is {uncompressed} bytes; {header.Format} at that size needs {expected}."
                 : header.Supercompression == Ktx2Supercompression.None && length != expected ? $"The level {i} length is {length} bytes; {header.Format} at that size needs {expected}."
                 : header.Supercompression == Ktx2Supercompression.None && offset % (ulong)header.BlockBytes != 0 ? $"The level {i} data starts at {offset}, not on a {header.BlockBytes}-byte block boundary."

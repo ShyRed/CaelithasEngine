@@ -85,6 +85,7 @@ Rules:
 
 - **Build once.** Tests run with `--no-build` on the build output, and packs come from the tested build.
 - **Pin actions by commit SHA** with the version in a comment. Least-privilege `permissions` per job. `concurrency` cancels superseded PR runs.
+- **Fuzzing tools are an accepted supply-chain risk.** The `fuzz` job installs AFL++ from the runner's apt archive, unpinned, and the SharpFuzz tool is pinned by version in `dotnet-tools.json` and rolls forward to .NET 11. Both run only in that nightly job, on fuzz inputs, with read-only `permissions`; nothing they produce is built into a package or a release.
 - **NuGet audit warnings stay warnings in normal builds** and fail only in the nightly audit job. Otherwise one new advisory would turn every PR red at once.
 - **Real GPUs** stay out of CI for now. A self-hosted GPU runner is added only when lavapipe misses real bugs.
 - **Trusted Publishing setup** is one-time and manual: a nuget.org policy naming this repository, `release.yml` and the `release` environment, plus a `NUGET_USER` repository variable. The steps are at the top of `release.yml`.

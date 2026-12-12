@@ -27,7 +27,7 @@ public readonly record struct PackEntry(long Offset, long StoredLength, long Len
 // The .cpack layout (docs/adr/0024-packs-are-our-own-format.md), version 1, little-endian:
 //   header, 64 bytes: magic "CPACK\r\n\x1A", u32 version, u32 alignment, u32 entry count, u32 names length,
 //                     u64 table of contents offset, u64 its stored length, u64 file length, 16 zero bytes;
-//   entry data, each entry starting on the alignment;
+//   entry data, each entry starting on the alignment (entries may overlap: every one lies inside the entry data);
 //   table of contents, one Zstandard frame, last in the file: entry records in ordinal name order, then the names.
 //   entry record, 48 bytes: u64 offset, u64 stored length, u64 length, u32 name offset, u16 name length,
 //                           u8 compression, u8 zero, 16-byte hash.
@@ -71,7 +71,7 @@ internal static class PackFormat
             : recorded != (ulong)fileLength ? $"has a length of {fileLength} bytes, but its header records {recorded}: the file is cut short or was changed. Cook the Pack again."
             : !BitOperations.IsPow2(alignment) || alignment is < MinAlignment or > MaxAlignment ? $"has an alignment of {alignment}; it must be a power of two from {MinAlignment} to {MaxAlignment}."
             : entries > MaxEntries || names > MaxNamesLength ? $"has a table of contents of {entries} entries and {names} name bytes, more than a Pack may hold ({MaxEntries} and {MaxNamesLength})."
-            : tocOffset < HeaderLength || tocStored is 0 or > int.MaxValue || tocOffset + tocStored != (ulong)fileLength ? $"has its table of contents at {tocOffset}, {tocStored} bytes long, which is not the end of the {fileLength}-byte file."
+            : tocOffset < HeaderLength || tocOffset > (ulong)fileLength || tocStored is 0 or > int.MaxValue || tocStored != (ulong)fileLength - tocOffset ? $"has its table of contents at {tocOffset}, {tocStored} bytes long, which is not the end of the {fileLength}-byte file."
             : null;
         if (problem is not null)
         {

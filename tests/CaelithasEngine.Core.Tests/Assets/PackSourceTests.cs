@@ -63,8 +63,10 @@ public sealed class PackSourceTests : IDisposable
         });
     }
 
-    // The format is pinned: the writer reproduces the committed pack byte for byte from the same entries, and the
-    // reader still reads it. A change to either is a format change and needs a new format version.
+    // The format is pinned: the writer reproduces the committed Pack byte for byte from the same entries, and the
+    // reader still reads it. A change to the layout needs a new format version. The table of contents and one entry are
+    // zstd at level 19 from the runtime's bundled libzstd, so a .NET update that changes zstd's output can fail the byte
+    // comparison with no format change: then regenerate the fixture, after checking the old one still reads.
     [Fact]
     public void Golden_FixedEntries_WriterReproducesTheCommittedPackAndTheReaderReadsIt()
     {
@@ -89,6 +91,7 @@ public sealed class PackSourceTests : IDisposable
     [InlineData("version", "version")]
     [InlineData("alignment", "alignment")]
     [InlineData("toc past the end", "table of contents")]
+    [InlineData("toc offset wraps", "table of contents")] // offset + length overflows to the file length
     [InlineData("toc bytes", "table of contents")]
     [InlineData("entry count", "table of contents")]
     [InlineData("entry past the toc", "a.bin")]
@@ -98,6 +101,7 @@ public sealed class PackSourceTests : IDisposable
     [InlineData("names unsorted", "b.bin")]
     [InlineData("names repeated", "a.bin")]
     [InlineData("name invalid", "Asset name")]
+    [InlineData("entry too large", "a.bin")] // 2 GiB once read: no array holds it
     public void Open_DamagedPack_ThrowsNamingTheFileAndTheProblem(string damage, string named)
     {
         var bytes = damage switch
@@ -107,6 +111,7 @@ public sealed class PackSourceTests : IDisposable
             "version" => Patched(PackFixture(), 8, 2u),
             "alignment" => Patched(PackFixture(), 12, 24u),
             "toc past the end" => Patched(PackFixture(), 24, 0x7FFF_0000u),
+            "toc offset wraps" => Patched64(Patched64(PackFixture(), 24, ulong.MaxValue - 999), 32, 2002),
             "toc bytes" => Flipped(PackFixture(), (int)BinaryPrimitives.ReadInt64LittleEndian(PackFixture().AsSpan(24)) + 4),
             "entry count" => Patched(PackFixture(), 16, 1000u),
             "entry past the toc" => RawPack(("a.bin", 64, 1000, 1000, 0)),
@@ -115,6 +120,7 @@ public sealed class PackSourceTests : IDisposable
             "stored length differs" => RawPack(("a.bin", 64, 8, 16, 0)),
             "names unsorted" => RawPack(("b.bin", 64, 8, 8, 0), ("a.bin", 80, 8, 8, 0)),
             "names repeated" => RawPack(("a.bin", 64, 8, 8, 0), ("a.bin", 80, 8, 8, 0)),
+            "entry too large" => RawPack(("a.bin", 64, 8, 1L << 31, 1)),
             _ => RawPack(("A.bin", 64, 8, 8, 0)),
         };
         var path = _folder.Combine("damaged.cpack");
@@ -142,7 +148,25 @@ public sealed class PackSourceTests : IDisposable
         });
     }
 
-    // A read after the pack closed fails cleanly instead of touching unmapped memory.
+    // A table of contents that claims more bytes than an entry's Zstandard frame can hold is refused before the claimed
+    // length is allocated, so a small damaged Pack can't make a Streaming thread ask for gigabytes.
+    [Fact]
+    public void TryRead_ZstandardEntryClaimingMoreThanItsFrame_ThrowsBeforeAllocatingIt()
+    {
+        var frame = new byte[64];
+        Assert.True(ZstandardEncoder.TryCompress("hello"u8, frame, out var frameLength));
+        var path = _folder.Combine("bomb.cpack");
+        File.WriteAllBytes(path, RawPackWith(frame[..frameLength], ("a.bin", 64, frameLength, 256L << 20, 1)));
+        using var pack = new PackSource(path);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var exception = Assert.Throws<InvalidDataException>(() => pack.TryRead(AssetName.Parse("a.bin"), out _));
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
+        Assert.Contains("a.bin", exception.Message, StringComparison.Ordinal);
+    }
+
+    // A read after the Pack closed fails cleanly instead of touching unmapped memory.
     [Fact]
     public void Read_AfterDispose_ThrowsObjectDisposed()
     {
@@ -182,6 +206,12 @@ public sealed class PackSourceTests : IDisposable
         return bytes;
     }
 
+    private static byte[] Patched64(byte[] bytes, int offset, ulong value)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(offset), value);
+        return bytes;
+    }
+
     private static byte[] Flipped(byte[] bytes, int offset)
     {
         bytes[offset] ^= 0xFF;
@@ -189,8 +219,12 @@ public sealed class PackSourceTests : IDisposable
     }
 
     // A version 1 pack built byte by byte, as PackSource's remarks lay it out: a 64-byte header, entry data, then the
-    // zstd table of contents (48-byte records in name order, then the names). Data is zeros; alignment 16.
-    private static byte[] RawPack(params (string Name, long Offset, long Stored, long Length, byte Compression)[] entries)
+    // zstd table of contents (48-byte records in name order, then the names). Data is zeros unless given, from byte 64
+    // up to the table of contents at 128; alignment 16.
+    private static byte[] RawPack(params (string Name, long Offset, long Stored, long Length, byte Compression)[] entries) =>
+        RawPackWith([], entries);
+
+    private static byte[] RawPackWith(byte[] data, params (string Name, long Offset, long Stored, long Length, byte Compression)[] entries)
     {
         var names = Encoding.ASCII.GetBytes(string.Concat(entries.Select(entry => entry.Name)));
         var toc = new byte[(entries.Length * 48) + names.Length];
@@ -213,6 +247,7 @@ public sealed class PackSourceTests : IDisposable
         const long tocOffset = 128;
         var pack = new byte[tocOffset + compressedLength];
         "CPACK\r\n\u001A"u8.CopyTo(pack);
+        data.CopyTo(pack, 64);
         BinaryPrimitives.WriteUInt32LittleEndian(pack.AsSpan(8), 1);
         BinaryPrimitives.WriteUInt32LittleEndian(pack.AsSpan(12), 16);
         BinaryPrimitives.WriteUInt32LittleEndian(pack.AsSpan(16), (uint)entries.Length);

@@ -180,13 +180,14 @@ public sealed class StreamingScheduler : IDisposable
     /// <param name="bytes">What the request holds from its read until its release, such as the decoded mip.</param>
     /// <param name="position">Where the read starts in its Pack, such as <see cref="PackEntry.Offset"/> plus a KTX2 level's
     /// offset, so ties read forward through the file. Requests queued without one have position 0.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number, or the bytes are negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number, or the bytes or position are negative.</exception>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
     [HotPath]
     public StreamingRequest Enqueue(IStreamingWork work, float priority, long bytes, long position)
     {
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
         ThrowIfNotFinite(priority);
         return Add(work, null, priority, bytes, position);
     }

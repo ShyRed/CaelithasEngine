@@ -40,7 +40,8 @@ Status: slice 7 done · Slices 7 to 11 (with 8a and 8b) of the [M2 plan](m2-a-wo
   - **Measured:**
     - golden round trip: the writer reproduces the committed 1002-byte `golden.cpack` byte for byte, and the reader reads it;
     - a CsCheck round-trip property over entries, compressions and alignments;
-    - 14 damaged-Pack rows and 23 damaged-KTX2 rows;
+    - 16 damaged-Pack rows and 24 damaged-KTX2 rows, including a header whose table-of-contents offset wraps and a level too large for any buffer;
+    - a zstd entry whose table of contents claims more than its frame holds is refused before the claimed length is allocated;
     - zero allocations for `TryFind` plus `Read`, and for reading a KTX2 header plus decoding a level;
     - each level of three libktx-written fixtures (BC7 zstd, a BC1 array, a BC5 zstd cubemap) decodes to what was written.
   - **Not built:**

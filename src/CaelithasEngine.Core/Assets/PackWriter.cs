@@ -23,23 +23,23 @@ namespace CaelithasEngine.Core.Assets;
 public sealed class PackWriter
 {
     private readonly Stream _destination;
-    private readonly long _start;
     private readonly int _alignment;
     private readonly Dictionary<string, PackEntry> _entries = new(StringComparer.Ordinal);
     private long _position = PackFormat.HeaderLength;
+    private long _namesLength;
     private bool _finished;
 
-    /// <summary>Starts a Pack at the current position of <paramref name="destination"/>.</summary>
-    /// <param name="destination">A writable, seekable stream; the writer leaves it open.</param>
+    /// <summary>Starts a Pack at the start of <paramref name="destination"/>.</summary>
+    /// <param name="destination">A writable, seekable stream at position 0, since entry offsets count from the start of the file; the writer leaves it open.</param>
     /// <param name="alignment">Where entries may start: a power of two from 16 to 65536 bytes. 4096 suits unbuffered reads.</param>
-    /// <exception cref="ArgumentException">The stream can't write or seek.</exception>
+    /// <exception cref="ArgumentException">The stream can't write or seek, or is not at position 0.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The alignment is not a power of two from 16 to 65536.</exception>
     public PackWriter(Stream destination, int alignment = PackFormat.MinAlignment)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        if (!destination.CanWrite || !destination.CanSeek)
+        if (!destination.CanWrite || !destination.CanSeek || destination.Position != 0)
         {
-            throw new ArgumentException("A Pack is written to a stream that can write and seek, such as a FileStream.", nameof(destination));
+            throw new ArgumentException("A Pack is written to a stream that can write and seek, at position 0, such as a new FileStream.", nameof(destination));
         }
 
         if (!BitOperations.IsPow2(alignment) || alignment is < PackFormat.MinAlignment or > PackFormat.MaxAlignment)
@@ -48,7 +48,6 @@ public sealed class PackWriter
         }
 
         _destination = destination;
-        _start = destination.Position;
         _alignment = alignment;
         Span<byte> header = stackalloc byte[PackFormat.HeaderLength];
         header.Clear();
@@ -60,13 +59,18 @@ public sealed class PackWriter
     /// <param name="content">Its bytes.</param>
     /// <param name="compression">Store textures, whose KTX2 levels are compressed already and stream one at a time.</param>
     /// <exception cref="ArgumentException">The name was added already.</exception>
-    /// <exception cref="InvalidOperationException">The Pack is finished.</exception>
+    /// <exception cref="InvalidOperationException">The Pack is finished, or holds as many entries or name bytes as a Pack may.</exception>
     public void Add(AssetName name, ReadOnlySpan<byte> content, PackCompression compression = PackCompression.Stored)
     {
         ArgumentException.ThrowIfNullOrEmpty(name.Value, nameof(name));
         if (_finished)
         {
             throw new InvalidOperationException("The Pack is finished. Start a new PackWriter to write another.");
+        }
+
+        if (_entries.Count == PackFormat.MaxEntries || _namesLength + name.Value.Length > PackFormat.MaxNamesLength)
+        {
+            throw new InvalidOperationException($"A Pack holds at most {PackFormat.MaxEntries} entries and {PackFormat.MaxNamesLength} bytes of names. Split the Assets over more Packs.");
         }
 
         if (_entries.ContainsKey(name.Value))
@@ -90,6 +94,7 @@ public sealed class PackWriter
         }
 
         _entries.Add(name.Value, new PackEntry(_position, stored, content.Length, compression, hash));
+        _namesLength += name.Value.Length;
         _position += stored;
     }
 
@@ -124,9 +129,9 @@ public sealed class PackWriter
         _position += storedToc.Length;
         Span<byte> header = stackalloc byte[PackFormat.HeaderLength];
         PackFormat.WriteHeader(header, layout, _position);
-        _destination.Position = _start;
+        _destination.Position = 0;
         _destination.Write(header);
-        _destination.Position = _start + _position;
+        _destination.Position = _position;
         _destination.Flush();
     }
 
