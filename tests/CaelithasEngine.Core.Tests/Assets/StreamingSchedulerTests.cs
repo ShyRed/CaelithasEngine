@@ -9,20 +9,23 @@ public sealed class StreamingSchedulerTests
 {
     private static readonly StreamingOptions OneThread = new() { Threads = 1, Priority = ThreadPriority.Normal };
 
-    // What the owner does to one request while the thread is busy: queue it, maybe change its priority, maybe cancel it.
-    // Few distinct priorities, so ties are common and must run first in first out.
+    // What the owner does to one request while the thread is busy: queue it at a position in its pack (or none), maybe
+    // change its priority, maybe cancel it. Few distinct priorities and positions, so ties are common: they run in pack
+    // order, then first in first out.
     private static readonly Gen<float> Priorities = Gen.Int[-3, 3].Select(priority => (float)priority);
 
-    private static readonly Gen<(float Priority, float? Changed, bool Cancel)[]> Requests = Gen.Select(
+    private static readonly Gen<(float Priority, float? Changed, bool Cancel, long? Position)[]> Requests = Gen.Select(
         Priorities,
         Priorities.Nullable(),
         Gen.Int[0, 4],
-        (priority, changed, cancel) => (priority, changed, cancel == 0)).Array[1, 40];
+        Gen.Long[0, 3].Nullable(),
+        (priority, changed, cancel, position) => (priority, changed, cancel == 0, position)).Array[1, 40];
 
     // The one thread is held in a first request's read, which the owner cancels, while the rest queue up: then each
-    // pick must be the best priority left, ties first in first out, and no cancelled request may ever finish.
+    // pick must be the best priority left, ties by pack position then first in first out, and no cancelled request may
+    // ever finish.
     [Fact]
-    public void Picks_AnyPrioritiesChangesAndCancels_BestFirstAndCancelledNeverFinish()
+    public void Picks_AnyPrioritiesPositionsChangesAndCancels_BestFirstAndCancelledNeverFinish()
     {
         Requests.Sample(requests =>
         {
@@ -37,7 +40,9 @@ public sealed class StreamingSchedulerTests
             for (var i = 0; i < requests.Length; i++)
             {
                 works[i] = new RecordingWork(i, reads);
-                var request = scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1);
+                var request = requests[i].Position is { } position
+                    ? scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1, position)
+                    : scheduler.Enqueue(works[i], requests[i].Priority, bytes: 1);
                 if (requests[i].Changed is { } changed)
                 {
                     Assert.True(scheduler.SetPriority(request, changed));
@@ -54,6 +59,7 @@ public sealed class StreamingSchedulerTests
             var expected = Enumerable.Range(0, requests.Length)
                 .Where(i => !requests[i].Cancel)
                 .OrderByDescending(i => requests[i].Changed ?? requests[i].Priority)
+                .ThenBy(i => requests[i].Position ?? 0)
                 .ThenBy(i => i)
                 .ToArray();
             var finished = new List<int>();
