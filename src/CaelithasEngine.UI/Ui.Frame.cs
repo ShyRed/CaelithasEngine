@@ -432,6 +432,7 @@ internal enum ControlKind
     Tab,
     DialogConfirm,
     DialogCancel,
+    LongText,
 }
 
 /// <summary>One control drawn in a Frame: its focus twin in ImGui's nav, where it is, and whether it sits in a popup.</summary>
