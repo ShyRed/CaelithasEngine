@@ -1,0 +1,190 @@
+using Brutal.Numerics;
+using CaelithasEngine.Rendering.Swapchains;
+
+namespace CaelithasEngine.Rendering.Output;
+
+/// <summary>How the final pass maps scene light into the display's range.</summary>
+public enum Tonemapper
+{
+    /// <summary>AgX, adapted to the display's peak: grey stays grey, highlights roll off to the peak and desaturate.</summary>
+    AgX,
+
+    /// <summary>No curve: scene light is shown as it is and clipped at the peak. For checking the encode, not for games.</summary>
+    Clip,
+}
+
+/// <summary>What the final pass needs to encode a Frame: the swapchain's encoding, paper white, peak and tonemapper.</summary>
+/// <param name="Encoding">What the swapchain expects.</param>
+/// <param name="PaperWhiteNits">The brightness of SDR white and of the UI, in nits.</param>
+/// <param name="PeakNits">The display's peak, in nits; ignored in SDR.</param>
+/// <param name="Tonemapper">The curve from scene light to display light.</param>
+public readonly record struct OutputSettings(OutputEncoding Encoding, float PaperWhiteNits, float PeakNits, Tonemapper Tonemapper = Tonemapper.AgX)
+{
+    /// <summary>How far above paper white the display reaches: peak / paper white in HDR, at least 1; 1 in SDR.</summary>
+    public float Headroom => Encoding is OutputEncoding.Pq or OutputEncoding.ScRgb
+        ? MathF.Max(1f, PeakNits / MathF.Max(PaperWhiteNits, 1f))
+        : 1f;
+}
+
+/// <summary>The final pass's colour maths on the CPU: the tonemapper, the UI composite and each encoding.</summary>
+/// <remarks>
+/// <para>
+/// The shader <c>engine/shaders/output.slang</c> does the same in the same order, and tests compare the two. Units: the
+/// scene target holds linear Rec. 709 light where 1.0 is paper white and 0.18 is middle grey. The tonemapper maps it into
+/// [0, <see cref="OutputSettings.Headroom"/>], still in paper-white units. The UI, sRGB-encoded with premultiplied
+/// alpha, composites over that in linear light at 1.0, so it is never tonemapped and its white is paper white. Then
+/// one encode: the sRGB curve for SDR, nits / 80 for scRGB, or Rec. 2020 nits through PQ for HDR10.
+/// </para>
+/// <para>
+/// AgX here is the Godot 4 structure: Rec. 709 to Rec. 2020, Sobotka's inset matrix, a per-channel curve, the clip at
+/// the headroom and the outset matrix, back to Rec. 709. The matrices are three.js's (MIT). The curve is Allen
+/// Pestaluky's (published under MIT, 2025): a toe <c>x^c / (x^c + a)</c> that keeps 0.18 at 0.18, joined at 0.18
+/// to a shoulder that reaches the headroom at 16.29 × headroom, so the midtones are the same at every peak. Written
+/// from the published description; Blender's code (GPL) was not used. MIT notices: Copyright (c) 2025 Allen Pestaluky;
+/// Copyright (c) 2010-2025 three.js authors; Copyright (c) 2014-present Godot Engine contributors.
+/// </para>
+/// </remarks>
+public static class OutputColor
+{
+    /// <summary>The curve's contrast: the power of its toe.</summary>
+    public const float Contrast = 1.25f;
+
+    /// <summary>Middle grey, where toe and shoulder meet and which the curve leaves unchanged.</summary>
+    public const float MiddleGrey = 0.18f;
+
+    /// <summary>The scene value that reaches the peak, per unit of headroom: Blender's AgX white, 2^4.026.</summary>
+    public const float WhitePerHeadroom = 16.29f;
+
+    // Row-major 3x3 matrices. Rec. 709 to Rec. 2020 and back from ITU-R BT.2087; AgX inset and outset from three.js.
+    private static ReadOnlySpan<float> Rec709To2020 =>
+    [
+        0.6274039f, 0.3292830f, 0.0433131f,
+        0.0690973f, 0.9195404f, 0.0113623f,
+        0.0163914f, 0.0880133f, 0.8955953f,
+    ];
+
+    private static ReadOnlySpan<float> Rec2020To709 =>
+    [
+        1.6604910f, -0.5876411f, -0.0728499f,
+        -0.1245505f, 1.1328999f, -0.0083494f,
+        -0.0181508f, -0.1005789f, 1.1187297f,
+    ];
+
+    private static ReadOnlySpan<float> AgXInset =>
+    [
+        0.856627153315983f, 0.0951212405381588f, 0.0482516061458583f,
+        0.137318972929847f, 0.761241990602591f, 0.101439036467562f,
+        0.11189821299995f, 0.0767994186031903f, 0.811302368396859f,
+    ];
+
+    private static ReadOnlySpan<float> AgXOutset =>
+    [
+        1.1271005818144368f, -0.11060664309660323f, -0.016493938717834573f,
+        -0.1413297634984383f, 1.157823702216272f, -0.016493938717834257f,
+        -0.14132976349843826f, -0.11060664309660294f, 1.2519364065950405f,
+    ];
+
+    /// <summary>The AgX curve for one channel: 0.18 stays 0.18, and 16.29 × <paramref name="headroom"/> reaches the headroom.</summary>
+    /// <param name="x">A channel of scene light, in paper-white units; negative counts as 0.</param>
+    /// <param name="headroom">Peak / paper white, at least 1.</param>
+    public static float AgXCurve(float x, float headroom)
+    {
+        x = MathF.Max(x, 0f);
+        const float c = Contrast;
+        const float x0 = MiddleGrey;
+        var a = (1f / x0 - 1f) * MathF.Pow(x0, c);
+        if (x < x0)
+        {
+            var p = MathF.Pow(x, c);
+            return p / (p + a);
+        }
+
+        var peak = MathF.Max(headroom, 1f);
+        var top = peak - x0;
+        var white = (WhitePerHeadroom * peak) - x0;
+        var x0c = MathF.Pow(x0, c);
+        var slope = c * MathF.Pow(x0, c - 1f) * a / ((x0c + a) * (x0c + a));
+        var w = white * white / top * slope;
+        var u = x - x0;
+        var y = slope * u * (1f + u / w) / (1f + slope * u / top) + x0;
+        return MathF.Min(y, peak);
+    }
+
+    /// <summary>Maps scene light to display light, both linear Rec. 709 in paper-white units, within [0, headroom].</summary>
+    /// <param name="scene">Scene light; negative channels count as 0.</param>
+    /// <param name="tonemapper">The curve.</param>
+    /// <param name="headroom">Peak / paper white, at least 1.</param>
+    public static float3 Tonemap(float3 scene, Tonemapper tonemapper, float headroom)
+    {
+        headroom = MathF.Max(headroom, 1f);
+        var x = new float3(MathF.Max(scene.X, 0f), MathF.Max(scene.Y, 0f), MathF.Max(scene.Z, 0f));
+        if (tonemapper == Tonemapper.Clip)
+        {
+            return new float3(MathF.Min(x.X, headroom), MathF.Min(x.Y, headroom), MathF.Min(x.Z, headroom));
+        }
+
+        var inset = Multiply(AgXInset, Multiply(Rec709To2020, x));
+        var curved = new float3(AgXCurve(inset.X, headroom), AgXCurve(inset.Y, headroom), AgXCurve(inset.Z, headroom));
+        return Multiply(Rec2020To709, Multiply(AgXOutset, curved));
+    }
+
+    /// <summary>What the final pass writes for one pixel: tonemapped scene, UI composited at paper white, then encoded.</summary>
+    /// <param name="scene">The scene target's pixel: linear Rec. 709, 1.0 = paper white.</param>
+    /// <param name="ui">The UI target's pixel: sRGB-encoded, premultiplied alpha; transparent black for none.</param>
+    /// <param name="settings">The encoding, paper white, peak and tonemapper.</param>
+    /// <returns>The swapchain's channels before quantising: sRGB-encoded, linear, scRGB or PQ; alpha 1.</returns>
+    public static float4 Encode(float3 scene, float4 ui, in OutputSettings settings)
+    {
+        var display = Tonemap(scene, settings.Tonemapper, settings.Headroom);
+        if (ui.W > 0f)
+        {
+            var straight = new float3(ui.X / ui.W, ui.Y / ui.W, ui.Z / ui.W);
+            var linear = new float3(SrgbDecode(straight.X), SrgbDecode(straight.Y), SrgbDecode(straight.Z));
+            display = (display * (1f - ui.W)) + (linear * ui.W);
+        }
+
+        switch (settings.Encoding)
+        {
+            case OutputEncoding.Pq:
+                var nits = Multiply(Rec709To2020, display) * settings.PaperWhiteNits;
+                return new float4(PqEncode(nits.X), PqEncode(nits.Y), PqEncode(nits.Z), 1f);
+            case OutputEncoding.ScRgb:
+                return new float4(display * (settings.PaperWhiteNits / 80f), 1f);
+            case OutputEncoding.SrgbByFormat:
+                return new float4(Math.Clamp(display.X, 0f, 1f), Math.Clamp(display.Y, 0f, 1f), Math.Clamp(display.Z, 0f, 1f), 1f);
+            default:
+                return new float4(SrgbEncode(display.X), SrgbEncode(display.Y), SrgbEncode(display.Z), 1f);
+        }
+    }
+
+    /// <summary>The PQ curve (SMPTE ST 2084): absolute luminance in nits, 0 to 10000, to a signal in [0, 1].</summary>
+    public static float PqEncode(float nits)
+    {
+        const float m1 = 2610f / 16384f;
+        const float m2 = 2523f / 4096f * 128f;
+        const float c1 = 3424f / 4096f;
+        const float c2 = 2413f / 4096f * 32f;
+        const float c3 = 2392f / 4096f * 32f;
+        var p = MathF.Pow(Math.Clamp(nits / 10000f, 0f, 1f), m1);
+        return MathF.Pow((c1 + (c2 * p)) / (1f + (c3 * p)), m2);
+    }
+
+    /// <summary>The sRGB curve: linear light in [0, 1] to the encoded signal; outside is clamped.</summary>
+    public static float SrgbEncode(float linear)
+    {
+        var l = Math.Clamp(linear, 0f, 1f);
+        return l <= 0.0031308f ? 12.92f * l : (1.055f * MathF.Pow(l, 1f / 2.4f)) - 0.055f;
+    }
+
+    /// <summary>The inverse sRGB curve: an encoded signal in [0, 1] to linear light.</summary>
+    public static float SrgbDecode(float encoded)
+    {
+        var e = Math.Clamp(encoded, 0f, 1f);
+        return e <= 0.04045f ? e / 12.92f : MathF.Pow((e + 0.055f) / 1.055f, 2.4f);
+    }
+
+    private static float3 Multiply(ReadOnlySpan<float> m, float3 v) => new(
+        (m[0] * v.X) + (m[1] * v.Y) + (m[2] * v.Z),
+        (m[3] * v.X) + (m[4] * v.Y) + (m[5] * v.Z),
+        (m[6] * v.X) + (m[7] * v.Y) + (m[8] * v.Z));
+}

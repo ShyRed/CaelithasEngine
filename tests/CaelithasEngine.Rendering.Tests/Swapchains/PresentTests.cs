@@ -1,6 +1,8 @@
 using Brutal.SdlApi;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Tests.Swapchains;
@@ -14,9 +16,10 @@ public sealed class PresentTests
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(16);
 
     [Fact]
-    public void Frames_present_without_validation_errors_or_allocations()
+    public void Frames_render_the_graph_without_validation_errors_or_allocations_and_time_every_pass()
     {
-        using var host = Start(nameof(Frames_present_without_validation_errors_or_allocations));
+        using var cache = new TemporaryFolder();
+        using var host = Start(nameof(Frames_render_the_graph_without_validation_errors_or_allocations_and_time_every_pass), cache);
         var renderer = host.Game.Rendering;
         host.RunFrame(Step);
 
@@ -25,14 +28,47 @@ public sealed class PresentTests
         Assert.True(renderer.Gpu.IsValidating, "The Khronos validation layer is not installed.");
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
         Assert.Equal(61, renderer.FramesPresented);
+        Assert.Equal(["scene clear", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+
+        // Timestamps are read two Frames late through availability bits, so all but the last Frames are measured.
+        var report = renderer.Timings.Report();
+        Assert.True(renderer.Timings.IsSupported, "The graphics queue writes no timestamps.");
+        Assert.InRange(report.Frames + report.DroppedFrames, 55, 61);
+        Assert.Equal(["scene clear", "output"], report.Passes.Select(p => p.Pass));
+        Assert.All(report.Passes, pass => Assert.True(pass.Min >= 0 && pass.Max >= pass.Min, $"{pass.Pass}: {pass.Min} to {pass.Max} ms"));
+        Assert.Contains(renderer.Gpu.Info.Name, report.ToJson(), StringComparison.Ordinal);
+        Assert.True(report.TimestampPeriodNanoseconds > 0);
         Report(renderer);
+    }
+
+    [Fact]
+    public void A_second_start_creates_its_pipeline_cache_from_what_the_first_stored()
+    {
+        const string title = nameof(A_second_start_creates_its_pipeline_cache_from_what_the_first_stored);
+        using var cache = new TemporaryFolder();
+        using (var first = Start(title, cache))
+        {
+            first.RunFrame(Step);
+            Assert.False(first.Game.Rendering.PipelineCacheLoaded);
+        }
+
+        using var second = Start(title, cache);
+        second.RunFrame(Step);
+
+        // Every GPU round-trips its cache. Lavapipe, the nightly's CPU device, cannot: Mesa 26.2.4 writes its 32-byte
+        // header but reports 20 bytes written (nightly run 48955820196), and caches no pipelines anyway. So its
+        // second start begins empty, as any driver data that fails the blob check does.
+        var renderer = second.Game.Rendering;
+        Assert.Equal(renderer.Gpu.Info.Kind != DeviceKind.Cpu, renderer.PipelineCacheLoaded);
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
     [Fact]
     public void The_swapchain_is_recreated_on_resize_and_on_an_HDR_mode_change()
     {
         const string title = nameof(The_swapchain_is_recreated_on_resize_and_on_an_HDR_mode_change);
-        using var host = Start(title);
+        using var cache = new TemporaryFolder();
+        using var host = Start(title, cache);
         var renderer = host.Game.Rendering;
         var swapchain = renderer.MainSwapchain;
         host.RunFrame(Step);
@@ -59,9 +95,10 @@ public sealed class PresentTests
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    private static TestHost Start(string title) => TestHost.Start(builder => builder
+    private static TestHost Start(string title, TemporaryFolder cache) => TestHost.Start(builder => builder
         .UseClient()
         .UsePlatform()
+        .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
         .UseRendering(new RenderingOptions
         {
             MainWindow = new WindowOptions { Title = title, Size = new(640, 360) },
@@ -93,5 +130,6 @@ public sealed class PresentTests
     private static void Report(Renderer renderer) => TestContext.Current.TestOutputHelper?.WriteLine(
         $"{renderer.Gpu.Info.Name}: first present after {renderer.FirstPresentTime.TotalMilliseconds:F0} ms, " +
         $"{renderer.MainSwapchain.Format.Format} {renderer.MainSwapchain.Format.ColorSpace}, " +
-        $"{renderer.MainSwapchain.ImageCount} images, present fences {renderer.MainSwapchain.HasPresentFences}");
+        $"{renderer.MainSwapchain.ImageCount} images, present fences {renderer.MainSwapchain.HasPresentFences}\n" +
+        renderer.Timings.Report().ToJson() + "\n" + renderer.Plan);
 }

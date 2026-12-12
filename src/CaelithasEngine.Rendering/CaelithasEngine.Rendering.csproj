@@ -20,6 +20,11 @@
     <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
   </ItemGroup>
 
+  <!-- Engine-shipped Assets are embedded resources named assets/<Asset name> (ADR 0019), such as engine/shaders/output.slang. -->
+  <ItemGroup>
+    <EmbeddedResource Include="assets/**" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!--
     The shader cache keys on the Slang native package's version (docs/design/shader-pipeline.md). Baking it in here means
     a warm start never loads Slang's native library. Directory.Packages.props pins it.

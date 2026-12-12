@@ -34,7 +34,7 @@ BRUTAL's Vulkan bindings (Ahwoo.BRUTAL.Vulkan 2026.10.3) cover Vulkan 1.4 core (
 - **Recreating** waits for every slot's fence and present fence, or for the queue to go idle without present fences. It then passes the old swapchain as `oldSwapchain` and destroys it. The extent follows the surface, or the window's `PixelSize` when the surface leaves it to the app. It asks for one image more than the minimum, colour attachment plus transfer destination when allowed (for screenshots), and opaque composite alpha when offered. `Swapchain.Generation` counts recreations.
 - **HDR metadata** is set on each HDR swapchain when the device has `VK_EXT_hdr_metadata`, from the window's `DisplayInfo` ([hdr-output.md](hdr-output.md#fallback-and-change)).
 
-Until the render graph exists, the Rendering Feature's Frame System clears the image to black and presents it. Black is black in every encoding. Its barriers use synchronization2. The Frame System runs in the order `UseRendering()` started, so a Feature that draws after it (the ImGui renderer, slice 8) must start first or join the render graph instead.
+Between acquire and present, the Rendering Feature's Frame System walks the render graph's plan ([render-graph.md](render-graph.md#the-frame)). Features that draw, such as the ImGui renderer (slice 8), add passes to the graph by Render Phase, so the order Features start in does not matter.
 
 ## Tests and measurements
 
