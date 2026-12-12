@@ -68,8 +68,9 @@ public interface IScriptedStep
 /// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>; as the last step it may stop the
 /// app itself, as a menu's Quit does, and passes), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
-/// the app's clock). Features add their own in <c>Start</c>, such as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>.
-/// Other arguments are left for the game.
+/// the app's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
+/// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). Features add their own in <c>Start</c>, such
+/// as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
 /// </para>
 /// <para>
 /// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an
@@ -95,7 +96,7 @@ public sealed partial class ScriptedRun
     private bool _started;
     private int _current;
     private int _exitCode = -1;
-    private ITimer? _timer;
+    private long _startTimestamp;
 
     internal ScriptedRun(GameContext game, ILogger logger)
     {
@@ -210,7 +211,15 @@ public sealed partial class ScriptedRun
     {
         if (!_started)
         {
-            Start();
+            _started = true;
+            _startTimestamp = _game.Time.GetTimestamp();
+        }
+
+        // On this thread, not a timer's: a timer fires on whichever thread its clock wakes it, so the Frame or Tick the
+        // run ended at would depend on thread timing.
+        if (Timeout > TimeSpan.Zero && _game.Time.GetElapsedTime(_startTimestamp) >= Timeout)
+        {
+            TimedOut();
         }
 
         while (_current < _steps.Length && Volatile.Read(ref _exitCode) < 0)
@@ -234,7 +243,6 @@ public sealed partial class ScriptedRun
     // After the run ended without an exception: its exit code, failing it if steps were left.
     internal int Finish()
     {
-        _timer?.Dispose();
         if (!IsActive)
         {
             return (int)ExitCode.Passed;
@@ -258,14 +266,11 @@ public sealed partial class ScriptedRun
     // outranks every other code: --quit or a timeout set theirs before the Frame or Tick that threw had finished.
     internal int Crash()
     {
-        _timer?.Dispose();
         Interlocked.Exchange(ref _exitCode, (int)ExitCode.Crashed);
         var code = (ExitCode)_exitCode;
         LogEnded(_logger, (int)code, code);
         return (int)code;
     }
-
-    internal void StopTimer() => _timer?.Dispose();
 
     private static long Count(string value) =>
         long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count > 0
@@ -302,15 +307,6 @@ public sealed partial class ScriptedRun
 
         Input ??= new ScriptedInput();
         return new PressStep(Input, input);
-    }
-
-    private void Start()
-    {
-        _started = true;
-        if (Timeout > TimeSpan.Zero)
-        {
-            _timer = _game.Time.CreateTimer(static state => ((ScriptedRun)state!).TimedOut(), this, Timeout, System.Threading.Timeout.InfiniteTimeSpan);
-        }
     }
 
     private void TimedOut()

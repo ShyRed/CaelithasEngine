@@ -46,6 +46,13 @@ internal sealed class UiTestHost : IDisposable
 
     public AppSettings Settings => _host.Game.Settings;
 
+    // Runs at the end of every Frame, after the UI was built: input queued here arrives in the next Frame.
+    public Action? AfterEachFrame
+    {
+        get => _uiPass.After;
+        set => _uiPass.After = value;
+    }
+
     // Seconds of fake time each Frame advances.
     public static float FrameSeconds => (float)Step.TotalSeconds;
 
@@ -123,6 +130,8 @@ internal sealed class UiTestHost : IDisposable
     {
         public ImGuiHost? ImGui { get; set; }
 
+        public Action? After { get; set; }
+
         public void Frame(in FrameContext frame)
         {
             if (ImGui is not null)
@@ -130,6 +139,8 @@ internal sealed class UiTestHost : IDisposable
                 ImGui.Build(recorder);
                 recorder.EndFrame();
             }
+
+            After?.Invoke();
         }
     }
 }

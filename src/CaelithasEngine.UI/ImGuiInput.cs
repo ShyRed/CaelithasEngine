@@ -256,10 +256,15 @@ internal sealed unsafe class ImGuiInput : IDisposable
         }
     }
 
-    // Real mouse movement ends a Scripted Run's pointer.
+    // Real mouse movement ends a Scripted Run's pointer. A motion event without movement does not: the window system
+    // sends one when the pointer crosses into the window, such as when another window over it closes.
     private ActiveDevice? MovedForReal(float2 delta)
     {
-        _scriptedPointer = null;
+        if (delta.X != 0f || delta.Y != 0f)
+        {
+            _scriptedPointer = null;
+        }
+
         return Moved(delta);
     }
 

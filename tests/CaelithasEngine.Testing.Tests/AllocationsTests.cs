@@ -24,4 +24,36 @@ public sealed class AllocationsTests
         Assert.Matches(@"Allocated \d+ bytes over 10 runs", failure.Message);
         GC.KeepAlive(kept);
     }
+
+    // A one-time allocation the warm-up missed, as the runtime makes a lock's wait event the first time a thread blocks
+    // on it, is no hot-path cost; a cache rebuilt after every full collection is.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AssertNone_ActionAllocatesOnceAfterWarmUp_PassesUnlessACollectionMakesItAllocateAgain(bool weakCache, bool passes)
+    {
+        var calls = 0;
+        object? kept = null;
+        var cache = new WeakReference<object?>(null);
+
+        void Action()
+        {
+            if (weakCache)
+            {
+                if (!cache.TryGetTarget(out var cached) || cached is null)
+                {
+                    cache.SetTarget(new byte[64]);
+                }
+            }
+            else if (++calls == 50)
+            {
+                kept = new byte[64];
+            }
+        }
+
+        var failure = Record.Exception(() => Allocations.AssertNone(Action));
+
+        Assert.Equal(passes, failure is null);
+        GC.KeepAlive(kept);
+    }
 }

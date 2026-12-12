@@ -13,13 +13,13 @@ public sealed class ScriptedRunTests
     // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions; a
     // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. After
     // --stop-on-jump, a jump stops the app, as a menu's Quit does: a last --press may end the run. Every Frame moves fake
-    // time by one second.
+    // time by one second, so a 5 s timeout ends the run at F5, the first Frame that starts at 5 s.
     [Theory]
     [InlineData("--press Key/Down --press Key/Space --capture a --wait 2 --capture b --quit --timeout 60", ExitCode.Passed, "F0, F1, F2 jump, F3, F4, a@5, F5, F6, F7, b@8, F8")]
     [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
     [InlineData("--capture a --capture throw --quit", ExitCode.Crashed, "F0, a@1, F1")]
     [InlineData("--capture a --break --quit", ExitCode.Crashed, "F0, a@1")]
-    [InlineData("--wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4")]
+    [InlineData("--wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4, F5")]
     [InlineData("--frames 2 --wait 1 --capture a", ExitCode.StepFailed, "F0, F1")]
     [InlineData("--wait 1 --frames 3", ExitCode.Passed, "F0, F1, F2")]
     [InlineData("--frames 2", ExitCode.Passed, "F0, F1")]
@@ -58,7 +58,8 @@ public sealed class ScriptedRunTests
             },
             "Run returns");
 
-        // The timeout's timer and the Tick's wake race at the same fake instant, so that row checks no Tick count.
+        // This thread moves time while the Authority thread runs the Ticks due, so the Tick the timeout lands on varies and
+        // that row checks no Tick count.
         Assert.Equal((expected, ticks), ((ExitCode)await run, ticks < 0 ? ticks : host.Authority.TicksRun));
     }
 
