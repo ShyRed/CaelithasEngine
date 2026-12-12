@@ -4,8 +4,8 @@ namespace CaelithasEngine.Architecture.Tests;
 
 /// <summary>
 /// Keeps the Credits and the notices a game ships complete (ADR 0022, docs/design/assets.md "Notices and Credits"):
-/// every shipped package has a Credits entry with an allowed licence and all its licence files, every engine Asset has
-/// Provenance, and an app's output holds all of it.
+/// every shipped package has a Credits entry with an allowed licence and all its licence files, every shipped Asset (an
+/// engine package's or a sample's) has Provenance, and an app's output holds all of it.
 /// </summary>
 public sealed class NoticeTests
 {
@@ -100,25 +100,25 @@ public sealed class NoticeTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
+    public static TheoryData<string> AssetFolders() => new(Repository.ShippedAssetFolders);
+
     [Theory]
-    [MemberData(nameof(EnginePackages))]
-    public void EngineAsset_Has_ProvenanceWithAllowedLicence(string enginePackage)
+    [MemberData(nameof(AssetFolders))]
+    public void ShippedAsset_Has_ProvenanceWithAllowedLicence(string assetFolder)
     {
-        var folder = Repository.AssetFolder(enginePackage);
-        var assets = folder is not null
-            ? Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
-                .Where(f => !Path.GetFileName(f).StartsWith("provenance", StringComparison.Ordinal))
-                .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))
-                .ToArray()
-            : [];
-        var provenance = Repository.ReadProvenance(enginePackage);
+        var folder = Path.Combine(Repository.Root, assetFolder);
+        var assets = Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+            .Where(f => !Path.GetFileName(f).StartsWith("provenance", StringComparison.Ordinal))
+            .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))
+            .ToArray();
+        var provenance = Repository.ReadProvenanceIn(folder);
         var byPath = provenance.ToDictionary(p => p.Path, StringComparer.Ordinal);
         var problems = new List<string>();
 
         problems.AddRange(assets.Where(a => !byPath.ContainsKey(a)).Select(a => $"{a} has no Provenance entry"));
         foreach (var entry in provenance)
         {
-            var file = Path.Combine(folder!, entry.Path);
+            var file = Path.Combine(folder, entry.Path);
             if (!File.Exists(file))
             {
                 problems.Add($"{entry.Path} has a Provenance entry but no file");
