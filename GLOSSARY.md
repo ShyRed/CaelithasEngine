@@ -297,7 +297,7 @@ One physical input of a device: a key by its position, a button, a stick, a stic
 _Avoid_: control (a control is a UI widget), raw input
 
 **Active Device**:
-The kind of device the player used last in the UI: mouse, keyboard or gamepad. It hides the cursor unless it is the mouse, and Glyphs follow it. Small stick drift and mouse nudges do not change it.
+The kind of device the player used last in the UI: mouse, keyboard or gamepad. While a Screen is shown, the cursor hides unless it is the mouse. Glyphs follow it. Small stick drift and mouse nudges do not change it.
 _Avoid_: input mode (that sounds like the Context Stack), last device
 
 **Glyph**:

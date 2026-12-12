@@ -8,22 +8,24 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Screens | A **Screen** implements `IScreen.Draw(Ui)`. `Ui.Show` pushes one and `Ui.Back` pops it | One place to restore focus. `CE0008` flags raw `ImGui.*` calls inside a Screen |
+| Screens | A **Screen** implements `IScreen.Draw(Ui)`. `Ui.Show` pushes one, `Ui.Back` pops it, `Ui.Close` closes them all for gameplay | One place to restore focus. `CE0008` flags raw `ImGui.*` calls inside a Screen |
 | Controls | `Title`, `Text`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
 | Skin | Palette, metrics in px at 18 px body text, and a font. Light and Dark ship. Dark is the default | Readable bright or dark out of the box |
 | Body font | Noto Sans Regular v2.015, SIL OFL 1.1 ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)) | Latin, Greek and Cyrillic, tabular digits, no Reserved Font Name |
 | Rasterizer | Dear ImGui's built-in stb_truetype | FreeType works under NativeAOT but adds 1 MB of natives and a credit, for hinting we do not need at 18 px and up ([research](../research/ui-fonts.md#4-rasterizer-under-nativeaot)) |
 | Contrast | 7:1 for text and 3:1 for marks in both Skins, unit tested. APCA is reported, not gated | 7:1 holds without a separate High Contrast Skin for most players |
 | Text size | Body text at least max(18 px, 1.7% of window height), or 2.4% once a pad is used, measured from the baked glyphs | Desk and couch floors from [ui-accessibility.md](../research/ui-accessibility.md) section 2 |
-| Active Device | Mouse, Keyboard or Gamepad, from the last real input. The cursor hides unless it is Mouse | Hover never fights pad focus |
+| Active Device | Mouse, Keyboard or Gamepad, from the last real input. While a Screen is shown, the cursor hides unless it is Mouse | Hover never fights pad focus, and gameplay keeps its own cursor |
 | Budget | Zero bytes per menu Frame, tested. The Skin's sizes are baked once when the Skin, scale or window height changes | A menu must never hitch |
 
 ## Screens and controls
 
-- `game.Ui` is the kit, added by `UseImGui`. `Show` and `Back` called while drawing take effect after the Frame, so a Screen can call them from its own buttons.
+- `game.Ui` is the kit, added by `UseImGui`. `Show`, `Back` and `Close` called while drawing take effect after the Frame, so a Screen can call them from its own buttons.
 - Back is Escape or the pad's back button (B on Xbox, east), or the south button when `SwapConfirmAndBack` is on. The bottom Screen ignores it.
 - A label's `##` suffix tells two controls with the same text apart and is not drawn.
-- `Slider`, `Dropdown` and `Tabs` change with left and right while focused and keep focus. `Tabs` also pages with the bumpers or Ctrl+PageUp/PageDown. Activating `Dropdown` opens its options with the selected one focused.
+- `Slider` and `Dropdown` change with left and right while focused and keep focus. Activating `Dropdown` opens its options with the selected one focused.
+- A slider changes only on input. Each step lands on a multiple of the step from its min, and its max is always reachable, even when the range is not a whole number of steps. A value set off a step stays as it is until the player moves it.
+- `Tabs` page with the bumpers or Ctrl+PageUp/PageDown from anywhere on the Screen, the same input on every Screen (XAG 112). Each tab is a control of its own, so left and right move focus along the row like any controls side by side, and Confirm or a click selects. Selecting on focus would change the tab whenever Up crossed the row.
 - `Tooltip` attaches to the control above it. The text shows in a details strip at the bottom while that control has focus, because a pad cannot hover, and as a hover tooltip for the mouse.
 - `Open(dialog)` then `Dialog(dialog)` each Frame shows a modal. It answers `Confirmed` or `Cancelled` once, then focus returns to the control that opened it. A destructive dialog opens with Cancel focused, and Back always answers Cancel.
 
@@ -32,14 +34,15 @@ A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin**
 - Each Screen opens with its first control focused. `Show` remembers the focused control of the Screen below, and `Back` restores it.
 - Focus never clears: ImGui's Escape-clears-focus and window cycling are off, and the kit puts focus back if anything takes it away.
 - Up and down wrap from the last control to the first when `WrapsFocus` is on, the default ([ui-accessibility.md](../research/ui-accessibility.md) section 1 asks for a setting).
-- The **Active Device** changes on a key press (Keyboard), a pad button or a stick or trigger past 0.5 (Gamepad), a click or wheel, or mouse travel past 4 px (Mouse). Drift and nudges change nothing. While it is not Mouse, the cursor is hidden and ImGui sees no mouse, so a resting cursor neither hovers nor steals focus.
+- The **Active Device** changes on a key press (Keyboard), a pad button or a stick or trigger past 0.5 (Gamepad), a click or wheel, or mouse travel past 4 px (Mouse). Drift and nudges change nothing: each pad or key use starts the mouse's count again, so small bumps never add up.
+- The kit owns the cursor only while a Screen is shown. Then, while the Active Device is not Mouse, the cursor is hidden and ImGui sees no mouse, so a resting cursor neither hovers nor steals focus. With no Screen, `IWindow.IsCursorVisible` is the game's, and debug windows always get the mouse. Showing the first Screen remembers the game's choice, and `Close` restores it, so a cursor hidden for mouse-look stays hidden.
 - The mouse activates on release, ImGui's default for buttons.
 - ImGui's nav rules, and where the kit overrides them, are in [imgui-navigation.md](../research/imgui-navigation.md).
 
 ## Fonts and scale
 
 - The Skin's font loads into ImGui's dynamic atlas once. Body and title sizes come from the target body height divided by the font's measured glyph ratio, top of `d` to bottom of `p`.
-- Text is pre-warmed when the Skin, scale or window height changes: printable ASCII and Latin-1 at both sizes, in that Frame. That costs about 2 ms once (Release, this machine), so a menu never rasterises a glyph mid-use. Other characters rasterise on first use.
+- Text is pre-warmed when the Skin, scale or window height changes: printable ASCII and Latin-1 at both sizes, in that Frame. That costs about 2 ms once (Release, this machine), so a menu never rasterises a glyph mid-use. Other characters rasterise on first use. The kit looks up each glyph rather than measuring text, because from 128 px up ImGui's measuring loads only advances, not glyph images (`IMGUI_FONT_SIZE_THRESHOLD_FOR_LOADADVANCEXONLYMODE`), and titles pass 128 px at 4K with a pad.
 - `Ui.Scale` is 75% to 200% and multiplies the target body height, never below 18 px. Once a pad has been used, the couch size sticks, so the layout does not jump when the mouse moves again.
 - A game replaces the font through its own Skin with `SkinFont.FromBytes`. CJK and symbol fallback fonts load on demand later, in the same atlas.
 
@@ -49,7 +52,7 @@ The kit enforces these, and its tests check them. Rules 4, 7, 8 and 9 were revis
 
 1. Keyboard, pad and mouse reach every action. Every mouse affordance has a focus twin.
 2. A confirms and B goes back, everywhere, with a swap setting. Focus is visible from the first Frame and restored on Back and when a dialog closes.
-3. Hover never moves pad focus. The cursor hides unless the mouse is the Active Device.
+3. Hover never moves pad focus. While a Screen is shown, the cursor hides unless the mouse is the Active Device.
 4. A destructive action opens a dialog with Cancel focused. A hold (0.6 s, progress ring) may be added later as an extra, and an accessibility setting would turn every hold into a press.
 5. Tooltip content also appears in a fixed details area, because pads cannot hover.
 6. A pad on-screen keyboard opens for text fields (not in slice 9).
@@ -72,9 +75,9 @@ Ratios are WCAG 2.2. APCA puts text on the surfaces at Lc 82 to 105 in both Skin
 
 ## Tests
 
-- `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open, and Skin changes baking text in one Frame.
+- `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, the game's cursor with no Screen shown, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open, and Skin changes baking text in one Frame, a 4K title over 128 px included.
 - `SkinTests` check contrast for every pair the kit draws and body text height at three window sizes, at a desk and with a pad.
-- Benches: `Ui.Menu` (one menu Frame), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
+- Benches: `Ui.Menu` (one menu Frame, popups closed), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
 
 ## Open questions
 
