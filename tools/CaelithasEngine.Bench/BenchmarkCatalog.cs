@@ -13,6 +13,7 @@ internal static class BenchmarkCatalog
         new EcsQuery(),
         new EmptyTick(),
         new AssetCacheHit(),
+        new StreamingRead1GiB(),
         new ShaderColdStart(),
         new ShaderWarmStart(),
         new ImGuiDemoFrame(),

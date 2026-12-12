@@ -42,7 +42,7 @@ public sealed partial class AssetLibrary : IDisposable
 
     private readonly AssetCache _cache;
     private readonly ILogger _logger;
-    private readonly StreamingWorkers _workers;
+    private readonly StreamingScheduler _workers;
     private readonly Dictionary<Type, object> _loaders = [];
     private readonly Dictionary<string, IAssetWork> _loads = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<IAssetWork> _finished = new();
@@ -65,11 +65,14 @@ public sealed partial class AssetLibrary : IDisposable
         _sources = [.. sources];
         _cache = cache;
         _logger = logger;
-        _workers = new StreamingWorkers(WorkerCount, workerPriority);
+        _workers = new StreamingScheduler(new StreamingOptions { Threads = WorkerCount, Priority = workerPriority });
     }
 
     /// <summary>The Asset Cache, where producers such as the shader compiler keep what they built.</summary>
     public AssetCache Cache => _cache;
+
+    /// <summary>The Streaming scheduler, for streamed mips, Detail Levels and Surface Chunks: best priority first, within a byte budget.</summary>
+    public StreamingScheduler Streaming => _workers;
 
     /// <summary>What the library loaded so far.</summary>
     public AssetStats Stats => new() { Loaded = _loaded, Pending = Volatile.Read(ref _pending), Fallbacks = _fallbacks };
@@ -168,7 +171,7 @@ public sealed partial class AssetLibrary : IDisposable
 
     /// <summary>Queues file work that must not hold up a Frame, such as encoding and writing a screenshot, on a Streaming worker.</summary>
     /// <remarks>
-    /// The work runs after the loads queued before it, below normal priority. It gets immutable inputs, touches no world,
+    /// The work runs after the loads queued before it and ahead of every <see cref="Streaming"/> request, below normal priority. It gets immutable inputs, touches no world,
     /// GPU or window state, and reports back through something its owner polls, such as a handle. It catches its own
     /// exceptions: one that escapes ends the process. <see cref="Dispose"/> runs every queued item before it returns.
     /// </remarks>

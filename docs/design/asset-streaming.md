@@ -1,0 +1,28 @@
+# Asset streaming
+
+Status: the `Streaming` scheduler built (M2 slice 7); packs, GPU upload and residency designed · Package: `CaelithasEngine.Core` (the scheduler); loaders and residency live in the owning packages (`Rendering` meshes and textures, `Audio` streams, `Universe` Surfaces)
+
+How streamed data (mesh Detail Levels, texture mips, audio streams, Surface Chunks) gets from disk or a Generator to the GPU without a hitch. Split out of [assets.md](assets.md), which covers names, handles, sources, formats and the Asset Cache. Research: [asset-import.md](../research/asset-import.md) sections 5 and 5a.
+
+## Design
+
+Streaming is demand-driven. Each streamable (mesh Detail Level, texture mip, audio stream) has a priority computed per frame: projected screen size, distance, and for networked content the player's Interest; a request nobody wants is cancelled.
+
+- The tail mips and the lowest mesh Detail Level stay resident, so a missing page never drops geometry or leaves a black texture ([rendering.md](rendering.md) section 5).
+- Reads, decompression and Basis transcoding run on `StreamingScheduler` ([threading.md](threading.md)): best priority first, cancelled at stage edges, bytes from pick to released upload under a budget. Uploads go through staging on the transfer queue, bounded per frame (default 8 MiB and 2 ms of render-thread time).
+- A residency budget (from `VK_EXT_memory_budget`, leaving headroom) drives eviction: farthest and least recently needed first. An old Detail Level stays until its replacement has fully uploaded.
+- Streamed audio decodes into small buffers on workers ahead of playback ([audio.md](audio.md)).
+- Terrain and Surface streaming use the same scheduler but their own node cache ([universe.md](universe.md)).
+
+## The scheduler
+
+`StreamingScheduler` (`game.Assets.Streaming`) runs on the `Streaming` threads ([threading.md](threading.md)); its XML docs carry the mechanics. The decisions:
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Order | Strictly the highest priority first; ties first in, first out; the owner re-sorts or cancels | A request the player sees now must not wait behind one they don't. Low priorities may wait under steady high-priority load, by design |
+| Cancellation | Only at the edges between read, decode and upload; `Cancelled` runs exactly once | A read in flight can't be stopped cheaply (DirectStorage doesn't either); the work returns its buffers |
+| Back-pressure | Bytes count from a thread's pick to the owner's release after upload, against `StreamingOptions.BudgetBytes` (64 MiB); a head that does not fit makes the threads wait, never skip | Bounds decoded-but-not-uploaded memory without breaking order; a request larger than the budget runs alone |
+| Reads | Synchronous `RandomAccess` on the Streaming threads; `SequentialScan` for whole loose files, one shared `RandomAccess` handle per pack | No thread-pool hops; `Asynchronous` gains nothing for synchronous reads |
+| File work | Asset loads, screenshots and cache sweeps run ahead of every priority, first in, first out | They are few, and a screenshot must finish |
+| Threads | Two by default (`StreamingOptions.Threads`) | Queue depth two suits a spinning disk; NVMe may want more, once a pack benchmark says so |
