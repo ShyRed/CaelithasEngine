@@ -1,6 +1,6 @@
-# Precision budget and Jolt rebasing research (M2 spikes)
+# Precision budget research (M2 spikes)
 
-Date: 2026-12-12. Legend: [V] checked at the source this session; [S] secondary source; [M] from memory or proposed, re-verify; "calc" = computed from IEEE-754 (float32 24-bit significand, double 53-bit).
+Date: 2026-12-12; section 6 added by slice 1a. Legend: [V] checked at the source this session; [S] secondary source; [M] from memory or proposed, re-verify; "calc" = computed from IEEE-754 (float32 24-bit significand, double 53-bit).
 
 Extends [large-worlds.md](large-worlds.md) sections 1, 2 and 6. Feeds the two M2 spikes in [roadmap.md](../design/roadmap.md).
 
@@ -72,39 +72,56 @@ Double stays below 0.15 px at 1 AU (15 µm), enough for the CPU frame chain. Flo
 
 ## 4. Jolt
 
-- **`JPH_DOUBLE_PRECISION`**: positions use `RVec3`, transforms `RMat44`; docs say "if all simulation takes place within roughly 5 km from the origin, floating point precision is accurate enough"; the double build is accurate thousands of km out; "make sure your base offset is not kilometers away from the collision result"; **the broadphase uses floats internally, so at very large distances its resolution drops to 1 m, which hurts performance but not accuracy** [V] https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md . Rouwe puts the double cost at 5-10% (Dec 2022), worthwhile only "if you have extremely large worlds" [V] https://github.com/jrouwe/JoltPhysics/issues/94 . A `JPH_VERSION_FEATURES` bit makes a mismatched build detectable [V] `Jolt/Core/Core.h`.
-- **Space**: "keep objects in each PhysicsSystem close to the origin and with low velocities"; several `PhysicsSystem`s may run if they share no bodies or constraints [V] Architecture.md. Issue 94: one system per planet plus one for outer space [V].
-- **No origin-shift API**: `BodyInterface` has per-body `SetPosition`, `SetPositionAndRotation`, `SetPositionAndRotationWhenChanged` and batch `RemoveBodies` / `AddBodiesPrepare` / `AddBodiesFinalize`; `BodyManager` has none [V] `Jolt/Physics/Body/BodyInterface.h`, `BodyManager.h`. One-at-a-time adds give "a really inefficient broadphase" until `OptimizeBroadPhase` or an `Update` rebuilds the tree [V]. No mass-shift measurement is published; per-body cost and the rebuild are [M], for the spike.
-- **Shift options**: (A) `SetPosition` on every body with `DontActivate`, then `OptimizeBroadPhase`; (B) `RemoveBodies`, batch re-add; (C) new `PhysicsSystem` at the new origin, move dynamic bodies, rebuild static Surface Chunk bodies from the generator (`ISurface`); (D) double build, body-centred origin, no shift inside a Zone, accepting the 1 m broadphase quantisation.
+Moved, with the spike J design and results, to [jolt-rebasing.md](jolt-rebasing.md).
 
 ## 5. Spike designs (proposed [M]; thresholds are starting values)
 
 ### Spike P: `spikes/m2-precision`
 
-Build: (1) a headless sweep at the six distances, truth from `Int128` fixed point (2^-20 m) in a Sector, comparing absolute float, double-subtract-then-float and double-view-then-cast in pixels (1080p, 4K, 60°, object 0.1 m away); (2) a float32 reversed-Z swap simulation (separate and premultiplied matrices) at relative separation 1e-5 to 1e-8; (3) a Vulkan scene on D32_SFLOAT, reversed-Z, infinite far: a hand at 0.1 m, terrain at 1 km, a moon at 384,000 km, stars at infinity, two coplanar quads, and a camera orbiting 1 AU out in 1 mm steps. Variants: one range, two-layer split, `gl_FragDepth` log depth (to price early-Z).
+Ran in slice 1a: section 6.
 
-Pass: double-subtract at most 0.01 px at every distance while absolute float fails from 10 km; zero swapped pairs at separation 1e-5 or more and under 1% at 1e-6; GPU jitter at most 0.05 px; stars pass with the chosen compare op; no artefact a split fixes. Reopen log depth only if early-Z cost is under 3%.
+## 6. Spike P results and depth state (slice 1a)
 
-### Spike J: `spikes/m2-jolt-rebase`
+"meas" = measured by the spike (branch `spike/m2-precision`, never merged); px are 4K rows at 60° vertical FOV. Truth is an `Int128` position on a 2^-32 m grid, subtracted exactly; the GPU probe's vertex shader writes its own pixel position to a buffer, so GPU float maths is measured exactly.
 
-Build: a console harness over BRUTAL's Jolt binding. Step 0: report double build and `OptimizeBroadPhase` exposure. Scene: 500 awake dynamic bodies, 200 static mesh Surface Chunk bodies, one `CharacterVirtual`, a resting stack. Run single, and double if available or buildable.
+**Transform** (meas; CPU, RTX 5090 and lavapipe agree):
+- Camera-relative (double subtract, then float): 2e-4 to 4e-4 px from 0.1 m to 1 AU with the camera's frame origin within 1e9 m (2.4e-3 px at 0.1 m); 0.46 px with that origin 1 AU away. Absolute float fails from 10 km.
+- **Mesh offsets.** A float instance offset `c` rounds by half an ULP of `|c|`, so a vertex `L` m from its origin and `D` m from the camera errs ~`L·6e-8/D` rad: 0.011 px at L = 8 m, D = 0.1 m; 0.05 px with 0.07 px jitter at L = 512 m, D = 1 m. Finest Surface Chunks reach 0.41 km half-diagonals ([cube-sphere-terrain.md](cube-sphere-terrain.md) section 4).
+- **Hi/lo pair** (Unreal 5's High/Low floats, [large-worlds.md](large-worlds.md) section 1): `hi = float(c)`, `lo = float(c − hi)`, summed `(hi + local) + lo`, holds 2.5e-3 px at 0.1 m for L up to 4 km, with or without `precise` on NVIDIA and lavapipe. Cost: a `float3` per instance per View, one add per vertex.
 
-Measure (median and p99 over 100 runs, Release and AOT): ms to shift by A, B, C at 100, 500 and 2,000 bodies; the first step and next 10 after a shift; step cost single versus double at 500 bodies; resting-box drift and character stability at 10 km, 100 km and 6,400 km without a shift (D); allocations per shift.
+**Depth order** (meas; surfaces at `d` and `d(1+s)`, 0.1 m to 2e11 m): one float32 reversed-Z range has zero swaps and ties at s = 1e-5 and 1e-6; at 1e-7 ~17% tie (lavapipe swaps whole tiles) from the float positions themselves. A split at 1 km changes nothing (float reversed-Z already has constant relative precision). Reversed log depth via `gl_FragDepth` ties 18-67% at 1e-6.
 
-Pass: A or B shifts 500 dynamic plus 200 static bodies in at most 1 ms (2 ms ceiling, against a 16.7 ms step); first step at most 2x median; bodies stay asleep; poses match to 1e-4 m after removing the offset; velocities unchanged; zero allocations. If A and B fail, use C. D passes only if drift stays under 1 mm over 10 s at 6,400 km and step cost is within 20% of single; else keep the 1 km rebase.
+**Depth state** (spec [V]: https://docs.vulkan.org/spec/latest/chapters/vertexpostproc.html , fragops.html):
+- Clamp off, the clip volume is `0 ≤ zc ≤ wc` inclusive [V], so clip z = 0 with w > 0 survives: no clamp needed for stars. Clip w = 0 is unusable: the x and y planes clip it [M, derived].
+- `depthClampEnable` disables depth clipping and clamps fragment depth to the viewport range before the test [V]. Meas: a quad at 0.05 m is clipped with clamp off, drawn at depth 1 with clamp on. Keep it off; a first-person hand is the one use.
+- `VK_EXT_depth_clip_control` gives OpenGL's −1..1 range [V], wasting float precision (Reed [V]); leave it and `VK_EXT_depth_range_unrestricted` off.
+- D32_SFLOAT is unquantised [V]. Meas readback: a plane at 384,000 km holds exactly `fl(0.1/3.84e8)`; at 1 km within 1 ULP; untouched sky stays 0.
+- Sky and stars at z = 0 (stars as directions, w = 0 in): GREATER drew none; GREATER_OR_EQUAL drew every uncovered pixel (meas).
+- Early tests with a `FragDepth` write stay legal only with `DepthUnchanged`, or `DepthLess` under GREATER / GREATER_OR_EQUAL [V]. Reversed log depth exceeds the interpolated depth, so it cannot be `DepthLess`. Float depth bias scales with `r = 2^(e − n)` [V].
+
+**Price of `gl_FragDepth`** (meas, RTX 5090, driver 617.14, 3840x2160, 16 full-screen layers, medians of 200 reps, 16 / 64 ALU iterations per fragment):
+
+| Fragment depth | front to back | back to front | one layer |
+| --- | --- | --- | --- |
+| none | 0.060 / 0.163 ms | 0.683 / 2.23 ms | 0.045 / 0.142 ms |
+| identity write | 1.17-1.23 / 2.24 ms | 1.09-1.18 / 2.24 ms | 0.074-0.077 / 0.152 ms |
+| identity, `depth_unchanged` | 0.102-0.107 / 0.209 ms | 1.17 / 2.24 ms | 0.080 / 0.152 ms |
+| reversed log depth | 1.14-1.18 / 2.27 ms | 1.07-1.19 / 2.27-2.47 ms | 0.070-0.075 / 0.154 ms |
+
+A depth write loses early-Z: 14-20x on front-to-back overdraw, +55-70% (light shader) or +7% (heavy) without. `depth_unchanged` keeps early-Z. Far above the 3% that would reopen log depth.
 
 ## Consequences for M2
 
 **Recommendations**
 1. Keep `long3` Sector plus `double3` frames, narrowing to float after the double subtraction. Reject int64 fixed point (range, section 1).
-2. Keep reversed-Z, D32_SFLOAT, infinite far, near 0.1 m, one depth range. Skip log depth and the two-layer split; cap the clustered-forward range; add the sky rule (GREATER_OR_EQUAL or no test at `z = 0`).
+2. Keep reversed-Z, D32_SFLOAT, infinite far, near 0.1 m, one depth range, depth clamp off. Skip log depth and the two-layer split (section 6); cap the clustered-forward range; draw sky and stars last at `z = 0` with GREATER_OR_EQUAL, writes off. Send instance camera offsets as hi/lo float pairs (section 6).
 3. Write the camera path as a pure function (double Universe Positions in, float offsets and matrices out) in a headless package, tested against the spike P oracle.
-4. Check first if BRUTAL's Jolt is a double build; it gates option D and the build-mismatch check in physics.md line 105. Pick A, B, C or D from spike J before locking physics.md.
+4. Done (spike J, [jolt-rebasing.md](jolt-rebasing.md)): BRUTAL's Jolt is single precision, so rebase with A + `OptimizeBroadPhase`.
 5. Assert that no absolute float position above 5 km reaches Jolt or the GPU.
 
 **Design statements**
 - Confirmed: rendering.md:16 and :58 (reversed-Z, D32_SFLOAT, infinite far, double camera offsets, rotation-only view); universe.md:32 and :36-41 (table recomputes; "sub-µm at 10,000 km" is ~2 nm); universe.md:56 (1 km rebase, inside Jolt's 5 km); physics.md:12 and :33 (`PhysicsSystem` per Zone); physics.md:101 (no shift API); large-worlds.md:70-78 (5-10%).
-- Refined: rendering.md:58 "clear 0, GREATER" fails for stars and sky at `z = 0`; rendering.md:188 closes as no split; physics.md:33 ("O(bodies) is fine") is unmeasured and omits the broadphase rebuild.
+- Refined: rendering.md:58 "clear 0, GREATER" fails for stars and sky at `z = 0`, and a single float instance offset fails 0.01 px near the camera (hi/lo pair instead); rendering.md:188 closes as no split (measured, section 6); physics.md:33 ("O(bodies) is fine") is unmeasured and omits the broadphase rebuild.
 - Answered: physics.md:119 (a double build lets Zones grow; broadphase drops to 1 m at distance, a performance cost [V]); physics.md:120 (shift versus rebuild static Surface Chunks) is A or B versus C.
 - Contradicted: none.
 

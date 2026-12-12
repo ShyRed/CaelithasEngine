@@ -55,7 +55,7 @@ Shared camera mode: several Views, one camera (spectator window, second monitor)
 
 ### Camera-relative rendering and depth
 
-GPU transforms are float offsets from the View's camera origin, computed in double from Universe Positions. The view matrix is rotation-only. Instances are stored relative to their Zone or chunk origin and combined with the camera offset in the cull shader. Reverse-Z: clear 0, GREATER test, shadows use the same convention. A two-layer far/near split stays in reserve.
+GPU transforms are float offsets from the View's camera origin, computed in double from Universe Positions whose Reference Frame origin is within 1e9 m of the camera. The view matrix is rotation-only; the projection stays separate. Instances are stored relative to their Zone or chunk origin; the cull shader adds that origin's camera offset as a hi/lo float pair, `(hi + local) + lo`, since one float errs over 0.01 px for vertices tens of metres from their origin. Depth is one range: reverse-Z, clear 0, GREATER, no depth clamp; shadows match. Sky and stars draw last at clip z = 0, GREATER_OR_EQUAL, writes off. A `gl_FragDepth` write loses early-Z unless declared `depth_unchanged` or `depth_less`. Measured in [slice 1a](../plans/m2-slices.md#1a-spike-precision-budget).
 
 ### GPU-driven pipeline
 
@@ -185,7 +185,6 @@ Tests: a hazard simulator replays random render graphs; a shared-layout test rea
 
 - Own `xr.xml` bindings or Silk.NET.OpenXR under NativeAOT? Smoke test.
 - Do pipeline libraries remove permutation hitches, or is background building enough?
-- Is the two-layer depth split needed?
 
 ## Sources
 

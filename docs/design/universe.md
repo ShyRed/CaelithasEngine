@@ -53,7 +53,7 @@ A Zone is a Reference Frame with a float origin, a physics scene and a set of en
 | Shape | Sphere, 2 km core radius plus 1 km margin for physics and streaming |
 | Frame | Surface Zones: body-fixed. Space Zones: the body's inertial frame or a ship's frame |
 | Create / join | An entity outside every core makes a new Zone centred on it; inside a core it joins that Zone |
-| Rebase | Origin moves to the entities' centroid when it drifts 1 km, at one fixed point in the tick |
+| Rebase | Origin moves to the entities' centroid when it drifts 1 km, at one fixed point in the tick. Holds: bodies stay within 3 km, where single-precision Jolt is stable ([physics.md](physics.md#scenes-zones-and-rebasing)) |
 | Split | When two groups are more than 4 km apart, each gets its own Zone |
 | Merge | When two Zones' cores are less than 2 km apart and their frames match |
 | Retire | A Zone with no player and no awake entity for 30 s is serialised and frozen |
