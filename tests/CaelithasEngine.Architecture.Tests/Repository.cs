@@ -93,11 +93,27 @@ internal static class Repository
     public static string? AssetFolder(string enginePackage) => Directory.GetDirectories(Source(enginePackage))
         .FirstOrDefault(d => Path.GetFileName(d) == "assets");
 
+    /// <summary>
+    /// Every folder of shipped Assets, relative to the root with '/' separators: the engine packages' assets/ folders and
+    /// each sample's source Assets in samples/&lt;sample&gt;/assets/, which its Cook packs.
+    /// </summary>
+    public static IReadOnlyList<string> ShippedAssetFolders { get; } = ShippedEnginePackages
+        .Select(AssetFolder)
+        .Concat(Directory.GetDirectories(Path.Combine(Root, "samples")).Select(s => Path.Combine(s, "assets")).Where(Directory.Exists))
+        .OfType<string>()
+        .Select(f => Path.GetRelativePath(Root, f).Replace('\\', '/'))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
     /// <summary>The Provenance entries in an engine package's assets/provenance.json, or none.</summary>
-    public static IReadOnlyList<ProvenanceEntry> ReadProvenance(string enginePackage)
+    public static IReadOnlyList<ProvenanceEntry> ReadProvenance(string enginePackage) =>
+        AssetFolder(enginePackage) is { } folder ? ReadProvenanceIn(folder) : [];
+
+    /// <summary>The Provenance entries in a folder's provenance.json, or none.</summary>
+    public static IReadOnlyList<ProvenanceEntry> ReadProvenanceIn(string folder)
     {
-        var path = Path.Combine(AssetFolder(enginePackage) ?? Source(enginePackage, "assets"), "provenance.json");
-        if (AssetFolder(enginePackage) is null || !File.Exists(path))
+        var path = Path.Combine(folder, "provenance.json");
+        if (!File.Exists(path))
         {
             return [];
         }
