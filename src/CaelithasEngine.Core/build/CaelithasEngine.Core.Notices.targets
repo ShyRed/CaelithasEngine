@@ -1,0 +1,44 @@
+<Project>
+  <!--
+    Third-party notices beside every game (ADR 0001, docs/design/assets.md "Notices and Credits"). For each NuGet package
+    whose files ship with the app, the licence and notice files in its package folder are copied to
+    notices/<PackageId>/ in the build and publish output, and an engine package's own notices/ folder (its Credits
+    manifest, vendored licence texts and Provenance) is merged into notices/. BRUTAL's NOTICE.txt also goes to the root,
+    as the BRUTAL License (2.3) asks. Credits reads notices/ at run time.
+
+    Only apps copy notices: a library's output is not what ships.
+  -->
+  <Target Name="CaelithasCopyPackageNotices"
+          BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolvePackageAssets"
+          Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <ItemGroup>
+      <_CaelithasShippedPackage Include="@(RuntimeCopyLocalItems->'%(NuGetPackageId)/%(NuGetPackageVersion)');@(NativeCopyLocalItems->'%(NuGetPackageId)/%(NuGetPackageVersion)');@(RuntimeTargetsCopyLocalItems->'%(NuGetPackageId)/%(NuGetPackageVersion)')"
+                                Condition="'%(NuGetPackageId)' != ''"
+                                KeepDuplicates="false" />
+      <!-- NuGet lays packages out as <root>/<id>/<version>/, both lower case. -->
+      <_CaelithasPackageFolder Include="$([MSBuild]::EnsureTrailingSlash(`$(NuGetPackageRoot)`))$([System.String]::Copy('%(_CaelithasShippedPackage.Identity)').ToLowerInvariant())/"
+                               PackageId="$([System.String]::Copy('%(_CaelithasShippedPackage.Identity)').Split('/')[0])" />
+
+      <!-- Root-level licence files. Several spellings, because Linux file names are case sensitive. -->
+      <_CaelithasPackageNotice Include="%(_CaelithasPackageFolder.Identity)LICENSE*;%(_CaelithasPackageFolder.Identity)License*;%(_CaelithasPackageFolder.Identity)license*;%(_CaelithasPackageFolder.Identity)NOTICE*;%(_CaelithasPackageFolder.Identity)THIRD-PARTY-NOTICES*;%(_CaelithasPackageFolder.Identity)ThirdPartyNotices*"
+                               PackageId="%(_CaelithasPackageFolder.PackageId)"
+                               KeepDuplicates="false" />
+      <_CaelithasNotice Include="@(_CaelithasPackageNotice)" Link="notices/%(PackageId)/%(Filename)%(Extension)" />
+
+      <!-- BRUTAL packages keep the licences of the code they redistribute in LICENSES/ (BRUTAL License 4.0). -->
+      <_CaelithasPackageLicences Include="%(_CaelithasPackageFolder.Identity)LICENSES/**/*" PackageId="%(_CaelithasPackageFolder.PackageId)" />
+      <_CaelithasNotice Include="@(_CaelithasPackageLicences)" Link="notices/%(PackageId)/LICENSES/%(RecursiveDir)%(Filename)%(Extension)" />
+
+      <!-- An engine package from NuGet carries notices/<package>/: its Credits manifest, vendored texts and Provenance. -->
+      <_CaelithasEngineNotices Include="%(_CaelithasPackageFolder.Identity)notices/**/*" />
+      <_CaelithasNotice Include="@(_CaelithasEngineNotices)" Link="notices/%(RecursiveDir)%(Filename)%(Extension)" />
+
+      <!-- BRUTAL License 2.3: NOTICE.txt is distributed alongside every copy of the product. -->
+      <_CaelithasRootNotice Include="%(_CaelithasPackageFolder.Identity)NOTICE.txt" Condition="'%(_CaelithasPackageFolder.PackageId)' == 'Ahwoo.BRUTAL.Core'" />
+      <_CaelithasNotice Include="@(_CaelithasRootNotice)" Link="NOTICE.txt" />
+
+      <None Include="@(_CaelithasNotice)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+  </Target>
+</Project>

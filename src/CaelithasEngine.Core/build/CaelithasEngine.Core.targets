@@ -16,4 +16,7 @@
   <ItemGroup Condition="'$(PublishAot)' == 'true'">
     <IlcArg Include="--substitution:$(MSBuildThisFileDirectory)CaelithasEngine.Core.Substitutions.xml" />
   </ItemGroup>
+
+  <!-- Licence and notice files beside the game, for Credits and the BRUTAL License. -->
+  <Import Project="$(MSBuildThisFileDirectory)CaelithasEngine.Core.Notices.targets" />
 </Project>
