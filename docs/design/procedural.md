@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core built (M2), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 
@@ -12,7 +12,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Purity | Output depends only on Recipe + Generator version ([ADR 0006](../adr/0006-pure-deterministic-generators.md)) | Cache, any-thread, regenerate instead of save, send Recipe not result |
 | Recipe | A readonly record struct per Generator. JSON via source generators, or built in C#. Cache key = SHA-256 of canonical bytes, truncated to 128 bits | One value to save, send, diff, preview and key a cache |
 | Seeds | Child Seed = keyed hash of (parent Seed, string key). Hot per-instance seeds use SplitMix64 mixing of (Seed, index) | No shared random source |
-| Arithmetic | `+ - * /`, compares, floor/ceil/abs/min/max/clamp, sqrt. No FMA. Exact `sin/cos/exp/log/pow` from Core | Transcendentals differ across CPU/OS/runtime |
+| Arithmetic | `+ - * /`, compares, floor/ceil/abs/min/max/clamp, sqrt. No FMA. Exact `DetMath` from Core: sin, cos, exp, log, pow, asin, atan, atan2, sinh, cosh | Transcendentals differ across CPU/OS/runtime |
 | Detail Levels | Every mesh Generator returns N levels (default 4) plus an Impostor request, within per-level budgets | Renderer never has to simplify at run time |
 | Impostors | Generator describes, Renderer bakes on GPU (octahedral), result cached | Baking needs a GPU; Procedural stays headless |
 | Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
@@ -30,16 +30,16 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 ## Design
 
 ### Generator and Recipe
-Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token, a scratch allocator and a progress budget; it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
+Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token and a `GenScratch` (zeroed scratch memory, sized to the memory budget); it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
 
-- **Version** is an integer bumped in the same change that alters any output. Golden tests pin output hashes for fixed Recipes per Generator and per stage (skeleton, mesh, each level, each map); a failing golden without a version bump fails CI.
-- **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. Canonical serialisation sorts fields by declaration order and writes floats as raw bits, so the key never depends on JSON formatting.
-- The cache key is `hash(Generator Id, Version, Recipe bytes, input Asset hashes)`. Do not hash pointers or timestamps.
+- **Version** is an integer bumped in the same change that alters any output. Golden Tests (`GoldenTest.Check` in Testing) pin output hashes for fixed Recipes per Generator and per stage (skeleton, mesh, each level, each map); a failing golden without a version bump fails CI.
+- **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. `IRecipe.Write` writes canonical bytes (declaration order, floats as raw bits, text as length plus UTF-8), so the key never depends on JSON formatting.
+- The cache key, `generator.Key(recipe)`, is 128 bits of SHA-256 over Id, Version and the Recipe bytes (input Asset hashes included). Never hash pointers or timestamps.
 
 ### Seeds and determinism
-Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899.
+Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899. `ToUnitDouble()` turns a Seed into [0, 1).
 
-Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core provides exact functions. Output that is purely visual and not fed back (colour variation, wind weights) may still use the rules, because it is cheap to comply; GPU-only detail noise may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). Other rules:
+Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core's `DetMath` ports fdlibm, within an ulp of `Math` ([research](../research/deterministic-maths.md)); the `CE0003` fix rewrites `Math.Sin` and its kin to it. Sin, cos, exp and log cost 4–6 ns (up to 1.8× `Math`), pow 24 ns, so per-sample noise on a 4k texture needs no table variant (Bench `DetMath.*`). Purely visual output (colour variation, wind weights) may still use the rules, because it is cheap to comply; GPU-only detail noise may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). Other rules:
 
 - Fixed iteration order; parallel work splits and merges by index; no `Dictionary` order, no `Parallel.For` reductions.
 - `[module: SkipLocalsInit]` is on, so `stackalloc` memory is cleared or written before it is read.
@@ -124,7 +124,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Gotchas we design around
 
-- Cross-platform float drift: exact maths plus no FMA plus Windows/Linux CI golden runs.
+- Cross-platform float drift: `DetMath`, no FMA, golden runs on Windows and Linux CI.
 - Uninitialised `stackalloc` data: clear or write before read; a test builds twice under different stack states.
 - Impostor lighting: store normals and relight in the renderer; shadow casters use Level 3.
 
@@ -135,7 +135,6 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Open questions
 
-- Is exact `sin/exp` fast enough for per-sample noise on 4k textures, or is a table variant needed? (benchmark)
 - Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range? (spike)
 - Should texture graphs run on GPU compute for editor speed while CPU stays the reference? (parity cost)
 - Body map resolution versus erosion cost per body, and how far GPU erosion detail can go before it disagrees visibly with collision.
