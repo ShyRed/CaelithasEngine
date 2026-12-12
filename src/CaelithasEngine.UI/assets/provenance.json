@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "path": "engine/fonts/notosans-regular.ttf",
+      "kind": "font",
+      "title": "Noto Sans Regular",
+      "author": "The Noto Project Authors",
+      "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)",
+      "licence": "OFL-1.1",
+      "licenceFile": "engine/fonts/notosans-ofl.txt",
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceEntry": "NotoSans/unhinted/ttf/NotoSans-Regular.ttf",
+      "version": "NotoSans-v2.015",
+      "sha256": "f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8",
+      "modified": false
+    },
+    {
+      "path": "engine/fonts/notosans-ofl.txt",
+      "kind": "licence",
+      "title": "SIL Open Font License 1.1 for Noto Sans",
+      "author": "The Noto Project Authors",
+      "licence": "OFL-1.1",
+      "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSans-v2.015/NotoSans-v2.015.zip",
+      "sourceEntry": "OFL.txt",
+      "version": "NotoSans-v2.015",
+      "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
+      "modified": false
+    }
+  ]
+}

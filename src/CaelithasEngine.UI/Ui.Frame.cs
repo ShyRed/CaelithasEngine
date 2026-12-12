@@ -1,0 +1,431 @@
+using Brutal.ImGuiApi;
+using Brutal.ImGuiApi.Internal;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.UI;
+
+// One Frame of the kit: font, sizes and style from the Skin, the top Screen in a window over the whole display, then
+// focus kept on a control, wrapping, Back and the details area.
+public sealed unsafe partial class Ui
+{
+    // Every character a Skin bakes when it loads: printable ASCII and Latin-1. Other scripts rasterise on first use.
+    private static readonly string WarmText = MakeWarmText();
+
+    private SkinFont? _fontSource;
+    private ImFontPtr _font;
+    private float _glyphRatio;
+    private float _bodySize;
+    private float _titleSize;
+    private float _unit;
+    private Skin? _styledSkin;
+    private float _styledUnit;
+    private ImFontPtr _warmFont;
+    private float _warmBody;
+    private float _warmTitle;
+    private float _measuredBody;
+
+    private UiControl[] _controls = new UiControl[64];
+    private UiControl[] _lastControls = new UiControl[64];
+    private int _controlCount;
+    private int _lastControlCount;
+    private ImGuiID _focus;
+    private ImGuiID _wantFocus;
+    private bool _focusFirst;
+    private bool _takeFocus;
+    private ImGuiWindowPtr _screenWindow;
+    private float _columnX;
+    private float _columnWidth;
+    private bool _inPopup;
+    private float _popupWidth;
+    private bool _back;
+    private bool _popupOpenLastFrame;
+    private readonly char[] _details = new char[512];
+    private int _detailsLength;
+
+    // The controls of the last Frame, in the order drawn, for tests and the gallery.
+    internal ReadOnlySpan<UiControl> Controls => _lastControls.AsSpan(0, _lastControlCount);
+
+    // The focused control after the last Frame.
+    internal uint FocusedControl { get; private set; }
+
+    // The control under the mouse in the last Frame, or 0.
+    internal uint HoveredControl { get; private set; }
+
+    // Whether the last Frame drew a focus ring.
+    internal bool FocusRingDrawn { get; private set; }
+
+    // Body text height in pixels, measured from the baked glyphs: the top of 'd' to the bottom of 'p'.
+    internal float MeasuredBodyHeight => _measuredBody;
+
+    // Moves focus to a control in the next Frame, as a test's starting point.
+    internal void FocusForTest(uint control)
+    {
+        _wantFocus = new ImGuiID(control);
+        _focusFirst = false;
+    }
+
+    private float Px(float metric) => metric * _unit;
+
+    [HotPath]
+    private void DrawFrame()
+    {
+        if (_screens.Count == 0)
+        {
+            _lastControlCount = 0;
+            return;
+        }
+
+        var io = ImGui.GetIO();
+        io.ConfigNavSwapGamepadButtons = _swapConfirmAndBack;
+        UseFont();
+        var viewport = ImGui.GetMainViewport();
+        SizeText(viewport.Size.Y);
+        StyleFromSkin();
+        Prewarm();
+
+        // A dropdown open last Frame took this Back itself (ImGui closes it in NewFrame); a dialog handles its own.
+        _back = !_popupOpenLastFrame && BackPressed();
+        _controlCount = 0;
+        _detailsLength = 0;
+        HoveredControl = 0;
+        FocusRingDrawn = false;
+
+        var position = viewport.Pos;
+        var size = viewport.Size;
+        ImGui.SetNextWindowPos(in position, ImGuiCond.Always, null);
+        ImGui.SetNextWindowSize(in size, ImGuiCond.Always);
+        ImGui.Begin("##screen"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings
+            | ImGuiWindowFlags.NoBringToFrontOnFocus);
+        ImGui.PushFont(_font, _bodySize);
+        _screenWindow = ImGui.Internal.GetCurrentWindow();
+        _columnWidth = MathF.Min(Px(_skin.Metrics.ColumnWidth), size.X - (2f * Px(_skin.Metrics.Padding)));
+        _columnX = (size.X - _columnWidth) / 2f;
+
+        // Screens are numbered by depth, so two Screens with a "Back" button never share an id.
+        ImGui.PushID(_screens.Count);
+        _drawing = true;
+        try
+        {
+            _screens[^1].Screen.Draw(this);
+        }
+        finally
+        {
+            _drawing = false;
+            ImGui.PopID();
+        }
+
+        var popupOpen = ImGui.IsPopupOpen(""u8, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel);
+        if (!popupOpen)
+        {
+            KeepFocus();
+            Wrap();
+        }
+
+        DrawDetails(size);
+        ImGui.PopFont();
+        ImGui.End();
+
+        _popupOpenLastFrame = popupOpen;
+        if (_back && _pending == Change.None)
+        {
+            _pending = Change.Back;
+        }
+
+        ApplyPending();
+        (_lastControls, _controls) = (_controls, _lastControls);
+        _lastControlCount = _controlCount;
+        FocusedControl = ImGui.Internal.GetFocusID();
+    }
+
+    // Focus is always on a control: the wanted one, else the last one focused, else the first. ImGui drops focus
+    // when the player clicks empty space or the focused control goes away.
+    [HotPath]
+    private void KeepFocus()
+    {
+        var focused = ImGui.Internal.GetFocusID();
+        var index = Find(focused);
+        if (index < 0)
+        {
+            var target = Find(_wantFocus != default ? _wantFocus : _focus);
+            if (target < 0)
+            {
+                target = First();
+            }
+
+            if (target >= 0)
+            {
+                ref readonly var control = ref _controls[target];
+                ImGui.Internal.SetFocusID(control.ImGuiId, control.Window);
+                ImGui.Internal.SetNavCursorVisibleAfterMove();
+                index = target;
+            }
+        }
+
+        _wantFocus = default;
+        _focusFirst = false;
+        if (index >= 0)
+        {
+            _focus = _controls[index].ImGuiId;
+        }
+    }
+
+    // Single-column Screens wrap from the last control to the first and back (XAG 112). Popups wrap on their own.
+    private void Wrap()
+    {
+        var navWindow = ImGui.GetCurrentContext().NavWindow;
+        if (WrapsFocus && !navWindow.IsNull() && navWindow.RootWindow.Ptr == _screenWindow.Ptr)
+        {
+            ImGui.Internal.NavMoveRequestTryWrapping(navWindow, ImGuiNavMoveFlags.LoopY);
+        }
+    }
+
+    // Rule 5: the focused control's tooltip also shows in a fixed area at the bottom, because pads cannot hover.
+    private void DrawDetails(float2 size)
+    {
+        if (_detailsLength == 0)
+        {
+            return;
+        }
+
+        var padding = Px(_skin.Metrics.Padding);
+        var text = _details.AsSpan(0, _detailsLength);
+        var wrap = _columnWidth - (2f * padding);
+        var textSize = ImGui.CalcTextSize(text, false, wrap);
+        var origin = _screenWindow.Pos;
+        var max = origin + new float2(_columnX + _columnWidth, size.Y - padding);
+        var min = new float2(origin.X + _columnX, max.Y - textSize.Y - (2f * padding));
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(in min, in max, Color(_skin.Palette.Panel), Px(_skin.Metrics.Rounding), ImDrawFlags.None);
+        var at = min + new float2(padding, padding);
+        float4? clip = null;
+        drawList.AddText(_font, _bodySize, in at, Color(_skin.Palette.Text), text, wrap, in clip);
+    }
+
+    private bool BackPressed() =>
+        ImGui.IsKeyPressed(ImGuiKey.Escape, false)
+        || ImGui.IsKeyPressed(_swapConfirmAndBack ? ImGuiKey.GamepadFaceDown : ImGuiKey.GamepadFaceRight, false);
+
+    private void UseFont()
+    {
+        var source = _skin.Font;
+        if (ReferenceEquals(source, _fontSource))
+        {
+            return;
+        }
+
+        if (!_fonts.TryGetValue(source, out var loaded))
+        {
+            // ImGui owns the copy and frees it with its context.
+            var ttf = source.Ttf;
+            var memory = ImGui.MemAlloc((nuint)ttf.Length);
+            ttf.CopyTo(new Span<byte>((void*)(nint)memory, ttf.Length));
+            var font = ImGui.GetIO().Fonts.AddFontFromMemoryTTF(memory, ttf.Length, ReferenceBodyHeight, new ImFontConfigPtr(null), default);
+            loaded = new LoadedFont(font) { GlyphRatio = BodyHeightAt(font, 100f) / 100f };
+            _fonts[source] = loaded;
+        }
+
+        _fontSource = source;
+        _font = loaded.Font;
+        _glyphRatio = loaded.GlyphRatio;
+    }
+
+    // Body text height from the font's own glyphs: XAG 101 measures from the highest ascender to the lowest descender.
+    private static float BodyHeightAt(ImFontPtr font, float size)
+    {
+        var baked = font.GetFontBaked(size, -1f);
+        var top = baked.FindGlyph('d');
+        var bottom = baked.FindGlyph('p');
+        return bottom.Y1 - top.Y0;
+    }
+
+    // Body text: the larger of 18 px and the window share, times the player's scale, never under 18 px. The ImGui
+    // size is rounded up to a whole pixel so few sizes get baked.
+    private void SizeText(float displayHeight)
+    {
+        var share = _host.Input.PadUsed ? CouchShare : DeskShare;
+        var body = MathF.Max(MinimumBodyHeight, MathF.Max(MinimumBodyHeight, displayHeight * share) * _scale);
+        _bodySize = MathF.Ceiling(body / _glyphRatio);
+        _titleSize = MathF.Ceiling(body * _skin.Metrics.TitleScale / _glyphRatio);
+        _unit = _bodySize * _glyphRatio / ReferenceBodyHeight;
+    }
+
+    // Bakes the Skin's two sizes for every warm character, so a size's first use never rasterises mid-menu.
+    private void Prewarm()
+    {
+        if (_warmFont.Ptr == _font.Ptr && _warmBody == _bodySize && _warmTitle == _titleSize)
+        {
+            return;
+        }
+
+        foreach (var size in (ReadOnlySpan<float>)[_bodySize, _titleSize])
+        {
+            ImGui.PushFont(_font, size);
+            ImGui.CalcTextSize(WarmText, false, -1f);
+            ImGui.PopFont();
+        }
+
+        _warmFont = _font;
+        _warmBody = _bodySize;
+        _warmTitle = _titleSize;
+        _measuredBody = BodyHeightAt(_font, _bodySize);
+    }
+
+    private void StyleFromSkin()
+    {
+        if (ReferenceEquals(_styledSkin, _skin) && _styledUnit == _unit)
+        {
+            return;
+        }
+
+        var style = ImGui.GetStyle();
+        var metrics = _skin.Metrics;
+        var palette = _skin.Palette;
+        var padding = Px(metrics.Padding);
+        var spacing = Px(metrics.Spacing);
+        style.WindowPadding = new float2(padding, padding);
+        style.FramePadding = new float2(padding / 2f, spacing);
+        style.ItemSpacing = new float2(spacing, spacing);
+        style.ItemInnerSpacing = new float2(spacing, spacing);
+        style.WindowRounding = 0f;
+        style.ChildRounding = 0f;
+        style.PopupRounding = Px(metrics.Rounding);
+        style.FrameRounding = Px(metrics.Rounding);
+        style.WindowBorderSize = 0f;
+        style.ChildBorderSize = 0f;
+        style.PopupBorderSize = 0f;
+        style.ScrollbarSize = spacing * 1.5f;
+        style.ScrollbarRounding = spacing;
+
+        ref var colors = ref style.Colors;
+        colors[(int)ImGuiCol.Text] = Float(palette.Text);
+        colors[(int)ImGuiCol.WindowBg] = Float(palette.Background);
+        colors[(int)ImGuiCol.ChildBg] = default;
+        colors[(int)ImGuiCol.PopupBg] = Float(palette.Panel);
+        colors[(int)ImGuiCol.Border] = Float(palette.Control);
+        colors[(int)ImGuiCol.ModalWindowDimBg] = Float(palette.Dim);
+        colors[(int)ImGuiCol.ScrollbarBg] = default;
+        colors[(int)ImGuiCol.ScrollbarGrab] = Float(palette.Control);
+        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Float(palette.ControlFocused);
+        colors[(int)ImGuiCol.ScrollbarGrabActive] = Float(palette.Accent);
+
+        // The kit draws its own focus ring from the Skin.
+        colors[(int)ImGuiCol.NavCursor] = default;
+        _styledSkin = _skin;
+        _styledUnit = _unit;
+    }
+
+    // Records a control the kit just added to ImGui: its focus twin. Takes focus if it is the one wanted.
+    [HotPath]
+    private bool Register(ControlKind kind, out float2 min, out float2 max)
+    {
+        var id = ImGui.GetItemID();
+        min = ImGui.GetItemRectMin();
+        max = ImGui.GetItemRectMax();
+        var window = ImGui.Internal.GetCurrentWindow();
+        if (_controlCount == _controls.Length)
+        {
+            Array.Resize(ref _controls, _controls.Length * 2);
+            Array.Resize(ref _lastControls, _controls.Length);
+        }
+
+        _controls[_controlCount++] = new UiControl(id, kind, min, max, _inPopup, window);
+        var take = _takeFocus
+            || (!_inPopup && _wantFocus != default && _wantFocus == id)
+            || (!_inPopup && _wantFocus == default && _focusFirst);
+        if (take)
+        {
+            ImGui.Internal.SetFocusID(id, window);
+            ImGui.Internal.SetNavCursorVisibleAfterMove();
+
+            // A popup that appears runs ImGui's own nav init next Frame, which would pick its first item instead.
+            ImGui.SetItemDefaultFocus();
+            _takeFocus = false;
+            if (!_inPopup)
+            {
+                _wantFocus = default;
+                _focusFirst = false;
+            }
+        }
+
+        // ImGui counts the nav-focused item as hovered unless asked not to.
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.NoNavOverride))
+        {
+            HoveredControl = (uint)id;
+        }
+
+        return ImGui.IsItemFocused();
+    }
+
+    private int Find(ImGuiID id)
+    {
+        if (id == default)
+        {
+            return -1;
+        }
+
+        for (var i = 0; i < _controlCount; i++)
+        {
+            if (!_controls[i].InPopup && _controls[i].ImGuiId == id)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int First()
+    {
+        for (var i = 0; i < _controlCount; i++)
+        {
+            if (!_controls[i].InPopup)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static ImColor8 Color(Srgb color) => new(color.R, color.G, color.B, color.A);
+
+    private static float4 Float(Srgb color) => new(color.R / 255f, color.G / 255f, color.B / 255f, color.A / 255f);
+
+    private static string MakeWarmText()
+    {
+        var chars = new char[(127 - 32) + (256 - 160)];
+        var count = 0;
+        for (var c = 32; c < 127; c++)
+        {
+            chars[count++] = (char)c;
+        }
+
+        for (var c = 160; c < 256; c++)
+        {
+            chars[count++] = (char)c;
+        }
+
+        return new string(chars);
+    }
+}
+
+/// <summary>What kind of control a <see cref="UiControl"/> is.</summary>
+internal enum ControlKind
+{
+    Button,
+    Toggle,
+    Slider,
+    Dropdown,
+    Option,
+    ListItem,
+    Tab,
+    DialogConfirm,
+    DialogCancel,
+}
+
+/// <summary>One control drawn in a Frame: its focus twin in ImGui's nav, where it is, and whether it sits in a popup.</summary>
+internal readonly record struct UiControl(ImGuiID ImGuiId, ControlKind Kind, float2 Min, float2 Max, bool InPopup, ImGuiWindowPtr Window)
+{
+    public uint Id => (uint)ImGuiId;
+}

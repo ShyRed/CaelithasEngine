@@ -11,6 +11,12 @@
     <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
   </ItemGroup>
 
+  <!-- Engine Assets travel inside the assembly (ADR 0019): the default Skin font and its licence notice.
+       provenance.json records where each one came from (ADR 0021) and is not an Asset itself. -->
+  <ItemGroup>
+    <EmbeddedResource Include="assets/**" Exclude="assets/provenance.json" LogicalName="assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- The benchmark tool builds ImGui headless on the fake platform, as the tests do. -->
   <ItemGroup>
     <InternalsVisibleTo Include="CaelithasEngine.Bench" />

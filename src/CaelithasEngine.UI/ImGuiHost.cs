@@ -67,6 +67,9 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         client.Add(new MissedInput(this));
     }
 
+    // The input adapter, for the kit's Active Device.
+    internal ImGuiInput Input => _input;
+
     /// <summary>How many Frames ImGui has built.</summary>
     public long FramesBuilt { get; private set; }
 

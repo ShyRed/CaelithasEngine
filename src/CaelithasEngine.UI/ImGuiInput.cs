@@ -13,9 +13,17 @@ namespace CaelithasEngine.UI;
 // layout's labels so Ctrl+Z is Ctrl+Z on AZERTY too. Pads merge by the largest value, like imgui_impl_sdl3's
 // "all pads" mode, after the same dead zones Actions use (AxisChain.Stick and Trigger). Text input follows ImGui's
 // request and places the input method's window at its caret. Main viewport only; allocates nothing per Frame.
+// It also tracks the Active Device. While a pad or the keyboard is in use, ImGui gets no mouse position and the cursor
+// hides, so a cursor resting over the layout never hovers; the mouse takes over again once it moves more than 4 px.
 internal sealed unsafe class ImGuiInput : IDisposable
 {
     private const float PressThreshold = 0.1f;
+
+    // Below this, mouse movement is a nudge and leaves a pad or the keyboard in charge (ui-accessibility.md, section 4).
+    private const float MouseDeadZone = 4f;
+
+    // A stick or trigger counts as gamepad use past half way, the Actions' press point.
+    private const float PadUse = 0.5f;
 
     private readonly IPlatform _platform;
     private readonly IWindow _window;
@@ -35,6 +43,13 @@ internal sealed unsafe class ImGuiInput : IDisposable
     private bool _altRight;
     private bool _metaLeft;
     private bool _metaRight;
+    private float _mouseTravel;
+
+    // The kind of device used last, from this Frame's events.
+    public ActiveDevice ActiveDevice { get; private set; } = ActiveDevice.Mouse;
+
+    // Whether a pad was ever used: the kit then keeps text at couch size, so the layout doesn't jump with the device.
+    public bool PadUsed { get; private set; }
 
     public ImGuiInput(IPlatform platform, IWindow window, ImGuiIOPtr io, ImGuiPlatformIOPtr platformIo)
     {
@@ -42,6 +57,15 @@ internal sealed unsafe class ImGuiInput : IDisposable
         _window = window;
         io.BackendFlags |= ImGuiBackendFlags.HasGamepad;
         io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard | ImGuiConfigFlags.NavEnableGamepad;
+
+        // Game-menu nav (research/imgui-navigation.md): focus is never lost to Back, pad and keys activate even after a
+        // click, and the pad's West button and Ctrl+Tab never cycle windows.
+        io.ConfigNavEscapeClearFocusItem = false;
+        io.ConfigNavCursorVisibleAlways = true;
+        var context = ImGui.GetCurrentContext();
+        context.ConfigNavWindowingWithGamepad = false;
+        context.ConfigNavWindowingKeyNext = default;
+        context.ConfigNavWindowingKeyPrev = default;
 
         // Actions' repeat timing, so held arrows and D-pad step menus at one pace everywhere (ui-and-input.md).
         io.KeyRepeatDelay = 0.4f;
@@ -78,7 +102,14 @@ internal sealed unsafe class ImGuiInput : IDisposable
             io.AddFocusEvent(false);
         }
 
-        if (_window.HasMouse)
+        foreach (ref readonly var deviceEvent in events)
+        {
+            Track(deviceEvent);
+        }
+
+        var pointing = ActiveDevice == ActiveDevice.Mouse;
+        _window.IsCursorVisible = pointing;
+        if (pointing && _window.HasMouse)
         {
             var mouse = _window.MousePosition;
             io.AddMousePosEvent(mouse.X, mouse.Y);
@@ -128,6 +159,48 @@ internal sealed unsafe class ImGuiInput : IDisposable
         {
             _self.Free();
         }
+    }
+
+    // Moves the Active Device to the kind of device this event shows in use.
+    private void Track(in DeviceEvent deviceEvent)
+    {
+        if (deviceEvent.Kind != DeviceEventKind.InputChanged)
+        {
+            return;
+        }
+
+        var value = deviceEvent.Value;
+        var used = deviceEvent.Input.Kind switch
+        {
+            DeviceInputKind.Key when value.X >= 0.5f => ActiveDevice.Keyboard,
+            DeviceInputKind.MouseButton when value.X >= 0.5f => ActiveDevice.Mouse,
+            DeviceInputKind.MouseWheel => ActiveDevice.Mouse,
+            DeviceInputKind.MouseMotion => Moved(value),
+            DeviceInputKind.PadButton when value.X >= 0.5f => ActiveDevice.Gamepad,
+            DeviceInputKind.PadStick when (value.X * value.X) + (value.Y * value.Y) >= PadUse * PadUse => ActiveDevice.Gamepad,
+            DeviceInputKind.PadAxis when value.X >= PadUse => ActiveDevice.Gamepad,
+            _ => ActiveDevice,
+        };
+
+        if (used != ActiveDevice)
+        {
+            ActiveDevice = used;
+            _mouseTravel = 0f;
+        }
+
+        PadUsed |= used == ActiveDevice.Gamepad;
+    }
+
+    // Mouse movement takes over once it adds up to more than the dead zone, so a bumped desk changes nothing.
+    private ActiveDevice Moved(float2 delta)
+    {
+        if (ActiveDevice == ActiveDevice.Mouse)
+        {
+            return ActiveDevice.Mouse;
+        }
+
+        _mouseTravel += MathF.Sqrt((delta.X * delta.X) + (delta.Y * delta.Y));
+        return _mouseTravel > MouseDeadZone ? ActiveDevice.Mouse : ActiveDevice;
     }
 
     // Maps a physical key to ImGui's key: letters by the layout's label, the rest by position.

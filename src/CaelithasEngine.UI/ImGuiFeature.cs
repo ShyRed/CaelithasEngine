@@ -4,11 +4,12 @@ using CaelithasEngine.Rendering;
 
 namespace CaelithasEngine.UI;
 
-/// <summary>Draws Dear ImGui in the main window with the engine's own renderer, fed by the Platform's input.</summary>
+/// <summary>Draws Dear ImGui in the main window with the engine's own renderer, fed by the Platform's input, and the UI kit.</summary>
 /// <remarks>
 /// Requires <c>UseRendering()</c>. Start creates the <see cref="ImGuiHost"/> and adds it to the renderer as its UI
 /// source, so the UI pass builds and draws ImGui each Frame into the UI target, which the final pass shows at paper
-/// white. Game code reaches the host as <c>game.ImGui</c> and adds its <see cref="IImGuiDrawer"/>s there.
+/// white. Game code shows its Screens through the UI kit, <c>game.Ui</c>, which draws before any other part. Debug
+/// windows reach the host as <c>game.ImGui</c> and add their <see cref="IImGuiDrawer"/>s there.
 /// </remarks>
 public sealed class ImGuiFeature : Feature
 {
@@ -27,6 +28,7 @@ public sealed class ImGuiFeature : Feature
         var renderer = game.Rendering;
         var host = new ImGuiHost(game.Platform, renderer.MainWindow, game.Client, game.Time);
         game.Services.Add(host);
+        game.Services.Add(new Ui(host));
         renderer.AddUi(host);
     }
 }
@@ -44,7 +46,7 @@ public static class ImGuiFeatures
     ///     .UseRendering()
     ///     .UseImGui()
     ///     .Build();
-    /// app.Context.ImGui.Add(new DemoWindow());
+    /// app.Context.Ui.Show(new MainMenu());
     /// app.Run();
     /// </code>
     /// </example>
@@ -65,5 +67,11 @@ public static class ImGuiServices
         public ImGuiHost ImGui => game.Services.TryGet<ImGuiHost>(out var host)
             ? host
             : throw new InvalidOperationException("The app has no Dear ImGui. Call builder.UseImGui(), and require ImGuiFeature in Validate.");
+
+        /// <summary>The UI kit: show the game's Screens here. Get it in a Feature's <c>Start</c>.</summary>
+        /// <exception cref="InvalidOperationException">The app doesn't use Dear ImGui.</exception>
+        public Ui Ui => game.Services.TryGet<Ui>(out var ui)
+            ? ui
+            : throw new InvalidOperationException("The app has no UI kit. Call builder.UseImGui(), and require ImGuiFeature in Validate.");
     }
 }
