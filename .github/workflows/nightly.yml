@@ -70,12 +70,14 @@ jobs:
           vulkaninfo | grep -q VK_LAYER_KHRONOS_validation
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
-      # Only the projects with Gpu tests run, so exit code 8 ("no tests ran") is a failure here.
+      # Every test project runs, so a Gpu test anywhere runs here (full-tests excludes them). Projects without Gpu tests
+      # exit with code 8, so the job instead fails when the TRX files count no Gpu test at all.
       - name: Run the Gpu tests under validation
         run: |
-          for project in CaelithasEngine.Platform.Tests CaelithasEngine.Rendering.Tests; do
-            xvfb-run -a dotnet test --no-build -c Release --project "tests/$project" ${{ env.RESULTS }} --filter-trait Category=Gpu
-          done
+          xvfb-run -a dotnet test --no-build -c Release ${{ env.RESULTS }} --filter-trait Category=Gpu --ignore-exit-code 8
+          total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
+          echo "Gpu tests run: ${total:-0}"
+          [ "${total:-0}" -gt 0 ]
       - name: Report the time to first present
         if: always()
         run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true
