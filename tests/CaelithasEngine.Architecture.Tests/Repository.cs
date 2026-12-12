@@ -32,7 +32,10 @@ internal static class Repository
 
     public static string Source(string enginePackage, params string[] parts) => Path.Combine([Root, "src", enginePackage, .. parts]);
 
-    /// <summary>The engine projects and NuGet packages (id to version) a project's lock file resolves.</summary>
+    /// <summary>
+    /// The engine packages and the other NuGet packages (id to version) a project's lock file resolves. Engine packages
+    /// count whether they come as project references or, for a game outside the repository, from NuGet.
+    /// </summary>
     public static (IReadOnlyList<string> EnginePackages, IReadOnlyDictionary<string, string> Packages) ReadLockFile(string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -43,15 +46,12 @@ internal static class Repository
             foreach (var dependency in framework.Value.EnumerateObject())
             {
                 var type = dependency.Value.GetProperty("type"u8).GetString();
-                if (type == "Project")
+                var engine = ShippedEnginePackages.FirstOrDefault(p => string.Equals(p, dependency.Name, StringComparison.OrdinalIgnoreCase));
+                if (engine is not null)
                 {
-                    var engine = ShippedEnginePackages.FirstOrDefault(p => string.Equals(p, dependency.Name, StringComparison.OrdinalIgnoreCase));
-                    if (engine is not null)
-                    {
-                        projects.Add(engine);
-                    }
+                    projects.Add(engine);
                 }
-                else if (!IsBuildOnly(dependency.Name))
+                else if (type != "Project" && !IsBuildOnly(dependency.Name))
                 {
                     packages[dependency.Name] = dependency.Value.GetProperty("resolved"u8).GetString()!;
                 }
@@ -127,13 +127,21 @@ internal static class Repository
     }
 
     /// <summary>
-    /// Whether a package puts files into a game's output: it has run-time or native assets, unlike analyzers, build
-    /// tools and meta-packages, which the build's copy-local items leave out too.
+    /// Whether a package may put files into a game's output: it has run-time or native assets, or MSBuild files that
+    /// carry files of their own or copy files to the output. Analyzers and meta-packages ship nothing.
     /// </summary>
     public static bool Ships(string id, string version)
     {
         var folder = PackageFolder(id, version);
-        return Directory.Exists(Path.Combine(folder, "lib")) || Directory.Exists(Path.Combine(folder, "runtimes"));
+        if (Directory.Exists(Path.Combine(folder, "lib")) || Directory.Exists(Path.Combine(folder, "runtimes")))
+        {
+            return true;
+        }
+
+        string[] buildFolders = ["build", "buildTransitive", "buildMultiTargeting"];
+        return buildFolders.Select(name => Path.Combine(folder, name)).Where(Directory.Exists)
+            .SelectMany(path => Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+            .Any(file => !IsMsBuildFile(file) || CopiesToOutput(file));
     }
 
     public static string PackageFolder(string id, string version) =>
@@ -160,6 +168,16 @@ internal static class Repository
     private static bool IsBuildOnly(string id) =>
         BuildOnlyPackages.Contains(id) || id.StartsWith("runtime.", StringComparison.Ordinal) || id.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal);
 
+    private static bool IsMsBuildFile(string file) =>
+        Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets";
+
+    private static bool CopiesToOutput(string msBuildFile)
+    {
+        var text = File.ReadAllText(msBuildFile);
+        string[] copies = ["CopyToOutputDirectory", "CopyToPublishDirectory", "<Copy ", "ReferenceCopyLocalPaths", "NativeCopyLocalItems", "RuntimeCopyLocalItems"];
+        return copies.Any(copy => text.Contains(copy, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static string? Optional(JsonElement element, ReadOnlySpan<byte> name) =>
         element.TryGetProperty(name, out var value) ? value.GetString() : null;
 
@@ -181,6 +199,10 @@ internal sealed record NoticeEntry(
     public bool Covers(string id, string version) => Packages.Any(p =>
         (p.Key.EndsWith('*') ? id.StartsWith(p.Key[..^1], StringComparison.OrdinalIgnoreCase) : string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase))
         && (p.Value == "*" || string.Equals(p.Value, version, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether this entry names package <paramref name="id"/> at <paramref name="version"/>, with no wildcard.</summary>
+    public bool NamesExactly(string id, string version) => Packages.Any(p =>
+        string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase) && string.Equals(p.Value, version, StringComparison.OrdinalIgnoreCase));
 }
 
 internal sealed record ProvenanceEntry(

@@ -35,6 +35,19 @@ public sealed class NoticeTests
             problems.AddRange(Repository.PackageNoticeFiles(id, version)
                 .Where(file => !listed.Contains(Hash(file)))
                 .Select(file => $"{id} {version} ships {Path.GetRelativePath(Repository.PackageFolder(id, version), file)}, which no Credits entry lists"));
+
+            // Notices a package bundles for third-party code (LICENSES/, THIRD-PARTY-NOTICES) need an entry naming the
+            // package, with its own licence check: an entry that covers packages by wildcard (BRUTAL's) credits only
+            // their own LICENSE and NOTICE.
+            var own = entries.Where(e => e.NamesExactly(id, version))
+                .SelectMany(e => e.Files)
+                .Select(f => Repository.SourceOfNoticeFile(f, packages))
+                .Where(File.Exists)
+                .Select(f => Hash(f!))
+                .ToHashSet(StringComparer.Ordinal);
+            problems.AddRange(Repository.PackageNoticeFiles(id, version)
+                .Where(file => IsBundled(Path.GetRelativePath(Repository.PackageFolder(id, version), file)) && !own.Contains(Hash(file)))
+                .Select(file => $"{id} {version} bundles {Path.GetRelativePath(Repository.PackageFolder(id, version), file)}, which needs a Credits entry naming {id} {version}"));
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
@@ -223,6 +236,11 @@ public sealed class NoticeTests
     }
 
     private static string Text(string path) => File.ReadAllText(path).ReplaceLineEndings("\n");
+
+    // A notice for code the package bundles, not the package's own LICENSE or NOTICE at its root.
+    private static bool IsBundled(string relativePath) =>
+        relativePath.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        || !(relativePath.StartsWith("LICENSE", StringComparison.OrdinalIgnoreCase) || relativePath.StartsWith("NOTICE", StringComparison.OrdinalIgnoreCase));
 
     private static string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 }
