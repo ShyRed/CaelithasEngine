@@ -93,8 +93,9 @@ Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). 
   - **Moon:** a disc with phase, Lommel–Seeliger shading and earthshine, from `E = E_sun · p · (R/d)² · Φ`.
   - **Stars:** from `GalaxySky.Query`, as energy-conserving Gaussian splats in HDR. Transmittance gives extinction, plus a contrast fade at dawn.
   - **Galaxy glow:** the band from far Sectors.
+  - **Brightness multipliers** for moonlight, starlight and the galaxy glow, per [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md). Values stay in lux and cd/m², so exposure and HDR keep working. A 5° moon reflects about 100 times the light of ours, and the multiplier makes that a choice.
 - Measured:
-  - full-moon illuminance within 10% of 0.31 lux;
+  - full-moon illuminance within 10% of 0.31 lux for a physical moon of lunar size, with multiplier 1;
   - star splats conserve energy under sub-pixel motion, checked by a property test on the CPU splat;
   - a night golden on lavapipe.
 - Research first: the moon's opposition surge and albedo for a generated moon; star twinkling (and whether reduced motion turns it off).
@@ -115,6 +116,7 @@ Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). 
 
 - `CaelithasKingdoms.Game`:
   - **Play:** generates the Universe from the sample's Recipe and puts the player on the home body before dawn, at the place and time from the rise search.
+  - **The moon:** the Recipe pins its apparent size (about 5°) and our moon's period, and sets the moonlight multiplier. Both are tuned by eye on the local GPU, and the slice note records the values.
   - **Controls:** the ground camera walks by Actions, and a time-warp Action exists.
   - **Assets:** the cooked `.cpack` gives the ground textures and one glTF model on the ground.
   - **Back to the menu:** Escape or Start opens a pause Screen with Resume, Settings and Main menu.

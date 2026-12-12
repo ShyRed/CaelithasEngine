@@ -76,6 +76,10 @@ _Avoid_: builder, factory, spawner
 The full input of a Generator: its Seed plus parameters. The same Recipe always gives the same output, so a Recipe is also the content's cache key.
 _Avoid_: config, settings, preset (that is a Shading Preset)
 
+**Pin**:
+A value a Recipe sets directly instead of letting physics derive it, such as a moon's apparent size or orbital period. A pinned value wins, and checks it breaks are reported, not refused ([ADR 0023](docs/adr/0023-physics-derives-defaults-overrides-win.md)).
+_Avoid_: override, cheat
+
 **Golden Test**:
 A test that pins the hash of a Generator's output for fixed Recipes, so any change in output is noticed and versioned.
 

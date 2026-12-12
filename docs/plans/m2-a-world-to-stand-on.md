@@ -22,7 +22,7 @@ M2 generates a Universe and puts the player on one of its bodies. It covers exac
   - the Atmosphere tables;
   - Surface Chunks.
 
-  The home-with-moon constraints hold for at least 95% of 10,000 seeds (a `Slow` test).
+  The home-with-moon constraints hold for at least 95% of 10,000 seeds, for a physical Recipe and for the sample's pinned one (a `Slow` test).
 - **Precision.** Positions are held in the nearest Reference Frame, with the frame's origin within 1e9 m of the camera. At camera-to-object distances from 1 m to 1 AU, the camera-relative transform is off by at most 0.01 px against a 128-bit oracle. A frame round trip loses less than 1 µm.
 - **No allocations.** A steady-state Frame on the ground allocates zero bytes, and so does building one Surface Chunk (allocation tests). The sample still publishes as NativeAOT on both OSes with zero warnings.
 - **Asset import.** `Cook --check` passes on the sample's Assets in CI, and `Cook` packs them into a `.cpack`. The Assets are:
@@ -69,11 +69,12 @@ Where research shows a better approach than a design doc, the slice named here u
   - Orbits with `0.999 < e < 1.001` are rejected.
 - **universe.md, Star Systems and Galaxy** (slices 5, 6):
   - The IMF needs lifetime weighting, giants, a bolometric correction and extinction. Without them it gives about 42,000 naked-eye stars instead of about 9,100.
-  - The home moon's apparent size drops from 4°–12° to 2°–4°.
+  - A physical home moon looks 2°–4° across at most.
     - Larger moons sit near the Roche limit.
     - Past the synchronous orbit they circle faster than the body spins, and rise in the west. That threshold depends on the moon's size and the day length: about 4.7° for a moon of lunar radius and a 24 h day.
-    - Slice 5 therefore checks the orbital period against the spin directly.
-  - The scene is a pre-dawn moonrise, not a moonrise after sunrise. [sample-game.md](../design/sample-game.md) changes "at dawn" and "a large moon" to match.
+  - [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md) decides how the engine serves both a physical sky and the sample's fantasy one. Physics derives every value by default, and a Recipe can pin any of them. Realism constraints become checks that report a pinned value broke them, not walls.
+  - The sample pins a large moon (about 5°, tuned by eye in slice 20) with our moon's sidereal period of 27.3 days, so it rises in the east and crosses the sky like ours.
+  - The scene is a pre-dawn moonrise, not a moonrise after sunrise. [sample-game.md](../design/sample-game.md) changes "at dawn" to match.
   - `GalaxySky.Query` returns log flux at the observer, not absolute magnitude.
   - `DetMath` adds `Asin`, `Atan2`, `Sinh` and `Cosh` to the exact functions in [procedural.md](../design/procedural.md).
   - The `CE0003` code fix ships with `DetMath` in M2, not M3 ([api-guidelines.md](../design/api-guidelines.md)).
@@ -106,8 +107,8 @@ Where research shows a better approach than a design doc, the slice named here u
 | 1c | Spike: import toolchain | The sample's CC0 Assets; BC7 encoder choice; NVorbis and BCL zstd under NativeAOT | — |
 | 2 | Generator core | `Seed`, `Generator`, `GenContext`, Recipe hashing, `DetMath`, the `CE0003` fix | — |
 | 3 | Positions, time and frames | `UniverseTime`, `UniversePosition`, the frame chain, Zones; `Universe.Tests` | 2 |
-| 4 | Rails | Kepler solver, rotation and tilt, local sun and moon, rise search | 3 |
-| 5 | Star System generation | Stellar population, `StarSystemGenerator`, `SystemBrief`, the home-with-moon constraints | 4 |
+| 4 | Rails | Kepler solver, physical or pinned orbits, rotation and tilt, local sun and moon, rise search | 3 |
+| 5 | Star System generation | Stellar population, `StarSystemGenerator`, `SystemBrief` with pins, constraint checks | 4 |
 | 6 | Galaxy and sky query | Sectors, the density model, `GalaxySky.Query`, star colours | 5 |
 | 7 | Streaming core | Priorities, cancellation, back-pressure on the `Streaming` threads | — |
 | 8a | Packs and KTX2 | `.cpack` and its source, the KTX2 reader, the nightly `Fuzz` job | 1c, 7 |
@@ -121,7 +122,7 @@ Where research shows a better approach than a design doc, the slice named here u
 | 15 | Terrain rendering | Shared grid, tile pool, morph, Surface Chunk streaming, ground camera | 12, 14 |
 | 16 | Atmosphere model | `AtmosphereDesc` from a Recipe, clamps, CPU reference tables, units; `Procedural.Tests` | 2 |
 | 17 | Sky rendering | Pre-exposure, 3D targets in the graph, GPU tables, sky composite on a test scene | 12, 16 |
-| 18 | Sky Objects | Sun disc, the moon with phase and earthshine, stars, the galaxy glow | 4, 6, 17 |
+| 18 | Sky Objects | Sun disc, the moon with phase and earthshine, stars, the galaxy glow, brightness multipliers | 4, 6, 17 |
 | 19 | Exposure and dawn | Aerial perspective on the terrain Surface, histogram auto exposure, the HDR dawn scene | 15, 17, 18 |
 | 20 | Dawn sample | Play to the home body and back; the exit criterion's Scripted Run and budget | 5, 11, 19 |
 
