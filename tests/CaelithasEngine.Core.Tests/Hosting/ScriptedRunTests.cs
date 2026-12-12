@@ -59,7 +59,7 @@ public sealed class ScriptedRunTests
             "Run returns");
 
         // This thread moves time while the Authority thread runs the Ticks due, so the Tick the timeout lands on varies and
-    // that row checks no Tick count.
+        // that row checks no Tick count.
         Assert.Equal((expected, ticks), ((ExitCode)await run, ticks < 0 ? ticks : host.Authority.TicksRun));
     }
 
