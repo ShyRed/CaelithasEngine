@@ -334,6 +334,8 @@ public sealed class FakePlatform : IPlatform
 
         public bool HasMouse { get; set; }
 
+        public bool IsCursorVisible { get; set; } = true;
+
         public bool IsTextInputActive { get; private set; }
 
         public TextInputArea TextInputArea { get; private set; }

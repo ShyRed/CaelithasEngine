@@ -87,6 +87,9 @@ public interface IWindow : IDisposable
     /// <summary>Whether the mouse is over this window.</summary>
     bool HasMouse { get; }
 
+    /// <summary>Whether the mouse cursor shows while it is over this window. The UI kit hides it while a pad or keys are in use.</summary>
+    bool IsCursorVisible { get; set; }
+
     /// <summary>Whether text input is on, from <see cref="StartTextInput"/> until <see cref="StopTextInput"/>.</summary>
     bool IsTextInputActive { get; }
 
