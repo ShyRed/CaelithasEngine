@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dear ImGui runs headless here: its own context per test, FakePlatform input and a fake UI recorder. Gpu tests draw it for real. -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
+  </ItemGroup>
+</Project>

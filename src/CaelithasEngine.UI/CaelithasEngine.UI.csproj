@@ -11,6 +11,11 @@
     <PackageReference Include="Ahwoo.BRUTAL.ImGui" />
   </ItemGroup>
 
+  <!-- The benchmark tool builds ImGui headless on the fake platform, as the tests do. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Bench" />
+  </ItemGroup>
+
   <!-- The kit calls raw ImGui on purpose, so CE0005 checks its format strings here; Core's package brings it to games. -->
   <ItemGroup>
     <ProjectReference Include="../CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all" />
