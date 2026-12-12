@@ -24,6 +24,8 @@ public sealed class ScreenshotTests
     [InlineData(VkFormat.B8G8R8A8UNorm, OutputEncoding.Srgb)]
     [InlineData(VkFormat.B8G8R8A8SRGB, OutputEncoding.SrgbByFormat)]
     [InlineData(VkFormat.R8G8B8A8UNorm, OutputEncoding.Srgb)]
+    [InlineData(VkFormat.A8B8G8R8UNormPack32, OutputEncoding.Srgb)]
+    [InlineData(VkFormat.A8B8G8R8SRGBPack32, OutputEncoding.SrgbByFormat)]
     [InlineData(VkFormat.A2B10G10R10UNormPack32, OutputEncoding.Srgb)]
     [InlineData(VkFormat.A2B10G10R10UNormPack32, OutputEncoding.Pq)]
     [InlineData(VkFormat.A2R10G10B10UNormPack32, OutputEncoding.Pq)]
@@ -100,7 +102,7 @@ public sealed class ScreenshotTests
         {
             case VkFormat.B8G8R8A8UNorm or VkFormat.B8G8R8A8SRGB:
                 return [pixel[2], pixel[1], pixel[0]];
-            case VkFormat.R8G8B8A8UNorm:
+            case VkFormat.R8G8B8A8UNorm or VkFormat.A8B8G8R8UNormPack32 or VkFormat.A8B8G8R8SRGBPack32:
                 return [pixel[0], pixel[1], pixel[2]];
             case VkFormat.A2B10G10R10UNormPack32 or VkFormat.A2R10G10B10UNormPack32:
                 var word = BinaryPrimitives.ReadUInt32LittleEndian(pixel);

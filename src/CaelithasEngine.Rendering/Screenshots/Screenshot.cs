@@ -71,7 +71,8 @@ public sealed class Screenshot
         ArgumentNullException.ThrowIfNull(destination);
         var width = Size.X;
         var height = Size.Y;
-        var deep = Format is not (VkFormat.B8G8R8A8UNorm or VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8UNorm or VkFormat.R8G8B8A8SRGB);
+        var deep = Format is not (VkFormat.B8G8R8A8UNorm or VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8UNorm or VkFormat.R8G8B8A8SRGB
+            or VkFormat.A8B8G8R8UNormPack32 or VkFormat.A8B8G8R8SRGBPack32);
         var sampleBytes = deep ? 2 : 1;
         var stride = (width * 3 * sampleBytes) + 1;
         var rows = new byte[height * stride];
@@ -177,8 +178,9 @@ public sealed class Screenshot
 
     internal static int BytesPerPixel(VkFormat format, OutputEncoding encoding) => (format, encoding) switch
     {
-        (VkFormat.B8G8R8A8UNorm or VkFormat.R8G8B8A8UNorm, OutputEncoding.Srgb) => 4,
-        (VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8SRGB, OutputEncoding.SrgbByFormat) => 4,
+        // A8B8G8R8 packs into a little-endian word, so its bytes lie R, G, B, A like R8G8B8A8.
+        (VkFormat.B8G8R8A8UNorm or VkFormat.R8G8B8A8UNorm or VkFormat.A8B8G8R8UNormPack32, OutputEncoding.Srgb) => 4,
+        (VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8SRGB or VkFormat.A8B8G8R8SRGBPack32, OutputEncoding.SrgbByFormat) => 4,
         (VkFormat.A2B10G10R10UNormPack32 or VkFormat.A2R10G10B10UNormPack32, OutputEncoding.Srgb or OutputEncoding.Pq) => 4,
         (VkFormat.R16G16B16A16SFloat, OutputEncoding.ScRgb) => 8,
         _ => throw new ArgumentException(
