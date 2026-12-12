@@ -34,6 +34,7 @@ public sealed class GameContext
         Roles = roles;
         _simulation = simulation;
         _frame = frame;
+        ScriptedRun = new ScriptedRun(this, logging.CreateLogger("CaelithasEngine.ScriptedRun"));
     }
 
     /// <summary>The command-line arguments the app was created with.</summary>
@@ -50,6 +51,9 @@ public sealed class GameContext
 
     /// <summary>What this process runs, from the Features in use.</summary>
     public ProcessRoles Roles { get; }
+
+    /// <summary>The Scripted Run's steps from the command line. Features add their own steps to it in <c>Start</c>.</summary>
+    public ScriptedRun ScriptedRun { get; }
 
     /// <summary>The services the Features started.</summary>
     public EngineServices Services { get; } = new();

@@ -6,7 +6,8 @@ using Microsoft.Extensions.Logging;
 [module: System.Runtime.CompilerServices.SkipLocalsInit]
 
 // The headless Dedicated Server: an Authority that ticks the Kingdoms rules at 30 Hz until it is told to stop.
-//   --ticks N   stop by itself after N Ticks (smoke tests, Scripted Runs)
+//   --ticks N   stop by itself after N Ticks (smoke tests)
+//   --wait N --quit --timeout S   Scripted Run steps: exit 0 passed, 1 a step failed, 2 timed out, 3 crashed
 //   Ctrl+C or SIGTERM   finish the current Tick, then exit with code 0
 // Settings: defaults in code, overridden by the optional server.json in the working directory.
 using var app = EngineApp.CreateBuilder(args)
@@ -20,10 +21,10 @@ ServerLog.Starting(logger, KingdomsInfo.Title);
 
 using var onInterrupt = StopOn(PosixSignal.SIGINT);
 using var onTerminate = StopOn(PosixSignal.SIGTERM);
-app.Run();
+var exitCode = app.Run();
 
 ServerLog.Stopped(logger, app.Context.Authority.TicksRun);
-return 0;
+return exitCode;
 
 // Turns a signal into a stop request. The loop wakes at once, so the stop takes at most one Tick.
 PosixSignalRegistration StopOn(PosixSignal signal) => PosixSignalRegistration.Create(signal, context =>

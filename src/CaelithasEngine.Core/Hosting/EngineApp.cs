@@ -42,12 +42,20 @@ public sealed partial class EngineApp : IDisposable
 
     /// <summary>Runs the app until a stop is requested: Frames on the calling thread if it is a client, Ticks on the Authority thread.</summary>
     /// <remarks>
+    /// <para>
     /// A client runs Frames back to back on the calling thread, which must be the main thread, while the Authority (if the
     /// app hosts one) ticks on its own thread. A Dedicated Server's calling thread just waits for the Authority.
     /// <see cref="GameContext.RequestStop"/> from any thread ends the run within one Frame or Tick, and so do <c>--frames N</c>
-    /// and <c>--ticks N</c> on the command line. If a Frame or Tick System throws, the run ends and its exception is rethrown
-    /// here, the Frame's first.
+    /// and <c>--ticks N</c> on the command line.
+    /// </para>
+    /// <para>
+    /// Returns the <see cref="ExitCode"/> for <c>Main</c> to return: 0 after a normal stop, or what the
+    /// <see cref="GameContext.ScriptedRun"/>'s steps ended with. If a Frame or Tick System throws, the run ends and its
+    /// exception is rethrown here, the Frame's first; during a Scripted Run (steps or <c>--timeout</c> on the command line)
+    /// it is logged and the run returns <see cref="ExitCode.Crashed"/> instead.
+    /// </para>
     /// </remarks>
+    /// <returns>The process exit code: 0 passed, 1 a step failed, 2 timed out, 3 crashed.</returns>
     /// <exception cref="InvalidOperationException">The app hosts neither a client nor an Authority, or it already runs.</exception>
     /// <example>
     /// <code>
@@ -57,25 +65,42 @@ public sealed partial class EngineApp : IDisposable
     ///     signal.Cancel = true;
     ///     app.Context.RequestStop();
     /// });
-    /// app.Run();
+    /// return app.Run();
     /// </code>
     /// </example>
-    public void Run()
+    [SuppressMessage("Design", "CA1031", Justification = "A Scripted Run reports a crash through its exit code; the client or Authority logged the exception.")]
+    public int Run()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var hasAuthority = Context.Services.TryGet<Authority>(out var authority);
-        if (!Context.Services.TryGet<Client>(out var client))
+        var hasClient = Context.Services.TryGet<Client>(out var client);
+        if (!hasClient && !hasAuthority)
         {
-            if (!hasAuthority)
-            {
-                throw new InvalidOperationException(
-                    "The app has nothing to run: it hosts no Authority and runs no client. Call builder.UseServerDefaults(), builder.UseAuthority() or builder.UseClient(...) before Build().");
-            }
-
-            authority!.Run();
-            return;
+            throw new InvalidOperationException(
+                "The app has nothing to run: it hosts no Authority and runs no client. Call builder.UseServerDefaults(), builder.UseAuthority() or builder.UseClient(...) before Build().");
         }
 
+        try
+        {
+            if (!hasClient)
+            {
+                authority!.Run();
+            }
+            else
+            {
+                RunClient(client!, authority);
+            }
+        }
+        catch (Exception) when (Context.ScriptedRun.IsActive)
+        {
+            return Context.ScriptedRun.Crash();
+        }
+
+        return Context.ScriptedRun.Finish();
+    }
+
+    private void RunClient(Client client, Authority? authority)
+    {
         authority?.StartThread();
         try
         {
@@ -122,6 +147,7 @@ public sealed partial class EngineApp : IDisposable
                 client.WaitForFrames();
             }
 
+            Context.ScriptedRun.StopTimer();
             Context.Services.DisposeAll();
             LogStopped(_logger);
         }
@@ -151,6 +177,13 @@ public sealed partial class EngineApp : IDisposable
             foreach (var feature in order)
             {
                 feature.Start(context);
+            }
+
+            context.ScriptedRun.Parse(context.Args);
+            if (context.ScriptedRun.Input is { } scripted)
+            {
+                // After every Feature's sources, so scripted events follow the real ones of the same Frame.
+                context.Client.AddSource(scripted);
             }
         }
         catch

@@ -1,0 +1,130 @@
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Tests.Actions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CaelithasEngine.Core.Tests.Hosting;
+
+// Scripted Runs with a fake renderer: --capture stands in for --screenshot, finishing one Frame after it starts, the
+// way a readback finishes Frames after its request. Serial: a built app routes BRUTAL's process-wide LogSystem.
+[Collection(SerialTests.Name)]
+public sealed class ScriptedRunTests
+{
+    // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions; a
+    // capture records "<name>@<Frame>" when it finishes. Every Frame moves fake time by one second.
+    [Theory]
+    [InlineData("--press Key/Space --capture a --wait 2 --capture b --quit", ExitCode.Passed, "F0 jump, F1, F2, a@3, F3, F4, F5, b@6, F6")]
+    [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
+    [InlineData("--capture a --capture throw --quit", ExitCode.Crashed, "F0, a@1, F1")]
+    [InlineData("--wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4")]
+    [InlineData("--frames 2 --wait 1 --capture a", ExitCode.StepFailed, "F0, F1")]
+    [InlineData("--wait 1 --frames 3", ExitCode.Passed, "F0, F1, F2")]
+    [InlineData("--frames 2", ExitCode.Passed, "F0, F1")]
+    public void Run_ClientSteps_RunInOrderBeforeEachFrameAndEndWithTheirExitCode(string commandLine, ExitCode expected, string recorded)
+    {
+        var log = new List<string>();
+        using var host = TestHost.Start(
+            builder => builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature(log)),
+            commandLine.Split(' '));
+
+        var exitCode = host.App.Run();
+
+        Assert.Equal((expected, recorded), ((ExitCode)exitCode, string.Join(", ", log)));
+    }
+
+    // A Dedicated Server has no Frames: its steps run before each Tick, on the Authority thread.
+    [Theory]
+    [InlineData("--wait 3 --quit", ExitCode.Passed, 4L)]
+    [InlineData("--wait 1000 --quit --timeout 2", ExitCode.TimedOut, -1L)]
+    public async Task Run_DedicatedServerSteps_RunBeforeEachTickAndEndWithTheirExitCode(string commandLine, ExitCode expected, long ticks)
+    {
+        using var host = TestHost.Start(args: commandLine.Split(' '));
+
+        var run = Task.Run(host.App.Run, TestContext.Current.CancellationToken);
+        Eventually.Until(
+            () =>
+            {
+                if (!run.IsCompleted)
+                {
+                    host.Time.Advance(TimeSpan.FromMilliseconds(10));
+                }
+
+                return run.IsCompleted;
+            },
+            "Run returns");
+
+        // The timeout's timer and the Tick's wake race at the same fake instant, so that row checks no Tick count.
+        Assert.Equal((expected, ticks), ((ExitCode)await run, ticks < 0 ? ticks : host.Authority.TicksRun));
+    }
+
+    [Theory]
+    [InlineData(true, "--wait", "--wait needs a value, such as --wait 30")]
+    [InlineData(true, "--wait 0", "--wait needs a whole number of Frames or Ticks above zero, such as --wait 30")]
+    [InlineData(true, "--timeout soon", "--timeout needs a whole number of seconds above zero, such as --timeout 60")]
+    [InlineData(true, "--press Space", "--press needs a key, mouse button or pad button, such as --press Key/Enter")]
+    [InlineData(true, "--press PadAxis/LeftTrigger", "--press needs a key, mouse button or pad button, such as --press Key/Enter")]
+    [InlineData(true, "--quit --wait 1", "--quit ends the run, so it must be the last step")]
+    [InlineData(true, "--capture", "--capture needs a value, such as --capture <value>")]
+    [InlineData(false, "--press Key/Enter", "--press needs a client: call builder.UseClient(...)")]
+    public void Build_BadStep_FailsNamingTheStepAndTheFix(bool client, string commandLine, string message)
+    {
+        var failure = Assert.Throws<ArgumentException>(() => TestHost.Start(
+            builder =>
+            {
+                if (client)
+                {
+                    builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature([]));
+                }
+            },
+            commandLine.Split(' ')));
+
+        Assert.StartsWith(message, failure.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class FakeRendererFeature(List<string> log) : Feature
+    {
+        public override string UseCall => "UseFakeRenderer()";
+
+        protected internal override void Validate(FeatureCheck check) => check.Require<ClientFeature>("UseClient()");
+
+        protected internal override void Start(GameContext game)
+        {
+            game.Client.Input.Push(OnFoot.Map);
+            game.Client.Add(new RecordingSystem(log));
+            game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
+        }
+    }
+
+    private sealed class RecordingSystem(List<string> log) : IFrameSystem
+    {
+        public void Frame(in FrameContext frame)
+        {
+            log.Add($"F{frame.Frame}{(frame.Input.Pressed(OnFoot.Jump) ? " jump" : "")}");
+            ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
+        }
+    }
+
+    private sealed class CaptureStep(Client client, List<string> log, string name) : IScriptedStep
+    {
+        private bool _requested;
+
+        public StepStatus Advance()
+        {
+            if (!_requested)
+            {
+                _requested = true;
+                return StepStatus.Running;
+            }
+
+            switch (name)
+            {
+                case "fail":
+                    return StepStatus.Failed("the disk is full");
+                case "throw":
+                    throw new InvalidOperationException("The fake renderer broke.");
+                default:
+                    log.Add($"{name}@{client.FramesRun}");
+                    return StepStatus.Done;
+            }
+        }
+    }
+}

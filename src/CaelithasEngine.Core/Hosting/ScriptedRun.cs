@@ -1,0 +1,405 @@
+using System.Globalization;
+using CaelithasEngine.Core.Actions;
+using CaelithasEngine.Core.Analysis;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Core.Hosting;
+
+/// <summary>How an app's run ended, as the process's exit code: what a Scripted Run's caller checks.</summary>
+public enum ExitCode
+{
+    /// <summary>Every step finished, or the app stopped normally.</summary>
+    Passed = 0,
+
+    /// <summary>A step failed, or the run stopped before its steps finished.</summary>
+    StepFailed = 1,
+
+    /// <summary>The run did not end within <c>--timeout</c> seconds.</summary>
+    TimedOut = 2,
+
+    /// <summary>A Frame, Tick or step threw.</summary>
+    Crashed = 3,
+}
+
+/// <summary>Where a Scripted Run step stands after one Frame or Tick: still running, done, or failed with a reason.</summary>
+public readonly record struct StepStatus
+{
+    private StepStatus(bool isFinished, string? failure)
+    {
+        IsFinished = isFinished;
+        Failure = failure;
+    }
+
+    /// <summary>The step needs more Frames or Ticks.</summary>
+    public static StepStatus Running => default;
+
+    /// <summary>The step finished; the next one starts in the same Frame or Tick.</summary>
+    public static StepStatus Done => new(true, null);
+
+    /// <summary>Whether the step is over, done or failed.</summary>
+    public bool IsFinished { get; }
+
+    /// <summary>Why the step failed; <see langword="null"/> unless it did.</summary>
+    public string? Failure { get; }
+
+    /// <summary>The step failed: the run stops and exits with <see cref="ExitCode.StepFailed"/>, logging <paramref name="reason"/>.</summary>
+    public static StepStatus Failed(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return new StepStatus(true, reason);
+    }
+}
+
+/// <summary>One step of a Scripted Run, such as <c>--screenshot out/a.png</c>, created from the command line.</summary>
+/// <remarks>Steps run one at a time on the thread that runs the Frame or Tick, so a step needs no locks.</remarks>
+public interface IScriptedStep
+{
+    /// <summary>Runs the step for one Frame (or one Tick on a Dedicated Server), before device input is polled.</summary>
+    /// <remarks>Called each Frame from the one the step starts in until it returns a finished status. Must not allocate per call.</remarks>
+    StepStatus Advance();
+}
+
+/// <summary>The steps of a Scripted Run, read from the command line, and the exit code they end with.</summary>
+/// <remarks>
+/// <para>
+/// Lives in the host, so every app has one: a game runs its steps before each Frame, on the main thread, and a
+/// Dedicated Server before each Tick, on the Authority thread. Steps run in command-line order, one at a time; a step
+/// that finishes lets the next start in the same Frame. Core gives <c>--wait N</c> (Frames, or Ticks without a client),
+/// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>), <c>--quit</c> (the last step:
+/// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
+/// the app's clock). Features add their own in <c>Start</c>, such as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>.
+/// Other arguments are left for the game.
+/// </para>
+/// <para>
+/// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an
+/// exception that ends the run is logged and becomes <see cref="ExitCode.Crashed"/> instead of being rethrown, so a script
+/// always gets a code.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// // game --press Key/ArrowDown --press Key/Enter --wait 30 --screenshot out/settings.png --quit --timeout 60
+/// // In a Feature's Start, a step of its own:
+/// game.ScriptedRun.AddStep("--skin", name => new SkinStep(game.Ui, name), example: "Dark");
+/// </code>
+/// </example>
+public sealed partial class ScriptedRun
+{
+    private readonly GameContext _game;
+    private readonly ILogger _logger;
+    private readonly Dictionary<string, StepKind> _kinds = new(StringComparer.Ordinal);
+    private IScriptedStep[] _steps = [];
+    private string[] _texts = [];
+    private bool _parsed;
+    private bool _started;
+    private int _current;
+    private int _exitCode = -1;
+    private ITimer? _timer;
+
+    internal ScriptedRun(GameContext game, ILogger logger)
+    {
+        _game = game;
+        _logger = logger;
+        AddStep("--quit", () => new QuitStep(this));
+        AddStep("--wait", static value => new WaitStep(Count(value)), example: "30");
+        AddStep("--press", CreatePress, example: "Key/Enter");
+    }
+
+    /// <summary>Whether the command line holds steps or a timeout, so the run reports through its exit code.</summary>
+    public bool IsActive => _steps.Length > 0 || Timeout > TimeSpan.Zero;
+
+    /// <summary>The steps as written on the command line, such as <c>--screenshot out/a.png</c>, in order.</summary>
+    public IReadOnlyList<string> Steps => _texts;
+
+    /// <summary>The index of the step running now; <see cref="Steps"/>' count once all finished.</summary>
+    public int CurrentStep => Volatile.Read(ref _current);
+
+    /// <summary>The <c>--timeout</c>; zero for none.</summary>
+    public TimeSpan Timeout { get; private set; }
+
+    /// <summary>The source the <c>--press</c> steps feed; <see langword="null"/> when the command line has none.</summary>
+    public ScriptedInput? Input { get; private set; }
+
+    /// <summary>Adds a step that takes no value, such as <c>--quit</c>.</summary>
+    /// <param name="flag">The command-line flag, starting with <c>--</c>.</param>
+    /// <param name="create">Creates the step when the command line names it; throws <see cref="ArgumentException"/> to fail <c>Build()</c>.</param>
+    /// <exception cref="ArgumentException">The flag is taken or doesn't start with <c>--</c>.</exception>
+    /// <exception cref="InvalidOperationException">The app is built: add steps in a Feature's <c>Start</c>.</exception>
+    public void AddStep(string flag, Func<IScriptedStep> create)
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        Add(flag, new StepKind(false, _ => create(), ""));
+    }
+
+    /// <summary>Adds a step that takes one value, such as <c>--screenshot out/a.png</c>.</summary>
+    /// <param name="flag">The command-line flag, starting with <c>--</c>.</param>
+    /// <param name="create">Creates the step from its value; throws <see cref="ArgumentException"/> to fail <c>Build()</c>, naming the flag.</param>
+    /// <param name="example">A value for the message when the value is missing.</param>
+    /// <exception cref="ArgumentException">The flag is taken or doesn't start with <c>--</c>.</exception>
+    /// <exception cref="InvalidOperationException">The app is built: add steps in a Feature's <c>Start</c>.</exception>
+    public void AddStep(string flag, Func<string, IScriptedStep> create, string example = "<value>")
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        Add(flag, new StepKind(true, create, example));
+    }
+
+    // After every Feature started: reads the steps from the command line, creating each.
+    internal void Parse(IReadOnlyList<string> args)
+    {
+        var steps = new List<IScriptedStep>();
+        var texts = new List<string>();
+        var quit = -1;
+        for (var i = 0; i < args.Count; i++)
+        {
+            var flag = args[i];
+            if (flag == "--timeout")
+            {
+                var seconds = i + 1 < args.Count ? args[++i] : "";
+                Timeout = long.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
+                    ? TimeSpan.FromSeconds(value)
+                    : throw new ArgumentException(
+                        $"--timeout needs a whole number of seconds above zero, such as --timeout 60, not '{seconds}'.", nameof(args));
+                continue;
+            }
+
+            if (!_kinds.TryGetValue(flag, out var kind))
+            {
+                continue;
+            }
+
+            var text = flag;
+            var argument = "";
+            if (kind.TakesValue)
+            {
+                if (i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    throw new ArgumentException($"{flag} needs a value, such as {flag} {kind.Example}.", nameof(args));
+                }
+
+                argument = args[++i];
+                text = $"{flag} {argument}";
+            }
+
+            if (quit >= 0)
+            {
+                throw new ArgumentException($"--quit ends the run, so it must be the last step, not before {text}.", nameof(args));
+            }
+
+            if (flag == "--quit")
+            {
+                quit = steps.Count;
+            }
+
+            steps.Add(kind.Create(argument));
+            texts.Add(text);
+        }
+
+        _steps = [.. steps];
+        _texts = [.. texts];
+        _parsed = true;
+        if (IsActive)
+        {
+            LogSteps(_logger, string.Join(", ", _texts), Timeout.TotalSeconds);
+        }
+    }
+
+    // Runs the current step, and the ones after it that finish at once, before a Frame (or a Tick without a client).
+    [HotPath]
+    internal void Advance()
+    {
+        if (!_started)
+        {
+            Start();
+        }
+
+        while (_current < _steps.Length && Volatile.Read(ref _exitCode) < 0)
+        {
+            var status = _steps[_current].Advance();
+            if (!status.IsFinished)
+            {
+                return;
+            }
+
+            if (status.Failure is { } reason)
+            {
+                Fail(reason);
+                return;
+            }
+
+            Finished();
+        }
+    }
+
+    // After the run ended without an exception: its exit code, failing it if steps were left.
+    internal int Finish()
+    {
+        _timer?.Dispose();
+        if (!IsActive)
+        {
+            return (int)ExitCode.Passed;
+        }
+
+        if (Volatile.Read(ref _exitCode) < 0 && _current < _steps.Length)
+        {
+            TrySetExit(ExitCode.StepFailed);
+            LogStoppedEarly(_logger, _current + 1, _steps.Length, _texts[_current]);
+        }
+
+        TrySetExit(ExitCode.Passed);
+        var code = (ExitCode)_exitCode;
+        LogEnded(_logger, (int)code, code);
+        return (int)code;
+    }
+
+    // After an exception ended the run of an active Scripted Run: the client or Authority logged it already.
+    internal int Crash()
+    {
+        _timer?.Dispose();
+        TrySetExit(ExitCode.Crashed);
+        var code = (ExitCode)_exitCode;
+        LogEnded(_logger, (int)code, code);
+        return (int)code;
+    }
+
+    internal void StopTimer() => _timer?.Dispose();
+
+    private static long Count(string value) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count > 0
+            ? count
+            : throw new ArgumentException($"--wait needs a whole number of Frames or Ticks above zero, such as --wait 30, not '{value}'.", nameof(value));
+
+    private void Add(string flag, StepKind kind)
+    {
+        if (_parsed)
+        {
+            throw new InvalidOperationException($"Can't add the step {flag} after Build(). Add steps in a Feature's Start.");
+        }
+
+        if (!flag.StartsWith("--", StringComparison.Ordinal) || flag.Length < 3 || flag == "--timeout" || !_kinds.TryAdd(flag, kind))
+        {
+            throw new ArgumentException($"A step's flag starts with -- and is unique; '{flag}' isn't, or is taken.", nameof(flag));
+        }
+    }
+
+    private IScriptedStep CreatePress(string value)
+    {
+        if ((_game.Roles & ProcessRoles.Client) == 0)
+        {
+            throw new ArgumentException("--press needs a client: call builder.UseClient(...). A Dedicated Server has no device input.", nameof(value));
+        }
+
+        if (!DeviceInput.TryParse(value, out var input)
+            || input.Kind is not (DeviceInputKind.Key or DeviceInputKind.MouseButton or DeviceInputKind.PadButton))
+        {
+            throw new ArgumentException(
+                $"--press needs a key, mouse button or pad button, such as --press Key/Enter, MouseButton/Left or PadButton/South, not '{value}'.",
+                nameof(value));
+        }
+
+        Input ??= new ScriptedInput();
+        return new PressStep(Input, input);
+    }
+
+    private void Start()
+    {
+        _started = true;
+        if (Timeout > TimeSpan.Zero)
+        {
+            _timer = _game.Time.CreateTimer(static state => ((ScriptedRun)state!).TimedOut(), this, Timeout, System.Threading.Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void TimedOut()
+    {
+        if (TrySetExit(ExitCode.TimedOut))
+        {
+            var step = CurrentStep;
+            LogTimedOut(_logger, Timeout.TotalSeconds, step < _texts.Length ? _texts[step] : "(none: every step finished)");
+            _game.RequestStop();
+        }
+    }
+
+    private void Fail(string reason)
+    {
+        if (TrySetExit(ExitCode.StepFailed))
+        {
+            LogFailed(_logger, _current + 1, _steps.Length, _texts[_current], reason);
+            _game.RequestStop();
+        }
+    }
+
+    private void Finished()
+    {
+        LogFinished(_logger, _current + 1, _steps.Length, _texts[_current]);
+        Volatile.Write(ref _current, _current + 1);
+    }
+
+    private void Quit()
+    {
+        TrySetExit(ExitCode.Passed);
+        _game.RequestStop();
+    }
+
+    private bool TrySetExit(ExitCode code) => Interlocked.CompareExchange(ref _exitCode, (int)code, -1) < 0;
+
+    [LoggerMessage(1, LogLevel.Information, "Scripted Run: {Steps}; timeout {Timeout} s (0: none)")]
+    private static partial void LogSteps(ILogger logger, string steps, double timeout);
+
+    [LoggerMessage(2, LogLevel.Information, "Step {Step} of {Count} done: {Text}")]
+    private static partial void LogFinished(ILogger logger, int step, int count, string text);
+
+    [LoggerMessage(3, LogLevel.Error, "Step {Step} of {Count} failed: {Text}: {Reason}")]
+    private static partial void LogFailed(ILogger logger, int step, int count, string text, string reason);
+
+    [LoggerMessage(4, LogLevel.Error, "Timed out after {Timeout} s during {Text}")]
+    private static partial void LogTimedOut(ILogger logger, double timeout, string text);
+
+    [LoggerMessage(5, LogLevel.Error, "The run stopped before step {Step} of {Count} finished: {Text}")]
+    private static partial void LogStoppedEarly(ILogger logger, int step, int count, string text);
+
+    [LoggerMessage(6, LogLevel.Information, "Scripted Run ended with exit code {Code} ({Name})")]
+    private static partial void LogEnded(ILogger logger, int code, ExitCode name);
+
+    private readonly record struct StepKind(bool TakesValue, Func<string, IScriptedStep> Create, string Example);
+
+    // --quit: the run passed; stop after this Frame.
+    private sealed class QuitStep(ScriptedRun run) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            run.Quit();
+            return StepStatus.Done;
+        }
+    }
+
+    // --wait N: running for N Frames (or Ticks), done in the next.
+    private sealed class WaitStep(long count) : IScriptedStep
+    {
+        private long _left = count;
+
+        public StepStatus Advance() => _left-- > 0 ? StepStatus.Running : StepStatus.Done;
+    }
+
+    // --press: down in this Frame, up in the next, done once both reached the Actions.
+    private sealed class PressStep(ScriptedInput script, DeviceInput input) : IScriptedStep
+    {
+        private long _releasedBy = -1;
+
+        public StepStatus Advance()
+        {
+            if (_releasedBy >= 0)
+            {
+                return script.Polls >= _releasedBy ? StepStatus.Done : StepStatus.Running;
+            }
+
+            _ = input.Kind switch
+            {
+                DeviceInputKind.Key => script.Press((Key)input.Code),
+                DeviceInputKind.MouseButton => script.Press((MouseButton)input.Code),
+                _ => script.Press(0, (PadButton)input.Code),
+            };
+            _releasedBy = script.Polls + 2;
+            return StepStatus.Running;
+        }
+    }
+}

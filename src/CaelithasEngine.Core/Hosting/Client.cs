@@ -11,7 +11,7 @@ namespace CaelithasEngine.Core.Hosting;
 /// <remarks>
 /// <para>
 /// Created by <see cref="CoreFeatures.UseClient"/>; game code reaches it as <c>game.Client</c>. Each Frame, in order:
-/// polls the device event sources in the order they were added (<c>Platform</c>, <see cref="ScriptedInput"/>), updates the Local
+/// runs the <see cref="ScriptedRun"/>'s steps, polls the device event sources in the order they were added (<c>Platform</c>, <see cref="ScriptedInput"/>), updates the Local
 /// Player's <see cref="Input"/>, applies finished Asset loads (<see cref="AssetLibrary.Apply"/>), then runs the Frame
 /// Systems in the order they were added. Polling, translating and updating allocate nothing.
 /// </para>
@@ -159,6 +159,7 @@ public sealed partial class Client : IDisposable
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
         _lastTime = time;
 
+        _game.ScriptedRun.Advance();
         _events.Clear();
         for (var i = 0; i < _sources.Count; i++)
         {
