@@ -27,6 +27,7 @@ public sealed class GraphImages
     private VkImage[] _images = [];
     private VkImageView[] _views = [];
     private int2[] _sizes = [];
+    private VkImageAspectFlags[] _aspects = [];
 
     /// <summary>How many resources it holds.</summary>
     public int Count => _images.Length;
@@ -37,14 +38,21 @@ public sealed class GraphImages
         Array.Resize(ref _images, count);
         Array.Resize(ref _views, count);
         Array.Resize(ref _sizes, count);
+        Array.Resize(ref _aspects, count);
     }
 
-    /// <summary>Binds an image, its view and its size to <paramref name="resource"/>.</summary>
-    public void Bind(GraphResource resource, VkImage image, VkImageView view, int2 size)
+    /// <summary>Binds an image, its view, its size and the aspect its barriers name to <paramref name="resource"/>.</summary>
+    /// <param name="resource">The graph's resource.</param>
+    /// <param name="image">The image.</param>
+    /// <param name="view">Its 2D view.</param>
+    /// <param name="size">Its size in pixels.</param>
+    /// <param name="aspect">Its aspect: <see cref="VkImageAspectFlags.ColorBit"/> unless it is a depth target.</param>
+    public void Bind(GraphResource resource, VkImage image, VkImageView view, int2 size, VkImageAspectFlags aspect = VkImageAspectFlags.ColorBit)
     {
         _images[resource.Index] = image;
         _views[resource.Index] = view;
         _sizes[resource.Index] = size;
+        _aspects[resource.Index] = aspect;
     }
 
     /// <summary>The image bound to <paramref name="resource"/>.</summary>
@@ -52,6 +60,9 @@ public sealed class GraphImages
 
     /// <summary>The 2D view bound to <paramref name="resource"/>.</summary>
     public VkImageView View(GraphResource resource) => _views[resource.Index];
+
+    /// <summary>The aspect of the image bound to <paramref name="resource"/>, as its barriers and copies name it.</summary>
+    public VkImageAspectFlags Aspect(GraphResource resource) => _aspects[resource.Index];
 
     /// <summary>The size of the image bound to <paramref name="resource"/>, in pixels.</summary>
     public int2 Size(GraphResource resource) => _sizes[resource.Index];

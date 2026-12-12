@@ -45,6 +45,12 @@ public enum ResourceAccess
 
     /// <summary>Copies into all of it, ignoring what was there.</summary>
     TransferDestination,
+
+    /// <summary>Tests and writes it as the depth attachment, clearing it first (load op clear or don't care).</summary>
+    DepthWrite,
+
+    /// <summary>Tests against the depth an earlier pass wrote and may write it (load op load).</summary>
+    DepthTest,
 }
 
 /// <summary>A render target's size, relative to the output's size, so a resize recreates targets and keeps the plan.</summary>

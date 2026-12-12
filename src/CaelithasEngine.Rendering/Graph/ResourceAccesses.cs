@@ -19,6 +19,13 @@ public static class ResourceAccesses
     private const VkPipelineStageFlags2 Shaders =
         VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit;
 
+    // The depth test reads and writes in either fragment test stage, and a clear load op writes in the early one.
+    private const VkPipelineStageFlags2 DepthTests =
+        VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit;
+
+    private const VkAccessFlags2 DepthAccess =
+        VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit;
+
     /// <summary>The stages, access and layout of <paramref name="access"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="access"/> is not a defined value.</exception>
     public static AccessInfo Of(ResourceAccess access) => access switch
@@ -39,6 +46,10 @@ public static class ResourceAccesses
             VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit, VkImageLayout.TransferSrcOptimal, IsWrite: false, Discards: false, ReadsContent: true),
         ResourceAccess.TransferDestination => new(
             VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, IsWrite: true, Discards: true, ReadsContent: false),
+        ResourceAccess.DepthWrite => new(
+            DepthTests, DepthAccess, VkImageLayout.DepthStencilAttachmentOptimal, IsWrite: true, Discards: true, ReadsContent: false),
+        ResourceAccess.DepthTest => new(
+            DepthTests, DepthAccess, VkImageLayout.DepthStencilAttachmentOptimal, IsWrite: true, Discards: false, ReadsContent: true),
         _ => throw new ArgumentOutOfRangeException(nameof(access), access, "Not a ResourceAccess value."),
     };
 }

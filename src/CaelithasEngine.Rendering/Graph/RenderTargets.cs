@@ -55,7 +55,7 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
             }
 
             kept.Add(target);
-            images.Bind(new GraphResource(r), target.Image, target.View, target.Size);
+            images.Bind(new GraphResource(r), target.Image, target.View, target.Size, AspectOf(target.Format));
         }
 
         DestroyAll();
@@ -64,12 +64,22 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
 
     public void Dispose() => DestroyAll();
 
+    // The aspect a target's views, barriers and copies name: depth for the depth formats, colour for the rest.
+    public static VkImageAspectFlags AspectOf(VkFormat format) => format switch
+    {
+        VkFormat.D16UNorm or VkFormat.D32SFloat or VkFormat.X8D24UNormPack32 => VkImageAspectFlags.DepthBit,
+        VkFormat.D16UNormS8UInt or VkFormat.D24UNormS8UInt or VkFormat.D32SFloatS8UInt => VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit,
+        VkFormat.S8UInt => VkImageAspectFlags.StencilBit,
+        _ => VkImageAspectFlags.ColorBit,
+    };
+
     private static VkImageUsageFlags Usage(ResourceAccess access) => access switch
     {
         ResourceAccess.ColorWrite or ResourceAccess.ColorBlend => VkImageUsageFlags.ColorAttachmentBit,
         ResourceAccess.Sampled => VkImageUsageFlags.SampledBit,
         ResourceAccess.StorageRead or ResourceAccess.StorageWrite => VkImageUsageFlags.StorageBit,
         ResourceAccess.TransferSource => VkImageUsageFlags.TransferSrcBit,
+        ResourceAccess.DepthWrite or ResourceAccess.DepthTest => VkImageUsageFlags.DepthStencilAttachmentBit,
         _ => VkImageUsageFlags.TransferDstBit,
     };
 
@@ -100,7 +110,7 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
                 Image = image,
                 ViewType = VkImageViewType._2D,
                 Format = format,
-                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = AspectOf(format), LevelCount = 1, LayerCount = 1 },
             },
             null);
         return new Target(format, size, usage, image, view, memory);

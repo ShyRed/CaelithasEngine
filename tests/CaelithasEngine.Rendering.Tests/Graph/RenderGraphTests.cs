@@ -21,6 +21,10 @@ public sealed class RenderGraphTests
     [InlineData(ResourceAccess.StorageWrite, VkPipelineStageFlags2.FragmentShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkImageLayout.General, true, false, false)]
     [InlineData(ResourceAccess.TransferSource, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit, VkImageLayout.TransferSrcOptimal, false, false, true)]
     [InlineData(ResourceAccess.TransferDestination, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, true, true, false)]
+    [InlineData(ResourceAccess.DepthWrite, VkPipelineStageFlags2.EarlyFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, true, false)]
+    [InlineData(ResourceAccess.DepthWrite, VkPipelineStageFlags2.LateFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, true, false)]
+    [InlineData(ResourceAccess.DepthTest, VkPipelineStageFlags2.EarlyFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, false, true)]
+    [InlineData(ResourceAccess.DepthTest, VkPipelineStageFlags2.LateFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, false, true)]
     public void ResourceAccesses_EachUse_CoversTheStageItRunsInWithTheSpecsAccessAndLayout(
         ResourceAccess access, VkPipelineStageFlags2 stage, VkAccessFlags2 flags, VkImageLayout layout, bool isWrite, bool discards, bool readsContent)
     {
