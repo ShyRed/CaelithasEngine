@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Brutal.Logging;
+using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Tests.Actions;
 using CaelithasEngine.Core.Tests.Settings;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
@@ -50,17 +52,22 @@ public sealed class EngineAppTests
     [Fact]
     public void Build_SettingsStoreSet_FeaturesReadTheirSettingsInStartAndSaveThem()
     {
-        var store = new InMemorySettingsStore { Text = """{ "VideoSettings": { "Width": 1280 } }""" };
+        // The client applies the player's saved Bindings to the Local Player before the first Frame.
+        const string Rebound = """{ "Bindings": [{ "Action": "OnFoot/Jump", "Family": "KeyboardMouse", "Slot": 0, "Binding": "Key/J", "Chain": null }] }""";
+        var store = new InMemorySettingsStore { Text = $$"""{ "VideoSettings": { "Width": 1280 }, "ActionSettings": {{Rebound}} }""" };
         var builder = Builder();
         builder.SettingsStore = store;
         var feature = new SettingsFeature();
 
-        using var app = builder.Use(feature).Build();
+        using var app = builder.UseClient(OnFoot.Map).Use(feature).Build();
         feature.Video!.Value = feature.Video.Value with { Height = 720 };
         app.Context.Settings.Save();
 
         Assert.Equal(new VideoSettings { Width = 1280 }, feature.SeenInStart);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "VideoSettings": { "Width": 1280, "Height": 720 } }"""u8), JsonNode.Parse(store.Text!)));
+        Assert.Equal((Binding)Key.J, app.Context.Client.Input.BindingAt(new BindingSlot(OnFoot.Jump, DeviceFamily.KeyboardMouse, 0)));
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse($$"""{ "VideoSettings": { "Width": 1280, "Height": 720 }, "ActionSettings": {{Rebound}} }"""),
+            JsonNode.Parse(store.Text!)));
     }
 
     [Theory]
