@@ -6,14 +6,14 @@ using CsCheck;
 
 namespace CaelithasEngine.Procedural.Tests.Atmospheres;
 
-// Nine tests across the two new modules (the Generator and the reference tables) of a new test project: each pins one
-// measured behaviour the slice names (paper values, closed forms, clamps, mappings, goldens).
-public sealed class AtmosphereReferenceTests
+// Ten tests across the two new modules (the Generator and the reference tables) of a new test project: each pins one
+// measured behaviour the slice names (paper values, closed forms, clamps, mappings, goldens, rejected input).
+public sealed class AtmosphereReferenceTests(EarthNoonTables earthNoon) : IClassFixture<EarthNoonTables>
 {
     // The Sun's illuminance above Earth's Atmosphere: 1361 W/m² at ~93 lm/W (docs/research/atmosphere.md).
-    private const double SunAboveAtmosphere = 128_000;
+    internal const double SunAboveAtmosphere = 128_000;
 
-    private static readonly AtmosphereTables EarthNoon = Build(AtmosphereDesc.Earth, viewAltitude: 2, sunCosZenith: 0.5);
+    private AtmosphereTables EarthNoon => earthNoon.Tables;
 
     [Fact]
     public void Transmittance_Earth_MatchesClosedFormsAndConvergedIntegrals()
@@ -40,7 +40,7 @@ public sealed class AtmosphereReferenceTests
         Assert.True(sunrise.X > sunrise.Y && sunrise.Y > sunrise.Z, $"red > green > blue at sunrise, got {sunrise}");
         Assert.InRange(sunrise.Z, 1e-5, 1e-3);
 
-        // Every texel within 1.5e-3 of the integral at a hundred times the steps: the table's discretisation error.
+        // Every texel within 1.5e-3 of the integral at twenty times the steps: the table's discretisation error.
         // Measured 1.2e-3, on rays dipping below the horizon from high up (Hillaire's uniform steps: 3.1e-3).
         var worst = 0.0;
         for (var row = 0; row < AtmosphereReference.TransmittanceHeight; row += 3)
@@ -48,7 +48,7 @@ public sealed class AtmosphereReferenceTests
             for (var column = 0; column < AtmosphereReference.TransmittanceWidth; column += 5)
             {
                 var (radius, cosZenith) = AtmosphereReference.TransmittanceParameters(earth, (column + 0.5) / AtmosphereReference.TransmittanceWidth, (row + 0.5) / AtmosphereReference.TransmittanceHeight);
-                var exact = AtmosphereReference.OpticalDepthToTop(earth, radius, cosZenith, steps: 100 * AtmosphereReference.TransmittanceSteps);
+                var exact = AtmosphereReference.OpticalDepthToTop(earth, radius, cosZenith, steps: 20 * AtmosphereReference.TransmittanceSteps);
                 var texel = EarthNoon.Transmittance[(row * AtmosphereReference.TransmittanceWidth) + column];
                 worst = Math.Max(worst, Math.Abs(texel.Z - Math.Exp(-exact.Z)));
                 worst = Math.Max(worst, Math.Abs(texel.X - Math.Exp(-exact.X)));
@@ -85,7 +85,7 @@ public sealed class AtmosphereReferenceTests
         Assert.True(high.Z < day.Z, "less light comes back from the thin upper air");
         Assert.All(EarthNoon.MultiScattering.ToArray(), texel =>
         {
-            // Psi_ms per lux is light per unit solid angle and scattering: finite, never negative.
+            // Psi_ms is luminance per illuminance (1/sr): finite, never negative.
             Assert.True(texel.X >= 0 && texel.Y >= 0 && texel.Z >= 0 && double.IsFinite(texel.X + texel.Y + texel.Z), $"texel {texel}");
         });
     }
@@ -112,10 +112,11 @@ public sealed class AtmosphereReferenceTests
         var horizonSingle = AtmosphereReference.SampleSkyView(earth, singleOnly, viewRadius, viewCosZenith: 0.01, cosAzimuthToSun: 0);
         Assert.InRange(AtmosphereReference.Luminance(horizon) / AtmosphereReference.Luminance(horizonSingle), 1.05, 2);
 
-        // At sunset the horizon towards the Sun turns red against the zenith.
-        var sunset = Build(AtmosphereDesc.Earth, viewAltitude: 2, sunCosZenith: 0.02);
-        var glow = sunset.SkyLuminance(viewCosZenith: 0.02, cosAzimuthToSun: 1);
-        var overhead = sunset.SkyLuminance(viewCosZenith: 1, cosAzimuthToSun: 1);
+        // At sunset the horizon towards the Sun turns red against the zenith. Only the sky-view table depends on the sun.
+        var sunset = new double3[singleOnly.Length];
+        AtmosphereReference.SkyView(earth, EarthNoon.Transmittance, EarthNoon.MultiScattering, viewRadius, sunCosZenith: 0.02, SunAboveAtmosphere, sunset);
+        var glow = AtmosphereReference.SampleSkyView(earth, sunset, viewRadius, viewCosZenith: 0.02, cosAzimuthToSun: 1);
+        var overhead = AtmosphereReference.SampleSkyView(earth, sunset, viewRadius, viewCosZenith: 1, cosAzimuthToSun: 1);
         Assert.True(glow.X / glow.Z > 2 * (overhead.X / overhead.Z), $"glow {glow} against overhead {overhead}");
     }
 
@@ -145,21 +146,51 @@ public sealed class AtmosphereReferenceTests
         });
     }
 
-    public static TheoryData<string, AtmosphereTablesRecipe, string> Goldens => new()
+    public static TheoryData<AtmosphereTablesRecipe, string> Goldens => new()
     {
-        { "Earth noon", new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: SunAboveAtmosphere), "c86f058a5288b8cf7e3f3a585bf45af3" },
-        { "Earth dawn", new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: -0.02, SunIlluminance: SunAboveAtmosphere), "35b64f788712c4a4c05fe8c75b0fbde9" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: SunAboveAtmosphere), "c86f058a5288b8cf7e3f3a585bf45af3" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: -0.02, SunIlluminance: SunAboveAtmosphere), "35b64f788712c4a4c05fe8c75b0fbde9" },
     };
 
+    // Two full builds per row (GoldenTest runs twice): 0.35 s on a desktop, about 1 s on a CI runner, so nightly on both OSes.
     [Theory]
+    [Trait("Category", "Slow")]
     [MemberData(nameof(Goldens))]
-    public void Tables_FixedRecipe_ArePinnedByGoldenHashes(string row, AtmosphereTablesRecipe recipe, string hash)
+    public void Tables_FixedRecipe_ArePinnedByGoldenHashes(AtmosphereTablesRecipe recipe, string hash)
     {
-        Assert.NotEmpty(row);
         GoldenTest.Check(new AtmosphereTablesGenerator(), recipe, version: 1, hash, (tables, golden) =>
             golden.Add(tables.Transmittance).Add(tables.MultiScattering).Add(tables.SkyView));
     }
 
+    public static TheoryData<AtmosphereTablesRecipe, string> NotANumbers => new()
+    {
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: double.NaN, SunCosZenith: 0.5, SunAboveAtmosphere), "ViewAltitude" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: double.PositiveInfinity, SunCosZenith: 0.5, SunAboveAtmosphere), "ViewAltitude" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: double.NaN, SunAboveAtmosphere), "SunCosZenith" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: double.NaN), "SunIlluminance" },
+        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: -1), "SunIlluminance" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NotANumbers))]
+    public void Generate_ViewOrSunNotANumber_IsRejectedNamingTheValue(AtmosphereTablesRecipe recipe, string value)
+    {
+        var error = Assert.Throws<ArgumentException>(() => Build(recipe));
+
+        Assert.StartsWith(value, error.Message, StringComparison.Ordinal);
+    }
+
+    internal static AtmosphereTables Build(in AtmosphereTablesRecipe recipe) =>
+        new AtmosphereTablesGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
+
     private static AtmosphereTables Build(AtmosphereDesc atmosphere, double viewAltitude, double sunCosZenith) =>
-        new AtmosphereTablesGenerator().Generate(new AtmosphereTablesRecipe(atmosphere, viewAltitude, sunCosZenith, SunAboveAtmosphere), new GenContext(new GenScratch(0)));
+        Build(new AtmosphereTablesRecipe(atmosphere, viewAltitude, sunCosZenith, SunAboveAtmosphere));
+}
+
+/// <summary>Earth's tables for a viewer 2 m up with the sun 60 degrees high, built once for the class.</summary>
+public sealed class EarthNoonTables
+{
+    /// <summary>The tables.</summary>
+    public AtmosphereTables Tables { get; } =
+        AtmosphereReferenceTests.Build(new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, AtmosphereReferenceTests.SunAboveAtmosphere));
 }

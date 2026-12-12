@@ -75,7 +75,7 @@ Detail Levels are node levels; neighbours differ by at most 1, with geomorphing 
 
 ### Atmosphere seam
 
-`IAtmosphere` is a small pure description: `AtmosphereDesc` (radii, scale heights, Rayleigh, Mie and absorber coefficients, Mie g, absorber layer, ground albedo, sea-level air; [atmosphere-and-sky.md](atmosphere-and-sky.md)), `Density(altitude)` and `Wind(position, time)`. Rendering turns it into scattering tables, physics reads density for drag and lift, audio reads speed of sound and density, so the horizon, the drag and the muffling agree. Weather is a pure function of seed and Universe Time, so it costs no bandwidth.
+`IAtmosphere` is a pure description: `AtmosphereDesc` ([atmosphere-and-sky.md](atmosphere-and-sky.md)), `Density(altitude)` and, later, `Wind(position, time)`. Rendering builds sky tables from it, physics reads density, audio the speed of sound, so the horizon, drag and muffling agree. Weather will be a pure function of seed and Universe Time: no bandwidth.
 
 ### Travel between scales
 
@@ -88,7 +88,7 @@ Detail Levels are node levels; neighbours differ by at most 1, with geomorphing 
 | Consumer | Reads |
 | --- | --- |
 | Rendering | Frame chain (camera-relative offsets in double), Sky Object queries, `Bounds`/`Estimate`/`Build` per node, `Liquid`, `AtmosphereDesc`, body positions and rotations |
-| Physics | Zone frames, `BuildCollision`, `Sample`, `Liquid`, `GravityField`, `Density`/`Wind` |
+| Physics | Zone frames, `BuildCollision`, `Sample`, `Liquid`, `GravityField`, `Density` (`Wind` later) |
 | Networking | Zone and frame ids for Interest; Universe Positions in Voice Chat frames |
 | Audio, Gameplay | `Sample`, `Liquid`, `Density`, speed of sound |
 

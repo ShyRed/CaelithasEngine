@@ -18,7 +18,7 @@ Every Orbital Body may have an **Atmosphere**: a pure description that rendering
 
 `AtmosphereDesc` (Universe) holds the ground and top radii, Rayleigh scattering and scale height, Mie scattering, absorption, scale height and phase g, the absorber's (Earth: ozone) absorption and its tent-shaped `AbsorberLayer`, the ground albedo, and the air at sea level: density, temperature and speed of sound. Colour coefficients are linear Rec.709 RGB per metre. `AtmosphereDesc.Earth` is Hillaire's Table 1 with the reference code's Mie absorption (0.444e-6 /m; the paper misprints 4.40e-6).
 
-The Atmosphere Generator (`AtmosphereGenerator`, Procedural) turns an `AtmosphereRecipe` (gravity, sea-level pressure and temperature, molar mass, adiabatic index, scattering factor, haze, absorber amount, Mie g, ground albedo) into an `AtmosphereDesc`. Every value is Earth's times a physical ratio: an isothermal ideal gas sets the heights, the number density sets Rayleigh scattering, and haze and absorber keep their vertical optical depth relative to Earth's. Any derived value can be pinned. Clamps follow the [research](../research/atmosphere.md#2-parameters) and report what they changed in `GeneratedAtmosphere.Clamped`; they apply to Pins too. The limits are constants on `AtmosphereGenerator`.
+The Atmosphere Generator (`AtmosphereGenerator`, Procedural) turns an `AtmosphereRecipe` (gravity, sea-level pressure and temperature, molar mass, adiabatic index, scattering factor, haze, absorber amount, Mie g, ground albedo) into an `AtmosphereDesc`. Every value is Earth's times a physical ratio: an isothermal ideal gas sets the heights, the number density sets Rayleigh scattering, and haze and absorber keep their vertical optical depth relative to Earth's. Any derived value can be pinned. Clamps follow the [research](../research/atmosphere.md#2-parameters) and report each value they changed in `GeneratedAtmosphere.Clamped`; they apply to Pins too, listed in `ClampedPins`. The optical-depth clamp exists because the multi-scattering approximation breaks down in dense media, and it scales pinned coefficients as well. The limits are constants on `AtmosphereGenerator`.
 
 ## Tables: per body and per View
 
@@ -45,7 +45,7 @@ Clouds come later.
 
 ## Tests
 
-The CPU reference is headless and golden-hashed on both OSes (`Procedural.Tests`): closed-form zenith transmittance, convergence against 100 times the steps, an empty Atmosphere clear and dark, a blue zenith and a red sunset, mapping round trips, and the clamps as a property test. The GPU tables are compared with it on lavapipe (slice 17). Build time is in Bench (`Atmosphere.*`).
+The CPU reference is headless and golden-hashed on both OSes (`Procedural.Tests`; the table goldens are `Slow`, so nightly): closed-form zenith transmittance, convergence against 20 times the steps, an empty Atmosphere clear and dark, a blue zenith and a red sunset, mapping round trips, and the clamps as a property test. The GPU tables are compared with it on lavapipe (slice 17). Build time is in Bench (`Atmosphere.*`).
 
 ## Sources
 

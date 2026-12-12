@@ -31,7 +31,7 @@ Earth, per metre at sea level, density `exp(-h/H)`; [S] Hillaire Table 1:
 
 **Recipe to `AtmosphereDesc`** [A], by the Generator in doubles, restricted arithmetic ([ADR 0006](../adr/0006-pure-deterministic-generators.md)): scale height `H = k T / (mu g)` ([M]); Rayleigh scale `beta_earth * (p / 1 bar) * (T_earth / T) * composition factor`, keeping `lambda^-4`; Mie amount; absorber amount and tint; ground albedo.
 
-**Clamps** [A, slice 1]: top above ground 0.5 km to 0.1 x ground radius; ground radius at least 100 km; each scale height 0.1 km to (top - ground) / 2; Mie g 0 to 0.95; albedo 0 to 1; vertical optical depth per channel (all species) at most 2 (Earth: 0.3): above that hue drifts and the limb turns opaque (M9's gas giants). Never divide by horizon transmittance.
+**Clamps** [A, slice 1]: top above ground 0.5 km to 0.1 x ground radius; ground radius at least 100 km; each scale height 0.1 km to (top - ground) / 2; Mie g 0 to 0.95; albedo 0 to 1; vertical optical depth per channel (all species) at most 2 (Earth: 0.3): above that the multi-scattering approximation breaks down (M9's gas giants). Never divide by horizon transmittance.
 
 ## 3. Absolute units, exposure and the HDR pipeline
 
@@ -62,7 +62,7 @@ Underflow too: A magnitude-6 star is ~1.1e-2 cd/m2 per pixel [calc, section 4]; 
 
 ## 5. Testability
 
-- LUTs are pure functions of `AtmosphereDesc`, so a double C# reference is cheap: transmittance, multi-scatter (32^2 x 64 x 20) and sky-view (192x108 x 30) take ~1 M steps each, under a second (no `Slow` trait). Bruneton compares a C++ reference with the GLSL by PSNR on 640x360 tonemapped images: 47 dB (radiance), 40 dB (luminance), 35 dB (sunset or spectral albedo) at least. [V] https://raw.githubusercontent.com/ebruneton/precomputed_atmospheric_scattering/master/atmosphere/reference/model_test.cc
+- LUTs are pure functions of `AtmosphereDesc`, so a double C# reference is cheap: transmittance, multi-scatter (32^2 x 64 x 20) and sky-view (192x108 x 30) take ~1 M steps each, under a second. Bruneton compares a C++ reference with the GLSL by PSNR on 640x360 tonemapped images: 47 dB (radiance), 40 dB (luminance), 35 dB (sunset or spectral albedo) at least. [V] https://raw.githubusercontent.com/ebruneton/precomputed_atmospheric_scattering/master/atmosphere/reference/model_test.cc
 - Headless: closed forms (one layer `tau = beta H (1 - e^(-dh/H))`; empty atmosphere gives 1; no scattering and zero albedo gives black); multi-scatter factor below 1; transmittance falls with path; red > green > blue at sunrise; ground sun illuminance against 120 klux; Generator clamps; moon and star formulas; exposure through `OutputColor`.
 - `Gpu` (lavapipe; check 3D RGBA16F storage [M]): compute passes, froxel apply; GPU LUTs against the reference, frames lavapipe to lavapipe ([testing-and-ci.md:42](../design/testing-and-ci.md)).
 - Tolerances [A, fix after first run]: relative error 2e-3 for RGBA32F transmittance, 1e-2 for FP16 LUTs (5e-4 per FP16 store); at least 40 dB on tonemapped frames.

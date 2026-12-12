@@ -7,9 +7,9 @@ namespace CaelithasEngine.Procedural.Atmospheres;
 
 /// <summary>The input of the reference Atmosphere tables: an Atmosphere, a viewer's altitude, and the sun as that viewer sees it.</summary>
 /// <param name="Atmosphere">The Atmosphere, such as an Atmosphere Generator's output.</param>
-/// <param name="ViewAltitude">The viewer's height above the ground, in metres; below 0 counts as 0.</param>
-/// <param name="SunCosZenith">The cosine of the sun's angle from the viewer's straight up: 1 overhead, 0 on the horizon.</param>
-/// <param name="SunIlluminance">The sun's illuminance above the Atmosphere, in lux (Earth's Sun: about 128,000).</param>
+/// <param name="ViewAltitude">The viewer's height above the ground, in metres; below 0 counts as 0. Must be finite.</param>
+/// <param name="SunCosZenith">The cosine of the sun's angle from the viewer's straight up: 1 overhead, 0 on the horizon; clamped to [-1, 1]. Must not be NaN.</param>
+/// <param name="SunIlluminance">The sun's illuminance above the Atmosphere, in lux (Earth's Sun: about 128,000). Must be finite and not negative.</param>
 public readonly record struct AtmosphereTablesRecipe(AtmosphereDesc Atmosphere, double ViewAltitude, double SunCosZenith, double SunIlluminance) : IRecipe
 {
     /// <inheritdoc/>
@@ -45,7 +45,23 @@ public sealed class AtmosphereTablesGenerator : Generator<AtmosphereTablesRecipe
     public override AtmosphereTables Generate(in AtmosphereTablesRecipe recipe, in GenContext context)
     {
         var atmosphere = recipe.Atmosphere ?? throw new ArgumentException("The Recipe has no Atmosphere. Pass an AtmosphereDesc, such as AtmosphereDesc.Earth.", nameof(recipe));
+        if (!double.IsFinite(recipe.ViewAltitude))
+        {
+            throw new ArgumentException($"ViewAltitude is {recipe.ViewAltitude}. Pass a finite height above the ground, in metres.", nameof(recipe));
+        }
+
+        if (double.IsNaN(recipe.SunCosZenith))
+        {
+            throw new ArgumentException("SunCosZenith is NaN. Pass the cosine of the sun's angle from straight up, between -1 and 1.", nameof(recipe));
+        }
+
+        if (!double.IsFinite(recipe.SunIlluminance) || recipe.SunIlluminance < 0)
+        {
+            throw new ArgumentException($"SunIlluminance is {recipe.SunIlluminance}. Pass a finite illuminance of 0 lux or more.", nameof(recipe));
+        }
+
         var viewAltitude = Math.Max(0, recipe.ViewAltitude);
+        var sunCosZenith = Math.Clamp(recipe.SunCosZenith, -1, 1);
         var transmittance = new double3[AtmosphereReference.TransmittanceWidth * AtmosphereReference.TransmittanceHeight];
         var multiScattering = new double3[AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize];
         var skyView = new double3[AtmosphereReference.SkyViewWidth * AtmosphereReference.SkyViewHeight];
@@ -55,7 +71,7 @@ public sealed class AtmosphereTablesGenerator : Generator<AtmosphereTablesRecipe
         AtmosphereReference.MultiScattering(atmosphere, transmittance, multiScattering);
         context.ThrowIfCancelled();
         AtmosphereReference.SkyView(
-            atmosphere, transmittance, multiScattering, atmosphere.GroundRadius + viewAltitude, recipe.SunCosZenith, recipe.SunIlluminance, skyView);
+            atmosphere, transmittance, multiScattering, atmosphere.GroundRadius + viewAltitude, sunCosZenith, recipe.SunIlluminance, skyView);
         return new AtmosphereTables(atmosphere, viewAltitude, transmittance, multiScattering, skyView);
     }
 }
@@ -86,7 +102,7 @@ public sealed class AtmosphereTables
     /// <summary>The transmittance table, unitless.</summary>
     public ReadOnlySpan<double3> Transmittance => _transmittance;
 
-    /// <summary>The multi-scattering table, cd/m² per lux and per unit of scattering.</summary>
+    /// <summary>The multi-scattering table <c>Psi_ms</c>: luminance per illuminance, cd/m² per lux (1/sr), multiplied by <c>σs</c> where used.</summary>
     public ReadOnlySpan<double3> MultiScattering => _multiScattering;
 
     /// <summary>The sky-view table, cd/m².</summary>

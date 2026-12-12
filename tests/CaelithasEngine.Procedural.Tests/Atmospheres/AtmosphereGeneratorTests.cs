@@ -24,7 +24,7 @@ public sealed class AtmosphereGeneratorTests
         { "hotter air, density", AtmosphereRecipe.Earth with { SeaLevelTemperature = 2 * 288.15 }, d => d.SeaLevelDensity, 1.225 / 2 },
         { "hotter air, sound", AtmosphereRecipe.Earth with { SeaLevelTemperature = 4 * 288.15 }, d => d.SpeedOfSound, 2 * 340.29 },
         { "twice the haze", AtmosphereRecipe.Earth with { Haze = 2 }, d => d.MieScattering.X * d.MieScaleHeight, 2 * 3.996e-6 * 1_200 },
-        // Pins win (ADR 0023): the value comes out as stated, and nothing derived overrides it.
+        // Pins win (ADR 0023): the value comes out as stated, and nothing derived replaces it.
         { "pinned scale height", AtmosphereRecipe.Earth with { Gravity = 3, RayleighScaleHeight = 6_000 }, d => d.RayleighScaleHeight, 6_000 },
         { "pinned top", AtmosphereRecipe.Earth with { TopAltitude = 60_000 }, d => d.TopRadius, 6_420_000 },
         { "pinned Mie", AtmosphereRecipe.Earth with { MieScattering = new double3(1e-5, 2e-5, 3e-5) }, d => d.MieScattering.Z, 3e-5 },
@@ -74,7 +74,8 @@ public sealed class AtmosphereGeneratorTests
 
         recipes.Sample(recipe =>
         {
-            var d = Generate(recipe).Desc;
+            var atmosphere = Generate(recipe);
+            var d = atmosphere.Desc;
             var thickness = d.Thickness;
 
             Assert.InRange(d.GroundRadius, AtmosphereGenerator.MinGroundRadius, AtmosphereGenerator.MaxGroundRadius);
@@ -98,15 +99,39 @@ public sealed class AtmosphereGeneratorTests
             Assert.True(double.IsFinite(d.SeaLevelDensity) && d.SeaLevelDensity >= 0, "density");
             Assert.True(double.IsFinite(d.SeaLevelTemperature) && d.SeaLevelTemperature > 0, "temperature");
             Assert.True(double.IsFinite(d.SpeedOfSound) && d.SpeedOfSound > 0, "speed of sound");
+
+            // Every value that differs from the Recipe, stated or pinned, is reported, and a Pin as a Pin.
+            void Reported(bool differs, AtmosphereClamps flag, bool pinned)
+            {
+                if (differs)
+                {
+                    Assert.True(atmosphere.Clamped.HasFlag(flag), $"{flag} differs but is not in Clamped ({atmosphere.Clamped})");
+                    Assert.True(!pinned || atmosphere.ClampedPins.HasFlag(flag), $"{flag} is a Pin but is not in ClampedPins ({atmosphere.ClampedPins})");
+                }
+            }
+
+            Reported(d.GroundRadius != recipe.GroundRadius, AtmosphereClamps.GroundRadius, false);
+            Reported(d.SeaLevelTemperature != recipe.SeaLevelTemperature, AtmosphereClamps.SeaLevelTemperature, false);
+            Reported(d.MiePhaseG != recipe.MiePhaseG, AtmosphereClamps.MiePhaseG, false);
+            Reported(Differs(d.GroundAlbedo, recipe.GroundAlbedo), AtmosphereClamps.GroundAlbedo, false);
+            // The radii hold a pinned top to their own rounding: a few ulps of the top radius.
+            Reported(recipe.TopAltitude is { } top && !(Math.Abs(thickness - top) <= d.TopRadius * 1e-15), AtmosphereClamps.Thickness, true);
+            Reported(recipe.RayleighScaleHeight is { } rayleighH && d.RayleighScaleHeight != rayleighH, AtmosphereClamps.RayleighScaleHeight, true);
+            Reported(recipe.MieScaleHeight is { } mieH && d.MieScaleHeight != mieH, AtmosphereClamps.MieScaleHeight, true);
+            Reported(recipe.AbsorberLayer is { } layer && (d.AbsorberLayer.PeakAltitude != layer.PeakAltitude || d.AbsorberLayer.HalfWidth != layer.HalfWidth), AtmosphereClamps.AbsorberLayer, true);
+            Reported(recipe.RayleighScattering is { } rayleighS && Differs(d.RayleighScattering, rayleighS), AtmosphereClamps.RayleighScattering, true);
+            Reported(recipe.MieScattering is { } mieS && Differs(d.MieScattering, mieS), AtmosphereClamps.MieScattering, true);
+            Reported(recipe.MieAbsorption is { } mieA && Differs(d.MieAbsorption, mieA), AtmosphereClamps.MieAbsorption, true);
+            Reported(recipe.AbsorberAbsorption is { } absorption && Differs(d.AbsorberAbsorption, absorption), AtmosphereClamps.AbsorberAbsorption, true);
         });
     }
 
-    public static TheoryData<string, AtmosphereRecipe, string> Goldens => new()
+    public static TheoryData<AtmosphereRecipe, string> Goldens => new()
     {
-        { "Earth", AtmosphereRecipe.Earth, "b9d81e9644c3c5b3b57efdc3ecb39d00" },
+        { AtmosphereRecipe.Earth, "b9d81e9644c3c5b3b57efdc3ecb39d00" },
         // The sample's kind of Recipe: a fantasy world with pinned values (ADR 0023).
         {
-            "pinned", AtmosphereRecipe.Earth with
+            AtmosphereRecipe.Earth with
             {
                 Seed = Seed.From(7), Gravity = 7.1, SeaLevelPressure = 80_000, Haze = 1.6, MiePhaseG = 0.76,
                 TopAltitude = 120_000, AbsorberAbsorption = new double3(0.9e-6, 2.2e-6, 0.1e-6), GroundAlbedo = new double3(0.25, 0.3, 0.2),
@@ -117,9 +142,8 @@ public sealed class AtmosphereGeneratorTests
 
     [Theory]
     [MemberData(nameof(Goldens))]
-    public void Generate_FixedRecipe_IsPinnedByAGoldenHash(string row, AtmosphereRecipe recipe, string hash)
+    public void Generate_FixedRecipe_IsPinnedByAGoldenHash(AtmosphereRecipe recipe, string hash)
     {
-        Assert.NotEmpty(row);
         GoldenTest.Check(new AtmosphereGenerator(), recipe, version: 1, hash, (atmosphere, golden) =>
         {
             var d = atmosphere.Desc;
@@ -132,6 +156,8 @@ public sealed class AtmosphereGeneratorTests
 
     private static GeneratedAtmosphere Generate(in AtmosphereRecipe recipe) =>
         new AtmosphereGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
+
+    private static bool Differs(double3 a, double3 b) => a.X != b.X || a.Y != b.Y || a.Z != b.Z;
 
     private static double Channel(double3 value, int channel) => channel switch { 0 => value.X, 1 => value.Y, _ => value.Z };
 }

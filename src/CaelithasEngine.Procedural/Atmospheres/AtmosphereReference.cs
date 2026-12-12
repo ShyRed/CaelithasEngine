@@ -25,9 +25,9 @@ namespace CaelithasEngine.Procedural.Atmospheres;
 /// Bruneton's <c>x_mu = (d - d_min) / (d_max - d_min)</c> (distance to the top between straight up and the
 /// horizon), <c>v</c> is <c>x_r = rho / H</c> (horizontal distance to the horizon over its value at the top). Rays
 /// below the horizon are not stored: they meet the ground. Shared by a body's Views.</description></item>
-/// <item><term>Multi-scattering, 32 × 32</term><description><c>Psi_ms</c> (Hillaire's equation 10), cd/m² per lux
-/// of sun and per unit of scattering. <c>u</c> maps the sun's zenith cosine from -1 to 1, <c>v</c> the altitude from
-/// the ground to the top. Independent of the sun's direction, so shared by a body's Views.</description></item>
+/// <item><term>Multi-scattering, 32 × 32</term><description><c>Psi_ms</c> (Hillaire's equation 10): luminance per
+/// illuminance, cd/m² per lux of sun (1/sr); in-scattering multiplies it by the scattering coefficient <c>σs</c>.
+/// <c>u</c> maps the sun's zenith cosine from -1 to 1, <c>v</c> the altitude from the ground to the top. Independent of the sun's direction, so shared by a body's Views.</description></item>
 /// <item><term>Sky-view, 192 × 108</term><description>Sky luminance in cd/m² for one view altitude, sun elevation
 /// and sun illuminance: per View and frame. <c>v</c> is the view's zenith angle, squared towards the horizon
 /// (which sits at <c>v = 0.5</c> for every altitude); <c>u</c> is the azimuth from the sun, squared towards the
