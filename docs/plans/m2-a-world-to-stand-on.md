@@ -82,7 +82,7 @@ Where research shows a better approach than a design doc, the slice named here u
   - Dole's accrete is not ported, because its licence chain is unclear.
 - **universe.md and rendering.md, Surfaces** (slices 13, 15):
   - The mapping is S2's quadratic, in direction space, because it uses only exact arithmetic.
-  - Neighbour levels are kept within 1 by an explicit balancing pass.
+  - Neighbour levels are kept within 1 by a balancing rule inside selection: a Node splits only if its four same-level neighbours exist.
   - Collision is a mesh shape built from the render vertices, because a cube-sphere lattice is not a height-field grid.
 - **rendering.md, depth** (slices 1a, 12): a single depth range is enough. The sky draws with `GREATER_OR_EQUAL` or no depth test, because stars at infinity land on the clear value 0. Log depth and the two-layer split are dropped.
 - **rendering.md and universe.md, Atmosphere** (slices 16, 17; slice 17 also adds 3D and storage targets to [render-graph.md](../design/render-graph.md)):

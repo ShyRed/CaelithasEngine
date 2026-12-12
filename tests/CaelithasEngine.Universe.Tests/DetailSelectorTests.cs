@@ -1,0 +1,143 @@
+using Brutal.Numerics;
+using CaelithasEngine.Universe.Surfaces;
+using CsCheck;
+
+namespace CaelithasEngine.Universe.Tests;
+
+/// <summary>
+/// Detail Level selection: for any camera the selected Nodes cover the sphere exactly once, meet the screen-space error
+/// unless balancing holds them back, differ from every neighbour by at most one level, flag each edge that faces a
+/// coarser or finer neighbour, leave no T-junction once the fine side drops its odd vertices on coarser edges, and at
+/// up to 4 px of error stay clear of the coarser level's morph range. A spike in a Surface's bounds makes selection by
+/// error alone unbalanced, so it tests the balancing rule.
+/// </summary>
+public sealed class DetailSelectorTests
+{
+    private const double Radius = 6.0e6;
+    private const int Quads = 4;
+
+    [Fact]
+    public void Selection_ForAnyCamera_CoversTheSphereOnce_BalancedAndWithoutTJunctions()
+    {
+        var smooth = new SmoothSurface(Radius);
+        var component = Gen.Double[-1, 1];
+
+        Gen.Select(component, component, component, Gen.Double[0, 7.5], Gen.Int[0, 20], Gen.Double[3, 64], Gen.Int[0, 7]).Sample(
+            (a, b, c, altitudeLog, maxLevel, pixelError, pick) =>
+            {
+                var length = Math.Sqrt((a * a) + (b * b) + (c * c));
+                if (length < 1e-3)
+                {
+                    return;
+                }
+
+                var camera = new double3(a, b, c) * ((Radius + Math.Pow(10, altitudeLog)) / length);
+                var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError, maxLevel);
+                var selector = new DetailSelector(capacity: pick == 0 ? 64 : 8192); // CsCheck samples on many threads
+
+                // Half the samples put a spike a few kilometres from the point below the camera.
+                var spiky = pick >= 4;
+                var below = new double3(a, b, c) / length;
+                var surface = spiky ? new SmoothSurface(Radius, below + new double3(1e-3, -5e-4, 2e-4)) : smooth;
+                var selected = selector.Select(surface, view).ToArray();
+
+                var leaves = new Dictionary<NodeId, SelectedNode>();
+                var area = 0.0;
+                foreach (var node in selected)
+                {
+                    leaves.Add(node.Node, node);
+                    area += 1.0 / (1L << (2 * node.Node.Level));
+                }
+
+                Assert.Equal(6.0, area);
+                Assert.True(selected.Length <= selector.Capacity);
+
+                foreach (var node in selected)
+                {
+                    Assert.Null(CoveringLeaf(leaves, node.Node, includeSelf: false));
+                    CheckEdges(leaves, node);
+
+                    var bounds = CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node));
+                    if (!spiky && pixelError <= 4 && node.Node.Level > 0)
+                    {
+                        // CDLOD's safe condition: the coarser level next door has not started to morph anywhere here.
+                        var farthest = double3.Distance(camera, bounds.Centre) + bounds.Radius;
+                        Assert.True(farthest <= view.MorphStart(Radius, node.Node.Level - 1), $"{node.Node} reaches into level {node.Node.Level - 1}'s morph range.");
+                    }
+
+                    var error = DetailView.NodeError(Radius, node.Node.Level) * view.ProjectionScale / bounds.DistanceTo(camera);
+                    var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated;
+                    Assert.True(
+                        node.Node.Level == maxLevel || error <= pixelError || heldBack,
+                        $"{node.Node} shows {error:f2} px of error, over {pixelError:f2} px.");
+                }
+            },
+            iter: 150);
+    }
+
+    /// <summary>Checks each edge of one selected Node against what lies across it.</summary>
+    private static void CheckEdges(Dictionary<NodeId, SelectedNode> leaves, SelectedNode selected)
+    {
+        var node = selected.Node;
+        foreach (var edge in CubeSphereTests.Edges)
+        {
+            var region = node.Neighbour(edge);
+            var others = new List<SelectedNode>();
+            if (CoveringLeaf(leaves, region, includeSelf: true) is { } coarse)
+            {
+                Assert.InRange(coarse.Node.Level, node.Level - 1, node.Level);
+                Assert.Equal(coarse.Node.Level < node.Level, selected.CoarserEdges.HasFlag(edge));
+                Assert.False(selected.FinerEdges.HasFlag(edge));
+                others.Add(coarse);
+            }
+            else
+            {
+                // The region across is split: the two children touching this Node must be leaves, one level finer.
+                for (var child = 0; child < 4; child++)
+                {
+                    var candidate = region.Child(child);
+                    if (CubeSphereTests.Edges.Any(e => candidate.Neighbour(e).Parent == node))
+                    {
+                        Assert.True(leaves.TryGetValue(candidate, out var fine), $"{node} borders {candidate}'s finer children.");
+                        others.Add(fine);
+                    }
+                }
+
+                Assert.Equal(2, others.Count);
+                Assert.True(selected.FinerEdges.HasFlag(edge));
+                Assert.False(selected.CoarserEdges.HasFlag(edge));
+            }
+
+            // No T-junction: every vertex this edge keeps is a vertex the other side keeps too.
+            var theirs = new HashSet<(long, long, long)>();
+            foreach (var other in others)
+            {
+                theirs.UnionWith(Kept(other, CubeSphereTests.Edges.Single(e => Faces(other.Node.Neighbour(e), node))));
+            }
+
+            var mine = Kept(selected, edge);
+            Assert.True(mine.IsSubsetOf(theirs), $"{node} leaves a T-junction on its {edge} edge.");
+        }
+    }
+
+    /// <summary>The edge vertices a Node draws: on an edge facing a coarser Node its odd vertices morph away.</summary>
+    private static HashSet<(long, long, long)> Kept(SelectedNode node, NodeEdges edge) =>
+        CubeSphereTests.EdgeVertices(node.Node, edge, Quads, node.CoarserEdges.HasFlag(edge) ? 2 : 1);
+
+    /// <summary>Whether the region across another Node's edge is <paramref name="node"/>, its parent or its child.</summary>
+    private static bool Faces(NodeId across, NodeId node) =>
+        across == node || (across.Level > 0 && across.Parent == node) || (node.Level > 0 && node.Parent == across);
+
+    private static SelectedNode? CoveringLeaf(Dictionary<NodeId, SelectedNode> leaves, NodeId node, bool includeSelf)
+    {
+        for (var at = includeSelf ? node : node.Level > 0 ? node.Parent : (NodeId?)null; at is { } current; at = current.Level > 0 ? current.Parent : null)
+        {
+            if (leaves.TryGetValue(current, out var leaf))
+            {
+                return leaf;
+            }
+        }
+
+        return null;
+    }
+}

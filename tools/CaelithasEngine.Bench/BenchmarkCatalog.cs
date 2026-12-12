@@ -27,6 +27,7 @@ internal static class BenchmarkCatalog
         new UiSkinLoad(),
         new FrameConversionTick(perEntity: false),
         new FrameConversionTick(perEntity: true),
+        new SurfaceSelect20Levels(),
         .. MathFunctions.All(),
         .. AtmosphereTable.All(),
     ];
