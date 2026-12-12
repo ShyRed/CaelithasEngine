@@ -49,13 +49,11 @@ Passes declare the targets they read and write; the graph orders them by Render 
 
 ### Views
 
-A **View** is a camera plus a target: a window, a splitscreen part, a VR eye or an editor panel (an ImGui image, so the Editor can show several). Each View culls against its own frustum and Hi-Z; shadows, Sky Objects and a body's transmittance and multi-scattering tables are shared by Views in one Zone, while the sky-view table and aerial perspective follow each camera ([atmosphere-and-sky.md](atmosphere-and-sky.md#tables-per-body-and-per-view)).
-
-Shared camera mode: several Views, one camera (spectator window, second monitor), sharing the cull. VR eyes share one cull against the combined frustum. Extra OS windows host game Views or ImGui multi-viewport windows. Per-View settings: Shading Preset, resolution scale, Debug Views.
+A **View** is one **Camera** rendering into one target: a window, a splitscreen part, a VR eye or an editor panel. Views share Zone-level work (shadows, Sky Objects, transmittance tables) and each culls on its own. Moved to [views-and-depth.md](views-and-depth.md#views).
 
 ### Camera-relative rendering and depth
 
-GPU transforms are float offsets from the View's camera origin, computed in double from Universe Positions whose Reference Frame origin is within 1e9 m of the camera. The view matrix is rotation-only; the projection stays separate. Instances are stored relative to their Zone or chunk origin; the cull shader adds that origin's camera offset as a hi/lo float pair, `(hi + local) + lo`, since one float errs over 0.01 px for vertices tens of metres from their origin. Depth is one range: reverse-Z, clear 0, GREATER, no depth clamp; shadows match. Sky and stars draw last at clip z = 0, GREATER_OR_EQUAL, writes off. A `gl_FragDepth` write loses early-Z unless declared `depth_unchanged` or `depth_less`. Measured in [slice 1a](../plans/m2-slices.md#1a-spike-precision-budget).
+Transforms are worked in double relative to the View's camera and reach the GPU as hi/lo float offsets with a rotation-only view matrix; depth is one reversed-Z, infinite-far `D32_SFLOAT` range, and the sky draws last at clip z = 0 with `GREATER_OR_EQUAL`. Moved to [views-and-depth.md](views-and-depth.md#camera-relative-rendering), with the slice 12 mesh path.
 
 ### GPU-driven pipeline
 
@@ -187,4 +185,5 @@ Tests: a hazard simulator replays random render graphs; a shared-layout test rea
 ## Sources
 
 - [rendering research](../research/rendering.md) sections 1 to 8; [large-worlds research](../research/large-worlds.md) sections 2 to 5; [atmosphere research](../research/atmosphere.md).
+- [views-and-depth.md](views-and-depth.md) for Views, cameras and depth.
 - ADRs [0002](../adr/0002-hierarchical-coordinates-and-zones.md), [0003](../adr/0003-vulkan-gpu-driven-renderer.md), [0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [0013](../adr/0013-no-real-star-catalog-in-the-repository.md).

@@ -13,6 +13,8 @@ using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Ui;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
@@ -54,7 +56,12 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly ScreenshotReadback _screenshots = null!;
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
+    private readonly CompiledShader _meshShader = null!;
+    private readonly ViewContent _content = new();
+    private readonly List<Mesh> _meshes = [];
     private UiPass? _ui;
+    private ViewPass? _views;
+    private GraphPass? _viewsPass;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
@@ -67,9 +74,10 @@ public sealed unsafe partial class Renderer : IDisposable
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader]);
+        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
+        _meshShader = shaders[2];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -89,6 +97,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
             SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
+            DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat);
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage);
             cleanup.Add(_output);
@@ -134,6 +143,35 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>The UI target: <c>R8G8B8A8_UNORM</c>, sRGB-encoded, premultiplied alpha, composited at paper white.</summary>
     /// <remarks>Allocated only while a pass writes it; the final pass reads it with <see cref="GraphPass.UseIfWritten"/>.</remarks>
     public GraphResource UiTarget { get; }
+
+    /// <summary>The depth target: <c>D32_SFLOAT</c>, reversed-Z with an infinite far plane, cleared to 0 (infinitely far).</summary>
+    /// <remarks>
+    /// Allocated only while a pass uses it, as the Views pass does once there is a View. Nearer is greater: the near plane
+    /// is 1 and depth is <c>near / distance</c>. Draw with <c>GREATER</c>; the sky draws at 0 with <c>GREATER_OR_EQUAL</c>.
+    /// </remarks>
+    public GraphResource DepthTarget { get; }
+
+    /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread as each Frame records.</summary>
+    /// <remarks>
+    /// Needed only when a mesh or the light is in another frame than a camera. Until the Extract carries frame transforms
+    /// to the renderer (docs/design/threading.md), the chain must not change while a Frame records: keep it on the main
+    /// thread, or leave this null and keep everything in the cameras' frames.
+    /// </remarks>
+    public ReferenceFrames? Frames
+    {
+        get => _content.Frames;
+        set => _content.Frames = value;
+    }
+
+    /// <summary>The directional light every View shades meshes with; by default from above, in each camera's frame.</summary>
+    public DirectionalLight Light
+    {
+        get => _content.Light;
+        set => _content.Light = value;
+    }
+
+    /// <summary>The Views drawn each Frame, in the order they were added.</summary>
+    public IReadOnlyList<View> Views => _content.Views;
 
     /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
     public GraphResource OutputImage { get; }
@@ -262,6 +300,92 @@ public sealed unsafe partial class Renderer : IDisposable
         return Graph.AddPass("ui", RenderPhase.Ui, UiPass.Record, _ui).Use(UiTarget, ResourceAccess.ColorWrite);
     }
 
+    /// <summary>Adds a View: <paramref name="camera"/> drawing every mesh into <paramref name="area"/> of the Scene Target.</summary>
+    /// <remarks>
+    /// The first View adds the Views pass to <see cref="Graph"/> at <see cref="RenderPhase.Scene"/>, after the scene clear,
+    /// with <see cref="DepthTarget"/>; removing the last removes it. Views draw in the order they were added.
+    /// </remarks>
+    /// <param name="camera">The camera; Views may share one.</param>
+    /// <param name="area">The part of the target it fills; the whole of it by default.</param>
+    /// <returns>The View.</returns>
+    /// <example>
+    /// <code>
+    /// var camera = new Camera { Position = new UniversePosition(zone, new double3(0, 1.7, 5)) };
+    /// var view = renderer.AddView(camera);
+    /// </code>
+    /// </example>
+    public View AddView(Camera camera, ViewArea? area = null)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var view = new View(camera, area ?? ViewArea.Full);
+        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, DepthTarget, _content);
+        _viewsPass ??= Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
+            .Use(SceneTarget, ResourceAccess.ColorBlend)
+            .Use(DepthTarget, ResourceAccess.DepthWrite);
+        _content.Views.Add(view);
+        return view;
+    }
+
+    /// <summary>Stops drawing <paramref name="view"/>.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveView(View view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        if (!_content.Views.Remove(view))
+        {
+            return false;
+        }
+
+        if (_content.Views.Count == 0 && _viewsPass is not null)
+        {
+            Graph.Remove(_viewsPass);
+            _viewsPass = null;
+        }
+
+        return true;
+    }
+
+    /// <summary>Puts triangles on the GPU, to draw with <see cref="AddMesh"/>.</summary>
+    /// <param name="vertices">The vertices, in the mesh's own axes.</param>
+    /// <param name="indices">Three per triangle, counter-clockwise seen from the front.</param>
+    /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
+    /// <exception cref="ArgumentException">No vertices, or the indices are not whole triangles.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An index names no vertex.</exception>
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var mesh = new Mesh(Gpu, vertices, indices);
+        _meshes.RemoveAll(static m => m.IsDisposed);
+        _meshes.Add(mesh);
+        return mesh;
+    }
+
+    /// <summary>Draws <paramref name="mesh"/> at <paramref name="position"/> in every View until it is removed.</summary>
+    /// <returns>The instance: set its position, rotation, scale and albedo on the main thread.</returns>
+    /// <example>
+    /// <code>
+    /// var rock = renderer.AddMesh(rockMesh, new UniversePosition(zone, new double3(3, 0, -2)));
+    /// rock.Albedo = new float3(0.4f, 0.35f, 0.3f);
+    /// </code>
+    /// </example>
+    public MeshInstance AddMesh(Mesh mesh, UniversePosition position)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        mesh.ThrowIfDisposed();
+        var instance = new MeshInstance(mesh, position);
+        _content.Meshes.Add(instance);
+        return instance;
+    }
+
+    /// <summary>Stops drawing <paramref name="instance"/>.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveMesh(MeshInstance instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        return _content.Meshes.Remove(instance);
+    }
+
     /// <summary>Waits for the GPU, stores the pipeline cache, then closes the graph's targets, the swapchain, the device and the window.</summary>
     public void Dispose()
     {
@@ -276,6 +400,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _screenshots.Dispose();
         _output.Dispose();
         _ui?.Dispose();
+        _views?.Dispose();
+        foreach (var mesh in _meshes)
+        {
+            mesh.Dispose();
+        }
+
         _targets.Dispose();
         Timings.Dispose();
         _pipelineCache.Dispose();

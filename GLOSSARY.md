@@ -138,6 +138,10 @@ _Avoid_: about box, third-party notices (those are the files it reads), licences
 One camera rendering into one target: a window, a splitscreen part, a VR eye or an editor panel.
 _Avoid_: viewport (that is the ImGui and Vulkan term for the target rectangle)
 
+**Camera**:
+Where a View looks from: a Universe Position, an orientation, a field of view and a near plane. Several Views may share one.
+_Avoid_: eye (a VR View's camera is still a Camera), viewpoint
+
 **Shading Preset**:
 A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes.
 _Avoid_: style, look, shader set

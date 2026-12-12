@@ -1,0 +1,399 @@
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Universe;
+
+namespace CaelithasEngine.Rendering.Views;
+
+// What the Views pass draws, owned by the main thread: the renderer fills it, the pass reads it while recording.
+internal sealed class ViewContent
+{
+    public readonly List<View> Views = [];
+    public readonly List<MeshInstance> Meshes = [];
+    public ReferenceFrames? Frames;
+    public DirectionalLight Light = new(default, new double3(0.4, 1, 0.6), new float3(1, 1, 1), 0.15f);
+}
+
+// The Views pass (engine/shaders/mesh.slang): one dynamic-rendering scope over the Scene Target, which it keeps, and
+// the depth target, which it clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, writes its
+// constants into the frame slot's ring buffer, draws every mesh with a push-constant block that names them by device
+// address, and draws the sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off. Views share the pass
+// and its targets (docs/research/views-and-depth.md section 1). Recording allocates nothing once the ring has grown.
+internal sealed unsafe class ViewPass : IDisposable
+{
+    public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "skyVertex", "skyFragment");
+
+    public const VkFormat DepthFormat = VkFormat.D32SFloat;
+
+    private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
+    private const int MinimumRingViews = 4;
+
+    private readonly GpuDevice _gpu;
+    private readonly Device _device;
+    private readonly ViewContent _content;
+    private readonly GraphResource _scene;
+    private readonly GraphResource _depth;
+    private readonly VkShaderModule _module;
+    private readonly VkPipelineLayout _layout;
+    private readonly VkPipeline _meshPipeline;
+    private readonly VkPipeline _skyPipeline;
+    private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
+    private bool _disposed;
+
+    public ViewPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, GraphResource depth, ViewContent content)
+    {
+        if (!shader.Succeeded)
+        {
+            throw new InvalidOperationException($"The engine's mesh shader failed to compile:\n{shader.Diagnostics}");
+        }
+
+        if (shader.Layout.PushConstantBytes != sizeof(DrawConstants))
+        {
+            throw new InvalidOperationException(
+                $"mesh.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ViewPass.DrawConstants {sizeof(DrawConstants)}: make the two layouts match.");
+        }
+
+        var formatProperties = default(VkFormatProperties);
+        gpu.Physical.PInvoke.vkGetPhysicalDeviceFormatProperties.Invoke(gpu.Physical.Handle, DepthFormat, &formatProperties);
+        if ((formatProperties.OptimalTilingFeatures & VkFormatFeatureFlags.DepthStencilAttachmentBit) == 0)
+        {
+            throw new NotSupportedException($"{gpu.Info.Name} can't draw into a {DepthFormat} depth target, which the Views pass needs.");
+        }
+
+        _gpu = gpu;
+        _device = gpu.Device;
+        _content = content;
+        _scene = scene;
+        _depth = depth;
+        ref var table = ref _device.PInvoke;
+        var handle = _device.Handle;
+        fixed (byte* code = shader.Spirv.Span)
+        {
+            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
+            VkShaderModule module;
+            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
+            _module = module;
+        }
+
+        var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
+        var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
+        VkPipelineLayout layout;
+        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+        _layout = layout;
+        _meshPipeline = CreatePipeline(cache, sky: false);
+        _skyPipeline = CreatePipeline(cache, sky: true);
+    }
+
+    public static void Record(in PassContext pass) => ((ViewPass)pass.State!).RecordInto(pass);
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (var ring in _rings)
+        {
+            Destroy(ring);
+        }
+
+        ref var table = ref _device.PInvoke;
+        table.vkDestroyPipeline.Invoke(_device.Handle, _skyPipeline, null);
+        table.vkDestroyPipeline.Invoke(_device.Handle, _meshPipeline, null);
+        table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+        table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
+    }
+
+    [HotPath]
+    private void RecordInto(in PassContext pass)
+    {
+        ref var table = ref _device.PInvoke;
+        var commands = pass.Commands;
+        var size = pass.Images.Size(_scene);
+        var views = _content.Views;
+        ref var ring = ref _rings[pass.Slot];
+        if (ring.Views < views.Count)
+        {
+            // The slot's previous Frame has finished (its fence was waited on before acquire), so its ring is free.
+            Destroy(ring);
+            ring = CreateRing(Math.Max(MinimumRingViews, views.Count * 2));
+        }
+
+        var color = new VkRenderingAttachmentInfo
+        {
+            ImageView = pass.Images.View(_scene),
+            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
+            LoadOp = VkAttachmentLoadOp.Load,
+            StoreOp = VkAttachmentStoreOp.Store,
+        };
+        var depth = new VkRenderingAttachmentInfo
+        {
+            ImageView = pass.Images.View(_depth),
+            ImageLayout = VkImageLayout.DepthStencilAttachmentOptimal,
+            LoadOp = VkAttachmentLoadOp.Clear,
+            StoreOp = VkAttachmentStoreOp.Store,
+        };
+        depth.ClearValue.DepthStencil.Depth = 0f;
+        var rendering = new VkRenderingInfo
+        {
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(size.X, size.Y) },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            ColorAttachments = &color,
+            DepthAttachment = &depth,
+        };
+        table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        for (var v = 0; v < views.Count; v++)
+        {
+            RecordView(commands, views[v], v, size, ring);
+        }
+
+        table.vkCmdEndRendering.Invoke(commands);
+        if (views.Count > 0)
+        {
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)(views.Count * sizeof(ViewConstants))), "vmaFlushAllocation");
+        }
+    }
+
+    [HotPath]
+    private void RecordView(VkCommandBuffer commands, View view, int index, int2 target, in Ring ring)
+    {
+        ref var table = ref _device.PInvoke;
+        var (offset, size) = view.Area.Pixels(target);
+        var camera = new CameraView(view.Camera, size.X / (double)size.Y);
+
+        var light = _content.Light;
+        var toLight = light.Frame == default
+            ? camera.Direction(FrameTransform.Identity, light.Direction)
+            : camera.Direction(ToCamera(light.Frame, camera.Frame), light.Direction);
+        var sky = view.SkyColor;
+        var constants = (ViewConstants*)ring.Mapped + index;
+        *constants = new ViewConstants
+        {
+            View0 = new float4(camera.ViewRow0, 0),
+            View1 = new float4(camera.ViewRow1, 0),
+            View2 = new float4(camera.ViewRow2, 0),
+            Projection = camera.Projection,
+            ToLight = new float4(toLight, 0),
+            Light = new float4(light.Color, light.Ambient),
+            Sky = new float4(sky, 1),
+        };
+
+        var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MinDepth = 0, MaxDepth = 1 };
+        var scissor = new VkRect2D { Offset = new VkOffset2D { X = offset.X, Y = offset.Y }, Extent = new VkExtent2D(size.X, size.Y) };
+        table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
+        table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+
+        var draw = new DrawConstants { View = ring.Address + (ulong)(index * sizeof(ViewConstants)) };
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipeline);
+        Mesh? bound = null;
+        var meshes = _content.Meshes;
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            var instance = meshes[i];
+            var position = instance.Position;
+            var relative = camera.Relative(ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
+            draw.Model0 = new float4(relative.Row0, 0);
+            draw.Model1 = new float4(relative.Row1, 0);
+            draw.Model2 = new float4(relative.Row2, 0);
+            draw.OffsetHigh = new float4(relative.OffsetHigh, 0);
+            draw.OffsetLow = new float4(relative.OffsetLow, 0);
+            draw.Albedo = new float4(instance.Albedo, 1);
+            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
+            var mesh = instance.Mesh;
+            if (mesh != bound)
+            {
+                mesh.ThrowIfDisposed();
+                var vertices = mesh.Vertices;
+                var zero = default(Brutal.ByteSize64);
+                table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &vertices, &zero);
+                table.vkCmdBindIndexBuffer.Invoke(commands, mesh.Indices, zero, VkIndexType.UInt32);
+                bound = mesh;
+            }
+
+            table.vkCmdDrawIndexed.Invoke(commands, mesh.IndexCount, 1, 0, 0, 0);
+        }
+
+        // Last, so it fills only what no mesh covered: depth still at the clear value 0.
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
+        table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
+        table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
+    }
+
+    [HotPath]
+    private FrameTransform ToCamera(FrameId from, FrameId camera)
+    {
+        if (from == camera)
+        {
+            return FrameTransform.Identity;
+        }
+
+        var frames = _content.Frames;
+        if (frames is null)
+        {
+            ThrowNoFrames(from, camera);
+        }
+
+        return frames.Between(from, camera);
+    }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowNoFrames(FrameId from, FrameId camera) => throw new InvalidOperationException(
+        $"A mesh or the light is in frame {from} and a camera in frame {camera}. Set Renderer.Frames to the Reference Frame chain that holds both.");
+
+    private Ring CreateRing(int views)
+    {
+        var bytes = views * sizeof(ViewConstants);
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo
+        {
+            Usage = VmaMemoryUsage.Auto,
+            Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit,
+        };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        return new Ring(buffer, memory, (byte*)allocated.PMappedData, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), views);
+    }
+
+    private void Destroy(in Ring ring)
+    {
+        if (!ring.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(ring.Buffer, ring.Memory);
+        }
+    }
+
+    private VkPipeline CreatePipeline(VkPipelineCache cache, bool sky)
+    {
+        var vertexName = sky ? "skyVertex\0"u8 : "meshVertex\0"u8;
+        var fragmentName = sky ? "skyFragment\0"u8 : "meshFragment\0"u8;
+        fixed (byte* vertex = vertexName)
+        fixed (byte* fragment = fragmentName)
+        {
+            var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)sizeof(MeshVertex), InputRate = VkVertexInputRate.Vertex };
+            var attributes = stackalloc VkVertexInputAttributeDescription[2];
+            attributes[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
+            attributes[1] = new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)12 };
+            var vertexInput = sky
+                ? new VkPipelineVertexInputStateCreateInfo()
+                : new VkPipelineVertexInputStateCreateInfo
+                {
+                    VertexBindingDescriptionCount = 1,
+                    VertexBindingDescriptions = &binding,
+                    VertexAttributeDescriptionCount = 2,
+                    VertexAttributeDescriptions = attributes,
+                };
+            var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
+            var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
+
+            // The projection flips y, so counter-clockwise in view space stays counter-clockwise on screen. Depth clamp
+            // stays off: clamping would draw what lies nearer than the near plane (slice 1a).
+            var raster = new VkPipelineRasterizationStateCreateInfo
+            {
+                PolygonMode = VkPolygonMode.Fill,
+                CullMode = sky ? VkCullModeFlags.None : VkCullModeFlags.BackBit,
+                FrontFace = VkFrontFace.CounterClockwise,
+                LineWidth = 1,
+            };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+
+            // Reversed-Z: nearer is greater. The sky tests at z = 0 against the clear value and writes nothing.
+            var depthState = new VkPipelineDepthStencilStateCreateInfo
+            {
+                DepthTestEnable = true,
+                DepthWriteEnable = !sky,
+                DepthCompareOp = sky ? VkCompareOp.GreaterOrEqual : VkCompareOp.Greater,
+            };
+            var blendAttachment = new VkPipelineColorBlendAttachmentState
+            {
+                ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+            };
+            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &blendAttachment };
+            var dynamicStates = stackalloc VkDynamicState[2];
+            dynamicStates[0] = VkDynamicState.Viewport;
+            dynamicStates[1] = VkDynamicState.Scissor;
+            var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
+            var colorFormat = VkFormat.R16G16B16A16SFloat;
+            var rendering = new VkPipelineRenderingCreateInfo
+            {
+                ColorAttachmentCount = 1,
+                ColorAttachmentFormats = &colorFormat,
+                DepthAttachmentFormat = DepthFormat,
+            };
+            var info = new VkGraphicsPipelineCreateInfo
+            {
+                Next = &rendering,
+                StageCount = 2,
+                Stages = stages,
+                VertexInputState = &vertexInput,
+                InputAssemblyState = &assembly,
+                ViewportState = &viewport,
+                RasterizationState = &raster,
+                MultisampleState = &multisample,
+                DepthStencilState = &depthState,
+                ColorBlendState = &blend,
+                DynamicState = &dynamic,
+                Layout = _layout,
+            };
+            VkPipeline pipeline;
+            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
+            return pipeline;
+        }
+    }
+
+    // mesh.slang's ViewConstants, in the ring.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ViewConstants
+    {
+        public float4 View0;
+        public float4 View1;
+        public float4 View2;
+        public float4 Projection;
+        public float4 ToLight;
+        public float4 Light;
+        public float4 Sky;
+    }
+
+    // mesh.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
+    [StructLayout(LayoutKind.Sequential, Size = 112)]
+    private struct DrawConstants
+    {
+        public float4 Model0;
+        public float4 Model1;
+        public float4 Model2;
+        public float4 OffsetHigh;
+        public float4 OffsetLow;
+        public float4 Albedo;
+        public ulong View;
+    }
+
+    private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, int views)
+    {
+        public VkBuffer Buffer { get; } = buffer;
+
+        public VmaAllocation Memory { get; } = memory;
+
+        public byte* Mapped { get; } = mapped;
+
+        public ulong Address { get; } = address;
+
+        // How many Views' constants it holds.
+        public int Views { get; } = views;
+    }
+}
