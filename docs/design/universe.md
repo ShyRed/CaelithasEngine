@@ -1,6 +1,6 @@
 # Universe
 
-Status: designed; positions, frames, Universe Time and Zones built (M2 slice 3, [universe-frames.md](universe-frames.md)); the Surface seam, cube-sphere, Nodes and Detail Level selection built (M2 slice 13, [universe-surfaces.md](universe-surfaces.md)) · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
+Status: designed; positions, frames, Universe Time and Zones built (M2 slice 3, [universe-frames.md](universe-frames.md)); the Surface seam, cube-sphere, Nodes and Detail Level selection built (M2 slice 13, [universe-surfaces.md](universe-surfaces.md)); Rails, rotation and the home sky built (M2 slice 4, [universe-rails.md](universe-rails.md)) · Packages: `CaelithasEngine.Universe` (headless; depends on Core only; Surface and Atmosphere implementations live in `CaelithasEngine.Procedural`, which depends on Universe)
 
 The Universe package gives a game one coordinate model from Galaxy to blade of grass, Galaxies where every star is a real Star System, Orbital Bodies on Rails, and two plug-in seams (Surface and Atmosphere) so each body can look and play differently. It decides where things are and what exists; it never draws or simulates physics ([rendering.md](rendering.md) and [physics.md](physics.md) consume it).
 
@@ -9,7 +9,7 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Positions, frames, time, Zones | `UniversePosition` (frame + `double3`, Sectors at Galaxy scale), the frame chain from the root to Zones, `long` microsecond Universe Time, Zones of 2 km core: [universe-frames.md](universe-frames.md) | One double cannot span a Galaxy ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)); one Authority simulates players on different bodies |
-| Rails | Kepler orbits as a pure function of Universe Time, exact trig from Core | Warp, saves and multiplayer agree for free ([ADR 0006](../adr/0006-pure-deterministic-generators.md)) |
+| Rails | Kepler orbits as a pure function of Universe Time, physical or pinned, Danby's solver and `DetMath`: [universe-rails.md](universe-rails.md) | Warp, saves and multiplayer agree for free ([ADR 0006](../adr/0006-pure-deterministic-generators.md), [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | Galaxy | One Seed, per-Sector integer hash, density from disc, bulge and arms | Every star is visitable; nothing stored |
 | Real stars | Only through the `StarCatalog` data-pack seam | Catalog licences clash with MIT ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)) |
 | Star System placement | Constraint-first with bounded seeded retries, then fill | Art direction (a moon filling the sky) without breaking determinism |
@@ -30,12 +30,7 @@ Moved to [universe-frames.md](universe-frames.md): Universe Positions and the pr
 
 ### Rails
 
-An Orbital Body stores `(parent, a, e, i, Ω, ω, M0, epoch)`, rotation period, axial tilt and rotation phase. Position is a pure function of Universe Time: `M = M0 + n(t − t0)`, Newton on Kepler's equation (start `E=M` for `e<0.8`, else π; tolerance 1e-12; max 8 iterations; hyperbolic variant for `e>1`), then perifocal to parent frame. Nesting handles moons: a moon is Kepler around its parent body, that body Kepler around the star. Nothing is simulated, so a moon does not feel its parent physically.
-
-- **Universe Time** is `long` microseconds since the Universe epoch, owned by the Authority and replicated; warp scales its rate ([universe-frames.md](universe-frames.md#universe-time)). Periods are whole microseconds, and `M = M0 + 2π · PhaseOf(P, t0) / P` reduces in integers first, so precision does not decay with age.
-- Rails use Core's exact trig ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); the result drives gravity and rendering, so it must agree across machines.
-- **Rotation**: a body-fixed frame's `Spin` (IAU pole, `W = W0 + 2π · PhaseOf(P, epoch) / P`). **Tidal lock** is a per-body flag that sets the rotation period to the orbital period (same face to the parent).
-- Unattended spacecraft in orbit convert to Rails and back when a Zone needs them ([physics.md](physics.md)).
+Moved to [universe-rails.md](universe-rails.md): the Kepler solver, physical and pinned orbits, rotation with tilt and tidal lock, the sun and moon seen from the surface, and the rise search. In short: an orbit is a pure function of Universe Time, a moon is on Rails around its planet and that planet around its star, and nothing is simulated, so a moon does not feel its parent physically. Unattended spacecraft in orbit convert to Rails and back when a Zone needs them ([physics.md](physics.md)).
 
 ### Galaxy generation
 

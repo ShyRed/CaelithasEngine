@@ -27,6 +27,10 @@ _Avoid_: orbital simulation, n-body
 The one clock that places every Orbital Body on its Rails. The Authority owns it, and time warp changes its rate.
 _Avoid_: game time, world time
 
+**Rise Search**:
+Finding a place and a Universe Time on a body's surface where its moon rises a set time before its sun, both limbs on the horizon. A scene such as a pre-dawn moonrise starts there.
+_Avoid_: sunrise finder, ephemeris (that is a table of positions)
+
 **Universe Position**:
 An exact location anywhere in the Universe, written relative to a Reference Frame.
 _Avoid_: world position, global position
