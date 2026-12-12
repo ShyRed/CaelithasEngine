@@ -30,6 +30,7 @@ public sealed unsafe partial class Ui
             }
 
             _padGlyphs = value;
+            Save();
         }
     }
 

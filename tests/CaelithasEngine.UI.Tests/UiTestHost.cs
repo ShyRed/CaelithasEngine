@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 
 namespace CaelithasEngine.UI.Tests;
@@ -14,15 +15,21 @@ internal sealed class UiTestHost : IDisposable
     private readonly TestHost _host;
     private readonly UiPassStandIn _uiPass;
 
-    public UiTestHost(int2? size = null, ActionMap[]? maps = null, bool splash = false)
+    public UiTestHost(int2? size = null, ActionMap[]? maps = null, bool splash = false, ISettingsStore? settings = null, string[]? args = null)
     {
-        _host = TestHost.Start(builder => builder.UseClient(maps ?? []).UsePlatform(Platform));
+        _host = TestHost.Start(
+            builder =>
+            {
+                builder.SettingsStore = settings;
+                builder.UseClient(maps ?? []).UsePlatform(Platform).Use(new UiStepsFeature(this));
+            },
+            args);
         Window = _host.Game.Platform.CreateWindow(new WindowOptions { Title = "ui", Size = size ?? new int2(1280, 800) });
         _uiPass = new UiPassStandIn(Recorder);
         _host.Client.Add(_uiPass);
         ImGui = new ImGuiHost(_host.Game.Platform, Window, _host.Client, _host.Time);
         _uiPass.ImGui = ImGui;
-        Ui = new Ui(ImGui, splash);
+        Ui = new Ui(ImGui, splash, settings: _host.Game.Settings);
     }
 
     public FakePlatform Platform { get; } = new();
@@ -37,10 +44,15 @@ internal sealed class UiTestHost : IDisposable
 
     public PlayerInput Input => _host.Client.Input;
 
+    public AppSettings Settings => _host.Game.Settings;
+
     // Seconds of fake time each Frame advances.
     public static float FrameSeconds => (float)Step.TotalSeconds;
 
     public void RunFrame() => _host.RunFrame(Step);
+
+    // Runs the app's Frames until its Scripted Run ends, and returns the exit code.
+    public int Run() => _host.App.Run();
 
     public void RunFrames(int count)
     {
@@ -96,6 +108,14 @@ internal sealed class UiTestHost : IDisposable
         ImGui.Dispose();
         _host.Dispose();
         Platform.Dispose();
+    }
+
+    // The kit's Scripted Run steps, as UseImGui() adds them; the kit is built after the app, so they find it late.
+    private sealed class UiStepsFeature(UiTestHost owner) : Feature
+    {
+        public override string UseCall => "UseUiStepsForTests()";
+
+        protected override void Start(GameContext game) => UiSteps.Add(game.ScriptedRun, () => owner.Ui);
     }
 
     // Builds the UI inside the Frame, as the renderer's UI pass does.

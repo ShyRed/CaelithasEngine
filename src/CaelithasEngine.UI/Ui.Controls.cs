@@ -418,7 +418,7 @@ public sealed unsafe partial class Ui
     private bool Box(ReadOnlySpan<char> id, ReadOnlySpan<char> text, ControlKind kind, bool selected, float2 size, out float2 min, out float2 max)
     {
         var pressed = ImGui.InvisibleButton(id, in size, ImGuiButtonFlags.EnableNav);
-        var focused = Register(kind, out min, out max);
+        var focused = Register(kind, text, out min, out max);
         var palette = _skin.Palette;
         var lit = focused || ImGui.IsItemHovered(ImGuiHoveredFlags.NoNavOverride) || ImGui.IsItemActive();
         var fill = selected ? palette.Accent : lit ? palette.ControlFocused : palette.Control;

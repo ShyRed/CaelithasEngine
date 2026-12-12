@@ -1,5 +1,6 @@
 using Brutal.ImGuiApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Settings;
 
 namespace CaelithasEngine.UI;
 
@@ -55,19 +56,31 @@ public sealed unsafe partial class Ui
     private readonly PromptCache _prompts;
     private readonly List<ScreenEntry> _screens = [];
     private readonly Dictionary<SkinFont, LoadedFont> _fonts = [];
-    private Skin _skin = Skin.Dark;
+    private readonly IReadOnlyList<Skin> _skins;
+    private readonly SettingsSection<UiSettings>? _settings;
+    private Skin _skin;
     private float _scale = 1f;
     private bool _swapConfirmAndBack;
+    private bool _reducedMotion;
     private Change _pending;
     private IScreen? _pendingScreen;
     private bool _drawing;
 
-    // The splash is off where the kit is built by hand (tests, the benchmark tool); UseImGui() turns it on.
-    internal Ui(ImGuiHost host, bool brutalSplash = false)
+    // The splash is off where the kit is built by hand (tests, the benchmark tool); UseImGui() turns it on. With
+    // settings, the kit starts from the player's UiSettings section and writes every change back into it.
+    internal Ui(ImGuiHost host, bool brutalSplash = false, UiOptions? options = null, AppSettings? settings = null)
     {
         _host = host;
         _prompts = new PromptCache(host.Actions, host.Input.Platform);
         _splashPhase = brutalSplash ? SplashPhase.Waiting : SplashPhase.Done;
+        _skins = (options ?? new UiOptions()).Skins;
+        _skin = _skins[0];
+        if (settings is not null)
+        {
+            _settings = settings.Section(UiSettingsJson.Default.UiSettings);
+            Apply(_settings.Value);
+        }
+
         host.Add(new Drawer(this));
     }
 
@@ -82,12 +95,20 @@ public sealed unsafe partial class Ui
     /// <summary>The Screen on top, which the kit draws; null before the first <see cref="Show"/>.</summary>
     public IScreen? Current => _screens.Count == 0 ? null : _screens[^1].Screen;
 
-    /// <summary>The look of every Screen. Setting it bakes the new font sizes in the next Frame. Default: <see cref="Skin.Dark"/>.</summary>
+    /// <summary>The look of every Screen. Setting it bakes the new font sizes in the next Frame. Default: the first of <see cref="Skins"/>.</summary>
+    /// <remarks>Saved by name in <see cref="UiSettings.Skin"/>, like the kit's other settings.</remarks>
     public Skin Skin
     {
         get => _skin;
-        set => _skin = value ?? throw new ArgumentNullException(nameof(value));
+        set
+        {
+            _skin = value ?? throw new ArgumentNullException(nameof(value));
+            Save();
+        }
     }
+
+    /// <summary>The Skins the player can pick, from <see cref="UiOptions.Skins"/>; the first is the default.</summary>
+    public IReadOnlyList<Skin> Skins => _skins;
 
     /// <summary>The player's UI scale on top of the automatic size, from 0.75 to 2. Text never drops below 18 px.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is outside 0.75 to 2.</exception>
@@ -102,14 +123,35 @@ public sealed unsafe partial class Ui
             }
 
             _scale = value;
+            Save();
         }
     }
 
     /// <summary>Whether the pad's East button confirms and South goes back, as some players expect. Default: false.</summary>
+    /// <remarks>Keys and the mouse never swap: Enter confirms and Escape goes back.</remarks>
     public bool SwapConfirmAndBack
     {
         get => _swapConfirmAndBack;
-        set => _swapConfirmAndBack = value;
+        set
+        {
+            _swapConfirmAndBack = value;
+            Save();
+        }
+    }
+
+    /// <summary>Whether the player asked for less motion. Default: false.</summary>
+    /// <remarks>
+    /// The game reads it to turn off camera shake, parallax, slides and other movement it adds. Fades in opacity stay
+    /// (ui-kit.md): the kit's only motion is the splash's fade, so it changes nothing in the kit itself.
+    /// </remarks>
+    public bool ReducedMotion
+    {
+        get => _reducedMotion;
+        set
+        {
+            _reducedMotion = value;
+            Save();
+        }
     }
 
     /// <summary>Whether moving past the last control of a Screen's column goes to the first, and back. Default: true.</summary>
@@ -188,6 +230,41 @@ public sealed unsafe partial class Ui
         _focusFirst = true;
         _focus = default;
         _dialog = null;
+    }
+
+    // The saved settings over the defaults: a Skin by name, else the first; a value out of range keeps its default.
+    private void Apply(UiSettings saved)
+    {
+        foreach (var skin in _skins)
+        {
+            if (skin.Name == saved.Skin)
+            {
+                _skin = skin;
+            }
+        }
+
+        _scale = saved.Scale is >= 0.75f and <= 2f ? saved.Scale : 1f;
+        _swapConfirmAndBack = saved.SwapConfirmAndBack;
+        _reducedMotion = saved.ReducedMotion;
+        _padGlyphs = saved.PadGlyphs is { } family && family != GlyphFamily.KeyboardMouse && Enum.IsDefined(family) ? family : null;
+    }
+
+    // Writes the kit's settings into the section, for the next AppSettings.Save. Only setters call it, never a Frame.
+    private void Save()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        _settings.Value = new UiSettings
+        {
+            Skin = _skin.Name,
+            Scale = _scale,
+            SwapConfirmAndBack = _swapConfirmAndBack,
+            ReducedMotion = _reducedMotion,
+            PadGlyphs = _padGlyphs,
+        };
     }
 
     private readonly record struct ScreenEntry(IScreen Screen, ImGuiID Focus);

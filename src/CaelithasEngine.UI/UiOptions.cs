@@ -13,4 +13,8 @@ public sealed record UiOptions
     /// you hold that permission; the log names it at start, so the reason travels with every build.
     /// </remarks>
     public string? BrutalSplashPermission { get; init; }
+
+    /// <summary>The Skins the player can pick, by <see cref="Skin.Name"/>. The first is the default. Default: Dark, then Light.</summary>
+    /// <remarks>The player's choice is saved by name in <see cref="UiSettings.Skin"/>; a saved name no longer listed falls back to the first.</remarks>
+    public IReadOnlyList<Skin> Skins { get; init; } = [Skin.Dark, Skin.Light];
 }

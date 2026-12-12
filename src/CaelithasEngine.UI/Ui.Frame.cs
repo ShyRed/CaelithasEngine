@@ -42,12 +42,23 @@ public sealed unsafe partial class Ui
     private bool _popupOpenLastFrame;
     private readonly char[] _details = new char[512];
     private int _detailsLength;
+    private readonly char[] _focusedText = new char[128];
+    private int _focusedTextLength;
 
     // The controls of the last Frame, in the order drawn, for tests and the gallery.
     internal ReadOnlySpan<UiControl> Controls => _lastControls.AsSpan(0, _lastControlCount);
 
     // The focused control after the last Frame.
     internal uint FocusedControl { get; private set; }
+
+    // How many Frames drew a Screen: Scripted Run steps count them, so the splash doesn't use up their wait.
+    internal long ScreenFrames { get; private set; }
+
+    // Puts a Scripted Run's pointer at a position in the window; the mouse becomes the Active Device.
+    internal void PointAt(float2 position) => _host.Input.PointAt(position);
+
+    // The text the focused control showed when it was last drawn, for Scripted Run messages.
+    internal ReadOnlySpan<char> FocusedText => _focusedText.AsSpan(0, _focusedTextLength);
 
     // The control under the mouse in the last Frame, or 0.
     internal uint HoveredControl { get; private set; }
@@ -143,6 +154,7 @@ public sealed unsafe partial class Ui
         (_lastControls, _controls) = (_controls, _lastControls);
         _lastControlCount = _controlCount;
         FocusedControl = ImGui.Internal.GetFocusID();
+        ScreenFrames++;
     }
 
     // Focus is always on a control: the wanted one, else the last one focused, else the first. ImGui drops focus
@@ -327,7 +339,7 @@ public sealed unsafe partial class Ui
 
     // Records a control the kit just added to ImGui: its focus twin. Takes focus if it is the one wanted.
     [HotPath]
-    private bool Register(ControlKind kind, out float2 min, out float2 max)
+    private bool Register(ControlKind kind, ReadOnlySpan<char> text, out float2 min, out float2 max)
     {
         var id = ImGui.GetItemID();
         min = ImGui.GetItemRectMin();
@@ -339,7 +351,7 @@ public sealed unsafe partial class Ui
             Array.Resize(ref _lastControls, _controls.Length);
         }
 
-        _controls[_controlCount++] = new UiControl(id, kind, min, max, _inPopup, window);
+        _controls[_controlCount++] = new UiControl(id, kind, min, max, _inPopup, window, string.GetHashCode(text));
         var take = _takeFocus
             || (!_inPopup && _wantFocus != default && _wantFocus == id)
             || (!_inPopup && _wantFocus == default && _focusFirst);
@@ -364,7 +376,14 @@ public sealed unsafe partial class Ui
             HoveredControl = (uint)id;
         }
 
-        return ImGui.IsItemFocused();
+        var focused = ImGui.IsItemFocused();
+        if (focused)
+        {
+            _focusedTextLength = Math.Min(text.Length, _focusedText.Length);
+            text[.._focusedTextLength].CopyTo(_focusedText);
+        }
+
+        return focused;
     }
 
     private int Find(ImGuiID id)
@@ -433,10 +452,11 @@ internal enum ControlKind
     DialogConfirm,
     DialogCancel,
     LongText,
+    Rebinding,
 }
 
-/// <summary>One control drawn in a Frame: its focus twin in ImGui's nav, where it is, and whether it sits in a popup.</summary>
-internal readonly record struct UiControl(ImGuiID ImGuiId, ControlKind Kind, float2 Min, float2 Max, bool InPopup, ImGuiWindowPtr Window)
+/// <summary>One control drawn in a Frame: its focus twin in ImGui's nav, where it is, whether it sits in a popup, and the hash of the text it shows, by which a Scripted Run names it.</summary>
+internal readonly record struct UiControl(ImGuiID ImGuiId, ControlKind Kind, float2 Min, float2 Max, bool InPopup, ImGuiWindowPtr Window, int TextHash = 0)
 {
     public uint Id => (uint)ImGuiId;
 }

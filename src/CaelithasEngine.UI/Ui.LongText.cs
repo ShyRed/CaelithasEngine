@@ -45,7 +45,7 @@ public sealed unsafe partial class Ui
 
         // The focus twin is an invisible button under the area, so pads and keys reach it like any control.
         ImGui.InvisibleButton(label, in size, ImGuiButtonFlags.EnableNav);
-        var focused = Register(ControlKind.LongText, out var min, out var max);
+        var focused = Register(ControlKind.LongText, VisibleText(label), out var min, out var max);
         var palette = _skin.Palette;
         var rounding = Px(_skin.Metrics.Rounding);
         var drawList = ImGui.GetWindowDrawList();

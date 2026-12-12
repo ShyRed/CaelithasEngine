@@ -11,7 +11,7 @@ namespace CaelithasEngine.UI;
 /// source, so the UI pass builds and draws ImGui each Frame into the UI target, which the final pass shows at paper
 /// white. Game code shows its Screens through the UI kit, <c>game.Ui</c>, which draws before any other part. Debug
 /// windows reach the host as <c>game.ImGui</c> and add their <see cref="IImGuiDrawer"/>s there. The kit shows the
-/// BRUTAL splash first, unless <see cref="UiOptions.BrutalSplashPermission"/> names the written permission to leave it out.
+/// BRUTAL splash first, unless <see cref="UiOptions.BrutalSplashPermission"/> names the written permission to leave it out. Start applies the player's <see cref="UiSettings"/>.
 /// </remarks>
 public sealed partial class ImGuiFeature : BrutalSplashFeature
 {
@@ -19,13 +19,18 @@ public sealed partial class ImGuiFeature : BrutalSplashFeature
 
     /// <summary>Creates the Feature; <c>UseImGui()</c> is the usual way.</summary>
     /// <param name="options">The UI kit's options, or <see langword="null"/> for the defaults.</param>
-    /// <exception cref="ArgumentException"><see cref="UiOptions.BrutalSplashPermission"/> is empty or white space.</exception>
+    /// <exception cref="ArgumentException"><see cref="UiOptions.BrutalSplashPermission"/> is empty or white space, or <see cref="UiOptions.Skins"/> is empty.</exception>
     public ImGuiFeature(UiOptions? options = null)
     {
         _options = options ?? new UiOptions();
         if (_options.BrutalSplashPermission is { } permission && string.IsNullOrWhiteSpace(permission))
         {
             throw new ArgumentException("BrutalSplashPermission names the written permission from Ahwoo Limited, or is null to show the splash.", nameof(options));
+        }
+
+        if (_options.Skins is null || _options.Skins.Count == 0 || _options.Skins.Any(skin => skin is null))
+        {
+            throw new ArgumentException("UiOptions.Skins lists the Skins the player can pick, the default first. Give at least one.", nameof(options));
         }
     }
 
@@ -50,7 +55,9 @@ public sealed partial class ImGuiFeature : BrutalSplashFeature
             LogSplashLeftOut(game.Logging.CreateLogger("CaelithasEngine.UI"), permission);
         }
 
-        game.Services.Add(new Ui(host, brutalSplash: permission is null));
+        var ui = new Ui(host, brutalSplash: permission is null, _options, game.Settings);
+        game.Services.Add(ui);
+        UiSteps.Add(game.ScriptedRun, () => ui);
         renderer.AddUi(host);
     }
 

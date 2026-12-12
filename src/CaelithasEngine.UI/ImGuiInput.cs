@@ -46,6 +46,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
     private bool _metaRight;
     private float _mouseTravel;
     private bool _ownsPointer;
+    private float2? _scriptedPointer;
     private bool _gameCursorVisible = true;
 
     // The kind of device used last, from this Frame's events.
@@ -153,9 +154,9 @@ internal sealed unsafe class ImGuiInput : IDisposable
             _window.IsCursorVisible = pointing;
         }
 
-        if (pointing && _window.HasMouse)
+        if (pointing && (_scriptedPointer is not null || _window.HasMouse))
         {
-            var mouse = _window.MousePosition;
+            var mouse = _scriptedPointer ?? _window.MousePosition;
             io.AddMousePosEvent(mouse.X, mouse.Y);
         }
         else
@@ -205,6 +206,15 @@ internal sealed unsafe class ImGuiInput : IDisposable
         }
     }
 
+    // A Scripted Run's pointer: the mouse is in use and at this position, in window coordinates, until the real mouse
+    // moves. Injected input has no pointer of its own, and under Xvfb there is no mouse to move.
+    public void PointAt(float2 position)
+    {
+        _scriptedPointer = position;
+        _mouseTravel = 0f;
+        ActiveDevice = ActiveDevice.Mouse;
+    }
+
     // Moves the Active Device to the kind of device this event shows in use.
     private void Track(in DeviceEvent deviceEvent)
     {
@@ -219,7 +229,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
             DeviceInputKind.Key when value.X >= 0.5f => ActiveDevice.Keyboard,
             DeviceInputKind.MouseButton when value.X >= 0.5f => ActiveDevice.Mouse,
             DeviceInputKind.MouseWheel => ActiveDevice.Mouse,
-            DeviceInputKind.MouseMotion => Moved(value),
+            DeviceInputKind.MouseMotion => MovedForReal(value),
             DeviceInputKind.PadButton when value.X >= 0.5f => ActiveDevice.Gamepad,
             DeviceInputKind.PadStick when (value.X * value.X) + (value.Y * value.Y) >= PadUse * PadUse => ActiveDevice.Gamepad,
             DeviceInputKind.PadAxis when value.X >= PadUse => ActiveDevice.Gamepad,
@@ -244,6 +254,13 @@ internal sealed unsafe class ImGuiInput : IDisposable
             PadUsed = true;
             LastPadType = _platform.Pad(deviceEvent.Pad).Type;
         }
+    }
+
+    // Real mouse movement ends a Scripted Run's pointer.
+    private ActiveDevice? MovedForReal(float2 delta)
+    {
+        _scriptedPointer = null;
+        return Moved(delta);
     }
 
     // Mouse movement takes over once it adds up to more than the dead zone, so a bumped desk changes nothing.
