@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Universe.Rails;
 
 namespace CaelithasEngine.Universe;
 
@@ -36,6 +37,33 @@ public readonly record struct Spin(doubleQuat Pole, long PeriodMicroseconds, Uni
         var tilt = Rotation.About(double3.UnitX, (Math.PI / 2) - declination);
         return new Spin(Rotation.Compose(node, tilt), periodMicroseconds, epoch, primeMeridianAtEpoch);
     }
+
+    /// <summary>A spin about a pole that leans <paramref name="axialTilt"/> from the normal of the body's own orbit.</summary>
+    /// <remarks>
+    /// The equator crosses the orbit's plane at the orbit's ascending node, which is the body's +x at W = 0: the equinox.
+    /// The pole leans toward 90° past the node, so northern midsummer comes when the body is 270° past it. A tilt above
+    /// π/2 turns the body retrograde. Choose the node, and so the seasons, with <see cref="OrbitElements.AscendingNode"/>;
+    /// for an orbit in the parent's xy plane it only sets where the equinox is. W0 holds at the orbit's epoch.
+    /// </remarks>
+    /// <param name="orbit">The body's own orbit around its parent.</param>
+    /// <param name="axialTilt">The angle between the pole and the orbit's normal, in radians, from 0 to π.</param>
+    /// <param name="periodMicroseconds">The sidereal rotation period.</param>
+    /// <param name="primeMeridianAtEpoch">W at the orbit's epoch, from the equinox, in radians.</param>
+    public static Spin FromOrbit(in Orbit orbit, double axialTilt, long periodMicroseconds, double primeMeridianAtEpoch)
+    {
+        var elements = orbit.Elements;
+        var plane = Rotation.Compose(Rotation.About(double3.UnitZ, elements.AscendingNode), Rotation.About(double3.UnitX, elements.Inclination));
+        return new Spin(Rotation.Compose(plane, Rotation.About(double3.UnitX, -axialTilt)), periodMicroseconds, elements.Epoch, primeMeridianAtEpoch);
+    }
+
+    /// <summary>A tidally locked spin: no tilt, the orbit's period, and the prime meridian facing the parent.</summary>
+    /// <remarks>
+    /// The body turns once per orbit at a steady rate, with +x toward the parent at periapsis and apoapsis. On an
+    /// eccentric orbit the parent swings about +x by up to <c>2e</c>, which is libration, as on our moon.
+    /// </remarks>
+    /// <param name="orbit">The body's orbit around the parent it keeps one face to.</param>
+    public static Spin TidallyLocked(in Orbit orbit) =>
+        FromOrbit(orbit, 0, orbit.PeriodMicroseconds, orbit.Elements.ArgumentOfPeriapsis + orbit.Elements.MeanAnomalyAtEpoch + Math.PI);
 
     /// <summary>The prime meridian's angle W at <paramref name="time"/>, in radians, from 0 to 2π past <see cref="PrimeMeridianAtEpoch"/>.</summary>
     public double MeridianAt(UniverseTime time) =>

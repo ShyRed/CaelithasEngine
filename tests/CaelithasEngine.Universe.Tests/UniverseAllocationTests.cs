@@ -1,25 +1,33 @@
 using Brutal.Numerics;
+using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
-/// A Tick of the Universe allocates nothing: refreshing frames, converting positions, updating Zones and selecting
-/// Detail Levels.
+/// A Tick of the Universe allocates nothing: Rails placing frames, refreshing them, converting positions, reading the
+/// sky, updating Zones and selecting Detail Levels.
 /// </summary>
 [Collection(SerialTests.Name)]
 public sealed class UniverseAllocationTests
 {
     [Fact]
-    public void FrameUpdateAndConversion_AllocateNothing()
+    public void RailsFrameUpdateAndConversion_AllocateNothing()
     {
         var chain = TestChain.Build(42, new long3(5, 6, 7), new double3(1e15, 0, 0), new double3(1.5e11, 0, 0));
+        var planetOrbit = Orbit.Physical(2e30, 6e24, 1.5e11, new OrbitElements { Eccentricity = 0.0167, Inclination = 0.1 });
+        var moonOrbit = Orbit.Pinned(4e7, 2_360_591_500_000, new OrbitElements { Eccentricity = 0.05, Inclination = 0.09 });
+        var sky = new HomeSky { Orbit = planetOrbit, Spin = Spin.FromOrbit(planetOrbit, 0.4, 86_164_090_500, 0), Radius = 6.4e6, SunRadius = 7e8, MoonOrbit = moonOrbit, MoonRadius = 1.7e6 };
         var time = 0L;
         var sum = default(double3);
 
         Allocations.AssertNone(() =>
         {
-            chain.Frames.Update(new UniverseTime(time += 33_333));
+            var now = new UniverseTime(time += 33_333);
+            chain.Frames.Place(chain.Planet, FramePlacement.At(planetOrbit.PositionAt(now)));
+            chain.Frames.Place(chain.Moon, FramePlacement.At(moonOrbit.StateAt(now).Position));
+            chain.Frames.Update(now);
+            sum.X += sky.At(SkyBody.Moon, sky.SurfacePoint(40, 10), now).Altitude + sky.MoonPhaseAngle(now);
             var toCamera = chain.Frames.Between(chain.ZoneA, chain.ZoneB);
             sum += toCamera.Apply(new double3(1, 2, 3));
             sum += chain.Frames.Convert(new UniversePosition(chain.ZoneB, new double3(4, 5, 6)), chain.PlanetFixed).Offset;
