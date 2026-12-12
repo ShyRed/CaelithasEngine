@@ -10,9 +10,12 @@ public sealed class StreamingSchedulerTests
     private static readonly StreamingOptions OneThread = new() { Threads = 1, Priority = ThreadPriority.Normal };
 
     // What the owner does to one request while the thread is busy: queue it, maybe change its priority, maybe cancel it.
+    // Few distinct priorities, so ties are common and must run first in first out.
+    private static readonly Gen<float> Priorities = Gen.Int[-3, 3].Select(priority => (float)priority);
+
     private static readonly Gen<(float Priority, float? Changed, bool Cancel)[]> Requests = Gen.Select(
-        Gen.Float[-10f, 10f],
-        Gen.Float[-10f, 10f].Nullable(),
+        Priorities,
+        Priorities.Nullable(),
         Gen.Int[0, 4],
         (priority, changed, cancel) => (priority, changed, cancel == 0)).Array[1, 40];
 
@@ -84,11 +87,13 @@ public sealed class StreamingSchedulerTests
         Assert.True(scheduler.TryTakeFinished(out var first, out _));
         scheduler.Release(first);
         Eventually.Until(() => scheduler.Stats is { Finished: 1, Queued: 1, IsThrottled: true }, "the second finishes and the oversized one waits");
+        var oversizedWaits = scheduler.Stats;
         Assert.True(scheduler.TryTakeFinished(out var second, out _));
         scheduler.Release(second);
         Eventually.Until(() => scheduler.Stats.Finished == 1, "the oversized request runs alone");
 
         Assert.Equal(new StreamingStats { Queued = 2, Finished = 1, BytesInFlight = 60, IsThrottled = true }, throttled);
+        Assert.Equal(new StreamingStats { Queued = 1, Finished = 1, BytesInFlight = 60, IsThrottled = true }, oversizedWaits);
         Assert.Equal(new StreamingStats { Finished = 1, BytesInFlight = 500 }, scheduler.Stats);
         lock (reads)
         {
@@ -143,7 +148,7 @@ public sealed class StreamingSchedulerTests
         {
             var request = scheduler.Enqueue(kept, priority: 1f, bytes: 1024);
             scheduler.SetPriority(request, 2f);
-            scheduler.Cancel(scheduler.Enqueue(dropped, priority: 0f, bytes: 1024));
+            Assert.True(scheduler.Cancel(scheduler.Enqueue(dropped, priority: 0f, bytes: 1024)));
             var spinner = default(SpinWait);
             StreamingRequest finished;
             while (!scheduler.TryTakeFinished(out finished, out _))

@@ -65,10 +65,16 @@ public readonly record struct StreamingStats
 /// <remarks>
 /// <para>
 /// The owner thread queues work with a priority it computes from screen size, distance and Interest (higher runs
-/// sooner; ties run in the order queued), and may raise, lower or cancel it until a thread picks it. Each Frame the owner
+/// sooner; ties run in the order queued). It may raise or lower it until a thread picks it, and cancel it until it is
+/// released. Each Frame the owner
 /// takes finished requests with <see cref="TryTakeFinished"/>, uploads them, then calls <see cref="Release"/>, which
 /// gives their bytes back to the budget. Cancel is checked at the edges between read, decode and upload, never
 /// mid-read: a cancelled request never finishes.
+/// </para>
+/// <para>
+/// Threads: every member is safe to call from any thread, but priorities and cancels make sense from one owner, which
+/// computes them, and <see cref="Cancel"/> runs <see cref="IStreamingWork.Cancelled"/> on the calling thread when the
+/// request is not running. Order is strict: under a steady load of higher priorities, low ones wait, by design.
 /// </para>
 /// <para>
 /// Queuing, changing, taking and releasing allocate nothing while the requests in flight fit the capacity, which
@@ -157,24 +163,24 @@ public sealed class StreamingScheduler : IDisposable
     /// <param name="work">The work; the scheduler keeps it until the request ends.</param>
     /// <param name="priority">Higher runs sooner.</param>
     /// <param name="bytes">What the request holds from its read until its release, such as the decoded mip.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The priority is not a number, or the bytes are negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number, or the bytes are negative.</exception>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
     [HotPath]
     public StreamingRequest Enqueue(IStreamingWork work, float priority, long bytes)
     {
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
-        ThrowIfNaN(priority);
+        ThrowIfNotFinite(priority);
         return Add(work, null, priority, bytes);
     }
 
     /// <summary>Raises or lowers a queued request's priority.</summary>
     /// <returns>False when a thread already picked the request, or it ended.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The priority is not a number.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
     [HotPath]
     public bool SetPriority(StreamingRequest request, float priority)
     {
-        ThrowIfNaN(priority);
+        ThrowIfNotFinite(priority);
         lock (_lock)
         {
             if (!IsCurrent(request) || _slots[request.Slot].State != State.Queued)
@@ -295,7 +301,7 @@ public sealed class StreamingScheduler : IDisposable
             if (!IsCurrent(request) || _slots[request.Slot].State != State.Taken)
             {
                 throw new InvalidOperationException(
-                    "Only a request taken with TryTakeFinished can be released, and only once. Cancel a request that has not finished.");
+                    "Only a request taken with TryTakeFinished can be released, and only once. Cancel ends a request in any other state.");
             }
 
             _taken--;
@@ -328,11 +334,12 @@ public sealed class StreamingScheduler : IDisposable
     // File work for AssetLibrary: ahead of every priority, first in first out, and it ends on its thread.
     internal void Enqueue(Action work) => Add(null, work, float.PositiveInfinity, 0);
 
-    private static void ThrowIfNaN(float priority)
+    private static void ThrowIfNotFinite(float priority)
     {
-        if (float.IsNaN(priority))
+        // Infinity is kept for file work, which runs ahead of every request.
+        if (!float.IsFinite(priority))
         {
-            throw new ArgumentOutOfRangeException(nameof(priority), priority, "A priority must be a number: higher runs sooner.");
+            throw new ArgumentOutOfRangeException(nameof(priority), priority, "A priority must be a finite number: higher runs sooner.");
         }
     }
 
