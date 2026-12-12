@@ -1,0 +1,124 @@
+# M2 slices: Views, terrain, sky and the dawn sample
+
+Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 6 are in [m2-slices.md](m2-slices.md), and 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+### 12. Views and depth
+
+- In `Rendering`:
+  - **Camera and View:** a `Camera` and a `View` (one camera into one target). The camera origin is a Universe Position.
+  - **Camera-relative transforms:** model-view is built in double on the CPU and uploaded as float offsets, with a view matrix that holds rotation only.
+  - **Depth:** a reversed-Z, infinite-far, `D32_SFLOAT` depth target in the render graph, the first 3D target. The sky's depth compare is the one slice 1a picked.
+  - **Meshes:** a minimal mesh draw path with vertex and index buffers, a test mesh, and one directional light.
+- Measured:
+  - a lavapipe golden of a test scene at 1 m, 6,400 km and 1 AU from the origin that matches within the screenshot tolerance;
+  - a depth readback with no order swaps;
+  - a steady-state Frame allocates nothing.
+- Answers ([rendering.md](../design/rendering.md#open-questions)): the sky's depth compare is recorded there, from slice 1a.
+- Research first: how Views share Frame resources in Unreal and Godot (per-View against shared passes); Slang push constants against a uniform ring for per-draw data.
+
+### 13. Cube-sphere and Detail Levels
+
+- In `Universe`:
+  - **`ISurface`:** the seam, with `Bounds`, `Estimate`, `Build` and `Sample`, as [universe.md](../design/universe.md) designs it.
+  - **Mapping:** S2's quadratic cube-to-sphere mapping, in direction space. Edge and corner vertices come from one canonical route, so they match bit for bit across faces.
+  - **Nodes:** `NodeId(face, level, x, y)` with neighbour lookup across faces.
+  - **CDLOD selection:** by screen-space error, computed in double.
+  - **Balancing:** a pass that keeps neighbouring levels within 1.
+- The mapping, nodes, selection and balancing are pure functions.
+- Measured:
+  - property tests: shared edge vertices are identical, every selection is balanced, and no T-junction is left;
+  - selection over 20 levels takes under 0.2 ms and allocates nothing.
+- Research first: read Strugar's CDLOD paper for the morph-range rules on a sphere; S2's face and cell numbering.
+
+### 14. Terrain Surface
+
+- In `Procedural`:
+  - **Noise:** deterministic CPU gradient noise and fBm, counter-based and in `DetMath` arithmetic. The Slang copy and its parity probe wait for M3.
+  - **`TerrainSurface`:** heights and normals as pure functions of direction. Continents come from low-frequency noise only; plates, erosion, rivers and biomes come later.
+  - **Surface Chunks:** 65 × 65 height samples plus a border, a normal tile, and a double origin with float vertices.
+  - `TerrainSurface` implements slice 13's `ISurface`.
+- The generation scheduler, built on slice 7's priority queue: nearest first, below normal priority, with cancellation. Integration costs about 1 ms per Frame.
+- Measured:
+  - golden Surface Chunk hashes on both OSes;
+  - building a Surface Chunk allocates nothing;
+  - build time per Surface Chunk, in Bench;
+  - cancelled Surface Chunks never integrate.
+- Research first: OpenSimplex2's licence and design against gradient noise with derivatives (Quilez); the 2D simplex patent status (expired, check).
+
+### 15. Terrain rendering
+
+- In `Rendering`:
+  - **Mesh:** one shared grid mesh, with heights from a tile pool of 1,024 slots, about 70 MB.
+  - **Morph:** a 3D per-vertex morph over the last 20 to 25% of each range.
+  - **Streaming:** Surface Chunk streaming by screen-space error, at most 8 Surface Chunks integrated per Frame, with LRU eviction by node.
+  - **Ground camera:** a camera that walks the ground by `ISurface.Sample`, with no physics.
+- Measured:
+  - a lavapipe Scripted Run flies from orbit height to the ground and walks, with zero validation errors and a golden at the ground;
+  - no cracks in a wireframe golden;
+  - the terrain Surface's GPU time on the local GPU.
+- Research first: the tile pool layout (array texture against bindless); how CDLOD implementations hide morph popping at the far range.
+
+### 16. Atmosphere model
+
+- In `Universe`: `IAtmosphere` and `AtmosphereDesc`. `AtmosphereDesc` gains Mie absorption, the phase g, the ozone layer shape and the ground albedo.
+- In `Procedural`:
+  - **Recipe derivation:** an Atmosphere Generator derives an `AtmosphereDesc` from a Recipe, with clamps.
+  - **CPU reference:** a C# double-precision version of Hillaire's transmittance, multi-scatter and sky-view tables.
+  - **Units:** lux and cd/m² on the CPU.
+- Creates `tests/CaelithasEngine.Procedural.Tests`.
+- Measured:
+  - Earth parameters reproduce the paper's values;
+  - golden table hashes;
+  - the clamps keep every Recipe in range, checked by a property test.
+- Research first: get the Hillaire 2020 paper's own PDF for LUT parametrisations; the original Bruneton 2008 paper.
+
+### 17. Sky rendering
+
+- In `Rendering`:
+  - **Pre-exposure:** the FP16 Scene Target is pre-exposed with a fixed `Exposure.Ev100`, and exposure is applied there. [hdr-output.md](../design/hdr-output.md) gets updated to say so.
+  - **Shared tables:** GPU transmittance and multi-scatter tables per body.
+  - **3D targets:** 3D and storage targets in the render graph. [render-graph.md](../design/render-graph.md) gets updated.
+  - **Per-View:** the sky-view table and aerial perspective froxels, 32³ at 4 km a slice.
+  - **Composite:** sky composite and aerial perspective on slice 12's test scene.
+- Measured:
+  - GPU tables match the CPU reference by a PSNR floor on lavapipe;
+  - Atmosphere GPU time on the local GPU (target 0.3 ms);
+  - a dawn golden on lavapipe.
+- Research first: froxel depth distribution for ground views; how Unreal handles the Scene Target's pre-exposure with FP16 overflow at the sun.
+
+### 18. Sky Objects
+
+- In `Rendering`:
+  - **Sun disc:** with limb darkening, clamped below FP16's range.
+  - **Moon:** a disc with phase, Lommel–Seeliger shading and earthshine, from `E = E_sun · p · (R/d)² · Φ`.
+  - **Stars:** from `GalaxySky.Query`, as energy-conserving Gaussian splats in HDR. Transmittance gives extinction, plus a contrast fade at dawn.
+  - **Galaxy glow:** the band from far Sectors.
+- Measured:
+  - full-moon illuminance within 10% of 0.31 lux;
+  - star splats conserve energy under sub-pixel motion, checked by a property test on the CPU splat;
+  - a night golden on lavapipe.
+- Research first: the moon's opposition surge and albedo for a generated moon; star twinkling (and whether reduced motion turns it off).
+
+### 19. Exposure and dawn
+
+- **Aerial perspective** on the terrain Surface, from slice 17's froxels.
+- **Exposure:** histogram auto exposure with adaptation speeds for dark and light, clamped to a range per scene, and a setting for a fixed EV.
+- **Dawn tuning:** tune the scene from dusk to dawn: stars visible at night, the moonrise readable, and the sun not clipping at sunrise.
+- **HDR checklist:** gains a dawn scene with paper white for the UI, sun highlights below peak, and the SDR fallback.
+- Measured:
+  - exposure converges within a set number of Frames on a scripted light step;
+  - the auto exposure histogram allocates nothing;
+  - goldens at night, at moonrise and at sunrise.
+- Research first: the luminance histogram in compute (Unreal, AMD's FidelityFX luminance pyramid); eye adaptation curves for night vision.
+
+### 20. Dawn sample
+
+- `CaelithasKingdoms.Game`:
+  - **Play:** generates the Universe from the sample's Recipe and puts the player on the home body before dawn, at the place and time from the rise search.
+  - **Controls:** the ground camera walks by Actions, and a time-warp Action exists.
+  - **Assets:** the cooked `.cpack` gives the ground textures and one glTF model on the ground.
+  - **Back to the menu:** Escape or Start opens a pause Screen with Resume, Settings and Main menu.
+- The exit criterion's Scripted Run in the nightly `gpu-tests` job. The Game stays in `aot-publish`. The HDR checklist's dawn scene is run on the local GPU.
+- Measured on the local GPU at 2560 × 1440: a dawn Frame within 4 ms GPU and 4 ms CPU, the terrain Surface within 1 ms GPU, and the Atmosphere within 0.3 ms GPU.
+- Answers ([testing-and-ci.md](../design/testing-and-ci.md#open-questions)): how long the dawn Scripted Run takes on lavapipe.
+- Research first: how other games present a time-of-day start (skip, fast-forward, a calm first minute); motion comfort for walking cameras on curved ground.
