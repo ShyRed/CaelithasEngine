@@ -54,7 +54,7 @@ Roles come from what the app enables, not from separate engine builds. A Feature
 | Dedicated Server | Authority, no Platform or client packages | `UseServerDefaults()` |
 | Tool or test | Whatever it needs, headless | `CaelithasEngine.Testing.TestHost` |
 
-`UseServerDefaults()` lives in `Core` for now and adds the Authority. It grows as headless Features land, such as Networking.
+`UseServerDefaults()` lives in `Core` for now and adds the Authority. It grows as headless Features land, such as Networking. `UseGameDefaults()` lives in `UI`, the top client package with code, and adds the client, Platform, Assets, Rendering and the UI kit. Both keep a Feature the game already added, so a game passes options by calling that `Use…` first.
 
 ## Worker schedulers and the core split
 
@@ -73,7 +73,7 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 - **Saving.** `section.Value = section.Value with { MasterVolume = 0.5f }`, then `game.Settings.Save()`. Only the properties that differ from the defaults are written, and the file is deleted when nothing differs. So a default changed in a later version reaches every player who never touched that value, and "reset to defaults" is a save.
 - **Failure.** A missing file means defaults and an Information message. A file that can't be read or isn't a JSON object means defaults and one warning. A section that doesn't fit its record (a string where a number goes) means that section's defaults and one warning, and the other sections still load. `Save()` returns `false` and logs when writing fails. Nothing here throws. A later `Save()` replaces an unusable file, so a hand edit gone wrong is overwritten once the player changes a setting.
 - **Seam.** `ISettingsStore` (read, write, delete) is the only filesystem access. `FileSettingsStore` writes a temporary file and moves it over the old one. `InMemorySettingsStore` in `CaelithasEngine.Testing` stands in for tests, which set `builder.SettingsStore`. With no store set, settings live in memory and `Save()` returns `false`.
-- **Limits.** The thread that builds the app owns the settings. Records compare by value, so avoid arrays and lists in them. A property a record doesn't know is dropped when its section is saved. The file location per user (an app-data folder) is the game's choice, and the engine doesn't pick one. Rebinding screens ([ui-and-input.md](ui-and-input.md)) save through this same call.
+- **Limits.** The thread that builds the app owns the settings. Records compare by value, so avoid arrays and lists in them. A property a record doesn't know is dropped when its section is saved. The file location per user is the game's choice; `FileSettingsStore.DefaultPath(name)` gives the usual one (`%APPDATA%` on Windows, `$XDG_CONFIG_HOME` on Linux), and with no file settings stay in memory. `UseClient()` applies the `ActionSettings` section to the Local Player at start, and rebinding screens ([ui-and-input.md](ui-and-input.md)) save it back through this same call.
 
 ## The Authority and Tick Systems
 

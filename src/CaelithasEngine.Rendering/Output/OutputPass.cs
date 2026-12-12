@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
@@ -104,6 +105,9 @@ internal sealed unsafe class OutputPass : IDisposable
     // What the next Frames encode with; the renderer sets it before each Frame.
     public OutputSettings Settings { get; set; }
 
+    // The calibration pattern drawn over everything, or null; the renderer sets it before each Frame.
+    public CalibrationPattern? Pattern { get; set; }
+
     // Records the pass: the PassRecorder the graph calls, with this pass as the state.
     public static void Record(in PassContext pass) => ((OutputPass)pass.State!).RecordInto(pass);
 
@@ -184,6 +188,15 @@ internal sealed unsafe class OutputPass : IDisposable
             Headroom = settings.Headroom,
             PaperWhiteNits = settings.PaperWhiteNits,
         };
+        if (Pattern is { } pattern)
+        {
+            constants.HasPattern = 1u;
+            constants.OuterNits = pattern.OuterNits;
+            constants.InnerNits = pattern.InnerNits;
+            constants.Outer = pattern.Outer;
+            constants.Inner = pattern.Inner;
+        }
+
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.FragmentBit, 0, sizeof(Constants), &constants);
         table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
         table.vkCmdEndRendering.Invoke(commands);
@@ -246,5 +259,10 @@ internal sealed unsafe class OutputPass : IDisposable
         public uint HasUi;
         public float Headroom;
         public float PaperWhiteNits;
+        public uint HasPattern;
+        public float OuterNits;
+        public float InnerNits;
+        public float4 Outer;
+        public float4 Inner;
     }
 }

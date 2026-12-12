@@ -68,7 +68,8 @@ public sealed class PresentTests
     {
         const string title = nameof(The_swapchain_is_recreated_on_resize_and_on_an_HDR_mode_change);
         using var cache = new TemporaryFolder();
-        using var host = Start(title, cache);
+        var store = new InMemorySettingsStore();
+        using var host = Start(title, cache, store);
         var renderer = host.Game.Rendering;
         var swapchain = renderer.MainSwapchain;
         host.RunFrame(Step);
@@ -83,11 +84,15 @@ public sealed class PresentTests
             },
             "the swapchain follows the new window size");
 
-        // Forcing a mode the display lacks falls back to the next one down instead of failing.
+        // Forcing a mode the display lacks falls back to the next one down instead of failing. The player's settings
+        // apply at once and are what the settings file saves.
         generation = swapchain.Generation;
-        renderer.Hdr = HdrMode.Hdr10;
+        renderer.Settings = renderer.Settings with { Hdr = HdrMode.Hdr10, PaperWhiteNits = 240f, PeakNits = 600f };
         host.RunFrame(Step);
         Assert.Equal(generation + 1, swapchain.Generation);
+        Assert.Equal(600f, renderer.Output.PeakNits);
+        host.Game.Settings.Save();
+        Assert.Contains("\"Hdr\": \"Hdr10\"", store.Text, StringComparison.Ordinal);
 
         var presented = renderer.FramesPresented;
         host.RunFrame(Step);
@@ -95,16 +100,20 @@ public sealed class PresentTests
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    private static TestHost Start(string title, TemporaryFolder cache) => TestHost.Start(builder => builder
-        .UseClient()
-        .UsePlatform()
-        .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
-        .UseRendering(new RenderingOptions
-        {
-            NoBrutalSplash = "Engine test, not distributed",
-            MainWindow = new WindowOptions { Title = title, Size = new(640, 360) },
-            Validation = true,
-        }));
+    private static TestHost Start(string title, TemporaryFolder cache, InMemorySettingsStore? store = null) => TestHost.Start(builder =>
+    {
+        builder.SettingsStore = store;
+        builder
+            .UseClient()
+            .UsePlatform()
+            .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
+            .UseRendering(new RenderingOptions
+            {
+                NoBrutalSplash = "Engine test, not distributed",
+                MainWindow = new WindowOptions { Title = title, Size = new(640, 360) },
+                Validation = true,
+            });
+    });
 
     // The platform keeps SDL handles to itself; the test finds its window by its unique title.
     private static SdlWindow FindWindow(string title)

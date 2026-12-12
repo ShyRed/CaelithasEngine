@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
@@ -41,7 +42,7 @@ namespace CaelithasEngine.Rendering;
 public sealed unsafe partial class Renderer : IDisposable
 {
     private readonly ILogger _logger;
-    private readonly RenderingSettings _settings;
+    private readonly SettingsSection<RenderingSettings> _settings;
 
     // A cost, not game time: measured on the real clock even when a test fakes the app's TimeProvider.
     private readonly long _started = TimeProvider.System.GetTimestamp();
@@ -59,10 +60,11 @@ public sealed unsafe partial class Renderer : IDisposable
     private int _preparedGeneration;
     private bool _disposed;
 
-    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, RenderingSettings settings, ILogger logger)
+    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger)
     {
         _logger = logger;
-        _settings = settings;
+        _settings = section;
+        var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader]);
@@ -142,12 +144,42 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>The colour the scene clear pass fills the scene target with, in its units; black by default.</summary>
     public float4 ClearColor { get; set; } = new(0f, 0f, 0f, 1f);
 
-    /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame; save it in <see cref="RenderingSettings"/> to keep it.</summary>
+    /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame and keeps it in <see cref="Settings"/>.</summary>
     public HdrMode Hdr
     {
         get => MainSwapchain.Mode;
-        set => MainSwapchain.Mode = value;
+        set => Settings = Settings with { Hdr = value };
     }
+
+    /// <summary>The player's rendering settings, from the settings file's <c>RenderingSettings</c> section.</summary>
+    /// <remarks>
+    /// Setting them applies the HDR mode (recreating the swapchain), paper white, peak and tonemapper before the next
+    /// Frame, and keeps them in the section, so <c>game.Settings.Save()</c> writes them. A new
+    /// <see cref="RenderingSettings.Device"/> takes effect at the next start.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// renderer.Settings = renderer.Settings with { PaperWhiteNits = 240f };
+    /// game.Settings.Save();
+    /// </code>
+    /// </example>
+    public RenderingSettings Settings
+    {
+        get => _settings.Value;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _settings.Value = value;
+            MainSwapchain.Mode = value.Hdr;
+        }
+    }
+
+    /// <summary>A test pattern the final pass draws over the scene and the UI at absolute nits, for an HDR calibration Screen; null for none.</summary>
+    /// <remarks>
+    /// It holds for one Frame: the Frame takes it and clears it, so whatever sets it sets it every Frame, as a Screen's
+    /// <c>Draw</c> does, and the pattern goes away with the Screen. A value set while a Frame records shows in the next.
+    /// </remarks>
+    public CalibrationPattern? CalibrationPattern { get; set; }
 
     /// <summary>What the final pass encodes with now: the swapchain's encoding, paper white, peak and tonemapper.</summary>
     /// <remarks>Paper white and peak come from <see cref="RenderingSettings"/> when set, else from the window's display, else 203 and 1000 nits.</remarks>
@@ -156,15 +188,16 @@ public sealed unsafe partial class Renderer : IDisposable
         get
         {
             var display = MainWindow.Display;
-            var peak = _settings.PeakNits > 0 ? _settings.PeakNits : display.PeakNits > 0 ? display.PeakNits : 1000f;
-            var paper = _settings.PaperWhiteNits > 0 ? _settings.PaperWhiteNits : display.PaperWhiteNits > 0 ? display.PaperWhiteNits : 203f;
+            var settings = _settings.Value;
+            var peak = settings.PeakNits > 0 ? settings.PeakNits : display.PeakNits > 0 ? display.PeakNits : 1000f;
+            var paper = settings.PaperWhiteNits > 0 ? settings.PaperWhiteNits : display.PaperWhiteNits > 0 ? display.PaperWhiteNits : 203f;
             var encoding = MainSwapchain.Format.Encoding;
             if (encoding is OutputEncoding.Pq or OutputEncoding.ScRgb)
             {
                 paper = MathF.Min(paper, peak);
             }
 
-            return new OutputSettings(encoding, paper, peak, _settings.Tonemapper);
+            return new OutputSettings(encoding, paper, peak, settings.Tonemapper);
         }
     }
 
@@ -278,6 +311,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
+        _output.Pattern = CalibrationPattern;
+        CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
         _plan.Execute(ref recorder);
         MainSwapchain.EndFrame(frame);

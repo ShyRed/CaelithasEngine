@@ -16,6 +16,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |
 | [design/device-and-swapchain.md](design/device-and-swapchain.md) | Device check and order, VMA budget, BRUTAL binding coverage, swapchain synchronisation and recreation, validation (split out of rendering.md) |
 | [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, the final pass (AgX, UI composite, encodings), SDR fallback (split out of rendering.md) |
+| [design/hdr-checklist.md](design/hdr-checklist.md) | The manual check of real HDR output on Windows and Linux: UI at paper white, no clipping below peak, clean SDR fallback, and its results |
 | [design/render-graph.md](design/render-graph.md) | Render Phases, Render Plan compilation, barrier rules, the Frame, pooled targets, GPU timings (split out of rendering.md) |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
@@ -38,4 +39,4 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 - [plans/m0-slices.md](plans/m0-slices.md): each M0 slice in detail, with what it measured.
 - [plans/m1-first-light.md](plans/m1-first-light.md): the plan for milestone M1, its exit criterion and the slice table, and what research changed.
 - [plans/m1-slices.md](plans/m1-slices.md), [plans/m1-slices-rendering-and-ui.md](plans/m1-slices-rendering-and-ui.md), [plans/m1-slices-ui-kit.md](plans/m1-slices-ui-kit.md) and [plans/m1-slices-ui-and-sample.md](plans/m1-slices-ui-and-sample.md): each M1 slice in detail, with what it must research first.
-- [research/](research/): cited research behind the decisions. Claims tagged [M] still need checking against their source.
+- [research/](research/): cited research behind the decisions. Claims tagged [M] still need checking against their source. Among them, [research/hdr-calibration.md](research/hdr-calibration.md) (HDR calibration screens: step order, ranges, test patterns) and [research/settings-menus.md](research/settings-menus.md) (accessible settings: reduced motion, UI scale, confirm swap, rebinding) shaped the M1 sample's Settings.

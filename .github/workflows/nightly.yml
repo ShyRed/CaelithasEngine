@@ -81,6 +81,17 @@ jobs:
       - name: Report the time to first present
         if: always()
         run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the main menu Scripted Runs' durations
+        if: always()
+        run: grep -ho "[^>]*main menu Scripted Run by [A-Za-z]* took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      # The sample's screenshots in each Skin, for a person to look at, pass or fail.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kingdoms-screenshots
+          path: artifacts/screenshots/kingdoms/**
+          if-no-files-found: ignore
+          retention-days: 14
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

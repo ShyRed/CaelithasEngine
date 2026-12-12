@@ -20,12 +20,13 @@ public sealed unsafe partial class Ui
     internal int LongTextLineCount => _wrappedLines.Count;
 
     /// <summary>
-    /// Text too long for the Screen, such as a licence, in a scrolling area that fills the rest of the column. The
+    /// Text too long for the Screen, such as a licence, in a scrolling area that fills the rest of the column but one
+    /// row, which a Back button can use, since the mouse has no Back of its own. The
     /// area is one control: focused, up and down scroll it a line at a time, the right stick and Page Up and Page
     /// Down a page, and the mouse wheel scrolls it too.
     /// </summary>
     /// <remarks>
-    /// Draw it last on its Screen, and once: up and down move focus away only from the top or the end. The text is
+    /// Draw it once, last on its Screen or before one button: up and down move focus away only from the top or the end. The text is
     /// wrapped to the column again whenever it, the Skin or the UI scale changes, which allocates; a Frame that only
     /// scrolls allocates nothing.
     /// </remarks>
@@ -40,12 +41,13 @@ public sealed unsafe partial class Ui
 
         ImGui.SetCursorPosX(_columnX);
         var cursor = ImGui.GetCursorPos();
-        var height = MathF.Max(ImGui.GetWindowHeight() - cursor.Y - padding, 3f * lineHeight);
+        var below = Px(_skin.Metrics.RowHeight) + Px(_skin.Metrics.Spacing);
+        var height = MathF.Max(ImGui.GetWindowHeight() - cursor.Y - padding - below, 3f * lineHeight);
         var size = new float2(_columnWidth, height);
 
         // The focus twin is an invisible button under the area, so pads and keys reach it like any control.
         ImGui.InvisibleButton(label, in size, ImGuiButtonFlags.EnableNav);
-        var focused = Register(ControlKind.LongText, out var min, out var max);
+        var focused = Register(ControlKind.LongText, VisibleText(label), out var min, out var max);
         var palette = _skin.Palette;
         var rounding = Px(_skin.Metrics.Rounding);
         var drawList = ImGui.GetWindowDrawList();

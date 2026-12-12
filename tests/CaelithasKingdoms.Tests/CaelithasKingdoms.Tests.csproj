@@ -2,5 +2,11 @@
   <ItemGroup>
     <!-- The sample's rules, tested the way a game tests its own: TestHost, fake time, real systems. -->
     <ProjectReference Include="../../samples/CaelithasKingdoms/CaelithasKingdoms/CaelithasKingdoms.csproj" />
+    <!-- The game itself, for the Scripted Runs of its menus (Gpu). -->
+    <ProjectReference Include="../../samples/CaelithasKingdoms/CaelithasKingdoms.Game/CaelithasKingdoms.Game.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../CaelithasEngine.Rendering.Tests/Screenshots/PngImage.cs" Link="PngImage.cs" />
   </ItemGroup>
 </Project>

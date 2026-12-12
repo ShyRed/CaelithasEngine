@@ -11,6 +11,11 @@
     uint hasUi;           // 1 when a pass wrote the UI target
     float headroom;       // peak / paper white, at least 1
     float paperWhiteNits;
+    uint hasPattern;      // 1 to draw the calibration pattern over everything
+    float outerNits;      // the pattern's levels, absolute nits
+    float innerNits;
+    float4 outer;         // its blocks as (left, top, right, bottom) in uv
+    float4 inner;
 };
 
 [[vk::binding(0, 0)]] Sampler2D scene;   // linear Rec. 709, 1.0 = paper white
@@ -126,6 +131,22 @@ float4 fragmentMain(VertexOut input) : SV_Target
             float3 straight = layer.rgb / layer.a;
             float3 linear = float3(srgbDecode(straight.r), srgbDecode(straight.g), srgbDecode(straight.b));
             display = display * (1.0 - layer.a) + linear * layer.a;
+        }
+    }
+
+    // The calibration pattern: absolute nits outside the tonemapper, over the scene and the UI (OutputColor.EncodeNits).
+    if (hasPattern != 0)
+    {
+        float2 p = input.uv;
+        float paper = max(paperWhiteNits, 1.0);
+        if (all(p >= outer.xy) && all(p < outer.zw))
+        {
+            display = float3(max(outerNits, 0.0) / paper);
+        }
+
+        if (all(p >= inner.xy) && all(p < inner.zw))
+        {
+            display = float3(max(innerNits, 0.0) / paper);
         }
     }
 

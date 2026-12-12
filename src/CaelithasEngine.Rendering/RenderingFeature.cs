@@ -8,7 +8,7 @@ using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering;
 
-/// <summary>The player's rendering settings. Read from the settings file's <c>RenderingSettings</c> section.</summary>
+/// <summary>The player's rendering settings. Read from the settings file's <c>RenderingSettings</c> section; change them at run time with <see cref="Renderer.Settings"/>.</summary>
 public sealed record RenderingSettings
 {
     /// <summary>Whether to show HDR, and which kind. Defaults to <see cref="HdrMode.Auto"/>: HDR whenever the display offers it.</summary>
@@ -95,7 +95,7 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     /// <inheritdoc/>
     protected override void Start(GameContext game)
     {
-        var settings = game.Settings.Section(RenderingSettingsJson.Default.RenderingSettings).Value;
+        var settings = game.Settings.Section(RenderingSettingsJson.Default.RenderingSettings);
         var chosen = options ?? new RenderingOptions();
         if (!chosen.Validation && game.Args.Contains("--validation"))
         {

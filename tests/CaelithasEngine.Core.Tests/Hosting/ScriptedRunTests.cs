@@ -11,8 +11,9 @@ namespace CaelithasEngine.Core.Tests.Hosting;
 public sealed class ScriptedRunTests
 {
     // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions; a
-    // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. Every Frame
-    // moves fake time by one second.
+    // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. After
+    // --stop-on-jump, a jump stops the app, as a menu's Quit does: a last --press may end the run. Every Frame moves fake
+    // time by one second.
     [Theory]
     [InlineData("--press Key/Down --press Key/Space --capture a --wait 2 --capture b --quit --timeout 60", ExitCode.Passed, "F0, F1, F2 jump, F3, F4, a@5, F5, F6, F7, b@8, F8")]
     [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
@@ -22,6 +23,8 @@ public sealed class ScriptedRunTests
     [InlineData("--frames 2 --wait 1 --capture a", ExitCode.StepFailed, "F0, F1")]
     [InlineData("--wait 1 --frames 3", ExitCode.Passed, "F0, F1, F2")]
     [InlineData("--frames 2", ExitCode.Passed, "F0, F1")]
+    [InlineData("--stop-on-jump --press Key/Space", ExitCode.Passed, "F0 jump")]
+    [InlineData("--stop-on-jump --press Key/Space --wait 3", ExitCode.StepFailed, "F0 jump")]
     public void Run_ClientSteps_RunInOrderBeforeEachFrameAndEndWithTheirExitCode(string commandLine, ExitCode expected, string recorded)
     {
         var log = new List<string>();
@@ -93,13 +96,15 @@ public sealed class ScriptedRunTests
         {
             game.Client.Input.Push(OnFoot.Map);
             var broken = new StrongBox<bool>();
-            game.Client.Add(new RecordingSystem(log, broken));
+            var stopOnJump = new StrongBox<bool>();
+            game.Client.Add(new RecordingSystem(log, broken, stopOnJump));
             game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
             game.ScriptedRun.AddStep("--break", () => new BreakStep(broken));
+            game.ScriptedRun.AddStep("--stop-on-jump", () => new BreakStep(stopOnJump));
         }
     }
 
-    private sealed class RecordingSystem(List<string> log, StrongBox<bool> broken) : IFrameSystem
+    private sealed class RecordingSystem(List<string> log, StrongBox<bool> broken, StrongBox<bool> stopOnJump) : IFrameSystem
     {
         public void Frame(in FrameContext frame)
         {
@@ -109,15 +114,21 @@ public sealed class ScriptedRunTests
             }
 
             log.Add($"F{frame.Frame}{(frame.Input.Pressed(OnFoot.Jump) ? " jump" : "")}");
+            if (stopOnJump.Value && frame.Input.Pressed(OnFoot.Jump))
+            {
+                frame.Game.RequestStop();
+            }
+
             ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
         }
     }
 
-    private sealed class BreakStep(StrongBox<bool> broken) : IScriptedStep
+    // Sets a flag and is done.
+    private sealed class BreakStep(StrongBox<bool> flag) : IScriptedStep
     {
         public StepStatus Advance()
         {
-            broken.Value = true;
+            flag.Value = true;
             return StepStatus.Done;
         }
     }

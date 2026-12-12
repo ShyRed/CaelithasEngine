@@ -7,9 +7,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasKingdoms.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../CaelithasKingdoms/CaelithasKingdoms.csproj" />
     <ProjectReference Include="../../../src/CaelithasEngine/CaelithasEngine.csproj" />
     <ProjectReference Include="../../../src/CaelithasEngine.Editor/CaelithasEngine.Editor.csproj" />
     <ProjectReference Include="../../../src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />
+    <!-- The engine's analyzers, as a game gets them from the package: CE0008 keeps the Screens on the UI kit. -->
+    <ProjectReference Include="../../../src/CaelithasEngine.Generators/CaelithasEngine.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
   </ItemGroup>
 </Project>

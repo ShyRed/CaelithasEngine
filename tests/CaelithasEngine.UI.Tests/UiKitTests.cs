@@ -1,7 +1,11 @@
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
+using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Output;
+using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.UI.Tests;
 
@@ -24,6 +28,16 @@ public sealed class UiKitTests : IDisposable
         Gamepad,
         Keyboard,
         Mouse,
+    }
+
+    public enum Capture
+    {
+        PadButton,
+        PadButtonOfAnotherAction,
+        Key,
+        Click,
+        EscapeCancels,
+        StartCancels,
     }
 
     public enum SideInput
@@ -207,7 +221,7 @@ public sealed class UiKitTests : IDisposable
             (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab, MathF.Round(_menu.Gamma, 3)));
     }
 
-    // Rule 10: a menu Frame with every control, a tooltip, a cached prompt and an open dropdown allocates nothing.
+    // Rule 10: a menu Frame with every control, a tooltip, a cached prompt, a rebinding row and an open dropdown allocates nothing.
     [Fact]
     public void MenuFrame_AllocatesNothing()
     {
@@ -255,11 +269,157 @@ public sealed class UiKitTests : IDisposable
         Assert.Empty(_host.Recorder.Problems);
     }
 
+    // A rebinding row listens for the next input of its slot's family once activated, and binds it. An input another
+    // Action of the Map uses swaps the two. Escape and Start cancel without the Screen seeing a Back, and focus returns
+    // to the row either way.
+    [Theory]
+    [InlineData(Capture.PadButton, "Key/F1", "PadButton/LeftShoulder", "PadButton/West")]
+    [InlineData(Capture.PadButtonOfAnotherAction, "Key/F1", "PadButton/West", "PadButton/North")]
+    [InlineData(Capture.Key, "Key/J", "PadButton/North", "PadButton/West")]
+    [InlineData(Capture.Click, "MouseButton/Left", "PadButton/North", "PadButton/West")]
+    [InlineData(Capture.EscapeCancels, "Key/F1", "PadButton/North", "PadButton/West")]
+    [InlineData(Capture.StartCancels, "Key/F1", "PadButton/North", "PadButton/West")]
+    public void Rebinding_ActivatedThenAnInput_BindsItSwapsAConflictOrCancels(Capture capture, string helpKeys, string helpPad, string hintPad)
+    {
+        var settings = _host.Control(ControlKind.Button, 1);
+        _host.Click((settings.Min + settings.Max) / 2f);
+        var pad = capture is Capture.PadButton or Capture.PadButtonOfAnotherAction or Capture.StartCancels;
+        var row = _host.Control(ControlKind.Rebinding, pad ? 1 : 0);
+        var changes = _menu.Child.Changes;
+
+        if (capture == Capture.Click)
+        {
+            _host.Click((row.Min + row.Max) / 2f);
+            _host.Click((row.Min + row.Max) / 2f);
+        }
+        else
+        {
+            _host.Ui.FocusForTest(row.Id);
+            _host.RunFrame();
+            Press(pad ? PadButton.South : Key.Enter);
+            var listening = _host.Input.ListenState;
+            Press(capture switch
+            {
+                Capture.PadButton => PadButton.LeftShoulder,
+                Capture.PadButtonOfAnotherAction => PadButton.West,
+                Capture.Key => Key.J,
+                Capture.EscapeCancels => Key.Escape,
+                _ => PadButton.Start,
+            });
+            Assert.Equal(ListenState.Listening, listening);
+        }
+
+        _host.RunFrame();
+
+        Assert.Same(_menu.Child, _host.Ui.Current);
+        Assert.Equal(ListenState.Idle, _host.Input.ListenState);
+        Assert.Equal(row.Id, _host.Ui.FocusedControl);
+        Assert.Equal(
+            (helpKeys, helpPad, hintPad, capture is Capture.EscapeCancels or Capture.StartCancels ? 0 : 1),
+            (Bound(Menu.Help, DeviceFamily.KeyboardMouse), Bound(Menu.Help, DeviceFamily.Gamepad), Bound(Menu.Hint, DeviceFamily.Gamepad), _menu.Child.Changes - changes));
+    }
+
+    // Scripted Runs name controls by what they show: --point puts the pointer on one, for runs by mouse alone, and
+    // --expect-focus fails the run unless focus is on the named control. No pad is connected: a scripted pad's input
+    // counts as a pad, as on a CI machine.
+    [Theory]
+    [InlineData("--point Settings --press MouseButton/Left --point Done --quit", ExitCode.Passed, true)]
+    [InlineData("--expect-focus Game --press Key/Down --expect-focus Play --quit", ExitCode.Passed, false)]
+    [InlineData("--expect-focus Game --press PadButton/DPadDown --expect-focus Play --quit", ExitCode.Passed, false)]
+    [InlineData("--press Key/Down --expect-focus Quit --quit", ExitCode.StepFailed, false)]
+    [InlineData("--point Credits --quit", ExitCode.StepFailed, false)]
+    public void ScriptedRun_UiSteps_FindControlsByTheirText(string commandLine, ExitCode expected, bool childShown)
+    {
+        var menu = new Menu();
+        using var host = new UiTestHost(maps: [Menu.Map], args: commandLine.Split(' '));
+        host.Ui.Show(menu);
+
+        var exitCode = host.Run();
+
+        Assert.Equal((expected, childShown), ((ExitCode)exitCode, ReferenceEquals(host.Ui.Current, menu.Child)));
+    }
+
+    // The player's UI settings are saved through AppSettings and are back in the next run, so the Settings Screen
+    // only sets them. A Skin the game no longer offers falls back to its first, and the first is saved as none.
+    [Fact]
+    public void Settings_SetOnTheKit_AreBackInTheNextRun()
+    {
+        var store = new InMemorySettingsStore();
+        using (var first = new UiTestHost(settings: store))
+        {
+            first.Ui.Skin = Skin.Light;
+            first.Ui.Scale = 1.5f;
+            first.Ui.SwapConfirmAndBack = true;
+            first.Ui.ReducedMotion = true;
+            first.Ui.PadGlyphs = GlyphFamily.PlayStation;
+            first.Settings.Save();
+        }
+
+        (string, float, bool, bool, GlyphFamily?) restored;
+        using (var second = new UiTestHost(settings: store))
+        {
+            restored = (second.Ui.Skin.Name, second.Ui.Scale, second.Ui.SwapConfirmAndBack, second.Ui.ReducedMotion, second.Ui.PadGlyphs);
+        }
+
+        store.Text = store.Text!.Replace("\"Light\"", "\"Sepia\"", StringComparison.Ordinal);
+        using var third = new UiTestHost(settings: store);
+        var fallback = (third.Ui.Skin, third.Ui.Scale);
+
+        // Back on the default Skin, the file no longer names one.
+        third.Ui.Skin = Skin.Dark;
+        third.Settings.Save();
+
+        Assert.Equal(("Light", 1.5f, true, true, (GlyphFamily?)GlyphFamily.PlayStation), restored);
+        Assert.Equal((Skin.Dark, 1.5f), fallback);
+        Assert.DoesNotContain("\"Skin\"", store.Text, StringComparison.Ordinal);
+    }
+
+    // The calibration Screen sets peak against a pattern at absolute nits, then paper white, each applied at once and
+    // kept at most half the peak. Without HDR it explains, draws no pattern, and its Back button leaves.
+    [Fact]
+    public void HdrCalibration_SetsPeakAgainstAPatternThenPaperWhite_AndExplainsWithoutHdr()
+    {
+        var hdr = new FakeHdrDisplay(OutputEncoding.Pq);
+        var screen = new HdrCalibrationScreen(hdr);
+        _host.Ui.Show(screen);
+        _host.RunFrames(2);
+        _host.Tap(Key.Right);
+        var peak = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits, hdr.Pattern);
+
+        _host.Tap(Key.Down);
+        _host.Tap(Key.Enter);
+        hdr.Pattern = null;
+        _host.Tap(Key.Left);
+        var paperWhite = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits, hdr.Pattern);
+        var systemValues = _host.Control(ControlKind.Button, 1);
+        _host.Click((systemValues.Min + systemValues.Max) / 2f);
+        var cleared = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits);
+
+        var sdr = new FakeHdrDisplay(OutputEncoding.Srgb);
+        _host.Ui.Show(new HdrCalibrationScreen(sdr));
+        _host.RunFrames(2);
+        var sdrControls = _host.Ui.Controls.Length;
+        _host.Tap(Key.Enter);
+
+        Assert.Equal((1050f, 203f), (peak.PeakNits, peak.PaperWhiteNits));
+        var pattern = Assert.NotNull(peak.Pattern);
+        Assert.Equal((10000f, 1050f), (pattern.OuterNits, pattern.InnerNits));
+        Assert.True(pattern.Outer.X >= 0f && pattern.Outer.Z <= 1f && pattern.Outer.X < pattern.Inner.X && pattern.Inner.Z < pattern.Outer.Z
+            && pattern.Outer.Y < pattern.Inner.Y && pattern.Inner.W < pattern.Outer.W, $"The inner block {pattern.Inner} is not inside {pattern.Outer}.");
+        Assert.Equal((1050f, 200f, (CalibrationPattern?)null), paperWhite);
+        Assert.Equal((0f, 0f), cleared);
+        Assert.Equal((1, (CalibrationPattern?)null), (sdrControls, sdr.Pattern));
+        Assert.Same(screen, _host.Ui.Current);
+    }
+
     public void Dispose() => _host.Dispose();
 
     private static object[] Directions(Device device) => device == Device.Gamepad
         ? [PadButton.DPadUp, PadButton.DPadDown, PadButton.DPadLeft, PadButton.DPadRight]
         : [Key.Up, Key.Down, Key.Left, Key.Right];
+
+    private string Bound(ButtonAction action, DeviceFamily family) =>
+        _host.Input.BindingAt(new BindingSlot(action, family, 0)).ToString();
 
     private void Press(object input)
     {
@@ -277,7 +437,8 @@ public sealed class UiKitTests : IDisposable
     private sealed class Menu : IScreen
     {
         public static readonly ActionMap Map = new("Menu");
-        private static readonly ButtonAction Help = new(Map, "Help", Key.F1, PadButton.North);
+        public static readonly ButtonAction Help = new(Map, "Help", Key.F1, PadButton.North);
+        public static readonly ButtonAction Hint = new(Map, "Hint", Key.H, PadButton.West);
         private static readonly string[] Tabs = ["Game", "Audio"];
         private static readonly string[] Qualities = ["Low", "Medium", "High"];
         private static readonly string[] Saves = ["Autosave", "Before the gate", "Harbour"];
@@ -323,6 +484,7 @@ public sealed class UiKitTests : IDisposable
             ui.Slider("Gamma", ref _gamma, 0f, 1f, 0.3f);
             ui.Dropdown("Quality", ref _quality, Qualities);
             ui.List("Saves", ref _save, Saves, rows: 3);
+            ui.Rebinding("Help", new BindingSlot(Help, DeviceFamily.KeyboardMouse, 0));
             if (ui.Button("Quit"))
             {
                 ui.Open(Quit);
@@ -338,11 +500,32 @@ public sealed class UiKitTests : IDisposable
 
     private sealed class Child : IScreen
     {
+        public int Changes { get; private set; }
+
         public void Draw(Ui ui)
         {
             ui.Title("Settings");
             ui.Text("Nothing here yet.");
             ui.Button("Done");
+            if (ui.Rebinding("Help##keys", new BindingSlot(Menu.Help, DeviceFamily.KeyboardMouse, 0))
+                | ui.Rebinding("Help##pad", new BindingSlot(Menu.Help, DeviceFamily.Gamepad, 0)))
+            {
+                Changes++;
+            }
         }
     }
+    private sealed class FakeHdrDisplay(OutputEncoding encoding) : IHdrDisplay
+    {
+        public RenderingSettings Settings { get; set; } = new();
+
+        // As the renderer does: the settings when set, else the display's own values.
+        public OutputSettings Output => new(
+            encoding,
+            Settings.PaperWhiteNits > 0f ? Settings.PaperWhiteNits : 203f,
+            Settings.PeakNits > 0f ? Settings.PeakNits : 1000f,
+            Settings.Tonemapper);
+
+        public CalibrationPattern? Pattern { get; set; }
+    }
+
 }
