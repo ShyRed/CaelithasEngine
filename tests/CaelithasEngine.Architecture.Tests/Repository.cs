@@ -109,6 +109,21 @@ internal static class Repository
     public static IReadOnlyList<ProvenanceEntry> ReadProvenance(string enginePackage) =>
         AssetFolder(enginePackage) is { } folder ? ReadProvenanceIn(folder) : [];
 
+    /// <summary>
+    /// The SHA-256 a Git LFS pointer file names (its <c>oid sha256:</c> line), or null when the file holds real content.
+    /// </summary>
+    public static string? LfsPointerOid(string path)
+    {
+        const string Header = "version https://git-lfs.github.com/spec/v1";
+        const string Oid = "oid sha256:";
+        if (new FileInfo(path).Length > 1024 || !File.ReadAllText(path).StartsWith(Header, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return File.ReadLines(path).FirstOrDefault(l => l.StartsWith(Oid, StringComparison.Ordinal))?[Oid.Length..];
+    }
+
     /// <summary>The Provenance entries in a folder's provenance.json, or none.</summary>
     public static IReadOnlyList<ProvenanceEntry> ReadProvenanceIn(string folder)
     {

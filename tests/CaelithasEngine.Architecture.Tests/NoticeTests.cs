@@ -147,7 +147,8 @@ public sealed class NoticeTests
                 problems.Add($"{entry.Path}: a third-party Asset records its sha256");
             }
 
-            if (entry.Sha256 is { } sha && !string.Equals(sha, Hash(file), StringComparison.OrdinalIgnoreCase))
+            // A checkout without Git LFS holds pointer files; a pointer's oid is the SHA-256 of the content it stands for.
+            if (entry.Sha256 is { } sha && !string.Equals(sha, Repository.LfsPointerOid(file) ?? Hash(file), StringComparison.OrdinalIgnoreCase))
             {
                 problems.Add($"{entry.Path}: its bytes no longer match the sha256 in its Provenance");
             }

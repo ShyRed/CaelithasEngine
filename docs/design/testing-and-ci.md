@@ -88,6 +88,7 @@ Rules:
 - **NuGet audit warnings stay warnings in normal builds** and fail only in the nightly audit job. Otherwise one new advisory would turn every PR red at once.
 - **Real GPUs** stay out of CI for now. A self-hosted GPU runner is added only when lavapipe misses real bugs.
 - **Trusted Publishing setup** is one-time and manual: a nuget.org policy naming this repository, `release.yml` and the `release` environment, plus a `NUGET_USER` repository variable. The steps are at the top of `release.yml`.
+- **Git LFS** holds a sample's source Assets: `.glb`, `.bin`, `.png`, `.jpg`, `.ogg` and `.ktx2` under `samples/*/assets/` (`.gitattributes`). Nothing else uses LFS, and engine Assets embedded in packages stay in plain git. Jobs check out pointer files. `NoticeTests` checks Provenance against a pointer's oid, which is the content's SHA-256. Only `ci.yml`'s `lfs-assets` job fetches the content (`git lfs pull`, then `fsck`), with `.git/lfs` cached on the list of oids. `Cook --check` (M2 slice 8b) will fetch the same way.
 - **SourceLink** is on. It needs the .NET 11 SDK, the first to accept SHA-256 commit ids ([ADR 0016](../adr/0016-target-dotnet-11.md), [ci-cd.md](../research/ci-cd.md#5-sourcelink-on-sha-256-repos)).
 
 ## Open questions
