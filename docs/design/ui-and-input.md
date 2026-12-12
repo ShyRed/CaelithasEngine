@@ -9,7 +9,7 @@ A game gets one UI toolkit for the **Editor** and for its own screens: Dear ImGu
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Toolkit | Dear ImGui docking branch plus a UI kit ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)) | One toolkit for Editor and game |
-| Renderer | Our own ImGui renderer: dynamic rendering, HDR paper-white | BRUTAL's backend needs a render pass and caps at SDR white |
+| Renderer | Our own ImGui renderer: dynamic rendering, bindless textures, UI composited at paper white by the final pass | BRUTAL's backend needs a render pass and caps at SDR white |
 | Skin | Palette + metrics + fonts. Light, Dark, High Contrast ship | Editor is usable bright or dark out of the box |
 | Styling | Screens never push styles, colours or sizes | Pad focus and readability come free |
 | Platform | SDL3 through BRUTAL's bindings ([ADR 0020](../adr/0020-sdl3-for-platform.md)) | Pad types and IME placement; GLFW has neither |
@@ -58,7 +58,7 @@ Built in M1 (`CaelithasEngine.Core.Actions`; mechanics in the XML docs of `Playe
 - **Skin** = palette + metrics (spacing, radii, row heights, focus ring width) + fonts. Ships as Light, Dark and High Contrast. A game supplies its own Skin as one C# object; the Editor uses the user's pick, default Dark.
 - The kit exposes `Ui.Button`, `Ui.Toggle`, `Ui.Slider`, `Ui.Dropdown`, `Ui.List`, `Ui.Dialog`, `Ui.Tooltip`, `Ui.Tabs`, `Ui.Prompt` and others. Each is a custom ImGui control that draws from the Skin and registers a **focus twin** for pad navigation. A **Screen** is a type that implements `IScreen`; raw `ImGui.*` calls inside one are flagged by `CE0008`.
 - Art is optional: Skins draw with flat shapes by default; a Skin may add nine-slice textures for panels and buttons.
-- Colours are authored in sRGB and converted to linear once at Skin load.
+- Colours are authored in sRGB and stay sRGB: the UI target is sRGB-encoded and the final pass linearises it ([imgui-renderer.md](imgui-renderer.md#colour)).
 
 ### Usability rules
 
@@ -77,7 +77,7 @@ The kit enforces these, and the gallery CLI checks them.
 
 ### Fonts and scale
 
-Font sizes are pre-baked at start for the sizes the Skin names (unbaked sizes stall the GPU on an atlas upload). UI scale is `Auto` (from display DPI and window height) or manual, from 75% to 200%. Digits use fixed advance so changing numbers do not shake layout. Fallback fonts cover CJK and symbols on demand; the atlas grows on a worker, never on the frame.
+The sizes the Skin names are baked when the Skin loads: ImGui 1.92 rasterises a size's first use on the main thread and uploads it in that Frame. UI scale is `Auto` (from display DPI and window height) or manual, from 75% to 200%. Digits use fixed advance so changing numbers do not shake layout. Fallback fonts cover CJK and symbols on demand, in the same dynamic atlas.
 
 ### Strings and localisation
 
@@ -85,7 +85,7 @@ Engine string tables are UTF-8 files with plural forms, loaded as **Assets**, ke
 
 ### Our ImGui renderer
 
-Dynamic rendering (no render pass), one pipeline set, vertex and index data in persistent mapped buffers per frame in flight, scissor per command. UI is composited at the **paper-white** level the HDR settings give, so UI never exceeds it unless a widget asks (a bright marker may go to 2x). Skin colours are linear, converted from sRGB once. In SDR the same path runs with paper-white 1.0. The renderer reads the HDR state from Rendering ([rendering.md](rendering.md)).
+Dynamic rendering (no render pass), persistent mapped buffers per frame in flight, bindless textures through ImGui 1.92's texture protocol, and uploads that never idle the queue. The UI is built inside the UI pass, so Feature order does not matter. The final pass composites it at **paper white**, in SDR and HDR alike. Input comes through a thin adapter over the Platform and the Frame's device events. Design, colour, textures, input and tests: [imgui-renderer.md](imgui-renderer.md).
 
 ### Multi-viewport
 
@@ -137,8 +137,8 @@ void Draw(Ui ui, SettingsScreen s)
 ## Gotchas we design around
 
 - BRUTAL's ImGui bindings pass the text of `BulletText`, `LabelText`, `TextWrapped`, `TextColored`, `SetTooltip` and the like to printf as its format; of the plain text calls, `Text` is the unformatted one. The kit shows text through `Text` or a literal `"%s"` format. `CE0005` flags any other text passed to the raw calls, so chat, names and model output never become a format.
-- ImGui colours are sRGB; feeding them to a linear target looks washed out. Convert once at Skin load.
-- Unbaked font sizes stall the GPU. Bake the Skin's sizes at start.
+- ImGui colours are sRGB; feeding them to a linear target looks washed out. The UI target is sRGB-encoded, so they go in unconverted.
+- A font size's first use rasterises glyphs on the main thread in that Frame. Bake the Skin's sizes when it loads.
 - Hover moving pad focus makes menus jump. Mouse movement only sets focus on actual mouse input, never while a pad stick is active.
 - Steam Input shows the game an Xbox pad. SDL3 reads Steam's real type, so call `SteamAPI_InitEx` before `SDL_Init`.
 - Window focus loss leaves keys "held". Actions release all held inputs on focus loss.
@@ -151,7 +151,7 @@ Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw
 
 - Resolved by the SDL3 spike (slice 1a): SDL3 is the default ([ADR 0020](../adr/0020-sdl3-for-platform.md)). It typed every pad tried correctly; our ImGui adapter is 273 lines with no AOT warnings. HDR values follow [hdr-output.md](hdr-output.md#paper-white-and-peak), not SDL3.
 - The Editor's floating windows need ImGui's platform-window hooks on SDL3. Write them in the Editor milestone.
-- Is 0.2 ms GPU realistic with a multi-window Editor? Measure on the Preview scenes.
+- Is 0.2 ms GPU realistic with a multi-window Editor? The demo window takes about 5 µs on an RTX 5090 (slice 8); measure on the Preview scenes.
 - VR panel resolution and legibility on target headsets.
 - Which interaction profiles ship with tested default Bindings in v1?
 

@@ -15,5 +15,6 @@ internal static class BenchmarkCatalog
         new AssetCacheHit(),
         new ShaderColdStart(),
         new ShaderWarmStart(),
+        new ImGuiDemoFrame(),
     ];
 }

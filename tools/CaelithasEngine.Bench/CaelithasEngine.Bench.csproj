@@ -9,5 +9,7 @@
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
     <!-- The shader benchmarks compile with Slang, a CPU compiler: no GPU or window is opened. -->
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <!-- The UI benchmark runs Dear ImGui headless on the fake platform: no GPU or window either. -->
+    <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
   </ItemGroup>
 </Project>

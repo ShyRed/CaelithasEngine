@@ -17,6 +17,11 @@
         "resolved": "2026.10.2",
         "contentHash": "Wqx84lnwuq2njBXjdV3QgcADfsC/ma/XFc03vc1FQUO6Lf+8/bMu0+AjotLQhOboi38O+VRJPmHdoa1LCR+r7g=="
       },
+      "Ahwoo.BRUTAL.ImGui.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "O2Zyy6T7Rg1Qa53zLIQ8n/IkpBeyb+fAAnUQZ8EeZhmwiIU4ssdSAPOCQJogZiMqLvF3NB6BcjpJERwS4H8b/w=="
+      },
       "Ahwoo.BRUTAL.Jolt.Native": {
         "type": "Transitive",
         "resolved": "2026.10.4",
@@ -197,6 +202,13 @@
           "CaelithasEngine.Procedural": "[1.0.0, )"
         }
       },
+      "caelithasengine.ui": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.ImGui": "[2026.10.3, )",
+          "CaelithasEngine.Rendering": "[1.0.0, )"
+        }
+      },
       "caelithasengine.universe": {
         "type": "Project",
         "dependencies": {
@@ -242,6 +254,21 @@
           "Ahwoo.BRUTAL.Texture": "2026.10.3"
         }
       },
+      "Ahwoo.BRUTAL.ImGui": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "USCy09GwYrVpfHZFiLftdCnzFiSzeNg618OV2MIADBlf72oNJ3I3M7XEPXCfqXHWx+QR8hn3jXoGkc13knmbFw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.ImGui.Native": "2026.10.3",
+          "Ahwoo.BRUTAL.Localization": "2026.10.3",
+          "Ahwoo.BRUTAL.Memory": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2",
+          "CommunityToolkit.HighPerformance": "8.4.2"
+        }
+      },
       "Ahwoo.BRUTAL.Interop": {
         "type": "CentralTransitive",
         "requested": "[2026.10.2, )",
@@ -275,6 +302,16 @@
           "Ahwoo.BRUTAL.Core": "2026.10.4",
           "Ahwoo.BRUTAL.Ktx.Native": "2026.10.2",
           "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Localization": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "sK6FmyAXwSxrvvHfYTe10TnKoJBMl72EdzqjmKJteiQ2XTUrclZ1nkiVolk/JvBltlaQH4HhiP7b3L3zvWbqkw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3"
         }
       },
       "Ahwoo.BRUTAL.Logging": {

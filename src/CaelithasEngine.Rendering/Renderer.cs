@@ -11,6 +11,7 @@ using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Timings;
+using CaelithasEngine.Rendering.Ui;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
@@ -51,6 +52,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly GraphPass _outputPass = null!;
     private readonly ScreenshotReadback _screenshots = null!;
     private GraphPass? _screenshotPass;
+    private readonly CompiledShader _uiShader = null!;
+    private UiPass? _ui;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
@@ -62,7 +65,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _settings = settings;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shader = new ShaderCompiler([engineAssets], assets.Cache, logger).Compile(OutputPass.Shader);
+        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader]);
+        var shader = shaders[0];
+        _uiShader = shaders[1];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -203,6 +208,27 @@ public sealed unsafe partial class Renderer : IDisposable
         return _screenshots.Take(path);
     }
 
+    /// <summary>Adds the UI pass, which builds <paramref name="source"/>'s UI each Frame and draws it into <see cref="UiTarget"/>.</summary>
+    /// <remarks>
+    /// The pass runs at <see cref="RenderPhase.Ui"/>, so the UI is built after the scene passes were recorded, whatever
+    /// order Features started in. Its textures are bindless: the index a draw names is a slot in the pass's sampled-image
+    /// table. Remove the returned pass from <see cref="Graph"/> to stop drawing UI.
+    /// </remarks>
+    /// <returns>The UI pass in <see cref="Graph"/>.</returns>
+    /// <exception cref="InvalidOperationException">The renderer already draws a UI source.</exception>
+    public GraphPass AddUi(IUiSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_ui is not null)
+        {
+            throw new InvalidOperationException("The renderer already draws a UI source. Draw every UI through the one source, such as Dear ImGui's.");
+        }
+
+        _ui = new UiPass(Gpu, _uiShader, _pipelineCache.Handle, UiTarget, source);
+        return Graph.AddPass("ui", RenderPhase.Ui, UiPass.Record, _ui).Use(UiTarget, ResourceAccess.ColorWrite);
+    }
+
     /// <summary>Waits for the GPU, stores the pipeline cache, then closes the graph's targets, the swapchain, the device and the window.</summary>
     public void Dispose()
     {
@@ -216,6 +242,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _pipelineCache.Save();
         _screenshots.Dispose();
         _output.Dispose();
+        _ui?.Dispose();
         _targets.Dispose();
         Timings.Dispose();
         _pipelineCache.Dispose();

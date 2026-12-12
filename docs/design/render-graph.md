@@ -26,7 +26,7 @@ A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, sta
 - **Handed over each Frame** (`HandedOverEachFrame`, the swapchain image): a semaphore orders it after its last user, so each Frame starts from the declared entry state. The swapchain enters undefined at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`.
 - **Kept across Frames** (the default, such as a history buffer or an uploaded texture): it is treated like a target. Each Frame's first use waits on the previous Frame's last use. It must enter and leave in the same defined layout, or `Import` throws. Its entry stage covers the producer before the first Frame. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
 
-The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). Slice 8 adds the UI pass at `RenderPhase.Ui`; slice 12 adds the screenshot pass at `RenderPhase.Capture` ([below](#screenshots)).
+The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). `Renderer.AddUi` adds the `ui` pass at `RenderPhase.Ui`, which builds the UI while it records ([imgui-renderer.md](imgui-renderer.md)); slice 12 adds the screenshot pass at `RenderPhase.Capture` ([below](#screenshots)), so screenshots include the UI.
 
 ## Barrier rules
 
