@@ -170,7 +170,8 @@ internal sealed class Prompt
 // has entries of its own. A layout change clears it; a rebind rebuilds the prompts that read the old Binding.
 internal sealed class PromptCache(PlayerInput input, IPlatform platform)
 {
-    // Far more than a game's prompts: past it, text built per Frame would grow the cache without end.
+    // Far more than a game's prompts: past it, text built per Frame would grow the cache without end. Ui.Prompt's
+    // docs state it.
     private const int Limit = 1024;
 
     private readonly Dictionary<Key, Prompt> _prompts = [];

@@ -45,6 +45,11 @@ public sealed unsafe partial class Ui
     /// The first use of a text in a family formats it; later Frames draw it from a cache and allocate nothing. Keycaps
     /// follow the keyboard layout and rebinds at once. Pass the translated text: each language's string is cached apart.
     /// </para>
+    /// <para>
+    /// Take prompt text from a fixed set, such as constants or a string table, never text built per Frame. The cache
+    /// holds 1024 entries, one per text, family and swap setting; at that limit it clears, and every prompt formats
+    /// and allocates again.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>

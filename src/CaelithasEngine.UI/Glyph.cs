@@ -8,6 +8,8 @@ namespace CaelithasEngine.UI;
 /// The kit draws every Glyph itself, in the Skin's colours, from shapes that name buttons the way the pad does: never
 /// a console logo, wordmark or official colour (research/glyphs.md). Face buttons are positional, as SDL3 labels them,
 /// so the bottom button is A in <see cref="Xbox"/>, the cross in <see cref="PlayStation"/> and B in <see cref="Switch"/>.
+/// Xbox is a trademark of Microsoft, PlayStation of Sony Interactive Entertainment and Nintendo Switch of Nintendo.
+/// CaelithasEngine is not affiliated with them; the names only say which pads a family's shapes match.
 /// </remarks>
 public enum GlyphFamily : byte
 {
