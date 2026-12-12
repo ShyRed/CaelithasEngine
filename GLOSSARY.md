@@ -265,7 +265,7 @@ How far a Bench measurement typically strays from its median, as a fraction. A d
 _Avoid_: margin of error, tolerance
 
 **Skin**:
-A complete visual theme for engine UI. The engine ships Light, Dark and High Contrast.
+A complete visual theme for engine UI: palette, metrics and font. The engine ships Light and Dark; High Contrast is designed.
 _Avoid_: theme (in code), style
 
 **Screen**:
@@ -295,6 +295,10 @@ _Avoid_: control scheme, device type
 **Device Input**:
 One physical input of a device: a key by its position, a button, a stick, a stick direction, a trigger, mouse motion or the wheel. Platform reports their changes as `DeviceEvent` values.
 _Avoid_: control (a control is a UI widget), raw input
+
+**Active Device**:
+The kind of device the player used last in the UI: mouse, keyboard or gamepad. It hides the cursor unless it is the mouse, and Glyphs follow it. Small stick drift and mouse nudges do not change it.
+_Avoid_: input mode (that sounds like the Context Stack), last device
 
 **Glyph**:
 The icon of the key or button currently bound to an Action, matching the device in use.

@@ -21,7 +21,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
 | [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |
-| [design/ui-and-input.md](design/ui-and-input.md) | Actions, Glyphs, UI kit and Skins, usability rules, multi-window |
+| [design/ui-and-input.md](design/ui-and-input.md) | Actions, Glyphs, strings, multi-window, VR input |
+| [design/ui-kit.md](design/ui-kit.md) | Screens and controls, Skins, focus and the Active Device, fonts and scale, usability rules, contrast (split out of ui-and-input.md) |
 | [design/imgui-renderer.md](design/imgui-renderer.md) | Our Dear ImGui renderer: the UI pass, colour, the 1.92 texture protocol, the platform adapter, headless tests (split out of ui-and-input.md) |
 | [design/platform.md](design/platform.md) | Windows, displays, devices, key labels, text input, focus loss, the contract suite (split out of ui-and-input.md) |
 | [design/gameplay.md](design/gameplay.md) | Pathfinding, Dialogue, Stats, interaction, inventory, behaviour, saves |

@@ -1,0 +1,83 @@
+# UI kit and Skins
+
+Status: kit, Light and Dark Skins built (M1 slice 9); High Contrast Skin, Glyphs, prompts, hold-to-confirm and the on-screen keyboard designed · Package: `CaelithasEngine.UI` (`Ui`, `IScreen`, `Skin`, `Dialog`)
+
+A game's screens and the Editor draw through one kit on Dear ImGui. The **Skin** owns every colour, size and font, so a Screen only says what is on it. Every control works with mouse, keyboard and gamepad. Mechanics are in the XML docs of `Ui`, `Skin` and `Dialog`; input below the kit is in [ui-and-input.md](ui-and-input.md), the renderer in [imgui-renderer.md](imgui-renderer.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Screens | A **Screen** implements `IScreen.Draw(Ui)`. `Ui.Show` pushes one and `Ui.Back` pops it | One place to restore focus. `CE0008` flags raw `ImGui.*` calls inside a Screen |
+| Controls | `Title`, `Text`, `Button`, `Toggle`, `Slider`, `Dropdown`, `List`, `Tabs`, `Tooltip`, `Dialog`. Each is a full-width row in one column | Every row is a nav item, so the focus graph is a column and stays simple |
+| Skin | Palette, metrics in px at 18 px body text, and a font. Light and Dark ship. Dark is the default | Readable bright or dark out of the box |
+| Body font | Noto Sans Regular v2.015, SIL OFL 1.1 ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)) | Latin, Greek and Cyrillic, tabular digits, no Reserved Font Name |
+| Rasterizer | Dear ImGui's built-in stb_truetype | FreeType works under NativeAOT but adds 1 MB of natives and a credit, for hinting we do not need at 18 px and up ([research](../research/ui-fonts.md#4-rasterizer-under-nativeaot)) |
+| Contrast | 7:1 for text and 3:1 for marks in both Skins, unit tested. APCA is reported, not gated | 7:1 holds without a separate High Contrast Skin for most players |
+| Text size | Body text at least max(18 px, 1.7% of window height), or 2.4% once a pad is used, measured from the baked glyphs | Desk and couch floors from [ui-accessibility.md](../research/ui-accessibility.md) section 2 |
+| Active Device | Mouse, Keyboard or Gamepad, from the last real input. The cursor hides unless it is Mouse | Hover never fights pad focus |
+| Budget | Zero bytes per menu Frame, tested. The Skin's sizes are baked once when the Skin, scale or window height changes | A menu must never hitch |
+
+## Screens and controls
+
+- `game.Ui` is the kit, added by `UseImGui`. `Show` and `Back` called while drawing take effect after the Frame, so a Screen can call them from its own buttons.
+- Back is Escape or the pad's back button (B on Xbox, east), or the south button when `SwapConfirmAndBack` is on. The bottom Screen ignores it.
+- A label's `##` suffix tells two controls with the same text apart and is not drawn.
+- `Slider`, `Dropdown` and `Tabs` change with left and right while focused and keep focus. `Tabs` also pages with the bumpers or Ctrl+PageUp/PageDown. Activating `Dropdown` opens its options with the selected one focused.
+- `Tooltip` attaches to the control above it. The text shows in a details strip at the bottom while that control has focus, because a pad cannot hover, and as a hover tooltip for the mouse.
+- `Open(dialog)` then `Dialog(dialog)` each Frame shows a modal. It answers `Confirmed` or `Cancelled` once, then focus returns to the control that opened it. A destructive dialog opens with Cancel focused, and Back always answers Cancel.
+
+## Focus and the Active Device
+
+- Each Screen opens with its first control focused. `Show` remembers the focused control of the Screen below, and `Back` restores it.
+- Focus never clears: ImGui's Escape-clears-focus and window cycling are off, and the kit puts focus back if anything takes it away.
+- Up and down wrap from the last control to the first when `WrapsFocus` is on, the default ([ui-accessibility.md](../research/ui-accessibility.md) section 1 asks for a setting).
+- The **Active Device** changes on a key press (Keyboard), a pad button or a stick or trigger past 0.5 (Gamepad), a click or wheel, or mouse travel past 4 px (Mouse). Drift and nudges change nothing. While it is not Mouse, the cursor is hidden and ImGui sees no mouse, so a resting cursor neither hovers nor steals focus.
+- The mouse activates on release, ImGui's default for buttons.
+- ImGui's nav rules, and where the kit overrides them, are in [imgui-navigation.md](../research/imgui-navigation.md).
+
+## Fonts and scale
+
+- The Skin's font loads into ImGui's dynamic atlas once. Body and title sizes come from the target body height divided by the font's measured glyph ratio, top of `d` to bottom of `p`.
+- Text is pre-warmed when the Skin, scale or window height changes: printable ASCII and Latin-1 at both sizes, in that Frame. That costs about 2 ms once (Release, this machine), so a menu never rasterises a glyph mid-use. Other characters rasterise on first use.
+- `Ui.Scale` is 75% to 200% and multiplies the target body height, never below 18 px. Once a pad has been used, the couch size sticks, so the layout does not jump when the mouse moves again.
+- A game replaces the font through its own Skin with `SkinFont.FromBytes`. CJK and symbol fallback fonts load on demand later, in the same atlas.
+
+## Usability rules
+
+The kit enforces these, and its tests check them. Rules 4, 7, 8 and 9 were revised by [ui-accessibility.md](../research/ui-accessibility.md).
+
+1. Keyboard, pad and mouse reach every action. Every mouse affordance has a focus twin.
+2. A confirms and B goes back, everywhere, with a swap setting. Focus is visible from the first Frame and restored on Back and when a dialog closes.
+3. Hover never moves pad focus. The cursor hides unless the mouse is the Active Device.
+4. A destructive action opens a dialog with Cancel focused. A hold (0.6 s, progress ring) may be added later as an extra, and an accessibility setting would turn every hold into a press.
+5. Tooltip content also appears in a fixed details area, because pads cannot hover.
+6. A pad on-screen keyboard opens for text fields (not in slice 9).
+7. Body text is at least max(18 px, 1.7% of window height), or 2.4% with a pad, at scale 75% to 200%.
+8. Contrast is 7:1 for text and 3:1 for marks, unit tested for every Skin.
+9. No menu has a time limit and nothing dismisses itself. Under reduced motion, movement and scale are dropped and fades shortened. The kit has no animation yet.
+10. UI budget: 0.2 ms GPU and 0.5 ms CPU. No per-Frame allocations, checked by allocation tests.
+
+## Skins
+
+| Pair | Light | Dark |
+| --- | --- | --- |
+| Text on background, panel | 16.8, 18.3:1 | 16.3, 14.3:1 |
+| Text on control, focused control | 14.8, 12.8:1 | 11.9, 9.1:1 |
+| Text on accent | 7.9:1 | 10.2:1 |
+| Accent mark on control, focused control, track | 6.3, 5.5, 7.2:1 | 7.1, 5.4, 9.8:1 |
+| Focus ring on background, panel | 4.4, 4.8:1 | 12.5, 10.9:1 |
+
+Ratios are WCAG 2.2. APCA puts text on the surfaces at Lc 82 to 105 in both Skins, and text on the accent at 92 (Light) and 69 (Dark). The test output lists every pair. The High Contrast Skin ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)) is not built: at 7:1 it would add pure black and white and thicker focus rings, which waits on the gallery.
+
+## Tests
+
+- `UiKitTests` drive headless ImGui with the fake platform and a fake Xbox pad. The focus graph test walks every control by pad and by arrow keys from the default focus, and hovers each with the mouse. Further tests cover Back restoring focus, the destructive dialog, the Active Device and cursor, side input on slider, dropdown and tabs, zero bytes per menu Frame with a popup open, and Skin changes baking text in one Frame.
+- `SkinTests` check contrast for every pair the kit draws and body text height at three window sizes, at a desk and with a pad.
+- Benches: `Ui.Menu` (one menu Frame), `Ui.SkinLoad` (a new context, font load and pre-warm) and `Ui.NewContext` (its baseline).
+
+## Open questions
+
+- Should a loose `engine/fonts/notosans-regular.ttf` override the font through the Asset library? `SkinFont.Default` reads the embedded file directly today.
+- Does a grid layout (two columns) need its own focus rules? Every control is a full-width row for now, and the research says grids should not wrap.
+- The High Contrast Skin, and whether to gate APCA.
