@@ -101,7 +101,7 @@ public sealed class Screenshot
                 BinaryPrimitives.WriteUInt16BigEndian(out16[4..], (ushort)rgb.Z);
                 if (IsHdr)
                 {
-                    var nits = PqToNits(Math.Max(rgb.X, Math.Max(rgb.Y, rgb.Z)) / 65535.0);
+                    var nits = PqNits.Table[Math.Max(rgb.X, Math.Max(rgb.Y, rgb.Z))];
                     maxNits = Math.Max(maxNits, nits);
                     sumNits += nits;
                 }
@@ -145,6 +145,23 @@ public sealed class Screenshot
     private static int Widen(uint value) => (int)(((value * 65535u) + 511u) / 1023u);
 
     private static int Quantize(float signal) => (int)MathF.Round(Math.Clamp(signal, 0f, 1f) * 65535f);
+
+    // Nits for each 16-bit PQ sample, built on the first HDR screenshot: one table instead of two powers per pixel.
+    private static class PqNits
+    {
+        public static readonly double[] Table = Build();
+
+        private static double[] Build()
+        {
+            var table = new double[65536];
+            for (var i = 0; i < table.Length; i++)
+            {
+                table[i] = PqToNits(i / 65535.0);
+            }
+
+            return table;
+        }
+    }
 
     // The PQ EOTF (SMPTE ST 2084): a signal in [0, 1] to absolute nits.
     private static double PqToNits(double signal)
