@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Swapchains;
@@ -10,20 +11,22 @@ namespace CaelithasEngine.Rendering.Screenshots;
 
 // The screenshot pass (RenderPhase.Capture): copies the encoded swapchain image into a host-visible buffer of the frame
 // slot, created on the first request and kept. When the slot comes round again its fence has signalled, so the bytes
-// are copied out and a worker encodes the PNG; the Frame never waits. Owned by the main thread, except the encoding.
+// are copied out and a Streaming worker encodes the PNG; the Frame never waits. Owned by the main thread, except the
+// encoding, which gets an immutable Screenshot and finishes its request.
 internal sealed unsafe class ScreenshotReadback : IDisposable
 {
     private readonly GpuDevice _gpu;
     private readonly GraphResource _image;
-    private readonly Queue<Request> _waiting = new();
+    private readonly AssetLibrary _files;
+    private readonly Queue<ScreenshotRequest> _waiting = new();
     private readonly Slot[] _slots = new Slot[Swapchain.FramesInFlight];
-    private readonly List<Task> _encoding = [];
     private bool _disposed;
 
-    public ScreenshotReadback(GpuDevice gpu, GraphResource image)
+    public ScreenshotReadback(GpuDevice gpu, GraphResource image, AssetLibrary files)
     {
         _gpu = gpu;
         _image = image;
+        _files = files;
         for (var i = 0; i < _slots.Length; i++)
         {
             _slots[i] = new Slot();
@@ -34,12 +37,12 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
     public SurfaceFormatChoice Format { get; set; }
 
     // Asks for the next Frame's output image as a PNG at path.
-    public Task Take(string path)
+    public ScreenshotHandle Take(string path)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var request = new Request(path);
+        var request = new ScreenshotRequest(path);
         _waiting.Enqueue(request);
-        return request.Done.Task;
+        return new ScreenshotHandle(request);
     }
 
     [HotPath]
@@ -65,7 +68,8 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         }
     }
 
-    // The GPU is idle: encodes what was copied, fails what was not, and waits for the files.
+    // The GPU is idle: queues the encoding of what was copied and fails what was not. The Streaming workers write the
+    // files before the Asset library, disposed after the renderer, returns from its Dispose.
     public void Dispose()
     {
         if (_disposed)
@@ -89,11 +93,8 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
 
         while (_waiting.TryDequeue(out var request))
         {
-            request.Done.TrySetException(new InvalidOperationException(
-                $"The renderer closed before it drew a Frame for the screenshot {request.Path}. Take screenshots while Frames run."));
+            request.Fail($"The renderer closed before it drew a Frame for the screenshot {request.Path}. Take screenshots while Frames run.");
         }
-
-        Task.WaitAll([.. _encoding]);
     }
 
     private void Copy(in PassContext pass, Slot slot)
@@ -109,7 +110,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         }
         catch (ArgumentException exception)
         {
-            request.Done.TrySetException(exception);
+            request.Fail(exception.Message);
             return;
         }
 
@@ -167,39 +168,35 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         var pixels = GC.AllocateUninitializedArray<byte>(checked((int)slot.Bytes));
         new ReadOnlySpan<byte>(slot.Mapped, pixels.Length).CopyTo(pixels);
         var screenshot = Screenshot.Adopt(slot.Size, slot.Format.Format, slot.Format.Encoding, pixels);
-        _encoding.RemoveAll(static task => task.IsCompleted);
-        _encoding.Add(Task.Run(() => Write(screenshot, request)));
+        _files.QueueFileWork(new Encoding(screenshot, request).Write);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031", Justification = "Any failure belongs to the request's task, which its caller reads.")]
-    private static void Write(Screenshot screenshot, Request request)
+    // One encode for a Streaming worker: immutable inputs in, the request finished out.
+    private sealed class Encoding(Screenshot screenshot, ScreenshotRequest request)
     {
-        try
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031", Justification = "Any failure belongs to the request, which its caller polls; one escaping a Streaming worker would end the process.")]
+        public void Write()
         {
-            var folder = Path.GetDirectoryName(Path.GetFullPath(request.Path));
-            if (!string.IsNullOrEmpty(folder))
+            try
             {
-                Directory.CreateDirectory(folder);
-            }
+                var folder = Path.GetDirectoryName(Path.GetFullPath(request.Path));
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    Directory.CreateDirectory(folder);
+                }
 
-            using (var file = File.Create(request.Path))
+                using (var file = File.Create(request.Path))
+                {
+                    screenshot.WritePng(file);
+                }
+
+                request.Written();
+            }
+            catch (Exception exception)
             {
-                screenshot.WritePng(file);
+                request.Fail(exception.Message);
             }
-
-            request.Done.TrySetResult();
         }
-        catch (Exception exception)
-        {
-            request.Done.TrySetException(exception);
-        }
-    }
-
-    private sealed class Request(string path)
-    {
-        public string Path { get; } = path;
-
-        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     // One frame slot's buffer and the copy waiting in it.
@@ -209,7 +206,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         public VmaAllocation Memory;
         public byte* Mapped;
         public long Capacity;
-        public Request? Pending;
+        public ScreenshotRequest? Pending;
         public int2 Size;
         public SurfaceFormatChoice Format;
         public long Bytes;

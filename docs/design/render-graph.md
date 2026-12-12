@@ -58,11 +58,11 @@ The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardS
 
 ## Screenshots
 
-`Renderer.TakeScreenshot(path)` returns a task that completes when the PNG is written. The first request adds a pass named `screenshot` at `RenderPhase.Capture`, which uses the swapchain image as `TransferSource` and is kept alive; a Scripted Run with `--screenshot` adds it at `Build()`, so the plan and its timings stay the same for the whole run.
+`Renderer.TakeScreenshot(path)` returns a `ScreenshotHandle` the caller polls, not a `Task` ([threading.md](threading.md)): it finishes when the PNG is written, or with the reason it could not be. The first request adds a pass named `screenshot` at `RenderPhase.Capture`, which uses the swapchain image as `TransferSource` and is kept alive; a Scripted Run with `--screenshot` adds it at `Build()`, so the plan and its timings stay the same for the whole run.
 
 - **What is read:** the encoded swapchain image after the final pass, so the screenshot shows the UI and the HDR encoding the display gets. The [research](../research/gpu-timing.md) suggested the final pass's input, but slice 7 moved the UI composite into the final pass, so its input has no UI. The cost: the size is the window's, and a surface without transfer-source usage cannot be read (the request fails, naming why). Swapchains ask for that usage where the surface allows it.
 - **Per slot:** each frame slot has a host-visible buffer, created at its first request and grown when needed. The pass records `vkCmdCopyImageToBuffer` and a copy-to-host barrier (a fence alone does not make device writes visible to the host). One request is served per Frame.
-- **Never waits:** when the slot comes round again, after its fence, the renderer copies the bytes out and hands a `Screenshot` to a worker, which encodes and writes the file. Between requests the pass records only its barriers and allocates nothing. Dispose encodes copies still in flight and fails requests no Frame served.
+- **Never waits:** when the slot comes round again, after its fence, the renderer copies the bytes out and hands an immutable `Screenshot` to a Streaming worker (`AssetLibrary.QueueFileWork`), which encodes and writes the file and finishes the handle. Between requests the pass records only its barriers and allocates nothing. Dispose queues copies still in flight and fails requests no Frame served; the Asset library, disposed after the renderer, writes the queued files before it returns.
 
 ## Tests and measurements
 

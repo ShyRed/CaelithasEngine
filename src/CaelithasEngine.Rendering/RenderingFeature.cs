@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Output;
+using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering;
@@ -92,7 +93,7 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     {
         private readonly Renderer _renderer;
         private readonly string _path;
-        private Task? _saved;
+        private ScreenshotHandle _saved;
 
         public ScreenshotStep(Renderer renderer, string path)
         {
@@ -105,14 +106,13 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
 
         public StepStatus Advance()
         {
-            _saved ??= _renderer.TakeScreenshot(_path);
-            if (!_saved.IsCompleted)
+            if (_saved == default)
             {
-                return StepStatus.Running;
+                _saved = _renderer.TakeScreenshot(_path);
             }
 
-            return _saved.Exception is { } failure
-                ? StepStatus.Failed(failure.InnerException?.Message ?? failure.Message)
+            return !_saved.IsFinished ? StepStatus.Running
+                : _saved.Failure is { } reason ? StepStatus.Failed(reason)
                 : StepStatus.Done;
         }
     }

@@ -85,7 +85,7 @@ public sealed unsafe partial class Renderer : IDisposable
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage);
             cleanup.Add(_output);
-            _screenshots = new ScreenshotReadback(Gpu, OutputImage);
+            _screenshots = new ScreenshotReadback(Gpu, OutputImage, assets);
             cleanup.Add(_screenshots);
             Graph.AddPass("scene clear", RenderPhase.Scene, ClearScene, this).Use(SceneTarget, ResourceAccess.ColorWrite);
             _outputPass = Graph.AddPass("output", RenderPhase.Output, OutputPass.Record, _output)
@@ -177,26 +177,27 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <para>
     /// 8-bit sRGB in SDR, 16-bit Rec. 2020 PQ with a <c>cICP</c> chunk in HDR (<see cref="Screenshot"/>). A pass at
     /// <see cref="RenderPhase.Capture"/> copies the swapchain image into a buffer of the frame slot; two Frames later a
-    /// worker encodes and writes the file. The Frame never waits, and only the copy costs GPU time. The pass joins the
+    /// Streaming worker (<see cref="AssetLibrary.QueueFileWork"/>) encodes and writes the file. The Frame never waits, and only the copy costs GPU time. The pass joins the
     /// graph at the first request, which compiles a new plan once and restarts <see cref="Timings"/>.
     /// </para>
     /// <para>Call it on the main thread. One request is served per Frame, in the order they came.</para>
     /// </remarks>
-    /// <returns>A task that completes when the file is written, or fails with why it could not be.</returns>
+    /// <returns>A handle that finishes when the file is written, or with the reason it could not be.</returns>
     /// <example>
     /// <code>
-    /// var saved = game.Rendering.TakeScreenshot("out/menu.png");
-    /// // Frames later: saved.IsCompletedSuccessfully
+    /// var saved = renderer.TakeScreenshot("out/menu.png");
+    /// // Frames later: saved.IsWritten
     /// </code>
     /// </example>
-    public Task TakeScreenshot(string path)
+    public ScreenshotHandle TakeScreenshot(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!EnableScreenshots())
         {
-            return Task.FromException(new NotSupportedException(
-                $"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {path} can't be taken."));
+            var refused = new ScreenshotRequest(path);
+            refused.Fail($"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {path} can't be taken.");
+            return new ScreenshotHandle(refused);
         }
 
         return _screenshots.Take(path);

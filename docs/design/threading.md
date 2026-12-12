@@ -19,7 +19,7 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 | `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
 | `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
 | `Generation` | Generators and Surface chunks | Below normal, nearest-first, pauses when the Authority falls behind |
-| `Streaming` | File reads, decompression, transcoding | Below normal, I/O-bound |
+| `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes | Below normal, I/O-bound |
 | `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
 | `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
 
