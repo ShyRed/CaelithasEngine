@@ -1,6 +1,6 @@
 # Assets
 
-Status: names, handles, loose and embedded sources and the Asset Cache built (M1); packs, import and streaming designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler hooks); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
+Status: names, handles, loose and embedded sources and the Asset Cache built (M1); the streaming scheduler built (M2); packs, import and residency designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
 
 An **Asset** is content the engine loads by name, from a file or from a **Generator**. Game code asks for a typed handle and gets it at once; the handle fills in when the data arrives. Compiled shaders and generated content are stored in the **Asset Cache** so they are built once, and large meshes and textures stream in by priority.
 
@@ -66,7 +66,7 @@ In dev, `Load` of a source file imports it on demand: decode, validate, convert 
 Streaming is demand-driven. Each streamable (mesh Detail Level, texture mip, audio stream) has a priority computed per frame: projected screen size, distance, and for networked content the player's Interest; a request nobody wants is cancelled.
 
 - The tail mips and the lowest mesh Detail Level stay resident, so a missing page never drops geometry or leaves a black texture ([rendering.md](rendering.md) section 5).
-- Reads, decompression and Basis transcoding run on the `Streaming` scheduler (below normal, I/O-bound). Uploads go through staging on the transfer queue, bounded per frame (default 8 MiB and 2 ms of render-thread time).
+- Reads, decompression and Basis transcoding run on `StreamingScheduler` ([threading.md](threading.md)): best priority first, cancelled at stage edges, bytes from pick to released upload under a budget. Uploads go through staging on the transfer queue, bounded per frame (default 8 MiB and 2 ms of render-thread time).
 - A residency budget (from `VK_EXT_memory_budget`, leaving headroom) drives eviction: farthest and least recently needed first. An old Detail Level stays until its replacement has fully uploaded.
 - Streamed audio decodes into small buffers on workers ahead of playback ([audio.md](audio.md)).
 - Terrain and Surface streaming use the same scheduler but their own node cache ([universe.md](universe.md)).
