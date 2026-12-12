@@ -26,7 +26,7 @@ A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, sta
 - **Handed over each Frame** (`HandedOverEachFrame`, the swapchain image): a semaphore orders it after its last user, so each Frame starts from the declared entry state. The swapchain enters undefined at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`.
 - **Kept across Frames** (the default, such as a history buffer or an uploaded texture): it is treated like a target. Each Frame's first use waits on the previous Frame's last use. It must enter and leave in the same defined layout, or `Import` throws. Its entry stage covers the producer before the first Frame. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
 
-The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). Slice 8 adds the UI pass at `RenderPhase.Ui`; slice 12 adds a readback at `RenderPhase.Capture`, which needs transfer-source usage on the swapchain.
+The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). Slice 8 adds the UI pass at `RenderPhase.Ui`; slice 12 adds the screenshot pass at `RenderPhase.Capture` ([below](#screenshots)).
 
 ## Barrier rules
 
@@ -56,12 +56,21 @@ The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardS
 
 `GpuTimings.Report()` gives mean, min and max per pass in milliseconds, and `ToJson()` names the GPU, the driver, the timestamp period and whether clocks were locked (null: not known yet). Scripted runs write it next to their screenshots.
 
+## Screenshots
+
+`Renderer.TakeScreenshot(path)` returns a task that completes when the PNG is written. The first request adds a pass named `screenshot` at `RenderPhase.Capture`, which uses the swapchain image as `TransferSource` and is kept alive; a Scripted Run with `--screenshot` adds it at `Build()`, so the plan and its timings stay the same for the whole run.
+
+- **What is read:** the encoded swapchain image after the final pass, so the screenshot shows the UI and the HDR encoding the display gets. The [research](../research/gpu-timing.md) suggested the final pass's input, but slice 7 moved the UI composite into the final pass, so its input has no UI. The cost: the size is the window's, and a surface without transfer-source usage cannot be read (the request fails, naming why). Swapchains ask for that usage where the surface allows it.
+- **Per slot:** each frame slot has a host-visible buffer, created at its first request and grown when needed. The pass records `vkCmdCopyImageToBuffer` and a copy-to-host barrier (a fence alone does not make device writes visible to the host). One request is served per Frame.
+- **Never waits:** when the slot comes round again, after its fence, the renderer copies the bytes out and hands a `Screenshot` to a worker, which encodes and writes the file. Between requests the pass records only its barriers and allocates nothing. Dispose encodes copies still in flight and fails requests no Frame served.
+
 ## Tests and measurements
 
 - `RenderPlanProperties`: 2000 random graphs replayed over two Frames by the hazard simulator, with the swapchain, a kept texture import and up to four targets. Every plan that compiles has zero hazards, every read sees its writer (the second Frame's texture holds the first Frame's last write), and culled passes are not kept alive. Planted bugs it caught: a missing read in the source stages, a missing read-after-write barrier, a target that forgot the previous Frame, a kept import reset each Frame, and transitions from `UNDEFINED` that drop content.
 - `RenderGraphTests`: one exact plan dump, with and without a UI pass, and `Execute` with a fake recorder that allocates nothing.
 - `PresentTests` (Gpu): 61 Frames under synchronization validation, zero errors and zero allocations, every pass timed; a second start loads the stored pipeline cache, except on lavapipe ([shader-pipeline.md](shader-pipeline.md#open-questions)).
 - `OutputPassTests` (Gpu): the final pass writes each output format as `OutputColor` computes it.
+- `ScreenshotRunTests` (Gpu): a Scripted Run screenshots a clear colour, which decodes to the `OutputColor` value and matches the renderer's golden, and writes timing JSON with the screenshot pass in it.
 - Measured numbers: [slice 7 result](../plans/m1-slices-rendering-and-ui.md#7-render-graph-and-gpu-timings).
 
 ## Open questions

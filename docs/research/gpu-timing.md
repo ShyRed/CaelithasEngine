@@ -53,7 +53,7 @@ Date: 2026-12-11. Legend: [V] = fetched and checked this session; [M] = from mem
 - Encoders: .NET's BCL `ZLibStream` (MIT) is enough for a small own PNG writer (signature, `IHDR`, `cICP`, `IDAT`, `IEND`, CRC32 from `System.IO.Hashing` or a table). It is trim and AOT safe, no reflection. Alternatives: stb_image_write (public domain/MIT) and tinyexr (BSD-3, used by NVIDIA FLIP) for EXR. [M] https://github.com/nothings/stb, https://github.com/syoyo/tinyexr
 
 ### Recommendation
-- Read back from the render target feeding the final scale pass (before the swapchain), not from the swapchain. That is resolution-independent of the window and survives surfaces without `TRANSFER_SRC`. The design says "screenshots come from the renderer's own frames", which fits.
+- (Superseded in slice 12: the final pass now composites the UI, so screenshots read the swapchain image; see [render-graph.md](../design/render-graph.md#screenshots).) Read back from the render target feeding the final scale pass (before the swapchain), not from the swapchain. That is resolution-independent of the window and survives surfaces without `TRANSFER_SRC`. The design says "screenshots come from the renderer's own frames", which fits.
 - One readback buffer per frame slot, created lazily on the first request and kept. A screenshot request arms the slot; the encode runs on a worker thread from an immutable copy (owner-thread rule), then the buffer is free. The frame never waits.
 - M1 formats: SDR as 8-bit sRGB RGBA PNG (swizzle BGRA on copy-out). HDR as 16-bit PNG, PQ-encoded, with `cICP` 9/16/0/1 (convert scRGB to BT.2020 PQ on the worker thread in integer or float maths). Defer EXR.
 
