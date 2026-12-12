@@ -55,7 +55,7 @@ public readonly record struct Orbit
         {
             throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), semiMajorAxis, "The semi-major axis and period give no finite gravitational parameter.");
         }
-        _semiMinorAxis = semiMajorAxis * Math.Sqrt(1 - (elements.Eccentricity * elements.Eccentricity));
+        _semiMinorAxis = semiMajorAxis * Math.Sqrt((1 - elements.Eccentricity) * (1 + elements.Eccentricity)); // 1 − e² without cancelling
 
         // Rz(Ω) · Rx(i) · Rz(ω) applied to +x and +y.
         double sinNode = DetMath.Sin(elements.AscendingNode), cosNode = DetMath.Cos(elements.AscendingNode);
@@ -138,7 +138,9 @@ public readonly record struct Orbit
     public double3 PositionAt(UniverseTime time)
     {
         var anomaly = KeplerSolver.Solve(MeanAnomalyAt(time), Elements.Eccentricity);
-        return Place(DetMath.Cos(anomaly), DetMath.Sin(anomaly));
+        var cos = DetMath.Cos(anomaly);
+        var sin = DetMath.Sin(anomaly);
+        return Place(sin, Versine(cos, sin));
     }
 
     /// <summary>The body's position and velocity relative to its parent at <paramref name="time"/>, in the parent's axes.</summary>
@@ -149,14 +151,22 @@ public readonly record struct Orbit
         var cos = DetMath.Cos(anomaly);
         var sin = DetMath.Sin(anomaly);
 
-        // dE/dt = n / (1 − e cos E), with n the mean motion the period gives.
-        var rate = Tau * UniverseTime.MicrosecondsPerSecond / PeriodMicroseconds / (1 - (Elements.Eccentricity * cos));
+        // dE/dt = n / (1 − e cos E), with n the mean motion the period gives; 1 − e cos E = (1 − e) + e·(1 − cos E).
+        var versine = Versine(cos, sin);
+        var e = Elements.Eccentricity;
+        var rate = Tau * UniverseTime.MicrosecondsPerSecond / PeriodMicroseconds / ((1 - e) + (e * versine));
         var velocity = (_periapsis * (-SemiMajorAxis * sin * rate)) + (_ahead * (_semiMinorAxis * cos * rate));
-        return new OrbitState(Place(cos, sin), velocity);
+        return new OrbitState(Place(sin, versine), velocity);
     }
 
-    private double3 Place(double cos, double sin) =>
-        (_periapsis * (SemiMajorAxis * (cos - Elements.Eccentricity))) + (_ahead * (_semiMinorAxis * sin));
+    // cos E − e = (1 − e) − (1 − cos E). Near periapsis cos E − e and 1 − e cos E cancel all but the last digits of
+    // (1 − e), which cost energy 3e-10 at e = 0.999 (it grows as 1 / (1 − e)²); 1 − e is exact for e ≥ 0.5 and the
+    // versine below keeps its own digits, so both stay accurate to a few ulp of their value.
+    private double3 Place(double sin, double versine) =>
+        (_periapsis * (SemiMajorAxis * ((1 - Elements.Eccentricity) - versine))) + (_ahead * (_semiMinorAxis * sin));
+
+    // 1 − cos E, from sin² E / (1 + cos E) where cos E is positive, so it does not cancel near periapsis.
+    private static double Versine(double cos, double sin) => cos > 0 ? sin * sin / (1 + cos) : 1 - cos;
 
     private static void RequirePositive(double semiMajorAxis)
     {
