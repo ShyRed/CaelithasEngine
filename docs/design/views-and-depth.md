@@ -21,7 +21,7 @@ A View is a camera plus a target: a window, a splitscreen part, a VR eye or an e
 
 Shared camera mode: several Views, one camera (spectator window, second monitor), sharing the cull. VR eyes share one cull against the combined frustum. Extra OS windows host game Views or ImGui multi-viewport windows. Per-View settings: Shading Preset, resolution scale, Debug Views.
 
-Built now: `Renderer.AddView(camera, area)` adds a View over a `ViewArea` of the main window's Scene Target. The first View adds the `views` pass at `RenderPhase.Scene`, after the scene clear; it keeps the Scene Target (`ColorBlend`) and clears the depth target (`DepthWrite`). Views draw in the order they were added, each in its viewport and scissor. Not yet: a View per window, eye or panel, per-View cull, Hi-Z and Shading Presets.
+Built now: `Renderer.AddView(camera, area)` adds a View over a `ViewArea` of the main window's Scene Target. The first View adds the `views` pass at `RenderPhase.Scene`, after the scene clear; it keeps the Scene Target (`ColorBlend`) and clears the depth target (`DepthWrite`). Views draw in the order they were added, each in its viewport and scissor, and each clears depth over its own area first, so an inset View such as a mirror may overlap another. Before acquiring the Frame's image, the pass works out every draw's constants; a missing frame, a disposed mesh or a camera in a Sector throws there, before the frame slot's fence is reset. Not yet: a View per window, eye or panel, per-View cull, Hi-Z and Shading Presets.
 
 ## Camera-relative rendering
 
@@ -30,11 +30,11 @@ GPU transforms are float offsets from the View's camera origin, computed in doub
 1. The draw's origin goes into the camera's frame through a `FrameTransform` (`Renderer.Frames.Between`), minus the camera's offset, in double.
 2. That offset narrows to a hi/lo pair: `hi = float(c)`, `lo = float(c − hi)`. One float errs over 0.01 px for vertices tens of metres from their origin.
 3. The draw's turn and scale, also through the frame transform, narrow to a float 3 × 3 matrix `M`.
-4. The vertex shader sums `(hi + M · local) + lo` in the camera frame's axes, marked `precise`, then applies the float view rotation and the projection.
+4. The vertex shader sums `(hi + M · local) + lo` in the camera frame's axes, then applies the float view rotation and the projection. The sum is marked `precise`, but Slang 2026.7 and 2026.17 emit no SPIR-V `NoContraction` for it, so a driver may fuse or reorder it. NVIDIA and lavapipe keep the order today (slice 1a); the property test only checks the CPU mirror, so the 1 AU screenshot matching the 1 m one is what would catch a driver that does not.
 
 The view rotation comes last, on the whole sum, so its rounding turns the picture rigidly. Rotating the offset into view axes on the CPU would rotate the offset and the mesh by two differently rounded matrices, about 6e-8 × the vertex's distance from its origin apart: 4 px at 4K for a vertex 4 km from its origin seen from 10 cm. A rotated mesh still carries that error from `M`; Surface Chunks and Zones are unrotated, so their `M` is exact. A property test checks the CPU mirror of this path (`CameraRelative.Apply`, `CameraView.ToView`, `CameraView.Clip`) against an `Int128` oracle: under 2.5e-3 px from 0.1 m to 1 AU with the mesh origin up to 4 km away.
 
-Instances will be stored relative to their Zone or chunk origin, and the cull shader will add that origin's per-View hi/lo offset. Until the Extract carries frame transforms, the renderer reads `Renderer.Frames` on the main thread while a Frame records.
+Instances will be stored relative to their Zone or chunk origin, and the cull shader will add that origin's per-View hi/lo offset. Until the Extract carries frame transforms, the renderer reads `Renderer.Frames` on the main thread before each Frame records. `ReferenceFrames` is not thread-safe, and even `Between` writes its pair cache, so that chain must be one only the main thread touches, never the Authority's.
 
 ## Depth
 
@@ -49,7 +49,7 @@ A stand-in until the GPU-driven pipeline ([rendering.md](rendering.md#gpu-driven
 ## Tests
 
 - Headless: the camera path against the `Int128` oracle (CsCheck), the reversed-Z depth at 0.1 m to 1 AU and the near-plane clip, and the depth accesses' stages, access and layout.
-- `Gpu` (nightly on lavapipe): two Views of lit cubes with their frames 1 m, 6,400 km and 1 AU from the origin match one golden and each other within the screenshot tolerance, and a steady Frame allocates nothing. A depth readback over eight bands from 0.2 m to 1 AU finds the nearer of two quads 1e-5 apart in front whatever the draw order, and the clear value 0 where nothing drew.
+- `Gpu` (nightly on lavapipe): two Views of lit cubes with their frames 1 m, 6,400 km and 1 AU from the origin match one golden and each other within the screenshot tolerance, and a steady Frame allocates nothing. A depth readback over eight bands from 0.2 m to 1 AU finds the nearer of two quads 1e-5 apart in front whatever the draw order, and the clear value 0 where nothing drew, also under an inset View. A View that cannot draw (no frame chain, a disposed mesh, a camera in a Sector, a removed frame) throws, and once mended the next Frames present.
 
 ## Sources
 

@@ -17,7 +17,7 @@ Scope: M2 slice 12 "Views and depth". Covers `docs/design/rendering.md` section 
 
 **Recommendation**
 - Share per Frame, per Zone: instance upload, shadow maps, transmittance tables. Own per View: camera, depth and colour targets, cull, depth prepass, base pass, Hi-Z. This is already the shape of `rendering.md` "Views".
-- Slice 12: a View owns its targets and one cull; shadows come later and must key on the Zone, not the View.
+- Slice 12: a View owns its cull; shadows come later and must key on the Zone, not the View. Decided in the slice: Views in one window share the pass, the Scene Target and the depth target, each with its viewport and a depth clear over its area; a View per window, eye or panel gets its own targets.
 
 **Gotchas**
 - Shared shadows need the union of View frusta for cascade fitting [M]. Defer to the shadow slice.
@@ -69,7 +69,7 @@ Scope: M2 slice 12 "Views and depth". Covers `docs/design/rendering.md` section 
 ## Consequences for slice 12
 
 **Recommendations**
-1. A View owns camera, targets, cull and per-View constants; Zone-level shared data stays outside it. No per-View copies of shadows or tables.
+1. A View owns camera, cull and per-View constants; Views in one window share its targets, each in its own area. Zone-level shared data stays outside it. No per-View copies of shadows or tables.
 2. Pure projection function in double, reversed-Z, infinite far, near 0.1 m, y-flip in the matrix, clip z = n, clip w = depth; unit tests as in section 3.
 3. Depth: D32_SFLOAT, clear 0, GREATER, depth clamp off, `depth_clip_control` off; sky at finite w, clip z = 0, GREATER_OR_EQUAL, writes off.
 4. Mesh path: one 128-byte-max push constant block (hi/lo offset, rotation, buffer addresses, material index, View-constants address); no descriptor set per draw.
