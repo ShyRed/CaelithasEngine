@@ -53,6 +53,8 @@ jobs:
               - '.editorconfig'
               - 'tests/BannedSymbols.txt'
               - '.github/workflows/**'
+              # A sample's source Assets: Cook --check runs on them.
+              - 'samples/*/assets/**'
 
   build-test:
     needs: changes
@@ -76,6 +78,8 @@ jobs:
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
+      # The sample's sources are Git LFS pointers here; --check reads their oids (docs/design/asset-cook.md).
+      - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -84,11 +88,12 @@ jobs:
           retention-days: 7
 
   # A sample's source Assets are in Git LFS. Every other job checks out pointers, which NoticeTests check against
-  # Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS object fails the PR. The
-  # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/testing-and-ci.md, "Git LFS").
+  # Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS object fails the PR, and it
+  # cooks the sample's Pack. The cache keeps LFS bandwidth to one download per change of the Asset set
+  # (docs/design/testing-and-ci.md, "Git LFS").
   lfs-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
@@ -98,6 +103,15 @@ jobs:
           key: lfs-${{ hashFiles('.lfs-assets-id') }}
       - run: git lfs pull
       - run: git lfs fsck --objects
+      # With the content here, cook the sample's Pack: the lock it writes must be the committed one, byte for byte.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
+      - run: git diff --exit-code -- samples/CaelithasKingdoms/assets/cook.lock.json
+      - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
 
   # The only required status check: passes when build-test passed or was skipped by the path filter.
   ci-gate:

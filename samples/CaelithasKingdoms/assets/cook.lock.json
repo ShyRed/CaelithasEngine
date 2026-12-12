@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "path": "audio/scroll_003.ogg",
+      "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "d21d07bc08a1e0397c11fc19bc25e7b8",
+      "outputs": [
+        {
+          "name": "audio/scroll_003.ogg",
+          "compression": "stored",
+          "length": 29488,
+          "hash": "23c2d103d30b1d14d7737ce3a6cafec2"
+        }
+      ]
+    },
+    {
+      "path": "props/avocado/avocado.glb",
+      "sha256": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "zstandard",
+      "key": "15d1833c7015312ee23990402c76eed4",
+      "outputs": [
+        {
+          "name": "props/avocado/avocado.glb",
+          "compression": "zstandard",
+          "length": 8110040,
+          "hash": "20371535c29993b020374256cec3c9cc"
+        }
+      ]
+    },
+    {
+      "path": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
+      "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "92db4684d1d1b3d7197230e70332949b",
+      "outputs": [
+        {
+          "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
+          "compression": "stored",
+          "length": 666655,
+          "hash": "dde745adba4d0e43010f0dfe1b04b857"
+        }
+      ]
+    },
+    {
+      "path": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
+      "sha256": "1aa3e23bff453f152e089b9f83aa36b4901651e019f7e2ca01d5331a9bbbda78",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "4c7a9a44a880023289a532c08566148d",
+      "outputs": [
+        {
+          "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
+          "compression": "stored",
+          "length": 904956,
+          "hash": "b436aa839f9b082e153f45ff3be2a31a"
+        }
+      ]
+    },
+    {
+      "path": "terrain/brown-mud/brown_mud_diff_1k.jpg",
+      "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "ac1ae2c51edfb48710867663731dbea1",
+      "outputs": [
+        {
+          "name": "terrain/brown-mud/brown_mud_diff_1k.jpg",
+          "compression": "stored",
+          "length": 501955,
+          "hash": "cb22b243837318b0a3109f895c133fdf"
+        }
+      ]
+    },
+    {
+      "path": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
+      "sha256": "ac517ca39eb507ae0f27e2b3db431c60888f9b5c3c52bec49d2c0775da0920cb",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "d2b23c21cee946bf28b287544aa63332",
+      "outputs": [
+        {
+          "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
+          "compression": "stored",
+          "length": 1011780,
+          "hash": "601c43dbb3e2270fae07b59ea37c51ac"
+        }
+      ]
+    },
+    {
+      "path": "terrain/rock-face/rock_face_diff_1k.jpg",
+      "sha256": "cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "4a92f1f00d31eb4e909eedf04c8e6782",
+      "outputs": [
+        {
+          "name": "terrain/rock-face/rock_face_diff_1k.jpg",
+          "compression": "stored",
+          "length": 732721,
+          "hash": "327e245e6f19efbd6412161705b5e4cc"
+        }
+      ]
+    },
+    {
+      "path": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
+      "sha256": "e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef",
+      "importer": "copy",
+      "importerVersion": 1,
+      "settings": "stored",
+      "key": "fd5e746023bc2bebc0af06a100d01b95",
+      "outputs": [
+        {
+          "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
+          "compression": "stored",
+          "length": 1139857,
+          "hash": "2617feb8a71be0a7acb6c886122e68e2"
+        }
+      ]
+    }
+  ]
+}
