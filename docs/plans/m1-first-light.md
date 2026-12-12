@@ -1,6 +1,6 @@
 # M1 plan: First light
 
-Status: slices 1a to 8, 12 and 13 done; 9 next, then 10 and 11 beside each other, then 14 · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: slices 1a to 13 done; 14 (the main menu sample) next · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -65,7 +65,7 @@ Where research shows a better approach than a design doc, the slice named here u
 
 Slices 1a, 1b, 2, 3 and 13 touch no shared code and start together. Slice 6 runs beside 4 and 5, slice 12 beside 8 and 9, and slices 10 and 11 beside each other. Parallel slices that both add a test project to `CaelithasEngine.slnx` merge one at a time. The spikes' Windows runs share one GPU machine and take turns.
 
-The detail of each slice, with its "Research first" line, is in [m1-slices.md](m1-slices.md) (slices 1a to 4), [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md) (slices 5 to 8) and [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md) (slices 9 to 14).
+The detail of each slice, with its "Research first" line, is in [m1-slices.md](m1-slices.md) (slices 1a to 4), [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md) (slices 5 to 8), [m1-slices-ui-kit.md](m1-slices-ui-kit.md) (slices 9 to 11) and [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md) (slices 12 to 14).
 
 ## Not in M1
 

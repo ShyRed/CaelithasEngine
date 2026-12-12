@@ -1,6 +1,6 @@
 # M1 slices: input, Platform and Assets
 
-Status: all done (slices 1a, 1b, 2, 3 and 4) · Slices 1a to 4 of the [M1 plan](m1-first-light.md); slices 5 to 8 are in [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md) and slices 9 to 14 in [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 1a, 1b, 2, 3 and 4) · Slices 1a to 4 of the [M1 plan](m1-first-light.md); slices 5 to 8 are in [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md), slices 9 to 11 in [m1-slices-ui-kit.md](m1-slices-ui-kit.md) and slices 12 to 14 in [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: SDL3
 

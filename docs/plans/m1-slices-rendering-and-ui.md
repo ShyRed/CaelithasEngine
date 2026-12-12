@@ -1,6 +1,6 @@
 # M1 slices: rendering and the ImGui renderer
 
-Status: all done (slices 5 to 8) · Slices 5 to 8 of the [M1 plan](m1-first-light.md); slices 1a to 4 are in [m1-slices.md](m1-slices.md) and slices 9 to 14 in [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 5 to 8) · Slices 5 to 8 of the [M1 plan](m1-first-light.md); slices 1a to 4 are in [m1-slices.md](m1-slices.md), slices 9 to 11 in [m1-slices-ui-kit.md](m1-slices-ui-kit.md) and slices 12 to 14 in [m1-slices-ui-and-sample.md](m1-slices-ui-and-sample.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 5. Device and swapchain
 
