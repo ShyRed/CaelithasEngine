@@ -12,6 +12,8 @@ namespace CaelithasEngine.UI.Tests;
 [Collection(SerialTests.Name)]
 public sealed class ImGuiFeatureTests
 {
+    private const int MaxSplashFrames = 5000;
+
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(16);
 
     [Fact]
@@ -31,13 +33,17 @@ public sealed class ImGuiFeatureTests
         var renderer = host.Game.Rendering;
         var imgui = host.Game.ImGui;
         imgui.Add(new DemoWindow());
+        // The splash takes 3 s of Frames once a worker has decoded the logo. A logo that never loads fails here instead
+        // of hanging the run.
         var frames = 0L;
         do
         {
             host.RunFrame(Step);
             frames++;
         }
-        while (host.Game.Ui.IsSplashShowing);
+        while (host.Game.Ui.IsSplashShowing && frames < MaxSplashFrames);
+
+        Assert.False(host.Game.Ui.IsSplashShowing, $"The splash still showed after {MaxSplashFrames} Frames.");
 
         // A few more Frames free the splash's texture, then a steady Frame allocates nothing.
         for (var i = 0; i < 5; i++)
