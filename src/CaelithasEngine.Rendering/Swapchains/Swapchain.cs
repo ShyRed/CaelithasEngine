@@ -67,21 +67,30 @@ public sealed unsafe partial class Swapchain : IDisposable
         _mode = mode;
         _presentFences = (gpu.EnabledFeatures & DeviceFeatures.SwapchainMaintenance1) != 0;
         Window = window;
-        for (var i = 0; i < FramesInFlight; i++)
+        try
         {
-            _acquired[i] = _device.CreateSemaphore(new VkSemaphoreCreateInfo(), null);
-            _inFlight[i] = _device.CreateFence(new VkFenceCreateInfo { Flags = VkFenceCreateFlags.SignaledBit }, null);
-            if (_presentFences)
+            for (var i = 0; i < FramesInFlight; i++)
             {
-                _presented[i] = _device.CreateFence(new VkFenceCreateInfo(), null);
+                _acquired[i] = _device.CreateSemaphore(new VkSemaphoreCreateInfo(), null);
+                _inFlight[i] = _device.CreateFence(new VkFenceCreateInfo { Flags = VkFenceCreateFlags.SignaledBit }, null);
+                if (_presentFences)
+                {
+                    _presented[i] = _device.CreateFence(new VkFenceCreateInfo(), null);
+                }
+
+                _pools[i] = _device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = gpu.QueueFamily }, null);
+                _commands[i] = _device.AllocateCommandBuffer(
+                    new VkCommandBufferAllocateInfo { CommandPool = _pools[i], Level = VkCommandBufferLevel.Primary }).Handle;
             }
 
-            _pools[i] = _device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = gpu.QueueFamily }, null);
-            _commands[i] = _device.AllocateCommandBuffer(
-                new VkCommandBufferAllocateInfo { CommandPool = _pools[i], Level = VkCommandBufferLevel.Primary }).Handle;
+            Recreate();
         }
-
-        Recreate();
+        catch
+        {
+            // Nothing was submitted yet, so nothing to wait for. Destroying a handle never created is a no-op in Vulkan.
+            DestroyAll();
+            throw;
+        }
     }
 
     /// <summary>The window this swapchain presents to.</summary>
@@ -236,6 +245,12 @@ public sealed unsafe partial class Swapchain : IDisposable
 
         _disposed = true;
         WaitForAll();
+        DestroyAll();
+    }
+
+    // Destroys every object the swapchain made, and the surface it owns; the caller waited for the GPU first.
+    private void DestroyAll()
+    {
         DestroyImages();
         if (!_handle.IsNull())
         {
