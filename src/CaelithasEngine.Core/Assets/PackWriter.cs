@@ -5,12 +5,12 @@ using System.Security.Cryptography;
 
 namespace CaelithasEngine.Core.Assets;
 
-/// <summary>Writes a pack (<c>.cpack</c>), the file <see cref="PackSource"/> reads: Assets in the order added, then the table of contents.</summary>
+/// <summary>Writes a Pack (<c>.cpack</c>), the file <see cref="PackSource"/> reads: Assets in the order added, then the table of contents.</summary>
 /// <remarks>
 /// <c>Cook</c> uses it. The output depends only on the entries, their order and the alignment, so the same input gives
 /// the same bytes. Add entries in the order they are read, such as by Asset name, so reads move forward through the
-/// file. A pack is valid only after <see cref="Finish"/>: until then its header is zeros and no reader opens it. Write
-/// to a temporary file and rename it over the old pack, never over a pack in use (<see cref="PackSource"/>).
+/// file. A Pack is valid only after <see cref="Finish"/>: until then its header is zeros and no reader opens it. Write
+/// to a temporary file and rename it over the old Pack, never over a Pack in use (<see cref="PackSource"/>).
 /// </remarks>
 /// <example>
 /// <code>
@@ -29,7 +29,7 @@ public sealed class PackWriter
     private long _position = PackFormat.HeaderLength;
     private bool _finished;
 
-    /// <summary>Starts a pack at the current position of <paramref name="destination"/>.</summary>
+    /// <summary>Starts a Pack at the current position of <paramref name="destination"/>.</summary>
     /// <param name="destination">A writable, seekable stream; the writer leaves it open.</param>
     /// <param name="alignment">Where entries may start: a power of two from 16 to 65536 bytes. 4096 suits unbuffered reads.</param>
     /// <exception cref="ArgumentException">The stream can't write or seek.</exception>
@@ -39,7 +39,7 @@ public sealed class PackWriter
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite || !destination.CanSeek)
         {
-            throw new ArgumentException("A pack is written to a stream that can write and seek, such as a FileStream.", nameof(destination));
+            throw new ArgumentException("A Pack is written to a stream that can write and seek, such as a FileStream.", nameof(destination));
         }
 
         if (!BitOperations.IsPow2(alignment) || alignment is < PackFormat.MinAlignment or > PackFormat.MaxAlignment)
@@ -60,18 +60,18 @@ public sealed class PackWriter
     /// <param name="content">Its bytes.</param>
     /// <param name="compression">Store textures, whose KTX2 levels are compressed already and stream one at a time.</param>
     /// <exception cref="ArgumentException">The name was added already.</exception>
-    /// <exception cref="InvalidOperationException">The pack is finished.</exception>
+    /// <exception cref="InvalidOperationException">The Pack is finished.</exception>
     public void Add(AssetName name, ReadOnlySpan<byte> content, PackCompression compression = PackCompression.Stored)
     {
         ArgumentException.ThrowIfNullOrEmpty(name.Value, nameof(name));
         if (_finished)
         {
-            throw new InvalidOperationException("The pack is finished. Start a new PackWriter to write another.");
+            throw new InvalidOperationException("The Pack is finished. Start a new PackWriter to write another.");
         }
 
         if (_entries.ContainsKey(name.Value))
         {
-            throw new ArgumentException($"'{name}' is in the pack already; each Asset name appears once.", nameof(name));
+            throw new ArgumentException($"'{name}' is in the Pack already; each Asset name appears once.", nameof(name));
         }
 
         Pad(_alignment);
@@ -93,13 +93,13 @@ public sealed class PackWriter
         _position += stored;
     }
 
-    /// <summary>Writes the table of contents and the header, after which the pack is valid.</summary>
-    /// <exception cref="InvalidOperationException">The pack is finished already.</exception>
+    /// <summary>Writes the table of contents and the header, after which the Pack is valid.</summary>
+    /// <exception cref="InvalidOperationException">The Pack is finished already.</exception>
     public void Finish()
     {
         if (_finished)
         {
-            throw new InvalidOperationException("The pack is finished already.");
+            throw new InvalidOperationException("The Pack is finished already.");
         }
 
         _finished = true;

@@ -6,19 +6,19 @@ using System.Text;
 
 namespace CaelithasEngine.Core.Assets;
 
-/// <summary>How a pack entry's bytes are stored.</summary>
+/// <summary>How a Pack entry's bytes are stored.</summary>
 public enum PackCompression
 {
-    /// <summary>As they are, so a range (such as one KTX2 mip) reads straight from the pack.</summary>
+    /// <summary>As they are, so a range (such as one KTX2 mip) reads straight from the Pack.</summary>
     Stored = 0,
 
     /// <summary>One Zstandard frame, read whole.</summary>
     Zstandard = 1,
 }
 
-/// <summary>One Asset in a pack: where its bytes lie and how they are stored.</summary>
-/// <param name="Offset">The first stored byte, from the start of the pack; a multiple of the pack's alignment.</param>
-/// <param name="StoredLength">The bytes in the pack.</param>
+/// <summary>One Asset in a Pack: where its bytes lie and how they are stored.</summary>
+/// <param name="Offset">The first stored byte, from the start of the Pack; a multiple of the Pack's alignment.</param>
+/// <param name="StoredLength">The bytes in the Pack.</param>
 /// <param name="Length">The Asset's bytes once read.</param>
 /// <param name="Compression">How the bytes are stored.</param>
 /// <param name="Hash">The first 128 bits of the SHA-256 of the Asset's bytes, little-endian.</param>
@@ -33,7 +33,7 @@ public readonly record struct PackEntry(long Offset, long StoredLength, long Len
 //                           u8 compression, u8 zero, 16-byte hash.
 internal readonly record struct PackLayout(int Alignment, int EntryCount, int NamesLength, long TocOffset, int TocStoredLength);
 
-/// <summary>Reads and writes the parts of a pack that are not entry data. Parsing never throws: it reports problems.</summary>
+/// <summary>Reads and writes the parts of a Pack that are not entry data. Parsing never throws: it reports problems.</summary>
 internal static class PackFormat
 {
     public const int HeaderLength = 64;
@@ -56,7 +56,7 @@ internal static class PackFormat
         layout = default;
         if (header.Length < HeaderLength || !header[..Magic.Length].SequenceEqual(Magic))
         {
-            problem = "is not a pack (.cpack): its first bytes are not the pack header.";
+            problem = "is not a Pack (.cpack): its first bytes are not the Pack header.";
             return false;
         }
 
@@ -67,10 +67,10 @@ internal static class PackFormat
         var tocOffset = U64(header, 24);
         var tocStored = U64(header, 32);
         var recorded = U64(header, 40);
-        problem = version != Version ? $"has pack format version {version}; this engine reads version {Version}. Cook the pack again."
-            : recorded != (ulong)fileLength ? $"has a length of {fileLength} bytes, but its header records {recorded}: the file is cut short or was changed. Cook the pack again."
+        problem = version != Version ? $"has Pack format version {version}; this engine reads version {Version}. Cook the Pack again."
+            : recorded != (ulong)fileLength ? $"has a length of {fileLength} bytes, but its header records {recorded}: the file is cut short or was changed. Cook the Pack again."
             : !BitOperations.IsPow2(alignment) || alignment is < MinAlignment or > MaxAlignment ? $"has an alignment of {alignment}; it must be a power of two from {MinAlignment} to {MaxAlignment}."
-            : entries > MaxEntries || names > MaxNamesLength ? $"has a table of contents of {entries} entries and {names} name bytes, more than a pack may hold ({MaxEntries} and {MaxNamesLength})."
+            : entries > MaxEntries || names > MaxNamesLength ? $"has a table of contents of {entries} entries and {names} name bytes, more than a Pack may hold ({MaxEntries} and {MaxNamesLength})."
             : tocOffset < HeaderLength || tocStored is 0 or > int.MaxValue || tocOffset + tocStored != (ulong)fileLength ? $"has its table of contents at {tocOffset}, {tocStored} bytes long, which is not the end of the {fileLength}-byte file."
             : null;
         if (problem is not null)

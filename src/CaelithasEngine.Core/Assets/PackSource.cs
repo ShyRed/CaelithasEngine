@@ -7,18 +7,18 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CaelithasEngine.Core.Assets;
 
-/// <summary>An <see cref="IAssetSource"/> over a shipped pack (<c>.cpack</c>): one file of cooked Assets.</summary>
+/// <summary>An <see cref="IAssetSource"/> over a shipped Pack (<c>.cpack</c>): one file of cooked Assets.</summary>
 /// <remarks>
 /// <para>
 /// Opening reads and checks the whole table of contents and maps the file read-only; that is the only allocation.
 /// <see cref="TryFind"/> and <see cref="Read"/> then allocate nothing, so a Streaming thread reads one KTX2 mip of a
 /// stored entry straight into its upload buffer. <see cref="TryRead"/> reads a whole Asset, undoing Zstandard.
-/// Entries start on the pack's alignment (16 bytes or more), so a KTX2 level keeps the alignment its file gives it.
-/// The layout and why packs are not zip files: ADR 0024.
+/// Entries start on the Pack's alignment (16 bytes or more), so a KTX2 level keeps the alignment its file gives it.
+/// The layout and why Packs are not zip files: ADR 0024.
 /// </para>
 /// <para>
 /// Threads: every member is safe from any thread. <see cref="Dispose"/> waits for no read, but a read that starts
-/// after it throws <see cref="ObjectDisposedException"/> instead of touching unmapped memory. Replace a pack by writing a
+/// after it throws <see cref="ObjectDisposedException"/> instead of touching unmapped memory. Replace a Pack by writing a
 /// new file and renaming it over the old one, never by rewriting it in place: Linux ends a process that touches a
 /// mapped page of a file cut short, and Windows refuses to change a mapped file.
 /// </para>
@@ -39,8 +39,8 @@ public sealed class PackSource : IAssetSource, IDisposable
     private readonly SafeMemoryMappedViewHandle _mapped;
     private readonly ulong _viewOffset;
 
-    /// <summary>Opens the pack at <paramref name="path"/>, checks its table of contents and maps it read-only.</summary>
-    /// <exception cref="InvalidDataException">The file is not a pack, is damaged, or has another format version; the message says which.</exception>
+    /// <summary>Opens the Pack at <paramref name="path"/>, checks its table of contents and maps it read-only.</summary>
+    /// <exception cref="InvalidDataException">The file is not a Pack, is damaged, or has another format version; the message says which.</exception>
     /// <exception cref="IOException">The file can't be opened.</exception>
     public PackSource(string path)
     {
@@ -88,7 +88,7 @@ public sealed class PackSource : IAssetSource, IDisposable
     /// <inheritdoc/>
     public string Description => _path;
 
-    /// <summary>How many Assets the pack holds.</summary>
+    /// <summary>How many Assets the Pack holds.</summary>
     public int Count => _entries.Length;
 
     /// <summary>Finds an Asset's entry, to read it in ranges with <see cref="Read"/>. Allocates nothing.</summary>
@@ -122,11 +122,11 @@ public sealed class PackSource : IAssetSource, IDisposable
     }
 
     /// <summary>Copies stored bytes of an entry, from <paramref name="offset"/> into all of <paramref name="destination"/>. Allocates nothing.</summary>
-    /// <param name="entry">An entry from this pack's <see cref="TryFind"/>.</param>
+    /// <param name="entry">An entry from this Pack's <see cref="TryFind"/>.</param>
     /// <param name="offset">From the entry's first stored byte, such as a KTX2 level's offset.</param>
     /// <param name="destination">Gets the bytes; its length says how many.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The range lies outside the entry, or the entry outside this pack.</exception>
-    /// <exception cref="ObjectDisposedException">The pack is disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The range lies outside the entry, or the entry outside this Pack.</exception>
+    /// <exception cref="ObjectDisposedException">The Pack is disposed.</exception>
     [HotPath]
     public void Read(in PackEntry entry, long offset, Span<byte> destination)
     {
@@ -168,7 +168,7 @@ public sealed class PackSource : IAssetSource, IDisposable
             Read(entry, 0, frame);
             if (!ZstandardDecoder.TryDecompress(frame, content, out var written) || written != content.Length)
             {
-                throw Damaged($"has a damaged Zstandard entry '{name}': it does not decode to its {content.Length} bytes. Cook the pack again.");
+                throw Damaged($"has a damaged Zstandard entry '{name}': it does not decode to its {content.Length} bytes. Cook the Pack again.");
             }
         }
         finally
@@ -184,18 +184,18 @@ public sealed class PackSource : IAssetSource, IDisposable
     /// <remarks>In ordinal name order.</remarks>
     public IEnumerable<AssetName> List() => _names;
 
-    /// <summary>Unmaps the pack and closes the file. Reads that start afterwards throw.</summary>
+    /// <summary>Unmaps the Pack and closes the file. Reads that start afterwards throw.</summary>
     public void Dispose()
     {
         _view.Dispose();
         _map.Dispose();
     }
 
-    private InvalidDataException Damaged(string problem) => new($"The pack '{_path}' {problem}");
+    private InvalidDataException Damaged(string problem) => new($"The Pack '{_path}' {problem}");
 
     [DoesNotReturn]
     private void ThrowNotInPack(in PackEntry entry) =>
-        throw new ArgumentOutOfRangeException(nameof(entry), entry, $"The entry is not in the pack '{_path}'. Use an entry that this pack's TryFind gave.");
+        throw new ArgumentOutOfRangeException(nameof(entry), entry, $"The entry is not in the Pack '{_path}'. Use an entry that this Pack's TryFind gave.");
 
     [DoesNotReturn]
     private static void ThrowOutsideEntry(in PackEntry entry, long offset, int length) =>

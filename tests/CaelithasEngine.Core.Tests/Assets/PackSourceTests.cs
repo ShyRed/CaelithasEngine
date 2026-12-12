@@ -85,7 +85,7 @@ public sealed class PackSourceTests : IDisposable
     // packs built here byte by byte, header checks on the committed pack with one field changed.
     [Theory]
     [InlineData("truncated", "length")]
-    [InlineData("magic", "not a pack")]
+    [InlineData("magic", "not a Pack")]
     [InlineData("version", "version")]
     [InlineData("alignment", "alignment")]
     [InlineData("toc past the end", "table of contents")]

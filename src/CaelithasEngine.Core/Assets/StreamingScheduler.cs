@@ -65,7 +65,7 @@ public readonly record struct StreamingStats
 /// <remarks>
 /// <para>
 /// The owner thread queues work with a priority it computes from screen size, distance and Interest (higher runs
-/// sooner; ties run by position in their pack, then in the order queued). It may raise or lower it until a thread picks it, and cancel it until it is
+/// sooner; ties run by position in their Pack, then in the order queued). It may raise or lower it until a thread picks it, and cancel it until it is
 /// released. Each Frame the owner
 /// takes finished requests with <see cref="TryTakeFinished"/>, uploads them, then calls <see cref="Release"/>, which
 /// gives their bytes back to the budget. Cancel is checked at the edges between read, decode and upload, never
@@ -174,11 +174,11 @@ public sealed class StreamingScheduler : IDisposable
         return Add(work, null, priority, bytes, position: 0);
     }
 
-    /// <summary>Queues <paramref name="work"/> that reads from a pack: at equal priority, lower positions run first.</summary>
+    /// <summary>Queues <paramref name="work"/> that reads from a Pack: at equal priority, lower positions run first.</summary>
     /// <param name="work">The work; the scheduler keeps it until the request ends.</param>
     /// <param name="priority">Higher runs sooner.</param>
     /// <param name="bytes">What the request holds from its read until its release, such as the decoded mip.</param>
-    /// <param name="position">Where the read starts in its pack, such as <see cref="PackEntry.Offset"/> plus a KTX2 level's
+    /// <param name="position">Where the read starts in its Pack, such as <see cref="PackEntry.Offset"/> plus a KTX2 level's
     /// offset, so ties read forward through the file. Requests queued without one have position 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number, or the bytes are negative.</exception>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
@@ -536,7 +536,7 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    // Best first: the higher priority, then the lower position in a pack, then the earlier sequence.
+    // Best first: the higher priority, then the lower position in a Pack, then the earlier sequence.
     private bool Before(int a, int b)
     {
         ref var x = ref _slots[a];

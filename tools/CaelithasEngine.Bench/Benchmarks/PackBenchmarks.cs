@@ -150,7 +150,7 @@ internal sealed class PacksReadCpack : Benchmark
         {
             if (!_pack!.TryFind(name, out var entry))
             {
-                throw new InvalidOperationException($"'{name}' is missing from the benchmark pack.");
+                throw new InvalidOperationException($"'{name}' is missing from the benchmark Pack.");
             }
 
             _pack.Read(entry, 0, _buffer);

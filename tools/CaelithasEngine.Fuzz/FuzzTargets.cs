@@ -28,7 +28,7 @@ internal static class FuzzTargets
         return target is not null;
     }
 
-    /// <summary>A whole pack file: the header, then the Zstandard table of contents it points at.</summary>
+    /// <summary>A whole Pack file: the header, then the Zstandard table of contents it points at.</summary>
     public static void PackTableOfContents(ReadOnlySpan<byte> input)
     {
         if (input.Length < PackFormat.HeaderLength
