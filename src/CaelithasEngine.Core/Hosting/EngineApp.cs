@@ -147,7 +147,6 @@ public sealed partial class EngineApp : IDisposable
                 client.WaitForFrames();
             }
 
-            Context.ScriptedRun.StopTimer();
             Context.Services.DisposeAll();
             LogStopped(_logger);
         }
