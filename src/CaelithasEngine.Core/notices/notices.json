@@ -9,6 +9,14 @@
       "files": ["CaelithasEngine.Core/CaelithasEngine-LICENSE.txt"]
     },
     {
+      "title": "FDLIBM (DetMath)",
+      "licence": "SunPro",
+      "copyright": "Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved.",
+      "source": "https://netlib.org/fdlibm/",
+      "packages": {},
+      "files": ["CaelithasEngine.Core/fdlibm-NOTICE.txt"]
+    },
+    {
       "title": "BRUTAL",
       "licence": "LicenseRef-BRUTAL-1.0",
       "copyright": "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited.",

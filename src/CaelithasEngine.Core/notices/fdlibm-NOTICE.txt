@@ -1,0 +1,23 @@
+CaelithasEngine.Core's DetMath (src/CaelithasEngine.Core/Maths) is derived from FDLIBM 5.3,
+https://netlib.org/fdlibm/: e_rem_pio2.c, k_rem_pio2.c, k_sin.c, k_cos.c, s_sin.c, s_cos.c,
+e_exp.c, s_expm1.c, e_log.c, e_pow.c, e_asin.c, s_atan.c, e_atan2.c, e_sinh.c, e_cosh.c and
+s_scalbn.c. Most of those files carry this notice:
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+e_exp.c, s_expm1.c and e_pow.c carry this one:
+
+====================================================
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================

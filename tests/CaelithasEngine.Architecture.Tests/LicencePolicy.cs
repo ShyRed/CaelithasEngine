@@ -25,6 +25,9 @@ internal static class LicencePolicy
         "LicenseRef-HIDAPI", "LicenseRef-XSettings", "LicenseRef-KhronosSpecCopyright",
         "LicenseRef-NVIDIA-glslang-preprocessor", "LicenseRef-JsonCpp", "LicenseRef-MT19937", "LicenseRef-DR-SHA1",
         "LicenseRef-PFFFT",
+
+        // FDLIBM's notice (free use, copy, modification and distribution if the notice is kept): Core's DetMath.
+        "SunPro",
     };
 
     // Exceptions that make an otherwise disallowed licence acceptable, by the licence they modify.
