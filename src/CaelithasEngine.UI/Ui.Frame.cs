@@ -250,7 +250,8 @@ public sealed unsafe partial class Ui
         _unit = _bodySize * _glyphRatio / ReferenceBodyHeight;
     }
 
-    // Bakes the Skin's two sizes for every warm character, so a size's first use never rasterises mid-menu.
+    // Bakes the Skin's two sizes for every warm character, so a size's first use never rasterises mid-menu. It looks up
+    // each glyph rather than measuring text: at 128 px and up, ImGui's measuring loads only advances, not glyph images.
     private void Prewarm()
     {
         if (_warmFont.Ptr == _font.Ptr && _warmBody == _bodySize && _warmTitle == _titleSize)
@@ -260,9 +261,11 @@ public sealed unsafe partial class Ui
 
         foreach (var size in (ReadOnlySpan<float>)[_bodySize, _titleSize])
         {
-            ImGui.PushFont(_font, size);
-            ImGui.CalcTextSize(WarmText, false, -1f);
-            ImGui.PopFont();
+            var baked = _font.GetFontBaked(size, -1f);
+            foreach (var c in WarmText)
+            {
+                baked.FindGlyph(c);
+            }
         }
 
         _warmFont = _font;

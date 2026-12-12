@@ -1,3 +1,4 @@
+using Brutal.ImGuiApi;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Platform;
@@ -28,8 +29,10 @@ public sealed class UiKitTests : IDisposable
     public enum SideInput
     {
         SliderRight,
+        SliderOffStepPastTheEnd,
         DropdownLeft,
         TabsBumper,
+        TabsRight,
     }
 
     // Rule 1: every control is reachable with each device alone. Pad and keys walk the focus graph from the
@@ -136,34 +139,72 @@ public sealed class UiKitTests : IDisposable
         Assert.Equal(play.Id, _host.Ui.HoveredControl);
     }
 
-    // Sliders, dropdowns and tabs take left, right and the bumpers while focused, without moving focus.
+    // Regression: the kit owns the cursor only while a Screen is shown. Without one, keys leave the cursor and the mouse
+    // to the game and to debug windows, and a cursor the game hid (mouse-look) stays hidden.
+    [Fact]
+    public void ActiveDevice_WithNoScreenShown_LeavesTheCursorToTheGame()
+    {
+        _host.Tap(PadButton.DPadDown);
+        var hiddenByTheMenu = !_host.Window.IsCursorVisible;
+        _host.Ui.Close();
+        _host.RunFrame();
+        var givenBack = _host.Window.IsCursorVisible;
+
+        _host.Platform.MoveMouse(_host.Window, new float2(400, 300));
+        _host.RunFrame();
+        _host.Tap(Key.W);
+        _host.Platform.MoveMouse(_host.Window, new float2(402, 300));
+        _host.RunFrames(2);
+        var afterKeys = (_host.Window.IsCursorVisible, ImGui.GetIO().MousePos.X);
+        _host.Window.IsCursorVisible = false;
+        _host.Tap(Key.W);
+        _host.Platform.MoveMouse(_host.Window, new float2(450, 300));
+        _host.RunFrames(2);
+
+        Assert.True(hiddenByTheMenu);
+        Assert.True(givenBack);
+        Assert.Equal((true, 402f), afterKeys);
+        Assert.False(_host.Window.IsCursorVisible);
+        Assert.Null(_host.Ui.Current);
+    }
+
+    // Sliders and dropdowns take left and right while focused and keep focus; a slider changes only on input and reaches
+    // its max even when the range is not a whole number of steps. Tabs page with the bumpers from anywhere, while left
+    // and right move between them like any row of controls.
     [Theory]
     [InlineData(SideInput.SliderRight)]
+    [InlineData(SideInput.SliderOffStepPastTheEnd)]
     [InlineData(SideInput.DropdownLeft)]
     [InlineData(SideInput.TabsBumper)]
-    public void SideInput_OnTheFocusedControl_ChangesItsValueAndKeepsFocus(SideInput input)
+    [InlineData(SideInput.TabsRight)]
+    public void SideInput_OnTheFocusedControl_ChangesWhatItsKindSays(SideInput input)
     {
-        var (kind, button) = input switch
+        var (control, button, focusAfter) = input switch
         {
-            SideInput.SliderRight => (ControlKind.Slider, PadButton.DPadRight),
-            SideInput.DropdownLeft => (ControlKind.Dropdown, PadButton.DPadLeft),
-            _ => (ControlKind.Tab, PadButton.RightShoulder),
+            SideInput.SliderRight => (_host.Control(ControlKind.Slider), PadButton.DPadRight, _host.Control(ControlKind.Slider)),
+            SideInput.SliderOffStepPastTheEnd => (_host.Control(ControlKind.Slider, 1), PadButton.DPadRight, _host.Control(ControlKind.Slider, 1)),
+            SideInput.DropdownLeft => (_host.Control(ControlKind.Dropdown), PadButton.DPadLeft, _host.Control(ControlKind.Dropdown)),
+            SideInput.TabsBumper => (_host.Control(ControlKind.Tab), PadButton.RightShoulder, _host.Control(ControlKind.Tab)),
+            _ => (_host.Control(ControlKind.Tab), PadButton.DPadRight, _host.Control(ControlKind.Tab, 1)),
         };
-        var control = _host.Control(kind);
         _host.Ui.FocusForTest(control.Id);
-        _host.RunFrame();
+        _host.RunFrames(2);
+        var gammaBefore = _menu.Gamma;
 
         _host.Tap(button);
 
-        Assert.Equal(control.Id, _host.Ui.FocusedControl);
+        Assert.Equal(0.95f, gammaBefore);
+        Assert.Equal(focusAfter.Id, _host.Ui.FocusedControl);
         Assert.Equal(
             input switch
             {
-                SideInput.SliderRight => (0.55f, 1, 0),
-                SideInput.DropdownLeft => (0.5f, 0, 0),
-                _ => (0.5f, 1, 1),
+                SideInput.SliderRight => (0.55f, 1, 0, 0.95f),
+                SideInput.SliderOffStepPastTheEnd => (0.5f, 1, 0, 1f),
+                SideInput.DropdownLeft => (0.5f, 0, 0, 0.95f),
+                SideInput.TabsBumper => (0.5f, 1, 1, 0.95f),
+                _ => (0.5f, 1, 0, 0.95f),
             },
-            (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab));
+            (MathF.Round(_menu.Volume, 3), _menu.Quality, _menu.Tab, MathF.Round(_menu.Gamma, 3)));
     }
 
     // Rule 10: a menu Frame with every control, a tooltip and an open dropdown allocates nothing.
@@ -181,20 +222,33 @@ public sealed class UiKitTests : IDisposable
         Assert.Empty(_host.Recorder.Problems);
     }
 
-    // Fonts: setting a Skin bakes its sizes in the next Frame; after it, the menu rasterises nothing.
+    // Fonts: setting a Skin bakes its sizes in the next Frame; after it, the menu rasterises nothing, not even for text
+    // it shows later (the dialog). The 4K row has a title over 128 px, where ImGui measuring text loads no glyph images.
     [Theory]
-    [InlineData("Light")]
-    [InlineData("Dark")]
-    public void Skin_Set_BakesItsTextInTheNextFrameOnly(string skin)
+    [InlineData("Light", 1.25f, false)]
+    [InlineData("Dark", 2f, true)]
+    public void Skin_Set_BakesItsTextInTheNextFrameOnly(string skin, float scale, bool fourK)
     {
+        // The pad first: its couch text size is a size change of its own.
+        if (fourK)
+        {
+            _host.Platform.Resize(_host.Window, new int2(3840, 2160));
+        }
+
+        _host.Tap(PadButton.DPadDown);
+
         _host.Ui.Skin = skin == "Light" ? Skin.Light : Skin.Dark;
-        _host.Ui.Scale = 1.25f;
+        _host.Ui.Scale = scale;
         var before = _host.Recorder.Uploads.Count;
         _host.RunFrame();
         var firstFrameUploads = _host.Recorder.Uploads.Count - before;
 
         before = _host.Recorder.Uploads.Count;
         _host.RunFrames(3);
+        var quit = _host.Control(ControlKind.Button, 2);
+        _host.Ui.FocusForTest(quit.Id);
+        _host.RunFrame();
+        _host.Tap(PadButton.South);
 
         Assert.True(firstFrameUploads > 0, "The Frame after the Skin changed uploaded no glyphs.");
         Assert.Equal(0, _host.Recorder.Uploads.Count - before);
@@ -236,6 +290,7 @@ public sealed class UiKitTests : IDisposable
         private float _volume = 0.5f;
         private int _quality = 1;
         private int _save;
+        private float _gamma = 0.95f;
 
         public Child Child { get; } = new();
 
@@ -246,6 +301,8 @@ public sealed class UiKitTests : IDisposable
         public float Volume => _volume;
 
         public int Quality => _quality;
+
+        public float Gamma => _gamma;
 
         public void Draw(Ui ui)
         {
@@ -260,6 +317,7 @@ public sealed class UiKitTests : IDisposable
             ui.Toggle("Subtitles", ref _subtitles);
             ui.Tooltip("Shows what characters say.");
             ui.Slider("Volume", ref _volume, 0f, 1f, 0.05f);
+            ui.Slider("Gamma", ref _gamma, 0f, 1f, 0.3f);
             ui.Dropdown("Quality", ref _quality, Qualities);
             ui.List("Saves", ref _save, Saves, rows: 3);
             if (ui.Button("Quit"))

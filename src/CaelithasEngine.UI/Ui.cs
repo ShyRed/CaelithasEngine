@@ -72,6 +72,7 @@ public sealed unsafe partial class Ui
         None,
         Show,
         Back,
+        Close,
     }
 
     /// <summary>The Screen on top, which the kit draws; null before the first <see cref="Show"/>.</summary>
@@ -110,7 +111,7 @@ public sealed unsafe partial class Ui
     /// <summary>Whether moving past the last control of a Screen's column goes to the first, and back. Default: true.</summary>
     public bool WrapsFocus { get; set; } = true;
 
-    /// <summary>The kind of device the player used last. While it is not the mouse, the cursor hides and hover is off.</summary>
+    /// <summary>The kind of device the player used last. While a Screen is shown and it is not the mouse, the cursor hides and hover is off.</summary>
     public ActiveDevice ActiveDevice => _host.Input.ActiveDevice;
 
     /// <summary>Shows <paramref name="screen"/> on top, with focus on its first control. Back returns to the one below.</summary>
@@ -137,6 +138,17 @@ public sealed unsafe partial class Ui
         }
     }
 
+    /// <summary>Closes every Screen, for gameplay. The kit draws nothing and gives the cursor back to the game as it was before the first Screen.</summary>
+    /// <remarks>Called while a Screen draws, it takes effect after this Frame's Screen is drawn.</remarks>
+    public void Close()
+    {
+        _pending = Change.Close;
+        if (!_drawing)
+        {
+            ApplyPending();
+        }
+    }
+
     private void ApplyPending()
     {
         switch (_pending)
@@ -154,7 +166,13 @@ public sealed unsafe partial class Ui
                 _screens.RemoveAt(_screens.Count - 1);
                 EnterScreen(_screens[^1].Focus);
                 break;
+            case Change.Close:
+                _screens.Clear();
+                EnterScreen(default);
+                break;
         }
+
+        _host.Input.OwnsPointer = _screens.Count > 0;
 
         _pending = Change.None;
         _pendingScreen = null;

@@ -70,7 +70,7 @@ public sealed unsafe partial class Ui
 
     /// <summary>A value from <paramref name="min"/> to <paramref name="max"/>. Left and right step it while focused; the mouse drags it.</summary>
     /// <param name="label">What the value is.</param>
-    /// <param name="value">The value; kept within the range and on a step.</param>
+    /// <param name="value">The value. Input keeps it within the range and on a step from <paramref name="min"/>, or at <paramref name="max"/>; a value set off a step stays until the player changes it.</param>
     /// <param name="min">The smallest value.</param>
     /// <param name="max">The largest value.</param>
     /// <param name="step">How far one press of left or right moves it; 0 for a twentieth of the range.</param>
@@ -95,15 +95,21 @@ public sealed unsafe partial class Ui
 
         if (ImGui.IsItemActive() && ActiveDevice == ActiveDevice.Mouse)
         {
-            var t = (ImGui.GetIO().MousePos.X - trackMin.X) / (trackMax.X - trackMin.X);
-            value = min + (Math.Clamp(t, 0f, 1f) * (max - min));
+            // The nearest step to the pointer, or max when that is nearer: the range need not be whole steps.
+            var t = Math.Clamp((ImGui.GetIO().MousePos.X - trackMin.X) / (trackMax.X - trackMin.X), 0f, 1f);
+            var raw = min + (t * (max - min));
+            var snapped = Math.Clamp(min + (MathF.Round((raw - min) / step) * step), min, max);
+            value = max - raw < MathF.Abs(snapped - raw) ? max : snapped;
         }
-        else if (focused)
+        else if (focused && Side() is var side && side != 0)
         {
-            value += Side() * step;
+            // To the next step in that direction; from an off-step value, the nearest step beyond it. Clamping makes
+            // the ends reachable.
+            const float Slack = 1e-4f;
+            var steps = (value - min) / step;
+            var next = side > 0 ? MathF.Floor(steps + Slack) + 1f : MathF.Ceiling(steps - Slack) - 1f;
+            value = Math.Clamp(min + (next * step), min, max);
         }
-
-        value = Math.Clamp(min + (MathF.Round((value - min) / step) * step), min, max);
 
         var palette = _skin.Palette;
         var drawList = ImGui.GetWindowDrawList();
@@ -228,8 +234,11 @@ public sealed unsafe partial class Ui
         return selected != before;
     }
 
-    /// <summary>A row of tabs with one selected. The bumpers (or Ctrl+Page Up and Page Down) move between them.</summary>
-    /// <remarks>Draw the selected tab's controls after it.</remarks>
+    /// <summary>A row of tabs with one selected. The bumpers (or Ctrl+Page Up and Page Down) page between them from anywhere on the Screen.</summary>
+    /// <remarks>
+    /// Each tab is a control of its own: left and right move focus along the row like any controls side by side, and
+    /// Confirm or a click selects the focused tab. Draw the selected tab's controls after it.
+    /// </remarks>
     /// <returns>Whether <paramref name="selected"/> changed this Frame.</returns>
     [HotPath]
     public bool Tabs(ref int selected, ReadOnlySpan<string> names)
