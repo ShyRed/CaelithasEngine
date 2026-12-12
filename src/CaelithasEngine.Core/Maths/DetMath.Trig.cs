@@ -26,8 +26,11 @@ public static partial class DetMath
     private static readonly double Pio2_3 = Bits(0x3BA3198A2E000000); // third 33 bits of pi/2
     private static readonly double Pio2_3t = Bits(0x397B839A252049C1); // pi/2 - (Pio2_1 + Pio2_2 + Pio2_3)
 
+    // Tables are static arrays, not ReadOnlySpan properties: a Debug build allocates a span property's collection
+    // expression on every read (DetMathAllocationTests).
+
     // 396 hex digits of 2/pi in 24-bit chunks, for the Payne-Hanek reduction of huge arguments.
-    private static ReadOnlySpan<int> TwoOverPi =>
+    private static readonly int[] TwoOverPi =
     [
         0xA2F983, 0x6E4E44, 0x1529FC, 0x2757D1, 0xF534DD, 0xC0DB62,
         0x95993C, 0x439041, 0xFE5163, 0xABDEBB, 0xC561B7, 0x246E3A,
@@ -43,7 +46,7 @@ public static partial class DetMath
     ];
 
     // High words of n*pi/2 for n = 1..32: a match means cancellation is likely.
-    private static ReadOnlySpan<int> NPio2High =>
+    private static readonly int[] NPio2High =
     [
         0x3FF921FB, 0x400921FB, 0x4012D97C, 0x401921FB, 0x401F6A7A, 0x4022D97C,
         0x4025FDBB, 0x402921FB, 0x402C463A, 0x402F6A7A, 0x4031475C, 0x4032D97C,
@@ -54,7 +57,7 @@ public static partial class DetMath
     ];
 
     // pi/2 in 24-bit pieces, for the Payne-Hanek reduction.
-    private static ReadOnlySpan<ulong> Pio2Pieces =>
+    private static readonly ulong[] Pio2Pieces =
     [
         0x3FF921FB40000000, 0x3E74442D00000000, 0x3CF8469880000000, 0x3B78CC5160000000,
         0x39F01B8380000000, 0x387A252040000000, 0x36E3822280000000, 0x3569F31D00000000,

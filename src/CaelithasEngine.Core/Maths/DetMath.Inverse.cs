@@ -33,9 +33,9 @@ public static partial class DetMath
     private static readonly double AT10 = Bits(0x3F90AD3AE322DA11);
 
     // atan(0.5), atan(1), atan(1.5) and atan(inf), each as a high and a low part.
-    private static ReadOnlySpan<ulong> AtanHi => [0x3FDDAC670561BB4F, 0x3FE921FB54442D18, 0x3FEF730BD281F69B, 0x3FF921FB54442D18];
+    private static readonly ulong[] AtanHi = [0x3FDDAC670561BB4F, 0x3FE921FB54442D18, 0x3FEF730BD281F69B, 0x3FF921FB54442D18];
 
-    private static ReadOnlySpan<ulong> AtanLo => [0x3C7A2B7F222F65E2, 0x3C81A62633145C07, 0x3C7007887AF0CBBD, 0x3C91A62633145C07];
+    private static readonly ulong[] AtanLo = [0x3C7A2B7F222F65E2, 0x3C81A62633145C07, 0x3C7007887AF0CBBD, 0x3C91A62633145C07];
 
     /// <summary>The angle in [-pi/2, pi/2] whose sine is <paramref name="x"/>.</summary>
     /// <remarks>Outside [-1, 1] the result is <see cref="double.NaN"/>.</remarks>
