@@ -59,6 +59,24 @@
 - Pools sized from `vmaGetHeapBudgets` with headroom; WITHIN_BUDGET for streamed images, else drop the lowest-value mip.
 - Mapped packs (assets.md:39): touch pages on workers only (a page fault is a blocking read).
 
+### 5a. Read order, memory in flight and file options (slice 7)
+
+- UE's IO dispatcher: a request carries an `int32` priority, and its handle `FIoRequest` has `Cancel()` and `UpdatePriority()`. [S] https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Core/FIoRequest
+- UE caps read memory with a fixed buffer pool: `s.IoDispatcherBufferMemoryMB` 8, `s.IoDispatcherBufferSizeKB` 256 (so about 32 blocks in flight), and 4 decompression workers. `s.IoDispatcherMaintainSortingOnPriorityChange` re-sorts the queue when a priority changes. [S] https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-console-variables-reference
+- UE's cancel semantics are in its private source. [M] best effort: a queued request is dropped, a read in flight finishes and is discarded.
+- id Tech 5 issues page requests in roughly breadth-first quad-tree order with priority (coarse before fine), never blocks the frame on a miss, and under memory pressure raises the LOD bias until the working set fits. [V] https://mrl.cs.vsb.cz/people/gaura/agu/05-JP_id_Tech_5_Challenges.pdf
+- DirectStorage (Xbox GDK) cancels best-effort by tag: a request in flight is not cancelled, and resources are freed only after a later notification. Spinning disks gain nothing past 12 to 16 outstanding requests; NVMe wants everything submitted; reads of 64 KiB and more reach full speed. [V] https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/system/overviews/directstorage/directstorage-overview
+- .NET on Linux turns `FileOptions.SequentialScan` and `RandomAccess` into `posix_fadvise` hints (RandomAccess wins if both are set). `Asynchronous` adds nothing to a regular file there, and no option sets `O_DIRECT`. [V] https://github.com/dotnet/runtime/blob/main/src/libraries/System.Private.CoreLib/src/Microsoft/Win32/SafeHandles/SafeFileHandle.Unix.cs
+- .NET on Windows passes `FileOptions` to `CreateFile` unchanged: `FILE_FLAG_SEQUENTIAL_SCAN` and `FILE_FLAG_RANDOM_ACCESS` are cache hints, both ignored with `FILE_FLAG_NO_BUFFERING`, which needs aligned buffers. [V] https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea
+- `RandomAccess.Read` on Windows is `ReadFile` with an offset; it blocks on a synchronous handle, and is thread-safe by design (a source comment). [V] https://github.com/dotnet/runtime/blob/main/src/libraries/System.Private.CoreLib/src/System/IO/RandomAccess.Windows.cs
+
+**Consequences** [M]:
+- A priority heap served strictly highest first, re-sorted when the owner changes a priority; ties first in, first out (a pack may later tie-break by offset, as UE sorts by offset).
+- Cancel at stage edges only, never mid-read; a cancelled request releases its bytes when the stage it is in returns.
+- Count bytes from pick to the owner's release after upload, against one budget; when the head of the queue does not fit, workers wait rather than skip, so order holds. A request larger than the budget runs alone.
+- Loose whole files: a synchronous handle with `SequentialScan`. Packs: one shared synchronous handle with `RandomAccess`, read with `RandomAccess.Read`, entries of 64 KiB or more. Never `Asynchronous`; unbuffered reads only if a benchmark asks for them (Windows only).
+- Two threads give a queue depth of two: enough for a spinning disk, short of NVMe. The count is an option.
+
 ## 6. Testability
 
 - **Golden imports**: `hash(cooked bytes)` per fixture and options, plus the cache key; needs deterministic encoders (libktx version in the key). [M]
