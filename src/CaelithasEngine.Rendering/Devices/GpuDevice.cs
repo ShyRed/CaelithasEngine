@@ -54,7 +54,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     private GpuDevice(
         Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
-        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, bool swapchainMaintenanceKhr)
+        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance)
     {
         Instance = instance;
         _validation = validation;
@@ -67,16 +67,25 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
         var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1);
         EnabledFeatures = DeviceChoice.Required | optional;
-        Device = CreateDevice(physical, queueFamily, optional, swapchainMaintenanceKhr);
-        Queue = Device.GetQueue(queueFamily, 0);
-        Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
+        Device = CreateDevice(physical, queueFamily, optional, swapchainMaintenance);
+        try
         {
-            Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
-            PhysicalDevice = physical.Handle,
-            Device = Device.Handle,
-            Instance = instance.Handle,
-            VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
-        });
+            Queue = Device.GetQueue(queueFamily, 0);
+            Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
+            {
+                Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
+                PhysicalDevice = physical.Handle,
+                Device = Device.Handle,
+                Instance = instance.Handle,
+                VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
+            });
+        }
+        catch
+        {
+            // Create destroys the surface and the instance.
+            Device.Dispose();
+            throw;
+        }
 
         var memory = physical.GetMemoryProperties();
         for (var i = 0; i < memory.MemoryHeapCount; i++)
@@ -136,11 +145,18 @@ public sealed unsafe partial class GpuDevice : IDisposable
             }
         }
 
-        // Present fences need a surface maintenance extension of the same family as the device's swapchain one.
+        // Present fences need the surface maintenance extension of the same family as the device's swapchain one, and
+        // the device is not chosen yet: enable both families the instance offers.
         var surfaceMaintenanceKhr = available.Contains("VK_KHR_surface_maintenance1");
-        if (surfaceMaintenanceKhr || available.Contains("VK_EXT_surface_maintenance1"))
+        var surfaceMaintenanceExt = available.Contains("VK_EXT_surface_maintenance1");
+        if (surfaceMaintenanceKhr)
         {
-            extensions.Add(surfaceMaintenanceKhr ? "VK_KHR_surface_maintenance1" : "VK_EXT_surface_maintenance1");
+            extensions.Add("VK_KHR_surface_maintenance1");
+        }
+
+        if (surfaceMaintenanceExt)
+        {
+            extensions.Add("VK_EXT_surface_maintenance1");
         }
 
         var layers = new HashSet<string>(StringComparer.Ordinal);
@@ -190,52 +206,67 @@ public sealed unsafe partial class GpuDevice : IDisposable
             });
 
             var messenger = default(VkDebugUtilsMessengerEXT);
-            if (validation is not null)
+            var surface = default(VkSurfaceKHR);
+            var hasSurface = false;
+            try
             {
-                messengerInfo.Next = null;
-                var result = instance.PInvoke.vkCreateDebugUtilsMessengerEXT.Invoke(instance.Handle, &messengerInfo, null, &messenger);
-                Check(result, "vkCreateDebugUtilsMessengerEXT");
-                validation.Handle = userData;
-                userData = default;
-            }
-
-            var surface = new VkSurfaceKHR(window.CreateVulkanSurface(instance.Handle.VkHandle));
-            var devices = new DeviceInfo[instance.PhysicalDevices.Length];
-            var families = new int[devices.Length];
-            for (var i = 0; i < devices.Length; i++)
-            {
-                devices[i] = DeviceQuery.Read(instance.PhysicalDevices[i], surface, out families[i]);
-            }
-
-            var chosen = DeviceChoice.Choose(devices, options.PreferredDevice);
-            if (chosen < 0)
-            {
-                instance.DestroySurfaceKHR(surface, null);
-                DestroyInstance(instance, messenger, validation);
-                throw new NotSupportedException(NoDeviceMessage(devices));
-            }
-
-            for (var i = 0; i < devices.Length; i++)
-            {
-                if (i != chosen && DeviceChoice.Gap(devices[i]) is { } gap)
+                if (validation is not null)
                 {
-                    LogRejected(logger, devices[i].Name, gap);
+                    messengerInfo.Next = null;
+                    var result = instance.PInvoke.vkCreateDebugUtilsMessengerEXT.Invoke(instance.Handle, &messengerInfo, null, &messenger);
+                    Check(result, "vkCreateDebugUtilsMessengerEXT");
+                    validation.Handle = userData;
+                    userData = default;
                 }
-            }
 
-            var info = devices[chosen];
-            var physical = instance.PhysicalDevices[chosen];
-            var maintenanceKhr = surfaceMaintenanceKhr && physical.SupportsExtension("VK_KHR_swapchain_maintenance1"u8);
-            if (!extensions.Contains("VK_KHR_surface_maintenance1") && !extensions.Contains("VK_EXT_surface_maintenance1"))
+                surface = new VkSurfaceKHR(window.CreateVulkanSurface(instance.Handle.VkHandle));
+                hasSurface = true;
+                var devices = new DeviceInfo[instance.PhysicalDevices.Length];
+                var families = new int[devices.Length];
+                for (var i = 0; i < devices.Length; i++)
+                {
+                    devices[i] = DeviceQuery.Read(instance.PhysicalDevices[i], surface, out families[i]);
+                }
+
+                var chosen = DeviceChoice.Choose(devices, options.PreferredDevice);
+                if (chosen < 0)
+                {
+                    throw new NotSupportedException(NoDeviceMessage(devices));
+                }
+
+                for (var i = 0; i < devices.Length; i++)
+                {
+                    if (i != chosen && DeviceChoice.Gap(devices[i]) is { } gap)
+                    {
+                        LogRejected(logger, devices[i].Name, gap);
+                    }
+                }
+
+                var info = devices[chosen];
+                var physical = instance.PhysicalDevices[chosen];
+                var maintenance = SwapchainMaintenance(physical, surfaceMaintenanceKhr, surfaceMaintenanceExt);
+                if (maintenance is null)
+                {
+                    info = info with { Features = info.Features & ~DeviceFeatures.SwapchainMaintenance1 };
+                }
+
+                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance);
+                var version = info.ApiVersion.ToString(3);
+                var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
+                LogChosen(logger, info.Name, info.Kind, version, info.DeviceLocalBytes >> 20, gpu.EnabledFeatures, validationState);
+                return gpu;
+            }
+            catch
             {
-                info = info with { Features = info.Features & ~DeviceFeatures.SwapchainMaintenance1 };
-            }
+                if (hasSurface)
+                {
+                    instance.DestroySurfaceKHR(surface, null);
+                }
 
-            var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenanceKhr);
-            var version = info.ApiVersion.ToString(3);
-            var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
-            LogChosen(logger, info.Name, info.Kind, version, info.DeviceLocalBytes >> 20, gpu.EnabledFeatures, validationState);
-            return gpu;
+                // Destroying a messenger that was never created is a no-op: its handle is still null.
+                DestroyInstance(instance, messenger, validation);
+                throw;
+            }
         }
         finally
         {
@@ -326,7 +357,19 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
     }
 
-    private static Device CreateDevice(PhysicalDevice physical, int family, DeviceFeatures optional, bool maintenanceKhr)
+    // The swapchain_maintenance1 extension to enable: KHR or EXT, whichever the device offers with its surface extension
+    // on the instance; null when there is no such pair.
+    private static string? SwapchainMaintenance(PhysicalDevice physical, bool surfaceKhr, bool surfaceExt)
+    {
+        if (surfaceKhr && physical.SupportsExtension("VK_KHR_swapchain_maintenance1"u8))
+        {
+            return "VK_KHR_swapchain_maintenance1";
+        }
+
+        return surfaceExt && physical.SupportsExtension("VK_EXT_swapchain_maintenance1"u8) ? "VK_EXT_swapchain_maintenance1" : null;
+    }
+
+    private static Device CreateDevice(PhysicalDevice physical, int family, DeviceFeatures optional, string? maintenanceExtension)
     {
         var extensions = new HashSet<string>(StringComparer.Ordinal) { "VK_KHR_swapchain", "VK_EXT_memory_budget" };
         if ((optional & DeviceFeatures.HdrMetadata) != 0)
@@ -337,9 +380,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
         // KHR and EXT swapchain_maintenance1 share their structure values; only the extension name differs.
         var maintenance = new VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR { SwapchainMaintenance1 = true };
         var v13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true, Synchronization2 = true };
-        if ((optional & DeviceFeatures.SwapchainMaintenance1) != 0)
+        if ((optional & DeviceFeatures.SwapchainMaintenance1) != 0 && maintenanceExtension is not null)
         {
-            extensions.Add(maintenanceKhr ? "VK_KHR_swapchain_maintenance1" : "VK_EXT_swapchain_maintenance1");
+            extensions.Add(maintenanceExtension);
             v13.Next = &maintenance;
         }
 
