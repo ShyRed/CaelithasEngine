@@ -1,6 +1,6 @@
 # HDR output
 
-Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; the display facts are built (M1 slice 4), the swapchain is not · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
+Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; the display facts (M1 slice 4) and the swapchain choice (M1 slice 5) are built; the encode pass is not · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
 
 How a window's swapchain is chosen for HDR or SDR, where paper white and peak come from on each OS, and how output falls back. Split out of [rendering.md](rendering.md#hdr-output), which keeps the tonemapping and UI decisions. Cited sources and measurements: [HDR output research](../research/hdr-output.md).
 
@@ -22,6 +22,10 @@ Why this order:
 - The final pass always writes encoded values: absolute nits through PQ, nits/80 for scRGB, the sRGB curve for SDR. So SDR swapchains are UNORM too. `_SRGB` formats cannot be storage images, and on NVIDIA they fail swapchain validation because the implied usage includes storage.
 - Usage: colour attachment and transfer destination, checked against `supportedUsageFlags`; storage if the final pass is compute.
 
+## Modes and encodings
+
+`HdrMode` is the player's choice in `RenderingSettings.Hdr`: `Auto` (the best rank the surface lists), `Sdr`, `Hdr10` or `ScRgb`. A forced mode starts at its own rank and falls down the table, so a forced `ScRgb` on Windows can still pick HDR10, a forced `Hdr10` on Linux can pick scRGB, and a forced HDR mode on X11 gets SDR. `SurfaceFormats.Choose` is the pure ranking, tested on the format lists the spike recorded. It returns an `OutputEncoding` that tells the final pass what to write: the sRGB curve, nothing (an `_SRGB` format encodes on store), PQ, or scRGB. Setting `Renderer.Hdr` recreates the swapchain before the next Frame.
+
 ## Paper white and peak
 
 | | Windows | Linux |
@@ -37,7 +41,7 @@ Why this order:
 ## Fallback and change
 
 - No HDR colour space, or a forced mode the surface lacks, means the next rank down, never an error. X11 is always SDR.
-- On HDR toggle, display change, focus gain and out-of-date: re-read paper white and peak, then recreate the swapchain. Windows sends no event when SDR brightness changes, so focus gain is the trigger SDL uses too.
+- On HDR toggle, display change, focus gain and out-of-date: re-read paper white and peak, then recreate the swapchain. The swapchain recreates on `WindowChanges.Resized` and `DisplayChanged`, which the Platform raises on focus gain when a value really changed. Windows sends no event when SDR brightness changes, so focus gain is the trigger SDL uses too.
 - `vkSetHdrMetadataEXT`, when present, for each HDR swapchain: BT.2020 primaries, D65, max luminance and MaxCLL = peak, MaxFALL = paper white. Mesa forwards only MaxCLL and MaxFALL unless the compositor accepts mastering primaries.
 
 ## What the spike verified

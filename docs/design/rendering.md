@@ -1,6 +1,6 @@
 # Rendering
 
-Status: designed; shader and pipeline caches built (M1) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
+Status: designed; shader and pipeline caches, device and swapchain built (M1) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
 
 The renderer draws a dense forest, a body with a horizon, oceans and a night sky where every star is a real **Star System**. Culling, batching, **Detail Levels**, **Impostors** and streaming are built in. Materials are physically based with parallax occlusion mapping, and a **Shading Preset** changes the art style without touching a material. Output can be HDR, in several windows, splitscreen or VR.
 
@@ -35,13 +35,13 @@ Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, sha
 
 Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `multiDrawIndirect`, `shaderDrawParameters`, `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
 
-Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. A VMA-style allocator keeps pools under 90% of the memory budget.
+Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. VMA keeps allocations under 90% of the memory budget. Details, and BRUTAL's bindings (they cover 1.4 and mesh shaders): [device-and-swapchain.md](device-and-swapchain.md).
 
-BRUTAL has raw Vulkan bindings but no render graph or swapchain management, so we build both; its ImGui backend needs a `VkRenderPass` ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)). Binding coverage of 1.4 and `EXT_mesh_shader` is to verify.
+BRUTAL has raw Vulkan bindings but no render graph or swapchain management, so we build both; its ImGui backend needs a `VkRenderPass` ([ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md)).
 
 ### Swapchains
 
-Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date. A final pass scales render size into the swapchain. Default present mode FIFO; 2 frames in flight; per-frame slots hold screenshot readback and timestamps.
+Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date. A final pass scales render size into the swapchain. Default present mode FIFO; 2 frames in flight; per-frame slots hold screenshot readback and timestamps. Semaphores and recreation: [device-and-swapchain.md](device-and-swapchain.md#swapchain).
 
 ### Render graph
 
@@ -188,7 +188,6 @@ Tests: graph barriers and cull logic on CPU fakes; a shared-layout test reads Sl
 ## Open questions
 
 - Own `xr.xml` bindings or Silk.NET.OpenXR under NativeAOT? Smoke test.
-- Do BRUTAL's bindings cover 1.4 and `EXT_mesh_shader`? Check (slice 5).
 - Do pipeline libraries remove permutation hitches, or is background building enough?
 - Is the two-layer depth split needed?
 
