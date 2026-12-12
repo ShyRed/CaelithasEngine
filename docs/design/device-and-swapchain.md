@@ -1,0 +1,49 @@
+# Device and swapchain
+
+Status: built (M1 slice 5); a Frame clears the main window until the render graph (slice 7) draws it · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Devices`, `CaelithasEngine.Rendering.Swapchains`)
+
+How the renderer picks a GPU, opens the main window and presents into its swapchain without stalls, allocations or validation errors. Split out of [rendering.md](rendering.md#vulkan-baseline-and-device), which keeps the required features. HDR format choice: [hdr-output.md](hdr-output.md). Cited sources: [render graph research](../research/render-graph.md) section 6 and [HDR research](../research/hdr-output.md) section 8.
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Device check | `DeviceChoice.Gap` is a pure function over a `DeviceInfo`; it names every missing requirement | Testable without a GPU; the player's log says what to upgrade |
+| Device order | A device named in `RenderingSettings.Device`, then discrete, integrated, virtual, CPU; ties go to more device-local memory | The strongest GPU by default, a manual override for laptops |
+| Memory | VMA with `VK_EXT_memory_budget`; `GpuMemoryBudget.Fits` keeps use within 90% of the budget | The OS evicts or fails beyond the budget |
+| Main window | `UseRendering()` opens it through the Platform and asks the window for its surface | The renderer knows the swapchain it needs; Platform stays free of Vulkan types |
+| Present | FIFO, 2 Frames in flight, acquire semaphores and fences per Frame slot, render-finished semaphores per swapchain image | The Khronos rule for semaphore reuse; FIFO is the only mode every device offers |
+| Present fences | `swapchain_maintenance1` (KHR, else EXT) when the device has it; otherwise a queue wait before recreating | Tells when a present's semaphore and the old swapchain are free |
+| Recreate | On `WindowChanges.Resized` or `DisplayChanged`, out-of-date or suboptimal, and a change of `Renderer.Hdr` | One path for every reason |
+| Validation | `RenderingOptions.Validation` or `--validation`: the Khronos layer with synchronization validation, errors counted by our messenger | The layer cannot fail a process; tests assert the count is zero |
+
+## Device
+
+`GpuDevice.Create` creates the instance with the Platform's surface extensions, `VK_EXT_swapchain_colorspace`, `VK_KHR_get_surface_capabilities2` and each `surface_maintenance1` (KHR and EXT) it offers. The device then takes the `swapchain_maintenance1` whose surface extension is on, KHR first, or goes without present fences. It creates the main window's surface first, so "can present to this window" is part of each `DeviceInfo`. `DeviceQuery` reads properties, heaps, the first graphics queue family that can present, and the features through one `vkGetPhysicalDeviceFeatures2` chain. Extension feature structures join the chain only when the device lists the extension. A machine with no acceptable device fails at start with `NotSupportedException`, listing each device and its gap. The log names every rejected device too.
+
+The device enables exactly the required features plus each optional one it offers: `VK_EXT_hdr_metadata` and `swapchain_maintenance1`. `GpuDevice.EnabledFeatures` says which. Mesh shaders are only detected (`DeviceFeatures.MeshShader`) until the mesh shading path enables them in M3. One graphics queue serves everything until async compute (M3).
+
+BRUTAL's Vulkan bindings (Ahwoo.BRUTAL.Vulkan 2026.10.3) cover Vulkan 1.4 core (`VkPhysicalDeviceVulkan14Features`, push descriptors, host image copy, `vkCmdBindIndexBuffer2`), `VK_EXT_mesh_shader` (all three draw calls and the feature structure), `VK_EXT_hdr_metadata` and `swapchain_maintenance1`. For the last one only the KHR entry points are loaded; the EXT shares their structure types, so either extension works. Its wrappers for acquire and present throw on `VK_ERROR_OUT_OF_DATE_KHR`, so `Swapchain` calls the raw function pointers and handles the result itself. VMA's binding has `vmaGetHeapBudgets`.
+
+## Swapchain
+
+`Swapchain.TryBeginFrame` returns `false` for a minimised or zero-sized window and for an out-of-date acquire, and the Frame is skipped. Otherwise it waits for the slot's fence and the slot's last present fence, acquires, and hands out a command buffer from the slot's pool, reset once per Frame. `EndFrame` submits with `vkQueueSubmit2`: wait on the acquire semaphore at colour attachment output, signal the image's render-finished semaphore and the slot's fence, then present.
+
+- **A failed acquire** leaves its semaphore unsignalled with nothing pending, as the spec says, so the slot reuses it after recreating. A suboptimal acquire is used and then recreates, because its semaphore will signal.
+- **A failed present** still waits on its semaphore and still signals its present fence, so out-of-date after present only marks the swapchain stale.
+- **Recreating** waits for every slot's fence and present fence, or for the queue to go idle without present fences. It then passes the old swapchain as `oldSwapchain` and destroys it. The extent follows the surface, or the window's `PixelSize` when the surface leaves it to the app. It asks for one image more than the minimum, colour attachment plus transfer destination when allowed (for screenshots), and opaque composite alpha when offered. `Swapchain.Generation` counts recreations.
+- **HDR metadata** is set on each HDR swapchain when the device has `VK_EXT_hdr_metadata`, from the window's `DisplayInfo` ([hdr-output.md](hdr-output.md#fallback-and-change)).
+
+Until the render graph exists, the Rendering Feature's Frame System clears the image to black and presents it. Black is black in every encoding. Its barriers use synchronization2. The Frame System runs in the order `UseRendering()` started, so a Feature that draws after it (the ImGui renderer, slice 8) must start first or join the render graph instead.
+
+## Tests and measurements
+
+- Small tests: `DeviceChoice` (each gap and the order), `GpuMemoryBudget` (the 90% rule), and `SurfaceFormats` (each OS's recorded format lists and every forced mode).
+- `Gpu` tests (`PresentTests`) open a real window under validation with synchronization validation. They check that Frames present with zero errors and zero allocations per Frame, and that resize and an HDR mode change recreate the swapchain. The nightly runs them on lavapipe under Xvfb ([testing-and-ci.md](testing-and-ci.md)).
+- Time to first present (from `UseRendering()` start to the first present returning) is `Renderer.FirstPresentTime`, logged once. Numbers are in the [slice 5 result](../plans/m1-slices-rendering-and-ui.md#5-device-and-swapchain).
+
+## Open questions
+
+- Frame pacing beyond FIFO: `VK_KHR_present_wait2` and mailbox for low latency, after the render graph.
+- Does any target GPU need a separate present queue? None seen yet; the device is rejected if no graphics family can present.
+- Abandoning a Frame after a successful acquire is not possible today: `EndFrame` always submits. The render graph must keep that true or consume the semaphore.

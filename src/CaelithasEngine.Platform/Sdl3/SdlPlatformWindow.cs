@@ -76,6 +76,19 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
         }
     }
 
+    public nint CreateVulkanSurface(nint instance)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            return Sdl.Vulkan.CreateSurface(_handle, instance);
+        }
+        catch (SdlException exception)
+        {
+            throw new InvalidOperationException($"SDL3 could not create a Vulkan surface for the window ({exception.Message}).", exception);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)

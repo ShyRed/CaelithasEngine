@@ -30,6 +30,7 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
     private bool _focusedOnce;
     private bool _padsWaiting;
     private bool _disposed;
+    private string[]? _vulkanExtensions;
 
     public SdlPlatform(PlatformSettings settings, ILogger logger)
     {
@@ -53,6 +54,9 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
 
     public PlatformChanges Changes { get; private set; }
 
+    // SDL loads the Vulkan loader on the first Vulkan window, so ask only once a window exists or is about to.
+    public IReadOnlyList<string> VulkanInstanceExtensions => _vulkanExtensions ??= ReadVulkanExtensions();
+
     public IWindow CreateWindow(WindowOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -74,6 +78,19 @@ internal sealed unsafe partial class SdlPlatform : IPlatform
         var window = new SdlPlatformWindow(this, handle, _settings);
         _windows.Add(window);
         return window;
+    }
+
+    private static string[] ReadVulkanExtensions()
+    {
+        try
+        {
+            return Sdl.Vulkan.GetInstanceExtensions();
+        }
+        catch (SdlException exception)
+        {
+            throw new InvalidOperationException(
+                $"SDL3 found no Vulkan loader ({exception.Message}). Install a Vulkan driver; on Linux CI, Mesa's lavapipe.", exception);
+        }
     }
 
     public string KeyLabel(Key key)

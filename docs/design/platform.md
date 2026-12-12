@@ -34,6 +34,8 @@ Windows are created with `SDL_WINDOW_VULKAN` and `SDL_WINDOW_HIGH_PIXEL_DENSITY`
 - **Windows:** paper white, peak and HDR state come from DisplayConfig and DXGI through `LibraryImport`, the sources in [hdr-output.md](hdr-output.md#paper-white-and-peak). They are read from the window's monitor handle.
 - **Linux:** HDR state is SDL3's window HDR property. Paper white and peak come from `PlatformSettings` (`DefaultPaperWhiteNits` 203, `DefaultPeakNits` 1000), because no portable source exists. Peak is never below paper white.
 
+The Rendering Feature opens the main window through `IPlatform.CreateWindow` at start, then asks the window for its Vulkan surface (`IWindow.CreateVulkanSurface`) and the platform for the instance extensions it needs (`IPlatform.VulkanInstanceExtensions`). Handles cross as plain `nint`, so Platform stays free of Vulkan types. The renderer owns the surface and destroys it before the window. `FakePlatform` has no surfaces, so tests that render use SDL3 and carry the `Gpu` trait.
+
 ## Devices
 
 - **Keys** are physical positions (`Key`, W3C `code` names), so WASD stays under the left hand on AZERTY. `KeyLabel(key)` names the key in the player's layout, such as "A" for `Key.Q` on AZERTY, for keycap Glyphs and rebinding screens. Labels come from SDL's keymap at modifier level 0, falling back to the scancode name, then to the `Key` name, so a label is never empty. `PlatformChanges.KeyLabels` tells the UI to redraw keycaps.
@@ -53,7 +55,6 @@ Windows are created with `SDL_WINDOW_VULKAN` and `SDL_WINDOW_HIGH_PIXEL_DENSITY`
 
 ## Open questions
 
-- Which window is the main one, and who creates it: the renderer (slice 5), the app, or the Platform Feature?
 - Several windows with focus: events carry no window today, so every window's input reaches the one Local Player.
 - Wayland: whether the keymap always arrives before the first focus gain is unconfirmed; the focus-gain rebuild covers it.
 - Windows HDR values are read but unverified on an HDR display.

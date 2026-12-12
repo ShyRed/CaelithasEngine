@@ -35,6 +35,10 @@ public interface IPlatform : IDeviceEventSource, IDisposable
     /// <summary>What changed outside any window during the last poll: key labels or gamepads.</summary>
     PlatformChanges Changes { get; }
 
+    /// <summary>The Vulkan instance extensions a surface on this platform's windows needs, such as <c>VK_KHR_win32_surface</c>.</summary>
+    /// <remarks>Empty when the platform has no Vulkan surfaces, as with <see cref="FakePlatform"/>. Rendering reads it once, at start.</remarks>
+    IReadOnlyList<string> VulkanInstanceExtensions { get; }
+
     /// <summary>Opens a window. Its first <see cref="IWindow.Changes"/> come with the next poll.</summary>
     /// <exception cref="InvalidOperationException">The operating system refused; the message says why.</exception>
     IWindow CreateWindow(WindowOptions options);
@@ -96,6 +100,17 @@ public interface IWindow : IDisposable
 
     /// <summary>Turns text input off.</summary>
     void StopTextInput();
+
+    /// <summary>Creates a Vulkan surface for this window on <paramref name="instance"/>, for its swapchain.</summary>
+    /// <remarks>
+    /// The instance must enable <see cref="IPlatform.VulkanInstanceExtensions"/>. The caller owns the surface and destroys it
+    /// with <c>vkDestroySurfaceKHR</c> before it disposes the window. Rendering does this for the windows it draws.
+    /// </remarks>
+    /// <param name="instance">The <c>VkInstance</c> handle.</param>
+    /// <returns>The <c>VkSurfaceKHR</c> handle.</returns>
+    /// <exception cref="NotSupportedException">The platform has no Vulkan surfaces, as with <see cref="FakePlatform"/>.</exception>
+    /// <exception cref="InvalidOperationException">The operating system refused; the message says why.</exception>
+    nint CreateVulkanSurface(nint instance);
 }
 
 /// <summary>How to open a window.</summary>

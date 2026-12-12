@@ -68,7 +68,7 @@ Scope: `docs/design/rendering.md` sections "Render graph", "Swapchains", "Gotcha
 - The swapchain image is an imported resource, bound per frame after acquire. Its declared first use is a write (UNDEFINED to `ATTACHMENT_OPTIMAL`, load op clear or don't care) and its final state is `PRESENT_SRC_KHR`. The plan expresses the final transition as a pass-less "export" so tests can check it.
 - The output pass reads the FP16 scene target (sampled), applies scale (render scale, bilinear or the later upscaler) and encodes to sRGB, HDR10 or scRGB, then the UI pass draws over it in the swapchain format. Per ADR 0011 the UI is linear at paper white, so order is scene -> UI composite in linear -> encode. Keep UI in the FP16 target and encode once, or draw UI after encode with its own encode; this is an open question (below).
 
-**Gotchas**: out-of-date on acquire or present means skip the frame and recreate, with the semaphore not consumed on failure (re-check spec wording for the acquire-failure case). Minimised windows give a zero extent: skip the frame. Screenshot readback needs the encoded image copied before present, with its own barrier from the plan.
+**Gotchas**: out-of-date on acquire or present means skip the frame and recreate, with the semaphore not consumed on failure (spec wording checked in section 6). Minimised windows give a zero extent: skip the frame. Screenshot readback needs the encoded image copied before present, with its own barrier from the plan.
 
 
 ## Consequences for M1
@@ -80,5 +80,17 @@ M1 scope: single graphics queue, plan/executor split, barriers from declarations
 
 **Open for the slice session**
 - Where does UI composite relative to the encode pass in HDR (draw in the FP16 target then encode, or encode then draw UI at paper white)? Decide with the ImGui slice.
-- Does the lavapipe version in nightly CI support sync2, dynamic rendering and sync validation?
+- ~~Does the lavapipe version in nightly CI support sync2, dynamic rendering and sync validation?~~ Yes: section 6.
 - Current sync validation coverage of multiple queues (needed before M3).
+
+## 6. Acquire failure and the nightly's lavapipe (slice 5, 2026-12-12)
+
+**Acquire semaphore after a failed acquire.** The WSI chapter says: "If vkAcquireNextImageKHR does not successfully acquire an image, semaphore and fence are unaffected" ([wsi.adoc](https://github.com/KhronosGroup/Vulkan-Docs/blob/main/chapters/VK_KHR_surface/wsi.adoc)). The semaphore passed in had to be unsignalled with nothing pending (VUID-vkAcquireNextImageKHR-semaphore-01286 and -01779, [refpage](https://docs.vulkan.org/refpages/latest/refpages/source/vkAcquireNextImageKHR.html)), so after `VK_ERROR_OUT_OF_DATE_KHR` or `VK_TIMEOUT` it is still reusable, also after recreating the swapchain. `VK_SUCCESS` and `VK_SUBOPTIMAL_KHR` both submit the signal, which must then be waited on. A Frame abandoned after a successful acquire must consume the signal with a submit that waits on it before reuse (common practice; no primary source states it). The Khronos guide's rule: acquire semaphores per frame slot, render-finished semaphores per swapchain image ([swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)).
+
+**Present that fails.** For `VK_ERROR_OUT_OF_DATE_KHR` and `VK_ERROR_SURFACE_LOST_KHR` "the set of queue operations is still considered to be enqueued", so the present's wait semaphores are still waited on ([vkQueuePresentKHR](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueuePresentKHR.html)). A present fence attached under `swapchain_maintenance1` still signals; section 8 of the [HDR research](hdr-output.md) covers it.
+
+**Lavapipe in the nightly.** The nightly run [48899375649](https://github.com/ShyRed/CaelithasEngine/actions/runs/48899375649) on ubuntu-latest (Ubuntu 26.04) logged `llvmpipe (LLVM 22.1.2, 256 bits)`, Vulkan 1.4.354, Mesa 26.2.4. In Mesa's [lvp_device.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/gallium/frontends/lavapipe/lvp_device.c) lavapipe reports Vulkan 1.4 when built on LLVM 10 or later and turns on `synchronization2`, `dynamicRendering`, `timelineSemaphore`, `bufferDeviceAddress`, the descriptor indexing features, `drawIndirectCount`, `shaderDrawParameters`, `samplerAnisotropy` and `multiview`. `multiDrawIndirect` follows an llvmpipe capability. It offers `VK_EXT_memory_budget`, `VK_EXT_hdr_metadata`, `VK_EXT_mesh_shader` and both `swapchain_maintenance1` extensions. The WSI extensions exist only in builds with a window system, which Ubuntu's has.
+
+**Sync validation.** Ubuntu 26.04's `vulkan-validationlayers` is 1.4.341.0 ([packages](https://packages.ubuntu.com/search?keywords=vulkan-validationlayers&searchon=names&suite=all&section=all)). Its [layer manifest](https://github.com/KhronosGroup/Vulkan-ValidationLayers/blob/vulkan-sdk-1.4.341.0/layers/VkLayer_khronos_validation.json.in) has synchronization validation, off by default. An app turns it on with `VkValidationFeaturesEXT` and `VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`, and a shell with `VK_LAYER_ENABLES` set to the same name. No layer setting fails the process, so the app counts errors in its own debug-utils messenger.
+
+The slice 5 result: device choice accepts lavapipe, and the nightly's `Gpu` tests present under validation and sync validation with zero errors ([m1-slices-rendering-and-ui.md](../plans/m1-slices-rendering-and-ui.md), slice 5).

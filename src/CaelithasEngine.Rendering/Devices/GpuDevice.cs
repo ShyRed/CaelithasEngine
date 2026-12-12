@@ -1,0 +1,525 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Abstractions;
+using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Swapchains;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Rendering.Devices;
+
+/// <summary>How to create the <see cref="GpuDevice"/>.</summary>
+public sealed record GpuOptions
+{
+    /// <summary>Whether to run under the Khronos validation layer, with synchronization validation, when it is installed.</summary>
+    public bool Validation { get; init; }
+
+    /// <summary>Part of the name of the device to prefer, ignoring case, such as "RTX"; empty for the best device.</summary>
+    public string PreferredDevice { get; init; } = "";
+
+    /// <summary>The app's name, as drivers and tools see it.</summary>
+    public string AppName { get; init; } = "CaelithasEngine";
+}
+
+/// <summary>The Vulkan instance, the chosen device, its graphics queue and its memory allocator.</summary>
+/// <remarks>
+/// <para>
+/// One per app, created on the main thread, which owns it and every <see cref="Swapchain"/> it makes. The device comes
+/// from <see cref="DeviceChoice"/>; a machine with no acceptable device fails with every device's gap in the message.
+/// One graphics queue that can present to the first window serves everything until async compute (M3).
+/// </para>
+/// <para>
+/// With <see cref="GpuOptions.Validation"/>, the Khronos layer runs with synchronization validation, and its errors are
+/// logged and counted in <see cref="ValidationErrorCount"/>, so tests and Scripted Runs can demand zero.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// using var gpu = GpuDevice.Create(platform, window, new GpuOptions { Validation = true }, logger);
+/// using var swapchain = gpu.CreateSwapchain(window, HdrMode.Auto);
+/// </code>
+/// </example>
+public sealed unsafe partial class GpuDevice : IDisposable
+{
+    private const string ValidationLayer = "VK_LAYER_KHRONOS_validation";
+
+    private readonly ILogger _logger;
+    private readonly ValidationLog? _validation;
+    private readonly VkDebugUtilsMessengerEXT _messenger;
+    private readonly int _deviceLocalHeaps;
+    private (IWindow Window, VkSurfaceKHR Surface)? _firstSurface;
+    private bool _disposed;
+
+    private GpuDevice(
+        Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
+        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance)
+    {
+        Instance = instance;
+        _validation = validation;
+        _messenger = messenger;
+        _logger = logger;
+        Physical = physical;
+        Info = info;
+        QueueFamily = queueFamily;
+        _firstSurface = (window, surface);
+
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1);
+        EnabledFeatures = DeviceChoice.Required | optional;
+        Device = CreateDevice(physical, queueFamily, optional, swapchainMaintenance);
+        try
+        {
+            Queue = Device.GetQueue(queueFamily, 0);
+            Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
+            {
+                Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
+                PhysicalDevice = physical.Handle,
+                Device = Device.Handle,
+                Instance = instance.Handle,
+                VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
+            });
+        }
+        catch
+        {
+            // Create destroys the surface and the instance.
+            Device.Dispose();
+            throw;
+        }
+
+        var memory = physical.GetMemoryProperties();
+        for (var i = 0; i < memory.MemoryHeapCount; i++)
+        {
+            if ((memory.MemoryHeaps[i].Flags & VkMemoryHeapFlags.DeviceLocalBit) != 0)
+            {
+                _deviceLocalHeaps |= 1 << i;
+            }
+        }
+    }
+
+    /// <summary>What the chosen device offers.</summary>
+    public DeviceInfo Info { get; }
+
+    /// <summary>The features enabled on the device: every required one, and the optional ones it offers.</summary>
+    public DeviceFeatures EnabledFeatures { get; }
+
+    /// <summary>Whether the validation layer runs.</summary>
+    public bool IsValidating => _validation is not null;
+
+    /// <summary>How many errors the validation layer reported, synchronization hazards included.</summary>
+    public int ValidationErrorCount => _validation?.Errors ?? 0;
+
+    internal Instance Instance { get; }
+
+    internal PhysicalDevice Physical { get; }
+
+    internal Device Device { get; }
+
+    internal Queue Queue { get; }
+
+    internal int QueueFamily { get; }
+
+    internal VmaAllocator Allocator { get; }
+
+    /// <summary>Creates the instance, makes <paramref name="window"/>'s surface and chooses a device that can present to it.</summary>
+    /// <param name="platform">The platform, for the instance extensions its surfaces need.</param>
+    /// <param name="window">The main window: the chosen device must present to it.</param>
+    /// <param name="options">Validation and the preferred device.</param>
+    /// <param name="logger">Receives the device choice and validation messages.</param>
+    /// <exception cref="NotSupportedException">No device is acceptable; the message names each one's gap.</exception>
+    /// <exception cref="InvalidOperationException">Vulkan or the platform failed; the message says how.</exception>
+    public static GpuDevice Create(IPlatform platform, IWindow window, GpuOptions options, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(platform);
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        var available = InstanceExtensions(default);
+        var extensions = new HashSet<string>(platform.VulkanInstanceExtensions, StringComparer.Ordinal);
+        foreach (var name in (ReadOnlySpan<string>)["VK_EXT_swapchain_colorspace", "VK_KHR_get_surface_capabilities2"])
+        {
+            if (available.Contains(name))
+            {
+                extensions.Add(name);
+            }
+        }
+
+        // Present fences need the surface maintenance extension of the same family as the device's swapchain one, and
+        // the device is not chosen yet: enable both families the instance offers.
+        var surfaceMaintenanceKhr = available.Contains("VK_KHR_surface_maintenance1");
+        var surfaceMaintenanceExt = available.Contains("VK_EXT_surface_maintenance1");
+        if (surfaceMaintenanceKhr)
+        {
+            extensions.Add("VK_KHR_surface_maintenance1");
+        }
+
+        if (surfaceMaintenanceExt)
+        {
+            extensions.Add("VK_EXT_surface_maintenance1");
+        }
+
+        var layers = new HashSet<string>(StringComparer.Ordinal);
+        ValidationLog? validation = null;
+        var syncValidation = false;
+        if (options.Validation && VulkanHelpers.Validation.IsSupported)
+        {
+            layers.Add(ValidationLayer);
+            extensions.Add("VK_EXT_debug_utils");
+            syncValidation = InstanceExtensions("VK_LAYER_KHRONOS_validation\0"u8).Contains("VK_EXT_validation_features");
+            if (syncValidation)
+            {
+                extensions.Add("VK_EXT_validation_features");
+            }
+
+            validation = new ValidationLog(logger);
+        }
+        else if (options.Validation)
+        {
+            LogNoValidationLayer(logger);
+        }
+
+        var appName = Marshal.StringToCoTaskMemUTF8(options.AppName);
+        var userData = validation is null ? default : GCHandle.Alloc(validation);
+        try
+        {
+            var messengerInfo = MessengerInfo(userData);
+            var enables = stackalloc VkValidationFeatureEnableEXT[1];
+            enables[0] = VkValidationFeatureEnableEXT.SynchronizationValidationEXT;
+            var features = new VkValidationFeaturesEXT { EnabledValidationFeatureCount = 1, EnabledValidationFeatures = enables };
+            if (syncValidation)
+            {
+                messengerInfo.Next = &features;
+            }
+
+            var instance = Vulkan.CreateInstance(new Instance.CreateInfo
+            {
+                AppInfo = new VkApplicationInfo
+                {
+                    ApplicationName = (byte*)appName,
+                    EngineName = (byte*)appName,
+                    ApiVersion = (int)VulkanHelpers.Api.VERSION_1_3,
+                },
+                EnabledExtensions = extensions,
+                EnabledLayers = layers,
+                Next = validation is null ? null : &messengerInfo,
+            });
+
+            var messenger = default(VkDebugUtilsMessengerEXT);
+            var surface = default(VkSurfaceKHR);
+            var hasSurface = false;
+            try
+            {
+                if (validation is not null)
+                {
+                    messengerInfo.Next = null;
+                    var result = instance.PInvoke.vkCreateDebugUtilsMessengerEXT.Invoke(instance.Handle, &messengerInfo, null, &messenger);
+                    Check(result, "vkCreateDebugUtilsMessengerEXT");
+                    validation.Handle = userData;
+                    userData = default;
+                }
+
+                surface = new VkSurfaceKHR(window.CreateVulkanSurface(instance.Handle.VkHandle));
+                hasSurface = true;
+                var devices = new DeviceInfo[instance.PhysicalDevices.Length];
+                var families = new int[devices.Length];
+                for (var i = 0; i < devices.Length; i++)
+                {
+                    devices[i] = DeviceQuery.Read(instance.PhysicalDevices[i], surface, out families[i]);
+                }
+
+                var chosen = DeviceChoice.Choose(devices, options.PreferredDevice);
+                if (chosen < 0)
+                {
+                    throw new NotSupportedException(NoDeviceMessage(devices));
+                }
+
+                for (var i = 0; i < devices.Length; i++)
+                {
+                    if (i != chosen && DeviceChoice.Gap(devices[i]) is { } gap)
+                    {
+                        LogRejected(logger, devices[i].Name, gap);
+                    }
+                }
+
+                var info = devices[chosen];
+                var physical = instance.PhysicalDevices[chosen];
+                var maintenance = SwapchainMaintenance(physical, surfaceMaintenanceKhr, surfaceMaintenanceExt);
+                if (maintenance is null)
+                {
+                    info = info with { Features = info.Features & ~DeviceFeatures.SwapchainMaintenance1 };
+                }
+
+                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance);
+                var version = info.ApiVersion.ToString(3);
+                var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
+                LogChosen(logger, info.Name, info.Kind, version, info.DeviceLocalBytes >> 20, gpu.EnabledFeatures, validationState);
+                return gpu;
+            }
+            catch
+            {
+                if (hasSurface)
+                {
+                    instance.DestroySurfaceKHR(surface, null);
+                }
+
+                // Destroying a messenger that was never created is a no-op: its handle is still null.
+                DestroyInstance(instance, messenger, validation);
+                throw;
+            }
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(appName);
+            if (userData.IsAllocated)
+            {
+                userData.Free();
+            }
+        }
+    }
+
+    /// <summary>Reads how much device-local memory is used and allowed now.</summary>
+    /// <remarks>Allocates nothing, so a Frame may call it; the numbers change only as often as the driver refreshes them.</remarks>
+    public GpuMemoryBudget MemoryBudget()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Span<VmaBudget> budgets = stackalloc VmaBudget[16];
+        budgets.Clear();
+        Allocator.GetHeapBudgets(budgets);
+        ulong used = 0, budget = 0;
+        for (var i = 0; i < budgets.Length; i++)
+        {
+            if ((_deviceLocalHeaps & (1 << i)) != 0)
+            {
+                used += budgets[i].Usage;
+                budget += budgets[i].Budget;
+            }
+        }
+
+        return new GpuMemoryBudget(used, budget);
+    }
+
+    /// <summary>Creates the swapchain of <paramref name="window"/>, in the best format the surface offers for <paramref name="mode"/>.</summary>
+    /// <remarks>One swapchain per window. Dispose it before the window, and before this device.</remarks>
+    /// <exception cref="NotSupportedException">The device cannot present to this window.</exception>
+    public Swapchain CreateSwapchain(IWindow window, HdrMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        VkSurfaceKHR surface;
+        if (_firstSurface is { } first && ReferenceEquals(first.Window, window))
+        {
+            surface = first.Surface;
+            _firstSurface = null;
+        }
+        else
+        {
+            surface = new VkSurfaceKHR(window.CreateVulkanSurface(Instance.Handle.VkHandle));
+            if (!Physical.GetSurfaceSupportKHR(QueueFamily, surface))
+            {
+                Instance.DestroySurfaceKHR(surface, null);
+                throw new NotSupportedException($"{Info.Name} cannot present to this window from its graphics queue.");
+            }
+        }
+
+        return new Swapchain(this, window, surface, mode, _logger);
+    }
+
+    /// <summary>Waits for the GPU, then destroys the allocator, the device and the instance.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Device.WaitIdle();
+        if (_firstSurface is { } first)
+        {
+            Instance.DestroySurfaceKHR(first.Surface, null);
+        }
+
+        Device.DestroyVmaAllocator(Allocator);
+        Device.Dispose();
+        DestroyInstance(Instance, _messenger, _validation);
+        if (_validation is { Errors: > 0 } validation)
+        {
+            LogValidationTotal(_logger, validation.Errors);
+        }
+    }
+
+    internal static void Check(VkResult result, string call)
+    {
+        if (result != VkResult.Success)
+        {
+            throw new InvalidOperationException($"{call} failed with {result}.");
+        }
+    }
+
+    // The swapchain_maintenance1 extension to enable: KHR or EXT, whichever the device offers with its surface extension
+    // on the instance; null when there is no such pair.
+    private static string? SwapchainMaintenance(PhysicalDevice physical, bool surfaceKhr, bool surfaceExt)
+    {
+        if (surfaceKhr && physical.SupportsExtension("VK_KHR_swapchain_maintenance1"u8))
+        {
+            return "VK_KHR_swapchain_maintenance1";
+        }
+
+        return surfaceExt && physical.SupportsExtension("VK_EXT_swapchain_maintenance1"u8) ? "VK_EXT_swapchain_maintenance1" : null;
+    }
+
+    private static Device CreateDevice(PhysicalDevice physical, int family, DeviceFeatures optional, string? maintenanceExtension)
+    {
+        var extensions = new HashSet<string>(StringComparer.Ordinal) { "VK_KHR_swapchain", "VK_EXT_memory_budget" };
+        if ((optional & DeviceFeatures.HdrMetadata) != 0)
+        {
+            extensions.Add("VK_EXT_hdr_metadata");
+        }
+
+        // KHR and EXT swapchain_maintenance1 share their structure values; only the extension name differs.
+        var maintenance = new VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR { SwapchainMaintenance1 = true };
+        var v13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true, Synchronization2 = true };
+        if ((optional & DeviceFeatures.SwapchainMaintenance1) != 0 && maintenanceExtension is not null)
+        {
+            extensions.Add(maintenanceExtension);
+            v13.Next = &maintenance;
+        }
+
+        var v12 = new VkPhysicalDeviceVulkan12Features
+        {
+            Next = &v13,
+            TimelineSemaphore = true,
+            BufferDeviceAddress = true,
+            RuntimeDescriptorArray = true,
+            DescriptorBindingPartiallyBound = true,
+            DescriptorBindingSampledImageUpdateAfterBind = true,
+            DescriptorBindingStorageImageUpdateAfterBind = true,
+            DescriptorBindingStorageBufferUpdateAfterBind = true,
+            DrawIndirectCount = true,
+        };
+        var v11 = new VkPhysicalDeviceVulkan11Features { Next = &v12, Multiview = true, ShaderDrawParameters = true };
+        var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };
+        features.Features.MultiDrawIndirect = true;
+        features.Features.SamplerAnisotropy = true;
+
+        var priority = 1f;
+        var queue = new VkDeviceQueueCreateInfo { QueueFamilyIndex = family, QueueCount = 1, QueuePriorities = &priority };
+        return physical.CreateDevice(new Device.CreateInfo
+        {
+            Extensions = extensions,
+            QueueCreateInfos = new ReadOnlySpan<VkDeviceQueueCreateInfo>(&queue, 1),
+            Next = &features,
+        });
+    }
+
+    private static HashSet<string> InstanceExtensions(ReadOnlySpan<byte> layer)
+    {
+        var count = Vulkan.EnumerateInstanceExtensionProperties_Count(layer);
+        var properties = new VkExtensionProperties[count];
+        Vulkan.EnumerateInstanceExtensionProperties_Write(layer, properties);
+        var names = new HashSet<string>(count, StringComparer.Ordinal);
+        foreach (var property in properties)
+        {
+            names.Add(DeviceQuery.Text(property.ExtensionName));
+        }
+
+        return names;
+    }
+
+    private static VkDebugUtilsMessengerCreateInfoEXT MessengerInfo(GCHandle userData) => new()
+    {
+        MessageSeverity = VkDebugUtilsMessageSeverityFlagsEXT.WarningBitEXT | VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT,
+        MessageType = VkDebugUtilsMessageTypeFlagsEXT.GeneralBitEXT | VkDebugUtilsMessageTypeFlagsEXT.ValidationBitEXT |
+            VkDebugUtilsMessageTypeFlagsEXT.PerformanceBitEXT,
+        // VkBool32 is a 32-bit integer: the callback returns uint, which UnmanagedCallersOnly allows.
+        PfnUserCallback = new PfnVkDebugUtilsMessengerCallbackEXT(
+            (delegate* unmanaged[Cdecl]<VkDebugUtilsMessageSeverityFlagsEXT, VkDebugUtilsMessageTypeFlagsEXT, VkDebugUtilsMessengerCallbackDataEXT*, void*, Brutal.Bool32>)
+            (delegate* unmanaged[Cdecl]<VkDebugUtilsMessageSeverityFlagsEXT, VkDebugUtilsMessageTypeFlagsEXT, VkDebugUtilsMessengerCallbackDataEXT*, void*, uint>)&OnMessage),
+        UserData = (void*)GCHandle.ToIntPtr(userData),
+    };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint OnMessage(
+        VkDebugUtilsMessageSeverityFlagsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
+        VkDebugUtilsMessengerCallbackDataEXT* data, void* userData)
+    {
+        if (userData != null && GCHandle.FromIntPtr((nint)userData).Target is ValidationLog log)
+        {
+            log.Report((severity & VkDebugUtilsMessageSeverityFlagsEXT.ErrorBitEXT) != 0, Marshal.PtrToStringUTF8((nint)data->Message) ?? "");
+        }
+
+        return 0;
+    }
+
+    private static void DestroyInstance(Instance instance, VkDebugUtilsMessengerEXT messenger, ValidationLog? validation)
+    {
+        if (validation is not null)
+        {
+            instance.PInvoke.vkDestroyDebugUtilsMessengerEXT.Invoke(instance.Handle, messenger, null);
+        }
+
+        instance.Dispose();
+        if (validation?.Handle is { IsAllocated: true } handle)
+        {
+            handle.Free();
+        }
+    }
+
+    private static string NoDeviceMessage(DeviceInfo[] devices)
+    {
+        var text = new StringBuilder("No Vulkan device can run CaelithasEngine.");
+        if (devices.Length == 0)
+        {
+            text.Append(" Vulkan lists no device: install a GPU driver, or Mesa's lavapipe on a machine without a GPU.");
+        }
+
+        foreach (var device in devices)
+        {
+            text.Append(' ').Append(device.Name).Append(": ").Append(DeviceChoice.Gap(device)).Append('.');
+        }
+
+        return text.Append(" Update the GPU driver; rendering.md lists what the renderer requires.").ToString();
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rendering on {Device} ({Kind}, Vulkan {Version}, {MiB} MiB device-local), features {Features}, validation {Validation}")]
+    private static partial void LogChosen(ILogger logger, string device, DeviceKind kind, string version, ulong miB, DeviceFeatures features, string validation);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Not rendering on {Device}: {Gap}")]
+    private static partial void LogRejected(ILogger logger, string device, string gap);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Validation was asked for, but the Khronos validation layer is not installed; running without it")]
+    private static partial void LogNoValidationLayer(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The validation layer reported {Count} errors in this run")]
+    private static partial void LogValidationTotal(ILogger logger, int count);
+
+    // Receives the validation layer's messages on whichever thread made the Vulkan call, and counts the errors.
+    private sealed partial class ValidationLog(ILogger logger)
+    {
+        private int _errors;
+
+        public GCHandle Handle { get; set; }
+
+        public int Errors => Volatile.Read(ref _errors);
+
+        public void Report(bool isError, string message)
+        {
+            if (isError)
+            {
+                Interlocked.Increment(ref _errors);
+                LogError(logger, message);
+            }
+            else
+            {
+                LogWarning(logger, message);
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Vulkan validation: {Message}")]
+        private static partial void LogError(ILogger logger, string message);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Vulkan validation: {Message}")]
+        private static partial void LogWarning(ILogger logger, string message);
+    }
+}

@@ -56,6 +56,10 @@ public sealed class FakePlatform : IPlatform
     /// <inheritdoc/>
     public PlatformChanges Changes { get; private set; }
 
+    /// <inheritdoc/>
+    /// <remarks>Always empty: a fake window has no Vulkan surface.</remarks>
+    public IReadOnlyList<string> VulkanInstanceExtensions => [];
+
     /// <summary>The windows open now, oldest first.</summary>
     public IReadOnlyList<IWindow> Windows => _windows;
 
@@ -343,6 +347,9 @@ public sealed class FakePlatform : IPlatform
         }
 
         public void StopTextInput() => IsTextInputActive = false;
+
+        public nint CreateVulkanSurface(nint instance) => throw new NotSupportedException(
+            "A FakePlatform window has no Vulkan surface. Tests that render use the SDL3 platform and carry the Gpu trait.");
 
         public void BeginPoll()
         {
