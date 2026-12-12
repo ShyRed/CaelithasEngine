@@ -15,7 +15,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |
 | [design/device-and-swapchain.md](design/device-and-swapchain.md) | Device check and order, VMA budget, BRUTAL binding coverage, swapchain synchronisation and recreation, validation (split out of rendering.md) |
-| [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, SDR fallback (split out of rendering.md) |
+| [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, the final pass (AgX, UI composite, encodings), SDR fallback (split out of rendering.md) |
+| [design/render-graph.md](design/render-graph.md) | Render Phases, Render Plan compilation, barrier rules, the Frame, pooled targets, GPU timings (split out of rendering.md) |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |

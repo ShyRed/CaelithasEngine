@@ -118,6 +118,20 @@ _Avoid_: style, look, shader set
 The immutable snapshot of simulation state that rendering and audio read for one frame.
 _Avoid_: render state, frame data
 
+**Render Graph**:
+The passes of a Frame's GPU work, each declaring the targets it reads and writes, ordered by Render Phase.
+_Avoid_: frame graph
+
+**Render Plan**:
+What a Render Graph compiles to: the pass order, culled passes, barriers and target lifetimes. Frames walk it; it is rebuilt only when the graph changes.
+
+**Scene Target**:
+The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World.
+
+**Paper White**:
+The brightness in nits that SDR white and UI white are shown at on an HDR display.
+_Avoid_: SDR white level (Windows' name for the same value), reference white
+
 ## Simulation and play
 
 **World**:

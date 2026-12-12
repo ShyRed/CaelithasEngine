@@ -1,6 +1,6 @@
 # Shader pipeline
 
-Status: shader compiler, SPIR-V cache, pipeline-cache blob and permutation table built (M1 slice 6); `VkPipelineCache` creation comes with the render graph · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Shaders`, `CaelithasEngine.Rendering.Pipelines`)
+Status: shader compiler, SPIR-V cache, pipeline-cache blob and permutation table built (M1 slice 6); the device's `VkPipelineCache` created from the stored blob (M1 slice 7) · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Shaders`, `CaelithasEngine.Rendering.Pipelines`)
 
 How Slang shaders become SPIR-V and pipelines without hitches or repeated work. Split out of [rendering.md](rendering.md#shader-pipeline-and-caches). Cited sources and measurements: [shader cache research](../research/shader-cache.md).
 
@@ -25,11 +25,11 @@ Slang reads every file through our `ISlangFileSystem`, which serves the Asset so
 
 ## Permutations
 
-Each permutation that compiled is recorded. `SavePermutations` stores the table in the Asset Cache at a clean exit; the next run's `Prewarm` compiles or reads every recorded permutation at load, before the first Frame, so the render graph can build their pipelines up front. The table holds shader requests only; pipeline state (formats, blend, depth) joins it with the render graph.
+Each permutation that compiled is recorded. `SavePermutations` stores the table in the Asset Cache at a clean exit; the next run's `Prewarm` compiles or reads every recorded permutation at load, before the first Frame, so the render graph can build their pipelines up front. The table holds shader requests only; pipeline state (formats, blend, depth) joins it later (open question).
 
 ## Pipeline cache
 
-`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins. One cache per GPU is shared by all pipeline workers, saved at a clean exit and after warm-up. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
+`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins. One cache per GPU is shared by all pipeline workers. The renderer creates it from the stored blob at start and stores it again at a clean exit (`Renderer.Dispose`); `Renderer.PipelineCacheLoaded` tells whether it started warm. Storing after warm-up waits for pipelines built by `Prewarm`. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
 
 ## Risks
 
@@ -44,6 +44,6 @@ Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang,
 
 ## Open questions
 
-- Does the pinned lavapipe accept our blob and create every M1 pipeline under validation? (render graph, nightly)
+- Pipeline state (formats, blend, depth) in the permutation table, and storing the cache after warm-up as well as at a clean exit. The final pass builds its own pipeline per format until then.
 - Is SPIR-V byte-stable across OSs? Only per machine matters today.
 - Would precompiled `.slang-module` files speed a cold start? (measure)

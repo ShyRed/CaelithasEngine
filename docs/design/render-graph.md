@@ -1,0 +1,70 @@
+# Render graph
+
+Status: built in M1 slice 7 for one graphics queue, with pooled targets, the final pass and GPU timings · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Graph`, `CaelithasEngine.Rendering.Timings`)
+
+How a Frame's GPU work is declared, compiled into a Render Plan and recorded. Split out of [rendering.md](rendering.md#render-graph). Cited sources: [render graph research](../research/render-graph.md), [GPU timing research](../research/gpu-timing.md). The final pass's colour maths: [hdr-output.md](hdr-output.md#the-final-pass).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Ownership | The graph owns the Frame: acquire, every pass, the final encode, present | ImGui (slice 8) and screenshots (slice 12) join by phase, not by the order Features start |
+| Order | `RenderPhase` (Scene, PostProcess, Ui, Output, Capture), then the order passes were added | A Feature cannot see another's passes; phases are the contract |
+| Plan | `RenderGraph.Compile` is pure: order, culled passes, barriers, lifetimes | The hazard simulator tests it without a GPU |
+| Rebuild | Only when `RenderGraph.Version` changes (a pass or target added or removed) | Compiling allocates; Frames must not |
+| Culling | Backwards from imported images and `KeepAlive` passes | A pass nobody reads costs nothing |
+| Barriers | Derived from declared uses, one `vkCmdPipelineBarrier2` per pass | No hand-written barriers to get wrong |
+| Recording | `RenderPlan.Execute<TRecorder>` on a struct recorder, static `PassRecorder` callbacks with a state object | Zero allocations, no virtual calls |
+| Targets | Pooled by format, size class and usage; VMA, dedicated; no aliasing yet | M1 has a few targets; aliasing waits for a budget that needs it |
+| Queues | One graphics queue | Async compute waits for a pass that gains from it |
+| Timings | One timestamp query pool per frame slot, read two Frames late through availability bits | Never waits on the GPU |
+
+## Declaring
+
+A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, state)` and declares each use with `Use(resource, access)`. Targets come from `CreateTarget(name, format, size)` and start each Frame undefined; the first use in a Frame must be a write that discards (`ColorWrite`, `StorageWrite`, `TransferDestination`), or `Compile` throws and names the pass. `Import` brings in an image the graph does not own, with its layout and stage on entry and its layout on exit; the swapchain image enters at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
+
+The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). Slice 8 adds the UI pass at `RenderPhase.Ui`; slice 12 adds a readback at `RenderPhase.Capture`, which needs transfer-source usage on the swapchain.
+
+## Barrier rules
+
+The compiler walks the plan with each resource's state: its layout, its last write (stages and access) and the stages that read it since.
+
+- A layout change, or the first use of a target in a Frame, is an image barrier. A discarding write transitions from `UNDEFINED`.
+- A hazard in the same layout (write after write, write after read, read after write) folds into one global memory barrier per pass.
+- Source stages are the last write's stages plus every read since; source access is the write's access only, since reads need no flush.
+- A target's first barrier waits on its last use in the previous Frame, because two Frames are in flight on one queue.
+- After the last pass, export barriers move imports to their exit layout.
+
+The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardSimulator.cs) is an independent model of execution chains, availability, visibility and layout transitions. It is stricter than Vulkan: it never widens stage masks, and an image barrier orders only its own image.
+
+## The Frame
+
+`Renderer.RenderFrame`, on the main thread:
+
+1. Compile, if the graph changed: before acquiring, so a broken graph leaves no image acquired. The GPU goes idle and the timings take the new pass list.
+2. Acquire. Skip the Frame if the window is minimised or the swapchain is out of date.
+3. Prepare, if the plan or the swapchain generation changed: the GPU goes idle, the pool resolves targets at the swapchain's size, and the final pass picks its pipeline for the swapchain format. A resize recreates targets, not the plan.
+4. Bind the swapchain image, reset the slot's query pool, execute the plan, submit and present.
+
+## GPU timings
+
+`Renderer.Timings` (`GpuTimings`) writes a timestamp at `ALL_COMMANDS` before each pass and after the last, so n passes take n + 1 queries. Each frame slot has its own pool, reset inside the command buffer. A slot's results are read when it comes round again, after its fence: `64_BIT | WITH_AVAILABILITY`, masked to `timestampValidBits`, never `WAIT`. A Frame with any query unavailable is dropped and counted. A queue without timestamps reports `IsSupported = false` and zeros.
+
+`GpuTimings.Report()` gives mean, min and max per pass in milliseconds, and `ToJson()` names the GPU, the driver, the timestamp period and whether clocks were locked (null: not known yet). Scripted runs write it next to their screenshots.
+
+## Tests and measurements
+
+- `RenderPlanProperties`: 2000 random graphs replayed over two Frames by the hazard simulator. Every plan that compiles has zero hazards, every read sees its writer, and culled passes are not kept alive. Planted bugs it caught: a missing read in the source stages, a missing read-after-write barrier, a target that forgot the previous Frame.
+- `RenderGraphTests`: one exact plan dump, with and without a UI pass, and `Execute` with a fake recorder that allocates nothing.
+- `PresentTests` (Gpu): 61 Frames under synchronization validation, zero errors and zero allocations, every pass timed; a second start loads the stored pipeline cache.
+- `OutputPassTests` (Gpu): the final pass writes each output format as `OutputColor` computes it.
+- Measured numbers: [slice 7 result](../plans/m1-slices-rendering-and-ui.md#7-render-graph-and-gpu-timings).
+
+## Open questions
+
+- Pipeline state (formats, blend, depth) in the permutation table, so `Prewarm` can build pipelines before the first Frame. The final pass builds its own per format for now.
+- Aliasing transient targets, once a target budget needs it.
+- Async compute and transfer queues, with queue ownership transfers.
+- Secondary command buffers for big passes on the `Frame` scheduler.
+- How to detect locked clocks for `clocksLocked`.
+- A plan change waits for the GPU to go idle. That is fine at start and for settings, but too slow if the Editor toggles passes every Frame.

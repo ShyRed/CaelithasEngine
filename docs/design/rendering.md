@@ -45,11 +45,7 @@ Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date. A 
 
 ### Render graph
 
-Passes declare resources read and written and their queue (graphics, async compute, transfer). The graph orders passes, derives `synchronization2` barriers and layouts, and culls unused passes.
-
-- Rebuilt only when a feature, View count or size class changes; recorded with zero allocations on the main thread, big passes in secondary buffers from the `Frame` scheduler. It reads only the Extract ([threading.md](threading.md#the-frame-and-the-tick)).
-- Targets have size classes (full, half, quarter, shadow, fixed): a resize recreates targets, not the plan.
-- Every pass is an always-on GPU timestamp scope, shown in an overlay and written to scripted-run JSON.
+Passes declare the targets they read and write; the graph orders them by Render Phase, culls unused ones and derives `synchronization2` barriers into a Render Plan, rebuilt only when a feature, View count or size class changes. Recording allocates nothing and reads only the Extract ([threading.md](threading.md#the-frame-and-the-tick)). A resize recreates targets, not the plan. Every pass is a GPU timestamp scope, shown in an overlay and written to scripted-run JSON. Rules and timings: [render-graph.md](render-graph.md).
 
 ### Views
 
@@ -145,7 +141,7 @@ Slang compiles at run time on workers into the Asset Cache, keyed on every input
 
 ### HDR output
 
-Linear FP16 scene; a final pass tonemaps to sRGB, HDR10 (Rec.2020 + PQ) or scRGB. Default tonemapper PBR Neutral or AgX; ACES optional; Anime has its own curve. The UI is drawn into the HDR target at paper white. Swapchain ranking, paper white and peak per OS, and the SDR fallback: [hdr-output.md](hdr-output.md).
+FP16 Scene Target (1.0 = paper white); a final pass tonemaps, composites the UI at paper white and encodes to sRGB, HDR10 or scRGB. Default tonemapper AgX, adapted to the peak; PBR Neutral and ACES optional; Anime has its own curve. Details: [hdr-output.md](hdr-output.md).
 
 ### VR
 
@@ -183,7 +179,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 
 The Editor ([editor-and-tools.md](editor-and-tools.md)) offers per View: wireframe, Detail Level colours, overdraw, culling stats, Hi-Z, shadow cascades, Zones, light clusters, texture residency, Impostor atlas, Scatter density, Atmosphere LUTs, water cascades and the GPU pass timing overlay.
 
-Tests: graph barriers and cull logic on CPU fakes; a shared-layout test reads Slang and C# sides; cache tests (header validation, atomic writes, order-stable compile); zero-allocation frame recording. Scripted runs of the sample game take screenshots, dump pass timings and run under sync validation. A bench measures cull time for 1M instances and cold and warm shader start.
+Tests: a hazard simulator replays random render graphs; a shared-layout test reads Slang and C# sides; cache tests (header validation, atomic writes, order-stable compile); zero-allocation frame recording. Scripted runs of the sample game take screenshots, dump pass timings and run under sync validation. A bench measures cull time for 1M instances and cold and warm shader start.
 
 ## Open questions
 

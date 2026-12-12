@@ -53,11 +53,13 @@ Extends `docs/research/rendering.md` section 7. Sections 2 and 3 were redone for
 
 - NVIDIA (2016): UI is output-referred; blend in linear, encode PQ last. [V] Microsoft: multiply SDR content by `SdrWhiteLevelInNits / 80`. [V]
 - **Recommendation**: tonemap to display-referred linear (nits/80), draw UI at `paperWhite/80`, PQ-encode last for HDR10. A "UI brightness" multiplier (default 1) on top.
+- Answered in detail for slice 7: [hdr-ui-and-agx.md](hdr-ui-and-agx.md) section 1 (a UI target composited in the final pass).
 
 ## 5. Tonemapper default
 
 - Khronos PBR Neutral (Apache-2.0) has no peak parameter; Khronos recommends ACES or AgX for strongly HDR scenes. [V] Blender 5.0 AgX HDR and krojew/AgXHDR (no licence) parameterise peak. [V]
 - **Recommendation**: AgX as our own analytic sigmoid taking peak and paper white; PBR Neutral as an option. Reimplement from the description, credit Sobotka and Smith. Golden-test as a pure function of (colour, peak, paper white).
+- Answered for slice 7: [hdr-ui-and-agx.md](hdr-ui-and-agx.md) section 2 (Godot's AgX structure with the allenwp curve, headroom = peak / paper white).
 
 ## 6. Swapchain basics for M1
 
