@@ -28,6 +28,9 @@ internal static class BenchmarkCatalog
         new FrameConversionTick(perEntity: false),
         new FrameConversionTick(perEntity: true),
         new SurfaceSelect20Levels(),
+        new KeplerSolve(),
+        new OrbitPositions(),
+        new RiseSearchOnce(),
         .. MathFunctions.All(),
         .. AtmosphereTable.All(),
     ];
