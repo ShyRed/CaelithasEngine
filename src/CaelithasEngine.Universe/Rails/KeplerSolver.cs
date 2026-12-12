@@ -29,6 +29,7 @@ public static class KeplerSolver
     private const double Tau = 2 * Math.PI;
     private const double LastStep = 1e-12; // a step this small is the last: the next would be below the rounding
     private const int MaxSteps = 12;
+    private const double Ln2 = 0.693_147_180_559_945_309_4;
 
     /// <summary>
     /// The eccentric anomaly <c>E</c> with <c>M = E − e·sin E</c> when <paramref name="eccentricity"/> is at most 0.999,
@@ -37,7 +38,10 @@ public static class KeplerSolver
     /// <remarks>A bound orbit's <c>E</c> is in the same turn as <paramref name="meanAnomaly"/>: within <c>e</c> of it.</remarks>
     /// <param name="meanAnomaly">The mean anomaly in radians; any finite value.</param>
     /// <param name="eccentricity">From 0 to 0.999, or from 1.001 up.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The eccentricity is negative, near-parabolic or not finite, or the mean anomaly is not finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The eccentricity is negative, near-parabolic or not finite, or the mean anomaly is not finite, or so large for an
+    /// open orbit that <c>sinh H</c> would overflow.
+    /// </exception>
     public static double Solve(double meanAnomaly, double eccentricity)
     {
         if (!(eccentricity >= 0) || double.IsPositiveInfinity(eccentricity) || (eccentricity > MaxBoundEccentricity && eccentricity < MinOpenEccentricity))
@@ -109,6 +113,12 @@ public static class KeplerSolver
         if (m == 0)
         {
             return meanAnomaly;
+        }
+
+        // f stays below e·|M| / (e − 1) on the bracket, so that must be finite for every step and the bisection.
+        if (!double.IsFinite(m / (e - 1) * e))
+        {
+            throw new ArgumentOutOfRangeException(nameof(meanAnomaly), meanAnomaly, "The mean anomaly is too large for this eccentricity: sinh H would overflow.");
         }
 
         var low = 0.0;
@@ -198,6 +208,7 @@ public static class KeplerSolver
         }
     }
 
-    // asinh for x ≥ 0 from the exact log; past 1e8 the 1 under the root is below an ulp of x².
-    private static double Asinh(double x) => x > 1e8 ? DetMath.Log(2 * x) : DetMath.Log(x + Math.Sqrt((x * x) + 1));
+    // asinh for x ≥ 0 from the exact log; past 1e8 the 1 under the root is below an ulp of x², and ln 2x = ln x + ln 2
+    // does not overflow.
+    private static double Asinh(double x) => x > 1e8 ? DetMath.Log(x) + Ln2 : DetMath.Log(x + Math.Sqrt((x * x) + 1));
 }

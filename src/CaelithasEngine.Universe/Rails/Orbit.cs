@@ -51,6 +51,10 @@ public readonly record struct Orbit
         // μ from the period actually used, so position, velocity and energy agree to the last bit of rounding.
         var period = periodMicroseconds / (double)UniverseTime.MicrosecondsPerSecond;
         GravitationalParameter = Tau * Tau * semiMajorAxis * semiMajorAxis * semiMajorAxis / (period * period);
+        if (!double.IsFinite(GravitationalParameter) || !(GravitationalParameter > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), semiMajorAxis, "The semi-major axis and period give no finite gravitational parameter.");
+        }
         _semiMinorAxis = semiMajorAxis * Math.Sqrt(1 - (elements.Eccentricity * elements.Eccentricity));
 
         // Rz(Ω) · Rx(i) · Rz(ω) applied to +x and +y.
@@ -74,7 +78,11 @@ public readonly record struct Orbit
     /// <summary>The shape, orientation and phase.</summary>
     public OrbitElements Elements { get; }
 
-    /// <summary><c>μ = G(M + m)</c> in m³/s², or for a pinned orbit the value its period implies: <c>4π² a³ / P²</c>.</summary>
+    /// <summary>The gravitational parameter <c>4π² a³ / P²</c> in m³/s², from the period actually used.</summary>
+    /// <remarks>
+    /// For a physical orbit that is <c>G(M + m)</c> to within the rounding of the period to a microsecond; for a pinned one
+    /// it is the value the pinned period implies. Either way position, velocity and energy agree.
+    /// </remarks>
     public double GravitationalParameter { get; }
 
     /// <summary>The unit normal of the orbit's plane, along its angular momentum, in the parent's axes.</summary>
@@ -113,7 +121,7 @@ public readonly record struct Orbit
     /// <param name="semiMajorAxis">The semi-major axis, in metres.</param>
     /// <param name="periodMicroseconds">The sidereal period, in microseconds.</param>
     /// <param name="elements">Shape, orientation and phase.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The axis or period is not positive, or an element is out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The axis or period is not positive, they give no finite gravitational parameter, or an element is out of range.</exception>
     public static Orbit Pinned(double semiMajorAxis, long periodMicroseconds, in OrbitElements elements)
     {
         RequirePositive(semiMajorAxis);
