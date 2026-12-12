@@ -57,7 +57,7 @@ Scope: the sample's Settings screen (M1 slice 14). It builds on [ui-accessibilit
 - XAG 107 [V]: remap all controls in game, analog and digital, with per-stick axis inversion and the Esc key; ideally any action to any input, not only swaps. Remap actions rather than buttons. Stick clicks and d-pad uses must be remappable. Sensitivity adjustable by at least 50%. Keyboard alone reaches start, settings, play, exit. Single presses only. Mouse activates on release and can cancel by moving away.
 - XAG 112 [V]: in remap mode a mouse click is captured, so the screen must say how to leave; its example prompt says any key or mouse button rebinds and Esc exits.
 - GAG [V]: in-game remapping updates prompts; presets plus custom layouts. It covers no conflicts, reset or saving.
-- A checklist [S] says to make resetting keybindings easy and to allow controller rebinding. [Game Developer](https://www.gamedeveloper.com/design/create-better-game-settings-options-handy-checklist-) A GDC 2023 talk summary [S] describes per-setting Reset and Reset All. [summary](https://github.com/nick-vas/Godot_TestSuite/pull/58)
+- A checklist [S] says to make resetting keybindings easy and to allow controller rebinding. [Game Developer](https://www.gamedeveloper.com/design/create-better-game-settings-options-handy-checklist-)
 - No primary source covers conflict policy, capture timeouts or reserved inputs. [M]
 
 **Recommendation**
@@ -74,13 +74,12 @@ Scope: the sample's Settings screen (M1 slice 14). It builds on [ui-accessibilit
 **Findings**
 - XAG 114 [V]: simulate a setting's effect; context must not change without player action.
 - A checklist [S] wants effects visible at once and a prompt on Back when changes are unapplied; the prompt only exists in an Apply model. [Game Developer](https://www.gamedeveloper.com/design/create-better-game-settings-options-handy-checklist-)
-- A GDC summary [S] saves only values that differ from default, so later default fixes reach everyone, and marks changed rows.
 - XAG 112 [V]: a persistent way back; same input leaves any control.
 
 **Recommendation**
 - Apply instantly; no Apply button, no unsaved state. A setting that needs a restart says "applies next launch" and stays out of slice 14.
 - Save on leaving Settings and on quit, after a rebinding commit too. The owner thread hands an immutable snapshot to a writer; write a temp file, then rename. [M]
-- Store only values that differ from default. Mark changed rows; the mark clears when the value returns to default. [S]
+- Store only values that differ from default, as the engine's settings already do ([app-host.md](../design/app-host.md)), so a later fix to a default reaches every player.
 - Reset: "Reset all settings" at the Settings root (dialog, Cancel focused; XAG 115 via ui-accessibility.md §1), "Reset this page", per-row reset. A reset applies and saves like any change.
 
 ## Consequences for slice 14
