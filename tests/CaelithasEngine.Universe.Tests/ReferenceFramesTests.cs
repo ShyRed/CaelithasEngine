@@ -147,8 +147,8 @@ public sealed class ReferenceFramesTests
         {
             var seed = Seed.From(0x5EC7_0B5E).At(i);
             var chain = TestChain.Build(seed, HomeSector, HomeOffset, PlanetAt);
-            var from = (int)(i % TestChain.FrameCount);
-            var to = (int)((i / TestChain.FrameCount) % TestChain.FrameCount);
+            var from = (int)(i % TestChain.SurfaceFrameCount);
+            var to = (int)((i / TestChain.SurfaceFrameCount) % TestChain.SurfaceFrameCount);
             var result = chain.Frames.Convert(new UniversePosition(chain.Frame(from), TestChain.PointIn(from, seed.Derive("point"))), chain.Frame(to));
             hash.Add(result.Offset.X).Add(result.Offset.Y).Add(result.Offset.Z);
         }
