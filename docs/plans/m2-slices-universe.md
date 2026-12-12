@@ -1,0 +1,77 @@
+# M2 slices: Universe
+
+Status: planned · Slices 3 to 6 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 2 are in [m2-slices.md](m2-slices.md), 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md), and 12 to 20 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+### 3. Positions, time and frames
+
+- In `Universe`, headless:
+  - `UniverseTime`: `long` microseconds, owned by the Authority, with a time-warp rate.
+  - `UniversePosition`: a frame id plus `double3`, with a `long3` Sector at galaxy scale.
+  - The Reference Frame chain: root, Galaxy, Star System, planet inertial, moon inertial, body-fixed, then Zone. Conversions are composed from the nearer frame and cached per Tick.
+  - Zones: create, rebase at 1 km drift, split, merge and retire, with no physics. A Zone is its origin and its members.
+- Creates `tests/CaelithasEngine.Universe.Tests`.
+- Measured:
+  - a frame round trip under 1 µm;
+  - frame conversion allocates nothing;
+  - a Zone script test;
+  - conversion cost per Tick for 1,000 entities, in Bench.
+- Research first: how Kitten Space Agency and Kerbal Space Program document their frame chains; the ICRF and body-fixed rotation conventions (IAU WGCCRE).
+
+### 4. Rails
+
+- In `Universe`:
+  - `KeplerSolver`: Danby's quartic with a start of `M + 0.85e·sign(sin M)`, `|dE| < 1e-12`, a cap of 12 iterations and a bisection fallback. A hyperbolic branch starts from `asinh`. It rejects `0.999 < e < 1.001`. Budget: under 200 ns per body, in Bench.
+  - Physical or pinned orbits, per [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md). A physical orbit takes masses and semi-major axis, and Kepler's third law gives the period. A pinned orbit states its period and size directly. Both are pure functions of Universe Time.
+  - Body rotation, axial tilt and tidal lock.
+  - The local altitude and azimuth of the sun and moon from a surface point.
+  - The moon phase angle.
+  - A rise search: find a place and time where the moon rises a set time before the sun.
+- Measured:
+  - the Kepler residual under 1e-14 over `e` from 0 to 0.999;
+  - a hash of 1e5 positions equal on every CI OS;
+  - energy conserved to 1e-12 over 1,000 years;
+  - an equatorial zero-tilt sunrise at a quarter day ± 2 min;
+  - the rise search lands within 1e-4° of the horizon, for a physical and a pinned orbit.
+- Research first: check the JPL approximate-positions terms of use before using them as golden orbits; refraction and the sun's semi-diameter in the rise condition.
+
+### 5. Star System generation
+
+- A stellar population module, shared with slice 6:
+  - Kroupa IMF with lifetime weighting and giants;
+  - Eker 2018 mass–luminosity, radius and temperature relations.
+- `StarSystemGenerator` from `(star id, GenVersion, SystemBrief)`:
+  - Kopparapu habitable zone.
+  - Planets spaced 10 to 20 mutual Hill radii apart.
+  - Moons between the Roche limit and 0.4 Hill radii.
+- Pins, per [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md): `SystemBrief` can pin any derived value, such as a moon's apparent size, orbital period, inclination, a body's day length or tilt. A pinned value wins.
+- Constraint checks: Roche limit, Hill stability, a moon's period against the body's sidereal day (so it rises in the east), and the habitable zone. Each result says the check held, or names the pin that broke it. A game decides which broken checks are errors.
+- `SkyFeature(Home, Moon, size)`: physically the moon can reach 2°–4°. The sample's Recipe pins about 5° and our moon's sidereal period of 27.3 days, and accepts the Roche and Hill checks it breaks. Up to 16 seeded attempts per constraint, then the unmet constraint is reported.
+- Measured:
+  - a golden Star System hash per `GenVersion`;
+  - the constraints hold for at least 95% of 10,000 seeds, for a physical Recipe and for the sample's pinned one (a `Slow` test);
+  - a golden hash for each of those two Recipes;
+  - generation time per system, in Bench.
+- Updates [universe.md](../design/universe.md) (pins, constraint checks, the physical moon range) and [sample-game.md](../design/sample-game.md) (pre-dawn moonrise).
+- Research first: check Kopparapu's coefficients and the tidal-locking timescale formula (Gladman 1996) at their sources; how other engines and tools with procedural systems (Space Engine, Universe Sandbox) let authors override physics.
+
+### 6. Galaxy and sky query
+
+- `GalaxyGenerator`:
+  - **Sectors:** 8 ly cubes, seeded by `hash64`.
+  - **Density:** an exponential disk plus a bulge, with spiral arms as a density modulation, as [universe.md](../design/universe.md) designs.
+  - **Counts:** Poisson per Sector.
+  - **Population:** slice 5's stellar population module.
+- `GalaxySky.Query(position, magLimit, Span<SkyObject>)`:
+  - applies a bolometric correction and extinction;
+  - turns far Sectors into glow tiles;
+  - takes Recipe parameters for star density, magnitude limit and glow strength, per [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md), so a game can ask for a richer sky than the physical one;
+  - stores each star in 16 bytes: direction, log flux at the observer and colour index. [universe.md](../design/universe.md) said absolute magnitude, so this slice updates it.
+- An offline 64-entry blackbody-to-linear-colour table, from CIE 1931 and Planck's law, with a test that regenerates it.
+- Measured:
+  - golden Sector hashes;
+  - with physical parameters, the all-sky count to magnitude 6.5 is within ±20% of 9,100;
+  - 5,772 K comes out near white and 3,000 K red-dominant;
+  - a 1e6-sample IMF histogram is within 1% of Kroupa's segment masses;
+  - a query takes under 1 ms, in Bench.
+- Answers ([universe.md](../design/universe.md#open-questions)): is 8 ly the right Sector size? Measure the query cost.
+- Research first: Milky Way disk and bulge scale lengths and heights from a primary survey paper; a simple dust model for extinction along the disk.
