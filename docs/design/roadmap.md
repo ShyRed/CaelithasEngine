@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: M0 done, M1 in progress · Update this file when a milestone starts, ends or changes scope.
+Status: M0 and M1 done (M1 still needs a person to run the HDR checklist on a real HDR panel); M2 next · Update this file when a milestone starts, ends or changes scope.
 
 The milestones below are in build order. Each starts with **spikes**: short throwaway experiments that answer a design doc's open question before code depends on the answer. Each ends with a **sample slice** in [CaelithasKingdoms](sample-game.md). Every milestone ships a preview NuGet release.
 

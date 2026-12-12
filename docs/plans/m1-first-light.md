@@ -1,6 +1,6 @@
 # M1 plan: First light
 
-Status: slices 1a to 13 done; 14 (the main menu sample) next · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: done: slices 1a to 14 merged; the HDR checklist (docs/design/hdr-checklist.md) still needs a person on a real HDR panel · The slice plan for milestone M1 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
