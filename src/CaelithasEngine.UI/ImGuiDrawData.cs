@@ -12,9 +12,6 @@ namespace CaelithasEngine.UI;
 // texture created this Frame gets its id only now. Allocates nothing.
 internal static unsafe class ImGuiDrawData
 {
-    // ImGui's ImDrawCallback_ResetRenderState: "reset the render state", which the UI pass never changes.
-    private const nint ResetRenderState = -8;
-
     static ImGuiDrawData()
     {
         if (sizeof(ImDrawVert) != sizeof(UiVertex))
@@ -45,7 +42,7 @@ internal static unsafe class ImGuiDrawData
                 ref var command = ref commands[c];
                 if (command.UserCallback != 0)
                 {
-                    // Our backend runs no native callbacks; ResetRenderState needs nothing, the others are skipped.
+                    // Our backend runs no native callbacks: "reset render state" needs nothing, the others are skipped.
                     continue;
                 }
 

@@ -22,14 +22,14 @@ Sources: Dear ImGui `master` (1.93.x), github.com/ocornut/imgui: `docs/{BACKENDS
   - Vertex and index buffer per frame in flight, grown on demand. Texture id is a `VkDescriptorSet` from `AddTexture(view, layout)`; bilinear sampling required [V, BACKENDS.md].
   - Scissor per command: clip minus `DisplayPos`, times `FramebufferScale`, clamped, skipped if empty.
 - Render state [V]: alpha blend, no cull or depth, scissor on, ortho over `DisplayPos`..`+DisplaySize`; handle `UserCallback`.
-- Dynamic atlas [V]: glyphs rasterise on demand on the UI thread; details in section 7. "Atlas grows on a worker" in ui-and-input.md is wrong.
+- Dynamic atlas [V]: glyphs rasterise on demand on the UI thread (section 7), not on a worker.
 
 **Recommendation**
 - Stock structure, our mechanics: persistent mapped vertex and index buffers per frame in flight (and per viewport) from our allocator, grown by doubling; one pipeline per target format, push constants for scale, translate, paper white; bindless, the texture id an index into our sampled-image table.
-- Handle `Textures` at the start of the UI pass; stage via the transfer queue and timeline semaphore, never `QueueWaitIdle`; keep a replaced image for the frames in flight.
-- Pre-warm at Skin load: push each Skin size once in a hidden frame with Latin and digits; the dynamic atlas stays the net for CJK and rare sizes. `TexMinWidth/Height` 2048.
+- Handle `Textures` at the start of the UI pass, never `QueueWaitIdle`; keep a replaced image for the frames in flight. The design copies on the graphics queue in the Frame's own command buffer, not on a transfer queue with a timeline semaphore: a few KB a Frame do not pay for a queue-ownership transfer and a second submit ([imgui-renderer.md](../design/imgui-renderer.md#textures)).
+- Pre-warm each Skin size at Skin load (section 7); the dynamic atlas stays the net for CJK and rare sizes.
 
-**Gotchas:** the atlas can grow mid-frame. Corrected 2026-12-12 (section 7): recorded draws keep the old `ImTextureData`, which stays valid until the next `NewFrame`; resolve texture ids at render time.
+**Gotchas:** the atlas can grow mid-frame; recorded draws keep the old `ImTextureData`, valid until the next `NewFrame` (section 7). Resolve texture ids at render time.
 
 ## 2. Platform backend for SDL3
 
@@ -60,7 +60,7 @@ Sources: Dear ImGui `master` (1.93.x), github.com/ocornut/imgui: `docs/{BACKENDS
 
 **Recommendation**
 - Keep ImGui nav for mechanics (activate, cancel, scroll, slider tweak); the UI kit owns entry focus, focus return and bumper paging through Actions.
-- Ignore mouse position events while a stick is active. Use `ConfigNavCursorVisibleAlways` in pad mode and draw our Skin focus ring, ImGui's made transparent via the nav highlight colour.
+- Ignore mouse position events while a stick is active. Use `ConfigNavCursorVisibleAlways` in pad mode and draw our Skin focus ring; make ImGui's transparent.
 
 ## 4. Colour
 
@@ -68,11 +68,7 @@ Sources: Dear ImGui `master` (1.93.x), github.com/ocornut/imgui: `docs/{BACKENDS
 - `ConfigFlags.IsSRGB` is only a flag "for general application use" [V, changelog, imgui.h]. No backend reads it. Vertex colours are 8-bit and written as given; stock backends multiply them by the atlas texel, so assume an sRGB-encoded target [M].
 - FONTS.md: "Correct sRGB space blending will have an important effect on your font rendering quality" [V]. Corrected 2026-12-12: linear blending thins dark-on-light text and does not thin light-on-dark (section 7).
 
-**Recommendation**
-- Superseded 2026-12-12 (see [hdr-ui-and-agx.md](hdr-ui-and-agx.md)): the UI draws sRGB-encoded into its own target; the final pass linearises and applies paper white. Atlas alpha is coverage, not colour.
-- Skin colours stay sRGB in C#.
-- Text blends in the sRGB-encoded UI target (section 7).
-- HDR: paper white applies in the final pass; bright markers use a Skin gain above 1.
+**Recommendation** (revised 2026-12-12, [hdr-ui-and-agx.md](hdr-ui-and-agx.md), section 7): Skin colours stay sRGB; the UI and its text blend in its sRGB-encoded target; the final pass linearises and applies paper white. Atlas alpha is coverage, not colour.
 
 **Gotchas:** do not double-convert on an `_SRGB` swapchain.
 
@@ -111,7 +107,7 @@ Date: 2026-12-12. `IM:` = https://github.com/ocornut/imgui/blob/v1.92.2/ (tag v1
 **Findings: Q1, blend space and text weight**
 - Glyph bitmaps are coverage maps; 8-bit 186 is 50% brightness. [V] https://freetype.org/freetype2/docs/reference/ft2-glyph_retrieval.html
 - Blending coverage in gamma space (our UI target, stock backends) makes dark text on light too heavy and light on dark "too frail". Linear blending "lightens fonts"; stem darkening offsets that, "only when doing gamma correction". [V] https://freetype.org/freetype2/docs/hinting/text-rendering-general.html
-- Size [A], edge pixel at 50% coverage, 2.2 curve: gamma blend gives byte 0.50. Linear gives 0.73 for light on dark (like 73% coverage: bolder) and for dark on light like 27% coverage (thinner, about half). At 25%: 0.53 and 0.12. The earlier [M] claim (light-on-dark thinner) was backwards.
+- Size [A], edge pixel at 50% coverage, 2.2 curve: gamma blend gives 0.50. Linear gives 0.73 light on dark (bolder) and acts like 27% coverage dark on light (thinner). At 25%: 0.53 and 0.12.
 - Dear ImGui styles assume gamma blending; `IsSRGB` is only a flag [V] IM:imgui.h#L1686. Its FreeType file: FreeType "assumes blending in linear space", default styles "will be impacted" [V] IM:misc/freetype/imgui_freetype.cpp#L32-L36. Issue 578 (blurrier text on sRGB) and 6583 ("doesn't play nice with sRGB backbuffers") have no maintainer fix [V] https://github.com/ocornut/imgui/issues/578, https://github.com/ocornut/imgui/issues/6583. PR 4950 (atlas gamma 1/1.8) is open [V] https://github.com/ocornut/imgui/pull/4950.
 - Skia keeps gamma-space buffers but builds a coverage LUT matching linear blending, plus contrast `a+(1-a)*c*a` (c scaled by destination luminance); `SK_GAMMA_CONTRAST` 0.5: lower looks "washed out", higher worsens fringing. [V, main, unpinned] https://github.com/google/skia/blob/main/src/core/SkMaskGamma.cpp, https://github.com/google/skia/blob/main/include/core/SkTypes.h DirectWrite `enhancedContrast` is "the amount to increase the darkness of text" [V] https://learn.microsoft.com/en-us/windows/win32/api/dwrite/nf-dwrite-idwriterenderingparams-getenhancedcontrast
 - `ImFontConfig::RasterizerMultiply` scales coverage ("may remove") [V] IM:imgui.h#L3505.
@@ -129,16 +125,12 @@ Date: 2026-12-12. `IM:` = https://github.com/ocornut/imgui/blob/v1.92.2/ (tag v1
 - Pre-warm: `PushFont(font, size)` plus `CalcTextSize` over the characters in a hidden frame fills `Pixels`; that frame uploads, later frames rasterise nothing. `TexMinWidth/Height` 2048 avoids early growth.
 
 **Answer and recommendation**
-- Q1: keep sRGB-space blending in the UI target; it is what styles and Skia-like defaults assume. Linear would thin dark-on-light by about half at edges. No HDR tweak: paper white scales after blending. If the gallery shows frail light-on-dark text, add a Skia-style coverage LUT at glyph post-process, not before.
+- Q1: keep sRGB-space blending in the UI target, as ImGui's styles assume; linear would thin dark-on-light edges by about half. No HDR tweak: paper white scales after blending. If the gallery shows frail light-on-dark text, add a Skia-style coverage LUT then.
 - Q2: a new size costs UI-thread rasterisation plus a rect upload in that frame; a full atlas costs a new texture and full upload, with no missing glyphs. Renderer: handle `Textures` before drawing, resolve ids at draw time via `GetTexID`, keep a replaced image until `UnusedFrames >= frames in flight + 1`, pre-warm at Skin load.
 
 ## Consequences for M1
 
-- **ui-and-input.md, "Fonts and scale":** replace "pre-baked, atlas grows on a worker" with: dynamic atlas on the UI thread, pre-warm at Skin load, transfer-queue uploads.
-- **ui-and-input.md, renderer:** the final pass, not the UI shader, linearises and applies paper white.
-- **ADR 0011:** add that BRUTAL binds ImGui 1.92.2 with the texture protocol and the stock upload ends in `vkQueueWaitIdle`.
-- **Slice 1a:** the ImGui backend adapts Platform and Actions. The Platform window interface gains text-input area, start, stop and HDR state (headroom, SDR white).
-- **Slice 8:** the headless harness (section 5) and the pre-warm step; no Test Engine.
+- **Applied in slice 8:** [ui-and-input.md](../design/ui-and-input.md), [imgui-renderer.md](../design/imgui-renderer.md) and ADR 0011 carry the dynamic atlas with pre-warm at Skin load, the final pass's paper white, the headless harness (no Test Engine) and the stock backend's `vkQueueWaitIdle`. Slice 1a's Platform window gained text-input area, start, stop and HDR state.
 - **Open for the slice session:**
   - Does the FreeType package load under NativeAOT, and can an `ImFontLoader` run from C#?
   - Spike (ADR 0020): text-input area and pad types confirmed. Still open: candidate window placement with a real IME, HDR values on an HDR display.

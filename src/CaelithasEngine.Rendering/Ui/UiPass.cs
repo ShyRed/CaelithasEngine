@@ -348,7 +348,9 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
         }
 
         Live(command.Texture);
-        if (command.IndexCount <= 0)
+
+        // A texture created but never uploaded is still in UNDEFINED layout, which its descriptor does not promise.
+        if (command.IndexCount <= 0 || !_textures[command.Texture].HasContent)
         {
             return;
         }
