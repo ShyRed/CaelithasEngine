@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Tests.Actions;
 using Microsoft.Extensions.Time.Testing;
@@ -10,11 +11,13 @@ namespace CaelithasEngine.Core.Tests.Hosting;
 public sealed class ScriptedRunTests
 {
     // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions; a
-    // capture records "<name>@<Frame>" when it finishes. Every Frame moves fake time by one second.
+    // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. Every Frame
+    // moves fake time by one second.
     [Theory]
     [InlineData("--press Key/Space --capture a --wait 2 --capture b --quit", ExitCode.Passed, "F0 jump, F1, F2, a@3, F3, F4, F5, b@6, F6")]
     [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
     [InlineData("--capture a --capture throw --quit", ExitCode.Crashed, "F0, a@1, F1")]
+    [InlineData("--capture a --break --quit", ExitCode.Crashed, "F0, a@1")]
     [InlineData("--wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4")]
     [InlineData("--frames 2 --wait 1 --capture a", ExitCode.StepFailed, "F0, F1")]
     [InlineData("--wait 1 --frames 3", ExitCode.Passed, "F0, F1, F2")]
@@ -89,17 +92,33 @@ public sealed class ScriptedRunTests
         protected internal override void Start(GameContext game)
         {
             game.Client.Input.Push(OnFoot.Map);
-            game.Client.Add(new RecordingSystem(log));
+            var broken = new StrongBox<bool>();
+            game.Client.Add(new RecordingSystem(log, broken));
             game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
+            game.ScriptedRun.AddStep("--break", () => new BreakStep(broken));
         }
     }
 
-    private sealed class RecordingSystem(List<string> log) : IFrameSystem
+    private sealed class RecordingSystem(List<string> log, StrongBox<bool> broken) : IFrameSystem
     {
         public void Frame(in FrameContext frame)
         {
+            if (broken.Value)
+            {
+                throw new InvalidOperationException("The fake renderer lost its device.");
+            }
+
             log.Add($"F{frame.Frame}{(frame.Input.Pressed(OnFoot.Jump) ? " jump" : "")}");
             ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
+        }
+    }
+
+    private sealed class BreakStep(StrongBox<bool> broken) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            broken.Value = true;
+            return StepStatus.Done;
         }
     }
 

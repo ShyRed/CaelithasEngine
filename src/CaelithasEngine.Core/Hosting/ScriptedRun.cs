@@ -251,11 +251,12 @@ public sealed partial class ScriptedRun
         return (int)code;
     }
 
-    // After an exception ended the run of an active Scripted Run: the client or Authority logged it already.
+    // After an exception ended the run of an active Scripted Run: the client or Authority logged it already. A crash
+    // outranks every other code: --quit or a timeout set theirs before the Frame or Tick that threw had finished.
     internal int Crash()
     {
         _timer?.Dispose();
-        TrySetExit(ExitCode.Crashed);
+        Interlocked.Exchange(ref _exitCode, (int)ExitCode.Crashed);
         var code = (ExitCode)_exitCode;
         LogEnded(_logger, (int)code, code);
         return (int)code;
