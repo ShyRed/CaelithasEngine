@@ -16,6 +16,14 @@
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/mesh.slang",
+      "kind": "shader",
+      "title": "Mesh and sky fill shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
     }
   ]
 }

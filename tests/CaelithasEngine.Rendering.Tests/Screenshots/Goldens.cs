@@ -42,6 +42,17 @@ internal static class Goldens
         TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {far} pixels off by more than 2/255, worst {worst}.");
     }
 
+    // Passes when two screenshots of one run match within the golden tolerance, as the same scene from different places must.
+    public static void AssertAlike(string actualPath, string expectedPath, string what)
+    {
+        var actual = PngImage.Read(actualPath);
+        var (far, worst) = Compare(actual, PngImage.Read(expectedPath));
+        var allowed = actual.Width * actual.Height / 1000;
+        Assert.True(
+            far <= allowed && worst <= 16 * (actual.Max / 255),
+            $"{what}: {far} pixels off by more than 2/255 (at most {allowed} allowed), the worst channel by {worst} of {actual.Max}.");
+    }
+
     // How many pixels differ by more than 2/255 in any channel, and the largest channel difference.
     private static (int Far, int Worst) Compare(PngImage actual, PngImage expected)
     {

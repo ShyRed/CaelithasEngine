@@ -43,7 +43,10 @@ internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer co
                 SrcQueueFamilyIndex = -1,
                 DstQueueFamilyIndex = -1,
                 Image = images.Image(new GraphResource(barrier.Resource)),
-                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+                SubresourceRange = new VkImageSubresourceRange
+                {
+                    AspectMask = images.Aspect(new GraphResource(barrier.Resource)), LevelCount = 1, LayerCount = 1,
+                },
             };
         }
 
