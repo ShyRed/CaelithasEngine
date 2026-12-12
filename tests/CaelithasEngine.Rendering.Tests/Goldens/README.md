@@ -1,0 +1,9 @@
+# Screenshot goldens
+
+One folder per renderer, named by the driver's first word (`llvmpipe`, `nvidia`). Rules: [testing-and-ci.md](../../../docs/design/testing-and-ci.md#screenshot-goldens).
+
+| Renderer | Made on | From |
+| --- | --- | --- |
+| `llvmpipe` | Mesa 26.2.4 lavapipe (LLVM 22.1.2), Ubuntu 26.04 runner, Xvfb | Nightly run 48959538920 |
+
+To add or update one: run the nightly, take the PNG from the `gpu-tests` artefact's `screenshots/<renderer>/`, check it by eye, and commit it here. A Mesa bump updates every `llvmpipe` golden in one commit.
