@@ -76,9 +76,10 @@ public sealed class NoticeTests
             }
         }
 
-        // The engine's own licence text is a copy of the repository's LICENSE and must not drift from it.
+        // The engine's own licence text is a copy of the repository's LICENSE and must not drift from it. Line endings
+        // may differ: git converts LICENSE on a Windows checkout and leaves notices/ alone.
         var engineLicence = Repository.Source(enginePackage, "notices", "CaelithasEngine-LICENSE.txt");
-        if (File.Exists(engineLicence) && Hash(engineLicence) != Hash(Path.Combine(Repository.Root, "LICENSE")))
+        if (File.Exists(engineLicence) && Text(engineLicence) != Text(Path.Combine(Repository.Root, "LICENSE")))
         {
             problems.Add("notices/CaelithasEngine-LICENSE.txt differs from the repository's LICENSE");
         }
@@ -220,6 +221,8 @@ public sealed class NoticeTests
             problems.Add($"{copy} differs from {source}");
         }
     }
+
+    private static string Text(string path) => File.ReadAllText(path).ReplaceLineEndings("\n");
 
     private static string Hash(string path) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 }
