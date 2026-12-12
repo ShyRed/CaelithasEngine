@@ -1,4 +1,14 @@
-# Engine Assets and vendored notices are pinned byte for byte (Provenance sha256, NoticeTests), so git never
+# Engine and sample Assets and vendored notices are pinned byte for byte (Provenance sha256, NoticeTests), so git never
 # converts their line endings, not even on a Windows checkout with core.autocrlf.
 src/*/assets/** -text
 src/*/notices/** -text
+samples/*/assets/** -text
+
+# A sample's source Assets (the folder its Cook packs) live in Git LFS: binaries stay in history forever. Only these
+# folders use LFS; engine Assets embedded in packages do not (docs/design/testing-and-ci.md, "Git LFS").
+samples/*/assets/**/*.glb filter=lfs diff=lfs merge=lfs -text
+samples/*/assets/**/*.bin filter=lfs diff=lfs merge=lfs -text
+samples/*/assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+samples/*/assets/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+samples/*/assets/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+samples/*/assets/**/*.ktx2 filter=lfs diff=lfs merge=lfs -text

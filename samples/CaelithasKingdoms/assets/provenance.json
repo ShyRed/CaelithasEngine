@@ -1,0 +1,102 @@
+{
+  "files": [
+    {
+      "path": "terrain/rock-face/rock_face_diff_1k.jpg",
+      "kind": "texture",
+      "title": "Rock Face, colour, 1k JPEG",
+      "author": "Greg Zaal (photography), Dario Barresi (processing), Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face/rock_face_diff_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 220c637db6056b45e7c0a17e6ed8514e",
+      "sha256": "cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2",
+      "modified": false
+    },
+    {
+      "path": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
+      "kind": "texture",
+      "title": "Rock Face, normal map (OpenGL, +Y), 1k JPEG",
+      "author": "Greg Zaal (photography), Dario Barresi (processing), Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_face/rock_face_nor_gl_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 0d244b69a346db78f06c7b76510bb640",
+      "sha256": "e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef",
+      "modified": false
+    },
+    {
+      "path": "terrain/brown-mud/brown_mud_diff_1k.jpg",
+      "kind": "texture",
+      "title": "Brown Mud, colour, 1k JPEG",
+      "author": "Rob Tuytel, Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud/brown_mud_diff_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 b141af27b413db140818d0a4998c394c",
+      "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
+      "modified": false
+    },
+    {
+      "path": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
+      "kind": "texture",
+      "title": "Brown Mud, normal map (OpenGL, +Y), 1k JPEG",
+      "author": "Rob Tuytel, Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_mud/brown_mud_nor_gl_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 62df05266fa5a0adc7733a7184a15dea",
+      "sha256": "ac517ca39eb507ae0f27e2b3db431c60888f9b5c3c52bec49d2c0775da0920cb",
+      "modified": false
+    },
+    {
+      "path": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
+      "kind": "texture",
+      "title": "Aerial Grass Rock, colour, 1k JPEG",
+      "author": "Rob Tuytel, Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_grass_rock/aerial_grass_rock_diff_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 e920ce36afd0abff000b8366d3d768d3",
+      "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
+      "modified": false
+    },
+    {
+      "path": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
+      "kind": "texture",
+      "title": "Aerial Grass Rock, normal map (OpenGL, +Y), 1k JPEG",
+      "author": "Rob Tuytel, Poly Haven",
+      "licence": "CC0-1.0",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/aerial_grass_rock/aerial_grass_rock_nor_gl_1k.jpg",
+      "licenceUrl": "https://polyhaven.com/license",
+      "version": "Poly Haven 1k JPG, MD5 c8aa4c4f09b113cc7edef89ddeaccad9",
+      "sha256": "1aa3e23bff453f152e089b9f83aa36b4901651e019f7e2ca01d5331a9bbbda78",
+      "modified": false
+    },
+    {
+      "path": "props/avocado/avocado.glb",
+      "kind": "model",
+      "title": "Avocado, glTF 2.0 binary (Khronos glTF-Sample-Assets)",
+      "author": "Microsoft",
+      "copyright": "© 2017, Public",
+      "licence": "CC0-1.0",
+      "source": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/Avocado/glTF-Binary/Avocado.glb",
+      "licenceUrl": "https://github.com/KhronosGroup/glTF-Sample-Assets/blob/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/Avocado/LICENSE.md",
+      "version": "e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea",
+      "sha256": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4",
+      "modified": false
+    },
+    {
+      "path": "audio/scroll_003.ogg",
+      "kind": "sound",
+      "title": "Interface Sounds: scroll_003, Ogg Vorbis",
+      "author": "Kenney (www.kenney.nl)",
+      "licence": "CC0-1.0",
+      "source": "https://opengameart.org/sites/default/files/kenney_interfaceSounds.zip",
+      "sourceEntry": "Audio/scroll_003.ogg",
+      "licenceUrl": "https://kenney.nl/assets/interface-sounds",
+      "version": "Interface Sounds 1.0",
+      "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
+      "modified": false
+    }
+  ]
+}

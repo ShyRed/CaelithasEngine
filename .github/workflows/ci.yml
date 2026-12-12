@@ -83,13 +83,30 @@ jobs:
           path: artifacts/TestResults/**
           retention-days: 7
 
+  # A sample's source Assets are in Git LFS. Every other job checks out pointers, which NoticeTests check against
+  # Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS object fails the PR. The
+  # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/testing-and-ci.md, "Git LFS").
+  lfs-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-assets-id') }}
+      - run: git lfs pull
+      - run: git lfs fsck --objects
+
   # The only required status check: passes when build-test passed or was skipped by the path filter.
   ci-gate:
     if: always()
-    needs: [changes, build-test]
+    needs: [changes, build-test, lfs-assets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: |
           if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+          if [ "${{ needs.lfs-assets.result }}" != "success" ]; then exit 1; fi
           case "${{ needs.build-test.result }}" in success|skipped) exit 0 ;; *) exit 1 ;; esac
