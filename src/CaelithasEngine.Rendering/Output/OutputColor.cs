@@ -56,7 +56,7 @@ public static class OutputColor
     public const float WhitePerHeadroom = 16.29f;
 
     // Row-major 3x3 matrices. Rec. 709 to Rec. 2020 and back from ITU-R BT.2087; AgX inset and outset from three.js.
-    private static ReadOnlySpan<float> Rec709To2020 =>
+    internal static ReadOnlySpan<float> Rec709To2020 =>
     [
         0.6274039f, 0.3292830f, 0.0433131f,
         0.0690973f, 0.9195404f, 0.0113623f,
@@ -183,7 +183,7 @@ public static class OutputColor
         return e <= 0.04045f ? e / 12.92f : MathF.Pow((e + 0.055f) / 1.055f, 2.4f);
     }
 
-    private static float3 Multiply(ReadOnlySpan<float> m, float3 v) => new(
+    internal static float3 Multiply(ReadOnlySpan<float> m, float3 v) => new(
         (m[0] * v.X) + (m[1] * v.Y) + (m[2] * v.Z),
         (m[3] * v.X) + (m[4] * v.Y) + (m[5] * v.Z),
         (m[6] * v.X) + (m[7] * v.Y) + (m[8] * v.Z));
