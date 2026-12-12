@@ -20,7 +20,8 @@ internal sealed class Prompt
     public ReadOnlySpan<Part> Parts => _parts;
 
     // Parses text: "{Name}" or "{Map/Name}" is an Action's Glyphs, "{Confirm}" and "{Back}" the kit's own buttons,
-    // "{{" and "}}" are braces. A marker naming no Action stays as written, so a typo shows instead of vanishing.
+    // "{{" and "}}" are braces. A marker naming no Action, or a lone brace, stays as written, so a typo shows instead
+    // of vanishing.
     public static Prompt Build(string text, GlyphFamily family, bool swap, PlayerInput input, IPlatform platform)
     {
         var devices = family == GlyphFamily.KeyboardMouse ? DeviceFamily.KeyboardMouse : DeviceFamily.Gamepad;
@@ -38,8 +39,9 @@ internal sealed class Prompt
                 continue;
             }
 
-            var close = c == '{' ? span[(i + 1)..].IndexOf('}') : -1;
-            if (close < 0)
+            // A name runs to the next '}'; another '{' first means this one was stray and stays as text.
+            var close = c == '{' ? span[(i + 1)..].IndexOfAny('{', '}') : -1;
+            if (close < 0 || span[i + 1 + close] == '{')
             {
                 literal.Append(c);
                 i++;

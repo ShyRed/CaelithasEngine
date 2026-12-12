@@ -72,6 +72,7 @@ public sealed class GlyphTests : IDisposable
     [InlineData(GlyphFamily.Xbox, false, "{Move} Walk, {Look} look, {Step}", "[L Stick] Walk, [R Stick Up] look, [D-pad Left]")]
     [InlineData(GlyphFamily.KeyboardMouse, false, "{Move} Walk, {Look} look, {Step}", "[W][S][A][D] Walk, [Mouse Middle] look, [Unbound]")]
     [InlineData(GlyphFamily.Xbox, false, "{Missing} stays, {{braces}} too", "{Missing} stays, {braces} too")]
+    [InlineData(GlyphFamily.Xbox, false, "{ {Interact} Open}", "{ [A] Open}")]
     public void Prompt_ShowsTheFamilysGlyphForEachMarker(GlyphFamily family, bool swap, string text, string expected)
     {
         UseFamily(family);
