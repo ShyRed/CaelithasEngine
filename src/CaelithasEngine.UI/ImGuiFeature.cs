@@ -13,7 +13,7 @@ namespace CaelithasEngine.UI;
 /// windows reach the host as <c>game.ImGui</c> and add their <see cref="IImGuiDrawer"/>s there. The kit shows the
 /// BRUTAL splash first, unless <see cref="UiOptions.BrutalSplashPermission"/> names the written permission to leave it out.
 /// </remarks>
-public sealed partial class ImGuiFeature : Feature
+public sealed partial class ImGuiFeature : BrutalSplashFeature
 {
     private readonly UiOptions _options;
 

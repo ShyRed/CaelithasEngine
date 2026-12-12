@@ -1,6 +1,9 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering;
 
 namespace CaelithasEngine.UI.Tests;
 
@@ -75,6 +78,19 @@ public sealed class SplashTests
         Assert.Equal(Ends, time, 0.05f);
         Assert.Contains(host.Recorder.Destroyed, destroyed => destroyed.Texture == logo);
         Assert.Empty(host.Recorder.Problems);
+    }
+
+    // An app that renders without UseImGui() would show no splash: Build() fails before any window opens.
+    [Fact]
+    public void Build_RenderingWithoutTheSplash_FailsNamingUseImGuiAndTheOptOut()
+    {
+        using var platform = new FakePlatform();
+        var builder = EngineApp.CreateBuilder([]).UseClient().UsePlatform(platform).UseAssets().UseRendering();
+
+        var error = Assert.Throws<InvalidOperationException>(() => builder.Build());
+
+        Assert.Contains("builder.UseImGui()", error.Message, StringComparison.Ordinal);
+        Assert.Contains("UiOptions.BrutalSplashPermission", error.Message, StringComparison.Ordinal);
     }
 
     // Runs Frames until the logo is visible, while a worker decodes it; returns the splash's time so far.

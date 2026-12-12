@@ -44,6 +44,7 @@ public sealed unsafe class OutputPassTests
             .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
             .UseRendering(new RenderingOptions
             {
+                NoBrutalSplash = "Engine test, not distributed",
                 MainWindow = new WindowOptions { Title = nameof(OutputPassTests), Size = new(64, 64) },
                 Validation = true,
             }));

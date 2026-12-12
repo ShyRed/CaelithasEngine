@@ -37,12 +37,30 @@ public sealed record RenderingOptions
 
     /// <summary>Whether to run under the Vulkan validation layer, with synchronization validation. <c>--validation</c> on the command line turns it on too.</summary>
     public bool Validation { get; init; }
+
+    /// <summary>
+    /// Why this app shows no BRUTAL splash although it renders, such as <c>"Engine test, not distributed"</c>; null
+    /// (the default) to require a <see cref="BrutalSplashFeature"/>, which <c>UseImGui()</c> is.
+    /// </summary>
+    /// <remarks>
+    /// The BRUTAL License v1.0 (2.2) asks every distributed product with graphics to show BRUTAL's logo before
+    /// gameplay, unless Ahwoo Limited gave written permission. A game leaves the splash out with
+    /// <c>UiOptions.BrutalSplashPermission</c> instead; this is for engine tests and tools that are not products.
+    /// </remarks>
+    public string? NoBrutalSplash { get; init; }
 }
+
+/// <summary>
+/// A Feature that shows BRUTAL's logo before gameplay, as the BRUTAL License v1.0 (2.2) asks of every product with
+/// graphics. <c>UseImGui()</c> adds one. <see cref="RenderingFeature"/> fails <c>Build()</c> without it.
+/// </summary>
+public abstract class BrutalSplashFeature : Feature;
 
 /// <summary>Opens the main window, chooses the GPU and renders the render graph into the window's swapchain each Frame.</summary>
 /// <remarks>
 /// Requires <c>UsePlatform()</c>, which polls the window, and <c>UseAssets()</c>, whose Asset Cache keeps compiled shaders
-/// and the pipeline cache. Start opens the main window through the Platform, creates the Vulkan device, the window's
+/// and the pipeline cache, and a <see cref="BrutalSplashFeature"/> such as <c>UseImGui()</c> unless
+/// <see cref="RenderingOptions.NoBrutalSplash"/> says why not. Start opens the main window through the Platform, creates the Vulkan device, the window's
 /// swapchain and the render graph, and adds the Frame System that renders. It adds two Scripted Run steps:
 /// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot"/>, done when the file is written) and
 /// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured). Game code reaches the
@@ -63,6 +81,15 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     {
         check.Require<PlatformFeature>("UsePlatform()");
         check.Require<AssetsFeature>("UseAssets()");
+
+        // Not Require: the splash Feature draws with the renderer, so it starts after it.
+        if (!check.Has<BrutalSplashFeature>() && string.IsNullOrWhiteSpace(options?.NoBrutalSplash))
+        {
+            check.Report(
+                "UseRendering() needs the BRUTAL splash (BRUTAL License v1.0, 2.2). Add builder.UseImGui(), which shows it, "
+                + "and name Ahwoo Limited's written permission in UiOptions.BrutalSplashPermission to leave it out. "
+                + "An engine test or tool that is not distributed sets RenderingOptions.NoBrutalSplash instead.");
+        }
     }
 
     /// <inheritdoc/>
@@ -158,6 +185,7 @@ public static class RenderingFeatures
     ///     .UsePlatform()
     ///     .UseAssets()
     ///     .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Caelithas" } })
+    ///     .UseImGui()   // the BRUTAL splash; Build() fails without it
     ///     .Build();
     /// app.Run();
     /// </code>

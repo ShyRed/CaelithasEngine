@@ -24,7 +24,7 @@ How an app is put together: the builder, Features, services, settings, the conte
 
 `Build()` works in this order:
 
-1. Calls `Validate(FeatureCheck)` on every Feature. `check.Require<TFeature>("UseAudio()")` records a requirement. Every missing requirement is reported in one `InvalidOperationException`, one line each, such as "UseVoiceChat() needs UseAudio(). Add builder.UseAudio() before Build()." A cycle of requirements fails too.
+1. Calls `Validate(FeatureCheck)` on every Feature. `check.Require<TFeature>("UseAudio()")` records a requirement. Every missing requirement is reported in one `InvalidOperationException`, one line each, such as "UseVoiceChat() needs UseAudio(). Add builder.UseAudio() before Build()." A cycle of requirements fails too. `check.Report(problem)` adds a line for a rule `Require` can't express: `UseRendering()` reports a missing BRUTAL splash this way, because the splash Feature starts after the renderer it draws with.
 2. Combines the Features' `Roles` and creates the schedulers below.
 3. Creates the logger factory (console provider first, then `ConfigureLogging` callbacks) and routes BRUTAL's log into it ([architecture.md](architecture.md#time-and-logging)).
 4. Calls `Start(GameContext)` on each Feature in start order. If one throws, the app disposes what started and rethrows.

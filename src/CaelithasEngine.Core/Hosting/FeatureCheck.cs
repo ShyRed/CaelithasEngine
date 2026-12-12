@@ -39,6 +39,14 @@ public sealed class FeatureCheck
         }
     }
 
+    /// <summary>Fails <see cref="EngineAppBuilder.Build"/> with <paramref name="problem"/>, one line among the others, for a rule <see cref="Require{TFeature}"/> can't express.</summary>
+    /// <param name="problem">What is wrong and how to fix it, naming the <c>Use…</c> call or option that does.</param>
+    public void Report(string problem)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(problem);
+        _problems.Add(problem);
+    }
+
     // Validates every Feature and returns them in start order: each after the Features it requires, otherwise in use order.
     internal static Feature[] Order(IReadOnlyList<Feature> features)
     {

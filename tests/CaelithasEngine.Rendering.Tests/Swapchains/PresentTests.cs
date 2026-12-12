@@ -101,6 +101,7 @@ public sealed class PresentTests
         .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.Combine("cache") })
         .UseRendering(new RenderingOptions
         {
+            NoBrutalSplash = "Engine test, not distributed",
             MainWindow = new WindowOptions { Title = title, Size = new(640, 360) },
             Validation = true,
         }));
