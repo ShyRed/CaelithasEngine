@@ -75,7 +75,7 @@ Detail Levels are node levels; neighbours differ by at most 1, with geomorphing 
 
 ### Atmosphere seam
 
-`IAtmosphere` is a small pure description: `AtmosphereDesc` (top radius, scale heights, Rayleigh, Mie and ozone coefficients, sea-level density, temperature, speed of sound), `Density(altitude)` and `Wind(position, time)`. Rendering turns it into scattering tables, physics reads density for drag and lift, audio reads speed of sound and density, so the horizon, the drag and the muffling agree. Weather is a pure function of seed and Universe Time, so it costs no bandwidth.
+`IAtmosphere` is a small pure description: `AtmosphereDesc` (radii, scale heights, Rayleigh, Mie and absorber coefficients, Mie g, absorber layer, ground albedo, sea-level air; [atmosphere-and-sky.md](atmosphere-and-sky.md)), `Density(altitude)` and `Wind(position, time)`. Rendering turns it into scattering tables, physics reads density for drag and lift, audio reads speed of sound and density, so the horizon, the drag and the muffling agree. Weather is a pure function of seed and Universe Time, so it costs no bandwidth.
 
 ### Travel between scales
 

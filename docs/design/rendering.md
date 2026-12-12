@@ -49,7 +49,7 @@ Passes declare the targets they read and write; the graph orders them by Render 
 
 ### Views
 
-A **View** is a camera plus a target: a window, a splitscreen part, a VR eye or an editor panel (an ImGui image, so the Editor can show several). Each View culls against its own frustum and Hi-Z; shadows, Atmosphere LUTs and Sky Objects are shared by Views in one Zone.
+A **View** is a camera plus a target: a window, a splitscreen part, a VR eye or an editor panel (an ImGui image, so the Editor can show several). Each View culls against its own frustum and Hi-Z; shadows, Sky Objects and a body's transmittance and multi-scattering tables are shared by Views in one Zone, while the sky-view table and aerial perspective follow each camera ([atmosphere-and-sky.md](atmosphere-and-sky.md#tables-per-body-and-per-view)).
 
 Shared camera mode: several Views, one camera (spectator window, second monitor), sharing the cull. VR eyes share one cull against the combined frustum. Extra OS windows host game Views or ImGui multi-viewport windows. Per-View settings: Shading Preset, resolution scale, Debug Views.
 
@@ -124,9 +124,7 @@ Water comes from the body's `ISurface` liquid layer (sea level and water bodies,
 
 ### Atmosphere and Sky Objects
 
-Atmosphere: Hillaire LUTs (transmittance, multi-scattering, sky-view, aerial-perspective volume) from a per-body `AtmosphereDesc`, recomputed on change for the nearest body. One LUT set serves the space limb and terrain, so the horizon matches. Clouds later.
-
-Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sectors yields apparent magnitude and HDR point sprites with a PSF and an adaptive cut; far Sectors aggregate into a glow that is also the galaxy band. Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop.
+Hillaire's tables from a per-body `AtmosphereDesc`, in lux and cd/m², with stars and the moon composited at far depth: [atmosphere-and-sky.md](atmosphere-and-sky.md).
 
 ### Streaming
 
@@ -188,5 +186,5 @@ Tests: a hazard simulator replays random render graphs; a shared-layout test rea
 
 ## Sources
 
-- [rendering research](../research/rendering.md) sections 1 to 8; [large-worlds research](../research/large-worlds.md) sections 2 to 5.
+- [rendering research](../research/rendering.md) sections 1 to 8; [large-worlds research](../research/large-worlds.md) sections 2 to 5; [atmosphere research](../research/atmosphere.md).
 - ADRs [0002](../adr/0002-hierarchical-coordinates-and-zones.md), [0003](../adr/0003-vulkan-gpu-driven-renderer.md), [0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [0013](../adr/0013-no-real-star-catalog-in-the-repository.md).

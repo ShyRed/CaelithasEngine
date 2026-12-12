@@ -7,7 +7,7 @@ Extends [large-worlds.md](large-worlds.md) section 4, [hdr-output.md](hdr-output
 ## 1. Models and trade-offs
 
 - Bruneton 2017: BSD-3-Clause, (c) Eric Bruneton; binaries reproduce it. Tables: transmittance 256x64; 4D scattering 256x128x32 (nu 8 x mu_s 32, mu 128, r 32), ~8 MiB at RGBA16F [calc]; irradiance 64x16. [V] https://raw.githubusercontent.com/ebruneton/precomputed_atmospheric_scattering/master/LICENSE , https://raw.githubusercontent.com/ebruneton/precomputed_atmospheric_scattering/master/atmosphere/constants.h , https://ebruneton.github.io/precomputed_atmospheric_scattering/
-- Hillaire 2020 (EGSR): small ray-marched LUTs. PC: transmittance 256x64 (40 steps), sky-view 200x100 (30), aerial perspective (AP) 32^3 (30), multi-scattering 32^2 (20 steps, 64 directions). [S, readkong copy https://www.readkong.com/page/a-scalable-and-production-ready-sky-and-atmosphere-3211109 of the paper https://sebh.github.io/publications/egsr2020.pdf]
+- Hillaire 2020 (EGSR): small ray-marched LUTs. PC: transmittance 256x64 (40 steps), sky-view 200x100 (30; code differs, section 6), aerial perspective (AP) 32^3 (30), multi-scattering 32^2 (20 steps, 64 directions). [S, readkong copy https://www.readkong.com/page/a-scalable-and-production-ready-sky-and-atmosphere-3211109 of the paper https://sebh.github.io/publications/egsr2020.pdf]
 - Reference code (MIT, (c) Epic Games 2020): sky-view 192x108, AP 32 slices of 4 km (paper: 32 km total; the code wins), transmittance 40 fixed steps ("can go as low as 10 but energy lost starts to be visible"), multi-scatter 8x8 directions, 20 steps. [V] https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/RenderSkyCommon.hlsl , https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/RenderSkyRayMarching.hlsl , https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/LICENSE
 - Cost, GTX 1080: transmittance 0.01, sky-view 0.05, AP 0.04, multi-scatter 0.07 ms; sky plus AP 0.14 ms at 720p; ray marching from space 0.33 ms; Bruneton full update 250 ms. Limits: orders 2+ assume an isotropic phase (dense atmospheres drift in hue); from space the sky-view LUT is "less accurate" (the paper ray-marches on screen); Bruneton loses the orange Mie sunset; the sun disc is composited after the LUT. [S, same copy]
 - UE Sky Atmosphere: Sun and Moon lights, the second without multi-scattering. [V] https://dev.epicgames.com/documentation/en-us/unreal-engine/sky-atmosphere-component-in-unreal-engine
@@ -21,11 +21,11 @@ Earth, per metre at sea level, density `exp(-h/H)`; [S] Hillaire Table 1:
 | | Scattering | Absorption | Scale height |
 | --- | --- | --- | --- |
 | Rayleigh | (5.802, 13.558, 33.1) e-6 | 0 | 8 km |
-| Mie | 3.996e-6, g 0.8 | 4.40e-6 | 1.2 km |
+| Mie | 3.996e-6, g 0.8 | 0.444e-6 (Table 1 prints 4.40e-6, section 6) | 1.2 km |
 | Ozone | 0 | (0.650, 1.881, 0.085) e-6 | tent, peak 25 km, half-width 15 km |
 
 
-- Ground radius 6360 km; top 6460 km (Hillaire), 6420 km (Bruneton demo), 100 km high in UE. Ground albedo 0.3 (Hillaire), 0.1 (Bruneton demo), 0.4 (UE).
+- Ground radius 6360 km; top 6460 km (Hillaire), 6420 km (Bruneton demo), 100 km high in UE. Ground albedo 0.3 (Hillaire's text; his code and RMSE tests use 0), 0.1 (Bruneton demo), 0.4 (UE, [M]).
 - Check [V] https://raw.githubusercontent.com/ebruneton/precomputed_atmospheric_scattering/master/atmosphere/demo/demo.cc: Rayleigh `1.24062e-6 * lambda_um^-4` gives 33.1e-6 at 0.44 um [calc]; Mie 5.328e-3 / 1200 m x 0.9 = 4.0e-6; ozone 300 DU, 10-40 km.
 - Blue Rayleigh vertical optical depth is 33.1e-6 x 8000 = 0.26; the horizon path is sqrt(pi R / 2H) = 35 times longer [calc], so blue transmittance at sunrise is about e^-9 = 1e-4, near FP16's normal limit of 6.1e-5. Store transmittance as RGBA32F (256 KiB) [A].
 
@@ -67,6 +67,20 @@ Underflow too: A magnitude-6 star is ~1.1e-2 cd/m2 per pixel [calc, section 4]; 
 - `Gpu` (lavapipe; check 3D RGBA16F storage [M]): compute passes, froxel apply; GPU LUTs against the reference, frames lavapipe to lavapipe ([testing-and-ci.md:42](../design/testing-and-ci.md)).
 - Tolerances [A, fix after first run]: relative error 2e-3 for RGBA32F transmittance, 1e-2 for FP16 LUTs (5e-4 per FP16 store); at least 40 dB on tonemapped frames.
 - Float32 spacing at 6360 km is 0.5 m [calc]: a camera 2 m up loses its height if shaders form `r = Rg + h`. Upload altitude (from doubles); derive `r^2` from it.
+
+## 6. Primary sources (slice 16)
+
+[V] this session: the paper's PDF (link above), https://inria.hal.science/inria-00288758/document (Bruneton and Neyret 2008), Hillaire's code (RSC and RSR are the two .hlsl files above) and Bruneton's `functions.glsl`, at master.
+
+- **Table 1** matches section 2 but for Mie absorption: the code's extinction is 4.44e-6, so absorption 0.444e-6 and albedo 0.9, Bruneton's ratio; the printed 4.40e-6 gives 0.48. Radii 6360/6460 km, ozone `max(0, 1 - |h - 25| / 15)` km. [V]
+- **Transmittance mapping** `x_mu = (d - d_min) / (d_max - d_min)`, `x_r = rho / H` is Bruneton 2017's; the 2008 paper maps only its 4D table (section 4). Bruneton maps texel centres onto the unit ends (`0.5/N + x (1 - 1/N)`); Hillaire's code skips this for transmittance (RSC:106, "No real impact so off") and uses `fromUnitToSubUvs`/`fromSubUvsToUnit` elsewhere, which are not inverses (N+1 against N-1). [V]
+- **Multi-scattering**: 32^2; texel to `cos(sun zenith) = 2x - 1` and altitude (plus a 10 m offset, build only); 64 directions at stratified midpoints, `theta = 2 pi (i + 0.5)/8`, `cos phi = 1 - 2 (j + 0.5)/8`; 20 uniform steps, isotropic phase, sun illuminance 1; `Psi_ms = L_2nd / (1 - f_ms)` (equations 5, 7, 9, 10). Ground `NdotL albedo / pi` enters `L_2nd` only. [V]
+- **Sky-view**: paper 200 x 100 at 30 steps; code 192 x 108 with `lerp(4, 14, saturate(t_max / 100 km))` steps by default (30 is an ignored initial value), quadratic segments sampled at 0.3. Latitude: `cos(ZHA c)`, `c = 1 - (1 - 2v)^2` above the horizon and `ZHA + beta (2v - 1)^2` below, `ZHA = pi - beta`, so the horizon sits at v = 0.5 at every altitude; azimuth squared too, `cos = 1 - 2u^2`, half a circle. [V]
+- **Integrator** (RSR:140): fixed steps sample at `(s + 0.3)/N t_max` with `dt` between samples, so they cover `(N - 0.7)/N` of the ray. Mie phase is Cornette-Shanks (HG "also appropriate"); `hgPhase(g, -cosTheta)` negates twice, so the peak faces the sun. The Earth-shadow sphere is lifted 10 m. [V]
+- **Paper numbers** (section 6, black ground, no sun disc, exposure unstated, so only loose bounds): RMSE x 1e-3 (R, G, B) Earth day, ours 0.94, 1.74, 5.07 (Bruneton 1.43, 2.28, 6.07); from space 0.95, 0.85, 1.23; Mie-only multi-scattering 0.0058 at g 0 and 0.039 at g 0.8. Bruneton 2008 gives no accuracy numbers. [V]
+- **Licences**: MIT "Copyright (c) 2020 Epic Games, Inc."; BSD-3 "Copyright (c) 2017 Eric Bruneton". [V]
+
+**Slice 16 choices** [A, measured]: Bruneton's texel rule on every table; segments ending at `t_max (s/n)^2`, sampled at their middles, everywhere (transmittance error against 100x the steps 1.2e-3, against 3.1e-3 for uniform; zenith 2.3e-4 against 9.8e-4); 30 fixed sky-view steps; an exact ground sphere for the shadow. Earth: 112 klux of sun on the ground, 1.2 kcd/m2 zenith at 60 deg sun, blue sunrise transmittance 5e-5, multi-scattering +77% at the horizon.
 
 ## Consequences for M2
 

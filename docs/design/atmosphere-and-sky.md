@@ -1,0 +1,53 @@
+# Atmosphere and sky
+
+Status: designed; `AtmosphereDesc`, the Atmosphere Generator and the CPU reference tables built (M2 slice 16) · Packages: `CaelithasEngine.Universe` (`IAtmosphere`, `AtmosphereDesc`), `CaelithasEngine.Procedural` (Atmosphere Generator, `AtmosphereReference`), `CaelithasEngine.Rendering` (GPU tables, sky, Sky Objects)
+
+Every Orbital Body may have an **Atmosphere**: a pure description that rendering, physics and audio all read, so the horizon, the drag and the muffling agree. The sky is drawn from it with Hillaire 2020's small tables, in absolute units (lux and cd/m²), so the sun, the moon and the stars share one exposure. Moved here from [rendering.md](rendering.md); the seam itself is in [universe.md](universe.md#atmosphere-seam). Research: [atmosphere.md](../research/atmosphere.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Technique | Hillaire 2020 tables, with Bruneton 2017's transmittance mapping | Small tables, any time of day, plain densities a Recipe can vary, ground to space |
+| Description | `AtmosphereDesc`: radii, Rayleigh, Mie (scattering, absorption, phase g), absorber and its layer, ground albedo, air | One value every system reads |
+| Derivation | An Atmosphere Generator, anchored at Earth; Pins win; clamps guard numbers ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) | Earth's Recipe gives Hillaire's Earth bit for bit; fantasy worlds stay drawable |
+| Units | Lux and cd/m² on the CPU; the GPU pre-exposes | Sun, moon and stars in one HDR range |
+| Oracle | `AtmosphereReference`: the tables in C# doubles, golden-hashed | The GPU tables are tested against it on lavapipe |
+
+## Description and derivation
+
+`AtmosphereDesc` (Universe) holds the ground and top radii, Rayleigh scattering and scale height, Mie scattering, absorption, scale height and phase g, the absorber's (Earth: ozone) absorption and its tent-shaped `AbsorberLayer`, the ground albedo, and the air at sea level: density, temperature and speed of sound. Colour coefficients are linear Rec.709 RGB per metre. `AtmosphereDesc.Earth` is Hillaire's Table 1 with the reference code's Mie absorption (0.444e-6 /m; the paper misprints 4.40e-6).
+
+The Atmosphere Generator (`AtmosphereGenerator`, Procedural) turns an `AtmosphereRecipe` (gravity, sea-level pressure and temperature, molar mass, adiabatic index, scattering factor, haze, absorber amount, Mie g, ground albedo) into an `AtmosphereDesc`. Every value is Earth's times a physical ratio: an isothermal ideal gas sets the heights, the number density sets Rayleigh scattering, and haze and absorber keep their vertical optical depth relative to Earth's. Any derived value can be pinned. Clamps follow the [research](../research/atmosphere.md#2-parameters) and report what they changed in `GeneratedAtmosphere.Clamped`; they apply to Pins too. The limits are constants on `AtmosphereGenerator`.
+
+## Tables: per body and per View
+
+| Table | Size, GPU format | Depends on | Shared |
+| --- | --- | --- | --- |
+| Transmittance | 256 × 64, RGBA32F | `AtmosphereDesc` | Per body: every View in the Zone, rebuilt only when the description changes |
+| Multi-scattering | 32 × 32, RGBA16F | `AtmosphereDesc` (sun-direction independent) | Per body, as transmittance |
+| Sky-view | 192 × 108, RGBA16F | Description, view altitude, sun elevation and illuminance | Per View, every frame |
+| Aerial perspective | 32³ froxels, 4 km a slice, RGBA16F (alpha: mean transmittance) | As sky-view, plus the camera | Per View, every frame (slice 17) |
+
+So shadows, Sky Objects and the two static tables are shared by Views in one Zone; the sky-view table and the froxels follow each camera. From space the sky-view table is too coarse at the limb; M9 ray-marches the limb on screen, as Hillaire's paper does.
+
+`AtmosphereReference` documents each table's layout, parametrisation and units in its XML docs: the contract the GPU passes follow. In short: a texel `i` of `n` holds unit value `i / (n - 1)` (Bruneton's half-texel rule, on every table); rays march in segments ending at `t_max (s / n)²`, sampled at their middles; transmittance takes 40 segments, multi-scattering 64 directions of 20, sky-view 30. Both choices depart from Hillaire's code and cut transmittance error from 3.1e-3 to 1.2e-3 at 40 steps. The sky-view table stores luminance only; a Sky Object's extinction comes from the transmittance table along its view ray.
+
+## Units and exposure
+
+A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/m² per channel and photometric Y is `0.2126 R + 0.7152 G + 0.0722 B`. Earth at noon: 112 klux of sun on the ground from 128 klux above, and a 1.2 kcd/m² zenith with the sun 60° up. The Scene Target is pre-exposed with `Exposure.Ev100` (slice 17), and the sun disc is clamped below FP16's maximum after exposure ([hdr-output.md](hdr-output.md)).
+
+## Sky Objects
+
+Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sectors yields apparent magnitude and HDR point sprites with a PSF and an adaptive cut; far Sectors aggregate into a glow that is also the galaxy band. Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop. Sky Objects draw at far depth, times the per-channel transmittance along the view ray, plus the sky-view in-scatter, so horizon reddening and star extinction come free. Moon and brightness multipliers: slice 18 of the [M2 plan](../plans/m2-slices-rendering.md).
+
+Clouds come later.
+
+## Tests
+
+The CPU reference is headless and golden-hashed on both OSes (`Procedural.Tests`): closed-form zenith transmittance, convergence against 100 times the steps, an empty Atmosphere clear and dark, a blue zenith and a red sunset, mapping round trips, and the clamps as a property test. The GPU tables are compared with it on lavapipe (slice 17). Build time is in Bench (`Atmosphere.*`).
+
+## Sources
+
+- [atmosphere research](../research/atmosphere.md); Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020; Bruneton and Neyret, "Precomputed Atmospheric Scattering", EGSR 2008; Bruneton's 2017 implementation (BSD-3) and Hillaire's reference code (MIT), both in `CaelithasEngine.Procedural/notices`.
+- ADRs [0006](../adr/0006-pure-deterministic-generators.md), [0022](../adr/0022-notices-ship-as-files-beside-the-game.md), [0023](../adr/0023-physics-derives-defaults-overrides-win.md).
