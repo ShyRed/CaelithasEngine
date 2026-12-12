@@ -60,7 +60,7 @@ The [hazard simulator](../../tests/CaelithasEngine.Rendering.Tests/Graph/HazardS
 
 - `RenderPlanProperties`: 2000 random graphs replayed over two Frames by the hazard simulator, with the swapchain, a kept texture import and up to four targets. Every plan that compiles has zero hazards, every read sees its writer (the second Frame's texture holds the first Frame's last write), and culled passes are not kept alive. Planted bugs it caught: a missing read in the source stages, a missing read-after-write barrier, a target that forgot the previous Frame, a kept import reset each Frame, and transitions from `UNDEFINED` that drop content.
 - `RenderGraphTests`: one exact plan dump, with and without a UI pass, and `Execute` with a fake recorder that allocates nothing.
-- `PresentTests` (Gpu): 61 Frames under synchronization validation, zero errors and zero allocations, every pass timed; a second start loads the stored pipeline cache.
+- `PresentTests` (Gpu): 61 Frames under synchronization validation, zero errors and zero allocations, every pass timed; a second start loads the stored pipeline cache, except on lavapipe ([shader-pipeline.md](shader-pipeline.md#open-questions)).
 - `OutputPassTests` (Gpu): the final pass writes each output format as `OutputColor` computes it.
 - Measured numbers: [slice 7 result](../plans/m1-slices-rendering-and-ui.md#7-render-graph-and-gpu-timings).
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Devices;
@@ -58,6 +59,14 @@ internal sealed unsafe partial class PipelineCache : IDisposable
             GpuDevice.Check(table.vkGetPipelineCacheData.Invoke(_gpu.Device.Handle, Handle, &size, bytes), "vkGetPipelineCacheData");
         }
 
+        // Lavapipe (Mesa 26.2) writes its 32-byte header but reports 20 bytes written, so its data could never pass
+        // PipelineCacheBlob's check: store nothing rather than a blob every start would reject.
+        if (size < 32 || BinaryPrimitives.ReadUInt32LittleEndian(data) > size)
+        {
+            LogShort(_logger, (int)size);
+            return;
+        }
+
         PipelineCacheBlob.Save(_cache, _identity, data.AsSpan(0, (int)size));
         LogSaved(_logger, (int)size);
     }
@@ -78,4 +87,7 @@ internal sealed unsafe partial class PipelineCache : IDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Pipeline cache stored, {Bytes} bytes")]
     private static partial void LogSaved(ILogger logger, int bytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pipeline cache not stored: the driver reported {Bytes} bytes, fewer than its own header")]
+    private static partial void LogShort(ILogger logger, int bytes);
 }

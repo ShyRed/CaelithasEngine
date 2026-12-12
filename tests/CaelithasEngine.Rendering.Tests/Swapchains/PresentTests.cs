@@ -2,6 +2,7 @@ using Brutal.SdlApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Tests.Swapchains;
@@ -54,8 +55,12 @@ public sealed class PresentTests
         using var second = Start(title, cache);
         second.RunFrame(Step);
 
-        Assert.True(second.Game.Rendering.PipelineCacheLoaded);
-        Assert.Equal(0, second.Game.Rendering.Gpu.ValidationErrorCount);
+        // Every GPU round-trips its cache. Lavapipe, the nightly's CPU device, cannot: Mesa 26.2.4 writes its 32-byte
+        // header but reports 20 bytes written (nightly run 48955820196), and caches no pipelines anyway. So its
+        // second start begins empty, as any driver data that fails the blob check does.
+        var renderer = second.Game.Rendering;
+        Assert.Equal(renderer.Gpu.Info.Kind != DeviceKind.Cpu, renderer.PipelineCacheLoaded);
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
     [Fact]

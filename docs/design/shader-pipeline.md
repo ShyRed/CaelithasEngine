@@ -44,6 +44,7 @@ Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang,
 
 ## Open questions
 
+- Does the pinned lavapipe accept our blob? Answered no (M1 slice 7, nightly run 48955820196): Mesa 26.2.4 writes its 32-byte header but reports 20 bytes written, so the data fails our check. The renderer stores nothing then, and lavapipe starts empty each time, which costs nothing because it caches no pipelines. Re-check when the nightly's Mesa moves on.
 - Pipeline state (formats, blend, depth) in the permutation table, and storing the cache after warm-up as well as at a clean exit. The final pass builds its own pipeline per format until then.
 - Is SPIR-V byte-stable across OSs? Only per machine matters today.
 - Would precompiled `.slang-module` files speed a cold start? (measure)
