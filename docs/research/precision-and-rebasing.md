@@ -76,6 +76,10 @@ Double stays below 0.15 px at 1 AU (15 µm), enough for the CPU frame chain. Flo
 - **Space**: "keep objects in each PhysicsSystem close to the origin and with low velocities"; several `PhysicsSystem`s may run if they share no bodies or constraints [V] Architecture.md. Issue 94: one system per planet plus one for outer space [V].
 - **No origin-shift API**: `BodyInterface` has per-body `SetPosition`, `SetPositionAndRotation`, `SetPositionAndRotationWhenChanged` and batch `RemoveBodies` / `AddBodiesPrepare` / `AddBodiesFinalize`; `BodyManager` has none [V] `Jolt/Physics/Body/BodyInterface.h`, `BodyManager.h`. One-at-a-time adds give "a really inefficient broadphase" until `OptimizeBroadPhase` or an `Update` rebuilds the tree [V]. No mass-shift measurement is published; per-body cost and the rebuild are [M], for the spike.
 - **Shift options**: (A) `SetPosition` on every body with `DontActivate`, then `OptimizeBroadPhase`; (B) `RemoveBodies`, batch re-add; (C) new `PhysicsSystem` at the new origin, move dynamic bodies, rebuild static Surface Chunk bodies from the generator (`ISurface`); (D) double build, body-centred origin, no shift inside a Zone, accepting the 1 m broadphase quantisation.
+- **Broadphase after a mass move**: a moved body only enlarges its quad-tree ancestors and marks the tree dirty; each `Update` rebuilds one dirty tree, round-robin over layers [V] `Jolt/Physics/Collision/BroadPhase/QuadTree.cpp`, `BroadPhaseQuadTree.cpp`. `OptimizeBroadPhase` rebuilds every layer; call it once after a mass change, never per frame or during body changes [V] same; [S] https://github.com/jrouwe/JoltPhysics/discussions/139 .
+- **`SetPosition`** locks the body, notifies the broadphase, and wakes it only with `Activate` [V] `Jolt/Physics/Body/BodyInterface.cpp`, https://github.com/jrouwe/JoltPhysics/discussions/1846 .
+- **Rebasing**: no guidance beyond double precision or several `PhysicsSystem`s [V] issue 94, [S] https://github.com/jrouwe/JoltPhysics/discussions/1638 ; no published mass-move timing [V].
+- **`JPH_CROSS_PLATFORM_DETERMINISTIC`**: same results across OSes and CPUs; about 8% slower; no FMA [V] Architecture.md. Without it one binary is still deterministic [V] Docs/ReleaseNotes.md (v5.7.0).
 
 ## 5. Spike designs (proposed [M]; thresholds are starting values)
 
@@ -83,13 +87,23 @@ Double stays below 0.15 px at 1 AU (15 µm), enough for the CPU frame chain. Flo
 
 Ran in slice 1a: section 6.
 
-### Spike J: `spikes/m2-jolt-rebase`
+### Spike J: `spikes/m2-jolt-rebase` (run 2026-12-12, slice 1b)
 
-Build: a console harness over BRUTAL's Jolt binding. Step 0: report double build and `OptimizeBroadPhase` exposure. Scene: 500 awake dynamic bodies, 200 static mesh Surface Chunk bodies, one `CharacterVirtual`, a resting stack. Run single, and double if available or buildable.
+Design: 500 dynamic bodies (100 in sleeping stacks, 400 kept awake) on 200 static mesh Surface Chunks (512 triangles, vertices relative to the chunk origin); also 100 and 2,000. 100 shifts of about 1 km per option. Pass: A or B at most 1 ms, first step at most 2x median, poses to 1e-4 m, state kept, no allocations.
 
-Measure (median and p99 over 100 runs, Release and AOT): ms to shift by A, B, C at 100, 500 and 2,000 bodies; the first step and next 10 after a shift; step cost single versus double at 500 bodies; resting-box drift and character stability at 10 km, 100 km and 6,400 km without a shift (D); allocations per shift.
+Result (Windows, Ryzen 7 9800X3D, NativeAOT, Jolt single-threaded). Linux and Windows CI runners gave the same verdicts at up to 1.8x the times. With a thread pool, A's first step fell to 1.4-1.5x, but its queries stayed slow:
 
-Pass: A or B shifts 500 dynamic plus 200 static bodies in at most 1 ms (2 ms ceiling, against a 16.7 ms step); first step at most 2x median; bodies stay asleep; poses match to 1e-4 m after removing the offset; velocities unchanged; zero allocations. If A and B fail, use C. D passes only if drift stays under 1 mm over 10 s at 6,400 km and step cost is within 20% of single; else keep the 1 km rebase.
+| 500 + 200 bodies | Shift median | First step / median | Managed bytes | Queries right after |
+| --- | --- | --- | --- | --- |
+| A `SetPosition` | 0.09 ms | 2.19x (fail) | 0 | 9.8x slower |
+| A + `OptimizeBroadPhase` | 0.15 ms | 1.21x | 0 | 1.0x |
+| B remove, re-add | 0.17 ms | 1.30x | 160 | 1.5x |
+| C new system, shapes kept | 0.59 ms | 2.17x | (harness) | 1.2x |
+| C new system, shapes rebuilt | 23 ms | 2.55x | (harness) | 1.2x |
+
+- Every option kept rotations, velocities and sleep states exactly; the pose error was 0.068 mm, the float rounding of the new coordinate (half an ULP under 2,048 m; 0.12 mm per axis from 2,048 to 4,096 m) [V spike].
+- A's bloated tree survives one step (queries still 7x slower) and is rebuilt after about 10; at 2,000 bodies A's first step is 3.2x. A + optimize costs 0.70 ms at 2,200 bodies, so O(bodies) holds once the broadphase is counted [V spike].
+- D is impossible: the binding takes `float3` positions and ships one build. Without a shift (stacks, a 1 m/s glider and a 0.05 m/s creeper, 10 s): 1 to 3 km lose 0.34% and 2.5%; 5 km 12% on the creeper; 10 km 17%; at 100 km a stack fell; at 6,400 km nothing moves [V spike].
 
 ## 6. Spike P results and depth state (slice 1a)
 
@@ -127,7 +141,7 @@ A depth write loses early-Z: 14-20x on front-to-back overdraw, +55-70% (light sh
 1. Keep `long3` Sector plus `double3` frames, narrowing to float after the double subtraction. Reject int64 fixed point (range, section 1).
 2. Keep reversed-Z, D32_SFLOAT, infinite far, near 0.1 m, one depth range, depth clamp off. Skip log depth and the two-layer split (section 6); cap the clustered-forward range; draw sky and stars last at `z = 0` with GREATER_OR_EQUAL, writes off. Send instance camera offsets as hi/lo float pairs (section 6).
 3. Write the camera path as a pure function (double Universe Positions in, float offsets and matrices out) in a headless package, tested against the spike P oracle.
-4. Check first if BRUTAL's Jolt is a double build; it gates option D and the build-mismatch check in physics.md line 105. Pick A, B, C or D from spike J before locking physics.md.
+4. Done (spike J): BRUTAL's Jolt is single precision and not cross-platform deterministic, so D is out; rebase with A + `OptimizeBroadPhase`.
 5. Assert that no absolute float position above 5 km reaches Jolt or the GPU.
 
 **Design statements**
