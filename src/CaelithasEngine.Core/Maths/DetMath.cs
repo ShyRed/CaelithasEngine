@@ -13,7 +13,7 @@ namespace CaelithasEngine.Core.Maths;
 /// <see cref="Math.Sqrt(double)"/>, <see cref="Math.Floor(double)"/> and bit operations, in fdlibm's order, so results
 /// are bit-identical wherever IEEE 754 doubles are. The JIT never fuses <c>a*b+c</c> or reassociates doubles
 /// (<c>docs/research/deterministic-maths.md</c>); a golden test over a million inputs per function pins that on
-/// every CI OS. Results are within one ulp of <see cref="Math"/>, and two for <see cref="Sinh"/> and
+/// every CI OS. Results are within one ulp of the correctly rounded value, and two for <see cref="Sinh"/> and
 /// <see cref="Cosh"/> of arguments past 709.78, the log of the largest double.
 /// </para>
 /// <para>

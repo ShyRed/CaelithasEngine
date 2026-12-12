@@ -7,7 +7,8 @@ namespace CaelithasEngine.Core.Tests.Maths;
 
 /// <summary>
 /// DetMath gives the same bits on every OS (golden hashes over a million inputs per function, run by CI on Linux and
-/// Windows), stays within an ulp or two of the platform's <see cref="Math"/>, and agrees with it on special values.
+/// Windows), stays within an ulp or two of the correctly rounded result, and agrees with <see cref="Math"/> on special
+/// values.
 /// </summary>
 public sealed class DetMathTests
 {
@@ -30,7 +31,10 @@ public sealed class DetMathTests
         { "Cosh", "d1cd59c4737dd4fd0cedfb2ea630965b" },
     };
 
-    public static TheoryData<string> Functions() => new(Goldens().Select(row => row.Data.Item1));
+    // The functions both CI libms (glibc, UCRT) round within an ulp, so Math is a fair yardstick: DetMath's error under
+    // an ulp plus theirs is under two. Not Sinh and Cosh: CI's glibc and Windows' UCRT were 1 ulp off in opposite
+    // directions near overflow, so those check against correctly rounded values instead.
+    public static TheoryData<string> Functions() => new(Goldens().Select(row => row.Data.Item1).Where(name => name is not ("Sinh" or "Cosh")));
 
     // Inputs where the exact result is representable or defined by IEEE 754 / C99: DetMath must equal Math bit for bit.
     public static TheoryData<string, double, double> SpecialValues()
@@ -118,6 +122,24 @@ public sealed class DetMathTests
         TestContext.Current.TestOutputHelper?.WriteLine(
             string.Create(CultureInfo.InvariantCulture, $"{function}: max {worst} ulp against Math on {Environment.OSVersion.Platform}, at ({worstAt.Item1:R}, {worstAt.Item2:R})"));
         Assert.True(worst <= 2, string.Create(CultureInfo.InvariantCulture, $"{function} is {worst} ulp from Math at ({worstAt.Item1:R}, {worstAt.Item2:R})"));
+    }
+
+    // fdlibm keeps sinh and cosh within an ulp, except past 709.78, where it squares exp(x/2) to dodge overflow: two.
+    [Fact]
+    public void SinhAndCosh_AgainstCorrectlyRoundedValues_StayWithinAnUlp_OrTwoNearOverflow()
+    {
+        var rows = SinhCoshReference.Rows;
+        Assert.Equal(0, rows.Length % 3);
+        for (var i = 0; i < rows.Length; i += 3)
+        {
+            var x = BitConverter.UInt64BitsToDouble(rows[i]);
+            var bound = Math.Abs(x) > 709.78 ? 2 : 1;
+            var sinh = Ulps(DetMath.Sinh(x), BitConverter.UInt64BitsToDouble(rows[i + 1]));
+            var cosh = Ulps(DetMath.Cosh(x), BitConverter.UInt64BitsToDouble(rows[i + 2]));
+            Assert.True(
+                sinh <= bound && cosh <= bound,
+                string.Create(CultureInfo.InvariantCulture, $"At {x:R}: Sinh is {sinh} ulp and Cosh {cosh} ulp from the correctly rounded value; the bound is {bound}"));
+        }
     }
 
     [Theory]
