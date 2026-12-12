@@ -2,7 +2,7 @@ namespace CaelithasEngine.UI;
 
 /// <summary>
 /// The kit's Credits Screen: BRUTAL's notice, then every entry of the <see cref="Credits"/> in a list; Confirm on an
-/// entry shows its licence, copyright and licence texts on a Screen of their own, and Back returns.
+/// entry shows its licence, copyright and licence texts on a Screen of their own, and Back, or its Back button, returns.
 /// </summary>
 /// <remarks>Its headings are English. A game with its own Credits Screen can show this one from it, or draw <see cref="Credits"/> itself.</remarks>
 /// <example>
@@ -38,6 +38,12 @@ public sealed class CreditsScreen : IScreen
 
             // Nothing stays selected, so Confirm on the same entry opens it again after Back.
             _selected = -1;
+        }
+
+        // Back on a pad or Escape does the same; this is the way back with the mouse alone.
+        if (ui.Button("Back"))
+        {
+            ui.Back();
         }
     }
 
@@ -76,6 +82,10 @@ public sealed class CreditsScreen : IScreen
             }
 
             ui.LongText("Licence texts##text", _text);
+            if (ui.Button("Back"))
+            {
+                ui.Back();
+            }
         }
     }
 }

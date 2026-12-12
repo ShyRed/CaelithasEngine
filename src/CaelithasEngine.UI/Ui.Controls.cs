@@ -35,6 +35,23 @@ public sealed unsafe partial class Ui
         ImGui.PopTextWrapPos();
     }
 
+    // An empty block the width of the column and height (a Skin metric, scaled) tall, for something the renderer draws
+    // there, such as a calibration pattern. Returns it as (left, top, right, bottom) fractions of the window.
+    [HotPath]
+    internal float4 Area(float height)
+    {
+        UseWhileDrawing();
+        ImGui.SetCursorPosX(_columnX);
+        var min = ImGui.GetCursorScreenPos();
+        var size = new float2(_columnWidth, Px(height));
+        ImGui.Dummy(in size);
+        var viewport = ImGui.GetMainViewport();
+        var from = min - viewport.Pos;
+        var to = from + size;
+        var window = viewport.Size;
+        return new float4(from.X / window.X, from.Y / window.Y, to.X / window.X, to.Y / window.Y);
+    }
+
     /// <summary>A button. Returns true in the Frame the player activates it: Confirm, Enter, or a click released on it.</summary>
     [HotPath]
     public bool Button(ReadOnlySpan<char> label)

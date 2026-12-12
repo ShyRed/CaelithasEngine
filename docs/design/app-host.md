@@ -54,7 +54,7 @@ Roles come from what the app enables, not from separate engine builds. A Feature
 | Dedicated Server | Authority, no Platform or client packages | `UseServerDefaults()` |
 | Tool or test | Whatever it needs, headless | `CaelithasEngine.Testing.TestHost` |
 
-`UseServerDefaults()` lives in `Core` for now and adds the Authority. It grows as headless Features land, such as Networking.
+`UseServerDefaults()` lives in `Core` for now and adds the Authority. It grows as headless Features land, such as Networking. `UseGameDefaults()` lives in `UI`, the top client package with code, and adds the client, Platform, Assets, Rendering and the UI kit. Both keep a Feature the game already added, so a game passes options by calling that `Use…` first.
 
 ## Worker schedulers and the core split
 

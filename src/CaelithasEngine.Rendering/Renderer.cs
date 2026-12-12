@@ -174,7 +174,11 @@ public sealed unsafe partial class Renderer : IDisposable
         }
     }
 
-    /// <summary>A test pattern the final pass draws over the scene and the UI at absolute nits, for an HDR calibration screen; null for none.</summary>
+    /// <summary>A test pattern the final pass draws over the scene and the UI at absolute nits, for an HDR calibration Screen; null for none.</summary>
+    /// <remarks>
+    /// It holds for one Frame: the Frame takes it and clears it, so whatever sets it sets it every Frame, as a Screen's
+    /// <c>Draw</c> does, and the pattern goes away with the Screen. A value set while a Frame records shows in the next.
+    /// </remarks>
     public CalibrationPattern? CalibrationPattern { get; set; }
 
     /// <summary>What the final pass encodes with now: the swapchain's encoding, paper white, peak and tonemapper.</summary>
@@ -308,6 +312,7 @@ public sealed unsafe partial class Renderer : IDisposable
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
         _output.Pattern = CalibrationPattern;
+        CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
         _plan.Execute(ref recorder);
         MainSwapchain.EndFrame(frame);

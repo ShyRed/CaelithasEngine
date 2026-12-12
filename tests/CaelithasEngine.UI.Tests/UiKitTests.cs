@@ -3,6 +3,9 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Actions;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Output;
+using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.UI.Tests;
 
@@ -364,6 +367,44 @@ public sealed class UiKitTests : IDisposable
         Assert.Equal((Skin.Dark, 1.5f), (third.Ui.Skin, third.Ui.Scale));
     }
 
+    // The calibration Screen sets peak against a pattern at absolute nits, then paper white, each applied at once and
+    // kept at most half the peak. Without HDR it explains, draws no pattern, and its Back button leaves.
+    [Fact]
+    public void HdrCalibration_SetsPeakAgainstAPatternThenPaperWhite_AndExplainsWithoutHdr()
+    {
+        var hdr = new FakeHdrDisplay(OutputEncoding.Pq);
+        var screen = new HdrCalibrationScreen(hdr);
+        _host.Ui.Show(screen);
+        _host.RunFrames(2);
+        _host.Tap(Key.Right);
+        var peak = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits, hdr.Pattern);
+
+        _host.Tap(Key.Down);
+        _host.Tap(Key.Enter);
+        hdr.Pattern = null;
+        _host.Tap(Key.Left);
+        var paperWhite = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits, hdr.Pattern);
+        var systemValues = _host.Control(ControlKind.Button, 1);
+        _host.Click((systemValues.Min + systemValues.Max) / 2f);
+        var cleared = (hdr.Settings.PeakNits, hdr.Settings.PaperWhiteNits);
+
+        var sdr = new FakeHdrDisplay(OutputEncoding.Srgb);
+        _host.Ui.Show(new HdrCalibrationScreen(sdr));
+        _host.RunFrames(2);
+        var sdrControls = _host.Ui.Controls.Length;
+        _host.Tap(Key.Enter);
+
+        Assert.Equal((1050f, 203f), (peak.PeakNits, peak.PaperWhiteNits));
+        var pattern = Assert.NotNull(peak.Pattern);
+        Assert.Equal((10000f, 1050f), (pattern.OuterNits, pattern.InnerNits));
+        Assert.True(pattern.Outer.X >= 0f && pattern.Outer.Z <= 1f && pattern.Outer.X < pattern.Inner.X && pattern.Inner.Z < pattern.Outer.Z
+            && pattern.Outer.Y < pattern.Inner.Y && pattern.Inner.W < pattern.Outer.W, $"The inner block {pattern.Inner} is not inside {pattern.Outer}.");
+        Assert.Equal((1050f, 200f, (CalibrationPattern?)null), paperWhite);
+        Assert.Equal((0f, 0f), cleared);
+        Assert.Equal((1, (CalibrationPattern?)null), (sdrControls, sdr.Pattern));
+        Assert.Same(screen, _host.Ui.Current);
+    }
+
     public void Dispose() => _host.Dispose();
 
     private static object[] Directions(Device device) => device == Device.Gamepad
@@ -466,4 +507,18 @@ public sealed class UiKitTests : IDisposable
             }
         }
     }
+    private sealed class FakeHdrDisplay(OutputEncoding encoding) : IHdrDisplay
+    {
+        public RenderingSettings Settings { get; set; } = new();
+
+        // As the renderer does: the settings when set, else the display's own values.
+        public OutputSettings Output => new(
+            encoding,
+            Settings.PaperWhiteNits > 0f ? Settings.PaperWhiteNits : 203f,
+            Settings.PeakNits > 0f ? Settings.PeakNits : 1000f,
+            Settings.Tonemapper);
+
+        public CalibrationPattern? Pattern { get; set; }
+    }
+
 }

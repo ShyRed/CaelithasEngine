@@ -84,16 +84,24 @@ public sealed class CreditsTests
         Assert.Equal(text.Id, host.Ui.FocusedControl);
         Allocations.AssertNone(host.RunFrame);
 
-        if (device == Device.Gamepad)
+        // A mouse-only player leaves with the Back button.
+        switch (device)
         {
-            host.Tap(PadButton.East);
-        }
-        else
-        {
-            host.Tap(Key.Escape);
+            case Device.Gamepad:
+                host.Tap(PadButton.East);
+                break;
+            case Device.Keyboard:
+                host.Tap(Key.Escape);
+                break;
+            default:
+                var back = host.Control(ControlKind.Button);
+                host.Click((back.Min + back.Max) / 2f);
+                break;
         }
 
-        Assert.Equal(opener, host.Ui.FocusedControl);
+        // The mouse's focus follows the pointer, so only pad and keys land back on the opener.
+        Assert.IsType<CreditsScreen>(host.Ui.Current);
+        Assert.True(device == Device.Mouse || host.Ui.FocusedControl == opener, "Focus did not return to the opener.");
         Assert.Empty(host.Recorder.Problems);
     }
 }

@@ -85,7 +85,11 @@ Ratios are WCAG 2.2. APCA puts text on the surfaces at Lc 82 to 105 in both Skin
 - The logo is the Dark or Light variant that stands out from the Skin's background. It is half the window wide, at most 40% of its height, and centred on the background. A worker decodes it and box-filters it to the size it shows at, once the window has a size. When the window grows past the texture or shrinks to under half of it, as on a fullscreen switch, a worker scales it again and the new texture replaces the old. Each texture is an ImGui user texture, destroyed once no Frame in flight samples it.
 - Timing: 0.25 s fade in, 2.5 s hold, 0.25 s fade out. Presses in the first 1.5 s of the hold do nothing, so a player mashing Confirm at launch still sees it. A Frame's step counts at most 0.1 s, so a hitch can't eat the hold.
 - `CreditsScreen` shows BRUTAL's `NOTICE.txt` (License 2.1), then a `List` of entries. Confirm opens an entry: its licence, copyright and source, then its licence texts in a `LongText`.
-- `LongText` fills the rest of the column and is one control. Up and down scroll it by a line, the right stick and Page Up and Page Down by a page, and the wheel scrolls it too. At the top or the end, up and down move focus instead. Text is wrapped once per text, Skin and scale, and only lines in view are drawn.
+- `LongText` fills the rest of the column but one row, which the entry's Back button uses: the mouse has no Back of its own, so every kit Screen draws one. It is one control. Up and down scroll it by a line, the right stick and Page Up and Page Down by a page, and the wheel scrolls it too. At the top or the end, up and down move focus instead. Text is wrapped once per text, Skin and scale, and only lines in view are drawn.
+
+## HDR calibration
+
+`HdrCalibrationScreen` sets peak, then paper white, through `Renderer.Settings`, live. Peak is judged against a `CalibrationPattern` the final pass draws in a block the kit reserves (an inner square at the setting on 10,000 nits), paper white against the UI itself. Ranges, order and the SDR text follow [research/hdr-calibration.md](../research/hdr-calibration.md). The game saves the settings file when the player leaves Settings.
 
 ## Tests
 
