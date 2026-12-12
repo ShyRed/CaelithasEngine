@@ -24,7 +24,7 @@ Why this order:
 
 ## Modes and encodings
 
-`HdrMode` is the player's choice in `RenderingSettings.Hdr`: `Auto` (the best rank the surface lists), `Sdr`, `Hdr10` or `ScRgb`. A forced mode starts at its own rank and falls down the table, so a forced `ScRgb` on Windows can still pick HDR10, a forced `Hdr10` on Linux can pick scRGB, and a forced HDR mode on X11 gets SDR. `SurfaceFormats.Choose` is the pure ranking, tested on the format lists the spike recorded. It returns an `OutputEncoding` that tells the final pass what to write: the sRGB curve, nothing (an `_SRGB` format encodes on store), PQ, or scRGB. Setting `Renderer.Hdr` recreates the swapchain before the next Frame.
+`HdrMode` is the player's choice in `RenderingSettings.Hdr`: `Auto` (the best rank the surface lists), `Sdr`, `Hdr10` or `ScRgb`. A forced mode starts at its own rank and falls down the table, so a forced `ScRgb` on Windows can still pick HDR10, a forced `Hdr10` on Linux can pick scRGB, and a forced HDR mode on X11 gets SDR. `SurfaceFormats.Choose` is the pure ranking, tested on the format lists the spike recorded. It returns an `OutputEncoding` that tells the final pass what to write: the sRGB curve, nothing (an `_SRGB` format encodes on store), PQ, or scRGB. Setting `Renderer.Hdr` or `Renderer.Settings` recreates the swapchain before the next Frame and keeps the choice in the settings section, so the next `Save()` writes it.
 
 ## Paper white and peak
 
@@ -35,7 +35,7 @@ Why this order:
 | HDR on | `ADVANCED_COLOR_INFO_2` `activeColorMode == HDR` (24H2), else DXGI colour space G2084/P2020 | An HDR colour space is listed |
 
 - `Platform` reads the Windows values itself through `LibraryImport`, whatever library owns the window. This is the same source SDL3 uses, and GLFW reports neither value. They reach the renderer as `IWindow.Display` (`DisplayInfo`), and `WindowChanges.DisplayChanged` marks a change ([platform.md](platform.md#windows-and-displays)).
-- Both are user settings (`RenderingSettings.PaperWhiteNits`, `PeakNits`) that default to the OS values, then to 203 and 1000 nits. In HDR, paper white is capped at the peak.
+- Both are user settings (`RenderingSettings.PaperWhiteNits`, `PeakNits`) that default to the OS values, then to 203 and 1000 nits. In HDR, paper white is capped at the peak. They apply from the next Frame, which a calibration screen needs.
 - scRGB 1.0 is 80 nits on every OS. Paper white is always our own nits value, never "1.0".
 
 ## The final pass
@@ -46,6 +46,7 @@ The last pass before present (`RenderPhase.Output`, `engine/shaders/output.slang
 - **Tonemap:** AgX by default (`RenderingSettings.Tonemapper`), or `Clip`. AgX is the Godot 4 structure with Allen Pestaluky's curve: contrast 1.25, 0.18 kept at 0.18, saturating at the headroom M = peak / paper white (1 in SDR), with its white at 16.29 × M. One curve covers 400 to 4000 nits, so the default needs no fallback.
 - **UI:** composited after the tonemap, in linear light at paper white, so UI white is exactly paper white and is never tonemapped. Not before the tonemap, which would need an extra FP16 pass, and not after the encode, since PQ does not blend.
 - **Encode, once:** the sRGB curve for UNORM SDR, linear for an `_SRGB` format, `× paper / 80` for scRGB, and Rec. 709 → Rec. 2020 `× paper` nits through PQ for HDR10.
+- **Calibration pattern:** `Renderer.CalibrationPattern`, when set, draws two grey rectangles over the scene and the UI at absolute nits, outside the tonemap, so a player compares the display's clipping with known levels (`OutputColor.EncodeNits`). The engine's HDR calibration Screen uses it; see [research/hdr-calibration.md](../research/hdr-calibration.md).
 - **Pipelines:** one per swapchain format, built through the device's `VkPipelineCache` when the format first appears.
 
 ## Fallback and change

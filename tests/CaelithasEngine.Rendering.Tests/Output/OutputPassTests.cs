@@ -32,6 +32,17 @@ public sealed unsafe class OutputPassTests
         new(VkFormat.A2B10G10R10UNormPack32, new(OutputEncoding.Pq, 203f, 10000f, Tonemapper.Clip), new(2f, 0.5f, 0.1f), new(200, 200, 200, 200)),
         new(VkFormat.R16G16B16A16SFloat, new(OutputEncoding.ScRgb, 160f, 1500f), new(0.18f, 1f, 3f), default),
         new(VkFormat.R16G16B16A16SFloat, new(OutputEncoding.ScRgb, 203f, 400f), new(0.7f, 0.7f, 0.7f), new(0, 128, 255, 255)),
+
+        // A calibration pattern covers the scene and the UI at absolute nits: pixel (0, 0) falls in the inner block in the
+        // first case and only in the outer one in the second.
+        new(VkFormat.A2B10G10R10UNormPack32, new(OutputEncoding.Pq, 203f, 1000f), new(0.18f, 0.18f, 0.18f), new(255, 255, 255, 255))
+        {
+            Pattern = new CalibrationPattern(new(0f, 0f, 1f, 1f), 10000f, new(0f, 0f, 0.5f, 0.5f), 1000f),
+        },
+        new(VkFormat.R16G16B16A16SFloat, new(OutputEncoding.ScRgb, 203f, 400f), new(4f, 4f, 4f), default)
+        {
+            Pattern = new CalibrationPattern(new(0f, 0f, 1f, 1f), 10000f, new(0.5f, 0.5f, 1f, 1f), 600f),
+        },
     ];
 
     [Fact]
@@ -79,7 +90,7 @@ public sealed unsafe class OutputPassTests
         var scene = graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
         var ui = graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
         var encoded = graph.CreateTarget("encoded", test.Format);
-        using var output = new OutputPass(gpu, shader, default, scene, ui, encoded) { Settings = test.Settings };
+        using var output = new OutputPass(gpu, shader, default, scene, ui, encoded) { Settings = test.Settings, Pattern = test.Pattern };
         var readback = new Readback(gpu, encoded);
         try
         {
@@ -150,6 +161,14 @@ public sealed unsafe class OutputPassTests
         var scene = new float3((float)(Half)test.Scene.X, (float)(Half)test.Scene.Y, (float)(Half)test.Scene.Z);
         var ui = new float4(test.Ui.X, test.Ui.Y, test.Ui.Z, test.Ui.W) / 255f;
         var encoded = OutputColor.Encode(scene, ui, test.Settings);
+        if (test.Pattern is { } pattern)
+        {
+            // Pixel (0, 0) of the 4 x 4 image samples at (0.125, 0.125).
+            var at = new float2(0.125f, 0.125f);
+            var nits = Inside(at, pattern.Inner) ? pattern.InnerNits : Inside(at, pattern.Outer) ? pattern.OuterNits : -1f;
+            encoded = nits >= 0f ? OutputColor.EncodeNits(nits, test.Settings) : encoded;
+        }
+
         float[] channels = [encoded.X, encoded.Y, encoded.Z];
         if (test.Format == VkFormat.B8G8R8A8SRGB)
         {
@@ -163,6 +182,8 @@ public sealed unsafe class OutputPassTests
         return channels;
     }
 
+    private static bool Inside(float2 at, float4 rect) => at.X >= rect.X && at.Y >= rect.Y && at.X < rect.Z && at.Y < rect.W;
+
     // One and a half steps of the format: rounding on the store plus the GPU's transcendental error.
     private static float Tolerance(VkFormat format) => format switch
     {
@@ -173,9 +194,11 @@ public sealed unsafe class OutputPassTests
 
     private sealed record OutputCase(VkFormat Format, OutputSettings Settings, float3 Scene, int4 Ui)
     {
+        public CalibrationPattern? Pattern { get; init; }
+
         public override string ToString() =>
             $"{Settings.Encoding} {Settings.Tonemapper} into {Format}, paper {Settings.PaperWhiteNits} peak {Settings.PeakNits}, " +
-            $"scene {Scene}, UI {Ui}";
+            $"scene {Scene}, UI {Ui}, pattern {Pattern}";
     }
 
     private sealed class ClearPass(GraphResource target, float4 color)

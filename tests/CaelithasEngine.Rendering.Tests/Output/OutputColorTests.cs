@@ -38,6 +38,28 @@ public sealed class OutputColorTests
         Assert.Equal(expected, encoded.Z, tolerance);
     }
 
+    // A calibration pattern is absolute luminance: the same signal at any paper white and with either tonemapper, so a
+    // player compares the display's real peak with known levels. References from ST 2084 and scRGB's 80 nits per 1.0.
+    [Theory]
+    [InlineData(OutputEncoding.Pq, 1000.0, 0.751827)]
+    [InlineData(OutputEncoding.Pq, 10000.0, 1.0)]
+    [InlineData(OutputEncoding.Pq, 20000.0, 1.0)]
+    [InlineData(OutputEncoding.ScRgb, 10000.0, 125.0)]
+    [InlineData(OutputEncoding.ScRgb, 400.0, 5.0)]
+    [InlineData(OutputEncoding.Srgb, 600.0, 1.0)]
+    public void EncodeNits_AnyPaperWhiteAndTonemapper_IsTheAbsoluteLevel(OutputEncoding encoding, double nits, double expected)
+    {
+        float[] encoded =
+        [
+            OutputColor.EncodeNits((float)nits, new OutputSettings(encoding, 80f, 400f, Tonemapper.AgX)).X,
+            OutputColor.EncodeNits((float)nits, new OutputSettings(encoding, 203f, 1000f, Tonemapper.Clip)).Y,
+            OutputColor.EncodeNits((float)nits, new OutputSettings(encoding, 480f, 10000f, Tonemapper.AgX)).Z,
+        ];
+
+        var tolerance = encoding == OutputEncoding.ScRgb ? 1e-3 : 1e-5;
+        Assert.All(encoded, channel => Assert.Equal(expected, channel, tolerance));
+    }
+
     [Fact]
     public void AgX_AnyPeakFrom400To4000Nits_KeepsGreyRisesMonotonicallyAndReachesThePeakAtItsWhite()
     {

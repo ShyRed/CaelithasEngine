@@ -143,6 +143,22 @@ public static class OutputColor
             display = (display * (1f - ui.W)) + (linear * ui.W);
         }
 
+        return EncodeDisplay(display, settings);
+    }
+
+    /// <summary>What the final pass writes for a pixel of a <see cref="CalibrationPattern"/>: grey at <paramref name="nits"/>, encoded without the tonemapper.</summary>
+    /// <param name="nits">Absolute luminance; PQ clips at 10,000 and SDR at paper white.</param>
+    /// <param name="settings">The encoding and paper white; peak and tonemapper play no part.</param>
+    /// <returns>The swapchain's channels before quantising; alpha 1.</returns>
+    public static float4 EncodeNits(float nits, in OutputSettings settings)
+    {
+        var level = MathF.Max(nits, 0f) / MathF.Max(settings.PaperWhiteNits, 1f);
+        return EncodeDisplay(new float3(level, level, level), settings);
+    }
+
+    // The one encode, from display light in paper-white units.
+    private static float4 EncodeDisplay(float3 display, in OutputSettings settings)
+    {
         switch (settings.Encoding)
         {
             case OutputEncoding.Pq:
