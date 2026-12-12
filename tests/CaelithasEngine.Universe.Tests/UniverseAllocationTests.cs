@@ -2,7 +2,7 @@ using Brutal.Numerics;
 
 namespace CaelithasEngine.Universe.Tests;
 
-/// <summary>A Tick of the Universe allocates nothing: refreshing frames and converting positions.</summary>
+/// <summary>A Tick of the Universe allocates nothing: refreshing frames, converting positions and updating Zones.</summary>
 [Collection(SerialTests.Name)]
 public sealed class UniverseAllocationTests
 {
@@ -23,5 +23,31 @@ public sealed class UniverseAllocationTests
         });
 
         Assert.True(double.IsFinite(sum.X));
+    }
+
+    [Fact]
+    public void ZoneUpdate_WithRebases_AllocatesNothing()
+    {
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var planet = frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(default));
+        var surface = frames.AddBodyFixed(planet, new Spin(doubleQuat.Identity, 86_400_000_000, UniverseTime.Epoch, 0));
+        var zones = new Zones(frames);
+        for (var i = 0; i < 64; i++)
+        {
+            zones.Add(i, new UniversePosition(surface, new double3(6.4e6, i * 10, 0)), isPlayer: i == 0);
+        }
+
+        // Everyone walks together, 50 m per Tick, so the Zone rebases every 20 Ticks.
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 64; i++)
+            {
+                zones.Move(i, zones.PositionOf(i).Offset + new double3(0, 0, 50));
+            }
+
+            zones.Update(TimeSpan.FromSeconds(1.0 / 30));
+        }, runs: 200);
     }
 }
