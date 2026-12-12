@@ -17,6 +17,14 @@ The milestones below are in build order. Each starts with **spikes**: short thro
 | M8 | **Tools and AI** | ComfyUI workflow templates; structured output across local model servers | `Editor` with Debug Views, inspectors, Recipe editor, gizmos; `AI` with language model and ComfyUI clients; model kit | Open the Editor in a running co-op game and retexture a wall via ComfyUI |
 | M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming at scale, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
 
+## Resources to study
+
+Outside projects a milestone looks at alongside its own research, for ideas and comparison. Code or data taken from one keeps its licence notice and is recorded in Credits and Provenance.
+
+| Milestone | Resource | Why |
+| --- | --- | --- |
+| M3 | [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) (TreeGen Studio; MIT, JavaScript on Three.js) | Procedural trees, bushes, grass tiles, fungi and rocks from Recipes and seeds, with editable PBR bark and leaf materials, mesh detail levels, impostors, collision capsules fitted to trunk and limbs, and skeletal or shader wind. A reference for the flora and rock Generators, their Detail Levels, Impostors and wind weights. |
+
 ## How work is done
 
 - Each milestone is planned as **slices**: one pull request each, with a short plan written before coding. Each slice ends with tests passing, docs updated in the same pull request, and a note of what was measured.
