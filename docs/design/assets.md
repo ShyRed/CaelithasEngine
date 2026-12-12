@@ -1,6 +1,6 @@
 # Assets
 
-Status: names, handles, loose and embedded sources and the Asset Cache built (M1); the streaming scheduler built (M2); packs, import and residency designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
+Status: names, handles, loose and embedded sources and the Asset Cache built (M1); the streaming scheduler, Packs and the KTX2 reader built (M2); import and residency designed · Packages: `CaelithasEngine.Core` (names, handles, sources, Asset Cache, streaming scheduler); loaders live in the owning packages (`Rendering` meshes/textures/shaders, `Audio` sounds, `UI` fonts, `Procedural` generated)
 
 An **Asset** is content the engine loads by name, from a file or from a **Generator**. Game code asks for a typed handle and gets it at once; the handle fills in when the data arrives. Compiled shaders and generated content are stored in the **Asset Cache** so they are built once, and large meshes and textures stream in by priority.
 
@@ -10,14 +10,14 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | --- | --- | --- |
 | Handles | `Handle<T>`, typed, no `async`; has `IsReady`, fallback until filled | Frame and tick never await ([architecture.md](architecture.md)) |
 | Names | `AssetName` = lower-case path-like string, matched exactly on every OS; one load per name | Stable in saves and Recipes |
-| Sources | Loose files (dev), packed archive (ship), Generator (`gen:` names) | One lookup path for all three |
+| Sources | Loose files (dev), Packs (ship), Generator (`gen:` names) | One lookup path for all three |
 | Engine Assets | Embedded resources in the package, overridable by a loose file ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)) | Nothing to copy, nothing to lose |
 | Mesh format | glTF 2.0 / .glb with `KHR_materials_*`, `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual` | Common, BRUTAL has a Gltf loader with meshopt and basisu |
 | Texture format | KTX2 (zstd, BC7/BC5/BC6H) cooked by bc7enc_rdo; PNG/JPEG/HDR import via Stb. EXR not in v1 | Desktop GPUs all do BC ([rendering.md](rendering.md)) |
 | Audio format | WAV, Ogg Vorbis (NVorbis, AOT-safe), Opus. FLAC not in v1 | Small managed decoders, permissive licences |
 | Fonts | Static TTF/OTF, rasterised by Dear ImGui's stb_truetype | No natives to ship; FreeType's hinting is not needed at 18 px and up ([ui-kit.md](ui-kit.md#fonts-and-scale)) |
 | Shaders | Slang source, compiled to SPIR-V and cached | Slang is the engine's shading language |
-| Import vs cook | Dev imports on demand into the Asset Cache; shipping packs cooked output | Fast iteration, fast load |
+| Import vs cook | Dev imports on demand into the Asset Cache; shipping Packs cooked output | Fast iteration, fast load |
 | Cache key | `hash(producer id, producer version, input hashes, options)` | Same inputs mean same bytes |
 | Cache safety | Header-validated, tmp+rename, never fails a start, LRU budget, `--no-cache` | A cache is disposable |
 | Streaming | Priority by screen size, distance and Interest; per-frame decode and upload budgets ([asset-streaming.md](asset-streaming.md)) | Hitch-free |
@@ -25,7 +25,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 
 ## Goals and non-goals
 
-- Load common formats without a conversion step by hand; ship compact, fast-loading packs.
+- Load common formats without a conversion step by hand; ship compact, fast-loading Packs.
 - Never block a frame on I/O, decode or compile.
 - Not a scene format: scenes are code. Not a DCC-tool pipeline: we read glTF and KTX2/PNG and leave authoring to other tools.
 - Not an online content service.
@@ -36,20 +36,20 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 `game.Assets.Load<Mesh>("props/barrel.glb")` returns a `Handle<Mesh>` immediately. Until ready, the handle yields the type's **fallback** (below) and `IsReady` is false; a version counter changes when data arrives or is replaced (hot reload, finer Detail Level). A handle is a small struct over the Asset's slot, safe to copy across threads; the data it names is immutable. Loads run on the `Streaming` workers ([threading.md](threading.md)); finished loads reach their handles only in `AssetLibrary.Apply`, which the Frame calls once at its start, so data never changes in the middle of a Frame. The package that owns a type adds its `IAssetLoader<T>`, which decodes bytes on a worker and gives the fallback. Generated Assets use `gen:` names built from a Recipe (`game.Assets.Generate(recipe)`), keyed by the Recipe hash ([procedural.md](procedural.md)). Names are lower-case ASCII, `/`-separated, no `.` or `..` segments (`AssetName`); a missing Asset, bad bytes or an invalid name log one warning and keep the fallback.
 
 ### Sources
-An `IAssetSource` lists and reads bytes; sources are layered in order, first match wins: override folder, loose `assets/` directory beside the executable (`LooseFileSource`), packs (`*.cpack`, shipped, M2), Generators, and last the engine's embedded Assets (`EmbeddedAssetSource`). A pack is one file with a table of contents (name, offset, size, hash, compression), zstd per entry, memory-mapped, read-only. The loose source watches files in dev only.
+An `IAssetSource` lists and reads bytes; sources are layered in order, first match wins: override folder, loose `assets/` directory beside the executable (`LooseFileSource`), Packs (`*.cpack`, shipped), Generators, and last the engine's embedded Assets (`EmbeddedAssetSource`). A Pack (`PackSource`) is one file with a zstd table of contents (name, offset, size, hash, compression), entries stored or zstd, memory-mapped read-only ([asset-streaming.md](asset-streaming.md#packs), [ADR 0024](../adr/0024-packs-are-our-own-format.md)). The loose source watches files in dev only.
 
 ### Engine-shipped Assets
 The default font and the BRUTAL logo are embedded resources named `assets/engine/…` in the package that owns them, read by `EmbeddedAssetSource`, which that package's Feature adds. They survive build, publish, single file and NativeAOT, and a loose file of the same name overrides them. `contentFiles` and `buildTransitive` copying were rejected ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md), [research](../research/asset-cache.md)).
 
 ### Formats
 - **Meshes**: glTF 2.0 and `.glb` through BRUTAL's Gltf loader, with MeshOptimizer meshlet building at cook time. Extensions supported: `KHR_materials_*` (PBR set), `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual`, `KHR_texture_transform`. Draco is not supported (to verify need). OBJ and FBX are a deliberate non-goal: FBX needs a proprietary SDK, so convert with an outside tool; a trivial OBJ importer may follow later.
-- **Textures**: cooked KTX2 with full mip chain, BC7 (colour), BC5 (normals), BC6H (HDR), zstd supercompressed, read by our own KTX2 reader. Import accepts PNG, JPEG, HDR via Stb; EXR is not in v1. `Cook` encodes BC7 and BC5 with bc7enc_rdo (MIT or Unlicense; our own native build with `-ffp-contract=off`, so both OSes give the same bytes; never shipped), which beat libktx on PSNR ([research](../research/asset-import-toolchain.md)). libktx (BRUTAL.Ktx.Native, both OSes) transcodes `KHR_texture_basisu` sources to BC7 at import, never at load. Generated textures use a GPU BC7/BC5 encoder (to verify).
+- **Textures**: cooked KTX2 with full mip chain, BC7 (colour), BC5 (normals), BC6H (HDR), zstd supercompressed per level, read one level at a time by our own `Ktx2File`, not BRUTAL's Ktx ([asset-streaming.md](asset-streaming.md#ktx2-textures)). Import accepts PNG, JPEG, HDR via Stb; EXR is not in v1. `Cook` encodes BC7 and BC5 with bc7enc_rdo (MIT or Unlicense; our own native build with `-ffp-contract=off`, so both OSes give the same bytes; never shipped), which beat libktx on PSNR ([research](../research/asset-import-toolchain.md)). libktx (BRUTAL.Ktx.Native, both OSes) transcodes `KHR_texture_basisu` sources to BC7 at import, never at load. Generated textures use a GPU BC7/BC5 encoder (to verify).
 - **Audio**: WAV (own parser), Ogg Vorbis through NVorbis (MIT, managed, AOT-safe on both OSes), Opus (Concentus-class C# decoder; to verify). `Cook` validates Ogg and keeps its bytes; the M6 run-time decoder is ShyRed.NVorbis, a fork that allocates nothing per packet. FLAC is import-only if added later.
 - **Fonts**: static TTF and OTF (stb_truetype reads no variable-font axes), loaded into ImGui's dynamic atlas. The Skin's sizes are pre-warmed when it loads ([ui-kit.md](ui-kit.md#fonts-and-scale)).
 - **Shaders**: `.slang` source, SPIR-V output cached; shipping builds can include precompiled SPIR-V.
 
 ### Import and cook
-In dev, `Load` of a source file imports it on demand: decode, validate, convert to the renderer's layout (meshlets, mip chain, BC compression), and store the result in the Asset Cache keyed by (importer id, importer version, source file hash, options). Second launch loads the cooked result. `tools/CaelithasEngine.Cook` (a CLI over the same importers) cooks a whole folder into packs for shipping and has a `--check` staleness mode that tests run. Shipping builds contain cooked data only and no importers (trimmed), so import code never runs on players' machines.
+In dev, `Load` of a source file imports it on demand: decode, validate, convert to the renderer's layout (meshlets, mip chain, BC compression), and store the result in the Asset Cache keyed by (importer id, importer version, source file hash, options). Second launch loads the cooked result. `tools/CaelithasEngine.Cook` (a CLI over the same importers) cooks a whole folder into Packs for shipping and has a `--check` staleness mode that tests run. Shipping builds contain cooked data only and no importers (trimmed), so import code never runs on players' machines.
 
 ### Asset Cache
 - **Key** (`AssetCacheKeyBuilder`): SHA-256 (128 bits kept) of a key format version, section, producer id, producer version, then every input, each tagged with its kind and length so no two input lists collide. Never pointers, absolute paths or timestamps. Layout `<section>/<hash[0:2]>/<hash>`, immutable once written. A golden test pins the format.
@@ -107,7 +107,7 @@ assets.Cache.Stats;          // hits, misses, writes, discarded, evicted
 - Concentus (Opus): AOT status? (check in M6)
 - NVorbis decodes 448 silent frames past the granule length of the sample's `scroll_003.ogg`, and 901 too few after a seek to 0: trim, and recheck seeks (M6).
 - BC6H encoder for HDR textures: bc7enc_rdo has none (slice 9).
-- Is a pack format of our own justified, or is a plain zip enough for v1? (measure load time)
+- ~~Is a Pack format of our own justified, or is a plain zip enough for v1?~~ Our own: zip opens 3.4 times slower, allocates per read and has no zstd ([ADR 0024](../adr/0024-packs-are-our-own-format.md)).
 - Sparse texture residency: is mip streaming enough for terrain textures? (profile)
 - How large should the default Asset Cache budget be for forests of impostor atlases? (measure)
 - Does NativeAOT keep an embedded resource that no code names by a literal? Verify with the first embedded engine Asset in the nightly AOT publish ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)).

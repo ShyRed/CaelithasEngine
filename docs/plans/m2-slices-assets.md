@@ -25,6 +25,30 @@ Status: slice 7 done · Slices 7 to 11 (with 8a and 8b) of the [M2 plan](m2-a-wo
   - pack round-trip goldens;
   - mapping a pack and reading its table of contents allocates only at open.
 - Research first: memory-mapped files under NativeAOT on both OSes; KTX2 level index alignment; SharpFuzz under .NET 11.
+- **Result:** `.cpack` is our own format ([ADR 0024](../adr/0024-packs-are-our-own-format.md)), and the **Pack** is now a glossary term.
+  - **Zip or our own:** the BCL zip opened 4096 stored entries of 16 KiB in 2.12 ms with 3.46 MB allocated, against 0.62 ms and 0.79 MB for `.cpack`. A read cost 4.8 µs and 128 B, against 3.6 µs and 0 B. Zip adds 467 KB of headers to 12.7 KB, has no zstd in .NET 11, and leaves entry data unaligned. Four threads reading one `ZipArchive` threw on a third of their reads. These are `Packs.*` in Bench.
+  - **Packs:** `PackWriter` writes a Pack deterministically: a 64-byte header, entries on a 16-byte or larger alignment, then a Zstandard table of contents. `PackSource` is an `IAssetSource`. It checks the whole table of contents at open and maps the file read-only. `TryFind` and `Read` then copy a range of an entry, such as one KTX2 mip, into the caller's buffer without allocating. A read after `Dispose` throws `ObjectDisposedException`. A damaged Pack never opens, and its message names the file and the field.
+  - **KTX2:** `Ktx2File` in `Core` is our own reader, not BRUTAL's. It reads the header and level index (at most 464 bytes), BC1 to BC7, 2D, array or cubemap. It decodes one level at a time, unchanged or through the BCL `ZstandardDecoder`, allocating nothing. It refuses damage with a reason, never an exception.
+  - **Streaming:** `StreamingScheduler.Enqueue` takes a `position`, so equal priorities read forward through a Pack.
+  - **Fuzzing:** the nightly `fuzz` job runs the `Fuzz`-trait tests (random damage to the fixtures). Then AFL++ fuzzes SharpFuzz-instrumented `Core` for five minutes per target (`tools/CaelithasEngine.Fuzz`: `pack` and `ktx2`).
+  - **Docs:** the decisions are in [asset-streaming.md](../design/asset-streaming.md#packs).
+  - **Research** ([packs-and-ktx2.md](../research/packs-and-ktx2.md)):
+    - A NativeAOT build on Windows maps a Pack and decodes KTX2 levels with no trim or AOT warning.
+    - On Windows, a mapped Pack can't be renamed over or deleted. On Linux, a mapped file cut short ends the process. So a Pack is replaced by write-then-rename.
+    - SharpFuzz 2.3.0 is MIT. Its tool ships `net8.0` to `net10.0` and rolls forward to .NET 11. It instrumented .NET 11 `Core`.
+    - libktx marks a one-layer texture as an array.
+  - **Measured:**
+    - golden round trip: the writer reproduces the committed 1002-byte `golden.cpack` byte for byte, and the reader reads it;
+    - a CsCheck round-trip property over entries, compressions and alignments;
+    - 14 damaged-Pack rows and 23 damaged-KTX2 rows;
+    - zero allocations for `TryFind` plus `Read`, and for reading a KTX2 header plus decoding a level;
+    - each level of three libktx-written fixtures (BC7 zstd, a BC1 array, a BC5 zstd cubemap) decodes to what was written.
+  - **Not built:**
+    - the Linux NativeAOT run of a Pack, which comes with slice 8b's sample Pack;
+    - checking entry hashes on read;
+    - parsing the data format descriptor;
+    - a 4096-byte alignment and unbuffered reads, which wait for a cold-read benchmark;
+    - tools to list or unpack a Pack.
 
 ### 8b. Cook
 

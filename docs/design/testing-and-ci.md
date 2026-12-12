@@ -32,7 +32,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | **Analyzer test** | A rule flags what it should and nothing else: rows of source strings compiled against `Core`, one theory per rule (`CaelithasEngine.Generators.Tests`) | `tests/CaelithasEngine.Generators.Tests/` |
 | **Layering test** | Package references follow [architecture.md](architecture.md#package-layers) | `CaelithasEngine.Architecture.Tests` |
 | **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | Nightly `Gpu` job |
-| **Fuzz** (SharpFuzz) | Parsers and network message readers | Nightly `Fuzz` job, crashes become regression tests |
+| **Fuzz** (SharpFuzz) | Parsers and network message readers: today the Pack table of contents and the KTX2 header (`tools/CaelithasEngine.Fuzz`) | Nightly `Fuzz` job, crashes become regression tests |
 
 ### Screenshot goldens
 
@@ -77,7 +77,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 | Workflow | Trigger | Runs | Budget |
 | --- | --- | --- | --- |
 | `ci.yml` | Pull requests, pushes to main | Path filter on pull requests (docs-only changes skip the build; pushes to main always build). Linux: locked restore, Release build with warnings as errors, fast tests (`Category!=Slow&Category!=Gpu&Category!=Fuzz&Category!=Quarantine`) with hang dump and TRX. Windows: on main, or on PRs labelled `windows`. One always-on `ci-gate` job is the only required check | < 5 min warm |
-| `nightly.yml` | Schedule and manual | Both OSes, all traits; `Gpu` tests and Scripted Runs on Mesa lavapipe under Xvfb and the Khronos validation layer with synchronization validation (software Vulkan; "no adapter" and "no `Gpu` test ran" are failures, not skips); NativeAOT publish of the sample on both OSes; `restore -p:AuditPipeline=true` (vulnerable packages fail here); Stryker.NET on code changed since the last run (once `stryker-config.json` exists); a report of quarantined tests. A fuzz job joins with the first SharpFuzz target | 20–30 min |
+| `nightly.yml` | Schedule and manual | Both OSes, all traits; `Gpu` tests and Scripted Runs on Mesa lavapipe under Xvfb and the Khronos validation layer with synchronization validation (software Vulkan; "no adapter" and "no `Gpu` test ran" are failures, not skips); NativeAOT publish of the sample on both OSes; `restore -p:AuditPipeline=true` (vulnerable packages fail here); Stryker.NET on code changed since the last run (once `stryker-config.json` exists); a report of quarantined tests; the `fuzz` job: `Fuzz`-trait tests, then AFL++ on SharpFuzz-instrumented Core for five minutes per target, seeded from the test fixtures, failing on any crash and uploading its inputs | 20–30 min |
 | `release.yml` | Tag `v*` | Full test, `dotnet pack` once with package validation, `actions/attest` provenance, push through NuGet Trusted Publishing from a protected `release` environment, GitHub Release with generated notes (prerelease when the tag has a `-`) | 10–15 min |
 | Dependabot | Weekly | Grouped updates for GitHub Actions and NuGet (minor/patch), with lock files refreshed | — |
 
