@@ -94,7 +94,7 @@ Rules:
 
 - ~~Does Stryker.NET's Microsoft.Testing.Platform runner work with xUnit v3?~~ Yes (M0 spike): Stryker.NET 5.2.0 with `test-runner: mtp`, still marked preview, mutated `Core` in about 17 s with no VSTest bridge. On Windows, a Visual Studio Build Tools install without .NET SDKs needs `MSBUILD_EXE_PATH` set to the SDK's `MSBuild.dll`. Linux is untested until the nightly job runs it. That job runs with `--since:main` and stays report-only until argument guards are ignored, because the policy doesn't test them.
 - Do Dependabot, CodeQL, MinVer and artifact attestations all work on a SHA-256 git repository? (Smoke-test each before relying on it. Known so far: `dorny/paths-filter` fails on git-based diffs, so it runs only on pull requests.)
-- How long does a lavapipe Scripted Run of the sample take? (Measure in M1.)
+- ~~How long does a lavapipe Scripted Run of the sample take?~~ 5 to 9 s (M1 slice 14, nightly on GitHub's `ubuntu-latest`, llvmpipe with LLVM 22.1.2): each `MainMenuRunTests` run starts the game, waits out the 3 s splash, walks every menu item and setting and quits in 240 to 430 Frames. The first run of the process takes longest (8.9 s, with empty pipeline and shader caches), the next ones 5.0 and 5.2 s; the project takes 23 s. That fits the nightly; it stays out of the pull-request jobs, which have no GPU.
 
 ## Sources
 
