@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Description>Dear ImGui with the engine's own HDR renderer, UI kit, Light and Dark Skins, gamepad navigation, Glyphs and on-screen keyboard.</Description>
+    <!-- The code is MIT; the embedded default font, Noto Sans, is under the SIL OFL 1.1 (ADR 0021). -->
+    <PackageLicenseExpression>MIT AND OFL-1.1</PackageLicenseExpression>
   </PropertyGroup>
 
   <ItemGroup>
