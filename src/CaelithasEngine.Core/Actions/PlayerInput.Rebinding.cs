@@ -265,7 +265,9 @@ public sealed partial class PlayerInput
     private int SlotIndex(BindingSlot slot)
     {
         var action = ActionIndex(slot.Action);
-        if (!Enum.IsDefined(slot.Family))
+        // Not Enum.IsDefined: BindingAt runs every Frame for Glyphs, and the runtime rebuilds an enum's value table
+        // after a full collection, which allocates.
+        if (slot.Family is not (DeviceFamily.KeyboardMouse or DeviceFamily.Gamepad))
         {
             throw new ArgumentOutOfRangeException(nameof(slot), slot.Family, "Use a DeviceFamily value.");
         }
