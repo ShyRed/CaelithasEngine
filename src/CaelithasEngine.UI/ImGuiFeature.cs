@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.UI;
 
@@ -9,10 +10,25 @@ namespace CaelithasEngine.UI;
 /// Requires <c>UseRendering()</c>. Start creates the <see cref="ImGuiHost"/> and adds it to the renderer as its UI
 /// source, so the UI pass builds and draws ImGui each Frame into the UI target, which the final pass shows at paper
 /// white. Game code shows its Screens through the UI kit, <c>game.Ui</c>, which draws before any other part. Debug
-/// windows reach the host as <c>game.ImGui</c> and add their <see cref="IImGuiDrawer"/>s there.
+/// windows reach the host as <c>game.ImGui</c> and add their <see cref="IImGuiDrawer"/>s there. The kit shows the
+/// BRUTAL splash first, unless <see cref="UiOptions.BrutalSplashPermission"/> names the written permission to leave it out.
 /// </remarks>
-public sealed class ImGuiFeature : Feature
+public sealed partial class ImGuiFeature : Feature
 {
+    private readonly UiOptions _options;
+
+    /// <summary>Creates the Feature; <c>UseImGui()</c> is the usual way.</summary>
+    /// <param name="options">The UI kit's options, or <see langword="null"/> for the defaults.</param>
+    /// <exception cref="ArgumentException"><see cref="UiOptions.BrutalSplashPermission"/> is empty or white space.</exception>
+    public ImGuiFeature(UiOptions? options = null)
+    {
+        _options = options ?? new UiOptions();
+        if (_options.BrutalSplashPermission is { } permission && string.IsNullOrWhiteSpace(permission))
+        {
+            throw new ArgumentException("BrutalSplashPermission names the written permission from Ahwoo Limited, or is null to show the splash.", nameof(options));
+        }
+    }
+
     /// <inheritdoc/>
     public override string UseCall => "UseImGui()";
 
@@ -28,15 +44,27 @@ public sealed class ImGuiFeature : Feature
         var renderer = game.Rendering;
         var host = new ImGuiHost(game.Platform, renderer.MainWindow, game.Client, game.Time);
         game.Services.Add(host);
-        game.Services.Add(new Ui(host));
+        var permission = _options.BrutalSplashPermission;
+        if (permission is not null)
+        {
+            LogSplashLeftOut(game.Logging.CreateLogger("CaelithasEngine.UI"), permission);
+        }
+
+        game.Services.Add(new Ui(host, brutalSplash: permission is null));
         renderer.AddUi(host);
     }
+
+    [LoggerMessage(1, LogLevel.Information, "BRUTAL splash left out under written permission: {Permission}")]
+    private static partial void LogSplashLeftOut(ILogger logger, string permission);
 }
 
 /// <summary>The <c>Use…</c> call for Dear ImGui.</summary>
 public static class ImGuiFeatures
 {
-    /// <summary>Draws Dear ImGui in the main window.</summary>
+    /// <summary>Draws Dear ImGui in the main window, starting with the BRUTAL splash.</summary>
+    /// <param name="builder">The app being built.</param>
+    /// <param name="options">The UI kit's options, or <see langword="null"/> for the defaults.</param>
+    /// <exception cref="ArgumentException"><see cref="UiOptions.BrutalSplashPermission"/> is empty or white space.</exception>
     /// <example>
     /// <code>
     /// using var app = EngineApp.CreateBuilder(args)
@@ -50,10 +78,10 @@ public static class ImGuiFeatures
     /// app.Run();
     /// </code>
     /// </example>
-    public static EngineAppBuilder UseImGui(this EngineAppBuilder builder)
+    public static EngineAppBuilder UseImGui(this EngineAppBuilder builder, UiOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.Use(new ImGuiFeature());
+        return builder.Use(new ImGuiFeature(options));
     }
 }
 

@@ -70,6 +70,13 @@ public sealed unsafe partial class Ui
     [HotPath]
     private void DrawFrame()
     {
+        // The BRUTAL splash comes before every Screen (Ui.Splash.cs); Screens shown meanwhile wait.
+        if (DrawSplash())
+        {
+            _lastControlCount = 0;
+            return;
+        }
+
         if (_screens.Count == 0)
         {
             _lastControlCount = 0;

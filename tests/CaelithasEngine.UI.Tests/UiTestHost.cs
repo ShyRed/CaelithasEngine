@@ -14,7 +14,7 @@ internal sealed class UiTestHost : IDisposable
     private readonly TestHost _host;
     private readonly UiPassStandIn _uiPass;
 
-    public UiTestHost(int2? size = null, ActionMap[]? maps = null)
+    public UiTestHost(int2? size = null, ActionMap[]? maps = null, bool splash = false)
     {
         _host = TestHost.Start(builder => builder.UseClient(maps ?? []).UsePlatform(Platform));
         Window = _host.Game.Platform.CreateWindow(new WindowOptions { Title = "ui", Size = size ?? new int2(1280, 800) });
@@ -22,7 +22,7 @@ internal sealed class UiTestHost : IDisposable
         _host.Client.Add(_uiPass);
         ImGui = new ImGuiHost(_host.Game.Platform, Window, _host.Client, _host.Time);
         _uiPass.ImGui = ImGui;
-        Ui = new Ui(ImGui);
+        Ui = new Ui(ImGui, splash);
     }
 
     public FakePlatform Platform { get; } = new();
@@ -36,6 +36,9 @@ internal sealed class UiTestHost : IDisposable
     public Ui Ui { get; }
 
     public PlayerInput Input => _host.Client.Input;
+
+    // Seconds of fake time each Frame advances.
+    public static float FrameSeconds => (float)Step.TotalSeconds;
 
     public void RunFrame() => _host.RunFrame(Step);
 
