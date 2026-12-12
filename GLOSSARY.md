@@ -113,23 +113,23 @@ Content the engine can load by name: imported from a file or produced by a Gener
 Stored compiled or generated Assets (shaders, meshes, textures), keyed by what produced them, so they are not built twice.
 
 **Pack**:
-A file of cooked Assets a game ships (`.cpack`), written by `Cook`.
+One file of cooked Assets that a game ships (`.cpack`), read by `PackSource` and written by `Cook`.
 _Avoid_: archive
 
 **Importer**:
-Turns a source file into cooked Assets. Its id and version key its output.
+What turns one source file into cooked Assets, such as a PNG into a KTX2 texture. It has an id and a version; `Cook` keys its output in the Asset Cache by both.
 _Avoid_: converter, processor
 
 **Cook Lock**:
-`cook.lock.json`: what each source was cooked from and into, for `Cook --check`.
-_Avoid_: import manifest
+`cook.lock.json`, committed beside a folder of sources: each source's content hash, Importer, version and key, and its cooked outputs. `Cook --check` compares the sources with it.
+_Avoid_: import manifest, `.import` file
 
 **Provenance**:
 The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.
 _Avoid_: attribution (that is one part of it), metadata
 
 **Credits**:
-Who made the code and Assets a game ships, and under which licences: each engine package's Credits manifest (`notices/notices.json`), its Assets' Provenance and every package's licence files, read from `notices/` beside the game.
+Who made the code and Assets a game ships, and under which licences: each engine package's Credits manifest (`notices/notices.json`), the Provenance of its Assets, and every package's licence files, read from the `notices/` folder beside the game.
 _Avoid_: about box, third-party notices (those are the files it reads), licences screen
 
 ## Rendering
@@ -285,7 +285,7 @@ _Avoid_: fast path, critical path
 A rendering or overlay of what the engine is doing, such as wireframe, Detail Levels, Interest, Zones, physics or audio rays.
 
 **Scripted Run**:
-A command-line launch of a game that performs listed steps (go here, take a screenshot) and exits with a code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents check work with it. Its steps run before each Frame, or before each Tick on a Dedicated Server.
+A launch of a game from the command line that performs listed steps (go here, run this, take a screenshot) and exits with a meaningful code: 0 passed, 1 a step failed, 2 timed out, 3 crashed. People and AI agents use it to check work. Its steps run before each Frame, or before each Tick on a Dedicated Server.
 _Avoid_: smoke test, automation run
 
 **Bench**:
