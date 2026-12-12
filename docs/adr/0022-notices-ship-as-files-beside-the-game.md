@@ -29,10 +29,11 @@ A game ships third-party code from about fifty NuGet packages, the engine's own 
 
 - a shipped package has no Credits entry at its version;
 - a licence file in a package folder is listed by no entry;
+- a licence the package bundles for third-party code (`LICENSES/`, third-party notices) is listed by no entry that names the package exactly, so a wildcard entry such as BRUTAL's (`Ahwoo.BRUTAL.*`) credits only a package's own licence and notice;
 - an entry's licence is off the allow-list;
 - an engine Asset has no Provenance.
 
-The nightly `aot-publish` job runs the same check on the published samples, Asset bytes in the NativeAOT executable included.
+A package ships when it has `lib/` or `runtimes/`, or `build/` content beyond MSBuild files, or targets that copy to the output. The nightly `aot-publish` job runs the same check on the published samples, Asset bytes in the NativeAOT executable included, and on a game outside the repository that gets the engine from a freshly packed feed.
 
 **Allowed for code.** Permissive licences (MIT, BSD, zlib, Apache-2.0, ISC, BSL-1.0, Unlicense, CC0, libpng, HPND, NCSA, MIT-Khronos-old), CC-BY-4.0 for specification text, and the BRUTAL License. Each `LicenseRef-*` notice was read in full in the BRUTAL packages' `LICENSES/` files. All of them are permissive: HIDAPI's original licence, XSETTINGS, the Khronos specification copyright, NVIDIA's glslang preprocessor terms, JsonCpp, MT19937, DR_SHA1 and PFFFT. Three are allowed only as follows:
 
@@ -42,7 +43,7 @@ The nightly `aot-publish` job runs the same check on the published samples, Asse
 
 Assets keep their own list ([assets.md](../design/assets.md#provenance-and-licences), [ADR 0021](0021-ofl-fonts-allowed.md)), plus `LicenseRef-BRUTAL-1.0` for BRUTAL's logo only.
 
-**The splash.** `UseImGui()` shows BRUTAL's logo on every launch, before any Screen. Its timing is in [research/brutal-splash.md](../research/brutal-splash.md): about 3 s, and a press skips it only after 1.5 s at full opacity. Both official PNGs are embedded unaltered, and the kit picks the variant that stands out from the Skin. `UiOptions.BrutalSplashPermission` leaves the splash out. It takes the written permission's reference, which the log prints at start. The Dedicated Server shows no graphics and needs no splash.
+**The splash.** `UseImGui()` shows BRUTAL's logo on every launch, before any Screen. Its timing is in [research/brutal-splash.md](../research/brutal-splash.md): about 3 s, and a press skips it only after 1.5 s at full opacity. Both official PNGs are embedded unaltered, and the kit picks the variant that stands out from the Skin. `UiOptions.BrutalSplashPermission` leaves the splash out. It takes the written permission's reference, which the log prints at start. The Dedicated Server shows no graphics and needs no splash. So that no game misses the splash, `UseRendering()` fails `Build()` without a `BrutalSplashFeature`, which `UseImGui()` is, and the message names both `UseImGui()` and the permission option. Engine tests that render but are never distributed set `RenderingOptions.NoBrutalSplash` to say why.
 
 ## Consequences
 
