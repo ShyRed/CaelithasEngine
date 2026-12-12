@@ -154,10 +154,11 @@ public sealed class NoticeTests
     [Fact]
     public void AppOutput_Holds_EveryNoticeAndEngineAsset()
     {
-        var app = Environment.GetEnvironmentVariable("CAELITHAS_APP_DIR") ?? AppContext.BaseDirectory;
-        var lockFile = Environment.GetEnvironmentVariable("CAELITHAS_APP_LOCKFILE")
+        // Relative paths are from the repository's root.
+        var app = FromRoot("CAELITHAS_APP_DIR") ?? AppContext.BaseDirectory;
+        var lockFile = FromRoot("CAELITHAS_APP_LOCKFILE")
             ?? Path.Combine(Repository.Root, "tests", "CaelithasEngine.Architecture.Tests", "packages.lock.json");
-        var executable = Environment.GetEnvironmentVariable("CAELITHAS_APP_EXE");
+        var executable = FromRoot("CAELITHAS_APP_EXE");
         var (enginePackages, packages) = Repository.ReadLockFile(lockFile);
         var notices = Path.Combine(app, "notices");
         var problems = new List<string>();
@@ -204,6 +205,9 @@ public sealed class NoticeTests
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
+
+    private static string? FromRoot(string variable) =>
+        Environment.GetEnvironmentVariable(variable) is { Length: > 0 } path ? Path.GetFullPath(path, Repository.Root) : null;
 
     private static void ExpectCopy(string source, string copy, List<string> problems)
     {
