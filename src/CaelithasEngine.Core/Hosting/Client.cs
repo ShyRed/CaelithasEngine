@@ -52,6 +52,13 @@ public sealed partial class Client : IDisposable
     /// <summary>The Local Player's Actions. M1 has one Local Player, who owns every device.</summary>
     public PlayerInput Input { get; }
 
+    /// <summary>The device events the current Frame polled, in order, from every source; the last Frame's between Frames.</summary>
+    /// <remarks>
+    /// For adapters that need raw device input beside Actions, such as the Dear ImGui backend. Gameplay code reads
+    /// <see cref="Input"/> instead. Valid until the next Frame polls; reading it allocates nothing.
+    /// </remarks>
+    public ReadOnlySpan<DeviceEvent> Events => _events.Events;
+
     /// <summary>How many Frames have run, which is also the number of the next Frame.</summary>
     public long FramesRun { get; private set; }
 

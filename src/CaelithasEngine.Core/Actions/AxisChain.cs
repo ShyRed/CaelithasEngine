@@ -56,16 +56,17 @@ public readonly record struct AxisChain(float DeadZone, float OuterZone, Respons
     /// <summary>Negates y of a 2D value.</summary>
     public bool InvertY { get; init; }
 
-    /// <summary>Runs the chain on a 1D value.</summary>
-    internal float Apply(float value)
+    /// <summary>Runs the chain on a 1D value: dead zones, curve, scale, then invert.</summary>
+    /// <remarks>Bindings run it for Actions; adapters that read raw device input, such as the Dear ImGui backend, reuse it so dead zones live in one place.</remarks>
+    public float Apply(float value)
     {
         var magnitude = Magnitude(MathF.Abs(value));
         var output = MathF.CopySign(magnitude, value) * Scale;
         return InvertX ? -output : output;
     }
 
-    /// <summary>Runs the chain on a 2D value.</summary>
-    internal float2 Apply(float2 value)
+    /// <summary>Runs the chain on a 2D value, radially: dead zones and curve on its length, then scale and invert.</summary>
+    public float2 Apply(float2 value)
     {
         // In double, so tiny values don't square to zero and lose their direction.
         var length = Math.Sqrt(((double)value.X * value.X) + ((double)value.Y * value.Y));
