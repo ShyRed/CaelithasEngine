@@ -99,4 +99,13 @@
 6. Ogg import and streamed playback (after an NVorbis AOT and allocation probe); GPU upload, residency and VMA budget wiring, scripted flight test.
 7. Fuzz and nightly validator jobs.
 
-`docs/README.md` needs an index line for this file.
+## 7. Toolchain spike (slice 1c)
+
+Measured in [asset-import-toolchain.md](asset-import-toolchain.md):
+- bc7enc_rdo beats libktx's UASTC-to-BC7 by 1.7 dB on colour and UASTC-to-BC5 by 8 dB on normals, so `Cook` uses bc7enc_rdo.
+- NVorbis publishes under NativeAOT with zero warnings on both OSes. The ShyRed.NVorbis fork allocates nothing per decode.
+- The BCL zstd works under NativeAOT.
+- BRUTAL.Ktx.Native ships libktx for win-x64 and linux-x64.
+- Sample Assets come from Poly Haven, Khronos (Avocado) and Kenney, all CC0.
+
+The section 6 fixture list is superseded: Avocado ships with the sample, and the other models stay hand-built or test-only.

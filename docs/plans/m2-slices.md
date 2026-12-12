@@ -54,6 +54,26 @@ Status: planned · Slices 1a to 6 of the [M2 plan](m2-a-world-to-stand-on.md). S
   - If NVorbis fails, the fallback: our own binding to the `stb_vorbis` C source, built for both OSes.
 - Research first: the libktx native packaging for Windows and Linux; whether BRUTAL ships libktx; CC0 sources for textures and sound, and how each states its licence.
 
+**Result:** answered in [assets.md](../design/assets.md) and [asset-import-toolchain.md](../research/asset-import-toolchain.md).
+
+- **BC7 encoder.** `Cook` encodes with bc7enc_rdo (MIT or Unlicense) at `-u4`, with no RDO.
+  - Colour: it beat libktx's PNG to UASTC to BC7 by 1.7 dB, at 46.5 against 44.8 dB averaged over the sample's three textures, and took about 250 against 400 ms per 1k map.
+  - Normal maps (BC5): its `rgbcx` reached 43.0 dB, and UASTC to BC5 only 34.8.
+  - Built with `-ffp-contract=off`, its bytes are the same with GCC on Linux and MSVC on Windows. Without that flag they differed.
+  - It needs our own native build. Upstream also lacks `<cstdint>` for GCC 13.
+- **libktx.** BRUTAL.Ktx.Native ships it for win-x64 and linux-x64 (KTX-Software 4.4.0, Basis Universal 1.16, no etcdec). It stays only to transcode `KHR_texture_basisu` sources at import.
+- **NVorbis and zstd under NativeAOT.** Both are AOT-safe. A NativeAOT probe published with 0 AOT, trim or build warnings on Windows and Linux. It decoded Ogg with NVorbis 0.10.5 and with the ShyRed.NVorbis fork, with PCM identical across OSes and within 3e-7 of ffmpeg. It round-tripped the BCL `ZstandardEncoder`, `ZstandardDecoder` and `ZstandardStream`.
+  - The fork allocates nothing on a steady-state decode; upstream allocated 357 KB for 1 s of audio.
+  - Both decode 448 frames past the granule length, which M6 must trim.
+  - The stb_vorbis fallback was not needed.
+- **Sample Assets.** They live in `samples/CaelithasKingdoms/assets/`, the folder `Cook` packs, with a `provenance.json` that `NoticeTests` now checks like the engine's:
+  - three Poly Haven 1k JPEG Surface texture sets (rock, mud, grass, each colour and normal);
+  - Khronos's Avocado (`.glb`);
+  - Kenney's `scroll_003.ogg`.
+
+  All are CC0 and unmodified, 13.1 MB together. Avocado alone is 8.1 MB, and the repository has no LFS or size rule.
+- The spike code was never merged. Its branch is `spike/m2-import`.
+
 ### 2. Generator core
 
 - In `Core`, headless, as [procedural.md](../design/procedural.md) and [ADR 0006](../adr/0006-pure-deterministic-generators.md) describe:
