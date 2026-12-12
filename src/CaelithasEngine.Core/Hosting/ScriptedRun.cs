@@ -65,7 +65,8 @@ public interface IScriptedStep
 /// Lives in the host, so every app has one: a game runs its steps before each Frame, on the main thread, and a
 /// Dedicated Server before each Tick, on the Authority thread. Steps run in command-line order, one at a time; a step
 /// that finishes lets the next start in the same Frame. Core gives <c>--wait N</c> (Frames, or Ticks without a client),
-/// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>), <c>--quit</c> (the last step:
+/// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>; as the last step it may stop the
+/// app itself, as a menu's Quit does, and passes), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
 /// the app's clock). Features add their own in <c>Start</c>, such as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>.
 /// Other arguments are left for the game.
@@ -239,7 +240,9 @@ public sealed partial class ScriptedRun
             return (int)ExitCode.Passed;
         }
 
-        if (Volatile.Read(ref _exitCode) < 0 && _current < _steps.Length)
+        // A last --press may stop the app itself, as a menu's Quit does: it passes once the press reached the Actions.
+        var stoppedByLastPress = _current == _steps.Length - 1 && _steps[_current] is PressStep { Delivered: true };
+        if (Volatile.Read(ref _exitCode) < 0 && _current < _steps.Length && !stoppedByLastPress)
         {
             TrySetExit(ExitCode.StepFailed);
             LogStoppedEarly(_logger, _current + 1, _steps.Length, _texts[_current]);
@@ -385,6 +388,9 @@ public sealed partial class ScriptedRun
     private sealed class PressStep(ScriptedInput script, DeviceInput input) : IScriptedStep
     {
         private long _releasedBy = -1;
+
+        // Whether the press, not yet the release, reached the Actions.
+        public bool Delivered => _releasedBy >= 0 && script.Polls >= _releasedBy - 1;
 
         public StepStatus Advance()
         {
