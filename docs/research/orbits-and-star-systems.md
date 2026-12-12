@@ -24,7 +24,7 @@ Extends [large-worlds.md](large-worlds.md) sections 5 and 6. Legend: [V] checked
 - `Math.Sin` "calls into the underlying C runtime, and the exact result ... may differ between different operating systems or architectures" [V]: https://learn.microsoft.com/en-us/dotnet/api/system.math.sin .
 - `+ - * /` and `sqrt` are correctly rounded, so a fixed polynomial in a fixed order is bit-identical on every x64 OS if the JIT never fuses `a*b+c`. RyuJIT does not, except via `Math.FusedMultiplyAdd` [S]: https://github.com/mas-bandwidth/schema/pull/963 . A cross-OS golden test pins it.
 - Recommended: port fdlibm-style `sin/cos/exp/log` (Cody-Waite reduction plus minimax polynomial). Its notice allows free use, copy, modification and distribution if kept [V]: https://github.com/v8/v8/blob/main/LICENSE.fdlibm ; ship it as ADR 0022 requires. Keep arguments small by reducing angles in integer time first (below). CORDIC needs ~50 iterations for 1e-15 and is no more exact; reject. Fixed-point turns suit rotation phase only.
-- Cross-OS equality is the requirement; last-ulp correctness is not.
+- Cross-OS equality is the requirement; last-ulp correctness is not. M2 slice 2 follow-up: [deterministic-maths.md](deterministic-maths.md).
 
 **Time**
 - [calc] double seconds at 1,000 years (3.16e10 s) has spacing 3.8 microseconds: 3 cm for an 8 km/s body, 1.8 mm on a surface point of a 7.3e-5 rad/s body. `n*(t-t0)` also grows its error with `t`.
