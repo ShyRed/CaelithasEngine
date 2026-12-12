@@ -1,6 +1,6 @@
 # M1 slices: Scripted Runs, UI analyzers and the sample
 
-Status: slices 12 and 13 done; 14 next · Slices 12 to 14 of the [M1 plan](m1-first-light.md). Slices 1a to 4 are in [m1-slices.md](m1-slices.md), 5 to 8 in [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md), and 9 to 11 in [m1-slices-ui-kit.md](m1-slices-ui-kit.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 12, 13 and 14) · Slices 12 to 14 of the [M1 plan](m1-first-light.md). Slices 1a to 4 are in [m1-slices.md](m1-slices.md), 5 to 8 in [m1-slices-rendering-and-ui.md](m1-slices-rendering-and-ui.md), and 9 to 11 in [m1-slices-ui-kit.md](m1-slices-ui-kit.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 12. Screenshots and Scripted Runs
 
