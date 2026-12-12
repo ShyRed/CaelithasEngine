@@ -1,6 +1,6 @@
 # M2 slices: Views, terrain, sky and the dawn sample
 
-Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 6 are in [m2-slices.md](m2-slices.md), and 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 1a to 2 are in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), and 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 12. Views and depth
 

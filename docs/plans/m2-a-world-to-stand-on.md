@@ -1,6 +1,6 @@
 # M2 plan: A world to stand on
 
-Status: planned; slices 1a, 1b, 1c, 2 and 7 start first · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; slices 1a, 1b, 1c, 2 and 7 done; 3, 8a and 16 next · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -135,7 +135,8 @@ Where research shows a better approach than a design doc, the slice named here u
 - The spikes' local GPU runs share one machine and take turns.
 
 **Slice details:**
-- [m2-slices.md](m2-slices.md): slices 1a to 6.
+- [m2-slices.md](m2-slices.md): slices 1a to 2.
+- [m2-slices-universe.md](m2-slices-universe.md): slices 3 to 6.
 - [m2-slices-assets.md](m2-slices-assets.md): slices 7 to 11, including 8a and 8b.
 - [m2-slices-rendering.md](m2-slices-rendering.md): slices 12 to 20.
 
