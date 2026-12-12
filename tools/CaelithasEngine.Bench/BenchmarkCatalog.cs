@@ -21,6 +21,8 @@ internal static class BenchmarkCatalog
         new UiPromptsFrame(),
         new UiNewContext(),
         new UiSkinLoad(),
+        new FrameConversionTick(perEntity: false),
+        new FrameConversionTick(perEntity: true),
         .. MathFunctions.All(),
     ];
 }
