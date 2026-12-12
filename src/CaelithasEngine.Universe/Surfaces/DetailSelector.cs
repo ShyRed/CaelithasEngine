@@ -55,8 +55,9 @@ public sealed class DetailSelector
     public bool Truncated { get; private set; }
 
     /// <summary>The Nodes to draw for a view, coarsest level first. Valid until the next call.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The view's projection scale or pixel error is not positive, or
-    /// its finest level is outside 0 to <see cref="NodeId.MaxLevel"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The view's projection scale or pixel error is not positive, its
+    /// finest level is outside 0 to <see cref="NodeId.MaxLevel"/>, or the Surface returned a height range that is empty
+    /// or reaches the body's centre.</exception>
     [HotPath]
     public ReadOnlySpan<SelectedNode> Select(ISurface surface, in DetailView view)
     {
@@ -155,6 +156,7 @@ public sealed class DetailSelector
     private bool Within(ISurface surface, int i, double radius, double3 camera, double reach)
     {
         var heights = surface.Bounds(_level.Nodes[i]);
+        CubeSphere.CheckHeights(heights, radius);
         var corners = _level.Corners.AsSpan(i * 4, 4);
         var (sphereCentre, radiusSquared) = CubeSphere.Sphere(
             corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);

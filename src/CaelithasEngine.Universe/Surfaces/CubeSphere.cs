@@ -50,7 +50,8 @@ public static class CubeSphere
     }
 
     /// <summary>The face a direction falls on, and its face coordinates there.</summary>
-    /// <remarks>The face is the largest axis, as in S2; a direction on an edge goes to the lower axis.</remarks>
+    /// <remarks>The face is the largest axis, as in S2. An exact tie goes to the lower axis, unlike S2; only
+    /// directions exactly on a face edge tie.</remarks>
     public static int FaceOf(double3 direction, out double s, out double t)
     {
         var ax = Math.Abs(direction.X);
@@ -100,8 +101,7 @@ public static class CubeSphere
     /// body's centre.</exception>
     public static NodeBounds Bounds(NodeId node, double radius, HeightRange heights)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(heights.Max, heights.Min, nameof(heights));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius + heights.Min, nameof(heights));
+        CheckHeights(heights, radius);
         var (centre, radiusSquared) = Sphere(
             Lattice(node, 0, 0, 1),
             Lattice(node, 1, 0, 1),
@@ -128,6 +128,13 @@ public static class CubeSphere
         var toNear = (near * near) + (along * along) - (2 * near * along * minDot);
         var toFar = (far * far) + (along * along) - (2 * far * along * minDot);
         return (axis * along, Math.Max(0, Math.Max(toNear, toFar)));
+    }
+
+    /// <summary>Throws unless <paramref name="heights"/> is a range whose lowest ground is above the body's centre.</summary>
+    internal static void CheckHeights(HeightRange heights, double radius)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(heights.Max, heights.Min, nameof(heights));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(radius + heights.Min, nameof(heights));
     }
 
     internal static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);

@@ -32,6 +32,8 @@ public interface ISurface
     SurfaceEstimate Estimate(NodeId node);
 
     /// <summary>Generates a Node's Surface Chunk into a buffer the caller owns and reuses.</summary>
+    /// <remarks>The Surface writes all of the chunk: <see cref="SurfaceChunk.Node"/>, <see cref="SurfaceChunk.Origin"/>
+    /// and every height, border included. The caller only provides the buffer.</remarks>
     void Build(NodeId node, SurfaceChunk chunk);
 
     /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read.</summary>

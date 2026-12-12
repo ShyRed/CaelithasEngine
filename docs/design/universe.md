@@ -65,13 +65,13 @@ An Orbital Body is Rails, mass and radius, an `ISurface`, an optional `IAtmosphe
 | --- | --- | --- |
 | `Radius`, `Bounds(NodeId)` | Selection, streaming | Reference radius; a `HeightRange` per Node, cheap. `CubeSphere.Bounds` makes the sphere |
 | `Estimate(NodeId)` | Far Detail Levels | Mean height, albedo, water fraction without full generation |
-| `Build(NodeId, SurfaceChunk)` | Renderer | Height tiles (65×65 + border) for terrain, voxel meshes, a volume descriptor for gas. Writes into a caller-owned buffer |
+| `Build(NodeId, SurfaceChunk)` | Renderer | Heights only for now: a 65×65 tile plus border, into a caller-owned `SurfaceChunk`. Slice 14 adds the normal tile; voxel meshes and gas volumes need their own buffers later |
 | `BuildCollision(NodeId, ref CollisionBuffer)` | Physics | Same samples and positions as the render node. Heightfield or mesh, plus per-triangle `MaterialId` |
 | `Sample(direction)` | Gameplay, audio, pathfinding | Height and normal now; material and water depth later. Pure, thread-safe |
 | `Liquid` | Rendering, physics, audio | The liquid layer: sea level and water bodies (lakes, rivers as level plus extent), liquid kind, wave parameters. One source for water rendering, buoyancy and underwater audio |
 | `Scatter` hooks | Procedural | Biome and density per node ([procedural.md](procedural.md)) |
 
-Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest join with their slices. Detail Levels are Node levels; `DetailSelector` keeps neighbours within 1 and flags the edges the shader's geomorph must snap ([universe-surfaces.md](universe-surfaces.md)). Noise is sampled by unit-sphere direction in double and emitted as float relative to a node origin. The Generation scheduler runs `Build` nearest first (paused when the Authority falls behind). Collision Chunks within a Zone's core have top priority, and an entity waits "pending" until its collision exists. Gas bodies return no collision; physics treats them as a deep Atmosphere.
+Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest join with their slices. Detail Levels are Node levels; `DetailSelector` keeps neighbours within 1 and flags the edges the shader's geomorph must snap ([universe-surfaces.md](universe-surfaces.md)). Noise is sampled by unit-sphere direction in double and emitted as float relative to a Node origin. The Generation scheduler runs `Build` nearest first (paused when the Authority falls behind). Collision Chunks within a Zone's core have top priority, and an entity waits "pending" until its collision exists. Gas bodies return no collision; physics treats them as a deep Atmosphere.
 
 ### Atmosphere seam
 

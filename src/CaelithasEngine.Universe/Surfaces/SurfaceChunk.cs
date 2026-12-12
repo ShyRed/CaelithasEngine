@@ -10,7 +10,8 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// Heights are a <see cref="Stride"/> by <see cref="Stride"/> grid, row by row along <c>y</c>: the Node's
 /// <see cref="Samples"/> by <see cref="Samples"/> lattice vertices (<see cref="CubeSphere.LatticeDirection"/> with
 /// <see cref="Quads"/>) plus a border of <see cref="Border"/> sample on each side for normals. Renderers place vertices
-/// as floats relative to <see cref="Origin"/>.
+/// as floats relative to <see cref="Origin"/>. <see cref="ISurface.Build"/> writes every field; the caller only owns
+/// the buffer.
 /// </remarks>
 public sealed class SurfaceChunk
 {

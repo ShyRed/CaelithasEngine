@@ -22,7 +22,7 @@ public sealed class DetailSelectorTests
         var smooth = new SmoothSurface(Radius);
         var component = Gen.Double[-1, 1];
 
-        Gen.Select(component, component, component, Gen.Double[0, 7.5], Gen.Int[0, 20], Gen.Double[3, 8], Gen.Int[0, 7]).Sample(
+        Gen.Select(component, component, component, Gen.Double[0, 7.5], Gen.Int[0, 20], Gen.Double[3, 64], Gen.Int[0, 7]).Sample(
             (a, b, c, altitudeLog, maxLevel, pixelError, pick) =>
             {
                 var length = Math.Sqrt((a * a) + (b * b) + (c * c));

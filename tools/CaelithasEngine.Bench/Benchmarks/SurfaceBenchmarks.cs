@@ -48,7 +48,12 @@ internal sealed class SurfaceSelect20Levels : Benchmark
 
         public SurfaceEstimate Estimate(NodeId node) => default;
 
-        public void Build(NodeId node, SurfaceChunk chunk) => chunk.Heights.Clear();
+        public void Build(NodeId node, SurfaceChunk chunk)
+        {
+            chunk.Node = node;
+            chunk.Origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * Radius;
+            chunk.Heights.Clear();
+        }
 
         public SurfaceSample Sample(double3 direction) => new(0, direction);
     }
