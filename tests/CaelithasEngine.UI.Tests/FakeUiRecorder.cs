@@ -32,6 +32,11 @@ internal sealed class FakeUiRecorder : IUiRecorder
 
     public List<(int Frame, int Texture)> Destroyed { get; } = [];
 
+    // When set, keeps a copy of each texture's first full upload, for tests that look at the pixels. Allocates.
+    public bool KeepPixels { get; set; }
+
+    public Dictionary<int, byte[]> Pixels { get; } = [];
+
     public int DrawsThisFrame { get; private set; }
 
     public HashSet<int> TexturesDrawnThisFrame { get; } = [];
@@ -67,6 +72,17 @@ internal sealed class FakeUiRecorder : IUiRecorder
         if (pitch < width * 4 || pixels.Length < ((height - 1) * pitch) + (width * 4))
         {
             Problems.Add($"Frame {Frame}: upload of {width}x{height} came with {pixels.Length} bytes at pitch {pitch}.");
+        }
+
+        if (KeepPixels && x == 0 && y == 0 && width == size.X && height == size.Y && !Pixels.ContainsKey(texture))
+        {
+            var copy = new byte[width * height * 4];
+            for (var row = 0; row < height; row++)
+            {
+                pixels.Slice(row * pitch, width * 4).CopyTo(copy.AsSpan(row * width * 4));
+            }
+
+            Pixels[texture] = copy;
         }
 
         Uploads.Add((Frame, texture));

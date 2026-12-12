@@ -117,6 +117,60 @@ jobs:
           for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
             dotnet publish "samples/CaelithasKingdoms/$app" -c Release -r ${{ matrix.rid }} -o "artifacts/aot/$app"
           done
+      # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
+      # which code names only by computed strings (ADR 0019, ADR 0022).
+      - name: Check the published samples hold every notice and engine Asset
+        shell: bash
+        run: |
+          for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
+            exe="artifacts/aot/$app/$app"
+            [ -f "$exe.exe" ] && exe="$exe.exe"
+            CAELITHAS_APP_DIR="artifacts/aot/$app" \
+            CAELITHAS_APP_LOCKFILE="samples/CaelithasKingdoms/$app/packages.lock.json" \
+            CAELITHAS_APP_EXE="$exe" \
+              dotnet test --project tests/CaelithasEngine.Architecture.Tests -c Release -- --filter-method "*AppOutput_Holds_EveryNoticeAndEngineAsset"
+          done
+      # A game outside the repository gets the engine from NuGet: Core's buildTransitive targets must copy every notice
+      # for it too. Packs the engine at a version no feed has, publishes a game that references only CaelithasEngine,
+      # and runs the same check on it.
+      - name: Check a game that gets the engine from NuGet holds every notice
+        shell: bash
+        run: |
+          version="0.0.0-nightly.${{ github.run_id }}.${{ github.run_attempt }}"
+          feed="$RUNNER_TEMP/feed"
+          game="$RUNNER_TEMP/nuget-game"
+          dotnet pack -c Release -o "$feed" -p:MinVerVersionOverride="$version"
+          mkdir -p "$game"
+          cat > "$game/nuget.config" <<EOF
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+            <packageSourceMapping>
+              <packageSource key="local"><package pattern="CaelithasEngine*" /></packageSource>
+              <packageSource key="nuget.org"><package pattern="*" /></packageSource>
+            </packageSourceMapping>
+          </configuration>
+          EOF
+          cat > "$game/NuGetGame.csproj" <<EOF
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="CaelithasEngine" Version="$version" />
+            </ItemGroup>
+          </Project>
+          EOF
+          echo 'System.Console.WriteLine(typeof(CaelithasEngine.UI.Credits).FullName);' > "$game/Program.cs"
+          dotnet publish "$game/NuGetGame.csproj" -c Release -r ${{ matrix.rid }} --self-contained false -o "$game/out"
+          CAELITHAS_APP_DIR="$game/out" \
+          CAELITHAS_APP_LOCKFILE="$game/packages.lock.json" \
+            dotnet test --project tests/CaelithasEngine.Architecture.Tests -c Release -- --filter-method "*AppOutput_Holds_EveryNoticeAndEngineAsset"
       - name: Run the Dedicated Server for 300 Ticks (exit code 0, about 10 s at 30 Hz)
         shell: bash
         run: |

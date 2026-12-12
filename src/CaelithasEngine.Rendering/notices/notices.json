@@ -1,0 +1,102 @@
+{
+  "notices": [
+    {
+      "title": "AgX tonemapping (Godot Engine, three.js, Allen Pestaluky)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2014-present Godot Engine contributors; Copyright © 2010-2026 three.js authors; Copyright (c) 2025 Allen Pestaluky",
+      "source": "https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/",
+      "packages": {},
+      "files": ["CaelithasEngine.Rendering/AgX-LICENSE.txt"]
+    },
+    {
+      "title": "Vulkan headers and registry",
+      "licence": "Apache-2.0 AND CC-BY-4.0",
+      "copyright": "Copyright 2015-2025 The Khronos Group Inc.",
+      "source": "https://github.com/KhronosGroup/Vulkan-Headers",
+      "packages": {
+        "Ahwoo.BRUTAL.Vulkan": "2026.10.3",
+        "Ahwoo.BRUTAL.Vulkan.Native": "2026.10.3",
+        "Ahwoo.BRUTAL.Vulkan.Abstractions": "2026.10.3"
+      },
+      "files": [
+        "Ahwoo.BRUTAL.Vulkan.Native/LICENSES/BRUTAL-VULKAN-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Vulkan/LICENSES/BRUTAL-VULKAN-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Vulkan.Abstractions/LICENSES/BRUTAL-VULKAN-ABSTRACTIONS-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "Vulkan Memory Allocator",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2017-2025 Advanced Micro Devices, Inc. All rights reserved.",
+      "source": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
+      "packages": { "Ahwoo.BRUTAL.Vulkan.Vma": "2026.10.3", "Ahwoo.BRUTAL.Vulkan.Vma.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.Vulkan.Vma.Native/LICENSES/BRUTAL-VULKAN-VMA-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Vulkan.Vma/LICENSES/BRUTAL-VULKAN-VMA-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "Slang, glslang, SPIRV-Tools, LLVM and the code compiled into them",
+      "licence": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND MIT-Khronos-old AND GPL-3.0-or-later WITH Bison-exception-2.2 AND LicenseRef-NVIDIA-glslang-preprocessor AND LicenseRef-JsonCpp AND CC-BY-4.0 AND Unlicense AND NCSA",
+      "copyright": "Copyright 2016, Carnegie Mellon University and NVIDIA Corporation; Copyright 2024 The Khronos Group, Inc.",
+      "source": "https://github.com/shader-slang/slang",
+      "packages": { "Ahwoo.BRUTAL.Slang": "2026.10.3", "Ahwoo.BRUTAL.Slang.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.Slang.Native/LICENSES/BRUTAL-SLANG-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Slang/LICENSES/BRUTAL-SLANG-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "KTX-Software, Basis Universal, Zstandard and astc-encoder",
+      "licence": "Apache-2.0 AND BSD-3-Clause",
+      "copyright": "Mark Callow, The Khronos Group Inc. and the KTX contributors; Copyright (C) 2019-2021 Binomial LLC; Copyright (c) 2016-present, Facebook, Inc.",
+      "source": "https://github.com/KhronosGroup/KTX-Software",
+      "packages": { "Ahwoo.BRUTAL.Ktx": "2026.10.2", "Ahwoo.BRUTAL.Ktx.Native": "2026.10.2" },
+      "files": [
+        "Ahwoo.BRUTAL.Ktx.Native/LICENSES/BRUTAL-KTX-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Ktx/LICENSES/BRUTAL-KTX-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "GLI and GLM",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2010 - 2020 G-Truc Creation",
+      "source": "https://github.com/g-truc/gli",
+      "packages": { "Ahwoo.BRUTAL.Gli": "2026.10.2", "Ahwoo.BRUTAL.Gli.Native": "2026.10.2" },
+      "files": [
+        "Ahwoo.BRUTAL.Gli.Native/LICENSES/BRUTAL-GLI-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Gli/LICENSES/BRUTAL-GLI-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "glTF 2.0 specification schemas",
+      "licence": "LicenseRef-KhronosSpecCopyright",
+      "copyright": "Copyright 2012-2021 The Khronos Group Inc.",
+      "source": "https://github.com/KhronosGroup/glTF",
+      "packages": { "Ahwoo.BRUTAL.Gltf": "2026.10.3" },
+      "files": ["Ahwoo.BRUTAL.Gltf/LICENSES/BRUTAL-GLTF-THIRD-PARTY-NOTICES.txt"]
+    },
+    {
+      "title": "meshoptimizer",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2016-2026 Arseny Kapoulkine",
+      "source": "https://github.com/zeux/meshoptimizer",
+      "packages": { "Ahwoo.BRUTAL.MeshOptimizer": "2026.10.2", "Ahwoo.BRUTAL.MeshOptimizer.Native": "2026.10.2" },
+      "files": [
+        "Ahwoo.BRUTAL.MeshOptimizer.Native/LICENSES/BRUTAL-MESHOPTIMIZER-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.MeshOptimizer/LICENSES/BRUTAL-MESHOPTIMIZER-THIRD-PARTY-NOTICES.txt"
+      ]
+    },
+    {
+      "title": "stb_image and stb_image_write",
+      "licence": "MIT OR Unlicense",
+      "copyright": "Copyright (c) 2017 Sean Barrett",
+      "source": "https://github.com/nothings/stb",
+      "packages": { "Ahwoo.BRUTAL.Stb": "2026.10.3", "Ahwoo.BRUTAL.Stb.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.Stb.Native/LICENSES/BRUTAL-STB-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.Stb/LICENSES/BRUTAL-STB-THIRD-PARTY-NOTICES.txt"
+      ]
+    }
+  ]
+}

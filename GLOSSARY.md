@@ -104,6 +104,10 @@ Stored compiled or generated Assets (shaders, meshes, textures), keyed by what p
 The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.
 _Avoid_: attribution (that is one part of it), metadata
 
+**Credits**:
+Who made the code and Assets a game ships, and under which licences: each engine package's Credits manifest (`notices/notices.json`), the Provenance of its Assets, and every package's licence files, read from the `notices/` folder beside the game.
+_Avoid_: about box, third-party notices (those are the files it reads), licences screen
+
 ## Rendering
 
 **View**:

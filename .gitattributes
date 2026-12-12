@@ -1,0 +1,4 @@
+# Engine Assets and vendored notices are pinned byte for byte (Provenance sha256, NoticeTests), so git never
+# converts their line endings, not even on a Windows checkout with core.autocrlf.
+src/*/assets/** -text
+src/*/notices/** -text

@@ -70,6 +70,13 @@ public sealed unsafe partial class Ui
     [HotPath]
     private void DrawFrame()
     {
+        // The BRUTAL splash comes before every Screen (Ui.Splash.cs); Screens shown meanwhile wait.
+        if (DrawSplash())
+        {
+            _lastControlCount = 0;
+            return;
+        }
+
         if (_screens.Count == 0)
         {
             _lastControlCount = 0;
@@ -425,6 +432,7 @@ internal enum ControlKind
     Tab,
     DialogConfirm,
     DialogCancel,
+    LongText,
 }
 
 /// <summary>One control drawn in a Frame: its focus twin in ImGui's nav, where it is, and whether it sits in a popup.</summary>

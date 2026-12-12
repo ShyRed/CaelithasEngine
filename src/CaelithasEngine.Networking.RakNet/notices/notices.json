@@ -1,0 +1,15 @@
+{
+  "notices": [
+    {
+      "title": "RakNet and SLikeNet",
+      "licence": "BSD-2-Clause AND MIT AND LicenseRef-MT19937 AND LicenseRef-DR-SHA1",
+      "copyright": "Copyright (c) 2014, Oculus VR, Inc.; Copyright (c) 2016-2018, SLikeSoft UG (haftungsbeschränkt)",
+      "source": "https://github.com/SLikeSoft/SLikeNet",
+      "packages": { "Ahwoo.BRUTAL.RakNet": "2026.10.3", "Ahwoo.BRUTAL.RakNet.Native": "2026.10.3" },
+      "files": [
+        "Ahwoo.BRUTAL.RakNet.Native/LICENSES/BRUTAL-RAKNET-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.RakNet/LICENSES/BRUTAL-RAKNET-THIRD-PARTY-NOTICES.txt"
+      ]
+    }
+  ]
+}

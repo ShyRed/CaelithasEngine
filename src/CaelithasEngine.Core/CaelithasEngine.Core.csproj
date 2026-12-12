@@ -15,9 +15,9 @@
     <PackageReference Include="Arch" />
   </ItemGroup>
 
-  <!-- NativeAOT settings every game needs (build/CaelithasEngine.Core.targets); in-repo samples import it from Directory.Build.targets. -->
+  <!-- NativeAOT settings and notice copying every game needs (build/CaelithasEngine.Core.targets); in-repo samples import it from Directory.Build.targets. -->
   <ItemGroup>
-    <None Include="build/CaelithasEngine.Core.targets;build/CaelithasEngine.Core.Substitutions.xml" Pack="true" PackagePath="buildTransitive" />
+    <None Include="build/CaelithasEngine.Core.targets;build/CaelithasEngine.Core.Notices.targets;build/CaelithasEngine.Core.Substitutions.xml" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
 
   <!--

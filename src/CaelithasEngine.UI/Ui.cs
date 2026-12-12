@@ -62,10 +62,12 @@ public sealed unsafe partial class Ui
     private IScreen? _pendingScreen;
     private bool _drawing;
 
-    internal Ui(ImGuiHost host)
+    // The splash is off where the kit is built by hand (tests, the benchmark tool); UseImGui() turns it on.
+    internal Ui(ImGuiHost host, bool brutalSplash = false)
     {
         _host = host;
         _prompts = new PromptCache(host.Actions, host.Input.Platform);
+        _splashPhase = brutalSplash ? SplashPhase.Waiting : SplashPhase.Done;
         host.Add(new Drawer(this));
     }
 

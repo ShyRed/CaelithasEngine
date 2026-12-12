@@ -27,7 +27,7 @@ public sealed class ScreenshotRunTests
                 .UseClient()
                 .UsePlatform()
                 .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
-                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true }),
+                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
             ["--wait", "2", "--screenshot", screenshot, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;

@@ -8,8 +8,35 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
-  <!-- In-repo samples reference Core by project, so they import the NativeAOT settings its package ships in buildTransitive. -->
-  <Import Project="$(MSBuildThisFileDirectory)src/CaelithasEngine.Core/build/CaelithasEngine.Core.targets" Condition="'$(IsSampleProject)' == 'true'" />
+  <!--
+    In-repo samples and tests reference Core by project, so they import the NativeAOT settings and notice copying its
+    package ships in buildTransitive. Tests get the notices too, so Credits is tested on a real output folder.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src/CaelithasEngine.Core/build/CaelithasEngine.Core.targets" Condition="'$(IsSampleProject)' == 'true' or '$(IsTestProject)' == 'true'" />
+
+  <!--
+    An engine package's notices (docs/design/assets.md, "Notices and Credits"): notices/ holds its Credits manifest
+    (notices.json) and the licence texts no NuGet package carries, and assets/ holds the Provenance manifest and the
+    licence texts of its Assets. All of it lands in notices/<package>/ of every app that uses the package: through
+    project references here, and through the package's notices/ folder for games on NuGet. Pack adds each file's
+    RecursiveDir to a folder PackagePath itself, so PackagePath names only the package's folder.
+  -->
+  <ItemGroup Condition="'$(IsEnginePackage)' == 'true'">
+    <None Include="notices/**/*"
+          Link="notices/$(MSBuildProjectName)/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="notices/$(MSBuildProjectName)/"
+          Visible="false" />
+    <None Include="assets/provenance*.json;assets/**/*.txt"
+          Link="notices/$(MSBuildProjectName)/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="notices/$(MSBuildProjectName)/"
+          Visible="false" />
+  </ItemGroup>
 
   <!-- PublishAot is set in each sample executable's project file: the SDK decides SelfContained before this file loads. -->
 

@@ -1,0 +1,82 @@
+{
+  "notices": [
+    {
+      "title": "CaelithasEngine",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2026 Pascal Richter",
+      "source": "https://github.com/ShyRed/CaelithasEngine",
+      "packages": {},
+      "files": ["CaelithasEngine.Core/CaelithasEngine-LICENSE.txt"]
+    },
+    {
+      "title": "BRUTAL",
+      "licence": "LicenseRef-BRUTAL-1.0",
+      "copyright": "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited.",
+      "source": "https://ahwoo.com/brutal",
+      "packages": { "Ahwoo.BRUTAL.*": "*" },
+      "files": ["Ahwoo.BRUTAL.Core/NOTICE.txt", "Ahwoo.BRUTAL.Core/LICENSE.txt"]
+    },
+    {
+      "title": "Arch",
+      "licence": "Apache-2.0",
+      "copyright": "Copyright 2022 Lars Matthäus/genaray",
+      "source": "https://github.com/genaray/Arch",
+      "packages": { "Arch": "3.2.0" },
+      "files": ["CaelithasEngine.Core/Arch-LICENSE.md"]
+    },
+    {
+      "title": "Arch.LowLevel (Arch.Extended)",
+      "licence": "Apache-2.0",
+      "copyright": "Copyright [2022] [genaray / Lars Matthäus]",
+      "source": "https://github.com/genaray/Arch.Extended",
+      "packages": { "Arch.LowLevel": "1.1.5" },
+      "files": ["CaelithasEngine.Core/Arch.Extended-LICENSE.md"]
+    },
+    {
+      "title": "ZeroAllocJobScheduler",
+      "licence": "Apache-2.0",
+      "copyright": "Copyright [2022] [genaray/Lars Matthäus]",
+      "source": "https://github.com/genaray/ZeroAllocJobScheduler",
+      "packages": { "ZeroAllocJobScheduler": "2.0.1" },
+      "files": ["CaelithasEngine.Core/ZeroAllocJobScheduler-LICENSE.md"]
+    },
+    {
+      "title": "Collections.Pooled",
+      "licence": "MIT",
+      "copyright": "Copyright (c) Joel Mueller",
+      "source": "https://github.com/jtmueller/Collections.Pooled",
+      "packages": { "Collections.Pooled": "2.0.0-preview.27" },
+      "files": ["Collections.Pooled/LICENSE.txt"]
+    },
+    {
+      "title": ".NET Community Toolkit (CommunityToolkit.HighPerformance)",
+      "licence": "MIT",
+      "copyright": "Copyright © .NET Foundation and Contributors",
+      "source": "https://github.com/CommunityToolkit/dotnet",
+      "packages": { "CommunityToolkit.HighPerformance": "8.4.2" },
+      "files": ["CommunityToolkit.HighPerformance/License.md", "CommunityToolkit.HighPerformance/ThirdPartyNotices.txt"]
+    },
+    {
+      "title": ".NET runtime and Microsoft.Extensions libraries",
+      "licence": "MIT",
+      "copyright": "Copyright (c) .NET Foundation and Contributors",
+      "source": "https://github.com/dotnet/dotnet",
+      "packages": {
+        "Microsoft.Extensions.Configuration": "10.0.0",
+        "Microsoft.Extensions.Configuration.Binder": "10.0.0",
+        "Microsoft.Extensions.DependencyInjection": "11.0.1",
+        "Microsoft.Extensions.Logging": "11.0.1",
+        "Microsoft.Extensions.Logging.Configuration": "10.0.0",
+        "Microsoft.Extensions.Logging.Console": "10.0.0",
+        "Microsoft.Extensions.ObjectPool": "11.0.0-preview.5.26302.115",
+        "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.0"
+      },
+      "files": [
+        "CaelithasEngine.Core/dotnet-LICENSE.txt",
+        "Microsoft.Extensions.Logging/THIRD-PARTY-NOTICES.TXT",
+        "Microsoft.Extensions.Logging.Console/THIRD-PARTY-NOTICES.TXT",
+        "Microsoft.Extensions.ObjectPool/THIRD-PARTY-NOTICES.TXT"
+      ]
+    }
+  ]
+}

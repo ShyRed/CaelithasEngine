@@ -25,6 +25,34 @@
       "version": "NotoSans-v2.015",
       "sha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a",
       "modified": false
+    },
+    {
+      "path": "engine/brutal/brutal-logo-white.png",
+      "kind": "logo",
+      "title": "BRUTAL logo, white wordmark, for dark backgrounds",
+      "author": "Ahwoo Limited",
+      "copyright": "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited.",
+      "licence": "LicenseRef-BRUTAL-1.0",
+      "source": "https://github.com/ahwootech/brutal-branding",
+      "sourceEntry": "LOGO_BRUTAL_WHT.png",
+      "version": "5d38373a24fed6f8afcc8bc803c96b6163ddf4b4",
+      "sha256": "59768c2ab60fc835af29b1d686e5a76604e959fb4e84adf2bfb7fd26e7355d0c",
+      "modified": false,
+      "notes": "The BRUTAL License v1.0 (2.2) requires this logo, from ahwoo.com/brutal-branding, before gameplay: unaltered except scaling, legible, and no less prominent than other logos shown."
+    },
+    {
+      "path": "engine/brutal/brutal-logo-black.png",
+      "kind": "logo",
+      "title": "BRUTAL logo, black wordmark, for light backgrounds",
+      "author": "Ahwoo Limited",
+      "copyright": "BRUTAL game development framework is Copyright (c) 2024 Ahwoo Limited.",
+      "licence": "LicenseRef-BRUTAL-1.0",
+      "source": "https://github.com/ahwootech/brutal-branding",
+      "sourceEntry": "LOGO_BRUTAL_BLK.png",
+      "version": "5d38373a24fed6f8afcc8bc803c96b6163ddf4b4",
+      "sha256": "e6ccd85325925a2ca3989e19568be30e64c067b7bff710d43ed6ed277ed293f1",
+      "modified": false,
+      "notes": "The BRUTAL License v1.0 (2.2) requires this logo, from ahwoo.com/brutal-branding, before gameplay: unaltered except scaling, legible, and no less prominent than other logos shown."
     }
   ]
 }
