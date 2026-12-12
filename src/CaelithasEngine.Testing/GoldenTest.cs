@@ -126,7 +126,12 @@ public sealed class GoldenHash : IDisposable
         return Add<byte>(bytes);
     }
 
-    /// <summary>Adds the bytes of unmanaged values, such as vertices or a height map, with their count.</summary>
+    /// <summary>
+    /// Adds the bytes of unmanaged values, such as vertices or a height map, with their count. Use types without padding,
+    /// such as <c>float</c>, <c>Vector3</c> or a struct of same-sized fields: padding bytes are hashed too, and a struct
+    /// copied through uncleared stack memory (<c>SkipLocalsInit</c>) can carry garbage there, which reads as an impure
+    /// Generator.
+    /// </summary>
     public GoldenHash Add<T>(ReadOnlySpan<T> values)
         where T : unmanaged
     {

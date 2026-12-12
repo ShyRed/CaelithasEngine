@@ -78,7 +78,55 @@ public ref struct RecipeWriter
     /// <summary>Writes a double's raw bits, so <c>-0</c> and <c>0</c> differ and nothing is rounded.</summary>
     public void Write(double value) => BinaryPrimitives.WriteInt64LittleEndian(Reserve(8), BitConverter.DoubleToInt64Bits(value));
 
-    /// <summary>Writes a Seed.</summary>
+    /// <summary>
+    /// Writes an optional integer, such as a value a Recipe may pin (ADR 0023): a presence byte, then the value if there is one, so "absent" and 0 differ.
+    /// </summary>
+    public void Write(int? value)
+    {
+        Write(value.HasValue);
+        if (value is { } present)
+        {
+            Write(present);
+        }
+    }
+
+    /// <summary>
+    /// Writes an optional 64-bit integer: a presence byte, then the value if there is one, so "absent" and 0 differ.
+    /// </summary>
+    public void Write(long? value)
+    {
+        Write(value.HasValue);
+        if (value is { } present)
+        {
+            Write(present);
+        }
+    }
+
+    /// <summary>
+    /// Writes an optional float's raw bits: a presence byte, then the value if there is one, so "absent" and 0 differ.
+    /// </summary>
+    public void Write(float? value)
+    {
+        Write(value.HasValue);
+        if (value is { } present)
+        {
+            Write(present);
+        }
+    }
+
+    /// <summary>
+    /// Writes an optional double's raw bits: a presence byte, then the value if there is one, so "absent" and 0 differ.
+    /// </summary>
+    public void Write(double? value)
+    {
+        Write(value.HasValue);
+        if (value is { } present)
+        {
+            Write(present);
+        }
+    }
+
+
     public void Write(Seed value) => Write(value.Value);
 
     /// <summary>Writes a 128-bit hash, such as an input Asset's content hash or a nested Generator's key.</summary>

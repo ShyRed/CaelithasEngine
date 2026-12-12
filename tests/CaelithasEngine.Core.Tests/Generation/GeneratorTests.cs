@@ -24,11 +24,12 @@ public sealed class GeneratorTests
             new CraterGenerator(id: "craters").Key(recipe),
             new CraterGenerator().Key(recipe with { MaxRadius = 0.0 }),
             new CraterGenerator().Key(recipe with { MaxRadius = -0.0 }),
+            generator.Key(recipe with { PinnedDepth = 0.0 }), // pinned to 0 is not "not pinned"
         };
 
         Assert.Equal(keys.Length, keys.Distinct().Count());
         Assert.Equal(keys[0], new CraterGenerator().Key(new CraterRecipe(Seed.From(7), 32, 40.0, "crater-field")));
-        Assert.Equal("01e0b2f9bb7e5dcd5dc7c07c9b3fb2d3", keys[0].ToString("x32", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("4b56d3601a8089581ebd86e9e1de673b", keys[0].ToString("x32", System.Globalization.CultureInfo.InvariantCulture));
         var invalid = Assert.Throws<InvalidOperationException>(() => new CraterGenerator(id: "Craters").Key(recipe));
         Assert.Contains("lower-case letters", invalid.Message, StringComparison.Ordinal);
     }
@@ -76,9 +77,10 @@ public sealed class GeneratorTests
 
         var over = Assert.Throws<InvalidOperationException>(() => scratch.Take<double>(3));
         Assert.Contains("budget of 256 bytes", over.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GenScratch(int.MaxValue - 8));
     }
 
-    private readonly record struct CraterRecipe(Seed Seed, int Count, double MaxRadius, string Name) : IRecipe
+    private readonly record struct CraterRecipe(Seed Seed, int Count, double MaxRadius, string Name, double? PinnedDepth = null) : IRecipe
     {
         public void Write(ref RecipeWriter writer)
         {
@@ -86,6 +88,7 @@ public sealed class GeneratorTests
             writer.Write(Count);
             writer.Write(MaxRadius);
             writer.Write(Name);
+            writer.Write(PinnedDepth);
         }
     }
 

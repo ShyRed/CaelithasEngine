@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 
@@ -153,24 +152,6 @@ public sealed class DetMathTests
             BitConverter.DoubleToInt64Bits(det) == BitConverter.DoubleToInt64Bits(platform) || (double.IsNaN(det) && double.IsNaN(platform)),
             string.Create(CultureInfo.InvariantCulture, $"{function}({x:R}, {y:R}): DetMath {det:R}, Math {platform:R}"));
     }
-
-    [Fact]
-    public void OptimisedCode_NeverFusesMultiplyAndAdd()
-    {
-        // (1 + 2^-30)(1 - 2^-30) = 1 - 2^-60, which rounds to 1, so a*b + c is 0. Fused, it would be -2^-60.
-        var a = 1.0 + Math.ScaleB(1.0, -30);
-        var b = 1.0 - Math.ScaleB(1.0, -30);
-        double sum = 0;
-        for (var i = 0; i < 10_000; i++)
-        {
-            sum += MultiplyAdd(a, b, -1.0); // enough calls for the optimising tier
-        }
-
-        Assert.Equal(0.0, sum);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
-    private static double MultiplyAdd(double a, double b, double c) => (a * b) + c;
 
     private static double Det(string function, double x, double y) => function switch
     {

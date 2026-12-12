@@ -43,6 +43,7 @@ public sealed class GenScratch
     public unsafe GenScratch(int budgetBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(budgetBytes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(budgetBytes, Array.MaxLength - Alignment);
         _block = GC.AllocateUninitializedArray<byte>(budgetBytes + Alignment, pinned: true);
         var address = (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_block));
         _start = (int)((Alignment - (address % Alignment)) % Alignment);
