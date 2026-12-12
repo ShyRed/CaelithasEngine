@@ -6,14 +6,14 @@ Status: planned · Slices 12 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). 
 
 - In `Rendering`:
   - **Camera and View:** a `Camera` and a `View` (one camera into one target). The camera origin is a Universe Position.
-  - **Camera-relative transforms:** model-view is built in double on the CPU and uploaded as float offsets, with a view matrix that holds rotation only.
-  - **Depth:** a reversed-Z, infinite-far, `D32_SFLOAT` depth target in the render graph, the first 3D target. The sky's depth compare is the one slice 1a picked.
+  - **Camera-relative transforms:** model-view is built in double on the CPU and uploaded as hi/lo float offset pairs (slice 1a), with a view matrix that holds rotation only.
+  - **Depth:** a reversed-Z, infinite-far, `D32_SFLOAT` depth target in the render graph, the first 3D target. The sky draws at clip z = 0 with `GREATER_OR_EQUAL`, as slice 1a picked.
   - **Meshes:** a minimal mesh draw path with vertex and index buffers, a test mesh, and one directional light.
 - Measured:
   - a lavapipe golden of a test scene at 1 m, 6,400 km and 1 AU from the origin that matches within the screenshot tolerance;
   - a depth readback with no order swaps;
   - a steady-state Frame allocates nothing.
-- Answers ([rendering.md](../design/rendering.md#open-questions)): the sky's depth compare is recorded there, from slice 1a.
+- Answers: none left; slice 1a recorded the sky's depth compare in [rendering.md](../design/rendering.md#camera-relative-rendering-and-depth).
 - Research first: how Views share Frame resources in Unreal and Godot (per-View against shared passes); Slang push constants against a uniform ring for per-draw data.
 
 ### 13. Cube-sphere and Detail Levels
