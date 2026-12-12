@@ -1,0 +1,84 @@
+using CaelithasEngine.Core.Assets;
+using CsCheck;
+
+namespace CaelithasEngine.Core.Tests.Assets;
+
+// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack and KTX2 targets. A parser
+// of bytes from disk reports damage (InvalidDataException from a pack, a problem string from KTX2) and nothing else
+// escapes it. A crash AFL++ finds becomes a regression test at the highest seam it shows at, such as a row of
+// PackSourceTests or Ktx2FileTests.
+[Trait("Category", "Fuzz")]
+public sealed class ParserFuzzTests : IDisposable
+{
+    // Up to eight byte changes and maybe a cut, anywhere in the file.
+    private static readonly Gen<((int Position, byte Value)[] Changes, int Cut)> Damage = Gen.Select(
+        Gen.Select(Gen.Int.NonNegative, Gen.Byte).Array[1, 8],
+        Gen.Int[0, 3].SelectMany(cut => cut == 0 ? Gen.Int[1, 400] : Gen.Const(0)));
+
+    private readonly TemporaryFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void OpenPack_RandomDamage_OpensOrThrowsInvalidDataOnly()
+    {
+        var seed = PackSourceTests.PackFixture();
+        Damage.Sample(damage =>
+        {
+            var path = _folder.Combine($"{Guid.NewGuid():N}.cpack"); // CsCheck samples in parallel
+            File.WriteAllBytes(path, Damaged(seed, damage));
+            try
+            {
+                using var pack = new PackSource(path);
+                foreach (var name in pack.List())
+                {
+                    pack.TryRead(name, out _);
+                }
+            }
+            catch (InvalidDataException)
+            {
+                // Refused: what a damaged pack must do.
+            }
+        }, iter: 2000);
+    }
+
+    [Theory]
+    [InlineData("bc7-16x16-zstd.ktx2")]
+    [InlineData("bc1-8x4-array2.ktx2")]
+    [InlineData("bc5-4x4-cube-zstd.ktx2")]
+    public void ReadKtx2_RandomDamage_ReadsOrRefusesWithoutThrowing(string file)
+    {
+        var seed = Ktx2FileTests.Fixture(file);
+        var levels = new Ktx2Level[Ktx2File.MaxLevels];
+        Damage.Sample(damage =>
+        {
+            var bytes = Damaged(seed, damage);
+            if (Ktx2File.TryReadHeader(bytes, bytes.Length, out var header, levels, out var problem))
+            {
+                for (var i = 0; i < header.Levels; i++)
+                {
+                    var level = levels[i];
+                    Ktx2File.TryDecodeLevel(header, level, bytes.AsSpan((int)level.Offset, (int)level.Length), new byte[level.UncompressedLength], out _);
+                }
+            }
+            else
+            {
+                Assert.False(string.IsNullOrEmpty(problem));
+            }
+        }, iter: 2000);
+    }
+
+    private static byte[] Damaged(byte[] seed, ((int Position, byte Value)[] Changes, int Cut) damage)
+    {
+        var bytes = seed[..Math.Max(0, seed.Length - damage.Cut)];
+        foreach (var (position, value) in damage.Changes)
+        {
+            if (bytes.Length > 0)
+            {
+                bytes[position % bytes.Length] = value;
+            }
+        }
+
+        return bytes;
+    }
+}

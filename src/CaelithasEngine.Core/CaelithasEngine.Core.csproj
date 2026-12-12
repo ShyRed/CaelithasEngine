@@ -15,6 +15,11 @@
     <PackageReference Include="Arch" />
   </ItemGroup>
 
+  <!-- The nightly Fuzz job's harness calls the pack format's parsers directly (tools/CaelithasEngine.Fuzz). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Fuzz" />
+  </ItemGroup>
+
   <!-- NativeAOT settings and notice copying every game needs (build/CaelithasEngine.Core.targets); in-repo samples import it from Directory.Build.targets. -->
   <ItemGroup>
     <None Include="build/CaelithasEngine.Core.targets;build/CaelithasEngine.Core.Notices.targets;build/CaelithasEngine.Core.Substitutions.xml" Pack="true" PackagePath="buildTransitive" />

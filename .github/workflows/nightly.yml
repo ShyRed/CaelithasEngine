@@ -204,6 +204,64 @@ jobs:
           cat dedicated-server-term.log
           grep -q "Received SIGTERM" dedicated-server-term.log
 
+  # Parsers of bytes from disk, fuzzed: the Fuzz-trait tests, then AFL++ on SharpFuzz-instrumented Core for five minutes
+  # per target (tools/CaelithasEngine.Fuzz). Any crash fails the night; its inputs are uploaded to become regression tests.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Install AFL++ and SharpFuzz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends afl++
+          afl-fuzz -h 2>&1 | grep -- "-V "
+          dotnet tool restore
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      - run: >-
+          dotnet test --no-build -c Release ${{ env.RESULTS }}
+          --filter-trait Category=Fuzz --ignore-exit-code 8
+      # Plain IL (no ReadyToRun or trimming), so SharpFuzz can instrument Core's parsers.
+      - name: Publish and instrument the harness
+        run: |
+          dotnet publish tools/CaelithasEngine.Fuzz --no-restore -c Release -o artifacts/fuzz
+          dotnet tool run sharpfuzz artifacts/fuzz/CaelithasEngine.Core.dll
+      - name: Fuzz each target for five minutes
+        env:
+          AFL_SKIP_BIN_CHECK: 1 # dotnet itself is not instrumented; Core's IL is
+          AFL_SKIP_CPUFREQ: 1
+          AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES: 1
+          AFL_NO_UI: 1
+        run: |
+          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2
+          cp tests/CaelithasEngine.Core.Tests/Assets/packs/*.cpack artifacts/fuzz-seeds/pack/
+          cp tests/CaelithasEngine.Core.Tests/Assets/ktx2/*.ktx2 artifacts/fuzz-seeds/ktx2/
+          for target in pack ktx2; do
+            afl-fuzz -V 300 -t 10000 -m none -i "artifacts/fuzz-seeds/$target" -o "artifacts/fuzz-findings/$target" \
+              -- dotnet artifacts/fuzz/CaelithasEngine.Fuzz.dll "$target"
+            grep -E "execs_done|execs_per_sec|corpus_count|saved_crashes|saved_hangs" "artifacts/fuzz-findings/$target/default/fuzzer_stats"
+          done
+          crashes=$(find artifacts/fuzz-findings -path '*/crashes/id:*' | wc -l)
+          echo "Crashes: $crashes"
+          [ "$crashes" -eq 0 ]
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-findings
+          path: |
+            artifacts/fuzz-findings/*/default/crashes/**
+            artifacts/fuzz-findings/*/default/hangs/**
+            artifacts/fuzz-findings/*/default/fuzzer_stats
+            artifacts/TestResults/**
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Vulnerable packages fail here, not in every pull request.
   audit:
     runs-on: ubuntu-latest
