@@ -124,7 +124,7 @@ internal static class PackFormat
                 : offset < HeaderLength || offset % (ulong)layout.Alignment != 0 ? $"has a table of contents whose entry '{name}' starts at {offset}, not on the {layout.Alignment}-byte alignment after the header."
                 : offset > (ulong)layout.TocOffset || stored > (ulong)layout.TocOffset - offset ? $"has a table of contents whose entry '{name}' runs past the entry data."
                 : compression == (byte)PackCompression.Stored && stored != length ? $"has a table of contents whose stored entry '{name}' is {stored} bytes stored but {length} long."
-                : length > (ulong)Array.MaxLength ? $"has a table of contents whose entry '{name}' is {length} bytes, larger than an Asset may be."
+                : length > (ulong)Array.MaxLength || stored > (ulong)Array.MaxLength ? $"has a table of contents whose entry '{name}' is {Math.Max(length, stored)} bytes, larger than an Asset may be."
                 : null;
             if (problem is not null)
             {

@@ -73,14 +73,15 @@ public sealed class PackSource : IAssetSource, IDisposable
             _entries = entries;
             _dataEnd = layout.TocOffset;
             _map = MemoryMappedFile.CreateFromFile(file, mapName: null, capacity: 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+            _view = _map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
         }
         catch
         {
+            _map?.Dispose();
             file.Dispose();
             throw;
         }
 
-        _view = _map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
         _mapped = _view.SafeMemoryMappedViewHandle;
         _viewOffset = (ulong)_view.PointerOffset;
     }
