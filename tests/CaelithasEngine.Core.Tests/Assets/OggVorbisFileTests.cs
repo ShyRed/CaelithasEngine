@@ -20,7 +20,8 @@ public sealed class OggVorbisFileTests
         Assert.Equal(layout, info.ChannelLayout);
     }
 
-    // A damaged or unsupported stream is refused with a reason that names what is wrong, never an exception. Each
+    // A damaged or unsupported stream is refused with a reason that names what is wrong, never an exception, and no
+    // half-read info. Each
     // change is "byte offset=value" (a byte), applied after the page CRCs are fixed up unless the row is about the CRC.
     [Theory]
     [InlineData("0=0", true, "capture pattern")]
@@ -37,7 +38,10 @@ public sealed class OggVorbisFileTests
     [InlineData("57=0", true, "framing")]
     [InlineData("76=2", true, "sequence")] // the second page's sequence number skips one
     [InlineData("72=9", true, "logical stream")] // the second page has another serial number: two streams
-    [InlineData("63=1", true, "comment header")] // the second page continues a packet the first never started
+    [InlineData("63=1", true, "continues a packet")] // the second page continues a packet the first ended
+    [InlineData("99=5", true, "comment header")] // the second page's first packet is not of type 3
+    [InlineData("6=1", true, "granule position 1")] // the identification header's page claims audio
+    [InlineData("64=7", true, "granule position 7")] // so does the comment and setup headers' page
     public void ReadInfo_DamagedStream_RefusesNamingTheProblem(string changes, bool fixCrc, string named)
     {
         var bytes = Fixture("mono-22050.ogg");
@@ -54,16 +58,19 @@ public sealed class OggVorbisFileTests
             FixCrcs(bytes);
         }
 
-        Assert.False(OggVorbisFile.TryReadInfo(bytes, out _, out var problem));
+        Assert.False(OggVorbisFile.TryReadInfo(bytes, out var info, out var problem));
 
         Assert.Contains(named, problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(default, info);
     }
 
-    // A stream must end: a cut file, one without its end-of-stream page, or bytes after it are refused.
+    // A stream must end: a cut file, one without its end-of-stream page, one whose last packet goes on past it, or
+    // bytes after it are refused.
     [Theory]
     [InlineData(3000, "cut short")]
     [InlineData(-1, "end of stream")] // the last page's EOS flag cleared
     [InlineData(-2, "after the end")] // a byte appended
+    [InlineData(-3, "unfinished")] // the last lacing value made 255, with the body grown to match
     public void ReadInfo_StreamWithoutItsEnd_Refuses(int cutOrCase, string named)
     {
         var bytes = Fixture("mono-22050.ogg");
@@ -76,9 +83,16 @@ public sealed class OggVorbisFileTests
             bytes[3404 + 5] = 0;
             FixCrcs(bytes);
         }
-        else
+        else if (cutOrCase == -2)
         {
             bytes = [.. bytes, 0];
+        }
+        else
+        {
+            var grow = 255 - bytes[3443];
+            bytes[3443] = 255;
+            bytes = [.. bytes, .. new byte[grow]];
+            FixCrcs(bytes);
         }
 
         Assert.False(OggVorbisFile.TryReadInfo(bytes, out _, out var problem));

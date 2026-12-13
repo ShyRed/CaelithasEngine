@@ -32,10 +32,11 @@ public readonly record struct OggVorbisInfo(int Channels, int SampleRate, long F
 /// <remarks>
 /// <para>
 /// Takes one logical Vorbis stream, as Cook imports it: every page's capture pattern, version, flags, serial number,
-/// sequence number and CRC are checked; the first page holds the identification header alone (Vorbis I, section 4.2.2);
-/// the second page starts the comment header; the last page ends the stream and nothing follows it. Multiplexed and
-/// chained streams are refused. The comment and setup headers and the audio packets are not parsed: <c>Cook</c>
-/// decodes the whole stream to check those. It allocates nothing.
+/// sequence number and CRC are checked; each page's continued flag agrees with the page before; the first page holds
+/// the identification header alone (Vorbis I, section 4.2.2) at granule position 0; the second page starts the comment
+/// header; the last page ends the stream with its last packet finished, and nothing follows it. Multiplexed and chained
+/// streams are refused. The comment and setup headers and the audio packets are not parsed: <c>Cook</c> decodes the
+/// whole stream to check those. It allocates nothing on success; a refusal builds its problem text.
 /// </para>
 /// <para>Specs: RFC 3533 (Ogg) and the Vorbis I specification.</para>
 /// </remarks>
@@ -60,8 +61,21 @@ public static class OggVorbisFile
     /// <returns>False when the file is damaged or not one plain Vorbis stream.</returns>
     public static bool TryReadInfo(ReadOnlySpan<byte> file, out OggVorbisInfo info, [NotNullWhen(false)] out string? problem)
     {
+        if (!TryRead(file, out info, out problem))
+        {
+            info = default;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryRead(ReadOnlySpan<byte> file, out OggVorbisInfo info, [NotNullWhen(false)] out string? problem)
+    {
         info = default;
         var position = 0;
+        var index = 0;
+        var open = false; // the previous page's last packet goes on
         uint serial = 0;
         uint sequence = 0;
         long granule = -1;
@@ -85,6 +99,9 @@ public static class OggVorbisFile
                 : !first && page.Serial != serial ? $"The page at byte {position} belongs to another logical stream (serial {page.Serial}, not {serial}): multiplexed streams are not supported."
                 : !first && page.Sequence != sequence + 1 ? $"The page at byte {position} has sequence number {page.Sequence}, not {sequence + 1}: a page is missing or out of order."
                 : first && (page.Flags & Continued) != 0 ? "The first page continues a packet: the file is cut at the front."
+                : ((page.Flags & Continued) != 0) != open ? $"The page at byte {position} {(open ? "does not continue" : "continues")} a packet, but the page before {(open ? "leaves one open" : "ends its last one")}."
+                : first && page.Granule != 0 ? $"The first page has granule position {page.Granule}; a page of headers alone has 0."
+                : index == 1 && page.Granule is not (0 or -1) ? $"The second page has granule position {page.Granule}; a page of headers alone has 0."
                 : null;
             if (problem is not null)
             {
@@ -97,7 +114,7 @@ public static class OggVorbisFile
                 return false;
             }
 
-            if (page.Sequence == 1 && ((page.Flags & Continued) != 0 || body.Length < 7 || body[0] != 3 || !body.Slice(1, 6).SequenceEqual(Vorbis)))
+            if (index == 1 && ((page.Flags & Continued) != 0 || body.Length < 7 || body[0] != 3 || !body.Slice(1, 6).SequenceEqual(Vorbis)))
             {
                 problem = "The second page does not start with the Vorbis comment header.";
                 return false;
@@ -117,16 +134,18 @@ public static class OggVorbisFile
             serial = page.Serial;
             sequence = page.Sequence;
             ended = (page.Flags & EndOfStream) != 0;
+            open = page.Segments > 0 ? file[page.BodyStart - 1] == 255 : open;
             position = page.BodyStart + page.BodyLength;
+            index++;
         }
 
         problem = position == 0 ? "The file is empty."
             : !ended ? "The last page does not mark the end of stream: the file is cut short."
+            : open ? "The last page leaves its last packet unfinished: the file is cut short."
             : granule < 0 ? "No page gives a granule position, so the sound's length is unknown."
             : null;
         if (problem is not null)
         {
-            info = default;
             return false;
         }
 
