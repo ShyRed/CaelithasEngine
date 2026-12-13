@@ -118,6 +118,14 @@ float3 relativeOf(TileSample s)
     return ((s.high - eyeHigh.xyz) + (lowOf(s) - eyeLow.xyz) * model1.w) - eyeRest.xyz;
 }
 
+// Whether x orders before y by their bits, x first: the same answer from every Node holding both.
+bool before(float3 x, float3 y)
+{
+    uint3 u = asuint(x);
+    uint3 w = asuint(y);
+    return u.x != w.x ? u.x < w.x : u.y != w.y ? u.y < w.y : u.z < w.z;
+}
+
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
 // MinY, MaxX, MaxY, MinX.
 [shader("vertex")]
@@ -152,13 +160,19 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
     k = (node.info.y & edge) != 0 ? 1.0 : (node.info.z & edge) != 0 ? 0.0 : k;
 
-    // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position).
+    // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
+    // does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
+    // orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
     int di = i & 1;
     int dj = j & 1;
     TileSample a = sampleAt(tile, i - di, j - dj);
     TileSample b = sampleAt(tile, i + di, j + dj);
-    float3 middle = (relativeOf(a) + relativeOf(b)) * 0.5;
-    float3 p = v + ((middle - v) * k);
+    float3 ra = relativeOf(a);
+    float3 rb = relativeOf(b);
+    float3 first = before(rb, ra) ? rb : ra;
+    float3 second = before(rb, ra) ? ra : rb;
+    float3 middle = (first + second) * 0.5;
+    float3 p = (di | dj) == 0 || k == 0.0 ? v : v + ((middle - v) * k);
 
     float3 normal = decodeNormal(own.normal);
     float3 coarseNormal = normalize(decodeNormal(a.normal) + decodeNormal(b.normal));

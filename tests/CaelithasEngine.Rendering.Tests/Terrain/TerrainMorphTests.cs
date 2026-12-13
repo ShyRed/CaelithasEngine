@@ -27,6 +27,22 @@ public sealed class TerrainMorphTests
     [Trait("Category", "Slow")]
     public void Morphed_Nodes_meet_every_neighbour_along_their_shared_edges_for_many_cameras() => MeetAlongSharedEdges(seed: null, iter: 200);
 
+    // Points a hair below a whole metre, whose rest rounds up to the full metre, still land within a step of 2^-16 m
+    // relative to an eye nearby, as ordinary points do.
+    [Theory]
+    [InlineData(-1e-17, -3e-18, -1e-17)]
+    [InlineData(-1e-9, 5.25, 6_371_000.0)]
+    [InlineData(1_234_567.890625, -0.0, -2_500_000.1)]
+    public void Encoded_points_land_within_a_step_of_the_ground(double x, double y, double z)
+    {
+        var unit = TerrainPosition.Unit(6_371_000);
+        var point = new double3(x, y, z);
+        var eye = point + new double3(0.5, -0.75, 0.25);
+        var drawn = TerrainPosition.Relative(TerrainPosition.Sample(point, 0, unit), TerrainPosition.Eye(eye, unit));
+
+        Assert.True(Length(Wide(drawn) - (point - eye)) <= Math.ScaleB(Math.Sqrt(3), -16), $"{point} is drawn at {drawn} from an eye {point - eye} away.");
+    }
+
     private static void MeetAlongSharedEdges(string? seed, long iter)
     {
         var surface = TerrainStreamingTests.Surface();

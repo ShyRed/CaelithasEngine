@@ -51,14 +51,32 @@ internal static class TerrainMorph
         return (new int2(i - di, j - dj), new int2(i + di, j + dj));
     }
 
-    // A vertex of a tile (SurfaceChunk.IndexOf layout) after morphing by factor.
+    // A vertex of a tile (SurfaceChunk.IndexOf layout) after morphing by factor. A vertex that does not move is v itself,
+    // and the targets are summed in the order of their bits, so neighbours facing each other the other way round, across
+    // a cube edge, take the same steps (terrain.slang does the same: drivers may reassociate).
     [HotPath]
     public static float3 Position(ReadOnlySpan<float3> vertices, int i, int j, float factor)
     {
-        var (a, b) = Targets(i, j);
         var v = vertices[SurfaceChunk.IndexOf(i, j)];
-        var middle = (vertices[SurfaceChunk.IndexOf(a.X, a.Y)] + vertices[SurfaceChunk.IndexOf(b.X, b.Y)]) * 0.5f;
+        if (((i | j) & 1) == 0 || factor == 0)
+        {
+            return v;
+        }
+
+        var (a, b) = Targets(i, j);
+        var ra = vertices[SurfaceChunk.IndexOf(a.X, a.Y)];
+        var rb = vertices[SurfaceChunk.IndexOf(b.X, b.Y)];
+        var (first, second) = Before(rb, ra) ? (rb, ra) : (ra, rb);
+        var middle = (first + second) * 0.5f;
         return v + ((middle - v) * factor);
+    }
+
+    // terrain.slang's before: x orders before y by its bits, x first.
+    private static bool Before(float3 x, float3 y)
+    {
+        var (ux, wx) = (BitConverter.SingleToUInt32Bits(x.X), BitConverter.SingleToUInt32Bits(y.X));
+        var (uy, wy) = (BitConverter.SingleToUInt32Bits(x.Y), BitConverter.SingleToUInt32Bits(y.Y));
+        return ux != wx ? ux < wx : uy != wy ? uy < wy : BitConverter.SingleToUInt32Bits(x.Z) < BitConverter.SingleToUInt32Bits(y.Z);
     }
 
     // The edge an odd vertex lies on, if any: an odd vertex lies on at most one.

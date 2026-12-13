@@ -55,7 +55,9 @@ internal static class TerrainPosition
         return ((sample.High - eye.High) + ((low - eye.Low) * eye.LowScale)) - eye.Rest;
     }
 
-    private static uint Low(double rest, double unit) => (uint)(rest * (Fraction / unit));
+    // The fraction in 2^-16 units. A point a hair below a whole unit leaves a rest that rounds up to the full unit; the
+    // clamp keeps it within its own 16 bits, one step short.
+    private static uint Low(double rest, double unit) => (uint)Math.Min(rest * (Fraction / unit), Fraction - 1);
 
     private static float Eye(double value, double unit, out float low, out float rest)
     {
