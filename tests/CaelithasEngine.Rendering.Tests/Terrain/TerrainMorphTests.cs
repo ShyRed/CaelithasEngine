@@ -43,6 +43,30 @@ public sealed class TerrainMorphTests
         Assert.True(Length(Wide(drawn) - (point - eye)) <= Math.ScaleB(Math.Sqrt(3), -16), $"{point} is drawn at {drawn} from an eye {point - eye} away.");
     }
 
+    // The ground textures' coordinates (TerrainDraw.TextureOrigin, as terrain.slang reads them) where two Nodes of a
+    // face meet: a Node's far edge and the next Node's near edge, and a child's corner and its parent's, differ by whole
+    // repeats, so the textures join. Within float rounding of the repeats per sample, at levels from 4 to 20.
+    [Fact]
+    public void Ground_texture_coordinates_differ_by_whole_repeats_where_Nodes_meet()
+    {
+        Gen.Select(Gen.Int[4, 20], Gen.Double[0, 1], Gen.Double[0, 1], Gen.Int[0, 5]).Sample((level, s, t, face) =>
+        {
+            var size = 1 << level;
+            var node = new NodeId(face, level, (int)(s * (size - 2)), (int)(t * (size - 1)));
+            var origin = TerrainDraw.TextureOrigin(node, 6_360_000, 4);
+            var next = TerrainDraw.TextureOrigin(new NodeId(face, level, node.X + 1, node.Y), 6_360_000, 4);
+            var child = TerrainDraw.TextureOrigin(node.Child(3), 6_360_000, 4);
+            var edge = origin.X + (SurfaceChunk.Quads * origin.Z);
+            var tolerance = 1e-3 + (SurfaceChunk.Quads * origin.Z * 1e-6);
+            Assert.True(Whole(edge - next.X, tolerance), $"{node}: its far edge is at {edge}, the next Node's near edge at {next.X}.");
+            Assert.True(Whole(origin.Y - next.Y, tolerance), $"{node}: j origins {origin.Y} and {next.Y}.");
+            var corner = origin + (new float4(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2, 0, 0) * origin.Z);
+            Assert.True(Whole(corner.X - child.X, tolerance) && Whole(corner.Y - child.Y, tolerance), $"{node}: its middle is at {corner}, its child starts at {child}.");
+        });
+
+        static bool Whole(double value, double tolerance) => Math.Abs(value - Math.Round(value)) <= tolerance;
+    }
+
     private static void MeetAlongSharedEdges(string? seed, long iter)
     {
         var surface = TerrainStreamingTests.Surface();

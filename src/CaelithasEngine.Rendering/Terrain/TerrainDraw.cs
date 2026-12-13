@@ -5,6 +5,7 @@ using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe.Surfaces;
@@ -16,10 +17,15 @@ namespace CaelithasEngine.Rendering.Terrain;
 // View's viewport, depth clear and order with everything else. Prepare runs before the Frame acquires its image: it
 // streams each terrain (TerrainStreamer), records every drawn Node and encodes each View's eye (TerrainPosition). Upload runs
 // in the pass before its rendering scope: the Tile Pools' copies and the records into the frame slot's ring. Neither
-// allocates once the arrays and rings have grown.
+// allocates once the arrays and rings have grown. A terrain with a TerrainMaterial whose textures are on the GPU draws with
+// the textured fragment, through a descriptor set per frame slot written in Upload.
 internal sealed unsafe class TerrainDraw : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "terrainFragment", "wireFragment");
+    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "terrainFragment", "wireFragment", "texturedFragment");
+
+    // A TerrainMaterial's textures, and how many terrains per Frame can draw textured.
+    public const int MaterialTextures = 6;
+    public const int MaxTexturedTerrains = 8;
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
@@ -30,6 +36,15 @@ internal sealed unsafe class TerrainDraw : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _fill;
     private readonly VkPipeline _wire;
+    private readonly VkPipeline _textured;
+    private readonly GpuStreaming _streaming;
+    private readonly VkSampler _sampler;
+    private readonly VkDescriptorSetLayout _setLayout;
+    private readonly VkDescriptorPool _setPool;
+    private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Swapchain.FramesInFlight * MaxTexturedTerrains];
+
+    // The material each terrain draws with this Frame, by its index; null for the stand-in colours.
+    private readonly TerrainMaterial?[] _materials = new TerrainMaterial?[MaxTexturedTerrains];
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
@@ -40,7 +55,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
     private int _terrains;
     private bool _disposed;
 
-    public TerrainDraw(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content)
+    public TerrainDraw(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, GpuStreaming streaming)
     {
         if (!shader.Succeeded)
         {
@@ -56,6 +71,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         _content = content;
+        _streaming = streaming;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         fixed (byte* code = shader.Spirv.Span)
@@ -66,15 +82,61 @@ internal sealed unsafe class TerrainDraw : IDisposable
             _module = module;
         }
 
+        // The material: six combined image samplers, one sampler, a set per frame slot and textured terrain.
+        var anisotropic = (gpu.EnabledFeatures & DeviceFeatures.SamplerAnisotropy) != 0;
+        var samplerInfo = new VkSamplerCreateInfo
+        {
+            MagFilter = VkFilter.Linear,
+            MinFilter = VkFilter.Linear,
+            MipmapMode = VkSamplerMipmapMode.Linear,
+            AddressModeU = VkSamplerAddressMode.Repeat,
+            AddressModeV = VkSamplerAddressMode.Repeat,
+            AddressModeW = VkSamplerAddressMode.Repeat,
+            AnisotropyEnable = anisotropic,
+            MaxAnisotropy = anisotropic ? 8f : 1f,
+            MaxLod = 16f,
+        };
+        VkSampler sampler;
+        GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
+        _sampler = sampler;
+        var binding = new VkDescriptorSetLayoutBinding
+        {
+            Binding = 0,
+            DescriptorType = VkDescriptorType.CombinedImageSampler,
+            DescriptorCount = MaterialTextures,
+            StageFlags = VkShaderStageFlags.FragmentBit,
+        };
+        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 1, Bindings = &binding };
+        VkDescriptorSetLayout setLayout;
+        GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
+        _setLayout = setLayout;
+        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = MaterialTextures * _sets.Length };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 1, PoolSizes = &size };
+        VkDescriptorPool setPool;
+        GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &setPool), "vkCreateDescriptorPool");
+        _setPool = setPool;
+        var layouts = stackalloc VkDescriptorSetLayout[_sets.Length];
+        for (var i = 0; i < _sets.Length; i++)
+        {
+            layouts[i] = setLayout;
+        }
+
+        var allocateInfo = new VkDescriptorSetAllocateInfo { DescriptorPool = setPool, DescriptorSetCount = _sets.Length, SetLayouts = layouts };
+        fixed (VkDescriptorSet* sets = _sets)
+        {
+            GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocateInfo, sets), "vkAllocateDescriptorSets");
+        }
+
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
-        _fill = CreatePipeline(cache, sceneFormat, depthFormat, wire: false);
+        _fill = CreatePipeline(cache, sceneFormat, depthFormat, "terrainFragment\0"u8, wire: false);
+        _textured = CreatePipeline(cache, sceneFormat, depthFormat, "texturedFragment\0"u8, wire: false);
         if ((gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
         {
-            _wire = CreatePipeline(cache, sceneFormat, depthFormat, wire: true);
+            _wire = CreatePipeline(cache, sceneFormat, depthFormat, "wireFragment\0"u8, wire: true);
         }
 
         var indices = GridIndices();
@@ -164,13 +226,19 @@ internal sealed unsafe class TerrainDraw : IDisposable
                 streamer.BeginFrame();
             }
 
+            var textured = draw && t < MaxTexturedTerrains && Want(terrain.Material);
+            if (t < MaxTexturedTerrains)
+            {
+                _materials[t] = textured ? terrain.Material : null;
+            }
+
             for (var v = 0; v < views.Count; v++)
             {
                 ref var batch = ref _batches[(v * terrains.Count) + t];
                 batch = default;
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target);
+                    batch = Prepare(terrain, views[v], target, textured ? t : -1);
                 }
             }
 
@@ -186,9 +254,19 @@ internal sealed unsafe class TerrainDraw : IDisposable
     [HotPath]
     public void Upload(VkCommandBuffer commands, int slot)
     {
-        foreach (var terrain in _content.Terrains)
+        var terrains = _content.Terrains;
+        for (var t = 0; t < terrains.Count; t++)
         {
-            terrain.Pool.Record(commands, slot);
+            terrains[t].Pool.Record(commands, slot);
+        }
+
+        // A textured terrain's set, which every View's batch of it binds.
+        for (var t = 0; t < Math.Min(_terrains, MaxTexturedTerrains); t++)
+        {
+            if (_materials[t] is { } material)
+            {
+                UpdateMaterial(_sets[(slot * MaxTexturedTerrains) + t], material);
+            }
         }
 
         ref var ring = ref _rings[slot];
@@ -224,7 +302,17 @@ internal sealed unsafe class TerrainDraw : IDisposable
             var constants = batch.Constants;
             constants.Nodes = ring.Address + (ulong)(batch.First * sizeof(NodeRecord));
             constants.View = viewConstants;
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _fill);
+            if (batch.Material >= 0)
+            {
+                var set = _sets[(slot * MaxTexturedTerrains) + batch.Material];
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _textured);
+                table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
+            }
+            else
+            {
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _fill);
+            }
+
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
             table.vkCmdDrawIndexed.Invoke(commands, IndexCount, batch.Count, 0, 0, 0);
@@ -256,14 +344,18 @@ internal sealed unsafe class TerrainDraw : IDisposable
             table.vkDestroyPipeline.Invoke(_device.Handle, _wire, null);
         }
 
+        table.vkDestroyPipeline.Invoke(_device.Handle, _textured, null);
         table.vkDestroyPipeline.Invoke(_device.Handle, _fill, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+        table.vkDestroyDescriptorPool.Invoke(_device.Handle, _setPool, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _setLayout, null);
+        table.vkDestroySampler.Invoke(_device.Handle, _sampler, null);
         table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
 
     // One View's selection of one terrain, as records in double relative to its camera.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, int material)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -291,6 +383,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
         var options = terrain.Options;
         var detail = eye.Detail(streamer.PixelError, options.MaxLevel);
         var radius = terrain.Surface.Radius;
+        var tileSize = terrain.Material?.TileSize ?? 4;
         var first = _recordCount;
         foreach (var node in drawn)
         {
@@ -300,6 +393,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
             {
                 Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
                 Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
+                Uv = TextureOrigin(node.Node, radius, tileSize),
             };
         }
 
@@ -320,7 +414,70 @@ internal sealed unsafe class TerrainDraw : IDisposable
             },
             first,
             _recordCount - first,
-            terrain.Wireframe);
+            terrain.Wireframe,
+            material);
+    }
+
+    // The ground textures' coordinates at a Node's sample (0, 0), in repeats along the face grid's i and j with whole
+    // repeats taken off, and the repeats per sample step. A face is taken as a quarter of the reference sphere's great
+    // circle long; neighbours on a face differ by whole repeats where they meet, so the textures join without a seam.
+    public static float4 TextureOrigin(NodeId node, double radius, double tileSize)
+    {
+        var repeatsPerFace = radius * Math.PI / 2 / tileSize;
+        var perNode = repeatsPerFace / (1L << node.Level);
+        return new float4((float)Fraction(node.X * perNode), (float)Fraction(node.Y * perNode), (float)(perNode / SurfaceChunk.Quads), 0);
+
+        static double Fraction(double value) => value - Math.Floor(value);
+    }
+
+    // Wants a material's textures at full detail this Frame; whether all of them have at least their tails on the GPU.
+    [HotPath]
+    private bool Want(TerrainMaterial? material)
+    {
+        if (material is null)
+        {
+            return false;
+        }
+
+        var ready = true;
+        for (var i = 0; i < MaterialTextures; i++)
+        {
+            var handle = material[i];
+            if (!handle.IsReady || handle.HasFailed)
+            {
+                ready = false;
+                continue;
+            }
+
+            var texture = handle.Value;
+            _streaming.Want(texture, Math.Max(texture.Width, texture.Height));
+            ready &= texture.IsResident && texture.ArrayLayers == 1 && texture.Header.Faces == 1;
+        }
+
+        return ready;
+    }
+
+    // Points a frame slot's set at the material's textures: each one's most detailed image on the GPU now.
+    [HotPath]
+    private void UpdateMaterial(VkDescriptorSet set, TerrainMaterial material)
+    {
+        var infos = stackalloc VkDescriptorImageInfo[MaterialTextures];
+        for (var i = 0; i < MaterialTextures; i++)
+        {
+            var texture = material[i].Value;
+            var image = texture.Streamed.Exists ? texture.Streamed : texture.Tail;
+            infos[i] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = image.View, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        }
+
+        var write = new VkWriteDescriptorSet
+        {
+            DstSet = set,
+            DstBinding = 0,
+            DescriptorCount = MaterialTextures,
+            DescriptorType = VkDescriptorType.CombinedImageSampler,
+            ImageInfo = infos,
+        };
+        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
     }
 
     private void GrowBatches(int batches) => _batches = new Batch[batches * 2];
@@ -358,9 +515,8 @@ internal sealed unsafe class TerrainDraw : IDisposable
         }
     }
 
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, bool wire)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ReadOnlySpan<byte> fragmentName, bool wire)
     {
-        var fragmentName = wire ? "wireFragment\0"u8 : "terrainFragment\0"u8;
         fixed (byte* vertex = "terrainVertex\0"u8)
         fixed (byte* fragment = fragmentName)
         {
@@ -432,6 +588,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
     {
         public float4 Morph;
         public uint4 Info;
+        public float4 Uv;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
@@ -450,7 +607,8 @@ internal sealed unsafe class TerrainDraw : IDisposable
         public ulong View;
     }
 
-    private readonly record struct Batch(DrawConstants Constants, int First, int Count, bool Wireframe);
+    // Material: the terrain's index for its textured set, or -1 for the stand-in colours.
+    private readonly record struct Batch(DrawConstants Constants, int First, int Count, bool Wireframe, int Material);
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, int records)
     {

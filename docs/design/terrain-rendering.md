@@ -73,6 +73,12 @@ Halving the error about doubles the Nodes near the ground. About a quarter of wh
 
 `GroundCamera` places a `Camera` at `EyeHeight` above `ISurface.Sample` along a direction from the body's centre, looking along `Heading` pitched by `Pitch`. `Walk` moves along the great circle of the heading by the reference sphere's arc, so walking back returns to the start; `Turn` turns left about the local up. No physics: it follows the sampled ground exactly.
 
+## Ground textures
+
+`TerrainInstance.Material` takes a `TerrainMaterial`: a colour texture and a normal map each for shore, flat and steep ground, repeating every `TileSize` metres (4 by default). Each texture streams at full size through `GpuStreaming`, and the ground keeps its flat colours until all six are resident, or if any fails, so a half-loaded material never shows. Up to 8 textured terrains draw at once, each with one descriptor set per frame slot; the push constants did not grow.
+
+Coordinates come from the Node, never from the body position, which floats cannot hold at a planet's size. `TerrainDraw.TextureOrigin` gives each Node the fraction of whole repeats where it starts along its face, so Nodes that meet differ by whole repeats and the tiling has no seams inside a face. Coordinates stay small at every level. Cube faces meet with the pattern turned, which the blend below hides. Each texture is sampled at two scales and blended to break up the repeat. Normal maps are applied along the grid's own directions, taken by central differences in the vertex shader. Weights by height and slope pick shore, flat or steep; snow and the seabed keep their flat colours.
+
 ## Debug View
 
 `TerrainInstance.Wireframe` draws every triangle's edges over the ground, pulled forward by a slope depth bias, tested `GREATER_OR_EQUAL` without depth writes. It needs `fillModeNonSolid`, which the device enables when offered (`DeviceFeatures.FillModeNonSolid`); without it the ground draws as usual.
@@ -85,6 +91,7 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 - CPU, a real terrain Surface and real Generation threads, faking only the upload: streaming draws only resident Nodes that never overlap, integrates at most 8 a Frame and settles on the error target and on the depth an ungated selection reaches; a full pool coarsens selection and evicts the least recently used Node, never one in use or a root.
 - CPU, through the shader's mirror: every vertex two Nodes share is drawn with the same bits by both, morphed, and every snapped odd vertex lies within 2e-6 of its distance of the coarser edge; one pinned camera in the PR suite, 200 random ones `Slow` (CsCheck).
+- CPU: ground texture coordinates differ by whole repeats wherever two Nodes meet, at any level, face and position (CsCheck).
 - CPU: walking keeps the eye at its height above the sampled ground, looking along the heading, and walking back returns (CsCheck).
 - GPU, under synchronization validation: a Scripted Run flies from 2,000 km to the ground and walks, then matches `terrain-ground` and runs a steady Frame without allocating; the wireframe Debug View over a magenta sky shows no sky pixel and matches `terrain-wireframe`.
 

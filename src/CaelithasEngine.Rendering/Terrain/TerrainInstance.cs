@@ -19,6 +19,8 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// </remarks>
 public sealed class TerrainInstance
 {
+    private TerrainMaterial? _material;
+
     internal TerrainInstance(ISurface surface, UniversePosition centre, TerrainOptions options, TerrainStreamer streamer, TilePool pool)
     {
         Surface = surface;
@@ -43,6 +45,19 @@ public sealed class TerrainInstance
     /// <summary>The wireframe Debug View: each triangle's edges drawn over the ground. Needs the device's
     /// <c>fillModeNonSolid</c>; without it the ground is drawn as usual.</summary>
     public bool Wireframe { get; set; }
+
+    /// <summary>Ground textures to draw it with; null keeps the stand-in colours by height and slope.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The material's tile size is not positive.</exception>
+    /// <exception cref="InvalidOperationException">A texture handle is default.</exception>
+    public TerrainMaterial? Material
+    {
+        get => _material;
+        set
+        {
+            value?.Validate();
+            _material = value;
+        }
+    }
 
     /// <summary>What it streamed and drew in the last Frame.</summary>
     public TerrainStats Stats => Streamer.Stats;
