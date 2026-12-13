@@ -1,6 +1,6 @@
 # M2 plan: A world to stand on
 
-Status: in progress; slices 1a, 1b, 1c, 2, 3, 4, 7, 8a, 8b, 12, 13 and 16 done; 5, 9, 10, 14 and 17 next · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; slices 1a, 1b, 1c, 2, 3, 4, 5, 7, 8a, 8b, 9, 12, 13, 14 and 16 done; 10 and 17 in review; 6, 11 and 15 next · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -137,8 +137,10 @@ Where research shows a better approach than a design doc, the slice named here u
 **Slice details:**
 - [m2-slices.md](m2-slices.md): slices 1a to 2.
 - [m2-slices-universe.md](m2-slices-universe.md): slices 3 to 6.
-- [m2-slices-assets.md](m2-slices-assets.md): slices 7 to 11, including 8a and 8b.
-- [m2-slices-rendering.md](m2-slices-rendering.md): slices 12 to 20.
+- [m2-slices-assets.md](m2-slices-assets.md): slices 7 to 8b.
+- [m2-slices-import.md](m2-slices-import.md): slices 9 to 11.
+- [m2-slices-rendering.md](m2-slices-rendering.md): slices 12 to 16.
+- [m2-slices-sky.md](m2-slices-sky.md): slices 17 to 20.
 
 ## Not in M2
 
