@@ -207,8 +207,8 @@ jobs:
           CAELITHAS_APP_LOCKFILE="$game/packages.lock.json" \
             dotnet test --project tests/CaelithasEngine.Architecture.Tests -c Release -- --filter-method "*AppOutput_Holds_EveryNoticeAndEngineAsset"
       # A cooked Pack loads at run time in the NativeAOT Game: the sample's Pack beside the executable, then a Scripted Run
-      # on lavapipe under validation that plays the morning until its terrain, ground textures, model, stars and exposure
-      # settle, and ends once the avocado's mesh and every level of its base colour are resident on the GPU
+      # on lavapipe under validation that plays the morning for 30 Frames (lavapipe draws about one a second at 1280 x 720)
+      # and ends once the avocado's mesh and every level of its base colour are resident on the GPU
       # (docs/design/gpu-upload.md). The LFS cache is the lfs-assets job's, so it costs no extra download.
       - if: runner.os == 'Linux'
         run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
@@ -232,7 +232,7 @@ jobs:
         shell: bash
         run: |
           xvfb-run -a artifacts/aot/CaelithasKingdoms.Game/CaelithasKingdoms.Game --validation \
-            --expect-focus Play --press Key/Enter --settle \
+            --expect-focus Play --press Key/Enter --wait 30 \
             --expect-resident props/avocado/avocado.mesh --expect-resident props/avocado/avocado.image0.ktx2 \
             --quit --timeout 300 2>&1 | tee aot-pack.log
           grep -q "Reading Assets from the Pack" aot-pack.log

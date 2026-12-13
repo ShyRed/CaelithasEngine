@@ -139,10 +139,11 @@ internal sealed class DawnScene : IFrameSystem
 
         var centre = new UniversePosition(_body, default);
         _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
-        // The default 8 px error at 1080p and above; less in shorter windows, whose projection scale would otherwise
-        // stop refinement above the eye (docs/design/terrain-rendering.md, "Level of detail and pool size").
-        var pixels = Math.Max(1, renderer.MainSwapchain.Extent.Y);
-        var pixelError = Math.Min(8, 8.0 * pixels / 1080);
+        // The default 8 px error, or less in short windows: selection stops refining above the eye once the projection
+        // scale falls below about 50 per pixel of error (docs/design/terrain-rendering.md, "Level of detail and pool
+        // size"), so keep it at 60 or more.
+        var scale = Math.Max(1, renderer.MainSwapchain.Extent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
+        var pixelError = Math.Min(8, scale / 60);
         _terrain = renderer.AddTerrain(world.Ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError });
         _terrain.Material = new TerrainMaterial
         {

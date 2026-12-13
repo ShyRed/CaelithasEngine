@@ -28,8 +28,8 @@ internal sealed class DawnFeature : Feature
     // --settle: holds Universe Time while the terrain streams and the ground textures, the model and the stars arrive,
     // then while the exposure closes on what it meters, and lets it run again. Screenshots after it see the same Frame
     // on any machine. Held still, the scene meters one target, which adaptation nears exponentially with a time
-    // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame at 30 Frames a second leaves the
-    // EV within about 0.005 of it, under one step of 255, however long streaming took.
+    // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame leaves the EV within
+    // 0.0001 · 1.5 s / Frame time of it, 0.0015 EV at the Scripted Run's 10 Frames a second, however long streaming took.
     private sealed class SettleStep(GameContext game, DawnScene scene) : IScriptedStep
     {
         private const double StillStep = 0.0001;
