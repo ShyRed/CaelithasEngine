@@ -17,7 +17,7 @@ Split out of [procedural.md](procedural.md), which keeps the Generator contract.
 | Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates and erosion come later |
 | Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
 | Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
-| Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame (below) |
+| Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame; the cache helps a steady camera most, not a teleport (below) |
 | Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, float vertices relative to a double origin | A Node a few metres wide keeps millimetres on a 6,000 km body |
 | Generation | `SurfaceChunkScheduler` on its own `StreamingScheduler`: below-normal threads, priority −distance, cancellable | Nearest first; never starves the tick |
 | Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Slice 15 uploads within it |
@@ -46,7 +46,7 @@ They come from a random search refined by hill climbing, not a proof. A property
   - the Taylor bound: the octave sampled at the centre, the summed gradient times the chord, plus `MaxCurvature · r² / 2`;
   - `MaxValue · amplitude`, without sampling.
 
-  Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by half a float ulp, because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
+  Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by about one float ulp of the height (`|h| · 2⁻²³`, plus 1 nm), because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
 - **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, so neighbours agree on shared edges.
 - **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share below 0 as water, and albedo 0.25 for land or 0.06 for water by that share.
 
@@ -77,12 +77,14 @@ These come in later Versions. Everything that decides collision or gameplay stay
 - `Request(node, distance)` queues a build at priority `−distance`. Asking again moves the request.
 - The build is the request's decode stage. A worker gets only the Node and a buffer, and `ISurface.Build` is pure.
 - `Cancel(node)` withdraws the request, whether queued, building or built. A cancelled Surface Chunk never reaches the sink. A cancelled build that is still running gives its buffer back once its `Cancelled` callback runs.
-- `Integrate(sink)` hands finished chunks to an `ISurfaceChunkSink` until 1 ms (measured on a `TimeProvider`) or 8 chunks.
+- `Integrate(sink)` hands finished chunks to an `ISurfaceChunkSink` until 1 ms (measured on a `TimeProvider`) or 8 chunks. The budget must be above zero, and the first chunk of a call always fits. A sink that throws still gets its buffer back, and the exception reaches the caller.
+- A build that throws is logged once, at Error, and its Node is not built again: `Request` returns false and `HasFailed` is true until `Cancel` forgets the failure. `Stats` shows the underlying `StreamingScheduler`'s counts.
 
 All members belong to the owner thread, and requesting, cancelling and integrating allocate nothing. Tests cover:
 
 - nearest-first order, with a request moved while queued;
 - cancels in all three states, with every buffer returned;
+- a build or sink that throws, with the buffer returned and the failed Node built once;
 - the budget, on a fake clock;
 - zero allocation.
 
@@ -90,7 +92,7 @@ All members belong to the owner thread, and requesting, cancelling and integrati
 
 Slice 13's 0.2 ms budget for `Surface.Select20Levels` had about 2 % headroom, with a Bench sphere whose `Bounds` cost almost nothing. A terrain `Bounds` costs 0.53 µs, because it samples about 20 octaves with gradients. About 5,300 Nodes are visited per selection, so an uncached selection took 1.69 ms.
 
-The fix is the cache in [universe-surfaces.md](universe-surfaces.md#selection), not culling. A camera that moves a little between Frames then pays only for Nodes it has not seen. Horizon and frustum demotion remain open there.
+The fix is the cache in [universe-surfaces.md](universe-surfaces.md#selection), not culling. A camera then pays only for Nodes it has not seen, so the cost depends on its speed. A steady camera takes 162 µs. One moving 20 m per Frame takes about 220 µs, which is over budget. A teleport takes 1.6 ms. Horizon and frustum demotion remain open there.
 
 ## Costs
 
@@ -100,11 +102,12 @@ Bench `--compare origin/main`, 3 alternating rounds, on a machine shared with ot
 | --- | --- | --- |
 | `Surface.Select20Levels`, terrain, cached (main: bare sphere, uncached) | 162 µs (main 191 µs) | 0 B |
 | `Surface.Select20LevelsBare` (cached) | 159 µs | 0 B |
+| `Surface.SelectMoving` (20 m per Frame; later, plain run) | 223 µs | 0 B |
 | `Surface.SelectAfterTeleport` (nothing cached) | 1.60 ms | 0 B |
 | `Surface.BuildChunk` (67² samples, 20 octaves) | 3.41 ms | 0 B |
 | `Surface.TerrainBounds` | 533 ns | 0 B |
 
-A Surface Chunk costs about 0.76 µs per sample, about 38 ns per octave with its gradient. Two threads build about 580 Surface Chunks a second.
+`Surface.SelectMoving` was added after the review, in a plain run where the cached selection read 176 µs and the teleport 1.73 ms. A Surface Chunk costs about 0.76 µs per sample, about 38 ns per octave with its gradient. Two threads build about 580 Surface Chunks a second.
 
 ## Gotchas
 
