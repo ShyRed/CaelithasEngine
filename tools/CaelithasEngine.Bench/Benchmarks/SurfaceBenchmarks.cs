@@ -1,4 +1,6 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Bench.Benchmarks;
@@ -6,18 +8,21 @@ namespace CaelithasEngine.Bench.Benchmarks;
 /// <summary>
 /// One Detail Level selection over 20 levels for a camera 2 m above a 6,000 km body: 1080p, a 60° vertical field of
 /// view, 4 px of screen-space error, the whole sphere covered (about 3,700 Nodes). Each invoke moves the camera a
-/// metre, so nothing carries over between invokes. The slice-13 budget is 0.2 ms and no allocation.
+/// metre, cycling through 64 positions. The slice-13 budget is 0.2 ms and no allocation.
 /// </summary>
-internal sealed class SurfaceSelect20Levels : Benchmark
+/// <remarks><c>Surface.Select20Levels</c> selects on the terrain Surface, whose <see cref="ISurface.Bounds"/> samples
+/// noise; <c>Surface.Select20LevelsBare</c> on a bare sphere whose bounds cost almost nothing, to show what the selector
+/// itself costs.</remarks>
+internal sealed class SurfaceSelect20Levels(bool terrain) : Benchmark
 {
     private const double Radius = 6.0e6;
 
     private readonly DetailSelector _selector = new(capacity: 8192);
-    private readonly ReliefSurface _surface = new();
-    private double3 _direction;
+    private readonly ISurface _surface = terrain ? Terrain(Radius) : new ReliefSurface();
+    private double3 _below;
     private int _step;
 
-    public override string Name => "Surface.Select20Levels";
+    public override string Name => terrain ? "Surface.Select20Levels" : "Surface.Select20LevelsBare";
 
     public int Selected { get; private set; }
 
@@ -25,15 +30,20 @@ internal sealed class SurfaceSelect20Levels : Benchmark
     {
         var random = context.Random();
         var direction = new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5);
-        _direction = direction / Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y) + (direction.Z * direction.Z));
+        direction /= Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y) + (direction.Z * direction.Z));
+        _below = direction * (Radius + _surface.Sample(direction).Height + 2);
     }
 
     public override void Invoke()
     {
-        var camera = (_direction * (Radius + 2)) + new double3(0, _step++ & 63, 0);
+        var camera = _below + new double3(0, _step++ & 63, 0);
         var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError: 4, maxLevel: 20);
         Selected = _selector.Select(_surface, view).Length;
     }
+
+    /// <summary>The default terrain Recipe on a body of <paramref name="radius"/> metres.</summary>
+    internal static TerrainSurface Terrain(double radius) =>
+        new TerrainGenerator().Generate(new TerrainRecipe { Seed = Seed.From(7), Radius = radius }, new GenContext(new GenScratch(0)));
 
     /// <summary>A bare sphere whose height bounds shrink with the Node, as terrain's do.</summary>
     private sealed class ReliefSurface : ISurface
@@ -57,4 +67,76 @@ internal sealed class SurfaceSelect20Levels : Benchmark
 
         public SurfaceSample Sample(double3 direction) => new(0, direction);
     }
+}
+
+/// <summary>
+/// Builds one terrain Surface Chunk: 67 × 67 heights, normals and vertices from 20 octaves of noise, on a 6,000 km body.
+/// Each invoke builds the next of 64 level-16 Nodes along a face.
+/// </summary>
+internal sealed class SurfaceBuildChunk : Benchmark
+{
+    private readonly TerrainSurface _surface = SurfaceSelect20Levels.Terrain(6.0e6);
+    private readonly SurfaceChunk _chunk = new();
+    private int _step;
+
+    public override string Name => "Surface.BuildChunk";
+
+    public override void Setup(BenchContext context)
+    {
+    }
+
+    public override void Invoke() => _surface.Build(new NodeId(2, 16, 30_000 + (_step++ & 63), 20_000), _chunk);
+}
+
+/// <summary>
+/// A Detail Level selection on the terrain Surface after a teleport: each invoke puts the camera 2 m above a new ground
+/// point, one of 64 spread over the body, so the selector has cached almost none of the Nodes. The worst Frame, not the
+/// usual one; same view as <see cref="SurfaceSelect20Levels"/>.
+/// </summary>
+internal sealed class SurfaceSelectAfterTeleport : Benchmark
+{
+    private const double Radius = 6.0e6;
+
+    private readonly DetailSelector _selector = new(capacity: 8192);
+    private readonly TerrainSurface _surface = SurfaceSelect20Levels.Terrain(Radius);
+    private readonly double3[] _cameras = new double3[64];
+    private int _step;
+
+    public override string Name => "Surface.SelectAfterTeleport";
+
+    public int Selected { get; private set; }
+
+    public override void Setup(BenchContext context)
+    {
+        var random = context.Random();
+        for (var i = 0; i < _cameras.Length; i++)
+        {
+            var direction = new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5);
+            direction /= Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y) + (direction.Z * direction.Z));
+            _cameras[i] = direction * (Radius + _surface.Sample(direction).Height + 2);
+        }
+    }
+
+    public override void Invoke()
+    {
+        var view = DetailView.Perspective(_cameras[_step++ & 63], viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError: 4, maxLevel: 20);
+        Selected = _selector.Select(_surface, view).Length;
+    }
+}
+
+/// <summary>One terrain <see cref="ISurface.Bounds"/> query on a level-16 Node, as selection makes thousands of.</summary>
+internal sealed class SurfaceTerrainBounds : Benchmark
+{
+    private readonly TerrainSurface _surface = SurfaceSelect20Levels.Terrain(6.0e6);
+    private int _step;
+
+    public override string Name => "Surface.TerrainBounds";
+
+    public double Max { get; private set; }
+
+    public override void Setup(BenchContext context)
+    {
+    }
+
+    public override void Invoke() => Max = _surface.Bounds(new NodeId(2, 16, 30_000 + (_step++ & 63), 20_000)).Max;
 }
