@@ -9,44 +9,37 @@ public sealed class ExposureMeterTests
 {
     // A Frame drawn at EV100 10 whose pixels are grey, some of them far brighter or darker. The trimmed mean ignores a
     // sun disc in the brightest 5% and everything below the brightest quarter, such as unlit ground, and the metered EV
-    // puts the mean at Middle Grey: one stop above it asks for one more EV. Within 0.12 EV: trimming a pixel split between
-    // two bins leans towards one of them, by less than a bin (0.16 EV).
+    // puts the mean at Middle Grey: one stop above it asks for one more EV, and a compensation of +1 one less. The clamp
+    // bounds the result, and a Frame with only black or broken pixels meters nothing. Within 0.12 EV: trimming
+    // a pixel split between two bins leans towards one of them, by less than a bin (0.16 EV).
     [Theory]
-    [InlineData(new[] { 100 }, new double[] { 0 }, 10.0)]
-    [InlineData(new[] { 100 }, new double[] { 1 }, 11.0)]
-    [InlineData(new[] { 96, 4 }, new double[] { -2, 14 }, 8.0)]
-    [InlineData(new[] { 8, 92 }, new double[] { -12, 3 }, 13.0)]
-    [InlineData(new[] { 50, 50 }, new double[] { -1, 1 }, 11.0)]
-    public void The_meter_puts_the_trimmed_mean_at_Middle_Grey(int[] counts, double[] stopsFromGrey, double expectedEv)
+    [InlineData(new[] { 100 }, new double[] { 0 }, 0.0, 10.0)]
+    [InlineData(new[] { 100 }, new double[] { 1 }, 0.0, 11.0)]
+    [InlineData(new[] { 96, 4 }, new double[] { -2, 14 }, 0.0, 8.0)]
+    [InlineData(new[] { 8, 92 }, new double[] { -12, 3 }, 0.0, 13.0)]
+    [InlineData(new[] { 50, 50 }, new double[] { -1, 1 }, 0.0, 11.0)]
+    [InlineData(new[] { 100 }, new double[] { 0 }, 1.0, 9.0)]
+    [InlineData(new[] { 100 }, new double[] { 25 }, 0.0, 15.0)]
+    [InlineData(new[] { 100 }, new double[] { -25 }, 0.0, 5.0)]
+    [InlineData(new int[0], new double[0], 0.0, null)]
+    public void The_meter_puts_the_trimmed_mean_at_Middle_Grey_within_the_clamp(int[] counts, double[] stopsFromGrey, double compensation, double? expectedEv)
     {
         var histogram = new uint[ExposureMeter.Bins];
         for (var i = 0; i < counts.Length; i++)
         {
-            ExposureMeter.Add(histogram, ExposureMeter.MiddleGrey * Math.Pow(2, stopsFromGrey[i]), (uint)counts[i]);
+            Count(histogram, ExposureMeter.MiddleGrey * Math.Pow(2, stopsFromGrey[i]), (uint)counts[i]);
         }
 
-        // Black pixels (an empty View, say) are never metered.
-        ExposureMeter.Add(histogram, 0, 1_000_000);
+        // Black pixels (an empty View, say) and NaN or infinite ones are never metered.
+        Count(histogram, 0, 1_000_000);
+        Count(histogram, double.NaN, 1_000);
+        Count(histogram, double.PositiveInfinity, 1_000);
 
-        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, new AutoExposure { MinEv100 = -20, MaxEv100 = 30 }, out var metered));
-        Assert.Equal(expectedEv, metered, 0.12);
-    }
-
-    [Fact]
-    public void A_black_Frame_meters_nothing_and_the_clamp_bounds_any_other()
-    {
-        var histogram = new uint[ExposureMeter.Bins];
-        ExposureMeter.Add(histogram, 0, 500);
-        var settings = new AutoExposure { MinEv100 = -2, MaxEv100 = 4, Compensation = 1 };
-        Assert.False(ExposureMeter.TryMeter(histogram, 10, settings, out _));
-
-        ExposureMeter.Add(histogram, ExposureMeter.MiddleGrey, 10);
-        Assert.True(ExposureMeter.TryMeter(histogram, 10, settings, out var metered));
-        Assert.Equal(4, metered);
-        Assert.True(ExposureMeter.TryMeter(histogram, -10, settings, out metered));
-        Assert.Equal(-2, metered);
-        Assert.True(ExposureMeter.TryMeter(histogram, 2, settings, out metered));
-        Assert.Equal(1, metered, 0.12);   // compensation +1 is one stop brighter: one EV lower
+        // Out of range values fall into the end bins: 25 stops either way meters 9 to 11 stops off, so the clamp bites.
+        var settings = new AutoExposure { MinEv100 = 5, MaxEv100 = 15, Compensation = compensation };
+        var meters = ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, out var metered);
+        Assert.Equal(expectedEv is not null, meters);
+        Assert.Equal(expectedEv ?? 0, metered, 0.12);
     }
 
     // Adapting is frame-rate independent: one step of t1 + t2 lands where a step of t1 then one of t2 does. It moves
@@ -85,5 +78,36 @@ public sealed class ExposureMeterTests
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{from} to {to} EV100: {taken} Frames at 60 Hz");
         Assert.InRange(taken, frames - 10, frames);
+    }
+
+    // Counts pixels of a pre-exposed luminance into the histogram as exposure.slang's count does, so the meter can be
+    // fed scenes headless. The GPU tests check the shader end to end through the metered exposure.
+    private static void Count(Span<uint> histogram, double luminance, uint pixels)
+    {
+        if (!double.IsFinite(luminance) || !(luminance > 0))
+        {
+            histogram[0] += pixels * ExposureMeter.Weight;
+            return;
+        }
+
+        // Bin i's centre is MinLog2 + (i - 0.5) bins.
+        const double BinWidth = (ExposureMeter.MaxLog2 - ExposureMeter.MinLog2) / (ExposureMeter.Bins - 1);
+        var x = ((Math.Log2(luminance) - ExposureMeter.MinLog2) / BinWidth) + 0.5;
+        if (x <= 1)
+        {
+            histogram[1] += pixels * ExposureMeter.Weight;
+            return;
+        }
+
+        if (x >= ExposureMeter.Bins - 1)
+        {
+            histogram[ExposureMeter.Bins - 1] += pixels * ExposureMeter.Weight;
+            return;
+        }
+
+        var bin = (int)Math.Floor(x);
+        var upper = (uint)Math.Round((x - bin) * ExposureMeter.Weight);
+        histogram[bin] += pixels * (ExposureMeter.Weight - upper);
+        histogram[bin + 1] += pixels * upper;
     }
 }

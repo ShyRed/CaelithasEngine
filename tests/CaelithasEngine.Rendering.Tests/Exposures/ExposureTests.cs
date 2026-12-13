@@ -75,10 +75,13 @@ public sealed class ExposureTests : IDisposable
     }
 
     // The Dawn sample's morning over a generated terrain, auto exposed: the rise search's place at 40 degrees north, where a
-    // 5-degree moon rises an hour before the sun. Night is an hour before moonrise, looking where the moon will rise: the
-    // stars and the glow over a black ground. Moonrise is 10 minutes after it, in nautical twilight. Sunrise is 8 minutes
-    // after the sun's limb clears the horizon. The clamp keeps night at EV100 -4, as the night golden, and the sun is the
-    // only white: AgX takes every other pixel below paper white's clip.
+    // 5-degree moon rises at least three hours before the sun. Night is an hour before moonrise, looking where the moon
+    // will rise: the stars and the glow over a black ground. Moonrise is 40 minutes after it, the moon clear of the ridges.
+    // Sunrise is 8 minutes after the sun's limb clears the horizon. Night and moonrise start on the EV100 -4 clamp and stay
+    // there, so the meter asks for -4 or less: those goldens show the clamp, not a metered value, as the night golden does.
+    // Sunrise meters from 10 to 12.96. "The sun not clipping" is read as: only the sun's splat clips, inside a 17 px box,
+    // and AgX keeps every other pixel below paper white's clip. Far ridges come out paler than near ones (aerial
+    // perspective); only the goldens show that.
     [Theory]
     [InlineData("night")]
     [InlineData("moonrise")]

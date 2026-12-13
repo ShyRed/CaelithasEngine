@@ -6,7 +6,7 @@ namespace CaelithasEngine.Rendering.Exposures;
 // fills it, and adapting the EV100 towards the metered one. Pure functions of their inputs; nothing allocates.
 //
 // The histogram counts pre-exposed luminance, Y = 0.2126 R + 0.7152 G + 0.0722 B of the Scene Target, by log2: bin 0
-// holds black (never metered), and bins 1 to 127 have their centres evenly from MinLog2 to MaxLog2. A pixel splits its
+// holds black, NaN and infinity (never metered), and bins 1 to 127 have their centres evenly from MinLog2 to MaxLog2. A pixel splits its
 // Weight between the two bins whose centres it lies between, in proportion, so the mean of bin centres is its exact log2
 // luminance: a scene of a few flat colours meters without the bin-edge jumps that would make the exposure hunt.
 // Values outside fall into the end bins. Pre-exposed values sit near Middle Grey whatever the exposure, so the fixed
@@ -25,36 +25,8 @@ internal static class ExposureMeter
     // exponential transition distance).
     public const double Transition = 1.5;
 
+    // Bin i's centre is MinLog2 + (i - 0.5) BinWidth.
     private const double BinWidth = (MaxLog2 - MinLog2) / (Bins - 1);
-
-    // Counts pixels of a pre-exposed luminance into the histogram, as exposure.slang does: the CPU twin.
-    public static void Add(Span<uint> histogram, double luminance, uint pixels)
-    {
-        if (!(luminance > 0))
-        {
-            histogram[0] += pixels * Weight;
-            return;
-        }
-
-        // Bin i's centre is MinLog2 + (i - 0.5) BinWidth.
-        var x = ((Math.Log2(luminance) - MinLog2) / BinWidth) + 0.5;
-        if (x <= 1)
-        {
-            histogram[1] += pixels * Weight;
-            return;
-        }
-
-        if (x >= Bins - 1)
-        {
-            histogram[Bins - 1] += pixels * Weight;
-            return;
-        }
-
-        var bin = (int)Math.Floor(x);
-        var upper = (uint)Math.Round((x - bin) * Weight);
-        histogram[bin] += pixels * (Weight - upper);
-        histogram[bin + 1] += pixels * upper;
-    }
 
     // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
     // compensation, within the clamp. False when it has no lit pixel.
