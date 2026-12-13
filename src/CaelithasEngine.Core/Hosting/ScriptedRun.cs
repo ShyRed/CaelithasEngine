@@ -66,8 +66,8 @@ public interface IScriptedStep
 /// Dedicated Server before each Tick, on the Authority thread. Steps run in command-line order, one at a time; a step
 /// that finishes lets the next start in the same Frame. Core gives <c>--wait N</c> (Frames, or Ticks without a client),
 /// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>; as the last step it may stop the
-/// app itself, as a menu's Quit does, and passes), <c>--hold Key/W</c> and <c>--release Key/W</c> (down from the next Frame
-/// until the release, to walk or steer for a number of Frames), <c>--quit</c> (the last step:
+/// app itself, as a menu's Quit does, and passes), <c>--hold Key/W</c> and <c>--release Key/W</c> (down from the Frame
+/// the step runs before until the release, to walk or steer for a number of Frames), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
 /// the app's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
 /// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). Features add their own in <c>Start</c>, such
@@ -408,7 +408,8 @@ public sealed partial class ScriptedRun
         }
     }
 
-    // --hold and --release: the input goes down (or up) in the next Frame and stays so; done once that reached the Actions.
+    // --hold and --release: the input goes down (or up) in the Frame the step runs before and stays so; done once that
+    // reached the Actions.
     private sealed class HoldStep(ScriptedInput script, DeviceInput input, bool down) : IScriptedStep
     {
         private long _deliveredBy = -1;
