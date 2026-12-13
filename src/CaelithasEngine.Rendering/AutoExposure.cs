@@ -27,8 +27,8 @@ public sealed record AutoExposure
     /// <summary>The darkest exposure, as the most light it lets in: keeps nights dark. -6 by default, darker than a full moon's -3.</summary>
     public double MinEv100 { get; init; } = -6;
 
-    /// <summary>The brightest exposure: 16 by default, a little past full sun on snow.</summary>
-    public double MaxEv100 { get; init; } = 16;
+    /// <summary>The brightest exposure: 17 by default, a stop past full sun on snow.</summary>
+    public double MaxEv100 { get; init; } = 17;
 
     /// <summary>Stops brighter than metered: +1 lets in twice the light. 0 by default.</summary>
     public double Compensation { get; init; }
