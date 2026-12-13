@@ -29,6 +29,7 @@ internal static class BenchmarkCatalog
         new FrameConversionTick(perEntity: true),
         new SurfaceSelect20Levels(terrain: true),
         new SurfaceSelect20Levels(terrain: false),
+        new SurfaceSelectMoving(),
         new SurfaceSelectAfterTeleport(),
         new SurfaceBuildChunk(),
         new SurfaceTerrainBounds(),
