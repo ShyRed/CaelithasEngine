@@ -63,12 +63,20 @@ _Avoid_: cell (S2's word), quad, patch, tile
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
 **Star Id**:
-A star's address in a Galaxy: its Sector and its index there. The star's Seed comes from it, so the star in the sky and its Star System are the same, and a save stores only the Star Id and the Generator Version.
+A star's address in a Galaxy: its Sector and its index there, which names its Star Tier. The star's Seed comes from it, so the star in the sky and its Star System are the same, and a save stores only the Star Id and the Generator Version.
 _Avoid_: star index (alone), catalogue number
 
 **Stellar Population**:
 What kind of star a Seed gives: a mass from the initial mass function and an age, so stars that have outlived the main sequence come out as giants, white dwarfs and remnants. Star Systems and the Galaxy share it.
 _Avoid_: star distribution, IMF (that is only the masses)
+
+**Star Tier**:
+The stars of a Stellar Population whose brightest visual luminosity falls in one band, each band twice as bright as the one below. A Galaxy draws each Star Tier on its own, so a sky visits only the Tiers bright enough to show at each distance.
+_Avoid_: luminosity class (that is the spectroscopic one), magnitude bin, layer
+
+**Sector Block**:
+A cube of Sectors, a power of two on each edge, over which one Star Tier's stars are drawn: bigger for brighter Tiers, one Sector for the faintest.
+_Avoid_: cell, chunk, super-sector, octree node
 
 **Habitable Zone**:
 The range of distances from a star where a planet can hold liquid water, from the runaway greenhouse limit to the maximum greenhouse limit (Kopparapu).
@@ -77,6 +85,10 @@ _Avoid_: Goldilocks zone, HZ (in prose)
 **Sky Object**:
 Anything seen from far enough away that it renders as a point or disc of light. Every star in the night sky is a real Star System that can be visited.
 _Avoid_: skybox, backdrop
+
+**Glow Tile**:
+A Sky Object holding the summed light, in one texel of a cube map around the observer, of the stars too faint to draw as points: together they are the band of the Galaxy.
+_Avoid_: skybox, background stars, nebula
 
 ## Procedural content
 

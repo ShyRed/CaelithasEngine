@@ -14,8 +14,13 @@ namespace CaelithasEngine.Universe.Systems;
 public readonly record struct StarId(long3 Sector, int Index)
 {
     /// <summary>The star's Seed in the Galaxy of <paramref name="galaxy"/>: the same for the Galaxy's sky and its Star System.</summary>
-    public Seed SeedIn(Seed galaxy) =>
-        galaxy.Derive("star").At(unchecked((ulong)Sector.X)).At(unchecked((ulong)Sector.Y)).At(unchecked((ulong)Sector.Z)).At(unchecked((uint)Index));
+    public Seed SeedIn(Seed galaxy) => SeedFrom(StarRoot(galaxy), Sector.X, Sector.Y, Sector.Z, Index);
+
+    // The Galaxy's root for star Seeds, which a sky query takes once and reuses for every star.
+    internal static Seed StarRoot(Seed galaxy) => galaxy.Derive("star");
+
+    internal static Seed SeedFrom(Seed root, long x, long y, long z, int index) =>
+        root.At(unchecked((ulong)x)).At(unchecked((ulong)y)).At(unchecked((ulong)z)).At(unchecked((uint)index));
 }
 
 /// <summary>The input of <see cref="StarSystemGenerator"/>: the Galaxy's Seed, the star's id, and what the game asks of the Star System.</summary>

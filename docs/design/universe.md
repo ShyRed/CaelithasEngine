@@ -10,7 +10,7 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 | --- | --- | --- |
 | Positions, frames, time, Zones | `UniversePosition` (frame + `double3`, Sectors at Galaxy scale), the frame chain from the root to Zones, `long` microsecond Universe Time, Zones of 2 km core: [universe-frames.md](universe-frames.md) | One double cannot span a Galaxy ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)); one Authority simulates players on different bodies |
 | Rails | Kepler orbits as a pure function of Universe Time, physical or pinned, Danby's solver and `DetMath`: [universe-rails.md](universe-rails.md) | Warp, saves and multiplayer agree for free ([ADR 0006](../adr/0006-pure-deterministic-generators.md), [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
-| Galaxy | One Seed, per-Sector integer hash, density from disc, bulge and arms | Every star is visitable; nothing stored |
+| Galaxy | One Seed; discs, bulge and arms as a density; stars drawn per Star Tier over Sector Blocks; a sky of 16-byte Sky Objects in lux: [universe-galaxy.md](universe-galaxy.md) | Every star is visitable; nothing stored; the sky shows the stars a Sector holds |
 | Real stars | Only through the `StarCatalog` data-pack seam | Catalog licences clash with MIT ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)) |
 | Star System placement | Home and moon first with up to 16 seeded attempts per failing check, then planets spaced 10 to 20 mutual Hill radii; Pins win and checks report: [universe-systems.md](universe-systems.md) | Art direction (a moon filling the sky) without breaking determinism ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | Surface | `ISurface`: Node-based on S2's cube-sphere, one plug-in per body (implementations in Procedural), same data feeds render, physics and gameplay, including the liquid layer. Mapping, Nodes and Detail Level selection: [universe-surfaces.md](universe-surfaces.md) | Visuals and collision can never disagree |
@@ -34,9 +34,7 @@ Moved to [universe-rails.md](universe-rails.md): the Kepler solver, physical and
 
 ### Galaxy generation
 
-`GalaxyGenerator` is a Generator (Core's `Generator<TRecipe, TOutput>` framework) whose Recipe is the galaxy seed plus shape parameters. Per Sector: `seed = hash64(galaxySeed, sx, sy, sz)`, counter-based RNG, integer arithmetic only. Star count is Poisson from density: exponential disc plus bulge plus log-spiral arm modulation, tuned to ~0.004 stars per ly³ near the Sun. Mass from a Kroupa IMF; luminosity, temperature and colour from main-sequence relations (cited in code). A star's id is `(sector, index)`; `StarSystemGenerator` takes that id and a `GenVersion`, so saves store only the id.
-
-**Sky Object queries** are what the renderer consumes: `GalaxySky.Query(position, magnitudeLimit, Span<SkyObject>)` returns direction, absolute magnitude and colour; the renderer derives apparent magnitude. Sectors inside the limit radius are enumerated nearest first; far Sectors return aggregated glow tiles (direction, summed flux, colour). Default cut: apparent magnitude 6.5 for point stars, adaptive. Stars are never placed at true distance; Orbital Bodies in the current Star System come from Rails instead. A `StarCatalog` pack may override a Sector's stars.
+Moved to [universe-galaxy.md](universe-galaxy.md): the Galaxy's shape, Star Tiers and Sector Blocks, photometry and dust, the sky query, glow tiles and the colour table. In short: `GalaxyGenerator` draws a Sector's stars from the density, a Star Id `(sector, tier · 2^24 + j)` names each, and `StarSystemGenerator` builds the same star from that Id, so saves store only the Id and the Generator Version. `GalaxySky.Query(position, magnitudeLimit, Span<SkyObject>)` returns glow tiles, then each star brighter than the limit as a direction, log₁₀ lux after dust and a colour index, so the renderer applies only exposure and the atmosphere. Stars are never placed at true distance; Orbital Bodies in the current Star System come from Rails instead. A `StarCatalog` pack may override a Sector's stars (not built yet).
 
 ### Star System generation and art direction
 
@@ -110,6 +108,7 @@ universe.Travel(zone, universe.Galaxy.StarAt(sector, 1).Home);        // game-le
 - Narrowing to float before subtracting jitters the camera: subtract in double, then convert.
 - Float RNG and `Math.Sin` differ across platforms: integer hashing, exact trig, `GenVersion` in every save.
 - Generating Orbital Bodies for every star in range is too slow: only Star Systems inside a Sector's inner radius generate bodies; others are only Sky Objects.
+- Visiting millions of Sectors for one sky is too slow: bright Star Tiers are drawn over large Sector Blocks, and a sky keeps each Tier's stars until the observer moves away ([universe-galaxy.md](universe-galaxy.md#the-sky)).
 - Physics and render from different samplers make players sink: both read the same `ISurface` data.
 - Kepler solver stalls near `e = 1`: capped iterations and a fallback bisection.
 
@@ -117,15 +116,14 @@ universe.Travel(zone, universe.Galaxy.StarAt(sector, 1).Home);        // game-le
 
 Editor views: Zones, frame chain, Rails paths and sphere of influence, Sky Object Sectors, Node quadtree, unmet constraints.
 
-Tests: golden hashes for Sectors and Star Systems per `GenVersion`; Kepler round trip with exact trig on every CI OS; a frame-conversion property test (round trip under 1 µm inside a Star System); a Zone create/split/merge/rebase script; constraint satisfaction over 10,000 seeds (target above 95%); allocation tests on `Sample` and frame conversion.
+Tests: golden hashes for Sectors and Star Systems per `GenVersion`; the sky against the Generator's stars and the naked-eye count; Kepler round trip with exact trig on every CI OS; a frame-conversion property test (round trip under 1 µm inside a Star System); a Zone create/split/merge/rebase script; constraint satisfaction over 10,000 seeds (target above 95%); allocation tests on `Sample` and frame conversion.
 
 ## Open questions
 
-- Is an 8 ly Sector the best size? Measure Sky Object query cost.
 - Does the Atmosphere need a per-node override (cave, interior), or is a Zone-level one enough?
 - Can the sphere-of-influence handoff avoid velocity discontinuities for fast ships?
 - How should a Zone cover a kilometre-long ship that straddles the core radius?
 
 ## Sources
 
-[universe-frames.md](universe-frames.md) · [universe-surfaces.md](universe-surfaces.md) · [universe-systems.md](universe-systems.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
+[universe-frames.md](universe-frames.md) · [universe-surfaces.md](universe-surfaces.md) · [universe-systems.md](universe-systems.md) · [universe-galaxy.md](universe-galaxy.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)

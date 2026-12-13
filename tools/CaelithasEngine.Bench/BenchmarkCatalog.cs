@@ -38,6 +38,9 @@ internal static class BenchmarkCatalog
         new RiseSearchOnce(),
         new StarSystemGenerate(pinned: false),
         new StarSystemGenerate(pinned: true),
+        new GalaxySkyQuery(jump: false),
+        new GalaxySkyQuery(jump: true),
+        new GalaxySectorGenerate(),
         .. MathFunctions.All(),
         .. AtmosphereTable.All(),
     ];

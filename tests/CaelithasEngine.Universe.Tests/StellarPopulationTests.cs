@@ -1,3 +1,4 @@
+using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Stars;
 using CsCheck;
 
@@ -81,18 +82,23 @@ public sealed class StellarPopulationTests
     }
 
     // The present-day population: Kroupa 2001 masses born at a steady rate over 10 Gyr, so a star whose main-sequence
-    // lifetime has passed is a giant for a tenth of it, then a remnant. The expected shares come from integrating that
+    // lifetime has passed is a giant for 15% of it, then a remnant. The expected shares come from integrating that
     // model numerically here, an independent route from the sampler's inverse CDF. 200,000 samples hold each share to
-    // about 1% of its value for the common bands; rare bands get a wider allowance from their Poisson noise.
-    [Fact]
-    public void Sample_MatchesKroupaWithLifetimeWeighting_PerMassBandAndStage()
+    // about 1% of its value for the common bands; rare bands get a wider allowance from their Poisson noise. The Galaxy
+    // draws the same population through its Star Tiers: a Tier by its share, then a star within it. The M2 measurement
+    // holds that to 1% with a million samples, which take over a second, so it runs nightly.
+    [Theory]
+    [InlineData(false, 200_000)]
+    [InlineData(true, 200_000)]
+    [InlineData(true, 1_000_000, Traits = ["Category", "Slow"])]
+    public void Sample_MatchesKroupaWithLifetimeWeighting_PerMassBandAndStage(bool throughTiers, int samples)
     {
-        const int Samples = 200_000;
         double[] edges = [0.08, 0.5, 1, 2, 8, 150];
         var counts = new int[edges.Length - 1, 4];
-        for (var i = 0; i < Samples; i++)
+        for (var i = 0; i < samples; i++)
         {
-            var star = StellarPopulation.Sample(Core.Generation.Seed.From(0x5EED).At((ulong)i));
+            var seed = Core.Generation.Seed.From(0x5EED).At((ulong)i);
+            var star = throughTiers ? FromTiers(seed) : StellarPopulation.Sample(seed);
             var initial = star.InitialMass / Star.SolarMass;
             var band = 0;
             while (initial >= edges[band + 1])
@@ -108,7 +114,7 @@ public sealed class StellarPopulationTests
         {
             for (var stage = 0; stage < 4; stage++)
             {
-                var expected = Samples * Integrate(edges[band], edges[band + 1], m => Kroupa(m) * StageShare(m, (StarStage)stage)) / total;
+                var expected = samples * Integrate(edges[band], edges[band + 1], m => Kroupa(m) * StageShare(m, (StarStage)stage)) / total;
                 var allowance = Math.Max(0.01 * expected, 4 * Math.Sqrt(expected) + 1);
                 Assert.True(
                     Math.Abs(counts[band, stage] - expected) <= allowance,
@@ -117,16 +123,28 @@ public sealed class StellarPopulationTests
         }
     }
 
+    private static Star FromTiers(Core.Generation.Seed seed)
+    {
+        var u = seed.Derive("tier").ToUnitDouble();
+        var tier = 0;
+        while (tier < StarTiers.Count - 1 && u >= StarTiers.Share(tier))
+        {
+            u -= StarTiers.Share(tier++);
+        }
+
+        return StarTiers.Sample(seed, tier);
+    }
+
     // Kroupa 2001, equation 2, from 0.08 solar masses: α = 1.3 below 0.5, 2.3 above, continuous at 0.5.
     private static double Kroupa(double m) => m < 0.5 ? Math.Pow(m, -1.3) : 0.5 * Math.Pow(m, -2.3);
 
-    // Born uniformly over 10 Gyr; main sequence for 10 Gyr · m^−2.5, then a giant for a tenth of that.
+    // Born uniformly over 10 Gyr; main sequence for 10 Gyr · m^−2.5, then a giant for 15% of that.
     private static double StageShare(double m, StarStage stage)
     {
         const double Span = 10;
         var life = 10 * Math.Pow(m, -2.5);
         var main = Math.Min(life, Span) / Span;
-        var giant = Math.Clamp(Span - life, 0, 0.1 * life) / Span;
+        var giant = Math.Clamp(Span - life, 0, StellarPopulation.GiantShare * life) / Span;
         return stage switch
         {
             StarStage.MainSequence => main,

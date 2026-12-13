@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Stars;
 using CaelithasEngine.Universe.Systems;
 
@@ -35,8 +36,9 @@ internal sealed class StarSystemGenerate(bool pinned) : Benchmark
         var found = 0;
         for (var index = 0; found < Systems; index++)
         {
-            var id = new StarId(new long3(4, -7, 2), index);
-            var star = StellarPopulation.Sample(id.SeedIn(galaxy));
+            // Sun-like stars are in Star Tiers 3 to 5.
+            var id = new StarId(new long3(4, -7, 2), ((3 + (index % 3)) << StarTiers.IndexBits) | (index / 3));
+            var star = GalaxyGenerator.StarOf(galaxy, id);
             if (star.Stage == StarStage.MainSequence && star.Mass >= 0.85 * Star.SolarMass && star.Mass <= 1.15 * Star.SolarMass)
             {
                 _recipes[found++] = new StarSystemRecipe(galaxy, id, brief);

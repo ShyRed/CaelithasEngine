@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Stars;
 
@@ -10,7 +11,7 @@ namespace CaelithasEngine.Universe.Systems;
 /// <summary>Builds a Star System from a star's id and a System Brief: physics places every body, Pins win, and constraint checks report.</summary>
 /// <remarks>
 /// <para>
-/// The star is the Galaxy's (<see cref="StellarPopulation.Sample"/> on <see cref="StarId.SeedIn"/>), or a main-sequence
+/// The star is the Galaxy's (<see cref="GalaxyGenerator.StarOf"/>), or a main-sequence
 /// star of the pinned mass. The home body and its moon come first, as one configuration: the home inside the Habitable
 /// Zone (<see cref="HabitableZone"/>), the moon between its Roche limit and 0.4 Hill radii, or at the distance its
 /// angular size asks. The checks run in a fixed order (<see cref="ConstraintKind"/>); for each that fails, up to
@@ -98,7 +99,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     public override string Id => "star-system";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A Pin or the Sky Feature is out of range, the moon's size, distance and radius are all pinned, or the Pins leave the moon no room outside the home body.</exception>
@@ -107,7 +108,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
         var brief = recipe.Brief;
         Validate(brief);
         var seed = recipe.Star.SeedIn(recipe.Galaxy);
-        var star = StarOf(brief, seed);
+        var star = StarOf(brief, recipe);
         var zone = HabitableZone.Of(star);
 
         // The home and its moon: one configuration, retried per failing check.
@@ -154,7 +155,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
             var kind = (ConstraintKind)check;
             checks[check] = (held & (1 << check)) != 0
                 ? new ConstraintResult(kind, CheckOutcome.Held, SystemPin.None)
-                : Attribute(brief, seed, kind, chosen, attempts);
+                : Attribute(brief, recipe, kind, chosen, attempts);
         }
 
         context.ThrowIfCancelled();
@@ -163,9 +164,9 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     }
 
     // The Galaxy's star, or a main-sequence star of the pinned mass at an age inside its lifetime.
-    private static Star StarOf(in SystemBrief brief, Seed seed) => brief.StarMass is { } mass
-        ? StellarPopulation.AtAge(mass, seed.Derive("age").ToUnitDouble() * Math.Min(StellarPopulation.FormationSpan, MainSequence.Lifetime(mass)))
-        : StellarPopulation.Sample(seed);
+    private static Star StarOf(in SystemBrief brief, in StarSystemRecipe recipe) => brief.StarMass is { } mass
+        ? StellarPopulation.AtAge(mass, recipe.Star.SeedIn(recipe.Galaxy).Derive("age").ToUnitDouble() * Math.Min(StellarPopulation.FormationSpan, MainSequence.Lifetime(mass)))
+        : GalaxyGenerator.StarOf(recipe.Galaxy, recipe.Star);
 
     // Attempt seeds: 0 is the plain configuration, check k's attempts are k·16 + 1 to k·16 + 16, and spares for a moon
     // that touches its planet come after every check's.
@@ -338,7 +339,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     // ADR 0023: a Pin broke a check when, with that Pin derived instead, the check holds, for the configuration's own
     // draws or one of the check's attempts. When no single Pin does, the check's set Pins are derived together, and if
     // that holds the first is named. Otherwise physics could not meet the check: it is Unmet. Runs only for failed checks.
-    private static ConstraintResult Attribute(in SystemBrief brief, Seed starSeed, ConstraintKind kind, Seed chosen, Seed attempts)
+    private static ConstraintResult Attribute(in SystemBrief brief, in StarSystemRecipe recipe, ConstraintKind kind, Seed chosen, Seed attempts)
     {
         var pins = kind switch
         {
@@ -359,20 +360,20 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
 
             first = first == SystemPin.None ? pin : first;
             together = Without(together, pin);
-            if (Meets(Without(brief, pin), starSeed, kind, chosen, attempts))
+            if (Meets(Without(brief, pin), recipe, kind, chosen, attempts))
             {
                 return new ConstraintResult(kind, CheckOutcome.BrokenByPin, pin);
             }
         }
 
-        return first != SystemPin.None && Meets(together, starSeed, kind, chosen, attempts)
+        return first != SystemPin.None && Meets(together, recipe, kind, chosen, attempts)
             ? new ConstraintResult(kind, CheckOutcome.BrokenByPin, first)
             : new ConstraintResult(kind, CheckOutcome.Unmet, SystemPin.None);
     }
 
-    private static bool Meets(in SystemBrief brief, Seed starSeed, ConstraintKind kind, Seed chosen, Seed attempts)
+    private static bool Meets(in SystemBrief brief, in StarSystemRecipe recipe, ConstraintKind kind, Seed chosen, Seed attempts)
     {
-        var star = StarOf(brief, starSeed);
+        var star = StarOf(brief, recipe);
         var zone = HabitableZone.Of(star);
         var bit = 1 << (int)kind;
         for (var attempt = 0; attempt <= AttemptsPerConstraint; attempt++)

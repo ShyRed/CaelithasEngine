@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Stars;
 using CaelithasEngine.Universe.Systems;
 
@@ -184,9 +185,9 @@ public sealed class StarSystemGeneratorTests
     // The golden Star Systems: one with no Brief per Generator Version, the physical Recipe and the sample's pinned one.
     // Pinned on Windows; CI's Linux run must agree to the bit.
     [Theory]
-    [InlineData("none", "f3b31f1f7120a5883ab34024c8000d08")]
-    [InlineData("physical", "0ceddce9af3a7ee8e472a3392994f451")]
-    [InlineData("sample", "2e0f9801d7930fa0a9b53a1785b5c127")]
+    [InlineData("none", "d86da936e8a9ff58521451b3f635debd")]
+    [InlineData("physical", "a10981c635be37e52a7bf9cf7fc59766")]
+    [InlineData("sample", "41876a54402d3234f64202c737461976")]
     public void Generate_FixedRecipe_IsPinnedByGoldenHash(string brief, string hash)
     {
         var recipe = new StarSystemRecipe(Galaxy, SunLikeStars(1)[0], brief switch
@@ -196,7 +197,7 @@ public sealed class StarSystemGeneratorTests
             _ => default,
         });
 
-        GoldenTest.Check(new StarSystemGenerator(), recipe, version: 1, hash, (system, golden) =>
+        GoldenTest.Check(new StarSystemGenerator(), recipe, version: 2, hash, (system, golden) =>
         {
             var star = system.Star;
             golden.Add(star.Mass).Add(star.Luminosity).Add(star.Radius).Add(star.Temperature).Add(star.Age).Add((long)star.Stage);
@@ -246,16 +247,16 @@ public sealed class StarSystemGeneratorTests
         Assert.True(held >= Seeds * 0.95, $"{held} of {Seeds} held. Unmet: Roche {unmet[0]}, Hill {unmet[1]}, east {unmet[2]}, zone {unmet[3]}.");
     }
 
-    // A game picks its home star from the Galaxy, as slice 6's sky would: here, main-sequence stars of 0.85 to 1.15
-    // solar masses, the first ones in one Sector.
+    // A game picks its home star from the Galaxy's sky: here, main-sequence stars of 0.85 to 1.15 solar masses, the
+    // first ones of Star Tiers 3 to 5 in one Sector.
     private static StarId[] SunLikeStars(int count)
     {
         var ids = new StarId[count];
         var found = 0;
         for (var index = 0; found < count; index++)
         {
-            var id = new StarId(new long3(4, -7, 2), index);
-            var star = StellarPopulation.Sample(id.SeedIn(Galaxy));
+            var id = new StarId(new long3(4, -7, 2), ((3 + (index % 3)) << StarTiers.IndexBits) | (index / 3));
+            var star = GalaxyGenerator.StarOf(Galaxy, id);
             if (star.Stage == StarStage.MainSequence && star.Mass >= 0.85 * Star.SolarMass && star.Mass <= 1.15 * Star.SolarMass)
             {
                 ids[found++] = id;

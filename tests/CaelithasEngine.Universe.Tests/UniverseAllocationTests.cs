@@ -1,4 +1,6 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -6,7 +8,7 @@ namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
 /// A Tick of the Universe allocates nothing: Rails placing frames, refreshing them, converting positions, reading the
-/// sky, updating Zones, selecting Detail Levels and streaming Surface Chunks.
+/// home sky and the Galaxy's, updating Zones, selecting Detail Levels and streaming Surface Chunks.
 /// </summary>
 [Collection(SerialTests.Name)]
 public sealed class UniverseAllocationTests
@@ -18,6 +20,8 @@ public sealed class UniverseAllocationTests
         var planetOrbit = Orbit.Physical(2e30, 6e24, 1.5e11, new OrbitElements { Eccentricity = 0.0167, Inclination = 0.1 });
         var moonOrbit = Orbit.Pinned(4e7, 2_360_591_500_000, new OrbitElements { Eccentricity = 0.05, Inclination = 0.09 });
         var sky = new HomeSky { Orbit = planetOrbit, Spin = Spin.FromOrbit(planetOrbit, 0.4, 86_164_090_500, 0), Radius = 6.4e6, SunRadius = 7e8, MoonOrbit = moonOrbit, MoonRadius = 1.7e6 };
+        var galaxySky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay));
+        var skyObjects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
         var time = 0L;
         var sum = default(double3);
 
@@ -32,6 +36,7 @@ public sealed class UniverseAllocationTests
             sum += toCamera.Apply(new double3(1, 2, 3));
             sum += chain.Frames.Convert(new UniversePosition(chain.ZoneB, new double3(4, 5, 6)), chain.PlanetFixed).Offset;
             sum += chain.Frames.Convert(new UniversePosition(chain.System, new double3(4e16, 5, 6)), chain.Galaxy).Offset;
+            sum.Y += galaxySky.Query(new UniversePosition(chain.Galaxy, new long3(3_343, 0, 10), new double3(time * 1e6, 0, 0)), skyObjects).Stars;
         });
 
         Assert.True(double.IsFinite(sum.X));

@@ -11,14 +11,14 @@ namespace CaelithasEngine.Universe.Stars;
 /// <c>ξ ∝ m^−1.3</c> below 0.5 and <c>m^−2.3</c> above, drawn by inverting each segment's CDF. Brown dwarfs are not
 /// stars here. Its age is uniform over <see cref="FormationSpan"/>, a steady star formation rate, which is the lifetime
 /// weighting: a star outlives <see cref="MainSequence.Lifetime"/> and leaves the main sequence. It is then a
-/// <see cref="StarStage.Giant"/> for a tenth of that lifetime, and after that a <see cref="StarStage.WhiteDwarf"/>, or a
+/// <see cref="StarStage.Giant"/> for <see cref="GiantShare"/> of that lifetime, and after that a <see cref="StarStage.WhiteDwarf"/>, or a
 /// <see cref="StarStage.Remnant"/> above 8 solar masses. Without the weighting, stars of 8 solar masses would come
 /// out 200 times too common (<c>docs/research/orbits-and-star-systems.md</c>).
 /// </para>
 /// <para>
 /// Giants are coarse: at least the red clump's 50 L☉, twice their main-sequence luminosity, at 4,600 K (3,800 K for
 /// supergiants). White dwarfs are 0.6 solar masses and Earth-sized, and fade by Mestel's cooling,
-/// <c>L ∝ t^−7/5</c>. The Galaxy's sky count calibrates these (M2 slice 6). Sources and their checks:
+/// <c>L ∝ t^−7/5</c>. The Galaxy's sky count calibrated the giants' share (M2 slice 6). Sources and their checks:
 /// <c>docs/research/star-systems.md</c>.
 /// </para>
 /// </remarks>
@@ -28,8 +28,13 @@ public static class StellarPopulation
     /// <summary>How long the population has been forming stars at a steady rate, in seconds: 10 Gyr.</summary>
     public const double FormationSpan = 10 * Star.Gigayear;
 
-    /// <summary>The share of its main-sequence lifetime a star spends as a giant.</summary>
-    public const double GiantShare = 0.1;
+    /// <summary>The share of its main-sequence lifetime a star spends as a giant: 15%.</summary>
+    /// <remarks>
+    /// Calibrated by the Galaxy's sky (M2 slice 6): with the physical Milky Way it gives 9,100 stars brighter than visual
+    /// magnitude 6.5, 45% of them giants, against the Bright Star Catalogue's 9,096 and about half (0.1 gave 7,600).
+    /// Stars of 1 to 3 solar masses spend 10% to 20% of their main-sequence life as subgiants, giants and clump stars.
+    /// </remarks>
+    public const double GiantShare = 0.15;
 
     private const double Lower = 0.08;
     private const double Break = 0.5;
@@ -100,6 +105,17 @@ public static class StellarPopulation
             ? Segment(Lower, Break, 1.3, target / LowCount)
             : Segment(Break, Upper, 2.3, (target - LowCount) / HighCount);
         return Math.Clamp(m, Lower, Upper) * Star.SolarMass;
+    }
+
+    /// <summary>The quantile of <paramref name="mass"/> kilograms in Kroupa's IMF: the inverse of <see cref="InitialMass"/>.</summary>
+    /// <param name="mass">An initial mass in kilograms; outside 0.08 to 150 solar masses the result is clamped to 0 or 1.</param>
+    public static double MassQuantile(double mass)
+    {
+        var m = Math.Clamp(mass / Star.SolarMass, Lower, Upper);
+        var count = m < Break
+            ? (DetMath.Pow(Lower, -0.3) - DetMath.Pow(m, -0.3)) / 0.3
+            : LowCount + (Break * (DetMath.Pow(Break, -1.3) - DetMath.Pow(m, -1.3)) / 1.3);
+        return Math.Clamp(count / (LowCount + HighCount), 0, 1);
     }
 
     // The quantile u of m^−α between lo and hi: (lo^(1−α) + u (hi^(1−α) − lo^(1−α)))^(1/(1−α)).
