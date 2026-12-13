@@ -13,15 +13,17 @@ namespace CaelithasKingdoms.Tests;
 // Gpu: M2's exit criterion (docs/plans/m2-a-world-to-stand-on.md). The game as shipped plays the morning from the
 // cooked Pack under validation: it starts before moonrise at the Rise Search's place and time, warps Universe Time
 // through moonrise and sunrise, walks a few metres, and its screenshots at night, at moonrise and after sunrise match
-// the renderer's goldens. Time is fake, a tenth of a second a Frame (lavapipe draws a few Frames a second), so Universe Time, the eased warp and the exposure
-// reach the same Frames on any machine; --settle waits for streaming before each screenshot. Lfs: it reads the Pack
-// cooked from the sample's LFS sources, which the nightly's gpu-tests job cooks first.
+// the renderer's goldens. Time is fake, a quarter of a second a Frame (the most the morning takes from one), so
+// Universe Time, the eased warp and the exposure reach the same Frames on any machine; --settle waits for streaming
+// before each screenshot. The window is as small as ExposureTests', because lavapipe draws this scene at well under a
+// Frame a second at 640 x 360. Lfs: it reads the Pack cooked from the sample's LFS sources, which the nightly's
+// gpu-tests job cooks first.
 [Trait("Category", "Gpu")]
 [Trait("Category", "Lfs")]
 [Collection(SerialTests.Name)]
 public sealed class DawnRunTests
 {
-    private static readonly TimeSpan Step = TimeSpan.FromSeconds(0.1);
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(0.25);
 
     [Fact]
     public void The_morning_warps_through_moonrise_and_sunrise_walks_and_matches_its_goldens()
@@ -49,7 +51,7 @@ public sealed class DawnRunTests
             "--settle", "--screenshot", night,
             "--press", "Key/T", "--until", "moonrise+40m", "--press", "Key/T", "--settle", "--screenshot", moonrise,
             "--press", "Key/T", "--until", "sunrise+8m", "--press", "Key/T",
-            "--hold", "Key/W", "--wait", "30", "--release", "Key/W", "--settle", "--screenshot", sunrise,
+            "--hold", "Key/W", "--wait", "12", "--release", "Key/W", "--settle", "--screenshot", sunrise,
 
             // Pause and resume, then quit on the ground.
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Enter",
@@ -62,7 +64,7 @@ public sealed class DawnRunTests
         {
             builder.Time = time;
             builder.SettingsStore = store;
-            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Dawn", Size = new int2(640, 360) } });
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Dawn", Size = new int2(192, 108) } });
             builder.UseAssets(new AssetOptions
             {
                 AssetsDirectory = folder.Combine("assets"),

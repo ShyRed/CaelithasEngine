@@ -48,6 +48,9 @@ internal sealed class DawnScene : IFrameSystem
     private const double EyeHeight = 1.7;
     private const double FieldOfView = 65 * Degree;
 
+    // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
+    private const double MaxFrameTime = 0.25;
+
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
     private DawnWorld? _world;
@@ -242,7 +245,7 @@ internal sealed class DawnScene : IFrameSystem
 
         var ui = _game.Ui;
         var input = frame.Input;
-        var seconds = Math.Min(frame.Delta.TotalSeconds, 0.1);
+        var seconds = Math.Min(frame.Delta.TotalSeconds, MaxFrameTime);
         var playing = ui.Current is null;
         if (input.Pressed(KingdomsActions.Pause))
         {
