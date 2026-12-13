@@ -31,6 +31,8 @@ internal static class BenchmarkCatalog
         new KeplerSolve(),
         new OrbitPositions(),
         new RiseSearchOnce(),
+        new StarSystemGenerate(pinned: false),
+        new StarSystemGenerate(pinned: true),
         .. MathFunctions.All(),
         .. AtmosphereTable.All(),
     ];

@@ -59,7 +59,7 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 ## How it grows
 
-Each roadmap milestone ([roadmap.md](roadmap.md)) ends with a **sample slice**: the smallest playable addition that proves the milestone's features together. For example, Milestone 2 ends with standing on the home body at dawn and watching the moon rise.
+Each roadmap milestone ([roadmap.md](roadmap.md)) ends with a **sample slice**: the smallest playable addition that proves the milestone's features together. For example, Milestone 2 ends with standing on the home body before dawn: the moon rises in the east as a thin crescent, the stars fade, and then the sun rises. The moon is a Pin, about 5° across with our moon's 27.3-day sidereal month over a 24-hour day, so it crosses the sky at the pace of ours ([universe-systems.md](universe-systems.md#the-physical-moon-and-the-samples)); the Rise Search picks the place and time.
 
 ## Non-goals
 

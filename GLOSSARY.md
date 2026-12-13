@@ -62,6 +62,18 @@ _Avoid_: cell (S2's word), quad, patch, tile
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
+**Star Id**:
+A star's address in a Galaxy: its Sector and its index there. The star's Seed comes from it, so the star in the sky and its Star System are the same, and a save stores only the Star Id and the Generator Version.
+_Avoid_: star index (alone), catalogue number
+
+**Stellar Population**:
+What kind of star a Seed gives: a mass from the initial mass function and an age, so stars that have outlived the main sequence come out as giants, white dwarfs and remnants. Star Systems and the Galaxy share it.
+_Avoid_: star distribution, IMF (that is only the masses)
+
+**Habitable Zone**:
+The range of distances from a star where a planet can hold liquid water, from the runaway greenhouse limit to the maximum greenhouse limit (Kopparapu).
+_Avoid_: Goldilocks zone, HZ (in prose)
+
 **Sky Object**:
 Anything seen from far enough away that it renders as a point or disc of light. Every star in the night sky is a real Star System that can be visited.
 _Avoid_: skybox, backdrop
@@ -87,6 +99,18 @@ _Avoid_: config, settings, preset (that is a Shading Preset)
 **Pin**:
 A value a Recipe sets directly instead of letting physics derive it, such as a moon's apparent size or orbital period. A pinned value wins, and checks it breaks are reported, not refused ([ADR 0023](docs/adr/0023-physics-derives-defaults-overrides-win.md)).
 _Avoid_: override, cheat
+
+**System Brief**:
+What a game asks of a Star System: constraints to meet with physical values, such as a Habitable home or a Sky Feature, and Pins.
+_Avoid_: system config, star system settings
+
+**Sky Feature**:
+A constraint that one body looks a set size from another's surface, such as the home's moon at 2.5°. The Generator meets it with physical values or reports the checks it could not meet; a Pin states the size instead.
+_Avoid_: skybox element, decoration
+
+**Constraint Check**:
+A test of a generated Star System against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
+_Avoid_: validation, rule (alone)
 
 **Golden Test**:
 A test that pins the hash of a Generator's output for fixed Recipes, so any change in output is noticed and versioned.
