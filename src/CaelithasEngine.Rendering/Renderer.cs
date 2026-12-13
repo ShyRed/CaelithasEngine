@@ -14,11 +14,13 @@ using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
+using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
@@ -62,6 +64,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader _meshShader = null!;
     private readonly CompiledShader _atmosphereShader = null!;
+    private readonly CompiledShader _terrainShader = null!;
+    private readonly ReadOnlyCollection<TerrainInstance> _terrainList;
     private AtmospherePass? _atmosphere;
     private GraphPass? _atmospherePass;
     private GraphPass? _skyPass;
@@ -84,15 +88,17 @@ public sealed unsafe partial class Renderer : IDisposable
         _logger = logger;
         _viewList = _content.Views.AsReadOnly();
         _atmosphereList = _content.Atmospheres.AsReadOnly();
+        _terrainList = _content.Terrains.AsReadOnly();
         _settings = section;
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader]);
+        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
         _atmosphereShader = shaders[3];
+        _terrainShader = shaders[4];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -456,6 +462,68 @@ public sealed unsafe partial class Renderer : IDisposable
         return true;
     }
 
+    /// <summary>The terrains drawn, in the order they were added.</summary>
+    public IReadOnlyList<TerrainInstance> Terrains => _terrainList;
+
+    /// <summary>Adds a terrain: <paramref name="surface"/> around <paramref name="centre"/>, drawn in every View.</summary>
+    /// <remarks>
+    /// Each terrain owns a Tile Pool of <see cref="TerrainOptions.PoolSlots"/> Surface Chunks on the GPU (70 MiB at the
+    /// default 1,024) and Generation threads that build them. Every View selects its Nodes by screen-space error each
+    /// Frame and draws them after its meshes, from the coarsest Nodes at first to full detail over a few Frames.
+    /// </remarks>
+    /// <param name="surface">The Surface, such as <see cref="Procedural.Terrain.TerrainSurface"/>.</param>
+    /// <param name="centre">The body's centre in its body-fixed frame, whose axes the Surface uses.</param>
+    /// <param name="options">How it streams and draws; <see cref="TerrainOptions"/>' defaults when null.</param>
+    /// <returns>The terrain: set its centre and Debug Views on the main thread.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range: see <see cref="TerrainOptions"/>.</exception>
+    /// <example>
+    /// <code>
+    /// var surface = new TerrainSurface(recipe);
+    /// var ground = renderer.AddTerrain(surface, new UniversePosition(body, default));
+    /// var walker = new GroundCamera(surface, ground.Centre, direction: double3.UnitY, heading: double3.UnitZ);
+    /// renderer.AddView(walker.Camera);
+    /// </code>
+    /// </example>
+    public TerrainInstance AddTerrain(ISurface surface, UniversePosition centre, TerrainOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        options ??= new TerrainOptions();
+        options.Validate();
+        _content.Terrain ??= new TerrainDraw(
+            Gpu, _terrainShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content);
+        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations);
+        TerrainStreamer streamer;
+        try
+        {
+            streamer = new TerrainStreamer(surface, options, pool, logger: _logger);
+        }
+        catch
+        {
+            pool.Dispose();
+            throw;
+        }
+
+        var instance = new TerrainInstance(surface, centre, options, streamer, pool);
+        _content.Terrains.Add(instance);
+        return instance;
+    }
+
+    /// <summary>Stops drawing <paramref name="terrain"/>, stops its Generation threads and frees its Tile Pool; the GPU goes idle first.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveTerrain(TerrainInstance terrain)
+    {
+        ArgumentNullException.ThrowIfNull(terrain);
+        if (!_content.Terrains.Remove(terrain))
+        {
+            return false;
+        }
+
+        Gpu.Device.WaitIdle();
+        Dispose(terrain);
+        return true;
+    }
+
     /// <summary>Puts triangles on the GPU, to draw with <see cref="AddMesh(Mesh, UniversePosition)"/>.</summary>
     /// <param name="vertices">The vertices, in the mesh's own axes.</param>
     /// <param name="indices">Three per triangle, counter-clockwise seen from the front.</param>
@@ -534,6 +602,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _ui?.Dispose();
         _views?.Dispose();
         _atmosphere?.Dispose();
+        foreach (var terrain in _content.Terrains)
+        {
+            Dispose(terrain);
+        }
+
+        _content.Terrain?.Dispose();
         Streaming.Dispose();
         _ring.Dispose();
         foreach (var mesh in _meshes)
@@ -547,6 +621,12 @@ public sealed unsafe partial class Renderer : IDisposable
         MainSwapchain.Dispose();
         Gpu.Dispose();
         MainWindow.Dispose();
+    }
+
+    private static void Dispose(TerrainInstance terrain)
+    {
+        terrain.Streamer.Dispose();
+        terrain.Pool.Dispose();
     }
 
     // Records and presents one Frame through the plan.
@@ -569,7 +649,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_viewsPass is not null)
         {
-            _views!.Prepare();
+            _views!.Prepare(MainSwapchain.Extent);
         }
 
         if (!MainSwapchain.TryBeginFrame(out var frame))

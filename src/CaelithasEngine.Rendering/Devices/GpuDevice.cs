@@ -69,7 +69,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         QueueFamily = queueFamily;
         _firstSurface = (window, surface);
 
-        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray);
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid);
         EnabledFeatures = DeviceChoice.Required | optional;
         var granularityHeight = 1;
         TransferFamily = transferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
@@ -435,6 +435,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         features.Features.SamplerAnisotropy = true;
         features.Features.TextureCompressionBC = (optional & DeviceFeatures.TextureCompressionBc) != 0;
         features.Features.ImageCubeArray = (optional & DeviceFeatures.ImageCubeArray) != 0;
+        features.Features.FillModeNonSolid = (optional & DeviceFeatures.FillModeNonSolid) != 0;
 
         var priority = 1f;
         var queues = stackalloc VkDeviceQueueCreateInfo[2];

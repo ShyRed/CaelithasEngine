@@ -9,6 +9,7 @@ using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
@@ -20,12 +21,16 @@ internal sealed class ViewContent
     public readonly List<View> Views = [];
     public readonly List<MeshInstance> Meshes = [];
     public readonly List<AtmosphereInstance> Atmospheres = [];
+    public readonly List<TerrainInstance> Terrains = [];
     public ReferenceFrames? Frames;
     public DirectionalLight Light = new(default, new double3(0.4, 1, 0.6), new float3(1, 1, 1), 0.15f);
     public Exposure Exposure = Exposure.Daylight;
 
     // The Atmosphere pass while there is an Atmosphere and a View: it lights each View's meshes and draws its sky.
     public AtmospherePass? Atmosphere;
+
+    // The terrain draw once a terrain was added: it streams in Prepare and draws inside each View after its meshes.
+    public TerrainDraw? Terrain;
 
     // The transform from a draw's frame into a camera's.
     [HotPath]
@@ -53,7 +58,7 @@ internal sealed class ViewContent
 // The Views pass (engine/shaders/mesh.slang): one dynamic-rendering scope over the Scene Target, which it keeps, and
 // the depth target, which it clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth
 // over its area so Views may overlap, writes its constants into the frame slot's ring buffer, draws every mesh with a
-// push-constant block that names them by device address, and draws the sky fill last at clip z = 0 with
+// push-constant block that names them by device address, then every terrain (TerrainDraw), and draws the sky fill last at clip z = 0 with
 // GREATER_OR_EQUAL and depth writes off, unless an Atmosphere draws the sky after it and lights its meshes. Views share
 // the pass and its targets (docs/design/views-and-depth.md).
 // Prepare runs before the Frame acquires its image and does everything a user's mistake can make throw; recording only
@@ -143,7 +148,7 @@ internal sealed unsafe class ViewPass : IDisposable
     // Before the Frame acquires its image: every View's camera and light, and every draw's transform relative to its
     // camera, in double. A missing or unknown frame, a disposed mesh or a camera in a Sector throws here.
     [HotPath]
-    public void Prepare()
+    public void Prepare(int2 target)
     {
         _preparedViews = 0;
         _preparedMeshes = 0;
@@ -194,6 +199,7 @@ internal sealed unsafe class ViewPass : IDisposable
 
         _preparedViews = views.Count;
         _preparedMeshes = meshes.Count;
+        _content.Terrain?.Prepare(target);
     }
 
     public void Dispose()
@@ -246,6 +252,9 @@ internal sealed unsafe class ViewPass : IDisposable
             StoreOp = VkAttachmentStoreOp.Store,
         };
         depth.ClearValue.DepthStencil.Depth = 0f;
+
+        // Outside the rendering scope: the Tile Pools' copies and their barriers.
+        _content.Terrain?.Upload(commands, pass.Slot);
         var rendering = new VkRenderingInfo
         {
             RenderArea = new VkRect2D { Extent = new VkExtent2D(size.X, size.Y) },
@@ -257,7 +266,7 @@ internal sealed unsafe class ViewPass : IDisposable
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
         for (var v = 0; v < views; v++)
         {
-            RecordView(commands, _content.Views[v], v, size, ring);
+            RecordView(commands, _content.Views[v], v, size, ring, pass.Slot);
         }
 
         table.vkCmdEndRendering.Invoke(commands);
@@ -268,7 +277,7 @@ internal sealed unsafe class ViewPass : IDisposable
     }
 
     [HotPath]
-    private void RecordView(VkCommandBuffer commands, View view, int index, int2 target, in Ring ring)
+    private void RecordView(VkCommandBuffer commands, View view, int index, int2 target, in Ring ring, int slot)
     {
         ref var table = ref _device.PInvoke;
         var (offset, size) = view.Area.Pixels(target);
@@ -328,6 +337,8 @@ internal sealed unsafe class ViewPass : IDisposable
 
             table.vkCmdDrawIndexed.Invoke(commands, mesh.IndexCount, 1, 0, 0, 0);
         }
+
+        _content.Terrain?.Draw(commands, index, address, slot);
 
         // An Atmosphere draws the sky in its own pass, after this one.
         if (atmosphere is not null)

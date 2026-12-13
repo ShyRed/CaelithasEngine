@@ -105,7 +105,7 @@ All kinds share one Surface Chunk streaming layer: priority by screen-space erro
 
 | Surface kind | Rendering |
 | --- | --- |
-| Heightmap | Cube-sphere, 6 quadtrees, CDLOD with geomorphing on one shared grid mesh; node = (face, level, x, y), picked by distance in double; 65x65 tiles plus border; neighbour level delta at most 1 |
+| Heightmap | Cube-sphere, 6 quadtrees, CDLOD with a 3D morph on one shared grid mesh, vertices from a Tile Pool; Nodes picked by distance in double; 65x65 samples plus border; neighbour level delta at most 1 ([terrain-rendering.md](terrain-rendering.md)) |
 | Voxel | Meshes per voxel cell, through the normal GPU-driven path |
 | Gas giant | Volumetric shell raymarched from a volume descriptor with banded and flow noise |
 

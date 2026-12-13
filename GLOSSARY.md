@@ -267,6 +267,22 @@ _Avoid_: loaded (an Asset is loaded once its data is in memory, before it is res
 A texture's levels at most 64 texels across. They load with the texture and stay Resident, so it never samples black.
 _Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
 
+**Tile Pool**:
+The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's vertices and normals. A full pool reuses the least recently used slot.
+_Avoid_: tile cache, heightmap atlas, texture pool
+
+**Morph**:
+Moving a terrain vertex towards where the next coarser Detail Level puts it, over the last quarter of its Node's range, so switching levels never pops.
+_Avoid_: geomorphing (in prose), blend, fade (a fade changes transparency)
+
+**Skirt**:
+A strip hanging down from a terrain Node's edges that hides sub-pixel gaps where neighbouring Nodes' vertices round differently.
+_Avoid_: flange, curtain
+
+**Ground Camera**:
+A Camera that walks a Surface at eye height, following its sampled ground, with no physics.
+_Avoid_: walk camera, FPS camera
+
 ## Simulation and play
 
 **World**:

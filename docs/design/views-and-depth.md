@@ -46,6 +46,8 @@ The graph has two depth uses: `DepthWrite` (clear, test, write) and `DepthTest` 
 
 A stand-in until the GPU-driven pipeline ([rendering.md](rendering.md#gpu-driven-pipeline)): `Renderer.CreateMesh` writes a vertex buffer (position and normal) and a 32-bit index buffer once into host-visible memory, and `Renderer.AddMesh` places it as a `MeshInstance` that every View draws. Shading is Lambert from one `DirectionalLight` plus a flat ambient term, in Scene Target units; with an Atmosphere the light is the sun after transmittance, pre-exposed ([atmosphere-and-sky.md](atmosphere-and-sky.md#gpu-passes)). Per draw the CPU pushes 112 bytes: `M` (48), the hi/lo pair (32), the albedo (16) and the View constants' address (8, padded). Per View, 112 bytes of constants (view rotation, projection, light, sky colour) go into the frame slot's ring. Push constants suit a handful of CPU draws; GPU culling moves per-draw records into a storage buffer indexed by draw id ([research](../research/views-and-depth.md#2-per-draw-data-push-constants-ring-or-ssbo)). Recording allocates nothing.
 
+Terrain draws in the same pass, after each View's meshes and before its sky fill: one instanced draw per terrain with an 80-byte push block, its per-Node records in a per-frame-slot ring of their own, and its Tile Pool copies recorded before the rendering scope ([terrain-rendering.md](terrain-rendering.md)).
+
 ## Tests
 
 - Headless: the camera path against the `Int128` oracle (CsCheck), the reversed-Z depth at 0.1 m to 1 AU and the near-plane clip, and the depth accesses' stages, access and layout.

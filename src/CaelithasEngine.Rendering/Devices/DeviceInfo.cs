@@ -100,4 +100,7 @@ public enum DeviceFeatures : long
 
     /// <summary><c>imageCubeArray</c>: views of several cubemaps at once. Optional: without it, a cube array texture stays unstreamed.</summary>
     ImageCubeArray = 1L << 36,
+
+    /// <summary><c>fillModeNonSolid</c> (Vulkan 1.0): wireframe Debug Views. Optional.</summary>
+    FillModeNonSolid = 1L << 37,
 }
