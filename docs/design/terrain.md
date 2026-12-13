@@ -72,7 +72,7 @@ These come in later Versions. Everything that decides collision or gameplay stay
 
 ## Generation and Integration
 
-`SurfaceChunkScheduler` owns a pool of `SurfaceChunkOptions.Chunks` buffers (64) and a `StreamingScheduler` with 2 below-normal threads.
+`SurfaceChunkScheduler` owns a pool of `SurfaceChunkOptions.Chunks` buffers (64) and a `StreamingScheduler` with 2 below-normal threads. A buffer is 143.6 KB (heights, normals and double points; 89.8 KB with the float vertices before ADR 0025), so the pool takes 9.2 MB.
 
 - `Request(node, distance)` queues a build at priority `−distance`. Asking again moves the request.
 - The build is the request's decode stage. A worker gets only the Node and a buffer, and `ISurface.Build` is pure.
