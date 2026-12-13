@@ -1,6 +1,6 @@
 # M2 plan: A world to stand on
 
-Status: in progress; slices 1a to 19 done; 20 next · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: done; all slices (1a to 20) done; the HDR checklist's dawn scene still needs a person at an HDR panel · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
