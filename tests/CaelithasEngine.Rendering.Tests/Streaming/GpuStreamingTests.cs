@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
@@ -21,8 +22,11 @@ public sealed class GpuStreamingTests : IDisposable
 {
     private const long Budget = 48L << 20;
 
-    [Fact]
-    public void A_Pack_streams_textures_in_and_out_within_the_budgets_meshes_draw_as_created_and_an_idle_Frame_allocates_nothing()
+    // Both queue paths on any GPU: false is the one lavapipe, with a single queue family, takes in CI.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_Pack_streams_textures_and_meshes_in_and_out_within_the_budgets_meshes_draw_as_created_and_an_idle_Frame_allocates_nothing(bool transferQueue)
     {
         using var folder = new TemporaryFolder();
         WritePack(folder.Combine("packs", "test.cpack"));
@@ -40,6 +44,7 @@ public sealed class GpuStreamingTests : IDisposable
                 MainWindow = new WindowOptions { Title = nameof(GpuStreamingTests), Size = new int2(96, 96) },
                 Validation = true,
                 StreamingBudgetBytes = Budget,
+                TransferQueue = transferQueue,
             }));
         var renderer = host.Game.Rendering;
         var streaming = renderer.Streaming;
@@ -87,6 +92,33 @@ public sealed class GpuStreamingTests : IDisposable
         Assert.True(stats.TextureBytes <= stats.Budget.Textures, $"{stats}");
         Assert.Equal(ResidencyBudget.Split(Budget), stats.Budget);
         Assert.InRange(stats.Uploads.MaxFrameBytes, 1, StagingRing.DefaultBudgetBytes);
+        Assert.Equal(0, stats.Failed);
+        Assert.True(transferQueue || !stats.Uploads.OnTransferQueue);
+        Assert.Equal(renderer.Gpu.HasTransferQueue, stats.Uploads.OnTransferQueue);
+
+        // Meshes out and back in: two large meshes don't fit the mesh share together, so drawing one evicts the other,
+        // which reads again from the Pack (stored, then Zstandard) when it is drawn again.
+        var behind = new UniversePosition(zone, new double3(0, 0, 50));
+        var streamedIn = streaming.Stats.StreamedIn;
+        var zstd = host.Game.Assets.Load<Mesh>("large-zstd.mesh");
+        var stored = host.Game.Assets.Load<Mesh>("large.mesh");
+        var first = renderer.AddMesh(zstd, behind);
+        Run(
+            host,
+            () => streaming.Stats.StreamedIn == streamedIn + 2 && zstd.Value.IsResident && !stored.Value.IsResident,
+            "large.mesh uploaded, then evicted beside large-zstd.mesh");
+        var evicted = streaming.Stats.Evicted;
+        renderer.RemoveMesh(first);
+        var second = renderer.AddMesh(stored, behind);
+        Run(host, () => stored.Value.IsResident && !zstd.Value.IsResident, "large.mesh read again, large-zstd.mesh evicted");
+        renderer.RemoveMesh(second);
+        first = renderer.AddMesh(zstd, behind);
+        Run(host, () => zstd.Value.IsResident, "large-zstd.mesh read again");
+        renderer.RemoveMesh(first);
+        stats = streaming.Stats;
+        Assert.True(stats.Evicted >= evicted + 1, $"{stats}");
+        Assert.Equal(streamedIn + 4, stats.StreamedIn);
+        Assert.True(stats.MeshBytes <= stats.Budget.Meshes + stored.Value.DataBytes, $"{stats}");
         Assert.Equal(0, stats.Failed);
 
         // The loaded mesh draws as the same triangles created from its file.
@@ -161,7 +193,38 @@ public sealed class GpuStreamingTests : IDisposable
         var meshes = Path.Combine(AppContext.BaseDirectory, "Assets", "meshes");
         pack.Add(AssetName.Parse("features.mesh"), File.ReadAllBytes(Path.Combine(meshes, "features.mesh")), PackCompression.Zstandard);
         pack.Add(AssetName.Parse("quad.mesh"), File.ReadAllBytes(Path.Combine(meshes, "quad.mesh")));
+
+        // 5.0 and 3.1 MB on the GPU, against a mesh share of 7.2 MiB.
+        pack.Add(AssetName.Parse("large.mesh"), LargeMesh(180_000));
+        pack.Add(AssetName.Parse("large-zstd.mesh"), LargeMesh(111_000), PackCompression.Zstandard);
         pack.Finish();
+    }
+
+    // A triangle soup of vertexCount vertices (a multiple of 60): a triangle per three, a meshlet per 20 triangles.
+    private static byte[] LargeMesh(int vertexCount)
+    {
+        var vertices = new MeshFileVertex[vertexCount];
+        var indices = new uint[vertexCount];
+        var triangles = new byte[vertexCount];
+        for (var i = 0; i < vertexCount; i++)
+        {
+            var x = (i % 300) * 0.01f;
+            var y = (i / 300) * 0.01f;
+            vertices[i] = new MeshFileVertex(new Vector3(x, y, i % 3 == 1 ? 0.01f : 0), Vector3.UnitZ, new Vector4(1, 0, 0, 1), Vector2.Zero, Vector2.Zero, uint.MaxValue, 0);
+            indices[i] = (uint)i;
+            triangles[i] = (byte)(i % 60);
+        }
+
+        var meshlets = new MeshFileMeshlet[vertexCount / 60];
+        for (var m = 0; m < meshlets.Length; m++)
+        {
+            meshlets[m] = new MeshFileMeshlet((uint)(m * 60), (uint)(m * 60), 60, 20, new Vector4(1.5f, 3, 0, 4), Vector4.Zero, new Vector4(0, 0, 1, -1));
+        }
+
+        var top = new Vector3(2.99f, (vertexCount - 1) / 300 * 0.01f, 0.01f);
+        return MeshFile.Write(new MeshFileContent(
+            vertices, indices, [new MeshFileSubmesh(0, (uint)vertexCount, 0, (uint)meshlets.Length, MeshFileSubmesh.NoMaterial, 0, 0, 0)],
+            meshlets, indices, triangles, [], [], [], Vector3.Zero, top, new Vector4(top / 2, top.Length())));
     }
 
     // A square BC7 texture with its full mip chain and no supercompression, every block filled with seed.

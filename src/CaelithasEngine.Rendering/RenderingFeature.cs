@@ -57,6 +57,12 @@ public sealed record RenderingOptions
     /// <c>VK_EXT_memory_budget</c> reports. Tests and Scripted Runs set it so eviction does not depend on the GPU.
     /// </summary>
     public long StreamingBudgetBytes { get; init; }
+
+    /// <summary>
+    /// Whether uploads may use a transfer-only queue when the GPU has one (the default). False puts them on the graphics
+    /// queue, the path GPUs with a single queue family, such as lavapipe, take: tests run both.
+    /// </summary>
+    public bool TransferQueue { get; init; } = true;
 }
 
 /// <summary>
@@ -161,13 +167,11 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     {
         private Handle<Mesh> _mesh;
         private Handle<Texture> _texture;
-        private int _fallbacks;
 
         public StepStatus Advance()
         {
             if (_mesh == default && _texture == default)
             {
-                _fallbacks = assets.Stats.Fallbacks;
                 if (name.EndsWith(".mesh", StringComparison.Ordinal))
                 {
                     _mesh = assets.Load<Mesh>(name);
@@ -182,20 +186,23 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
                 }
             }
 
-            var ready = _mesh != default ? _mesh.IsReady : _texture.IsReady;
+            var (ready, failed) = _mesh != default ? (_mesh.IsReady, _mesh.HasFailed) : (_texture.IsReady, _texture.HasFailed);
+            if (failed)
+            {
+                return StepStatus.Failed($"{name} did not load: it is missing or its bytes are bad; the log names the reason.");
+            }
+
             if (!ready)
             {
-                // A missing Asset or bad bytes leave the handle on its fallback for good, and count as a fallback.
-                return assets.Stats.Fallbacks > _fallbacks
-                    ? StepStatus.Failed($"{name} did not load: it is missing or its bytes are bad; the log names the reason.")
-                    : StepStatus.Running;
+                return StepStatus.Running;
             }
 
             if (_mesh != default)
             {
-
                 streaming.Want(_mesh.Value);
-                return _mesh.Value.IsResident ? StepStatus.Done : _mesh.Value.Failed ? StepStatus.Failed($"{name} failed to stream; the log says why.") : StepStatus.Running;
+                return _mesh.Value.IsResident ? StepStatus.Done
+                    : _mesh.Value.Failed ? StepStatus.Failed($"{name} failed to stream; the log says why.")
+                    : StepStatus.Running;
             }
 
             streaming.Want(_texture.Value, float.PositiveInfinity);

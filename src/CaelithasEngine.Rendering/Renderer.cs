@@ -99,7 +99,7 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, TransferQueue = options.TransferQueue }, logger);
             cleanup.Add(Gpu);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
             cleanup.Add(MainSwapchain);

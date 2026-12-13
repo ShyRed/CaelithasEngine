@@ -125,6 +125,7 @@ internal static unsafe class DeviceQuery
         Set(ref result, DeviceFeatures.HdrMetadata, physical.SupportsExtension("VK_EXT_hdr_metadata"u8));
         Set(ref result, DeviceFeatures.SwapchainMaintenance1, maintenance && present.SwapchainMaintenance1);
         Set(ref result, DeviceFeatures.TextureCompressionBc, all.Features.TextureCompressionBC);
+        Set(ref result, DeviceFeatures.ImageCubeArray, all.Features.ImageCubeArray);
         return result;
     }
 

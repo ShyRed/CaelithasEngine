@@ -21,6 +21,9 @@ public sealed record GpuOptions
 
     /// <summary>The app's name, as drivers and tools see it.</summary>
     public string AppName { get; init; } = "CaelithasEngine";
+
+    /// <summary>Whether uploads may use a transfer-only queue when the device has one. False forces the graphics queue, the path a device with one queue family takes.</summary>
+    public bool TransferQueue { get; init; } = true;
 }
 
 /// <summary>The Vulkan instance, the chosen device, its graphics queue and its memory allocator.</summary>
@@ -55,7 +58,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     private GpuDevice(
         Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
-        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance)
+        PhysicalDevice physical, DeviceInfo info, int queueFamily, IWindow window, VkSurfaceKHR surface, string? swapchainMaintenance, bool transferQueue)
     {
         Instance = instance;
         _validation = validation;
@@ -66,10 +69,15 @@ public sealed unsafe partial class GpuDevice : IDisposable
         QueueFamily = queueFamily;
         _firstSurface = (window, surface);
 
-        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc);
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray);
         EnabledFeatures = DeviceChoice.Required | optional;
-        TransferFamily = DeviceQuery.TransferFamily(physical, queueFamily, out var granularityHeight);
+        var granularityHeight = 1;
+        TransferFamily = transferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
         TransferGranularityHeight = granularityHeight;
+        var limits = physical.GetProperties().Limits;
+        MaxImageDimension2D = (int)limits.MaxImageDimension2D;
+        MaxImageDimensionCube = (int)limits.MaxImageDimensionCube;
+        MaxImageArrayLayers = (int)limits.MaxImageArrayLayers;
         Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
         try
         {
@@ -133,6 +141,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     // minImageTransferGranularity.height of the transfer family, in BC blocks: 1 on the graphics queue.
     internal int TransferGranularityHeight { get; }
+
+    // The device's limits on the images textures create.
+    internal int MaxImageDimension2D { get; }
+
+    internal int MaxImageDimensionCube { get; }
+
+    internal int MaxImageArrayLayers { get; }
 
     internal VmaAllocator Allocator { get; }
 
@@ -265,7 +280,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
                     info = info with { Features = info.Features & ~DeviceFeatures.SwapchainMaintenance1 };
                 }
 
-                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance);
+                var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance, options.TransferQueue);
                 var version = info.ApiVersion.ToString(3);
                 var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
                 var uploads = gpu.HasTransferQueue ? $"transfer queue family {gpu.TransferFamily} (granularity height {gpu.TransferGranularityHeight})" : "the graphics queue";
@@ -419,6 +434,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         features.Features.MultiDrawIndirect = true;
         features.Features.SamplerAnisotropy = true;
         features.Features.TextureCompressionBC = (optional & DeviceFeatures.TextureCompressionBc) != 0;
+        features.Features.ImageCubeArray = (optional & DeviceFeatures.ImageCubeArray) != 0;
 
         var priority = 1f;
         var queues = stackalloc VkDeviceQueueCreateInfo[2];

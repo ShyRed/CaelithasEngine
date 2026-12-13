@@ -29,6 +29,9 @@ internal sealed class TextureWork(Texture texture) : IStreamingWork
     // Owner thread only: queued or running on the scheduler, not yet taken or cancelled.
     public bool Reading { get; set; }
 
+    // Owner thread only: the bytes the request reserved against the texture budget.
+    public long Reserved { get; set; }
+
     public byte[]? Decoded { get; private set; }
 
     public string? Problem { get; private set; }
@@ -321,12 +324,6 @@ internal sealed class TextureUpload(Texture texture)
         _decoded = null;
         return true;
     }
-
-    public void Abandon()
-    {
-        Active = false;
-        _decoded = null;
-    }
 }
 
 // Copies a loaded mesh's vertices and indices through the Staging Ring, as many bytes per Frame as fit.
@@ -366,11 +363,5 @@ internal sealed class MeshUpload(Mesh mesh)
         Active = false;
         _data = null;
         return true;
-    }
-
-    public void Abandon()
-    {
-        Active = false;
-        _data = null;
     }
 }

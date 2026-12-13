@@ -84,6 +84,8 @@ internal sealed unsafe class StagingRing : IDisposable
     private int _bufferAcquireCount;
     private ulong _submitted;
     private int _slot = -1;
+    private bool _open;
+    private long _lastBytes;
     private long _used;
     private long _staged;
     private long _started;
@@ -143,10 +145,10 @@ internal sealed unsafe class StagingRing : IDisposable
 
     /// <summary>What was uploaded so far.</summary>
     public UploadStats Stats => new(
-        _transfer, _budgetBytes, _budgetTime, _slot < 0 ? 0 : _staged, _maxBytes, Time(_lastTicks), Time(_maxTicks), _totalBytes);
+        _transfer, _budgetBytes, _budgetTime, _lastBytes, _maxBytes, Time(_lastTicks), Time(_maxTicks), _totalBytes);
 
     /// <summary>Whether this Frame still has bytes and time to stage more.</summary>
-    public bool HasRoom => _slot >= 0 && _staged < _budgetBytes && Elapsed() < _budgetTicks;
+    public bool HasRoom => _open && _staged < _budgetBytes && Elapsed() < _budgetTicks;
 
     /// <summary>Starts a Frame's uploads into <paramref name="slot"/>'s segment, after the slot's fence said its last Frame finished.</summary>
     /// <param name="slot">The Frame's slot.</param>
@@ -156,6 +158,7 @@ internal sealed unsafe class StagingRing : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _slot = slot;
+        _open = true;
         _graphics = graphics;
         _used = 0;
         _staged = 0;
@@ -328,6 +331,9 @@ internal sealed unsafe class StagingRing : IDisposable
     [HotPath]
     public ulong EndFrame()
     {
+        // No copies outside a Frame: HasRoom is false until the next BeginFrame.
+        _open = false;
+        _lastBytes = _staged;
         var elapsed = Elapsed();
         _lastTicks = elapsed;
         _maxTicks = Math.Max(_maxTicks, elapsed);

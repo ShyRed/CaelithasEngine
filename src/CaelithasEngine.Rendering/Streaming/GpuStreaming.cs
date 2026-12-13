@@ -255,9 +255,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             if (loaded is Texture texture)
             {
                 _textures.Add(texture);
-                if (!Supported(texture.Format))
+                if (Unusable(texture) is { } problem)
                 {
-                    Fail(texture, $"the GPU can't sample {texture.Format}, so it shows no texture");
+                    Fail(texture, problem);
                     continue;
                 }
 
@@ -267,6 +267,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
+                _textureBytes += image.Bytes;
                 texture.Upload.Begin(image, null);
                 _uploading.Add(texture);
             }
@@ -287,49 +288,11 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         }
     }
 
-    // Queues reads for what is wanted and missing, best first by scanning; a few per Frame at most.
+    // Cancels stale reads and reprioritises running ones for everything, then queues reads for what is wanted and
+    // missing while fewer than MaxRequests are out: meshes first, as missing geometry is worse than a blurred texture.
     private void Request()
     {
-        for (var i = 0; i < _textures.Count && _requests < MaxRequests; i++)
-        {
-            var texture = _textures[i];
-            if (texture.Work.Reading && _frame - texture.WantedFrame > StaleFrames)
-            {
-                Cancel(texture);
-                continue;
-            }
-
-            if (texture.WantedFrame != _frame || texture.Failed || texture.Work.Busy || texture.Upload.Active || !texture.Tail.Exists || _frame < texture.RetryFrame)
-            {
-                if (texture.Work.Busy && texture.WantedFrame == _frame)
-                {
-                    _scheduler.SetPriority(texture.Work.Request, texture.WantedTexels);
-                }
-
-                continue;
-            }
-
-            var level = texture.WantedLevel;
-            var current = texture.ResidentLevel;
-            while (level < current && !Fits(texture, level))
-            {
-                level++;
-            }
-
-            if (level >= current)
-            {
-                continue;
-            }
-
-            var work = texture.Work;
-            work.Start(level);
-            work.Reading = true;
-            _reserved += texture.ImageBytes(level);
-            work.Request = _scheduler.Enqueue(work, texture.WantedTexels, work.DecodedBytes(level), texture.Reader!.Position + texture.LevelIndex[level].Offset);
-            _requests++;
-        }
-
-        for (var i = 0; i < _meshes.Count && _requests < MaxRequests; i++)
+        for (var i = 0; i < _meshes.Count; i++)
         {
             var mesh = _meshes[i];
             if (mesh.Work!.Reading && _frame - mesh.WantedFrame > StaleFrames)
@@ -338,7 +301,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                 continue;
             }
 
-            if (mesh.WantedFrame != _frame || mesh.Failed || mesh.IsResident || mesh.Work.Busy || mesh.Upload!.Active || _frame < mesh.RetryFrame)
+            if (_requests >= MaxRequests || mesh.WantedFrame != _frame || mesh.Failed || mesh.IsResident || mesh.Work.Busy || mesh.Upload!.Active || _frame < mesh.RetryFrame)
             {
                 continue;
             }
@@ -354,13 +317,59 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             mesh.Work.Request = _scheduler.Enqueue(mesh.Work, MeshPriority, mesh.DataBytes, mesh.Reader!.Position);
             _requests++;
         }
+
+        for (var i = 0; i < _textures.Count; i++)
+        {
+            var texture = _textures[i];
+            var work = texture.Work;
+            if (work.Reading)
+            {
+                if (_frame - texture.WantedFrame > StaleFrames)
+                {
+                    Cancel(texture);
+                }
+                else if (texture.WantedFrame == _frame)
+                {
+                    _scheduler.SetPriority(work.Request, texture.WantedTexels);
+                }
+
+                continue;
+            }
+
+            if (_requests >= MaxRequests || texture.WantedFrame != _frame || texture.Failed || work.Busy || texture.Upload.Active || !texture.Tail.Exists || _frame < texture.RetryFrame)
+            {
+                continue;
+            }
+
+            var level = texture.WantedLevel;
+            var current = texture.ResidentLevel;
+            while (level < current && !Fits(texture, level))
+            {
+                level++;
+            }
+
+            if (level >= current)
+            {
+                continue;
+            }
+
+            work.Start(level);
+            work.Reading = true;
+            work.Reserved = Added(texture, level);
+            _reserved += work.Reserved;
+            work.Request = _scheduler.Enqueue(work, texture.WantedTexels, work.DecodedBytes(level), texture.Reader!.Position + texture.LevelIndex[level].Offset);
+            _requests++;
+        }
     }
+
+    // The bytes an image of levels [top, …) adds to the texture's: it replaces the streamed image once it has uploaded,
+    // so the budget counts only the difference, from the request until the old image is freed.
+    private static long Added(Texture texture, int top) => Math.Max(0, texture.ImageBytes(top) - texture.Streamed.Bytes);
 
     // Whether an image of levels [top, …) fits the texture budget, evicting textures no one wanted this Frame to make room.
     private bool Fits(Texture texture, int top)
     {
-        // The new image replaces the streamed one, which is retired once it has uploaded.
-        var needed = Math.Max(0, texture.ImageBytes(top) - texture.Streamed.Bytes);
+        var needed = Added(texture, top);
         while (_textureBytes + _reserved + needed > _budget.Textures)
         {
             if (!EvictTexture())
@@ -381,7 +390,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             {
                 var texture = FindTexture(textureWork);
                 textureWork.Reading = false;
-                _reserved -= texture.ImageBytes(textureWork.Top);
+                _reserved -= textureWork.Reserved;
                 if (textureWork.Problem is { } problem)
                 {
                     _scheduler.Release(request);
@@ -399,7 +408,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
-                // The scheduler's budget counts the decoded bytes until they are staged.
+                // Counts only what it adds to the streamed image it replaces, as its reservation did. The scheduler's
+                // budget counts the decoded bytes until they are staged.
+                _textureBytes += image.Bytes - texture.Streamed.Bytes;
                 texture.Upload.Begin(image, textureWork.Decoded);
                 _uploading.Add(texture);
             }
@@ -454,8 +465,8 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                 }
                 else
                 {
+                    // Its bytes left the count when the replacement was created.
                     Retire(texture.Streamed);
-                    _textureBytes -= texture.Streamed.Bytes;
                     texture.Streamed = image;
                     texture.ResidentLevel = image.TopLevel;
                     End(texture.Work);
@@ -486,7 +497,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     {
         var work = texture.Work;
         work.Reading = false;
-        _reserved -= texture.ImageBytes(work.Top);
+        _reserved -= work.Reserved;
         _requests--;
         _scheduler.Cancel(work.Request);
     }
@@ -518,7 +529,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         Texture? victim = null;
         foreach (var texture in _textures)
         {
-            if (texture.Streamed.Exists && texture.WantedFrame != _frame && (victim is null || texture.WantedFrame < victim.WantedFrame))
+            // Not while a replacement is read or uploaded: the count holds only what that adds to this image.
+            if (texture.Streamed.Exists && texture.WantedFrame != _frame && !texture.Work.Busy && !texture.Upload.Active
+                && (victim is null || texture.WantedFrame < victim.WantedFrame))
             {
                 victim = texture;
             }
@@ -601,20 +614,30 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         LogMeshFailed(_logger, mesh.Name.Value, problem);
     }
 
-    private bool Supported(Ktx2Format format)
+    // Why the GPU can't hold the texture as KTX2 allows it, or null: its format, a cube array without imageCubeArray,
+    // or the device's image limits. Such a texture fails at once and keeps the checker.
+    private string? Unusable(Texture texture)
     {
-        ref var known = ref _formats[format - Ktx2Format.Bc1RgbUnorm];
+        var header = texture.Header;
+        ref var known = ref _formats[header.Format - Ktx2Format.Bc1RgbUnorm];
         if (known == 0)
         {
             const VkFormatFeatureFlags needed = VkFormatFeatureFlags.SampledImageBit | VkFormatFeatureFlags.TransferDstBit;
-            var properties = _gpu.Physical.GetFormatProperties((VkFormat)format);
+            var properties = _gpu.Physical.GetFormatProperties((VkFormat)header.Format);
             known = (sbyte)((_gpu.EnabledFeatures & DeviceFeatures.TextureCompressionBc) != 0 && (properties.OptimalTilingFeatures & needed) == needed ? 1 : -1);
         }
 
-        return known > 0;
+        var cube = header.Faces == 6;
+        var largest = cube ? _gpu.MaxImageDimensionCube : _gpu.MaxImageDimension2D;
+        return known < 0 ? $"the GPU can't sample {header.Format}"
+            : cube && header.IsArray && (_gpu.EnabledFeatures & DeviceFeatures.ImageCubeArray) == 0 ? "it is a cube array, and the GPU has no imageCubeArray"
+            : Math.Max(header.Width, header.Height) > largest ? $"it is {header.Width} x {header.Height}, and the GPU's images go up to {largest}"
+            : texture.ArrayLayers > _gpu.MaxImageArrayLayers ? $"it has {texture.ArrayLayers} layers and faces, and the GPU's images up to {_gpu.MaxImageArrayLayers}"
+            : null;
     }
 
-    // False when the GPU has no memory for it within its budget: Update never throws, since the Frame's fence is reset.
+    // False when the GPU has no memory for it within its budget, rather than throwing after the Frame's fence is reset.
+    // The caller counts its bytes.
     private bool TryCreateImage(Texture texture, int top, out GpuImage created)
     {
         created = default;
@@ -643,21 +666,24 @@ public sealed unsafe partial class GpuStreaming : IDisposable
 
         var viewType = cube ? (header.IsArray ? VkImageViewType.CubeArray : VkImageViewType.Cube)
             : header.IsArray ? VkImageViewType._2DArray : VkImageViewType._2D;
-        var view = _gpu.Device.CreateImageView(
-            new VkImageViewCreateInfo
+        var viewInfo = new VkImageViewCreateInfo
+        {
+            Image = image,
+            ViewType = viewType,
+            Format = (VkFormat)header.Format,
+            SubresourceRange = new VkImageSubresourceRange
             {
-                Image = image,
-                ViewType = viewType,
-                Format = (VkFormat)header.Format,
-                SubresourceRange = new VkImageSubresourceRange
-                {
-                    AspectMask = VkImageAspectFlags.ColorBit, LevelCount = header.Levels - top, LayerCount = texture.ArrayLayers,
-                },
+                AspectMask = VkImageAspectFlags.ColorBit, LevelCount = header.Levels - top, LayerCount = texture.ArrayLayers,
             },
-            null);
-        var bytes = (long)allocated.Size.Value;
-        _textureBytes += bytes;
-        created = new GpuImage(image, view, memory, bytes, top);
+        };
+        VkImageView view;
+        if (_gpu.Device.PInvoke.vkCreateImageView.Invoke(_gpu.Device.Handle, &viewInfo, null, &view) != VkResult.Success)
+        {
+            _gpu.Allocator.DestroyImage(image, memory);
+            return false;
+        }
+
+        created = new GpuImage(image, view, memory, (long)allocated.Size.Value, top);
         return true;
     }
 

@@ -97,4 +97,7 @@ public enum DeviceFeatures : long
 
     /// <summary><c>textureCompressionBC</c>: sampling BC1 to BC7, the formats <c>Cook</c> writes. Optional: without it, textures stay unstreamed.</summary>
     TextureCompressionBc = 1L << 35,
+
+    /// <summary><c>imageCubeArray</c>: views of several cubemaps at once. Optional: without it, a cube array texture stays unstreamed.</summary>
+    ImageCubeArray = 1L << 36,
 }
