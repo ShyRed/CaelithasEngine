@@ -64,101 +64,111 @@ internal sealed unsafe class ExposurePass : IDisposable
         _time = time;
         _scene = scene;
         _collected = time.GetTimestamp();
-        ref var table = ref _device.PInvoke;
-        var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
+
+        // A throw part way destroys what was made: Vulkan and VMA ignore the null handles not made yet.
+        try
         {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
+            ref var table = ref _device.PInvoke;
+            var handle = _device.Handle;
+            fixed (byte* code = shader.Spirv.Span)
+            {
+                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
+                VkShaderModule module;
+                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
+                _module = module;
+            }
+
+            var samplerInfo = new VkSamplerCreateInfo
+            {
+                MagFilter = VkFilter.Nearest,
+                MinFilter = VkFilter.Nearest,
+                MipmapMode = VkSamplerMipmapMode.Nearest,
+                AddressModeU = VkSamplerAddressMode.ClampToEdge,
+                AddressModeV = VkSamplerAddressMode.ClampToEdge,
+                AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            };
+            VkSampler sampler;
+            GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
+            _sampler = sampler;
+
+            // 0: the Scene Target, sampled; 1: the slot's histogram.
+            var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
+            bindings[0] = new VkDescriptorSetLayoutBinding
+            {
+                Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.ComputeBit,
+            };
+            bindings[1] = bindings[0] with { Binding = 1, DescriptorType = VkDescriptorType.StorageBuffer };
+            var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 2, Bindings = bindings };
+            VkDescriptorSetLayout setLayout;
+            GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
+            _setLayout = setLayout;
+
+            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(int2) };
+            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+            VkPipelineLayout layout;
+            GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+            _layout = layout;
+
+            var sizes = stackalloc VkDescriptorPoolSize[2];
+            sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Slots };
+            sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Slots };
+            var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = Slots, PoolSizeCount = 2, PoolSizes = sizes };
+            VkDescriptorPool pool;
+            GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
+            _pool = pool;
+
+            // A module with one entry point names it "main".
+            var name = "main\0"u8;
+            fixed (byte* entry = name)
+            {
+                var info = new VkComputePipelineCreateInfo
+                {
+                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = entry },
+                    Layout = _layout,
+                };
+                VkPipeline pipeline;
+                GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+                _pipeline = pipeline;
+            }
+
+            for (var slot = 0; slot < Slots; slot++)
+            {
+                var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
+                VkDescriptorSet set;
+                GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
+                _sets[slot] = set;
+
+                var countsInfo = new VkBufferCreateInfo
+                {
+                    Size = (Brutal.ByteSize64)Bytes,
+                    Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit | VkBufferUsageFlags.TransferSrcBit,
+                    SharingMode = VkSharingMode.Exclusive,
+                };
+                var deviceLocal = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
+                GpuDevice.Check(_gpu.Allocator.CreateBuffer(countsInfo, deviceLocal, out var counts, out var countsMemory, out _), "vmaCreateBuffer");
+                (_counts[slot], _countsMemory[slot]) = (counts, countsMemory);
+
+                var bufferInfo = countsInfo with { Usage = VkBufferUsageFlags.TransferDstBit };
+                var allocation = new VmaAllocationCreateInfo
+                {
+                    Usage = VmaMemoryUsage.Auto,
+                    Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
+                };
+                GpuDevice.Check(_gpu.Allocator.CreateBuffer(bufferInfo, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+                (_buffers[slot], _memory[slot], _mapped[slot]) = (buffer, memory, (nint)allocated.PMappedData);
+
+                var histogram = new VkDescriptorBufferInfo { Buffer = counts, Range = (Brutal.ByteSize64)Bytes };
+                var write = new VkWriteDescriptorSet
+                {
+                    DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &histogram,
+                };
+                table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
+            }
         }
-
-        var samplerInfo = new VkSamplerCreateInfo
+        catch
         {
-            MagFilter = VkFilter.Nearest,
-            MinFilter = VkFilter.Nearest,
-            MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
-        };
-        VkSampler sampler;
-        GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
-        _sampler = sampler;
-
-        // 0: the Scene Target, sampled; 1: the slot's histogram.
-        var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
-        bindings[0] = new VkDescriptorSetLayoutBinding
-        {
-            Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.ComputeBit,
-        };
-        bindings[1] = bindings[0] with { Binding = 1, DescriptorType = VkDescriptorType.StorageBuffer };
-        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 2, Bindings = bindings };
-        VkDescriptorSetLayout setLayout;
-        GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
-        _setLayout = setLayout;
-
-        var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(int2) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
-        VkPipelineLayout layout;
-        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
-        _layout = layout;
-
-        var sizes = stackalloc VkDescriptorPoolSize[2];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Slots };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = Slots };
-        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = Slots, PoolSizeCount = 2, PoolSizes = sizes };
-        VkDescriptorPool pool;
-        GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
-        _pool = pool;
-
-        // A module with one entry point names it "main".
-        var name = "main\0"u8;
-        fixed (byte* entry = name)
-        {
-            var info = new VkComputePipelineCreateInfo
-            {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = entry },
-                Layout = _layout,
-            };
-            VkPipeline pipeline;
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            _pipeline = pipeline;
-        }
-
-        for (var slot = 0; slot < Slots; slot++)
-        {
-            var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
-            VkDescriptorSet set;
-            GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
-            _sets[slot] = set;
-
-            var countsInfo = new VkBufferCreateInfo
-            {
-                Size = (Brutal.ByteSize64)Bytes,
-                Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit | VkBufferUsageFlags.TransferSrcBit,
-                SharingMode = VkSharingMode.Exclusive,
-            };
-            var deviceLocal = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
-            GpuDevice.Check(_gpu.Allocator.CreateBuffer(countsInfo, deviceLocal, out var counts, out var countsMemory, out _), "vmaCreateBuffer");
-            (_counts[slot], _countsMemory[slot]) = (counts, countsMemory);
-
-            var bufferInfo = countsInfo with { Usage = VkBufferUsageFlags.TransferDstBit };
-            var allocation = new VmaAllocationCreateInfo
-            {
-                Usage = VmaMemoryUsage.Auto,
-                Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
-            };
-            GpuDevice.Check(_gpu.Allocator.CreateBuffer(bufferInfo, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
-            (_buffers[slot], _memory[slot], _mapped[slot]) = (buffer, memory, (nint)allocated.PMappedData);
-
-            var histogram = new VkDescriptorBufferInfo { Buffer = counts, Range = (Brutal.ByteSize64)Bytes };
-            var write = new VkWriteDescriptorSet
-            {
-                DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &histogram,
-            };
-            table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
+            Dispose();
+            throw;
         }
     }
 

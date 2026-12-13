@@ -21,11 +21,13 @@ static const uint Weight = 256;
 groupshared uint bins[Bins];
 
 // Splits a pixel's Weight between the two bins whose centres its log2 luminance lies between: bin i's centre is
-// MinLog2 + (i - 0.5) of a bin. Black and NaN go to bin 0, what is outside to the end bins.
+// MinLog2 + (i - 0.5) of a bin. Black, NaN and infinity go to bin 0, which is never metered, and what is outside the
+// range to the end bins. It guards and clamps explicitly, since fast-math may assume no NaN and the mesh and terrain
+// passes do not zero it.
 void count(float luminance)
 {
     uint ignored;
-    if (!(luminance > 0.0))
+    if (isnan(luminance) || isinf(luminance) || !(luminance > 0.0))
     {
         InterlockedAdd(bins[0], Weight, ignored);
         return;
@@ -44,8 +46,8 @@ void count(float luminance)
         return;
     }
 
-    uint bin = uint(floor(x));
-    uint upper = uint(round((x - float(bin)) * float(Weight)));
+    uint bin = min(uint(floor(x)), Bins - 2);
+    uint upper = min(uint(round((x - float(bin)) * float(Weight))), Weight);
     InterlockedAdd(bins[bin], Weight - upper, ignored);
     InterlockedAdd(bins[bin + 1], upper, ignored);
 }
