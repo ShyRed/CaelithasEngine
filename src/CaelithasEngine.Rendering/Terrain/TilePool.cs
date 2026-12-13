@@ -14,7 +14,8 @@ namespace CaelithasEngine.Rendering.Terrain;
 // Integration packs each chunk into a CPU staging array (Prepare runs before the Frame's slot is known); recording copies
 // that into the frame slot's host-visible staging buffer and records buffer copies into the pool between two barriers:
 // earlier Frames' vertex reads before the copy (a slot may be evicted and rewritten), the copy before this Frame's.
-// A minimal upload path: it moves onto the general staging ring of M2 slice 11 once that lands.
+// Not the Staging Ring: it hands each upload to a fresh resource through a queue-family ownership transfer, while the
+// pool is one buffer updated in place under Frames that read its other slots. Moving it needs slot retirement first.
 internal sealed unsafe class TilePool : ITileUploads, IDisposable
 {
     public const int Samples = SurfaceChunk.Stride * SurfaceChunk.Stride;

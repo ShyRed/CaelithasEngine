@@ -19,7 +19,7 @@ How a terrain Surface reaches the screen: which Nodes each View draws, how their
 | Integration | At most 8 Surface Chunks a Frame, none while the pool's uploads wait for a recorded Frame | Bounded upload per Frame; a skipped Frame never loses data |
 | Eviction | Least recently used slot that no View touched this Frame; never a root | Split Nodes stay resident, so merging back never shows a hole |
 | Budget | Above 90 % of the pool in use, the pixel error coarsens 10 % a Frame, up to twice the option; below 60 % it refines back 5 % a Frame | Uniform quality instead of missing detail under the camera |
-| Upload | A per-frame-slot host-visible staging buffer per terrain, copied in the Views pass before its rendering scope | Minimal on purpose; moves onto the shared staging ring of slice 11 |
+| Upload | A per-frame-slot host-visible staging buffer per terrain, copied in the Views pass before its rendering scope | Not the Staging Ring, which uploads into fresh resources through an ownership transfer; the pool is updated in place under Frames reading its other slots. Moving it needs slot retirement two Frames late |
 
 ## Mesh and Tile Pool
 
