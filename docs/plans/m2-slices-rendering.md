@@ -66,6 +66,8 @@ Status: slices 12, 13, 14 and 16 done · Slices 12 to 16 of the [M2 plan](m2-a-w
   - the terrain Surface's GPU time on the local GPU.
 - Research first: the tile pool layout (array texture against bindless); how CDLOD implementations hide morph popping at the far range.
 
+**Result:** [terrain-rendering.md](../design/terrain-rendering.md): `Renderer.AddTerrain`, a storage-buffer Tile Pool, the morph with skirts, `GroundCamera`, a wireframe Debug View. The streamer gates the selector (`IDetailGate`): Nodes split once their children are resident. Changed: the default pixel error is 8, and a full pool coarsens selection, because 1,024 slots hold 1080p on the ground only at about 12 px. Terrain GPU time 0.07 ms at 1080p on an RTX 5090.
+
 ### 16. Atmosphere model
 
 - In `Universe`: `IAtmosphere` and `AtmosphereDesc`. `AtmosphereDesc` gains Mie absorption, the phase g, the ozone layer shape and the ground albedo.

@@ -20,7 +20,7 @@ Split out of [procedural.md](procedural.md), which keeps the Generator contract.
 | Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame; the cache helps a steady camera most, not a teleport (below) |
 | Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, float vertices relative to a double origin | A Node a few metres wide keeps millimetres on a 6,000 km body |
 | Generation | `SurfaceChunkScheduler` on its own `StreamingScheduler`: below-normal threads, priority −distance, cancellable | Nearest first; never starves the tick |
-| Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Slice 15 uploads within it |
+| Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Terrain rendering uploads within it ([terrain-rendering.md](terrain-rendering.md)) |
 
 ## Noise
 
