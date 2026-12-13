@@ -83,10 +83,19 @@ public sealed class DawnRunTests
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
         Assert.Null(app.Context.Ui.Current);
 
-        var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
-        foreach (var (path, name) in new[] { (night, "morning-night"), (moonrise, "morning-moonrise"), (sunrise, "morning-sunrise") })
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{renderer.Gpu.Info.Name}: the dawn Scripted Run took {took.TotalSeconds:F1} s, {app.Context.Client.FramesRun} Frames.");
+
+        // Every screenshot is kept for a person to look at before any is compared, so one missing golden still shows all three.
+        (string Path, string Name)[] shots = [(night, "morning-night"), (moonrise, "morning-moonrise"), (sunrise, "morning-sunrise")];
+        foreach (var (path, name) in shots)
         {
             Keep(path, name);
+        }
+
+        var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
+        foreach (var (path, name) in shots)
+        {
             Goldens.AssertMatches(path, gpu, name);
         }
 
@@ -94,8 +103,6 @@ public sealed class DawnRunTests
         app.Context.Client.RunFrame();
         Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
-        TestContext.Current.TestOutputHelper?.WriteLine(
-            $"{renderer.Gpu.Info.Name}: the dawn Scripted Run took {took.TotalSeconds:F1} s, {app.Context.Client.FramesRun} Frames.");
     }
 
     // The repository's artifacts folder, above the test's output.
