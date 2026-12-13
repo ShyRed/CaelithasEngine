@@ -1,6 +1,6 @@
 # M2 slices: sky, exposure and the dawn sample
 
-Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), and 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: slice 17 done · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), and 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 17. Sky rendering
 
@@ -15,6 +15,8 @@ Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a
   - Atmosphere GPU time on the local GPU (target 0.3 ms);
   - a dawn golden on lavapipe.
 - Research first: froxel depth distribution for ground views; how Unreal handles the Scene Target's pre-exposure with FP16 overflow at the sun.
+
+**Result:** built as specified in [atmosphere-and-sky.md](../design/atmosphere-and-sky.md#gpu-passes), with squared froxel slices to 128 km ([research](../research/sky-rendering.md)) and a CPU aerial-perspective reference. Measured there; GPU 0.072 ms at 1440p. Not done: sky ambient.
 
 ### 18. Sky Objects
 

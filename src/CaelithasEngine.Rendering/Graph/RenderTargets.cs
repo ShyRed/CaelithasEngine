@@ -12,11 +12,13 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
 {
     private readonly List<Target> _targets = [];
 
-    public static int2 SizeOf(TargetSize size, int2 output) => size switch
+    // A target's width, height and depth for an output of the given size.
+    public static int3 ExtentOf(in GraphResourceInfo info, int2 output) => info.Size switch
     {
-        TargetSize.Half => new int2((output.X + 1) / 2, (output.Y + 1) / 2),
-        TargetSize.Quarter => new int2((output.X + 3) / 4, (output.Y + 3) / 4),
-        _ => output,
+        TargetSize.Half => new int3((output.X + 1) / 2, (output.Y + 1) / 2, 1),
+        TargetSize.Quarter => new int3((output.X + 3) / 4, (output.Y + 3) / 4, 1),
+        TargetSize.Fixed => info.Extent,
+        _ => new int3(output.X, output.Y, 1),
     };
 
     // Binds an image to every target the plan uses, at the output's size.
@@ -41,8 +43,8 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
                 continue;
             }
 
-            var key = (info.Format, Size: SizeOf(info.Size, output), Usage: usages[r]);
-            var index = _targets.FindIndex(t => t.Format == key.Format && t.Size == key.Size && t.Usage == key.Usage);
+            var key = (info.Format, Size: ExtentOf(info, output), Usage: usages[r], info.Is3D);
+            var index = _targets.FindIndex(t => t.Format == key.Format && t.Size == key.Size && t.Usage == key.Usage && t.Is3D == key.Is3D);
             Target target;
             if (index >= 0)
             {
@@ -51,7 +53,7 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
             }
             else
             {
-                target = Create(key.Format, key.Size, key.Usage);
+                target = Create(key.Format, key.Size, key.Usage, key.Is3D);
             }
 
             kept.Add(target);
@@ -83,13 +85,13 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
         _ => VkImageUsageFlags.TransferDstBit,
     };
 
-    private Target Create(VkFormat format, int2 size, VkImageUsageFlags usage)
+    private Target Create(VkFormat format, int3 size, VkImageUsageFlags usage, bool is3D)
     {
         var info = new VkImageCreateInfo
         {
-            ImageType = VkImageType._2D,
+            ImageType = is3D ? VkImageType._3D : VkImageType._2D,
             Format = format,
-            Extent = new VkExtent3D(size.X, size.Y, 1),
+            Extent = new VkExtent3D(size.X, size.Y, size.Z),
             MipLevels = 1,
             ArrayLayers = 1,
             Samples = VkSampleCountFlags._1Bit,
@@ -108,12 +110,12 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
             new VkImageViewCreateInfo
             {
                 Image = image,
-                ViewType = VkImageViewType._2D,
+                ViewType = is3D ? VkImageViewType._3D : VkImageViewType._2D,
                 Format = format,
                 SubresourceRange = new VkImageSubresourceRange { AspectMask = AspectOf(format), LevelCount = 1, LayerCount = 1 },
             },
             null);
-        return new Target(format, size, usage, image, view, memory);
+        return new Target(format, size, usage, is3D, image, view, memory);
     }
 
     private void DestroyAll()
@@ -128,5 +130,5 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
     }
 
     private readonly record struct Target(
-        VkFormat Format, int2 Size, VkImageUsageFlags Usage, VkImage Image, VkImageView View, VmaAllocation Memory);
+        VkFormat Format, int3 Size, VkImageUsageFlags Usage, bool Is3D, VkImage Image, VkImageView View, VmaAllocation Memory);
 }

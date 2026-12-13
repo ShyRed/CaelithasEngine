@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
@@ -11,20 +12,49 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// What the Views pass draws, owned by the main thread: the renderer fills it, the pass reads it while recording.
+// What the Views pass and the Atmosphere draw, owned by the main thread: the renderer fills it, the passes read it
+// while recording.
 internal sealed class ViewContent
 {
     public readonly List<View> Views = [];
     public readonly List<MeshInstance> Meshes = [];
+    public readonly List<AtmosphereInstance> Atmospheres = [];
     public ReferenceFrames? Frames;
     public DirectionalLight Light = new(default, new double3(0.4, 1, 0.6), new float3(1, 1, 1), 0.15f);
+    public Exposure Exposure = Exposure.Daylight;
+
+    // The Atmosphere pass while there is an Atmosphere and a View: it lights each View's meshes and draws its sky.
+    public AtmospherePass? Atmosphere;
+
+    // The transform from a draw's frame into a camera's.
+    [HotPath]
+    public FrameTransform ToCamera(FrameId from, FrameId camera)
+    {
+        if (from == camera)
+        {
+            return FrameTransform.Identity;
+        }
+
+        var frames = Frames;
+        if (frames is null)
+        {
+            ThrowNoFrames(from, camera);
+        }
+
+        return frames.Between(from, camera);
+    }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowNoFrames(FrameId from, FrameId camera) => throw new InvalidOperationException(
+        $"A mesh, the light or an Atmosphere is in frame {from} and a camera in frame {camera}. Set Renderer.Frames to the Reference Frame chain that holds both.");
 }
 
 // The Views pass (engine/shaders/mesh.slang): one dynamic-rendering scope over the Scene Target, which it keeps, and
 // the depth target, which it clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth
 // over its area so Views may overlap, writes its constants into the frame slot's ring buffer, draws every mesh with a
 // push-constant block that names them by device address, and draws the sky fill last at clip z = 0 with
-// GREATER_OR_EQUAL and depth writes off. Views share the pass and its targets (docs/design/views-and-depth.md).
+// GREATER_OR_EQUAL and depth writes off, unless an Atmosphere draws the sky after it and lights its meshes. Views share
+// the pass and its targets (docs/design/views-and-depth.md).
 // Prepare runs before the Frame acquires its image and does everything a user's mistake can make throw; recording only
 // reads what it prepared, so it cannot leave the frame slot's fence reset and unsubmitted. Neither allocates once the
 // arrays and the ring have grown.
@@ -133,13 +163,13 @@ internal sealed unsafe class ViewPass : IDisposable
             var camera = new CameraView(views[v].Camera, 1);
             _toLight[v] = light.Frame == default
                 ? camera.Direction(FrameTransform.Identity, light.Direction)
-                : camera.Direction(ToCamera(light.Frame, camera.Frame), light.Direction);
+                : camera.Direction(_content.ToCamera(light.Frame, camera.Frame), light.Direction);
             var first = v * meshes.Count;
             for (var i = 0; i < meshes.Count; i++)
             {
                 var instance = meshes[i];
                 var position = instance.Position;
-                var relative = camera.Relative(ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
+                var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
                 _draws[first + i] = new DrawConstants
                 {
                     Model0 = new float4(relative.Row0, 0),
@@ -237,6 +267,8 @@ internal sealed unsafe class ViewPass : IDisposable
         var camera = new CameraView(view.Camera, size.X / (double)size.Y);
         var light = _content.Light;
         var sky = view.SkyColor;
+        var atmosphere = _content.Atmosphere;
+        var lightColor = atmosphere is null ? light.Color : atmosphere.SunColor(index);
         var constants = (ViewConstants*)ring.Mapped + index;
         *constants = new ViewConstants
         {
@@ -245,7 +277,7 @@ internal sealed unsafe class ViewPass : IDisposable
             View2 = new float4(camera.ViewRow2, 0),
             Projection = camera.Projection,
             ToLight = new float4(_toLight[index], 0),
-            Light = new float4(light.Color, light.Ambient),
+            Light = new float4(lightColor, light.Ambient),
             Sky = new float4(sky, 1),
         };
 
@@ -286,6 +318,12 @@ internal sealed unsafe class ViewPass : IDisposable
             table.vkCmdDrawIndexed.Invoke(commands, mesh.IndexCount, 1, 0, 0, 0);
         }
 
+        // An Atmosphere draws the sky in its own pass, after this one.
+        if (atmosphere is not null)
+        {
+            return;
+        }
+
         // Last, so it fills only what no mesh covered: depth still at the clear value 0. The sky reads only the View
         // constants' address, so the block keeps the last mesh's other fields.
         draw.View = address;
@@ -293,27 +331,6 @@ internal sealed unsafe class ViewPass : IDisposable
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
         table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
     }
-
-    [HotPath]
-    private FrameTransform ToCamera(FrameId from, FrameId camera)
-    {
-        if (from == camera)
-        {
-            return FrameTransform.Identity;
-        }
-
-        var frames = _content.Frames;
-        if (frames is null)
-        {
-            ThrowNoFrames(from, camera);
-        }
-
-        return frames.Between(from, camera);
-    }
-
-    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-    private static void ThrowNoFrames(FrameId from, FrameId camera) => throw new InvalidOperationException(
-        $"A mesh or the light is in frame {from} and a camera in frame {camera}. Set Renderer.Frames to the Reference Frame chain that holds both.");
 
     private void Grow(int views, int meshes)
     {

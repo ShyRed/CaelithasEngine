@@ -6,7 +6,7 @@ using CsCheck;
 
 namespace CaelithasEngine.Procedural.Tests.Atmospheres;
 
-// Ten tests across the two new modules (the Generator and the reference tables) of a new test project: each pins one
+// Eleven tests across the two new modules (the Generator and the reference tables) of a new test project: each pins one
 // measured behaviour the slice names (paper values, closed forms, clamps, mappings, goldens, rejected input).
 public sealed class AtmosphereReferenceTests(EarthNoonTables earthNoon) : IClassFixture<EarthNoonTables>
 {
@@ -118,6 +118,33 @@ public sealed class AtmosphereReferenceTests(EarthNoonTables earthNoon) : IClass
         var glow = AtmosphereReference.SampleSkyView(earth, sunset, viewRadius, viewCosZenith: 0.02, cosAzimuthToSun: 1);
         var overhead = AtmosphereReference.SampleSkyView(earth, sunset, viewRadius, viewCosZenith: 1, cosAzimuthToSun: 1);
         Assert.True(glow.X / glow.Z > 2 * (overhead.X / overhead.Z), $"glow {glow} against overhead {overhead}");
+    }
+
+    [Fact]
+    public void AerialPerspective_Earth_ThickensWithDistanceUntilItIsTheSkyBeyond()
+    {
+        var earth = AtmosphereDesc.Earth;
+        var viewRadius = earth.GroundRadius + EarthNoon.ViewAltitude;
+        var luminance = new double3[AtmosphereReference.AerialPerspectiveSlices];
+        var transmittance = new double3[AtmosphereReference.AerialPerspectiveSlices];
+
+        // Looking straight up: clear air near the viewer, more haze and less light through with every slice, and past
+        // the top (100 km) the whole sky: the sky-view's zenith, marched on another grid. Asserted within 1 % (measured 0.2 %).
+        AtmosphereReference.AerialPerspective(earth, EarthNoon.Transmittance, EarthNoon.MultiScattering, viewRadius, new double3(0, 0, 1), sunCosZenith: 0.5, SunAboveAtmosphere, luminance, transmittance);
+        Assert.InRange(AtmosphereReference.Luminance(transmittance[0]), 0.999, 1);
+        for (var k = 1; k < luminance.Length; k++)
+        {
+            Assert.True(AtmosphereReference.Luminance(luminance[k]) >= AtmosphereReference.Luminance(luminance[k - 1]), $"slice {k} adds light");
+            Assert.True(transmittance[k].Z <= transmittance[k - 1].Z, $"slice {k} lets less through");
+        }
+
+        var zenith = EarthNoon.SkyLuminance(viewCosZenith: 1, cosAzimuthToSun: 1);
+        Assert.Equal(1, AtmosphereReference.Luminance(luminance[^1]) / AtmosphereReference.Luminance(zenith), 0.01);
+
+        // Looking down from 2 m, the ray meets the ground at 20 m, inside the first slice: every slice holds those 20 m.
+        AtmosphereReference.AerialPerspective(earth, EarthNoon.Transmittance, EarthNoon.MultiScattering, viewRadius, new double3(0.995, 0, -0.0998749), sunCosZenith: 0.5, SunAboveAtmosphere, luminance, transmittance);
+        Assert.All(luminance, slice => Assert.Equal(luminance[0], slice));
+        Assert.InRange(AtmosphereReference.Luminance(transmittance[^1]), 0.999, 1);
     }
 
     [Fact]

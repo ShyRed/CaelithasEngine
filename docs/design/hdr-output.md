@@ -38,11 +38,15 @@ Why this order:
 - Both are user settings (`RenderingSettings.PaperWhiteNits`, `PeakNits`) that default to the OS values, then to 203 and 1000 nits. In HDR, paper white is capped at the peak. They apply from the next Frame, which a calibration screen needs.
 - scRGB 1.0 is 80 nits on every OS. Paper white is always our own nits value, never "1.0".
 
+## Exposure
+
+The Scene Target is pre-exposed. Scene passes write light already multiplied by `Exposure.Scale`, `1 / (1.2 · 2^EV100)`, from `Renderer.Exposure`: a fixed `Exposure.Ev100`, `Exposure.Daylight` (15) by default (M2 slice 17). The final pass applies no exposure, only the tonemap. Lights and Atmosphere tables stay in lux and cd/m² on the CPU, and the exposure applies once, in float32, as a pass writes. That is Filament's pre-exposed lights; Unreal does the same with the previous Frame's exposure. Before a store, the Atmosphere scales RGB by `min(1, 32768 / max(r, g, b))`, keeping hue, and zeroes NaN. The cap is half of FP16's 65,504, so one more additive blend cannot reach infinity. An unattenuated sun disc (1.6e9 cd/m²) passes 65,504 below EV100 14.3 and then shows as a flat white disc. Without an Atmosphere, a `DirectionalLight`'s colour is taken as Scene Target units, unexposed. Auto exposure, which scales by the previous Frame's exposure over the current one, comes in slice 19. Research: [sky-rendering.md](../research/sky-rendering.md#2-pre-exposure-and-fp16-overflow).
+
 ## The final pass
 
 The last pass before present (`RenderPhase.Output`, `engine/shaders/output.slang`) draws one full-screen triangle into the swapchain image. `OutputColor` is its CPU twin, with the same maths in the same order; tests pin both.
 
-- **Units in:** the Scene Target is linear Rec. 709 with 1.0 = paper white and 0.18 = middle grey. The UI target is `R8G8B8A8_UNORM`, sRGB-encoded with premultiplied alpha, and read only when a pass writes it.
+- **Units in:** the Scene Target is linear Rec. 709, pre-exposed ([above](#exposure)), with 1.0 = paper white and 0.18 = middle grey. The UI target is `R8G8B8A8_UNORM`, sRGB-encoded with premultiplied alpha, and read only when a pass writes it.
 - **Tonemap:** AgX by default (`RenderingSettings.Tonemapper`), or `Clip`. AgX is the Godot 4 structure with Allen Pestaluky's curve: contrast 1.25, 0.18 kept at 0.18, saturating at the headroom M = peak / paper white (1 in SDR), with its white at 16.29 × M. One curve covers 400 to 4000 nits, so the default needs no fallback.
 - **UI:** composited after the tonemap, in linear light at paper white, so UI white is exactly paper white and is never tonemapped. Not before the tonemap, which would need an extra FP16 pass, and not after the encode, since PQ does not blend.
 - **Encode, once:** the sRGB curve for UNORM SDR, linear for an `_SRGB` format, `× paper / 80` for scRGB, and Rec. 709 → Rec. 2020 `× paper` nits through PQ for HDR10.
