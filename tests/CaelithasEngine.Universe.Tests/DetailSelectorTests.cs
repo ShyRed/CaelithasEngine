@@ -9,7 +9,8 @@ namespace CaelithasEngine.Universe.Tests;
 /// unless balancing holds them back, differ from every neighbour by at most one level, flag each edge that faces a
 /// coarser or finer neighbour, leave no T-junction once the fine side drops its odd vertices on coarser edges, and at
 /// up to 4 px of error stay clear of the coarser level's morph range. A spike in a Surface's bounds makes selection by
-/// error alone unbalanced, so it tests the balancing rule.
+/// error alone unbalanced, so it tests the balancing rule. What a selector caches between selections never changes
+/// what it selects.
 /// </summary>
 public sealed class DetailSelectorTests
 {
@@ -39,7 +40,12 @@ public sealed class DetailSelectorTests
                 var spiky = pick >= 4;
                 var below = new double3(a, b, c) / length;
                 var surface = spiky ? new SmoothSurface(Radius, below + new double3(1e-3, -5e-4, 2e-4)) : smooth;
+
+                // A selector keeps what it learnt of a Surface between selections. After a selection from elsewhere,
+                // on the smooth Surface, it still selects exactly what a fresh selector does, Surface swapped or not.
+                selector.Select(smooth, view with { Camera = camera * 1.01 });
                 var selected = selector.Select(surface, view).ToArray();
+                Assert.Equal(new DetailSelector(selector.Capacity).Select(surface, view).ToArray(), selected);
 
                 var leaves = new Dictionary<NodeId, SelectedNode>();
                 var area = 0.0;
