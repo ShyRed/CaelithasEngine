@@ -106,6 +106,22 @@ public static class MainSequence
         return value;
     }
 
+    /// <summary>The masses, in solar masses and ascending, where a blend starts or ends: the relations' kinks.</summary>
+    internal static double[] Kinks()
+    {
+        var kinks = new double[(2 * Breaks.Length) + 2];
+        for (var i = 0; i < Breaks.Length; i++)
+        {
+            kinks[2 * i] = Breaks[i] * DetMath.Exp(-Blends[i] * Ln10);
+            kinks[(2 * i) + 1] = Breaks[i] * DetMath.Exp(Blends[i] * Ln10);
+        }
+
+        kinks[^2] = 1.5 * DetMath.Exp(-RadiusBlend * Ln10);
+        kinks[^1] = 1.5 * DetMath.Exp(RadiusBlend * Ln10);
+        Array.Sort(kinks);
+        return kinks;
+    }
+
     private static double Line(int piece, double logM) => (Slopes[piece] * logM) + Intercepts[piece];
 
     // 0 below edge − blend, 1 above edge + blend, linear between.

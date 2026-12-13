@@ -89,7 +89,7 @@ Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest jo
 
 ```csharp
 var universe = game.CreateUniverse(seed: 42, galaxy: Galaxies.Spiral);
-var star = universe.Galaxy.StarAt(sector: new long3(10, -3, 2), index: 0);
+var star = universe.Galaxy.Sector(new long3(10, -3, 2)).Stars[0].Id;   // a Star Id the Galaxy holds
 var system = universe.Systems.Get(star, new SystemBrief()
     .HabitableHome()
     .SkyFeature(Home, Moon, angularSize: 6.degrees()));
@@ -100,7 +100,7 @@ var spawn = home.SurfacePoint(latitude: 12.5, longitude: 44.1);
 
 var zone = universe.Zones.CreateAt(spawn);
 var sky = universe.Sky.Query(spawn, magnitudeLimit: 6.5f, buffer);   // renderer
-universe.Travel(zone, universe.Galaxy.StarAt(sector, 1).Home);        // game-level jump
+universe.Travel(zone, universe.Systems.Get(nextStar, brief).Home);   // game-level jump
 ```
 
 ## Gotchas we design around

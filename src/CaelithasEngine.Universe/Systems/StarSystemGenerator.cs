@@ -102,6 +102,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     public override int Version => 2;
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentOutOfRangeException">The Star Id's index is negative or names no Star Tier, and no <c>StarMass</c> is pinned.</exception>
     /// <exception cref="ArgumentException">A Pin or the Sky Feature is out of range, the moon's size, distance and radius are all pinned, or the Pins leave the moon no room outside the home body.</exception>
     public override StarSystem Generate(in StarSystemRecipe recipe, in GenContext context)
     {

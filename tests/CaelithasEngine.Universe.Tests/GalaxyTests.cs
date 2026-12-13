@@ -20,9 +20,9 @@ public sealed class GalaxyTests
     // Golden Sectors near the Sun, in the bulge and above the disc, where Blocks of every size cross. Pinned on Windows;
     // CI's Linux run must agree to the bit.
     [Theory]
-    [InlineData(3_343, 0, 10, "cd984ce730f512d5f39c294821862481")]
-    [InlineData(40, -25, 3, "dd7d541b06ed24386f7c248d5fd49565")]
-    [InlineData(-2_000, 1_500, 40, "f77068c08faf9d7e22bd55a313d1504c")]
+    [InlineData(3_343, 0, 10, "50a0162d93e6d33aefc361f630125176")]
+    [InlineData(40, -25, 3, "9c8c8b416d79f15a02a6e6b89a0239b5")]
+    [InlineData(-2_000, 1_500, 40, "73056ca6b80a6823ba0dccd683d4f7d3")]
     public void Generate_FixedSectors_ArePinnedByGoldenHash(long x, long y, long z, string hash)
     {
         var recipe = new SectorRecipe(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay), new long3(x, y, z));
@@ -39,9 +39,9 @@ public sealed class GalaxyTests
     }
 
     // Every star the Generator puts within two Sectors that beats magnitude 6.5 by a margin is in the sky, in its
-    // direction, with its light to within 0.02 dex: the sky's star light is interpolated within its Tier and stored as a
-    // half float. Dust takes up to another 0.05 magnitudes over 20 light-years in the inner disc. Each star is found by
-    // its Star Id, too.
+    // direction, with its light to within 0.01 dex: the sky's star light is interpolated within its Tier to 0.002 dex
+    // and stored as a half float, to 0.004. Dust takes up to 0.07 magnitudes more over 20 light-years in the inner disc.
+    // Each star is found by its Star Id, too.
     [Theory]
     [InlineData(1UL, 3_343, 0, 10)]
     [InlineData(2UL, 1_000, -2_000, 0)]
@@ -52,7 +52,7 @@ public sealed class GalaxyTests
         var at = new long3(x, y, z);
         var output = new SkyObject[GalaxySky.GlowTileCount + 40_000];
         var counts = new GalaxySky(galaxy).Query(new UniversePosition(default, at, default), output);
-        Assert.Equal(0, counts.Missed);
+        Assert.False(counts.Truncated);
         var shown = output.AsSpan(GalaxySky.GlowTileCount, counts.Stars);
         var limit = Photometry.Illuminance(6.5);
         var generator = new GalaxyGenerator();
@@ -91,7 +91,7 @@ public sealed class GalaxyTests
                         }
 
                         Assert.True(closest > 0.999_99, $"Star {star.Id} at magnitude {magnitude:F2} is not in the sky.");
-                        Assert.InRange((double)shown[best].LogFlux - expected, -0.04, 0.02);
+                        Assert.InRange((double)shown[best].LogFlux - expected, -0.04, 0.01);
                         checkedStars++;
                     }
                 }
@@ -102,17 +102,21 @@ public sealed class GalaxyTests
     }
 
     // The M2 measurement: the Bright Star Catalogue lists 9,096 stars to about magnitude 6.5, so the physical Milky Way
-    // from the Sun's place must show 9,100 within 20%. The Milky Way's band is brightest toward the centre, in the plane.
+    // from the Sun's place must show 9,100 within 20%; the giants' share was tuned to it. The Milky Way's band is
+    // brightest toward the centre, in the plane. An output too small for them all holds the brightest Star Tiers whole:
+    // the same first stars, in the same order.
     [Fact]
     public void PhysicalSky_FromTheSunsPlace_ShowsAboutAsManyStarsAsTheNakedEye()
     {
+        var sky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay));
+        var sun = new UniversePosition(default, SunSector, default);
         var output = new SkyObject[GalaxySky.GlowTileCount + 16_000];
 
-        var counts = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay)).Query(new UniversePosition(default, SunSector, default), output);
+        var counts = sky.Query(sun, output);
 
         Assert.Equal(16, Unsafe.SizeOf<SkyObject>());
         Assert.Equal(GalaxySky.GlowTileCount, counts.Glow);
-        Assert.Equal(0, counts.Missed);
+        Assert.False(counts.Truncated);
         Assert.InRange(counts.Stars, 9_100 * 0.8, 9_100 * 1.2);
         var brightest = 0;
         for (var i = 1; i < GalaxySky.GlowTileCount; i++)
@@ -124,6 +128,57 @@ public sealed class GalaxyTests
         }
 
         Assert.True(output[brightest].Direction.X < -0.9, $"The glow peaks toward {output[brightest].Direction}, not the centre.");
+
+        var small = new SkyObject[GalaxySky.GlowTileCount + 6_000];
+        var truncated = sky.Query(sun, small);
+        Assert.True(truncated.Truncated);
+        Assert.InRange(truncated.Stars, 1, 6_000);
+        Assert.True(small.AsSpan(0, GalaxySky.GlowTileCount + truncated.Stars).SequenceEqual(output.AsSpan(0, GalaxySky.GlowTileCount + truncated.Stars)));
+    }
+
+    // A sky keeps each Star Tier's stars, culled by the least dust any observer near where they were drawn could see,
+    // and redraws a Tier when the observer leaves. So after any move its stars are exactly a fresh sky's there, in the
+    // same order: across the plane and up out of it, inside a Tier's sphere, past it, and past the glow's refresh.
+    [Theory]
+    [InlineData(0.05, 3_343, 0, 10)]
+    [InlineData(3.0, 3_343, 0, 10)]
+    [InlineData(30.0, 3_343, 0, 10)]
+    [InlineData(100.0, 3_343, 0, 10)]
+    [InlineData(20.0, 40, -25, 3)]
+    public void Sky_AfterAMove_ShowsTheStarsOfAFreshSky(double sectors, long x, long y, long z)
+    {
+        var galaxy = new GalaxyRecipe(Seed.From(7), GalaxyShape.MilkyWay);
+        var sky = new GalaxySky(galaxy);
+        var output = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+        var fresh = new SkyObject[output.Length];
+        sky.Query(new UniversePosition(default, new long3(x, y, z), default), output);
+        var step = sectors * Edge / Math.Sqrt(3);
+        var there = new UniversePosition(default, new long3(x, y, z), new double3(step, -step, step));
+
+        var moved = sky.Query(there, output);
+        var expected = new GalaxySky(galaxy).Query(there, fresh);
+
+        Assert.Equal(expected.Stars, moved.Stars);
+        Assert.Equal(expected.Truncated, moved.Truncated);
+        Assert.True(output.AsSpan(GalaxySky.GlowTileCount, moved.Stars).SequenceEqual(fresh.AsSpan(GalaxySky.GlowTileCount, expected.Stars)));
+    }
+
+    // A position that is not finite, or a limit past the deepest, is refused, and leaves the sky as it was.
+    [Theory]
+    [InlineData(double.NaN, 6.5)]
+    [InlineData(double.PositiveInfinity, 6.5)]
+    [InlineData(double.NegativeInfinity, 6.5)]
+    [InlineData(0, GalaxySky.MaxMagnitudeLimit + 0.5)]
+    public void Query_NotFiniteOrTooDeep_IsRefused(double offset, double magnitudeLimit)
+    {
+        var sky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay));
+        var sun = new UniversePosition(default, SunSector, default);
+        var output = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+        var before = sky.Query(sun, output);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => sky.Query(new UniversePosition(default, SunSector, new double3(offset, 0, 0)), magnitudeLimit, new SkyObject[GalaxySky.GlowTileCount]));
+
+        Assert.Equal(before, sky.Query(sun, output));
     }
 
     // The colour table regenerated: Planck's law against Wyman, Sloan and Shirley's fit of the CIE 1931 2° observer,

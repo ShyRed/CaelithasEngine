@@ -185,9 +185,9 @@ public sealed class StarSystemGeneratorTests
     // The golden Star Systems: one with no Brief per Generator Version, the physical Recipe and the sample's pinned one.
     // Pinned on Windows; CI's Linux run must agree to the bit.
     [Theory]
-    [InlineData("none", "d86da936e8a9ff58521451b3f635debd")]
-    [InlineData("physical", "a10981c635be37e52a7bf9cf7fc59766")]
-    [InlineData("sample", "41876a54402d3234f64202c737461976")]
+    [InlineData("none", "d1c438dcca302cc15de95abed1fde818")]
+    [InlineData("physical", "98634c18459b849e49dc435787d023ce")]
+    [InlineData("sample", "8e9e9e3edf40355f4513b0cf7378a7da")]
     public void Generate_FixedRecipe_IsPinnedByGoldenHash(string brief, string hash)
     {
         var recipe = new StarSystemRecipe(Galaxy, SunLikeStars(1)[0], brief switch

@@ -53,6 +53,9 @@ public static class StarTiers
     // boundary takes the exact path instead. The build checks the interpolation is four times better.
     private const double StageMargin = 1e-3;
 
+    // How far, in dex, an interpolated main-sequence light or temperature may be from the exact one: 0.5%.
+    private const double LightTolerance = 0.002;
+
     private const double Log10Of2 = 0.301_029_995_663_981_2;
 
     private static readonly double LogBase = Photometry.Log10(BaseLuminosity);
@@ -70,8 +73,17 @@ public static class StarTiers
     static StarTiers()
     {
         var rects = new List<TierRect>();
-        double[] knots = [0.08, 0.5, 8, 20, 150];
-        for (var k = 0; k + 1 < knots.Length; k++)
+        // Slices break where a star's fate changes and at the kinks of its light: the main sequence's blends, and where
+        // its temperature crosses the bolometric correction's clamp and pieces. So each slice interpolates a smooth piece.
+        var knots = new List<double> { 0.08, 0.5, 8, 20, 150 };
+        knots.AddRange(MainSequence.Kinks());
+        foreach (var temperature in (ReadOnlySpan<double>)[Photometry.MinTemperature, DetMath.Exp(3.70 * Photometry.Ln10), DetMath.Exp(3.90 * Photometry.Ln10), Photometry.MaxTemperature])
+        {
+            knots.Add(MassAt(temperature));
+        }
+
+        knots.Sort();
+        for (var k = 0; k + 1 < knots.Count; k++)
         {
             var steps = (int)Math.Ceiling(DetMath.Log(knots[k + 1] / knots[k]) / DetMath.Log(MassStep));
             var ratio = DetMath.Log(knots[k + 1] / knots[k]) / steps;
@@ -164,8 +176,9 @@ public static class StarTiers
 
     /// <summary>
     /// The light of the star a Seed gives in rectangle <paramref name="index"/>: log10 of its visual luminosity in solar
-    /// units and log10 of its temperature. Interpolated within the rectangle for main-sequence stars and giants, to
-    /// well under 1%; exact near a stage boundary and for dead stars. A dark remnant is <see cref="double.NegativeInfinity"/>.
+    /// units and log10 of its temperature. Interpolated quadratically within the rectangle for main-sequence stars and
+    /// giants, to 0.002 dex (0.5%), checked at every slice's quarter points when the Tiers are built; exact near a stage
+    /// boundary and for dead stars. A dark remnant is <see cref="double.NegativeInfinity"/>.
     /// </summary>
     internal static void Light(int index, Seed seed, out double logLight, out double logTemperature) =>
         Light(index, seed.At(1).ToUnitDouble(), seed.At(2).ToUnitDouble(), out logLight, out logTemperature);
@@ -195,12 +208,12 @@ public static class StarTiers
 
         if (stage == StarStage.MainSequence)
         {
-            logLight = Lerp(r.LogVisual0, r.LogVisual1, f);
-            logTemperature = Lerp(r.LogTemperature0, r.LogTemperature1, f);
+            logLight = Quadratic(r.LogVisual0, r.LogVisualMid, r.LogVisual1, f);
+            logTemperature = Quadratic(r.LogTemperature0, r.LogTemperatureMid, r.LogTemperature1, f);
             return;
         }
 
-        var bolometric = Math.Max(LogGiantFloor, Log10Of2 + Lerp(r.LogBolometric0, r.LogBolometric1, f));
+        var bolometric = Math.Max(LogGiantFloor, Log10Of2 + Quadratic(r.LogBolometric0, r.LogBolometricMid, r.LogBolometric1, f));
         logLight = bolometric + (r.Supergiant ? SupergiantVisual : GiantVisual);
         logTemperature = r.Supergiant ? LogSupergiantTemperature : LogGiantTemperature;
     }
@@ -226,6 +239,30 @@ public static class StarTiers
 
     private static double Lerp(double a, double b, double f) => a + ((b - a) * f);
 
+    // The main-sequence mass, in solar masses, of a temperature, by bisection in log mass.
+    private static double MassAt(double temperature)
+    {
+        double lo = DetMath.Log(0.08), hi = DetMath.Log(150);
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if (MainSequence.Of(DetMath.Exp(mid) * Star.SolarMass).Temperature < temperature)
+            {
+                lo = mid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return DetMath.Exp((lo + hi) / 2);
+    }
+
+    // The parabola through (0, a), (½, mid) and (1, b).
+    private static double Quadratic(double a, double mid, double b, double f) =>
+        a + (f * ((4 * mid) - (3 * a) - b)) + (f * f * 2 * (a + b - (2 * mid)));
+
     // One mass slice: all main sequence while every star in it is younger than its life, the giants' band, then dead.
     private static void AddSlice(List<TierRect> rects, double m0, double m1)
     {
@@ -237,23 +274,29 @@ public static class StarTiers
         var a1 = Math.Min(1, lifeShort * (1 - 1e-9));
         var a2 = Math.Min(1, lifeLong * (1 + StellarPopulation.GiantShare) * (1 + 1e-9));
 
-        var low = MainSequence.Of(m0);
-        var high = MainSequence.Of(m1);
+        // Just inside the slice: the bolometric correction jumps at 5,012 K, where a slice may end.
+        var low = MainSequence.Of(m0 * (1 + 1e-9));
+        var high = MainSequence.Of(m1 * (1 - 1e-9));
+        var middle = MainSequence.Of(StellarPopulation.InitialMass((u0 + u1) / 2));
         var template = new TierRect
         {
             U0 = u0,
             U1 = u1,
             LogVisual0 = VisualLog(low),
             LogVisual1 = VisualLog(high),
+            LogVisualMid = VisualLog(middle),
             LogBolometric0 = Photometry.Log10(low.Luminosity / Star.SolarLuminosity),
             LogBolometric1 = Photometry.Log10(high.Luminosity / Star.SolarLuminosity),
+            LogBolometricMid = Photometry.Log10(middle.Luminosity / Star.SolarLuminosity),
             LogTemperature0 = Photometry.Log10(low.Temperature),
             LogTemperature1 = Photometry.Log10(high.Temperature),
+            LogTemperatureMid = Photometry.Log10(middle.Temperature),
             LnLife0 = DetMath.Log(lifeLong),
             LnLife1 = DetMath.Log(lifeShort),
             Supergiant = m0 >= 8 * Star.SolarMass,
         };
 
+        CheckLight(template, m0, m1);
         if (a1 > 0)
         {
             rects.Add(Bounded(template, 0, a1, TierRect.MainSequence));
@@ -297,8 +340,23 @@ public static class StarTiers
             }
         }
 
-        // 1% of headroom, for the curvature the interpolation and the end points miss.
+        // 1% of headroom: twice the interpolation's tolerance, and a parabola's peak between its nodes.
         return r with { A0 = a0, A1 = a1, Kinds = kinds, Area = (r.U1 - r.U0) * (a1 - a0), LogLightMax = max + 0.0043 };
+    }
+
+    // At a slice's quarter points, the interpolated main-sequence light and temperature must match the exact ones.
+    private static void CheckLight(in TierRect r, double m0, double m1)
+    {
+        foreach (var f in (ReadOnlySpan<double>)[0.25, 0.75])
+        {
+            var star = MainSequence.Of(StellarPopulation.InitialMass(r.U0 + ((r.U1 - r.U0) * f)));
+            var light = Quadratic(r.LogVisual0, r.LogVisualMid, r.LogVisual1, f) - VisualLog(star);
+            var temperature = Quadratic(r.LogTemperature0, r.LogTemperatureMid, r.LogTemperature1, f) - Photometry.Log10(star.Temperature);
+            if (!(Math.Abs(light) <= LightTolerance && Math.Abs(temperature) <= LightTolerance))
+            {
+                throw new InvalidOperationException($"The Star Tier slice from {m0 / Star.SolarMass} to {m1 / Star.SolarMass} solar masses interpolates light {light} dex or temperature {temperature} dex off.");
+            }
+        }
     }
 
     // The lifetime at a slice's middle must match the interpolation to a quarter of the stage margin.
@@ -343,13 +401,19 @@ internal readonly record struct TierRect
 
     public double LogVisual1 { get; init; }
 
+    public double LogVisualMid { get; init; }
+
     public double LogBolometric0 { get; init; }
 
     public double LogBolometric1 { get; init; }
 
+    public double LogBolometricMid { get; init; }
+
     public double LogTemperature0 { get; init; }
 
     public double LogTemperature1 { get; init; }
+
+    public double LogTemperatureMid { get; init; }
 
     public double LnLife0 { get; init; }
 

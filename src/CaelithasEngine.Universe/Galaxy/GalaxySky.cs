@@ -41,8 +41,11 @@ public readonly record struct SkyParameters(double MagnitudeLimit, double GlowSt
 /// <summary>How many Sky Objects a query wrote.</summary>
 /// <param name="Glow">Glow tiles, always <see cref="GalaxySky.GlowTileCount"/>, first in the output.</param>
 /// <param name="Stars">Stars, after the glow tiles.</param>
-/// <param name="Missed">Stars bright enough that did not fit; 0 when the output was large enough.</param>
-public readonly record struct SkyCounts(int Glow, int Stars, int Missed);
+/// <param name="Truncated">
+/// The output filled: it holds every star of the brightest Star Tiers that fit whole, and none of the fainter Tiers'
+/// stars, whose light is not in the glow either. False when every star brighter than the limit was written.
+/// </param>
+public readonly record struct SkyCounts(int Glow, int Stars, bool Truncated);
 
 /// <summary>A Galaxy's night sky from any point in it: its stars brighter than a magnitude limit, and the glow of the rest.</summary>
 /// <remarks>
@@ -57,9 +60,18 @@ public readonly record struct SkyCounts(int Glow, int Stars, int Missed);
 /// </para>
 /// <para>
 /// <b>Caches.</b> The brightest Tiers, a few thousand stars in all, are drawn for the whole Galaxy at construction. Each
-/// fainter Tier keeps the stars that could beat the limit from anywhere within an eighth of its reach, and draws them
-/// again only when the observer leaves that sphere or the limit changes. A query from near the last one only moves
-/// the kept stars: a quarter of a millisecond for the physical sky, where drawing every Tier afresh takes about ten.
+/// fainter Tier keeps the stars that could beat the limit from anywhere within an eighth of its reach, at most half the
+/// dust's scale height, through the least dust any observer there could see; it draws them again only when the
+/// observer leaves that sphere or the limit changes. The same bound on the dust skips whole Sector Blocks and, before
+/// thinning, most candidates of the far disc. A query from near the last one only moves
+/// the kept stars: a quarter of a millisecond for the physical sky near the Sun, where drawing every Tier afresh takes
+/// about ten.
+/// </para>
+/// <para>
+/// <b>Bounded work.</b> The output's length bounds a query. Tiers are written whole, brightest first; one that would
+/// overflow the output is taken back, and the query stops there (<see cref="SkyCounts.Truncated"/>). A Tier that would
+/// keep more than four stars per star of room left is not drawn on. So toward the inner Galaxy, where the physical sky
+/// holds tens of thousands of stars, or at a deep limit, a query costs about what filling its output costs.
 /// </para>
 /// <para>
 /// <b>Glow.</b> A cube map of <see cref="GlowFaceSize"/>² texels per face, in Vulkan's face order (+x, −x, +y, −y, +z,
@@ -85,6 +97,9 @@ public sealed class GalaxySky
     /// <summary>How far the observer moves, in metres, before the glow is recomputed: 32 Sectors, 256 light-years.</summary>
     public const double GlowRefreshDistance = 32 * UniversePosition.SectorEdge;
 
+    /// <summary>The faintest magnitude limit a query takes: 12, where the physical sky holds millions of stars.</summary>
+    public const double MaxMagnitudeLimit = 12;
+
     /// <summary>Stars nearer than this, in metres, are not drawn: 1,000 AU, the observer's own Star System.</summary>
     public const double ExclusionRadius = 1_000 * 149_597_870_700.0;
 
@@ -99,6 +114,13 @@ public sealed class GalaxySky
     // they were drawn, and is drawn again when the observer leaves that sphere or the limit changes.
     private const double CacheMargin = 0.125;
 
+    // ... but at most this share of the dust's scale height, so the dust any observer in the sphere sees stays close
+    // to what its centre sees, and hides as many of the kept stars.
+    private const double MaxMargin = 0.5;
+
+    // A Tier that would keep more than this many stars per star of room left in the output is not drawn on: it cannot fit.
+    private const int KeptPerRoom = 4;
+
     // log10 of the lux a star of one solar visual luminosity gives at one Sector.
     private static readonly double LogFluxAtOneSector =
         (-0.4 * (Photometry.SolarVisualMagnitude - Photometry.LuxZeroPoint)) - (2 * Photometry.Log10(Edge / (10 * GalaxyShape.Parsec)));
@@ -109,16 +131,13 @@ public sealed class GalaxySky
     private readonly GalaxyModel _model;
     private readonly Seed _blockRoot;
     private readonly Seed _starRoot;
-    private readonly double[] _reach;
     private readonly double[] _rayMiddle = new double[RaySamples];
     private readonly double[] _rayStep = new double[RaySamples];
     private readonly double[] _rayLog = new double[RaySamples];
     private readonly Half[] _glowFlux = new Half[GlowTileCount];
     private readonly byte[] _glowColour = new byte[GlowTileCount];
-    private readonly double[] _reachRoot;
     private readonly int _firstEverywhere;
     private readonly TierCache[] _caches;
-    private double _reachLimit = double.NaN;
     private double _glowLimit = double.NaN;
     private double3 _glowAt;
 
@@ -155,29 +174,15 @@ public sealed class GalaxySky
     /// <exception cref="ArgumentOutOfRangeException">A value of the Galaxy's shape or of the parameters is out of range.</exception>
     public GalaxySky(in GalaxyRecipe galaxy, SkyParameters parameters)
     {
-        if (!double.IsFinite(parameters.MagnitudeLimit) || !(parameters.GlowStrength >= 0) || !double.IsFinite(parameters.GlowStrength))
+        if (!(parameters.MagnitudeLimit <= MaxMagnitudeLimit) || !double.IsFinite(parameters.MagnitudeLimit) || !(parameters.GlowStrength >= 0) || !double.IsFinite(parameters.GlowStrength))
         {
-            throw new ArgumentOutOfRangeException(nameof(parameters), parameters, "The magnitude limit must be finite and the glow strength finite and not negative.");
+            throw new ArgumentOutOfRangeException(nameof(parameters), parameters, $"The magnitude limit must be finite and at most {MaxMagnitudeLimit}, and the glow strength finite and not negative.");
         }
 
         _model = new GalaxyModel(galaxy.Shape);
         _blockRoot = SectorBlocks.Root(galaxy.Seed);
         _starRoot = StarId.StarRoot(galaxy.Seed);
         Parameters = parameters;
-        _reach = new double[StarTiers.RectCount];
-        _reachRoot = new double[StarTiers.RectCount];
-
-        // The glow's rays: geometric bins from a quarter Sector to across the whole Galaxy.
-        var end = 3 * _model.Radius;
-        var ratio = DetMath.Log(end / RayStart) / RaySamples;
-        for (var i = 0; i < RaySamples; i++)
-        {
-            var near = RayStart * DetMath.Exp(i * ratio);
-            var far = RayStart * DetMath.Exp((i + 1) * ratio);
-            _rayMiddle[i] = Math.Sqrt(near * far);
-            _rayStep[i] = far - near;
-            _rayLog[i] = Photometry.Log10(_rayMiddle[i] * _rayMiddle[i]);
-        }
 
         _firstEverywhere = StarTiers.Count;
         var above = 0.0;
@@ -217,15 +222,23 @@ public sealed class GalaxySky
 
     /// <summary>The sky from <paramref name="position"/>: the glow tiles, then every star brighter than <paramref name="magnitudeLimit"/>.</summary>
     /// <param name="position">The observer, in the Galaxy's frame: a Sector and an offset from its centre.</param>
-    /// <param name="magnitudeLimit">The faintest apparent visual magnitude drawn as a point.</param>
-    /// <param name="output">At least <see cref="GlowTileCount"/> long; 12,000 more holds the physical sky to 6.5.</param>
+    /// <param name="magnitudeLimit">The faintest apparent visual magnitude drawn as a point, at most <see cref="MaxMagnitudeLimit"/>.</param>
+    /// <param name="output">
+    /// At least <see cref="GlowTileCount"/> long; 12,000 more holds the physical sky to 6.5 near the Sun. Its length also
+    /// bounds the work: a Tier that cannot fit is not drawn (<see cref="SkyCounts.Truncated"/>).
+    /// </param>
     /// <exception cref="ArgumentException">The output cannot hold the glow tiles.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The limit is not finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The position's offset or the limit is not finite, or the limit is above <see cref="MaxMagnitudeLimit"/>.</exception>
     public SkyCounts Query(in UniversePosition position, double magnitudeLimit, Span<SkyObject> output)
     {
-        if (!double.IsFinite(magnitudeLimit))
+        if (!double.IsFinite(magnitudeLimit) || magnitudeLimit > MaxMagnitudeLimit)
         {
-            throw new ArgumentOutOfRangeException(nameof(magnitudeLimit), magnitudeLimit, "The magnitude limit must be finite.");
+            throw new ArgumentOutOfRangeException(nameof(magnitudeLimit), magnitudeLimit, $"The magnitude limit must be finite and at most {MaxMagnitudeLimit}.");
+        }
+
+        if (!double.IsFinite(position.Offset.X) || !double.IsFinite(position.Offset.Y) || !double.IsFinite(position.Offset.Z))
+        {
+            throw new ArgumentOutOfRangeException(nameof(position), position.Offset, "The position's offset must be finite.");
         }
 
         if (output.Length < GlowTileCount)
@@ -243,7 +256,7 @@ public sealed class GalaxySky
         var dy = at.Y - _glowAt.Y;
         var dz = at.Z - _glowAt.Z;
         var refresh = GlowRefreshDistance / Edge;
-        if (limit != _glowLimit || (dx * dx) + (dy * dy) + (dz * dz) > refresh * refresh)
+        if (limit != _glowLimit || !((dx * dx) + (dy * dy) + (dz * dz) <= refresh * refresh))
         {
             Glow(at, limit);
         }
@@ -253,39 +266,40 @@ public sealed class GalaxySky
             output[i] = new SkyObject(new float3((float)TileDirections[i].X, (float)TileDirections[i].Y, (float)TileDirections[i].Z), _glowFlux[i], _glowColour[i], SkyObjectKind.Glow);
         }
 
-        if (limit != _reachLimit)
-        {
-            for (var i = 0; i < _reach.Length; i++)
-            {
-                _reach[i] = Reach(StarTiers.Rect(i).LogLightMax, limit);
-                _reachRoot[i] = Math.Sqrt(_reach[i]);
-            }
-
-            _reachLimit = limit;
-        }
-
+        // Brightest Tier first, each written whole or not at all, so a full output holds the brightest stars.
         var stars = output[GlowTileCount..];
         var written = 0;
-        var missed = 0;
         var dust = new Dust(_model, at);
         for (var tier = StarTiers.Count - 1; tier >= 0; tier--)
         {
             var cache = _caches[tier];
+            var room = stars.Length - written;
             if (tier < _firstEverywhere)
             {
                 var cx = at.X - cache.Centre.X;
                 var cy = at.Y - cache.Centre.Y;
                 var cz = at.Z - cache.Centre.Z;
-                if (limit != cache.Limit || (cx * cx) + (cy * cy) + (cz * cz) > cache.Margin * cache.Margin)
+                var moved = !((cx * cx) + (cy * cy) + (cz * cz) <= cache.Margin * cache.Margin);
+                if (limit != cache.Limit || moved || (cache.Overflowed && room > cache.Room))
                 {
-                    Fill(tier, at, limit, cache);
+                    Fill(tier, at, limit, (long)KeptPerRoom * room, cache);
+                    cache.Room = room;
+                }
+
+                if (cache.Overflowed)
+                {
+                    return new SkyCounts(GlowTileCount, written, true);
                 }
             }
 
-            Project(cache, at, limit, dust, stars, ref written, ref missed);
+            var start = written;
+            if (!Project(cache, at, limit, dust, stars, ref written))
+            {
+                return new SkyCounts(GlowTileCount, start, true);
+            }
         }
 
-        return new SkyCounts(GlowTileCount, written, missed);
+        return new SkyCounts(GlowTileCount, written, false);
     }
 
     // d² in Sectors² within which a star of 10^logLight solar visual luminosities beats the limit, before dust.
@@ -307,28 +321,37 @@ public sealed class GalaxySky
 
     // Draws a Tier's stars that could beat the limit from anywhere within its margin of the observer: the Sector Blocks
     // within reach, their candidates exactly as GalaxyGenerator draws them, thinned to the density.
-    private void Fill(int tier, double3 at, double limit, TierCache cache)
+    private void Fill(int tier, double3 at, double limit, long cap, TierCache cache)
     {
         var reach = Math.Sqrt(Reach(StarTiers.LogMaxLight(tier), limit));
-        var margin = CacheMargin * reach;
+        var margin = Math.Min(CacheMargin * reach, MaxMargin * _model.DustHeight);
         var outer = reach + margin;
         var outer2 = outer * outer;
         var level = StarTiers.BlockLevel(tier);
         var size = 1 << level;
         var share = StarTiers.Share(tier);
         var volume = (double)size * size * size;
+        // The least dust any observer within the margin sees: the plane's density at its farthest radius, times the
+        // line's length and the layer's mean profile between the observer's highest point and the star's height (Least).
+        var dustAtEdge = _model.MidplaneDust(Math.Sqrt((at.X * at.X) + (at.Y * at.Y)) + margin);
+        var observerTop = Math.Abs(at.Z) + margin;
+        var profileTop = _model.DustProfile(observerTop);
+        var tierLight = StarTiers.LogMaxLight(tier) + LogFluxAtOneSector;
         cache.Count = 0;
+        cache.Overflowed = false;
         cache.Centre = at;
         cache.Limit = limit;
         cache.Margin = margin;
 
         // Block b covers b·size − ½ to (b + 1)·size − ½ on each axis.
-        var x0 = (long)Math.Floor((at.X - outer + 0.5) / size);
-        var x1 = (long)Math.Floor((at.X + outer + 0.5) / size);
-        var y0 = (long)Math.Floor((at.Y - outer + 0.5) / size);
-        var y1 = (long)Math.Floor((at.Y + outer + 0.5) / size);
-        var z0 = (long)Math.Floor((at.Z - outer + 0.5) / size);
-        var z1 = (long)Math.Floor((at.Z + outer + 0.5) / size);
+        // Only Blocks inside the Galaxy's box hold stars.
+        var edge = _model.Radius;
+        var x0 = (long)Math.Floor((Math.Max(at.X - outer, -edge) + 0.5) / size);
+        var x1 = (long)Math.Floor((Math.Min(at.X + outer, edge) + 0.5) / size);
+        var y0 = (long)Math.Floor((Math.Max(at.Y - outer, -edge) + 0.5) / size);
+        var y1 = (long)Math.Floor((Math.Min(at.Y + outer, edge) + 0.5) / size);
+        var z0 = (long)Math.Floor((Math.Max(at.Z - outer, -edge) + 0.5) / size);
+        var z1 = (long)Math.Floor((Math.Min(at.Z + outer, edge) + 0.5) / size);
         for (var bx = x0; bx <= x1; bx++)
         {
             var lx = (bx * size) - 0.5;
@@ -346,9 +369,22 @@ public sealed class GalaxySky
                 {
                     var lz = (bz * size) - 0.5;
                     var gz = Gap(at.Z, lz, lz + size);
-                    if ((gx * gx) + (gy * gy) + (gz * gz) > outer2)
+                    var gap2 = (gx * gx) + (gy * gy) + (gz * gz);
+                    if (gap2 > outer2)
                     {
                         continue;
+                    }
+
+                    // Dust hides the whole Block from every observer within the margin.
+                    var blockNearest = Math.Max(Math.Sqrt(gap2) - margin, 0);
+                    if (blockNearest > 0)
+                    {
+                        var blockTop = Math.Max(Math.Abs(lz), Math.Abs(lz + size));
+                        var least = Least(observerTop, profileTop, blockTop, _model.DustProfile(blockTop));
+                        if (tierLight - Photometry.Log10(blockNearest * blockNearest) - (0.4 * dustAtEdge * blockNearest * least) < limit)
+                        {
+                            continue;
+                        }
                     }
 
                     _model.Bounds(lx, ly, lz, lx + size, ly + size, lz + size, out var upper, out var lower);
@@ -371,19 +407,37 @@ public sealed class GalaxySky
                             continue;
                         }
 
+                        // Dust first, for the Tier's brightest star: it hides most of the far disc, cheaper than thinning.
+                        var nearest = Math.Max(Math.Sqrt(d2) - margin, 0);
+                        var dimming = 0.0;
+                        if (nearest > 0)
+                        {
+                            var least = Least(observerTop, profileTop, Math.Abs(z), _model.DustProfile(z));
+                            dimming = Photometry.Log10(nearest * nearest) + (0.4 * dustAtEdge * nearest * least);
+                            if (tierLight - dimming < limit)
+                            {
+                                continue;
+                            }
+                        }
+
                         var starSeed = StarId.SeedFrom(_starRoot, sector.X, sector.Y, sector.Z, (tier << StarTiers.IndexBits) | j);
                         var rect = StarTiers.Pick(starSeed, tier);
-                        var rectReach = _reachRoot[rect] + margin;
-                        if (d2 > rectReach * rectReach || !SectorBlocks.Keep(_model, candidate, sector, offset, upper, lower))
+                        if (StarTiers.Rect(rect).LogLightMax + LogFluxAtOneSector - dimming < limit || !SectorBlocks.Keep(_model, candidate, sector, offset, upper, lower))
                         {
                             continue;
                         }
 
                         StarTiers.Light(rect, starSeed, out var logLight, out var logTemperature);
                         var own = Reach(logLight, limit);
-                        var ownReach = Math.Sqrt(own) + margin;
-                        if (d2 <= ownReach * ownReach)
+                        if (logLight + LogFluxAtOneSector - dimming >= limit)
                         {
+                            if (cache.Count >= cap)
+                            {
+                                cache.Count = 0;
+                                cache.Overflowed = true;
+                                return;
+                            }
+
                             cache.Add(x, y, z, own, logLight + LogFluxAtOneSector, _model.DustProfile(z), logTemperature);
                         }
                     }
@@ -392,8 +446,17 @@ public sealed class GalaxySky
         }
     }
 
-    // A Tier's kept stars from the observer: drawn if, after distance and dust, they beat the limit.
-    private void Project(TierCache cache, double3 at, double limit, in Dust dust, Span<SkyObject> stars, ref int written, ref int missed)
+    // The dust layer's mean profile exp(−|z|/h) over heights from a to b, given both profiles: the least column per
+    // unit length along a line from an observer no higher than a to a point at height b, whether or not it crosses
+    // the plane, since the mean falls as either end rises.
+    private double Least(double a, double profileA, double b, double profileB)
+    {
+        var span = Math.Abs(b - a) / _model.DustHeight;
+        return span < 1e-6 ? profileA : Math.Abs(profileA - profileB) / span;
+    }
+
+    // A Tier's kept stars from the observer: drawn if, after distance and dust, they beat the limit. False if they did not fit.
+    private bool Project(TierCache cache, double3 at, double limit, in Dust dust, Span<SkyObject> stars, ref int written)
     {
         const double Exclusion2 = ExclusionRadius / Edge * (ExclusionRadius / Edge);
         var kept = cache.Stars.AsSpan(0, cache.Count);
@@ -424,12 +487,13 @@ public sealed class GalaxySky
 
             if (written == stars.Length)
             {
-                missed++;
-                continue;
+                return false;
             }
 
             stars[written++] = new SkyObject(new float3((float)(ox / distance), (float)(oy / distance), (float)(oz / distance)), (Half)flux, star.Colour, SkyObjectKind.Star);
         }
+
+        return true;
     }
 
     // Every star of a Tier in the whole Galaxy, seen from everywhere.
@@ -498,6 +562,10 @@ public sealed class GalaxySky
         public double Limit = double.NaN;
         public double Margin;
 
+        // Whether the last fill stopped at its cap, and the room in the output it was drawn for.
+        public bool Overflowed;
+        public int Room;
+
         public void Add(double x, double y, double z, double reach2, double flux, double atStar, double logTemperature)
         {
             if (Count == Stars.Length)
@@ -532,6 +600,18 @@ public sealed class GalaxySky
     // The glow: each texel's centre ray, through the density, the light of the stars too faint at each distance, and dust.
     private void Glow(double3 at, double limit)
     {
+        // Geometric bins from a quarter Sector to the Galaxy's far edge.
+        var end = Math.Sqrt((at.X * at.X) + (at.Y * at.Y) + (at.Z * at.Z)) + _model.Radius;
+        var ratio = DetMath.Log(end / RayStart) / RaySamples;
+        for (var i = 0; i < RaySamples; i++)
+        {
+            var near = RayStart * DetMath.Exp(i * ratio);
+            var far = RayStart * DetMath.Exp((i + 1) * ratio);
+            _rayMiddle[i] = Math.Sqrt(near * far);
+            _rayStep[i] = far - near;
+            _rayLog[i] = Photometry.Log10(_rayMiddle[i] * _rayMiddle[i]);
+        }
+
         var fluxPerStar = DetMath.Exp(LogFluxAtOneSector * Photometry.Ln10);
         for (var i = 0; i < GlowTileCount; i++)
         {

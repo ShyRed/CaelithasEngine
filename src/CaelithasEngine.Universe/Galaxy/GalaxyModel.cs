@@ -60,7 +60,21 @@ internal sealed class GalaxyModel
         _dust = shape.Extinction * Edge;
         _dustHeight = shape.DustScaleHeight / Edge;
         _dustLength = shape.DustScaleLength / Edge;
+
+        // Every Tier's densest Block, at the centre, must draw far fewer candidates than a Block can index.
+        Bounds(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, out var peak, out _);
+        for (var tier = 0; tier < StarTiers.Count; tier++)
+        {
+            var size = (double)(1 << StarTiers.BlockLevel(tier));
+            if (peak * size * size * size * StarTiers.Share(tier) > MaxBlockMean)
+            {
+                throw new ArgumentOutOfRangeException(nameof(shape), shape.LocalDensity, "The local density is too high: a Sector Block would hold more stars than a Star Id can index.");
+            }
+        }
     }
+
+    /// <summary>The most stars a Sector Block may expect: an eighth of what a Star Id can index, so a Poisson draw never reaches it.</summary>
+    public const double MaxBlockMean = StarTiers.MaxStarsPerBlock / 8.0;
 
     /// <summary>About how many stars the Galaxy holds: its discs and bulge, untruncated and without arms.</summary>
     public double TotalStars { get; }

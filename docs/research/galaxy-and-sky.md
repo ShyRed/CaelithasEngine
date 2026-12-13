@@ -89,4 +89,4 @@ Bland-Hawthorn & Gerhard 2016 (ARA&A 54, 529), PDF text read [V]: https://arxiv.
 
 ## Outcome
 
-Built in slice 6 ([universe-galaxy.md](../design/universe-galaxy.md)). With 0.086 stars/pc³ (Gaia's 0.081 over the population's 94% main-sequence and giant share) and the dust above, the sky from the Sun's place holds 9,825 stars to V 6.5. That took giants for 15% of the main-sequence life, not 10% (7,600 stars); 45% of the sky's stars are then giants, near HYG's 49%. The colour table uses the Wyman fit, so no CIE data is embedded and nothing needs a notice.
+Built in slice 6 ([universe-galaxy.md](../design/universe-galaxy.md)). With 0.086 stars/pc³ (Gaia's 0.081 over the population's 94% main-sequence and giant share) and the dust above, the sky from the Sun's place holds 9,798 stars to V 6.5. That took giants for 15% of the main-sequence life, not 10% (7,600 stars); 45% of the sky's stars are then giants, near HYG's 49%. The colour table uses the Wyman fit, so no CIE data is embedded and nothing needs a notice.

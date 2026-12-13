@@ -84,7 +84,7 @@ The sample pins a 5° moon, our moon's sidereal month of 27.3 days and a 24-hour
 
 ## Threads and cost
 
-`StarSystemGenerator` is pure and stateless, safe on any thread. `StarSystem` is immutable. Bench (Ryzen 7 9800X3D): 14 µs a Star System for the physical Recipe (`Universe.StarSystem`) and 9.7 µs for the pinned one (`Universe.StarSystemPinned`), allocating about 12.8 KB: a working list of bodies, its copy as the output array, the checks and the `StarSystem`. Golden hashes pin the Star System with no Brief, the physical Recipe and the sample's, on Windows for CI's Linux run.
+`StarSystemGenerator` is pure and stateless, safe on any thread. `StarSystem` is immutable. Bench (Ryzen 7 9800X3D): 6.1 µs a Star System for the physical Recipe (`Universe.StarSystem`) and for the pinned one (`Universe.StarSystemPinned`), around the Galaxy's sun-like stars since slice 6 (14 and 9.7 µs before, around other stars), allocating about 13.4 KB: a working list of bodies, its copy as the output array, the checks and the `StarSystem`. Golden hashes pin the Star System with no Brief, the physical Recipe and the sample's, on Windows for CI's Linux run.
 
 ## Not yet
 

@@ -30,8 +30,8 @@ public static class StellarPopulation
 
     /// <summary>The share of its main-sequence lifetime a star spends as a giant: 15%.</summary>
     /// <remarks>
-    /// Calibrated by the Galaxy's sky (M2 slice 6): with the physical Milky Way it gives 9,100 stars brighter than visual
-    /// magnitude 6.5, 45% of them giants, against the Bright Star Catalogue's 9,096 and about half (0.1 gave 7,600).
+    /// Calibrated by the Galaxy's sky (M2 slice 6): with the physical Milky Way it gives about 9,800 stars brighter than
+    /// visual magnitude 6.5, 45% of them giants, against the Bright Star Catalogue's 9,096 and about half (0.1 gave 7,600).
     /// Stars of 1 to 3 solar masses spend 10% to 20% of their main-sequence life as subgiants, giants and clump stars.
     /// </remarks>
     public const double GiantShare = 0.15;
