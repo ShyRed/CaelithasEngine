@@ -18,11 +18,12 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 //   its camera, each View in its own tile of the two graph targets.
 // - "sky" (after the Views pass): per View, a full-screen triangle that reads depth, draws the sky where nothing was
 //   drawn and blends the froxels' haze over what was.
+// - "sky objects" (after "sky", AtmospherePass.SkyObjects.cs): the sun disc, the moon, the glow and the stars.
 // A body's two tables are its own images, outside the graph, kept in GENERAL: they live across Frames and change only
 // with the description, which a plan fixed per Frame cannot express (as UI textures). Prepare runs before the Frame
 // acquires its image and does everything that can throw; recording only reads what it prepared. Nothing allocates once
 // the ring has grown. Owned by the main thread.
-internal sealed unsafe class AtmospherePass : IDisposable
+internal sealed unsafe partial class AtmospherePass : IDisposable
 {
     public static readonly ShaderRequest Shader = new(
         "engine/shaders/atmosphere.slang", "transmittanceMain", "multiScatteringMain", "skyViewMain", "aerialMain", "compositeVertex", "compositeFragment");
@@ -39,8 +40,8 @@ internal sealed unsafe class AtmospherePass : IDisposable
     // The largest channel the passes write, after exposure: FP16 holds 65504, and blending needs room above it.
     public const float Largest = 32768f;
 
-    private const VkShaderStageFlags Stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.FragmentBit;
-    private const int Bindings = 9;
+    private const VkShaderStageFlags Stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
+    private const int Bindings = 10;
     private const int SkyViewGroupsX = AtmosphereReference.SkyViewWidth / 8;
     private const int SkyViewGroupsY = (AtmosphereReference.SkyViewHeight + 7) / 8;
     private const int AerialGroups = AtmosphereReference.AerialPerspectiveSlices / 8;
@@ -70,7 +71,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
     private bool _disposed;
 
     public AtmospherePass(
-        GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, ViewContent content,
+        GpuDevice gpu, CompiledShader shader, CompiledShader skyObjectsShader, VkPipelineCache cache, ViewContent content,
         GraphResource scene, VkFormat sceneFormat, GraphResource depth, GraphResource skyView, GraphResource aerial)
     {
         if (!shader.Succeeded)
@@ -109,7 +110,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
         _nearest = CreateSampler(VkFilter.Nearest);
 
         // 0, 1: a body's tables as storage; 2, 3: the same, sampled; 4, 5: the per-View tables as storage; 6, 7: the
-        // same, sampled; 8: depth.
+        // same, sampled; 8: depth; 9: the glow cube map.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
         for (var i = 0; i < Bindings; i++)
         {
@@ -136,7 +137,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
 
         var sizes = stackalloc VkDescriptorPoolSize[2];
         sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 * MaxBodies };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 5 * MaxBodies };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 * MaxBodies };
         var poolInfo = new VkDescriptorPoolCreateInfo
         {
             Flags = VkDescriptorPoolCreateFlags.FreeDescriptorSetBit, MaxSets = MaxBodies, PoolSizeCount = 2, PoolSizes = sizes,
@@ -149,7 +150,8 @@ internal sealed unsafe class AtmospherePass : IDisposable
         _multiScattering = CreateCompute(cache, "multiScatteringMain\0"u8);
         _skyView = CreateCompute(cache, "skyViewMain\0"u8);
         _aerial = CreateCompute(cache, "aerialMain\0"u8);
-        _composite = CreateComposite(cache, sceneFormat);
+        _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, additive: false);
+        CreateSkyObjects(skyObjectsShader, cache, sceneFormat);
     }
 
     // The per-View sky-view tables, 192 × (108 × MaxViews), RGBA16F.
@@ -273,6 +275,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
             };
             Medium(description, ref _views[v]);
 
+            PrepareSky(v, camera, x, y, up, sun, atmosphere.SunIlluminance, exposure);
             var transmittance = SunTransmittance(description, description.GroundRadius + altitude, sunCosZenith);
             var lit = transmittance * (illuminance / Math.PI);
             // Scaled by one factor, so a sun past the cap keeps its colour.
@@ -305,6 +308,8 @@ internal sealed unsafe class AtmospherePass : IDisposable
             atmosphere.Tables?.Dispose();
             atmosphere.Tables = null;
         }
+
+        DisposeSkyObjects();
 
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
@@ -526,7 +531,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
         Write(set, 4, infos, 5);
     }
 
-    // Writes count descriptors from binding first on: storage images at 0, 1, 4 and 5, sampled ones elsewhere.
+    // Writes count descriptors from binding first on: storage images at 0, 1, 4 and 5, sampled ones elsewhere (to 9).
     private void Write(VkDescriptorSet set, int first, VkDescriptorImageInfo* infos, int count)
     {
         var writes = stackalloc VkWriteDescriptorSet[count];
@@ -612,14 +617,16 @@ internal sealed unsafe class AtmospherePass : IDisposable
         }
     }
 
-    private VkPipeline CreateComposite(VkPipelineCache cache, VkFormat sceneFormat)
+    // A full-screen or instanced draw into the Scene Target. The composite blends src + dst * src.alpha; additive draws
+    // add their colour and keep alpha.
+    private VkPipeline CreateGraphics(VkPipelineCache cache, VkFormat sceneFormat, VkShaderModule module, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool additive)
     {
-        fixed (byte* vertex = "compositeVertex\0"u8)
-        fixed (byte* fragment = "compositeFragment\0"u8)
+        fixed (byte* vertex = vertexName)
+        fixed (byte* fragment = fragmentName)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -629,12 +636,13 @@ internal sealed unsafe class AtmospherePass : IDisposable
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
 
-            // colour = src + dst * src.alpha: alpha 0 replaces (the sky), alpha T keeps T of the surface (the haze).
+            // Composite: colour = src + dst * src.alpha, so alpha 0 replaces (the sky) and alpha T keeps T of the surface (the
+            // haze). Additive: colour = src + dst.
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 BlendEnable = true,
                 SrcColorBlendFactor = VkBlendFactor.One,
-                DstColorBlendFactor = VkBlendFactor.SrcAlpha,
+                DstColorBlendFactor = additive ? VkBlendFactor.One : VkBlendFactor.SrcAlpha,
                 ColorBlendOp = VkBlendOp.Add,
                 SrcAlphaBlendFactor = VkBlendFactor.Zero,
                 DstAlphaBlendFactor = VkBlendFactor.One,
@@ -715,8 +723,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
         public ulong Views;
         public uint View;
         public uint ViewCount;
-        public uint Pad0;
-        public uint Pad1;
+        public ulong Sky;
     }
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, int records)
@@ -757,6 +764,7 @@ internal sealed unsafe class AtmospherePass : IDisposable
             infos[2] = new VkDescriptorImageInfo { Sampler = pass._nearest, ImageView = Transmittance.View, ImageLayout = VkImageLayout.General };
             infos[3] = new VkDescriptorImageInfo { Sampler = pass._linear, ImageView = MultiScattering.View, ImageLayout = VkImageLayout.General };
             pass.Write(set, 0, infos, 4);
+            pass.WriteGlow(set);
         }
 
         public OwnedImage Transmittance { get; }

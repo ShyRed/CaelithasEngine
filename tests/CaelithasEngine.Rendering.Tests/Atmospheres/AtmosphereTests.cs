@@ -14,12 +14,15 @@ using CaelithasEngine.Rendering.Tests.Views;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
+using CaelithasEngine.Universe.Galaxy;
+using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Core.Generation;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Atmospheres;
 
 // Gpu: the Atmosphere on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation.
-// Two tests: the tables against the CPU reference, and the dawn golden with a steady Frame. The passes' GPU time is
+// Three tests: the tables against the CPU reference, the dawn golden and the night golden, each with a steady Frame. The passes' GPU time is
 // logged, not asserted: budgets belong in Bench (docs/design/testing-and-ci.md).
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
@@ -161,7 +164,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(shot.IsWritten, shot.Failure);
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-dawn");
-        Assert.Equal(["scene clear", "atmosphere", "views", "sky", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "atmosphere", "views", "sky", "sky objects", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
         // A splitscreen player joining and leaving keeps the pass set, so the graph is not rebuilt.
         var version = renderer.Graph.Version;
         renderer.RemoveView(renderer.AddView(new Camera { Position = front.Position }, new ViewArea(0, 0, 0.25f, 0.25f)));
@@ -172,6 +175,104 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{report.Gpu} ({report.Driver}), {report.Frames} Frames: " + string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3} ms")));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    [Fact]
+    public void A_night_with_the_moon_stars_and_galaxy_glow_matches_its_golden_and_a_Frame_allocates_nothing()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(AtmosphereTests) + " night", folder, new int2(320, 160));
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        var earth = AtmosphereDesc.Earth;
+
+        // The sample's sky from slice 4's Rails: a home like Earth's and a pinned moon 5 degrees across, at 40 degrees
+        // north, the first hour from day 3 with the sun 15 degrees down, the moon 15 to 35 degrees up and a crescent (phase
+        // angle 92 to 126 degrees).
+        var orbit = Orbit.Physical(1.989e30, 5.97e24, 1.496e11, new OrbitElements { Eccentricity = 0.0167 });
+        var moonOrbit = Orbit.Pinned(4e7, 2_360_591_500_000, new OrbitElements { Inclination = 0.09 });
+        var home = new HomeSky
+        {
+            Orbit = orbit, Spin = Spin.FromOrbit(orbit, 0.41, 86_164_090_500, 0), Radius = earth.GroundRadius, SunRadius = 6.96e8,
+            MoonOrbit = moonOrbit, MoonRadius = 4e7 * Math.Tan(2.5 * Math.PI / 180), Refraction = HomeSky.StandardRefraction,
+        };
+        var point = home.SurfacePoint(40, 0);
+        var time = new UniverseTime(3 * 86_400_000_000L);
+        while (!(home.At(SkyBody.Sun, point, time).Altitude < -0.26 && home.At(SkyBody.Moon, point, time).Altitude is > 0.26 and < 0.61 &&
+            home.MoonPhaseAngle(time) is > 1.6 and < 2.2))
+        {
+            time = new UniverseTime(time.Microseconds + 3_600_000_000L);
+        }
+
+        var sun = home.At(SkyBody.Sun, point, time);
+        var moon = home.At(SkyBody.Moon, point, time);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"day {time.Microseconds / 86_400e6:F2}: sun {sun.Altitude * 180 / Math.PI:F1} deg, moon {moon.Altitude * 180 / Math.PI:F1} deg up, phase {home.MoonPhaseAngle(time) * 180 / Math.PI:F0} deg");
+
+        // The zone's axes are east (x), up (y) and south (z), turned about up so the moon stands north.
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        // The turn puts the galactic plane through the View's centre at 50 degrees, its centre 25 degrees from the middle.
+        var tilt = Rotation.Normalize(new doubleQuat(0.6235, 0.0733, 0.5769, 0.5226));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(new long3(3343, 0, 10), default, tilt));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(new double3(0, earth.GroundRadius, 0)));
+        renderer.Frames = frames;
+        renderer.AddAtmosphere(earth, new UniversePosition(system, default));
+        renderer.Light = new DirectionalLight(zone, InZone(sun, moon.Azimuth), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(-4);
+
+        var sky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay), SkyParameters.Physical);
+        var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+        var counts = sky.Query(new UniversePosition(galaxy, new long3(3343, 0, 10), default), objects);
+        var skyObjects = renderer.SkyObjects;
+        skyObjects.SetStars(objects.AsSpan(0, counts.Glow + counts.Stars), galaxy);
+        skyObjects.Moon = new SkyMoon(zone, InZone(moon, moon.Azimuth), moon.SemiDiameter)
+        {
+            HomeAngularRadius = Math.Asin(home.Radius / moonOrbit.PositionAt(time).Length()),
+        };
+        // Multipliers as a game would choose them (ADR 0023): the physical stars and glow are too faint for 160 pixels at
+        // this exposure, and a moon this close, sunlit and earthlit alike, would be a white disc.
+        skyObjects.Brightness = new SkyBrightness(0.002, 10, 20);
+        skyObjects.Twinkle = 0;
+
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, moon.Altitude - 0.12), VerticalFieldOfView = 0.8, Position = new UniversePosition(zone, new double3(0, 2.5, 9)) };
+        renderer.AddView(camera);
+        ViewTests.AddTestScene(renderer, zone);
+
+        var path = folder.Combine("out", "sky-night.png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the night screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-night");
+
+        // A worker's query handed over every Frame, as the guidance on SkyObjects has it: copied and uploaded, allocating nothing.
+        var handedOver = objects.AsMemory(0, counts.Glow + counts.Stars);
+        Allocations.AssertNone(
+            () =>
+            {
+                skyObjects.SetStars(handedOver.Span, galaxy);
+                host.Client.RunFrame();
+            },
+            runs: 20);
+        var report = renderer.Timings.Report();
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{counts.Stars} stars. {report.Gpu} ({report.Driver}), {report.Frames} Frames: " + string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3} ms")));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A body's place in the zone's axes (x east, y up, z south), turned about up so that the given azimuth is north.
+    private static double3 InZone(HorizontalPosition position, double northAzimuth)
+    {
+        var azimuth = position.Azimuth - northAzimuth;
+        var flat = Math.Cos(position.Altitude);
+        return new double3(flat * Math.Sin(azimuth), Math.Sin(position.Altitude), -flat * Math.Cos(azimuth));
     }
 
     // PSNR over every channel, against the reference's brightest channel: 10 log10(peak² / mean squared error).

@@ -32,6 +32,8 @@ Status: slice 17 done · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on
   - a night golden on lavapipe.
 - Research first: the moon's opposition surge and albedo for a generated moon; star twinkling (and whether reduced motion turns it off).
 
+**Result:** built as specified in [atmosphere-and-sky.md](../design/atmosphere-and-sky.md#sky-objects) ([research](../research/sky-objects.md)). The moon summed over its shaded disc gives 0.31 lux full and 0.029 at quarter, within 10%; Lommel–Seeliger alone would be four times too bright at quarter, so the disc follows Allen's phase law. The opposition surge is left out: about 20% within 0.25° of full, a few percent out to a few degrees. Twinkle stays on by default, and a game turns it off under reduced motion. The star query never runs on the main thread: a worker owns `GalaxySky` and queues its output to `SetStars`. Suns and moons under 3 px fade into splats that keep their light. `sky objects` costs 0.039 ms at 1440p with 9,798 stars. Not done: Sky Objects without an Atmosphere, moonlight on meshes, the moon's Surface, planets in the sky.
+
 ### 19. Exposure and dawn
 
 - **Aerial perspective** on the terrain Surface, from slice 17's froxels.

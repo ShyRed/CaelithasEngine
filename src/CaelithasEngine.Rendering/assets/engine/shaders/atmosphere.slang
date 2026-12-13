@@ -8,69 +8,7 @@
 // float radius only resolves half a metre. Luminance leaves this file pre-exposed (cd/m² times Exposure.Scale) and
 // clamped below FP16's maximum.
 
-static const float Pi = 3.14159265358979;
-static const uint TransmittanceWidth = 256;
-static const uint TransmittanceHeight = 64;
-static const uint TransmittanceSteps = 40;
-static const uint MultiScatteringSize = 32;
-static const uint MultiScatteringSteps = 20;
-static const uint DirectionsPerAxis = 8;
-static const uint SkyViewWidth = 192;
-static const uint SkyViewHeight = 108;
-static const uint SkyViewSteps = 30;
-static const uint AerialSlices = 32;
-static const uint AerialSteps = 2;
-static const float AerialDistance = 128000.0;   // 32 slices of 4 km, squared towards the viewer
-static const uint MaxViews = 8;                 // per-View tables are tiled: sky-view down, froxels across
-
-// One record in the frame slot's ring: an Atmosphere's medium, plus a View's camera when it is a View's record.
-struct Atmosphere
-{
-    float4 rayleigh;        // xyz: scattering per metre at the ground; w: scale height in metres
-    float4 mie;             // xyz: scattering per metre; w: scale height
-    float4 mieAbsorption;   // xyz: absorption per metre; w: phase g
-    float4 absorber;        // xyz: absorption per metre at the layer's peak
-    float4 absorberLayer;   // x: peak altitude; y: half width (a tent)
-    float4 groundAlbedo;    // xyz
-    float4 radii;           // x: ground radius; y: top radius; z: the viewer's altitude above the ground
-    float4 sun;             // x: the sun's zenith cosine at the viewer; y: its illuminance in lux times the exposure; z: the largest channel written (32768: room to blend below FP16's 65504)
-    float4 localX;          // the viewer's local axes in the camera frame's axes: x towards the sun's azimuth
-    float4 localY;
-    float4 localZ;          // straight up
-    float4 view0;           // rows of the rotation-only view matrix: frame axes to view axes
-    float4 view1;
-    float4 view2;
-    float4 projection;      // x = f / aspect, y = f, z = near
-    float4 area;            // the View's viewport: offset xy and size zw in pixels
-};
-
-[[vk::push_constant]] cbuffer Push
-{
-    Atmosphere* atmosphere; // this body's or this View's record
-    Atmosphere* views;      // the first View's record: Views follow one another
-    uint view;              // this View's index: its tile in the per-View tables
-    uint viewCount;
-    uint pad0;
-    uint pad1;
-};
-
-[[vk::binding(0, 0)]] [format("rgba32f")] RWTexture2D<float4> transmittanceOut;
-[[vk::binding(1, 0)]] [format("rgba16f")] RWTexture2D<float4> multiScatteringOut;
-[[vk::binding(2, 0)]] Sampler2D<float4> transmittanceTable;
-[[vk::binding(3, 0)]] Sampler2D<float4> multiScatteringTable;
-[[vk::binding(4, 0)]] [format("rgba16f")] RWTexture2D<float4> skyViewOut;
-[[vk::binding(5, 0)]] [format("rgba16f")] RWTexture3D<float4> aerialOut;
-[[vk::binding(6, 0)]] Sampler2D<float4> skyViewTable;
-[[vk::binding(7, 0)]] Sampler3D<float4> aerialTable;
-[[vk::binding(8, 0)]] Sampler2D<float> depthTarget;
-
-// Bruneton's rule: texel i of n holds unit value i / (n - 1).
-float fromUnit(float x, float n) { return (0.5 / n) + (x * (1.0 - (1.0 / n))); }
-float toUnit(float u, float n) { return (u - (0.5 / n)) / (1.0 - (1.0 / n)); }
-
-float ground() { return atmosphere->radii.x; }
-float top() { return atmosphere->radii.y; }
-float thickness() { return atmosphere->radii.y - atmosphere->radii.x; }
+#include "atmosphere-common.slang"
 
 struct Medium
 {
@@ -95,29 +33,6 @@ Medium mediumAt(float altitude)
     return m;
 }
 
-// The distance from altitude h along a ray of zenith cosine mu to where it leaves the top, from inside.
-float distanceToTop(float h, float mu)
-{
-    float r = ground() + h;
-    float inside = (thickness() - h) * (top() + r);
-    return max(0.0, (-r * mu) + sqrt(max(0.0, (r * r * mu * mu) + inside)));
-}
-
-// Where a ray from altitude h at zenith cosine mu meets the ground; -1 when it misses.
-float distanceToGround(float h, float mu)
-{
-    float r = ground() + h;
-    float rho2 = h * ((2.0 * ground()) + h);
-    float discriminant = (r * r * mu * mu) - rho2;
-    if (mu >= 0.0 || discriminant < 0.0)
-    {
-        return -1.0;
-    }
-
-    // rho2 / (-r mu + sqrt(disc)) is the nearer root without cancelling.
-    return rho2 / max((-r * mu) + sqrt(discriminant), 1e-6);
-}
-
 // The altitude a distance t along a ray from altitude h at zenith cosine mu, and its radius.
 float altitudeAt(float h, float mu, float t, out float radius)
 {
@@ -125,31 +40,6 @@ float altitudeAt(float h, float mu, float t, out float radius)
     float grown = t * (t + (2.0 * r * mu));
     radius = sqrt(max(0.0, (r * r) + grown));
     return ((h * ((2.0 * ground()) + h)) + grown) / (radius + ground());
-}
-
-float2 transmittanceUv(float h, float mu)
-{
-    float b = ground();
-    float horizon = sqrt(thickness() * (top() + b));
-    float rho = sqrt(max(0.0, h * ((2.0 * b) + h)));
-    float d = distanceToTop(h, mu);
-    float dMin = thickness() - h;
-    float dMax = rho + horizon;
-    return float2(fromUnit(saturate((d - dMin) / max(dMax - dMin, 1e-3)), TransmittanceWidth), fromUnit(saturate(rho / horizon), TransmittanceHeight));
-}
-
-// Bilinear by hand, as AtmosphereReference.SampleTransmittance does: Vulkan does not require linear filtering of
-// RGBA32F, and lavapipe offering it would hide a device without it (docs/research/sky-rendering.md).
-float3 transmittanceToSun(float h, float sunCosZenith)
-{
-    float2 uv = transmittanceUv(h, sunCosZenith);
-    float2 texel = clamp((uv * float2(TransmittanceWidth, TransmittanceHeight)) - 0.5, float2(0.0), float2(TransmittanceWidth - 1, TransmittanceHeight - 1));
-    int2 low = int2(floor(texel));
-    int2 high = min(low + 1, int2(TransmittanceWidth - 1, TransmittanceHeight - 1));
-    float2 f = texel - float2(low);
-    float3 upper = lerp(transmittanceTable.Load(int3(low, 0)).rgb, transmittanceTable.Load(int3(high.x, low.y, 0)).rgb, f.x);
-    float3 lower = lerp(transmittanceTable.Load(int3(low.x, high.y, 0)).rgb, transmittanceTable.Load(int3(high, 0)).rgb, f.x);
-    return lerp(upper, lower, f.y);
 }
 
 float3 multiScatteringAt(float h, float sunCosZenith)
@@ -260,11 +150,6 @@ bool march(inout Ray ray, uint steps)
     return hitsGround;
 }
 
-float3 sunAt(float sunCosZenith)
-{
-    return float3(sqrt(max(0.0, 1.0 - (sunCosZenith * sunCosZenith))), 0.0, sunCosZenith);
-}
-
 // Transmittance, 256 x 64: from a point to the top, Bruneton's mapping.
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -331,16 +216,6 @@ void multiScatteringMain(uint3 id : SV_DispatchThreadID)
     secondOrder /= float(DirectionsPerAxis * DirectionsPerAxis);
     transfer /= float(DirectionsPerAxis * DirectionsPerAxis);
     multiScatteringOut[id.xy] = float4(secondOrder / (1.0 - min(transfer, float3(0.999))), 1.0);
-}
-
-// A value safe to write into FP16: scaled down to the largest value written, keeping its hue. NaN becomes 0 and
-// infinity a finite value first, so the scale never multiplies infinity by 0 and an infinite channel ends at the cap.
-float3 safe(float3 value)
-{
-    float3 v = float3(isnan(value.x) ? 0.0 : value.x, isnan(value.y) ? 0.0 : value.y, isnan(value.z) ? 0.0 : value.z);
-    v = clamp(v, float3(0.0), float3(3.0e38));
-    float brightest = max(v.x, max(v.y, v.z));
-    return v * min(1.0, atmosphere->sun.z / max(brightest, 1e-30));
 }
 
 // A transmittance safe to write and blend with: NaN becomes 1 (clear air), anything else 0 to 1.
@@ -412,21 +287,6 @@ void skyViewMain(uint3 id : SV_DispatchThreadID)
     skyViewOut[uint2(id.x, (view * SkyViewHeight) + id.y)] = float4(safe(luminance), 1.0);
 }
 
-// The View's ray through pixel uv (0 to 1 across its area), in view axes, not normalised: z = -1.
-float3 viewRay(float2 uv)
-{
-    float2 ndc = (uv * 2.0) - 1.0;
-    float4 projection = atmosphere->projection;
-    return float3(ndc.x / projection.x, -ndc.y / projection.y, -1.0);
-}
-
-float3 viewToLocal(float3 v)
-{
-    Atmosphere a = *atmosphere;
-    float3 frame = (v.x * a.view0.xyz) + (v.y * a.view1.xyz) + (v.z * a.view2.xyz);
-    return float3(dot(frame, a.localX.xyz), dot(frame, a.localY.xyz), dot(frame, a.localZ.xyz));
-}
-
 float aerialSliceDistance(uint k)
 {
     float w = (k + 0.5) / AerialSlices;
@@ -475,20 +335,6 @@ float4 compositeVertex(uint vertex : SV_VertexID) : SV_Position
     return float4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
-bool coveredByLaterView(float2 pixel)
-{
-    for (uint i = view + 1; i < viewCount; i++)
-    {
-        float4 area = views[i].area;
-        if (all(pixel >= area.xy) && all(pixel < area.xy + area.zw))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 [shader("fragment")]
 float4 compositeFragment(float4 position : SV_Position) : SV_Target
 {
@@ -504,21 +350,7 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
     float depth = depthTarget.Load(int3(int2(position.xy), 0));
     if (depth == 0.0)
     {
-        float3 direction = normalize(viewToLocal(ray));
-        float h = a.radii.z;
-        float b = a.radii.x;
-        float r = b + h;
-        float beta = acos(clamp(sqrt(max(0.0, h * ((2.0 * b) + h))) / r, -1.0, 1.0));
-        float zenithHorizonAngle = Pi - beta;
-        float zenith = acos(clamp(direction.z, -1.0, 1.0));
-        float y = zenith < zenithHorizonAngle
-            ? 0.5 * (1.0 - sqrt(max(0.0, 1.0 - (zenith / zenithHorizonAngle))))
-            : 0.5 + (0.5 * sqrt(min(1.0, (zenith - zenithHorizonAngle) / beta)));
-        float flat = length(direction.xy);
-        float cosAzimuth = flat > 1e-6 ? direction.x / flat : 1.0;
-        float x = sqrt(saturate(0.5 - (0.5 * cosAzimuth)));
-        float2 table = float2(fromUnit(x, SkyViewWidth), (view + fromUnit(y, SkyViewHeight)) / MaxViews);
-        return float4(skyViewTable.SampleLevel(table, 0).rgb, 0.0);
+        return float4(skyViewAt(normalize(viewToLocal(ray))), 0.0);
     }
 
     // Depth is near / distance along the view axis; the ray's length per unit of that axis turns it into distance.

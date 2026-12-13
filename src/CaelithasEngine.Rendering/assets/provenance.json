@@ -27,6 +27,24 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/atmosphere-common.slang",
+      "kind": "shader",
+      "title": "Atmosphere layout, bindings and table lookups shared by the atmosphere and sky-objects shaders",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Split out of atmosphere.slang; same sources and notes.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/sky-objects.slang",
+      "kind": "shader",
+      "title": "Sun disc, moon, star splats and galaxy glow shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Written from published formulas: Hestroffer and Magnan 1998 limb darkening coefficients (a journal table of measured values, facts not code), Allen's lunar phase law, Lommel-Seeliger shading, Schaefer's form of Hecht's threshold, Abramowitz and Stegun 7.1.26 for erf. No code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/terrain.slang",
       "kind": "shader",
       "title": "Terrain shader: shared grid, morph and Tile Pool reads",

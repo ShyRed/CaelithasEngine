@@ -239,6 +239,18 @@ _Avoid_: SDR white level (Windows' name for the same value), reference white
 A View's small image of the sky's light in every direction, from its altitude and sun, rebuilt each Frame and sampled where no surface was drawn.
 _Avoid_: skybox, sky LUT (name the table)
 
+**Star Splat**:
+How a star is drawn: a small Gaussian integrated over each pixel it covers and normalised over its block, so the star gives exactly its light wherever it falls within a pixel, and grows wider rather than brighter past a set peak. A sun or moon too small for its disc is drawn as one too.
+_Avoid_: star sprite, point sprite, billboard
+
+**Earthshine**:
+Sunlight the home body reflects onto its moon's night side, which shows the dark part of the disc, faintly.
+_Avoid_: ashen light, planetshine (for the home body's moon)
+
+**Brightness Multiplier**:
+A Recipe's or game's factor on the physical light of the moon, the stars or the galaxy glow (ADR 0023). The light stays in lux and cd/m², so Exposure and HDR still work on it.
+_Avoid_: gain, intensity, boost
+
 **Aerial Perspective**:
 The light the air adds and takes away between a camera and a surface, stored per View as Froxels.
 _Avoid_: fog (fog is a separate medium)
