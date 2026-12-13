@@ -115,7 +115,7 @@ jobs:
           - os: windows-latest
             rid: win-x64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,6 +185,36 @@ jobs:
           CAELITHAS_APP_DIR="$game/out" \
           CAELITHAS_APP_LOCKFILE="$game/packages.lock.json" \
             dotnet test --project tests/CaelithasEngine.Architecture.Tests -c Release -- --filter-method "*AppOutput_Holds_EveryNoticeAndEngineAsset"
+      # A cooked Pack loads at run time in the NativeAOT Game: the sample's Pack beside the executable, then a Scripted Run
+      # on lavapipe under validation that ends once the avocado's mesh and every level of its base colour are resident
+      # on the GPU (docs/design/gpu-upload.md). The LFS cache is the lfs-assets job's, so it costs no extra download.
+      - if: runner.os == 'Linux'
+        run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
+      - if: runner.os == 'Linux'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-assets-id') }}
+      - if: runner.os == 'Linux'
+        run: git lfs pull
+      - name: Cook the sample's Pack beside the NativeAOT Game
+        if: runner.os == 'Linux'
+        run: dotnet run -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/aot/CaelithasKingdoms.Game/packs/caelithaskingdoms.cpack --no-cache
+      - name: Install Mesa lavapipe and the Khronos validation layer
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers xvfb
+      - name: Stream the avocado from the Pack in the NativeAOT Game (exit code 0, no validation errors)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          xvfb-run -a artifacts/aot/CaelithasKingdoms.Game/CaelithasKingdoms.Game --validation \
+            --expect-resident props/avocado/avocado.mesh --expect-resident props/avocado/avocado.image0.ktx2 \
+            --quit --timeout 120 2>&1 | tee aot-pack.log
+          grep -q "Reading Assets from the Pack" aot-pack.log
+          grep -q "Step 2 of 3 done" aot-pack.log
+          ! grep -q "validation layer reported" aot-pack.log
       - name: Run the Dedicated Server for 300 Ticks (exit code 0, about 10 s at 30 Hz)
         shell: bash
         run: |

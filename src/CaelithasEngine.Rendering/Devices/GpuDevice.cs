@@ -28,7 +28,8 @@ public sealed record GpuOptions
 /// <para>
 /// One per app, created on the main thread, which owns it and every <see cref="Swapchain"/> it makes. The device comes
 /// from <see cref="DeviceChoice"/>; a machine with no acceptable device fails with every device's gap in the message.
-/// One graphics queue that can present to the first window serves everything until async compute (M3).
+/// One graphics queue that can present to the first window serves everything until async compute (M3), except uploads,
+/// which use a transfer-only queue when the device has one (<see cref="HasTransferQueue"/>).
 /// </para>
 /// <para>
 /// With <see cref="GpuOptions.Validation"/>, the Khronos layer runs with synchronization validation, and its errors are
@@ -65,12 +66,15 @@ public sealed unsafe partial class GpuDevice : IDisposable
         QueueFamily = queueFamily;
         _firstSurface = (window, surface);
 
-        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1);
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc);
         EnabledFeatures = DeviceChoice.Required | optional;
-        Device = CreateDevice(physical, queueFamily, optional, swapchainMaintenance);
+        TransferFamily = DeviceQuery.TransferFamily(physical, queueFamily, out var granularityHeight);
+        TransferGranularityHeight = granularityHeight;
+        Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
         try
         {
             Queue = Device.GetQueue(queueFamily, 0);
+            TransferQueue = TransferFamily >= 0 ? Device.GetQueue(TransferFamily, 0) : Queue;
             Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
             {
                 Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
@@ -118,6 +122,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
     internal Queue Queue { get; }
 
     internal int QueueFamily { get; }
+
+    /// <summary>Whether uploads go through a queue of their own, a transfer-only family, rather than the graphics queue.</summary>
+    public bool HasTransferQueue => TransferFamily >= 0;
+
+    // The transfer-only family, or -1 when uploads use the graphics queue; then TransferQueue is Queue.
+    internal int TransferFamily { get; }
+
+    internal Queue TransferQueue { get; }
+
+    // minImageTransferGranularity.height of the transfer family, in BC blocks: 1 on the graphics queue.
+    internal int TransferGranularityHeight { get; }
 
     internal VmaAllocator Allocator { get; }
 
@@ -253,7 +268,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 var gpu = new GpuDevice(instance, validation, messenger, logger, physical, info, families[chosen], window, surface, maintenance);
                 var version = info.ApiVersion.ToString(3);
                 var validationState = validation is null ? "off" : syncValidation ? "on, with synchronization validation" : "on, without synchronization validation";
-                LogChosen(logger, info.Name, info.Kind, version, info.DeviceLocalBytes >> 20, gpu.EnabledFeatures, validationState);
+                var uploads = gpu.HasTransferQueue ? $"transfer queue family {gpu.TransferFamily} (granularity height {gpu.TransferGranularityHeight})" : "the graphics queue";
+                LogChosen(logger, info.Name, info.Kind, version, info.DeviceLocalBytes >> 20, gpu.EnabledFeatures, uploads, validationState);
                 return gpu;
             }
             catch
@@ -369,7 +385,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return surfaceExt && physical.SupportsExtension("VK_EXT_swapchain_maintenance1"u8) ? "VK_EXT_swapchain_maintenance1" : null;
     }
 
-    private static Device CreateDevice(PhysicalDevice physical, int family, DeviceFeatures optional, string? maintenanceExtension)
+    private static Device CreateDevice(PhysicalDevice physical, int family, int transferFamily, DeviceFeatures optional, string? maintenanceExtension)
     {
         var extensions = new HashSet<string>(StringComparer.Ordinal) { "VK_KHR_swapchain", "VK_EXT_memory_budget" };
         if ((optional & DeviceFeatures.HdrMetadata) != 0)
@@ -402,13 +418,16 @@ public sealed unsafe partial class GpuDevice : IDisposable
         var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };
         features.Features.MultiDrawIndirect = true;
         features.Features.SamplerAnisotropy = true;
+        features.Features.TextureCompressionBC = (optional & DeviceFeatures.TextureCompressionBc) != 0;
 
         var priority = 1f;
-        var queue = new VkDeviceQueueCreateInfo { QueueFamilyIndex = family, QueueCount = 1, QueuePriorities = &priority };
+        var queues = stackalloc VkDeviceQueueCreateInfo[2];
+        queues[0] = new VkDeviceQueueCreateInfo { QueueFamilyIndex = family, QueueCount = 1, QueuePriorities = &priority };
+        queues[1] = new VkDeviceQueueCreateInfo { QueueFamilyIndex = transferFamily, QueueCount = 1, QueuePriorities = &priority };
         return physical.CreateDevice(new Device.CreateInfo
         {
             Extensions = extensions,
-            QueueCreateInfos = new ReadOnlySpan<VkDeviceQueueCreateInfo>(&queue, 1),
+            QueueCreateInfos = new ReadOnlySpan<VkDeviceQueueCreateInfo>(queues, transferFamily >= 0 ? 2 : 1),
             Next = &features,
         });
     }
@@ -482,8 +501,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return text.Append(" Update the GPU driver; rendering.md lists what the renderer requires.").ToString();
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Rendering on {Device} ({Kind}, Vulkan {Version}, {MiB} MiB device-local), features {Features}, validation {Validation}")]
-    private static partial void LogChosen(ILogger logger, string device, DeviceKind kind, string version, ulong miB, DeviceFeatures features, string validation);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Rendering on {Device} ({Kind}, Vulkan {Version}, {MiB} MiB device-local), features {Features}, uploads on {Uploads}, validation {Validation}")]
+    private static partial void LogChosen(ILogger logger, string device, DeviceKind kind, string version, ulong miB, DeviceFeatures features, string uploads, string validation);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Not rendering on {Device}: {Gap}")]
     private static partial void LogRejected(ILogger logger, string device, string gap);

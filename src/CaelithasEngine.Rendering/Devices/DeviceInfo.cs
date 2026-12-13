@@ -94,4 +94,7 @@ public enum DeviceFeatures : long
 
     /// <summary><c>VK_KHR_swapchain_maintenance1</c> or its EXT twin: present fences. Optional.</summary>
     SwapchainMaintenance1 = 1L << 34,
+
+    /// <summary><c>textureCompressionBC</c>: sampling BC1 to BC7, the formats <c>Cook</c> writes. Optional: without it, textures stay unstreamed.</summary>
+    TextureCompressionBc = 1L << 35,
 }

@@ -7,6 +7,7 @@ using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Universe;
 
@@ -77,6 +78,8 @@ internal sealed unsafe class ViewPass : IDisposable
     private readonly VkPipeline _meshPipeline;
     private readonly VkPipeline _skyPipeline;
     private readonly VkFormat _sceneFormat;
+    private readonly GpuStreaming _streaming;
+    private readonly Mesh _fallback;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
 
     // What Prepare worked out for this Frame: per View the direction to the light, per View and mesh the draw's constants
@@ -88,7 +91,7 @@ internal sealed unsafe class ViewPass : IDisposable
     private int _preparedMeshes;
     private bool _disposed;
 
-    public ViewPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat, GraphResource depth, ViewContent content)
+    public ViewPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat, GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback)
     {
         if (!shader.Succeeded)
         {
@@ -111,6 +114,8 @@ internal sealed unsafe class ViewPass : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         _content = content;
+        _streaming = streaming;
+        _fallback = fallback;
         _scene = scene;
         _sceneFormat = sceneFormat;
         _depth = depth;
@@ -153,6 +158,11 @@ internal sealed unsafe class ViewPass : IDisposable
         {
             var mesh = meshes[i].Mesh;
             mesh.ThrowIfDisposed();
+            if (mesh.IsStreamed)
+            {
+                _streaming.Want(mesh);
+            }
+
             _drawn[i] = mesh;
         }
 
@@ -305,13 +315,14 @@ internal sealed unsafe class ViewPass : IDisposable
             draw = _draws[first + i];
             draw.View = address;
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &draw);
-            var mesh = _drawn[i];
+            // Streaming ran after Prepare: a mesh still loading, or streaming back in, draws as the fallback cube.
+            var mesh = _drawn[i].IsResident ? _drawn[i] : _fallback;
             if (mesh != bound)
             {
                 var vertices = mesh.Vertices;
                 var zero = default(Brutal.ByteSize64);
                 table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &vertices, &zero);
-                table.vkCmdBindIndexBuffer.Invoke(commands, mesh.Indices, zero, VkIndexType.UInt32);
+                table.vkCmdBindIndexBuffer.Invoke(commands, mesh.Indices, (Brutal.ByteSize64)mesh.IndexOffset, VkIndexType.UInt32);
                 bound = mesh;
             }
 
