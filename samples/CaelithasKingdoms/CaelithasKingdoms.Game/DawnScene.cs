@@ -60,10 +60,9 @@ internal sealed class DawnScene : IFrameSystem
     private TerrainInstance? _terrain;
     private AtmosphereInstance? _atmosphere;
     private MeshInstance? _model;
-    private Thread? _starWorker;
-    private SkyObject[]? _stars;
-    private int _starCount;
+    private StarQuery? _starQuery;
     private bool _starsSet;
+    private SkyBrightness _menuBrightness;
     private long _now;
     private double _fraction;
     private double _logRate;
@@ -170,17 +169,17 @@ internal sealed class DawnScene : IFrameSystem
         _model.Albedo = new float3(0.20f, 0.26f, 0.07f);
 
         var objects = renderer.SkyObjects;
+        _menuBrightness = objects.Brightness;
         objects.Brightness = new SkyBrightness(recipe.Moonlight, Starlight, GalaxyGlow);
         renderer.Exposure = new Exposure(-4);
         renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
 
-        // A worker builds the Galaxy's sky and queries it once from the home star; the main thread hands it over.
-        _stars = null;
+        // A worker builds the Galaxy's sky and queries it once from the home star into this Play's own StarQuery; the
+        // main thread hands it over. Main menu drops the query without waiting, and a later Play starts its own.
         _starsSet = false;
-        var galaxy = recipe.Galaxy;
-        var from = new UniversePosition(_galaxy, world.Star.Id.Sector, world.Star.Offset);
-        _starWorker = new Thread(() => QueryStars(galaxy, from)) { IsBackground = true, Name = "Dawn stars", Priority = ThreadPriority.BelowNormal };
-        _starWorker.Start();
+        var query = new StarQuery(recipe.Galaxy, new UniversePosition(_galaxy, world.Star.Id.Sector, world.Star.Offset));
+        _starQuery = query;
+        new Thread(query.Run) { IsBackground = true, Name = "Dawn stars", Priority = ThreadPriority.BelowNormal }.Start();
 
         _now = world.Start.Microseconds;
         _fraction = 0;
@@ -212,12 +211,12 @@ internal sealed class DawnScene : IFrameSystem
         renderer.RemoveMesh(_model!);
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
+        renderer.SkyObjects.Brightness = _menuBrightness;
         renderer.AutoExposure = null;
         renderer.Exposure = Exposure.Daylight;
         renderer.Light = _menuLight;
         renderer.Frames = null;
-        _starWorker?.Join();
-        (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starWorker, _stars) = (null, null, null, null, null, null, null, null, null);
+        (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery) = (null, null, null, null, null, null, null, null);
     }
 
     public void Frame(in FrameContext frame)
@@ -339,20 +338,48 @@ internal sealed class DawnScene : IFrameSystem
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
         objects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
-        if (!_starsSet && Volatile.Read(ref _stars) is { } stars)
+        if (!_starsSet && _starQuery is { IsDone: true } query)
         {
-            objects.SetStars(stars.AsSpan(0, _starCount), _galaxy);
+            if (query.Failure is { } failure)
+            {
+                throw new InvalidOperationException("The morning's stars could not be queried from the Galaxy's sky.", failure);
+            }
+
+            objects.SetStars(query.Objects.AsSpan(0, query.Count), _galaxy);
             _starsSet = true;
         }
     }
 
-    private void QueryStars(GalaxyRecipe galaxy, UniversePosition from)
+    // One Play's stars: its worker builds the Galaxy's sky, queries it and sets IsDone last; the main thread reads the
+    // rest only after it sees IsDone. A failure is kept for the main thread to throw, so it fails the Frame, not the process.
+    private sealed class StarQuery(GalaxyRecipe galaxy, UniversePosition from)
     {
-        var sky = new GalaxySky(galaxy, SkyParameters.Physical);
-        var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
-        var counts = sky.Query(from, objects);
-        _starCount = counts.Glow + counts.Stars;
-        Volatile.Write(ref _stars, objects);
+        private volatile bool _done;
+
+        public SkyObject[] Objects { get; } = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+
+        public int Count { get; private set; }
+
+        public Exception? Failure { get; private set; }
+
+        public bool IsDone => _done;
+
+        public void Run()
+        {
+            try
+            {
+                var counts = new GalaxySky(galaxy, SkyParameters.Physical).Query(from, Objects);
+                Count = counts.Glow + counts.Stars;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Failure = exception;
+            }
+            finally
+            {
+                _done = true;
+            }
+        }
     }
 
     private TerrainLayer Layer(string stem) =>

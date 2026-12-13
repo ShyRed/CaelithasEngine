@@ -25,10 +25,15 @@ internal sealed class DawnFeature : Feature
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
     }
 
-    // --settle: holds Universe Time while the terrain streams, the ground textures, the model and the stars arrive and
-    // the exposure stops moving, then lets it run again. Screenshots after it see the same Frame on any machine.
+    // --settle: holds Universe Time while the terrain streams and the ground textures, the model and the stars arrive,
+    // then while the exposure closes on what it meters, and lets it run again. Screenshots after it see the same Frame
+    // on any machine. Held still, the scene meters one target, which adaptation nears exponentially with a time
+    // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame at 30 Frames a second leaves the
+    // EV within about 0.005 of it, under one step of 255, however long streaming took.
     private sealed class SettleStep(GameContext game, DawnScene scene) : IScriptedStep
     {
+        private const double StillStep = 0.0001;
+
         private int _quiet;
         private int _still;
         private double _ev = double.NaN;
@@ -44,7 +49,7 @@ internal sealed class DawnFeature : Feature
             var terrain = scene.Terrain!;
             _quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident(scene) ? _quiet + 1 : 0;
             var ev = game.Rendering.Exposure.Ev100;
-            _still = Math.Abs(ev - _ev) < 0.002 ? _still + 1 : 0;
+            _still = _quiet >= 3 && Math.Abs(ev - _ev) < StillStep ? _still + 1 : 0;
             _ev = ev;
             if (_quiet < 3 || _still < 10 || !scene.HasStars)
             {

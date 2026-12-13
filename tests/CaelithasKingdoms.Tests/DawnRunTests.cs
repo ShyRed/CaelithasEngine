@@ -82,7 +82,7 @@ public sealed class DawnRunTests
         Assert.Null(app.Context.Ui.Current);
 
         var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
-        foreach (var (path, name) in new[] { (night, "dawn-night"), (moonrise, "dawn-moonrise"), (sunrise, "dawn-sunrise") })
+        foreach (var (path, name) in new[] { (night, "morning-night"), (moonrise, "morning-moonrise"), (sunrise, "morning-sunrise") })
         {
             Keep(path, name);
             Goldens.AssertMatches(path, gpu, name);
