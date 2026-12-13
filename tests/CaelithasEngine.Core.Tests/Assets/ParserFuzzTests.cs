@@ -3,10 +3,10 @@ using CsCheck;
 
 namespace CaelithasEngine.Core.Tests.Assets;
 
-// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack and KTX2 targets. A parser
-// of bytes from disk reports damage (InvalidDataException from a pack, a problem string from KTX2) and nothing else
-// escapes it. A crash AFL++ finds becomes a regression test at the highest seam it shows at, such as a row of
-// PackSourceTests or Ktx2FileTests.
+// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack, KTX2 and mesh targets. A
+// parser of bytes from disk reports damage (InvalidDataException from a pack, a problem string from KTX2 and cooked
+// meshes) and nothing else escapes it. A crash AFL++ finds becomes a regression test at the highest seam it shows at,
+// such as a row of PackSourceTests, Ktx2FileTests or MeshFileTests.
 [Trait("Category", "Fuzz")]
 public sealed class ParserFuzzTests : IDisposable
 {
@@ -62,6 +62,39 @@ public sealed class ParserFuzzTests : IDisposable
                 }
             }
         }, iter: 2000);
+    }
+
+    [Theory]
+    [InlineData("quad.mesh")]
+    [InlineData("features.mesh")]
+    public void ReadMesh_RandomDamage_ReadsOrRefusesWithoutThrowing(string file)
+    {
+        var seed = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "meshes", file));
+        Assert.True(MeshFile.TryRead(seed, out _, out var problem), problem);
+        Damage.Sample(damage =>
+        {
+            var bytes = Damaged(seed, damage);
+            if (MeshFile.TryRead(bytes, out var header, out _))
+            {
+                ReadEverySection(bytes, header);
+            }
+        }, iter: 2000);
+    }
+
+    // What a loader does with an accepted mesh: every section and texture name, which must all lie inside the file.
+    private static void ReadEverySection(ReadOnlySpan<byte> bytes, in MeshFileHeader header)
+    {
+        _ = MeshFile.Vertices(bytes, header);
+        _ = MeshFile.Indices(bytes, header);
+        _ = MeshFile.Submeshes(bytes, header);
+        _ = MeshFile.Meshlets(bytes, header);
+        _ = MeshFile.MeshletVertices(bytes, header);
+        _ = MeshFile.MeshletTriangles(bytes, header);
+        _ = MeshFile.Materials(bytes, header);
+        foreach (var texture in MeshFile.Textures(bytes, header))
+        {
+            _ = MeshFile.TextureName(bytes, header, texture);
+        }
     }
 
     private static byte[] Damaged(byte[] seed, ((int Position, byte Value)[] Changes, int Cut) damage)

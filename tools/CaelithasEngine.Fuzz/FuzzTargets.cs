@@ -27,7 +27,7 @@ internal static class FuzzTargets
     // The gltf-accessors target's model: a sparse, textured triangle whose buffer, accessors.bin, is the input.
     private static readonly byte[] AccessorModel = ReadResource("gltf-accessors.gltf");
 
-    public static IEnumerable<string> Names => ["pack", "ktx2", "glb", "gltf", "gltf-accessors"];
+    public static IEnumerable<string> Names => ["pack", "ktx2", "mesh", "glb", "gltf", "gltf-accessors"];
 
     public static bool TryGet(string name, [NotNullWhen(true)] out FuzzTarget? target)
     {
@@ -35,6 +35,7 @@ internal static class FuzzTargets
         {
             "pack" => PackTableOfContents,
             "ktx2" => Ktx2Header,
+            "mesh" => CookedMesh,
             "glb" or "gltf" => GltfModel, // one parser, two seed sets: GLB chunks, and JSON
             "gltf-accessors" => GltfAccessors,
             _ => null,
@@ -70,6 +71,27 @@ internal static class FuzzTargets
             {
                 Ktx2File.TryDecodeLevel(header, level, input.Slice((int)level.Offset, (int)level.Length), new byte[level.UncompressedLength], out _);
             }
+        }
+    }
+
+    /// <summary>A whole cooked mesh, then every section a loader reads, which must lie inside the input.</summary>
+    public static void CookedMesh(ReadOnlySpan<byte> input)
+    {
+        if (!MeshFile.TryRead(input, out var header, out _))
+        {
+            return;
+        }
+
+        _ = MeshFile.Vertices(input, header);
+        _ = MeshFile.Indices(input, header);
+        _ = MeshFile.Submeshes(input, header);
+        _ = MeshFile.Meshlets(input, header);
+        _ = MeshFile.MeshletVertices(input, header);
+        _ = MeshFile.MeshletTriangles(input, header);
+        _ = MeshFile.Materials(input, header);
+        foreach (var texture in MeshFile.Textures(input, header))
+        {
+            _ = MeshFile.TextureName(input, header, texture);
         }
     }
 

@@ -323,7 +323,7 @@ public static class MeshFile
             return false;
         }
 
-        if (!AllZero(file[(HeaderLength - 8)..HeaderLength]) || !PaddingIsZero(file, read, layout))
+        if (!AllZero(file[44..48]) || !AllZero(file[(HeaderLength - 8)..HeaderLength]) || !PaddingIsZero(file, read, layout))
         {
             problem = "Reserved or padding bytes are not zero.";
             return false;
@@ -513,6 +513,7 @@ public static class MeshFile
     {
         if (!float.IsFinite(header.BoundsMin.X) || !float.IsFinite(header.BoundsMin.Y) || !float.IsFinite(header.BoundsMin.Z)
             || !float.IsFinite(header.BoundsMax.X) || !float.IsFinite(header.BoundsMax.Y) || !float.IsFinite(header.BoundsMax.Z)
+            || !float.IsFinite(header.Sphere.X) || !float.IsFinite(header.Sphere.Y) || !float.IsFinite(header.Sphere.Z)
             || !float.IsFinite(header.Sphere.W) || header.Sphere.W < 0)
         {
             problem = "Its bounds are not finite.";
@@ -561,7 +562,8 @@ public static class MeshFile
             }
         }
 
-        uint nextIndex = 0, nextMeshlet = 0;
+        // 64-bit sums: a count near uint.MaxValue must not wrap back into range.
+        ulong nextIndex = 0, nextMeshlet = 0;
         foreach (var submesh in Section<MeshFileSubmesh>(file, layout.Submeshes, header.SubmeshCount))
         {
             if (submesh.FirstIndex != nextIndex || submesh.IndexCount == 0 || submesh.IndexCount % 3 != 0
@@ -575,14 +577,14 @@ public static class MeshFile
 
             nextIndex += submesh.IndexCount;
             nextMeshlet += submesh.MeshletCount;
-            if (nextIndex > (uint)header.IndexCount || nextMeshlet > (uint)header.MeshletCount)
+            if (nextIndex > (ulong)header.IndexCount || nextMeshlet > (ulong)header.MeshletCount)
             {
                 problem = "A submesh runs past the indices or meshlets.";
                 return false;
             }
         }
 
-        if (nextIndex != (uint)header.IndexCount || nextMeshlet != (uint)header.MeshletCount)
+        if (nextIndex != (ulong)header.IndexCount || nextMeshlet != (ulong)header.MeshletCount)
         {
             problem = "The submeshes do not cover every index and meshlet.";
             return false;
@@ -593,9 +595,10 @@ public static class MeshFile
         {
             if (!IsSlot(material.BaseColorTexture, textureCount) || !IsSlot(material.MetallicRoughnessTexture, textureCount)
                 || !IsSlot(material.NormalTexture, textureCount) || !IsSlot(material.OcclusionTexture, textureCount)
-                || !IsSlot(material.EmissiveTexture, textureCount) || material.AlphaMode > MeshFileAlphaMode.Blend || material.DoubleSided > 1)
+                || !IsSlot(material.EmissiveTexture, textureCount) || material.AlphaMode > MeshFileAlphaMode.Blend || material.DoubleSided > 1
+                || material.Reserved != 0 || !IsFinite(material))
             {
-                problem = "A material names a missing texture or has an unknown alpha mode.";
+                problem = "A material names a missing texture, has an unknown alpha mode, a value that is not finite, or reserved bytes set.";
                 return false;
             }
         }
@@ -606,6 +609,12 @@ public static class MeshFile
             if ((ulong)texture.NameOffset + texture.NameLength > (ulong)strings.Length || texture.NameLength is 0 or > AssetName.MaxLength)
             {
                 problem = "A texture's name lies outside the strings.";
+                return false;
+            }
+
+            if (!IsValidSampler(texture.MagFilter, texture.MinFilter, texture.WrapS, texture.WrapT))
+            {
+                problem = "A texture has a filter or wrap mode glTF does not define.";
                 return false;
             }
 
@@ -621,8 +630,33 @@ public static class MeshFile
         return true;
     }
 
+    /// <summary>
+    /// Whether filter and wrap values are glTF's: a magnification filter of 0 (unset), 9728 or 9729; a minification
+    /// filter of 0, 9728, 9729 or 9984 to 9987; wrap modes 33071, 33648 or 10497.
+    /// </summary>
+    /// <param name="magFilter">The magnification filter.</param>
+    /// <param name="minFilter">The minification filter.</param>
+    /// <param name="wrapS">The wrap mode across.</param>
+    /// <param name="wrapT">The wrap mode down.</param>
+    /// <returns>Whether all four are defined values.</returns>
+    public static bool IsValidSampler(int magFilter, int minFilter, int wrapS, int wrapT) =>
+        magFilter is 0 or 9728 or 9729
+        && minFilter is 0 or 9728 or 9729 or (>= 9984 and <= 9987)
+        && IsWrap(wrapS) && IsWrap(wrapT);
+
+    private static bool IsWrap(int wrap) => wrap is 33071 or 33648 or 10497;
+
     private static bool IsSlot(in MeshFileTextureSlot slot, int textureCount) =>
-        slot.Texture >= -1 && slot.Texture < textureCount && slot.TexCoord <= 1;
+        slot.Texture >= -1 && slot.Texture < textureCount && slot.TexCoord <= 1 && slot.Reserved == 0
+        && float.IsFinite(slot.Offset.X) && float.IsFinite(slot.Offset.Y) && float.IsFinite(slot.Rotation)
+        && float.IsFinite(slot.Scale.X) && float.IsFinite(slot.Scale.Y);
+
+    private static bool IsFinite(in MeshFileMaterial material) =>
+        float.IsFinite(material.BaseColor.X) && float.IsFinite(material.BaseColor.Y) && float.IsFinite(material.BaseColor.Z)
+        && float.IsFinite(material.BaseColor.W) && float.IsFinite(material.Emissive.X) && float.IsFinite(material.Emissive.Y)
+        && float.IsFinite(material.Emissive.Z) && float.IsFinite(material.Emissive.W) && float.IsFinite(material.Metallic)
+        && float.IsFinite(material.Roughness) && float.IsFinite(material.NormalScale) && float.IsFinite(material.OcclusionStrength)
+        && float.IsFinite(material.AlphaCutoff);
 
     private readonly record struct SectionLayout
     {

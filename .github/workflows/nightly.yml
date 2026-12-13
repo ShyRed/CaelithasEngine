@@ -212,7 +212,7 @@ jobs:
   # regression tests.
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -245,11 +245,12 @@ jobs:
           AFL_NO_UI: 1
         run: |
           echo core | sudo tee /proc/sys/kernel/core_pattern # crashes reach afl-fuzz at once, not through apport
-          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2 artifacts/fuzz-findings # afl-fuzz creates only the last folder
+          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2 artifacts/fuzz-seeds/mesh artifacts/fuzz-findings # afl-fuzz creates only the last folder
           cp tests/CaelithasEngine.Core.Tests/Assets/packs/*.cpack artifacts/fuzz-seeds/pack/
           cp tests/CaelithasEngine.Core.Tests/Assets/ktx2/*.ktx2 artifacts/fuzz-seeds/ktx2/
+          cp tests/CaelithasEngine.Core.Tests/Assets/meshes/*.mesh artifacts/fuzz-seeds/mesh/
           cp -r tests/CaelithasEngine.Cook.Tests/Assets/gltf-seeds/{glb,gltf,gltf-accessors} artifacts/fuzz-seeds/
-          for target in pack ktx2 glb gltf gltf-accessors; do
+          for target in pack ktx2 mesh glb gltf gltf-accessors; do
             afl-fuzz -V 300 -t 10000 -m none -i "artifacts/fuzz-seeds/$target" -o "artifacts/fuzz-findings/$target" \
               -- dotnet artifacts/fuzz/CaelithasEngine.Fuzz.dll "$target"
             grep -E "execs_done|execs_per_sec|corpus_count|saved_crashes|saved_hangs" "artifacts/fuzz-findings/$target/default/fuzzer_stats"
