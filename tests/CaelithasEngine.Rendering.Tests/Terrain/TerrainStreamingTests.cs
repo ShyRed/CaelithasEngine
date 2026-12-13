@@ -11,6 +11,7 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 // only at the GPU edge, where Surface Chunks would be uploaded. Selection refines only where the children are resident,
 // so every Frame draws resident Nodes that never overlap; once streaming settles the view meets the error target. At most
 // 8 Surface Chunks integrate per Frame, and a full pool evicts the least recently used Node, never one in use or a root.
+// A Node whose build throws is built once; its parent stays whole.
 public sealed class TerrainStreamingTests
 {
     private const double Radius = 6_371_000;
@@ -119,6 +120,32 @@ public sealed class TerrainStreamingTests
     }
 
     // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.
+    [Fact]
+    public void A_Node_whose_build_throws_is_built_once_and_its_parent_stays_whole()
+    {
+        var surface = new FailingSurface(Surface());
+        var uploads = new RecordingUploads();
+        var options = new TerrainOptions { PixelError = 4, Threads = 4, Priority = ThreadPriority.Normal };
+        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 1500, pitch: -0.2);
+        var frames = 0;
+        TerrainNode[] drawn = [];
+        Eventually.Until(
+            () =>
+            {
+                streamer.BeginFrame();
+                drawn = streamer.Select(eye).ToArray();
+                streamer.EndFrame();
+                frames = streamer.Stats is { Requested: 0, Integrated: 0 } ? frames + 1 : 0;
+                return frames == 30 || surface.Failed.Values.Any(count => count > 1);
+            },
+            "streaming to settle around the failed Nodes");
+
+        Assert.NotEmpty(surface.Failed);
+        Assert.All(surface.Failed, pair => Assert.Equal(1, pair.Value));
+        Assert.All(drawn, node => Assert.Equal(0, node.Node.Level));
+    }
+
     internal static TerrainSurface Surface() => new TerrainGenerator().Generate(
         new TerrainRecipe { Seed = new Seed(15), Radius = Radius, ContinentOctaves = 2, DetailOctaves = 2 },
         new GenContext(new GenScratch(0)));
@@ -169,6 +196,31 @@ public sealed class TerrainStreamingTests
         new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 
     private static double3 Normalize(double3 v) => v * (1 / Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z)));
+
+    // A Surface whose level-1 builds throw, counting them.
+    private sealed class FailingSurface(ISurface inner) : ISurface
+    {
+        public System.Collections.Concurrent.ConcurrentDictionary<NodeId, int> Failed { get; } = new();
+
+        public double Radius => inner.Radius;
+
+        public HeightRange Bounds(NodeId node) => inner.Bounds(node);
+
+        public SurfaceEstimate Estimate(NodeId node) => inner.Estimate(node);
+
+        public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
+
+        public void Build(NodeId node, SurfaceChunk chunk)
+        {
+            if (node.Level == 1)
+            {
+                Failed.AddOrUpdate(node, 1, static (_, count) => count + 1);
+                throw new InvalidOperationException($"{node} cannot be built.");
+            }
+
+            inner.Build(node, chunk);
+        }
+    }
 
     // The GPU edge: which Node each slot was last given, and the Nodes overwritten this Frame.
     private sealed class RecordingUploads : ITileUploads

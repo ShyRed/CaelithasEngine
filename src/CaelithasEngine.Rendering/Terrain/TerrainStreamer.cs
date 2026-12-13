@@ -185,7 +185,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     {
         for (var i = _pendingCount - 1; i >= 0; i--)
         {
-            if (_pendingWanted[i] != _frame)
+            // A Node whose build threw is forgotten here, never cancelled: cancelling would clear the failure and
+            // build it again.
+            if (_scheduler.HasFailed(_pending[i]))
+            {
+                RemovePending(i);
+            }
+            else if (_pendingWanted[i] != _frame)
             {
                 _scheduler.Cancel(_pending[i]);
                 RemovePending(i);
@@ -324,9 +330,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     }
 
     // Requests a Node, or keeps a pending request alive at a new priority. New requests stop while the pool could not
-    // take them without evicting a Node in use.
+    // take them without evicting a Node in use. A Node whose build threw is never asked for again, so its parent
+    // stays whole.
     private void Want(NodeId node, double priority)
     {
+        if (_scheduler.HasFailed(node))
+        {
+            return;
+        }
+
         if (_scheduler.IsRequested(node))
         {
             for (var i = 0; i < _pendingCount; i++)
