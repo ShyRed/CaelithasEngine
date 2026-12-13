@@ -1,6 +1,6 @@
 # M2 slices: spikes and the Generator core
 
-Status: all done (slices 1a, 1b, 1c and 2) · Slices 1a to 2 of the [M2 plan](m2-a-world-to-stand-on.md). Slices 3 to 6 are in [m2-slices-universe.md](m2-slices-universe.md), 7 to 11 in [m2-slices-assets.md](m2-slices-assets.md), and slices 12 to 20 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 1a, 1b, 1c and 2) · Slices 1a to 2 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md), and 17 to 20 in [m2-slices-sky.md](m2-slices-sky.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: precision budget
 

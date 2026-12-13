@@ -1,0 +1,56 @@
+# M2 slices: sky, exposure and the dawn sample
+
+Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), and 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+### 17. Sky rendering
+
+- In `Rendering`:
+  - **Pre-exposure:** the FP16 Scene Target is pre-exposed with a fixed `Exposure.Ev100`, and exposure is applied there. [hdr-output.md](../design/hdr-output.md) gets updated to say so.
+  - **Shared tables:** GPU transmittance and multi-scatter tables per body.
+  - **3D targets:** 3D and storage targets in the render graph. [render-graph.md](../design/render-graph.md) gets updated.
+  - **Per-View:** the sky-view table and aerial perspective froxels, 32³ at 4 km a slice.
+  - **Composite:** sky composite and aerial perspective on slice 12's test scene.
+- Measured:
+  - GPU tables match the CPU reference by a PSNR floor on lavapipe;
+  - Atmosphere GPU time on the local GPU (target 0.3 ms);
+  - a dawn golden on lavapipe.
+- Research first: froxel depth distribution for ground views; how Unreal handles the Scene Target's pre-exposure with FP16 overflow at the sun.
+
+### 18. Sky Objects
+
+- In `Rendering`:
+  - **Sun disc:** with limb darkening, clamped below FP16's range.
+  - **Moon:** a disc with phase, Lommel–Seeliger shading and earthshine, from `E = E_sun · p · (R/d)² · Φ`.
+  - **Stars:** from `GalaxySky.Query`, as energy-conserving Gaussian splats in HDR. Transmittance gives extinction, plus a contrast fade at dawn.
+  - **Galaxy glow:** the band from far Sectors.
+  - **Brightness multipliers** for moonlight, starlight and the galaxy glow, per [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md). Values stay in lux and cd/m², so exposure and HDR keep working. A 5° moon reflects about 100 times the light of ours, and the multiplier makes that a choice.
+- Measured:
+  - full-moon illuminance within 10% of 0.31 lux for a physical moon of lunar size, with multiplier 1;
+  - star splats conserve energy under sub-pixel motion, checked by a property test on the CPU splat;
+  - a night golden on lavapipe.
+- Research first: the moon's opposition surge and albedo for a generated moon; star twinkling (and whether reduced motion turns it off).
+
+### 19. Exposure and dawn
+
+- **Aerial perspective** on the terrain Surface, from slice 17's froxels.
+- **Exposure:** histogram auto exposure with adaptation speeds for dark and light, clamped to a range per scene, and a setting for a fixed EV.
+- **Dawn tuning:** tune the scene from dusk to dawn: stars visible at night, the moonrise readable, and the sun not clipping at sunrise.
+- **HDR checklist:** gains a dawn scene with paper white for the UI, sun highlights below peak, and the SDR fallback.
+- Measured:
+  - exposure converges within a set number of Frames on a scripted light step;
+  - the auto exposure histogram allocates nothing;
+  - goldens at night, at moonrise and at sunrise.
+- Research first: the luminance histogram in compute (Unreal, AMD's FidelityFX luminance pyramid); eye adaptation curves for night vision.
+
+### 20. Dawn sample
+
+- `CaelithasKingdoms.Game`:
+  - **Play:** generates the Universe from the sample's Recipe and puts the player on the home body before dawn, at the place and time from the rise search.
+  - **The moon:** the Recipe pins its apparent size (about 5°) and our moon's period, and sets the moonlight multiplier. Both are tuned by eye on the local GPU, and the slice note records the values.
+  - **Controls:** the ground camera walks by Actions, and a time-warp Action exists.
+  - **Assets:** the cooked `.cpack` gives the ground textures and one glTF model on the ground.
+  - **Back to the menu:** Escape or Start opens a pause Screen with Resume, Settings and Main menu.
+- The exit criterion's Scripted Run in the nightly `gpu-tests` job. The Game stays in `aot-publish`. The HDR checklist's dawn scene is run on the local GPU.
+- Measured on the local GPU at 2560 × 1440: a dawn Frame within 4 ms GPU and 4 ms CPU, the terrain Surface within 1 ms GPU, and the Atmosphere within 0.3 ms GPU.
+- Answers ([testing-and-ci.md](../design/testing-and-ci.md#open-questions)): how long the dawn Scripted Run takes on lavapipe.
+- Research first: how other games present a time-of-day start (skip, fast-forward, a calm first minute); motion comfort for walking cameras on curved ground.
