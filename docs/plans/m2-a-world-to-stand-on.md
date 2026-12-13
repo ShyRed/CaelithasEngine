@@ -1,6 +1,6 @@
 # M2 plan: A world to stand on
 
-Status: in progress; slices 1a, 1b, 1c, 2, 3, 4, 5, 7, 8a, 8b, 9, 10, 12, 13, 14, 16 and 17 done; 6, 11 and 15 next · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; slices 1a to 17 done; 18 next, then 19 and 20 · The slice plan for milestone M2 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 

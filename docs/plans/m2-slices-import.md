@@ -1,6 +1,6 @@
 # M2 slices: texture, Ogg, glTF and GPU import
 
-Status: slices 9 and 10 done · Slices 9 to 11 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md), and 17 to 20 in [m2-slices-sky.md](m2-slices-sky.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 9, 10 and 11) · Slices 9 to 11 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md), and 17 to 20 in [m2-slices-sky.md](m2-slices-sky.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 9. Texture and Ogg import
 
