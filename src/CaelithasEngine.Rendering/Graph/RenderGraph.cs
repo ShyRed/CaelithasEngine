@@ -64,6 +64,10 @@ public enum TargetSize
 
     /// <summary>A quarter of the output's width and height, rounded up.</summary>
     Quarter,
+
+    /// <summary>A fixed extent that does not follow the output, such as a lookup table; a depth above 1 makes a 3D image.</summary>
+    /// <remarks>Declared with <see cref="RenderGraph.CreateTarget(string, VkFormat, Brutal.Numerics.int3)"/>.</remarks>
+    Fixed,
 }
 
 /// <summary>An image the graph uses but does not own, such as the swapchain image: its state on entry and on exit.</summary>
@@ -105,10 +109,14 @@ public delegate void PassRecorder(in PassContext pass);
 /// <param name="Format">A target's format; <see cref="VkFormat.Undefined"/> for an import, whose image has its own.</param>
 /// <param name="Size">A target's size class.</param>
 /// <param name="Import">An import's states; <see langword="null"/> for a target the graph owns.</param>
-public readonly record struct GraphResourceInfo(string Name, VkFormat Format, TargetSize Size, ImportedImage? Import)
+/// <param name="Extent">A <see cref="TargetSize.Fixed"/> target's width, height and depth in texels; zero otherwise.</param>
+public readonly record struct GraphResourceInfo(string Name, VkFormat Format, TargetSize Size, ImportedImage? Import, Brutal.Numerics.int3 Extent = default)
 {
     /// <summary>Whether the graph owns the image (a pooled render target) rather than importing it.</summary>
     public bool IsTarget => Import is null;
+
+    /// <summary>Whether it is a 3D image: a fixed target deeper than one texel.</summary>
+    public bool Is3D => Size == TargetSize.Fixed && Extent.Z > 1;
 }
 
 /// <summary>A pass's use of one image.</summary>
@@ -249,12 +257,40 @@ public sealed class RenderGraph
     /// <exception cref="ArgumentException">The name is empty or taken, or the format is undefined.</exception>
     public GraphResource CreateTarget(string name, VkFormat format, TargetSize size = TargetSize.Full)
     {
-        if (format == VkFormat.Undefined)
+        if (size == TargetSize.Fixed)
         {
-            throw new ArgumentException($"Target '{name}' needs a format, such as VkFormat.R16G16B16A16SFloat.", nameof(format));
+            throw new ArgumentException($"Target '{name}' has a fixed size: declare it with CreateTarget(name, format, extent).", nameof(size));
         }
 
+        CheckFormat(name, format);
         return AddResource(new GraphResourceInfo(name, format, size, null));
+    }
+
+    /// <summary>Declares a render target of a fixed extent, pooled across Frames: a 2D image, or a 3D one when <paramref name="extent"/>'s depth is above 1.</summary>
+    /// <remarks>
+    /// For images whose size does not follow the window, such as an Atmosphere's per-View lookup tables. A 3D target
+    /// has one layer and one mip, so its barriers and views cover all of it. Like every target, it starts each Frame
+    /// after the previous Frame's last use, and its first use in a Frame must write it.
+    /// </remarks>
+    /// <param name="name">Its name in plan dumps and logs; unique in the graph.</param>
+    /// <param name="format">Its format, such as <see cref="VkFormat.R16G16B16A16SFloat"/>.</param>
+    /// <param name="extent">Its width, height and depth in texels, each at least 1.</param>
+    /// <exception cref="ArgumentException">The name is empty or taken, or the format is undefined.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A dimension of <paramref name="extent"/> is below 1.</exception>
+    /// <example>
+    /// <code>
+    /// var froxels = graph.CreateTarget("aerial perspective", VkFormat.R16G16B16A16SFloat, new int3(32, 32, 32));
+    /// </code>
+    /// </example>
+    public GraphResource CreateTarget(string name, VkFormat format, Brutal.Numerics.int3 extent)
+    {
+        if (extent.X < 1 || extent.Y < 1 || extent.Z < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(extent), extent, $"Target '{name}' needs a width, height and depth of at least 1 texel.");
+        }
+
+        CheckFormat(name, format);
+        return AddResource(new GraphResourceInfo(name, format, TargetSize.Fixed, null, extent));
     }
 
     /// <summary>Declares an image the graph does not own, such as the swapchain image, bound each Frame.</summary>
@@ -343,6 +379,14 @@ public sealed class RenderGraph
         _resources.Add(info);
         Changed();
         return new GraphResource(_resources.Count - 1);
+    }
+
+    private static void CheckFormat(string name, VkFormat format)
+    {
+        if (format == VkFormat.Undefined)
+        {
+            throw new ArgumentException($"Target '{name}' needs a format, such as VkFormat.R16G16B16A16SFloat.", nameof(format));
+        }
     }
 
     private static void CheckName(string name, string what)

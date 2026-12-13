@@ -18,6 +18,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/atmosphere.slang",
+      "kind": "shader",
+      "title": "Atmosphere tables, sky and aerial perspective shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Restates Hillaire's sky tables (reference code MIT) with Bruneton's transmittance mapping (BSD-3), as AtmosphereReference does; no code copied. Their notices ship with CaelithasEngine.Procedural.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/mesh.slang",
       "kind": "shader",
       "title": "Mesh and sky fill shader",

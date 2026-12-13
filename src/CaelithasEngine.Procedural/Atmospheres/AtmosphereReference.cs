@@ -32,6 +32,12 @@ namespace CaelithasEngine.Procedural.Atmospheres;
 /// and sun illuminance: per View and frame. <c>v</c> is the view's zenith angle, squared towards the horizon
 /// (which sits at <c>v = 0.5</c> for every altitude); <c>u</c> is the azimuth from the sun, squared towards the
 /// sun, over half a circle (the sky is mirror-symmetric about the sun's vertical). No sun disc.</description></item>
+/// <item><term>Aerial perspective, 32 slices a column</term><description>Per View and frame, a 32³ froxel volume
+/// whose columns are view directions across the View's frustum; <see cref="AerialPerspective"/> fills one column.
+/// Slice <c>k</c> holds the luminance scattered towards the viewer (cd/m²) and the transmittance over the ray from
+/// the viewer to the distance <c>D ((k + 0.5) / 32)²</c>, with <c>D</c> = 128 km (32 slices of 4 km, squared
+/// towards the viewer as in Hillaire's code), so a lookup at distance <c>t</c> reads <c>w = sqrt(t / D)</c> and the
+/// first slice sits 31 m out. No sun disc, no ground bounce.</description></item>
 /// </list>
 /// <para>
 /// <b>Integration.</b> Rays march in <c>n</c> segments whose ends lie at <c>t_max (s / n)²</c>, denser near the
@@ -81,6 +87,15 @@ public static class AtmosphereReference
 
     /// <summary>Segments per sky-view texel.</summary>
     public const int SkyViewSteps = 30;
+
+    /// <summary>The slices in an aerial-perspective column: the froxel volume's depth.</summary>
+    public const int AerialPerspectiveSlices = 32;
+
+    /// <summary>The distance in metres the aerial-perspective slices span: 32 slices of 4 km, squared towards the viewer.</summary>
+    public const double AerialPerspectiveDistance = AerialPerspectiveSlices * 4_000.0;
+
+    /// <summary>Segments per aerial-perspective slice, each from the previous slice's distance to its own.</summary>
+    public const int AerialPerspectiveSteps = 2;
 
     private const int DirectionsPerAxis = 8;
     private const double IsotropicPhase = 1.0 / (4.0 * Math.PI);
@@ -217,6 +232,57 @@ public static class AtmosphereReference
                 table[(row * SkyViewWidth) + column] = luminance.ToDouble3();
             }
         }
+    }
+
+    /// <summary>Fills one aerial-perspective column: what the air between the viewer and each slice adds and lets through.</summary>
+    /// <remarks>
+    /// <paramref name="direction"/> is in the viewer's local axes: <c>z</c> straight up and the sun in the <c>x</c>–<c>z</c>
+    /// half-plane with positive <c>x</c>, as <see cref="SkyView"/> places it. Slice <c>k</c> covers the ray up to
+    /// <see cref="AerialPerspectiveSliceDistance"/>; each slice's span marches in <see cref="AerialPerspectiveSteps"/>
+    /// equal segments sampled at their middles, continuing the previous slice. A ray that meets the ground stops
+    /// there, so deeper slices repeat its last value; air above the top adds nothing. A viewer above the top sees
+    /// through empty space until the ray enters.
+    /// </remarks>
+    /// <param name="atmosphere">The Atmosphere.</param>
+    /// <param name="transmittance">Its transmittance table.</param>
+    /// <param name="multiScattering">Its multi-scattering table, or empty for single scattering only.</param>
+    /// <param name="viewRadius">The viewer's distance from the body's centre, in metres, at least the ground radius.</param>
+    /// <param name="direction">The unit view direction in the viewer's local axes.</param>
+    /// <param name="sunCosZenith">The cosine of the sun's angle from the viewer's straight up.</param>
+    /// <param name="sunIlluminance">The sun's illuminance above the Atmosphere, in lux.</param>
+    /// <param name="luminance">Per slice, the luminance scattered towards the viewer, in cd/m².</param>
+    /// <param name="transmittanceTo">Per slice, the transmittance from the viewer to the slice.</param>
+    /// <exception cref="ArgumentException">A table or slice span has the wrong length.</exception>
+    public static void AerialPerspective(
+        AtmosphereDesc atmosphere,
+        ReadOnlySpan<double3> transmittance,
+        ReadOnlySpan<double3> multiScattering,
+        double viewRadius,
+        double3 direction,
+        double sunCosZenith,
+        double sunIlluminance,
+        Span<double3> luminance,
+        Span<double3> transmittanceTo)
+    {
+        ArgumentNullException.ThrowIfNull(atmosphere);
+        CheckLength(transmittance.Length, TransmittanceWidth * TransmittanceHeight, nameof(transmittance));
+        if (!multiScattering.IsEmpty)
+        {
+            CheckLength(multiScattering.Length, MultiScatteringSize * MultiScatteringSize, nameof(multiScattering));
+        }
+
+        CheckLength(luminance.Length, AerialPerspectiveSlices, nameof(luminance));
+        CheckLength(transmittanceTo.Length, AerialPerspectiveSlices, nameof(transmittanceTo));
+        var sun = new Vec3(Math.Sqrt(Math.Max(0, 1 - (sunCosZenith * sunCosZenith))), 0, sunCosZenith);
+        var ray = new Ray(atmosphere, transmittance, multiScattering, new Vec3(0, 0, viewRadius), Vec3.From(direction), sun, AerialPerspectiveSteps, sunIlluminance, isotropic: false, groundBounce: false);
+        ray.MarchSlices(luminance, transmittanceTo);
+    }
+
+    /// <summary>The distance in metres from the viewer that aerial-perspective slice <paramref name="slice"/> holds: <c>D ((k + 0.5) / 32)²</c>.</summary>
+    public static double AerialPerspectiveSliceDistance(int slice)
+    {
+        var w = (slice + 0.5) / AerialPerspectiveSlices;
+        return AerialPerspectiveDistance * w * w;
     }
 
     /// <summary>The transmittance table's texture coordinates for a point at <paramref name="radius"/> looking up at <paramref name="cosZenith"/>.</summary>
@@ -440,24 +506,7 @@ public static class AtmosphereReference
             for (var s = 0; s < steps; s++)
             {
                 Segment(length, s, steps, out var t, out var dt);
-                var point = origin + (direction * t);
-                var pointRadius = point.Length;
-                var medium = Medium.At(atmosphere, pointRadius - bottom);
-                var segment = Vec3.Exp(medium.Extinction * -dt);
-                var sunCosZenith = Vec3.Dot(point, sun) / pointRadius;
-                var phaseTimesScattering = isotropic
-                    ? medium.Scattering * IsotropicPhase
-                    : (medium.Rayleigh * rayleighPhase) + (medium.Mie * miePhase);
-                var direct = InShadow(pointRadius, sunCosZenith)
-                    ? default
-                    : Vec3.From(SampleTransmittance(atmosphere, _transmittance, pointRadius, sunCosZenith)) * phaseTimesScattering;
-                var multiple = _multiScattering.IsEmpty
-                    ? default
-                    : Vec3.From(SampleMultiScattering(atmosphere, _multiScattering, pointRadius - bottom, sunCosZenith)) * medium.Scattering;
-                var source = (direct + multiple) * illuminance;
-                luminance += throughput * Vec3.OverSegment(source, medium.Extinction, segment, dt);
-                fraction += throughput * Vec3.OverSegment(medium.Scattering, medium.Extinction, segment, dt);
-                throughput *= segment;
+                Scatter(t, dt, rayleighPhase, miePhase, ref throughput, ref luminance, ref fraction);
             }
 
             if (groundBounce && hitsGround)
@@ -469,6 +518,67 @@ public static class AtmosphereReference
                 var lit = Vec3.From(SampleTransmittance(atmosphere, _transmittance, pointRadius, sunCosZenith)) * (Math.Max(0, sunCosZenith) * illuminance / Math.PI);
                 luminance += throughput * lit * Vec3.From(atmosphere.GroundAlbedo);
             }
+        }
+
+        // Slice k of the aerial-perspective column: the ray to AerialPerspectiveSliceDistance(k), marched on from slice k - 1.
+        public void MarchSlices(Span<double3> luminance, Span<double3> transmittanceTo)
+        {
+            var radius = origin.Length;
+            var cosZenith = Vec3.Dot(origin, direction) / radius;
+            var bottom = atmosphere.GroundRadius;
+            var groundDiscriminant = (radius * radius * ((cosZenith * cosZenith) - 1.0)) + (bottom * bottom);
+            var ground = cosZenith < 0 && groundDiscriminant >= 0
+                ? Math.Max(0, (-radius * cosZenith) - Math.Sqrt(groundDiscriminant))
+                : double.PositiveInfinity;
+            var cosTheta = Vec3.Dot(sun, direction);
+            var rayleighPhase = 3.0 / (16.0 * Math.PI) * (1.0 + (cosTheta * cosTheta));
+            var miePhase = CornetteShanks(atmosphere.MiePhaseG, cosTheta);
+            var throughput = new Vec3(1, 1, 1);
+            var scattered = default(Vec3);
+            var fraction = default(Vec3);
+            var start = 0.0;
+            for (var k = 0; k < luminance.Length; k++)
+            {
+                var end = Math.Min(AerialPerspectiveSliceDistance(k), ground);
+                var dt = (end - start) / steps;
+                for (var s = 0; s < steps && dt > 0; s++)
+                {
+                    // Above the top only for a viewer outside it: empty space.
+                    var t = start + ((s + 0.5) * dt);
+                    if ((origin + (direction * t)).Length <= atmosphere.TopRadius)
+                    {
+                        Scatter(t, dt, rayleighPhase, miePhase, ref throughput, ref scattered, ref fraction);
+                    }
+                }
+
+                start = Math.Max(start, end);
+                luminance[k] = scattered.ToDouble3();
+                transmittanceTo[k] = throughput.ToDouble3();
+            }
+        }
+
+        // One segment of length dt centred t along the ray: its in-scattering, seen through what came before.
+        private void Scatter(double t, double dt, double rayleighPhase, double miePhase, ref Vec3 throughput, ref Vec3 luminance, ref Vec3 fraction)
+        {
+            var bottom = atmosphere.GroundRadius;
+            var point = origin + (direction * t);
+            var pointRadius = point.Length;
+            var medium = Medium.At(atmosphere, pointRadius - bottom);
+            var segment = Vec3.Exp(medium.Extinction * -dt);
+            var sunCosZenith = Vec3.Dot(point, sun) / pointRadius;
+            var phaseTimesScattering = isotropic
+                ? medium.Scattering * IsotropicPhase
+                : (medium.Rayleigh * rayleighPhase) + (medium.Mie * miePhase);
+            var direct = InShadow(pointRadius, sunCosZenith)
+                ? default
+                : Vec3.From(SampleTransmittance(atmosphere, _transmittance, pointRadius, sunCosZenith)) * phaseTimesScattering;
+            var multiple = _multiScattering.IsEmpty
+                ? default
+                : Vec3.From(SampleMultiScattering(atmosphere, _multiScattering, pointRadius - bottom, sunCosZenith)) * medium.Scattering;
+            var source = (direct + multiple) * illuminance;
+            luminance += throughput * Vec3.OverSegment(source, medium.Extinction, segment, dt);
+            fraction += throughput * Vec3.OverSegment(medium.Scattering, medium.Extinction, segment, dt);
+            throughput *= segment;
         }
 
         // The body's shadow: the sun ray meets the ground sphere.

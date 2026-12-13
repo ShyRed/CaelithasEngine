@@ -1,8 +1,8 @@
 # Atmosphere and sky
 
-Status: designed; `AtmosphereDesc`, the Atmosphere Generator and the CPU reference tables built (M2 slice 16) · Packages: `CaelithasEngine.Universe` (`IAtmosphere`, `AtmosphereDesc`), `CaelithasEngine.Procedural` (Atmosphere Generator, `AtmosphereReference`), `CaelithasEngine.Rendering` (GPU tables, sky, Sky Objects)
+Status: designed; `AtmosphereDesc`, the Atmosphere Generator and the CPU reference tables built (M2 slice 16); GPU tables, sky and aerial perspective built (M2 slice 17) · Packages: `CaelithasEngine.Universe` (`IAtmosphere`, `AtmosphereDesc`), `CaelithasEngine.Procedural` (Atmosphere Generator, `AtmosphereReference`), `CaelithasEngine.Rendering` (GPU tables, sky, Sky Objects)
 
-Every Orbital Body may have an **Atmosphere**: a pure description that rendering, physics and audio all read, so the horizon, the drag and the muffling agree. The sky is drawn from it with Hillaire 2020's small tables, in absolute units (lux and cd/m²), so the sun, the moon and the stars share one exposure. Moved here from [rendering.md](rendering.md); the seam itself is in [universe.md](universe.md#atmosphere-seam). Research: [atmosphere.md](../research/atmosphere.md).
+Every Orbital Body may have an **Atmosphere**: a pure description that rendering, physics and audio all read, so the horizon, the drag and the muffling agree. The sky is drawn from it with Hillaire 2020's small tables, in absolute units (lux and cd/m²), so the sun, the moon and the stars share one exposure. Moved here from [rendering.md](rendering.md); the seam itself is in [universe.md](universe.md#atmosphere-seam). Research: [atmosphere.md](../research/atmosphere.md), [sky-rendering.md](../research/sky-rendering.md).
 
 ## Decisions at a glance
 
@@ -13,6 +13,7 @@ Every Orbital Body may have an **Atmosphere**: a pure description that rendering
 | Derivation | An Atmosphere Generator, anchored at Earth; Pins win; clamps guard numbers ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) | Earth's Recipe gives Hillaire's Earth bit for bit; fantasy worlds stay drawable |
 | Units | Lux and cd/m² on the CPU; the GPU pre-exposes | Sun, moon and stars in one HDR range |
 | Oracle | `AtmosphereReference`: the tables in C# doubles, golden-hashed | The GPU tables are tested against it on lavapipe |
+| GPU | Two passes: `atmosphere` (compute: tables) and `sky` (composite after `views`) | Tables once per body, per-View work once per View, one full-screen draw per View |
 
 ## Description and derivation
 
@@ -27,11 +28,21 @@ The Atmosphere Generator (`AtmosphereGenerator`, Procedural) turns an `Atmospher
 | Transmittance | 256 × 64, RGBA32F | `AtmosphereDesc` | Per body: every View in the Zone, rebuilt only when the description changes |
 | Multi-scattering | 32 × 32, RGBA16F | `AtmosphereDesc` (sun-direction independent) | Per body, as transmittance |
 | Sky-view | 192 × 108, RGBA16F | Description, view altitude, sun elevation and illuminance | Per View, every frame |
-| Aerial perspective | 32³ froxels, 4 km a slice, RGBA16F (alpha: mean transmittance) | As sky-view, plus the camera | Per View, every frame (slice 17) |
+| Aerial perspective | 32³ froxels to 128 km, slice centres at 128 km ((k + ½)/32)², RGBA16F (alpha: mean transmittance) | As sky-view, plus the camera | Per View, every frame |
 
 So shadows, Sky Objects and the two static tables are shared by Views in one Zone; the sky-view table and the froxels follow each camera. From space the sky-view table is too coarse at the limb; M9 ray-marches the limb on screen, as Hillaire's paper does.
 
 `AtmosphereReference` documents each table's layout, parametrisation and units in its XML docs: the contract the GPU passes follow. In short: a texel `i` of `n` holds unit value `i / (n - 1)` (Bruneton's half-texel rule, on every table); rays march in segments ending at `t_max (s / n)²`, sampled at their middles; transmittance takes 40 segments, multi-scattering 64 directions of 20, sky-view 30. Both choices depart from Hillaire's code and cut transmittance error from 3.1e-3 to 1.2e-3 at 40 steps. The sky-view table stores luminance only; a Sky Object's extinction comes from the transmittance table along its view ray.
+
+## GPU passes
+
+`Renderer.AddAtmosphere(desc, centre)` returns an `AtmosphereInstance`: the description (setting it rebuilds that body's tables), the body centre as a Universe Position, and the sun's illuminance above the Atmosphere (128 klux). `AtmospherePass` holds up to 16 bodies and draws up to 8 Views; each View uses the nearest body.
+
+- **`atmosphere`** (compute, `RenderPhase.Scene`): rebuilds transmittance and multi-scattering only for a body whose description changed, then for each View marches its sky-view table and froxels. The body tables are images the pass owns, kept in `GENERAL` and shared by every View. They outlive Frames, and a graph target starts each Frame undefined ([render-graph.md](render-graph.md#declaring)). The per-View tables are graph targets tiled by View index: sky-view 192 × (108 · 8), froxels (32 · 8) × 32 × 32.
+- **`sky`** (after `views`): one full-screen triangle per View, reading depth. Pixels at clear depth take the sky-view table. Surfaces take the froxel at `w = sqrt(d / 128 km)`, faded linearly in distance to clear air below the first slice centre (31 m), and blend as `colour · T + in-scatter`. This replaces the flat sky fill of [views-and-depth.md](views-and-depth.md).
+- **Sun on meshes:** with an Atmosphere, the `DirectionalLight` direction is the sun, and its colour becomes `E · T / π · exposure`, with `T` from `AtmosphereReference.OpticalDepthToTop` at the camera, computed on the CPU. Ambient is still a fraction of it, a stand-in until the sky-view gives SH ambient.
+
+Why the details: squared slices halve the worst aerial-perspective error against 4 km linear slices, and ending the fade at texel 0 rather than 2 km cuts it again; a short path adds light in proportion to its length, so the fade is linear in distance. FP32 linear filtering is optional in Vulkan, so the transmittance table is read with a four-tap lerp from `Load`. Every storage image declares its format in Slang ([research](../research/sky-rendering.md)). Geometry in the shaders uses the altitude form, `(r − b)(r + b)`, so float keeps metres at the ground. A viewer above the top starts its sky-view rays where they enter the Atmosphere.
 
 ## Units and exposure
 
@@ -39,13 +50,15 @@ A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/
 
 ## Sky Objects
 
-Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sectors yields apparent magnitude and HDR point sprites with a PSF and an adaptive cut; far Sectors aggregate into a glow that is also the galaxy band. Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop. Sky Objects draw at far depth, times the per-channel transmittance along the view ray, plus the sky-view in-scatter, so horizon reddening and star extinction come free. Moon and brightness multipliers: slice 18 of the [M2 plan](../plans/m2-slices-rendering.md).
+Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sectors yields apparent magnitude and HDR point sprites with a PSF and an adaptive cut; far Sectors aggregate into a glow that is also the galaxy band. Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop. Sky Objects draw at far depth, times the per-channel transmittance along the view ray, plus the sky-view in-scatter, so horizon reddening and star extinction come free. Moon and brightness multipliers: slice 18 of the [M2 plan](../plans/m2-slices-sky.md).
 
 Clouds come later.
 
 ## Tests
 
-The CPU reference is headless and golden-hashed on both OSes (`Procedural.Tests`; the table goldens are `Slow`, so nightly): closed-form zenith transmittance, convergence against 20 times the steps, an empty Atmosphere clear and dark, a blue zenith and a red sunset, mapping round trips, and the clamps as a property test. The GPU tables are compared with it on lavapipe (slice 17). Build time is in Bench (`Atmosphere.*`).
+The CPU reference is headless and golden-hashed on both OSes (`Procedural.Tests`; the table goldens are `Slow`, so nightly): closed-form zenith transmittance, convergence against 20 times the steps, an empty Atmosphere clear and dark, a blue zenith and a red sunset, mapping round trips, and the clamps as a property test. Build time is in Bench (`Atmosphere.*`). `AtmosphereTests` (Gpu, under synchronization validation): the GPU tables against the reference by PSNR, with floors 14 dB or more under the values measured on lavapipe; a two-View dawn over slice 12's test scene against its lavapipe golden, allocating nothing per Frame and keeping the graph when a View joins and leaves. The passes' GPU time is logged there, never asserted: budgets belong in Bench.
+
+Measured (slice 17): PSNR on lavapipe 139.8 dB transmittance, 78.2 multi-scattering, 64.6 sky-view, 77.6 aerial-perspective light and 71.1 its transmittance (RTX 5090: 140, 78, 77, 78, 71). GPU time on an RTX 5090 (driver 617.14), one View at 2560 × 1440, mean over 120 Frames: `atmosphere` 0.053 ms plus `sky` 0.020 ms, against a 0.3 ms target. One run, not yet a Bench case.
 
 ## Sources
 

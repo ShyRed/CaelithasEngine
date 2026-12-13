@@ -62,6 +62,18 @@ _Avoid_: cell (S2's word), quad, patch, tile
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
+**Star Id**:
+A star's address in a Galaxy: its Sector and its index there. The star's Seed comes from it, so the star in the sky and its Star System are the same, and a save stores only the Star Id and the Generator Version.
+_Avoid_: star index (alone), catalogue number
+
+**Stellar Population**:
+What kind of star a Seed gives: a mass from the initial mass function and an age, so stars that have outlived the main sequence come out as giants, white dwarfs and remnants. Star Systems and the Galaxy share it.
+_Avoid_: star distribution, IMF (that is only the masses)
+
+**Habitable Zone**:
+The range of distances from a star where a planet can hold liquid water, from the runaway greenhouse limit to the maximum greenhouse limit (Kopparapu).
+_Avoid_: Goldilocks zone, HZ (in prose)
+
 **Sky Object**:
 Anything seen from far enough away that it renders as a point or disc of light. Every star in the night sky is a real Star System that can be visited.
 _Avoid_: skybox, backdrop
@@ -88,6 +100,18 @@ _Avoid_: config, settings, preset (that is a Shading Preset)
 A value a Recipe sets directly instead of letting physics derive it, such as a moon's apparent size or orbital period. A pinned value wins, and checks it breaks are reported, not refused ([ADR 0023](docs/adr/0023-physics-derives-defaults-overrides-win.md)).
 _Avoid_: override, cheat
 
+**System Brief**:
+What a game asks of a Star System: constraints to meet with physical values, such as a Habitable home or a Sky Feature, and Pins.
+_Avoid_: system config, star system settings
+
+**Sky Feature**:
+A constraint that one body looks a set size from another's surface, such as the home's moon at 2.5°. The Generator meets it with physical values or reports the checks it could not meet; a Pin states the size instead.
+_Avoid_: skybox element, decoration
+
+**Constraint Check**:
+A test of a generated Star System against physics: Roche limit, Hill stability, a moon rising in the east, the Habitable Zone. It reports that it held, which Pin broke it, or that physics could not meet it; a game decides which outcomes are errors.
+_Avoid_: validation, rule (alone)
+
 **Golden Test**:
 A test that pins the hash of a Generator's output for fixed Recipes, so any change in output is noticed and versioned.
 
@@ -101,6 +125,22 @@ _Avoid_: quality level, LOD (in prose; fine in code)
 **Impostor**:
 A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
 _Avoid_: fake, billboard (a billboard is one kind of Impostor)
+
+**fBm**:
+Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
+_Avoid_: fractal noise, octave noise
+
+**Continents**:
+The low-frequency noise layer of a terrain Surface that decides where land and sea are. Detail adds relief on top.
+_Avoid_: landmass map, macro noise
+
+**Generation Scheduler**:
+The engine-owned threads that run Generator work below normal priority, nearest first and cancellable, and return results for Integration. Surface Chunks have their own (`SurfaceChunkScheduler`).
+_Avoid_: job system, worker pool
+
+**Integration**:
+Taking finished background work into the owner thread's state, such as uploading a built Surface Chunk, within a budget per Frame. A cancelled request is never integrated.
+_Avoid_: commit, apply
 
 **Scatter**:
 The rule-driven placement of many instances (trees, rocks, grass, creatures) over a Surface.
@@ -175,9 +215,25 @@ What a Render Graph compiles to: the pass order, culled passes, barriers and tar
 **Scene Target**:
 The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World.
 
+**Exposure**:
+The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.
+_Avoid_: brightness, gain
+
 **Paper White**:
 The brightness in nits that SDR white and UI white are shown at on an HDR display.
 _Avoid_: SDR white level (Windows' name for the same value), reference white
+
+**Sky-View Table**:
+A View's small image of the sky's light in every direction, from its altitude and sun, rebuilt each Frame and sampled where no surface was drawn.
+_Avoid_: skybox, sky LUT (name the table)
+
+**Aerial Perspective**:
+The light the air adds and takes away between a camera and a surface, stored per View as Froxels.
+_Avoid_: fog (fog is a separate medium)
+
+**Froxel**:
+A cell of a volume aligned with a View's frustum: a screen tile times a depth slice.
+_Avoid_: voxel (voxels are world-aligned)
 
 **Calibration Pattern**:
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.

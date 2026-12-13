@@ -11,7 +11,7 @@ A **View** is one **Camera** rendering into one target. The camera stands at a U
 | Camera | Universe Position + `doubleQuat`, glTF axes (looks down −Z, +Y up), vertical field of view, near 0.1 m | Assets are glTF; no far plane to tune |
 | Transforms | Draw origin − camera in double, in the camera frame's axes, sent as a hi/lo float pair; rotation-only view matrix applied on the GPU last | 2.5e-3 px at 4K from 0.1 m to 1 AU, up to 4 km from a mesh's origin (slice 1a) |
 | Depth | One `D32_SFLOAT` target, reversed-Z, infinite far, clear 0, `GREATER`, depth clamp off | Constant relative precision; no order swaps at 1e-6 from 0.2 m to 2e11 m |
-| Sky | Drawn last at clip z = 0, w = 1, `GREATER_OR_EQUAL`, writes off | Covers exactly the pixels left at the clear value |
+| Sky | Without an Atmosphere, a flat colour drawn last at clip z = 0, w = 1, `GREATER_OR_EQUAL`, writes off; with one, the `sky` pass composites sky and aerial perspective over every View | Covers exactly the pixels left at the clear value |
 | Per-draw data | One 112-byte push constant block; per-View constants in a per-frame-slot ring, reached by device address | Within Vulkan's 128-byte floor; no descriptor set per draw |
 | Sharing | One Views pass, one Scene Target and one depth target; each View sets its viewport | Splitscreen without extra targets or passes |
 
@@ -44,7 +44,7 @@ The graph has two depth uses: `DepthWrite` (clear, test, write) and `DepthTest` 
 
 ## The mesh path
 
-A stand-in until the GPU-driven pipeline ([rendering.md](rendering.md#gpu-driven-pipeline)): `Renderer.CreateMesh` writes a vertex buffer (position and normal) and a 32-bit index buffer once into host-visible memory, and `Renderer.AddMesh` places it as a `MeshInstance` that every View draws. Shading is Lambert from one `DirectionalLight` plus a flat ambient term, in Scene Target units. Per draw the CPU pushes 112 bytes: `M` (48), the hi/lo pair (32), the albedo (16) and the View constants' address (8, padded). Per View, 112 bytes of constants (view rotation, projection, light, sky colour) go into the frame slot's ring. Push constants suit a handful of CPU draws; GPU culling moves per-draw records into a storage buffer indexed by draw id ([research](../research/views-and-depth.md#2-per-draw-data-push-constants-ring-or-ssbo)). Recording allocates nothing.
+A stand-in until the GPU-driven pipeline ([rendering.md](rendering.md#gpu-driven-pipeline)): `Renderer.CreateMesh` writes a vertex buffer (position and normal) and a 32-bit index buffer once into host-visible memory, and `Renderer.AddMesh` places it as a `MeshInstance` that every View draws. Shading is Lambert from one `DirectionalLight` plus a flat ambient term, in Scene Target units; with an Atmosphere the light is the sun after transmittance, pre-exposed ([atmosphere-and-sky.md](atmosphere-and-sky.md#gpu-passes)). Per draw the CPU pushes 112 bytes: `M` (48), the hi/lo pair (32), the albedo (16) and the View constants' address (8, padded). Per View, 112 bytes of constants (view rotation, projection, light, sky colour) go into the frame slot's ring. Push constants suit a handful of CPU draws; GPU culling moves per-draw records into a storage buffer indexed by draw id ([research](../research/views-and-depth.md#2-per-draw-data-push-constants-ring-or-ssbo)). Recording allocates nothing.
 
 ## Tests
 

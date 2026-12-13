@@ -6,7 +6,7 @@ namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
 /// A Tick of the Universe allocates nothing: Rails placing frames, refreshing them, converting positions, reading the
-/// sky, updating Zones and selecting Detail Levels.
+/// sky, updating Zones, selecting Detail Levels and streaming Surface Chunks.
 /// </summary>
 [Collection(SerialTests.Name)]
 public sealed class UniverseAllocationTests
@@ -80,5 +80,40 @@ public sealed class UniverseAllocationTests
 
         Assert.False(selector.Truncated);
         Assert.True(selected > 0);
+    }
+
+    [Fact]
+    public void SurfaceChunkRequestsCancelsAndIntegration_AllocateNothing()
+    {
+        using var chunks = new SurfaceChunkScheduler(new SmoothSurface(6.0e6), new SurfaceChunkOptions { Threads = 1, Chunks = 8, Priority = ThreadPriority.Normal });
+        var sink = new CountingSink();
+        var round = 0;
+
+        // Each Frame: two requests, one moved nearer, one cancelled; integrate until the other arrives.
+        Allocations.AssertNone(() =>
+        {
+            var kept = new NodeId(1, 12, round, 3);
+            var dropped = new NodeId(1, 12, round, 4);
+            round++;
+            chunks.Request(kept, 10);
+            chunks.Request(dropped, 20);
+            chunks.Request(kept, 5);
+            chunks.Cancel(dropped);
+            var spinner = default(SpinWait);
+            while (sink.Count < round)
+            {
+                chunks.Integrate(sink);
+                spinner.SpinOnce();
+            }
+        }, runs: 20);
+
+        Assert.Equal(round, sink.Count);
+    }
+
+    private sealed class CountingSink : ISurfaceChunkSink
+    {
+        public int Count { get; private set; }
+
+        public void Integrate(SurfaceChunk chunk) => Count++;
     }
 }

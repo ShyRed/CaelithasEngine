@@ -26,7 +26,7 @@ public sealed class GraphImages
 {
     private VkImage[] _images = [];
     private VkImageView[] _views = [];
-    private int2[] _sizes = [];
+    private int3[] _sizes = [];
     private VkImageAspectFlags[] _aspects = [];
 
     /// <summary>How many resources it holds.</summary>
@@ -47,25 +47,37 @@ public sealed class GraphImages
     /// <param name="view">Its 2D view.</param>
     /// <param name="size">Its size in pixels.</param>
     /// <param name="aspect">Its aspect: <see cref="VkImageAspectFlags.ColorBit"/> unless it is a depth target.</param>
-    public void Bind(GraphResource resource, VkImage image, VkImageView view, int2 size, VkImageAspectFlags aspect = VkImageAspectFlags.ColorBit)
+    public void Bind(GraphResource resource, VkImage image, VkImageView view, int2 size, VkImageAspectFlags aspect = VkImageAspectFlags.ColorBit) =>
+        Bind(resource, image, view, new int3(size.X, size.Y, 1), aspect);
+
+    /// <summary>Binds an image of any depth, its view, its extent and its aspect to <paramref name="resource"/>.</summary>
+    /// <param name="resource">The graph's resource.</param>
+    /// <param name="image">The image.</param>
+    /// <param name="view">Its view: 2D, or 3D when the extent's depth is above 1.</param>
+    /// <param name="extent">Its width, height and depth in texels.</param>
+    /// <param name="aspect">Its aspect: <see cref="VkImageAspectFlags.ColorBit"/> unless it is a depth target.</param>
+    public void Bind(GraphResource resource, VkImage image, VkImageView view, int3 extent, VkImageAspectFlags aspect)
     {
         _images[resource.Index] = image;
         _views[resource.Index] = view;
-        _sizes[resource.Index] = size;
+        _sizes[resource.Index] = extent;
         _aspects[resource.Index] = aspect;
     }
 
     /// <summary>The image bound to <paramref name="resource"/>.</summary>
     public VkImage Image(GraphResource resource) => _images[resource.Index];
 
-    /// <summary>The 2D view bound to <paramref name="resource"/>.</summary>
+    /// <summary>The view bound to <paramref name="resource"/>: 2D, or 3D for a 3D target.</summary>
     public VkImageView View(GraphResource resource) => _views[resource.Index];
 
     /// <summary>The aspect of the image bound to <paramref name="resource"/>, as its barriers and copies name it.</summary>
     public VkImageAspectFlags Aspect(GraphResource resource) => _aspects[resource.Index];
 
-    /// <summary>The size of the image bound to <paramref name="resource"/>, in pixels.</summary>
-    public int2 Size(GraphResource resource) => _sizes[resource.Index];
+    /// <summary>The width and height of the image bound to <paramref name="resource"/>, in pixels.</summary>
+    public int2 Size(GraphResource resource) => new(_sizes[resource.Index].X, _sizes[resource.Index].Y);
+
+    /// <summary>The width, height and depth of the image bound to <paramref name="resource"/>, in texels.</summary>
+    public int3 Extent(GraphResource resource) => _sizes[resource.Index];
 }
 
 /// <summary>What a pass's recorder gets: the command buffer, the device, the bound images and its state.</summary>

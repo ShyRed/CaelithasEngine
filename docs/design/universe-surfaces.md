@@ -2,7 +2,7 @@
 
 Status: built in M2 slice 13 (mapping, Nodes, selection, balancing); the terrain Surface is slice 14, its rendering slice 15 · Package: `CaelithasEngine.Universe` (headless; depends on Core only)
 
-Split out of [universe.md](universe.md), which covers the Surface seam's place in an Orbital Body. This doc holds the geometry every Surface shares: how a direction maps to a cube face, how Nodes are named and find their neighbours, and how a camera picks the Nodes to draw. Types, in `CaelithasEngine.Universe.Surfaces`: `ISurface`, `CubeSphere`, `NodeId`, `NodeEdges`, `HeightRange`, `NodeBounds`, `SurfaceChunk`, `SurfaceEstimate`, `SurfaceSample`, `DetailView`, `DetailSelector`, `SelectedNode`.
+Split out of [universe.md](universe.md), which covers the Surface seam's place in an Orbital Body. This doc holds the geometry every Surface shares: how a direction maps to a cube face, how Nodes are named and find their neighbours, and how a camera picks the Nodes to draw. Types, in `CaelithasEngine.Universe.Surfaces`: `ISurface`, `CubeSphere`, `NodeId`, `NodeEdges`, `HeightRange`, `NodeBounds`, `SurfaceChunk`, `SurfaceEstimate`, `SurfaceSample`, `DetailView`, `DetailSelector`, `SelectedNode`, and slice 14's `SurfaceChunkScheduler`, `SurfaceChunkOptions` and `ISurfaceChunkSink`. The terrain Surface and its noise are in [terrain.md](terrain.md).
 
 ## Decisions at a glance
 
@@ -18,6 +18,9 @@ Split out of [universe.md](universe.md), which covers the Surface seam's place i
 | Cracks | Each `SelectedNode` flags edges facing coarser and finer Nodes | The renderer snaps odd vertices on coarser edges fully and keeps finer edges unmorphed: watertight whatever the morph distances |
 | Morph | The last 25 % of each level's range (`DetailView.MorphStart`, `MorphEnd`), by 3D distance | Inside CDLOD's 15 to 30 % ([research](../research/cube-sphere-lod.md#1-cdlod-ranges-and-morph)) |
 | Culling | None in selection: the result always covers the sphere once | The renderer culls; streaming demotes Nodes out of view rather than dropping them |
+| Bounds cache | The selector keeps each Node's bounding sphere between selections: four-way, four times its capacity, per Surface | A terrain `Bounds` samples noise (0.5 µs); a moving camera meets few new Nodes per Frame |
+| Surface Chunk | Heights, octahedral normals (two snorm16) and float vertices relative to a double `Origin`, each 67² with the border | Renderer-ready; millimetres on any body |
+| Generation | `SurfaceChunkScheduler`: nearest first on below-normal threads, cancellable, at most 1 ms and 8 Surface Chunks integrated per Frame | Slice 7's priority queue; never starves the tick |
 
 ## Mapping and the canonical route
 
@@ -37,24 +40,30 @@ Face coordinates `(s, t)` run 0 to 1. S2's quadratic projection bends them to cu
 - **Balancing.** Each Node keeps its four same-level neighbours' indices, derived from its parent's in constant time. A Node splits only if all four exist. Its children then border Nodes at most one level coarser. A finer Node beside a coarse one would need its own neighbour inside the coarse one, which does not exist.
 - **When balancing acts.** With honest bounds that shrink with the Node, screen-space error alone comes out balanced only at small pixel errors: up to about 8 px at 1080p and 60°. There, every level's range is several Nodes wide (CDLOD's condition). At 32 px and more the ranges shrink to about a Node, and the rule holds back hundreds of Nodes per selection. It also acts wherever bounds jump between neighbours, such as at a peak's Node. The property test covers 3 to 64 px and a 50 km spike in the bounds, and it fails if the rule is removed.
 - **Morph safety.** At 1080p, a 60° field of view and up to 4 px of error, every selected Node's farthest point lies inside the coarser level's `MorphStart`. This is CDLOD's safe condition. It is measured at 0.94 of the limit and asserted by the property test. At 6 px it reaches 1.09: the morph bands overlap, and the edge flags still close every crack.
+- **Bounds cache.** Each Node's bounding sphere is kept between selections in a four-way set-associative cache of four times the capacity (1.8 MB at 8,192), the least recently used way replaced, keyed by Node and stale once the Surface instance changes. Only the reference invalidates it: a Surface whose heights could change in place would need a version stamp in the key. `ISurface` is pure, so the cache never changes what is selected; the property test selects once from elsewhere, swaps Surfaces, and compares with a fresh selector. A hit also skips the sphere's maths, so the bare Bench sphere got faster too.
 - **Capacity.** The selector owns its scratch, sized once. When a level would not fit, no Node of that level splits and `Truncated` is set. The result still covers the sphere once and is balanced.
 
 ## Costs
 
-`Surface.Select20Levels` in Bench, Ryzen 7 9800X3D: 195 µs and 0 B per selection. The case is a camera 2 m above a 6,000 km body, 1080p, 60°, 4 px, levels to 20, and the whole sphere: 3,675 Nodes, about 190 per level. Halving the pixel error quadruples the Nodes. A selection computes 5 new directions per split Node, from the parent's cached corners. `Universe.ConvertTick1000` read 2.46 to 2.50 µs in the same runs, its documented speed, so the machine was not loaded.
+`Surface.Select20Levels` in Bench: a camera 2 m above a 6,000 km body, 1080p, 60°, 4 px, levels to 20, the whole sphere. Slice 13 measured 195 µs and 0 B for 3,675 Nodes on a Ryzen 7 9800X3D, with a Bench sphere whose bounds cost almost nothing. Slice 14 runs it on the terrain Surface (3,999 Nodes, about 5,300 visited): 1.69 ms uncached, 162 µs with a steady camera against main's 191 µs in alternating runs, about 220 µs with a camera moving 20 m per Frame, and 1.60 ms after a teleport, when nothing is cached ([terrain.md](terrain.md#costs)). Halving the pixel error quadruples the Nodes. A selection computes 5 new directions per split Node, from the parent's cached corners.
+
+## Generation
+
+`SurfaceChunkScheduler` builds one Surface's Chunks on its own `StreamingScheduler` (2 below-normal threads), at priority `−distance`, so the nearest Node runs first and a repeated request moves. Its owner requests and cancels as selection changes and calls `Integrate(sink)` once per Frame. A cancelled Node, queued, building or built, never reaches the sink. Each request holds one of 64 buffers until it is integrated or its build ends. Requesting, cancelling and integrating allocate nothing. A build that throws is logged once and not retried until its Node is cancelled.
 
 ## Threading
 
-`DetailSelector` belongs to one thread, typically the render thread. `ISurface` members are pure and may run on any thread at once; selection calls `Bounds` for every Node it visits, so it must be cheap.
+`DetailSelector` and `SurfaceChunkScheduler` belong to one thread, typically the render thread. `ISurface` members are pure and may run on any thread at once. Selection calls `Bounds` for every Node it visits that its cache does not hold, and Generation threads call `Build`.
 
 ## Gotchas
 
 - CsCheck samples run on many threads: a test that shares one selector across samples breaks its scratch. Make one per sample.
+- One selector per Surface: switching Surfaces drops the bounds cache, and the next selection pays every `Bounds` again.
 - `Bounds` must shrink with the Node. A Surface that returns the whole body's relief for every Node refines far too much, and balancing then has to hold it back.
 
 ## Open questions
 
-- Frustum or horizon demotion inside selection would cut the Nodes about threefold. It must keep the whole-sphere cover and be written as a split rule, so balancing stays exact. It is likely needed before slice 14: the Bench Surface's `Bounds` costs almost nothing, but a terrain `Bounds` at about 20 ns over about 4,900 calls adds about 100 µs and breaks the 0.2 ms budget. Bench does not run in CI, so nothing enforces that budget yet.
+- Frustum or horizon demotion inside selection would cut the Nodes about threefold. It must keep the whole-sphere cover and be written as a split rule, so balancing stays exact. Slice 14 met the budget with the bounds cache instead, but only for a steady camera: a fast one costs about 220 µs and a teleport 1.6 ms. Bench does not run in CI, so nothing enforces the budget.
 - Should `ISurface` report a per-Node geometric error, so a plain refines less than a mountain range?
 
 ## Sources

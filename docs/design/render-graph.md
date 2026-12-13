@@ -15,18 +15,20 @@ How a Frame's GPU work is declared, compiled into a Render Plan and recorded. Sp
 | Culling | Backwards from imported images and `KeepAlive` passes | A pass nobody reads costs nothing |
 | Barriers | Derived from declared uses, one `vkCmdPipelineBarrier2` per pass | No hand-written barriers to get wrong |
 | Recording | `RenderPlan.Execute<TRecorder>` on a struct recorder, static `PassRecorder` callbacks with a state object | Zero allocations, no virtual calls |
-| Targets | Pooled by format, size class and usage; VMA, dedicated; no aliasing yet | M1 has a few targets; aliasing waits for a budget that needs it |
+| Targets | Pooled by format, size class and usage; swapchain-sized or fixed, 2D or 3D; VMA, dedicated; no aliasing yet | M1 has a few targets; aliasing waits for a budget that needs it |
 | Queues | One graphics queue | Async compute waits for a pass that gains from it |
 | Timings | One timestamp query pool per frame slot, read two Frames late through availability bits | Never waits on the GPU |
 
 ## Declaring
 
-A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, state)` and declares each use with `Use(resource, access)`. Targets come from `CreateTarget(name, format, size)` and start each Frame undefined. The first use in a Frame must be a write, or `Compile` throws and names the pass. `ColorWrite` and `TransferDestination` discard what was there; `StorageWrite` keeps it, since a shader may write only part of the image. `Import` brings in an image the graph does not own, with its layout and stage on entry and its layout on exit. There are two kinds:
+A Feature adds passes to `Renderer.Graph` with `AddPass(name, phase, record, state)` and declares each use with `Use(resource, access)`. Targets come from `CreateTarget(name, format, size)`, sized by the swapchain, or `CreateTarget(name, format, extent)`, a fixed size that is 3D when its depth is above 1 (slice 17: the Atmosphere's sky-view table and froxels). They start each Frame undefined. The first use in a Frame must be a write, or `Compile` throws and names the pass. `ColorWrite` and `TransferDestination` discard what was there; `StorageWrite` keeps it, since a shader may write only part of the image. `Import` brings in an image the graph does not own, with its layout and stage on entry and its layout on exit. There are two kinds:
 
 - **Handed over each Frame** (`HandedOverEachFrame`, the swapchain image): a semaphore orders it after its last user, so each Frame starts from the declared entry state. The swapchain enters undefined at colour attachment output (the acquire semaphore's wait stage) and leaves in `PRESENT_SRC_KHR`.
 - **Kept across Frames** (the default, such as a history buffer or an uploaded texture): it is treated like a target. Each Frame's first use waits on the previous Frame's last use. It must enter and leave in the same defined layout, or `Import` throws. Its entry stage covers the producer before the first Frame. `UseIfWritten` is an optional read: kept only when an earlier pass writes the resource, so the final pass reads the UI target only on Frames with a UI pass.
 
-The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). `Renderer.AddUi` adds the `ui` pass at `RenderPhase.Ui`, which builds the UI while it records ([imgui-renderer.md](imgui-renderer.md)); slice 12 adds the screenshot pass at `RenderPhase.Capture` ([below](#screenshots)), so screenshots include the UI.
+The renderer declares the Scene Target (`R16G16B16A16_SFLOAT`), the UI target (`R8G8B8A8_UNORM`, sRGB-encoded, premultiplied), the swapchain import and two passes: `scene clear` (Scene) and `output` (Output). `Renderer.AddUi` adds the `ui` pass at `RenderPhase.Ui`, which builds the UI while it records ([imgui-renderer.md](imgui-renderer.md)); slice 12 adds the screenshot pass at `RenderPhase.Capture` ([below](#screenshots)), so screenshots include the UI. `Renderer.AddAtmosphere` adds the `atmosphere` and `sky` passes around `views` ([atmosphere-and-sky.md](atmosphere-and-sky.md#gpu-passes)).
+
+Work that outlives a Frame and is rebuilt only on change, such as a body's Atmosphere tables, stays in images its pass owns, in `GENERAL`, with the pass's own barriers, as UI textures do. A graph target would start each Frame undefined.
 
 ## Barrier rules
 
