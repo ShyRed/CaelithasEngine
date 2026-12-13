@@ -48,7 +48,7 @@ public static class CookCommand
     private const int BadUsage = 2;
 
     // The layout of an import's Asset Cache entry (WriteEntry); bump it when that layout changes, so old entries miss.
-    private const int EntryFormatVersion = 1;
+    private const int EntryFormatVersion = 2;
 
     /// <summary>Runs Cook with <paramref name="args"/>, writing what it does and every problem to <paramref name="output"/>.</summary>
     /// <param name="args">The source folder, then the options in <see cref="Usage"/>.</param>
@@ -398,13 +398,14 @@ public static class CookCommand
         asset.Name.Value,
         CompressionText(asset.Compression),
         asset.Content.Length,
-        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))));
+        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))),
+        asset.Info);
 
     private static string CompressionText(PackCompression compression) => compression == PackCompression.Stored ? "stored" : "zstandard";
 
     private static string HashText(UInt128 hash) => hash.ToString("x32", CultureInfo.InvariantCulture);
 
-    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length and bytes.
+    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length, bytes and info (empty for none).
     private static byte[] WriteEntry(IReadOnlyList<CookedAsset> assets)
     {
         using var stream = new MemoryStream();
@@ -417,6 +418,7 @@ public static class CookCommand
                 writer.Write((byte)asset.Compression);
                 writer.Write(asset.Content.Length);
                 writer.Write(asset.Content);
+                writer.Write(asset.Info ?? string.Empty);
             }
         }
 
@@ -448,7 +450,8 @@ public static class CookCommand
                     return false;
                 }
 
-                list.Add(new CookedAsset(assetName, content, compression));
+                var info = reader.ReadString();
+                list.Add(new CookedAsset(assetName, content, compression, info.Length == 0 ? null : info));
             }
 
             return reader.BaseStream.Position == entry.Length;

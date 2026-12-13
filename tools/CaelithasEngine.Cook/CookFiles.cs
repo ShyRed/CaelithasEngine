@@ -38,7 +38,9 @@ internal sealed record CookLockSource(
 /// <param name="Compression">How the Pack stores it.</param>
 /// <param name="Length">Its length in bytes, uncompressed.</param>
 /// <param name="Hash">Its Pack entry hash: 128 bits of its SHA-256, 32 hex digits.</param>
-internal sealed record CookLockOutput(string Name, string Compression, long Length, string Hash);
+/// <param name="Info">What its importer reports about it, such as a texture's format and size or a sound's channel layout and length; left out when none.</param>
+internal sealed record CookLockOutput(
+    string Name, string Compression, long Length, string Hash, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Info = null);
 
 /// <summary>The fields of a <c>provenance.json</c> that Cook reads.</summary>
 internal sealed record ProvenanceFile(IReadOnlyList<ProvenanceFileEntry> Files);

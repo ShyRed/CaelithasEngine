@@ -1,0 +1,228 @@
+namespace CaelithasEngine.Cook.Textures;
+
+/// <summary>What a texture holds, which decides its mips, block format and colour space.</summary>
+public enum TextureKind
+{
+    /// <summary>sRGB colour with straight alpha: filtered in linear light, weighted by alpha, encoded BC7 sRGB.</summary>
+    Colour,
+
+    /// <summary>Linear data such as roughness or ambient occlusion: filtered as stored, encoded BC7 unorm.</summary>
+    Data,
+
+    /// <summary>A tangent-space normal map: averaged as vectors and renormalised, X and Y encoded BC5 unorm.</summary>
+    Normal,
+
+    /// <summary>High dynamic range colour in linear light: encoded BC6H unsigned float.</summary>
+    Hdr,
+}
+
+/// <summary>One mip level as RGBA float texels, row by row.</summary>
+internal sealed record MipLevel(int Width, int Height, float[] Texels);
+
+/// <summary>
+/// Builds a full mip chain down to 1 × 1 with a box filter, the same bytes on every OS: float arithmetic in a fixed
+/// order, no fused multiply-adds, no C runtime maths (docs/research/texture-import.md).
+/// </summary>
+/// <remarks>
+/// Each level halves each side, rounding down. An even side averages texel pairs; an odd side of 2n + 1 texels takes
+/// three texels per output with weights (n − x, n, x + 1) / (2n + 1), so every source texel counts equally. Colour is
+/// filtered premultiplied in linear light; normals are renormalised after each level.
+/// </remarks>
+internal static class TextureMips
+{
+    // The largest finite half float: BC6H can hold nothing larger.
+    private const float MaxHalf = 65504f;
+
+    /// <summary>Turns decoded RGBA8 texels into level 0 in the working form of <paramref name="kind"/>.</summary>
+    public static MipLevel FromBytes(TextureKind kind, int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        var texels = new float[width * height * 4];
+        for (var i = 0; i < texels.Length; i += 4)
+        {
+            switch (kind)
+            {
+                case TextureKind.Colour:
+                    var alpha = rgba[i + 3] / 255f;
+                    texels[i] = SrgbTables.ToLinear(rgba[i]) * alpha;
+                    texels[i + 1] = SrgbTables.ToLinear(rgba[i + 1]) * alpha;
+                    texels[i + 2] = SrgbTables.ToLinear(rgba[i + 2]) * alpha;
+                    texels[i + 3] = alpha;
+                    break;
+                case TextureKind.Normal:
+                    texels[i] = (rgba[i] * (2f / 255f)) - 1f;
+                    texels[i + 1] = (rgba[i + 1] * (2f / 255f)) - 1f;
+                    texels[i + 2] = (rgba[i + 2] * (2f / 255f)) - 1f;
+                    texels[i + 3] = 1f;
+                    break;
+                default:
+                    for (var c = 0; c < 4; c++)
+                    {
+                        texels[i + c] = rgba[i + c] / 255f;
+                    }
+
+                    break;
+            }
+        }
+
+        var level = new MipLevel(width, height, texels);
+        if (kind == TextureKind.Normal)
+        {
+            Normalise(level);
+        }
+
+        return level;
+    }
+
+    /// <summary>Turns decoded RGB float texels (Radiance HDR) into level 0: negatives and NaN become 0, the rest is capped at the largest half float.</summary>
+    public static MipLevel FromFloats(int width, int height, ReadOnlySpan<float> rgb)
+    {
+        var texels = new float[width * height * 4];
+        for (var t = 0; t < width * height; t++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var value = rgb[(t * 3) + c];
+                texels[(t * 4) + c] = value > 0f ? Math.Min(value, MaxHalf) : 0f; // NaN fails the test too
+            }
+
+            texels[(t * 4) + 3] = 1f;
+        }
+
+        return new MipLevel(width, height, texels);
+    }
+
+    /// <summary>The full chain from level 0 down to 1 × 1, level 0 first.</summary>
+    public static List<MipLevel> Chain(TextureKind kind, MipLevel level0)
+    {
+        var chain = new List<MipLevel> { level0 };
+        var level = level0;
+        while (level.Width > 1 || level.Height > 1)
+        {
+            level = Halve(level);
+            if (kind == TextureKind.Normal)
+            {
+                Normalise(level);
+            }
+
+            chain.Add(level);
+        }
+
+        return chain;
+    }
+
+    /// <summary>Turns a level back into RGBA8 for an 8-bit block format.</summary>
+    public static byte[] ToBytes(TextureKind kind, MipLevel level)
+    {
+        var texels = level.Texels;
+        var bytes = new byte[texels.Length];
+        for (var i = 0; i < texels.Length; i += 4)
+        {
+            switch (kind)
+            {
+                case TextureKind.Colour:
+                    var alpha = texels[i + 3];
+                    for (var c = 0; c < 3; c++)
+                    {
+                        bytes[i + c] = alpha > 0f ? SrgbTables.FromLinear(texels[i + c] / alpha) : (byte)0;
+                    }
+
+                    bytes[i + 3] = Unorm(alpha);
+                    break;
+                case TextureKind.Normal:
+                    for (var c = 0; c < 3; c++)
+                    {
+                        bytes[i + c] = Unorm((texels[i + c] + 1f) * 0.5f);
+                    }
+
+                    bytes[i + 3] = 255;
+                    break;
+                default:
+                    for (var c = 0; c < 4; c++)
+                    {
+                        bytes[i + c] = Unorm(texels[i + c]);
+                    }
+
+                    break;
+            }
+        }
+
+        return bytes;
+    }
+
+    private static byte Unorm(float value) => (byte)Math.Clamp((int)((value * 255f) + 0.5f), 0, 255);
+
+    private static MipLevel Halve(MipLevel source)
+    {
+        var width = Math.Max(1, source.Width / 2);
+        var height = Math.Max(1, source.Height / 2);
+        var across = new float[width * source.Height * 4];
+        for (var y = 0; y < source.Height; y++)
+        {
+            Filter(source.Texels, (y * source.Width * 4), 4, source.Width, across, y * width * 4, 4, width);
+        }
+
+        var result = new float[width * height * 4];
+        for (var x = 0; x < width; x++)
+        {
+            Filter(across, x * 4, width * 4, source.Height, result, x * 4, width * 4, height);
+        }
+
+        return new MipLevel(width, height, result);
+    }
+
+    // One row or column of RGBA texels, from `count` to `outCount` (count / 2, or 1), strides in floats.
+    private static void Filter(float[] source, int start, int stride, int count, float[] target, int targetStart, int targetStride, int outCount)
+    {
+        for (var x = 0; x < outCount; x++)
+        {
+            var o = targetStart + (x * targetStride);
+            if (count == 1)
+            {
+                Array.Copy(source, start, target, o, 4);
+            }
+            else if (count % 2 == 0)
+            {
+                var a = start + (2 * x * stride);
+                var b = a + stride;
+                for (var c = 0; c < 4; c++)
+                {
+                    target[o + c] = (source[a + c] + source[b + c]) * 0.5f;
+                }
+            }
+            else
+            {
+                var n = outCount;
+                var wa = (n - x) / (float)count;
+                var wb = n / (float)count;
+                var wc = (x + 1) / (float)count;
+                var a = start + (2 * x * stride);
+                var b = a + stride;
+                var d = b + stride;
+                for (var c = 0; c < 4; c++)
+                {
+                    target[o + c] = (source[a + c] * wa) + (source[b + c] * wb) + (source[d + c] * wc);
+                }
+            }
+        }
+    }
+
+    // Unit length again; a vector that averaged out to nothing points straight out of the surface.
+    private static void Normalise(MipLevel level)
+    {
+        var t = level.Texels;
+        for (var i = 0; i < t.Length; i += 4)
+        {
+            var length = MathF.Sqrt((t[i] * t[i]) + (t[i + 1] * t[i + 1]) + (t[i + 2] * t[i + 2]));
+            if (length > 1e-6f)
+            {
+                t[i] /= length;
+                t[i + 1] /= length;
+                t[i + 2] /= length;
+            }
+            else
+            {
+                (t[i], t[i + 1], t[i + 2]) = (0f, 0f, 1f);
+            }
+        }
+    }
+}

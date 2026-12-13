@@ -1,3 +1,5 @@
+using CaelithasEngine.Cook.Audio;
+using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Cook;
@@ -51,8 +53,12 @@ public sealed class ImportOutput
     /// <param name="name">Its name in the Pack. Usually the source's name, or that name with another extension.</param>
     /// <param name="content">Its bytes.</param>
     /// <param name="compression">Store what is compressed already, such as KTX2 and Ogg; use Zstandard for the rest.</param>
+    /// <param name="info">
+    /// What a reviewer should know about it, one line for the Cook Lock, such as a sound's channel layout and length.
+    /// It must depend on the content alone.
+    /// </param>
     /// <exception cref="ArgumentException">The name was added already.</exception>
-    public void Add(AssetName name, ReadOnlySpan<byte> content, PackCompression compression)
+    public void Add(AssetName name, ReadOnlySpan<byte> content, PackCompression compression, string? info = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name.Value, nameof(name));
         if (_assets.Exists(asset => asset.Name == name))
@@ -60,12 +66,12 @@ public sealed class ImportOutput
             throw new ArgumentException($"'{name}' was added already; each cooked Asset name appears once.", nameof(name));
         }
 
-        _assets.Add(new CookedAsset(name, content.ToArray(), compression));
+        _assets.Add(new CookedAsset(name, content.ToArray(), compression, info));
     }
 }
 
 /// <summary>One Asset an importer cooked.</summary>
-internal sealed record CookedAsset(AssetName Name, byte[] Content, PackCompression Compression);
+internal sealed record CookedAsset(AssetName Name, byte[] Content, PackCompression Compression, string? Info = null);
 
 /// <summary>The importers <c>Cook</c> uses, each found by the extension of a source.</summary>
 public sealed class ImporterSet
@@ -73,9 +79,9 @@ public sealed class ImporterSet
     private readonly Dictionary<string, IImporter> _byExtension = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
 
-    /// <summary>The set <c>Cook</c> runs with: today only <see cref="CopyImporter"/>.</summary>
-    /// <remarks>Slices 9 and 10 add the texture, Ogg and glTF importers here and take their extensions from it.</remarks>
-    public static ImporterSet CreateDefault() => new ImporterSet().Add(new CopyImporter());
+    /// <summary>The set <c>Cook</c> runs with: <see cref="TextureImporter"/>, <see cref="OggImporter"/> and <see cref="CopyImporter"/> for the rest.</summary>
+    /// <remarks>Slice 10 adds the glTF importer here and takes its extensions from <see cref="CopyImporter"/>.</remarks>
+    public static ImporterSet CreateDefault() => new ImporterSet().Add(new TextureImporter()).Add(new OggImporter()).Add(new CopyImporter());
 
     /// <summary>Registers an importer for its extensions.</summary>
     /// <exception cref="ArgumentException">Its id or one of its extensions is taken, or its id breaks the naming rules.</exception>
@@ -114,16 +120,13 @@ public sealed class ImporterSet
     }
 }
 
-/// <summary>Puts a source in the Pack unchanged: stored if it is compressed already, otherwise as Zstandard.</summary>
+/// <summary>Puts a source in the Pack unchanged, compressed with Zstandard.</summary>
 /// <remarks>
-/// The importer for every source type until a real importer claims its extension: slice 9's texture importer takes
-/// <c>.png</c> and <c>.jpg</c>, and slice 10's glTF importer takes <c>.glb</c> and <c>.gltf</c>.
+/// The importer for every source type no real importer claims. <see cref="TextureImporter"/> and <see cref="OggImporter"/>
+/// took images and sounds, which were stored; slice 10's glTF importer takes <c>.glb</c> and <c>.gltf</c>.
 /// </remarks>
 public sealed class CopyImporter : IImporter
 {
-    private static readonly string[] Stored = [".png", ".jpg", ".jpeg", ".ogg", ".ktx2"];
-    private static readonly string[] Compressed = [".glb", ".gltf", ".bin", ".json", ".wav", ".ttf", ".otf"];
-
     /// <inheritdoc/>
     public string Id => "copy";
 
@@ -131,21 +134,16 @@ public sealed class CopyImporter : IImporter
     public int Version => 1;
 
     /// <inheritdoc/>
-    public IReadOnlyList<string> Extensions { get; } = [.. Stored, .. Compressed];
+    public IReadOnlyList<string> Extensions { get; } = [".glb", ".gltf", ".bin", ".json", ".wav", ".ttf", ".otf"];
 
     /// <inheritdoc/>
-    public string Settings(AssetName source) => CompressionOf(source) == PackCompression.Stored ? "stored" : "zstandard";
+    public string Settings(AssetName source) => "zstandard";
 
     /// <inheritdoc/>
     public void Import(ImportSource source, ImportOutput output)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(output);
-        output.Add(source.Name, source.Content.Span, CompressionOf(source.Name));
+        output.Add(source.Name, source.Content.Span, PackCompression.Zstandard);
     }
-
-    private static PackCompression CompressionOf(AssetName source) =>
-        Array.Exists(Stored, extension => source.Value.EndsWith(extension, StringComparison.Ordinal))
-            ? PackCompression.Stored
-            : PackCompression.Zstandard;
 }
