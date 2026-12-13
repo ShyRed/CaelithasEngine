@@ -558,8 +558,17 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The Scene passes in their order: the Atmosphere's tables, the Views, then the sky over them. The Atmosphere's
     // passes run only while there is an Atmosphere and a View; re-adding keeps that order whichever came first.
+    // Adds or removes the Scene passes only when the set changes: a rebuild compiles the graph, idles the GPU and resets the
+    // timings, which a splitscreen player joining or leaving must not cost.
     private void UpdateScenePasses()
     {
+        var wantsViews = _content.Views.Count > 0;
+        var wantsSky = wantsViews && _content.Atmospheres.Count > 0;
+        if ((_viewsPass is not null) == wantsViews && (_skyPass is not null) == wantsSky)
+        {
+            return;
+        }
+
         foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _viewsPass, _skyPass])
         {
             if (pass is not null)

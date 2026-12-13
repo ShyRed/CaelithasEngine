@@ -129,7 +129,7 @@ public sealed class AtmosphereReferenceTests(EarthNoonTables earthNoon) : IClass
         var transmittance = new double3[AtmosphereReference.AerialPerspectiveSlices];
 
         // Looking straight up: clear air near the viewer, more haze and less light through with every slice, and past
-        // the top (100 km) the whole sky: the sky-view's zenith, marched on another grid. Measured within 0.2 %.
+        // the top (100 km) the whole sky: the sky-view's zenith, marched on another grid. Asserted within 1 % (measured 0.2 %).
         AtmosphereReference.AerialPerspective(earth, EarthNoon.Transmittance, EarthNoon.MultiScattering, viewRadius, new double3(0, 0, 1), sunCosZenith: 0.5, SunAboveAtmosphere, luminance, transmittance);
         Assert.InRange(AtmosphereReference.Luminance(transmittance[0]), 0.999, 1);
         for (var k = 1; k < luminance.Length; k++)

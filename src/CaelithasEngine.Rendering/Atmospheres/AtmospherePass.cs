@@ -239,6 +239,13 @@ internal sealed unsafe class AtmospherePass : IDisposable
                 }
             }
 
+            if (best < 0)
+            {
+                throw new ArgumentException(
+                    $"View {v}'s camera is at no finite distance from any Atmosphere's centre. Check the camera's and the Atmospheres' Universe Positions.",
+                    nameof(views));
+            }
+
             var atmosphere = _content.Atmospheres[best];
             var description = atmosphere.Description;
             var up = bestDistance > 0 ? toCentre * (-1 / bestDistance) : double3.UnitY;
@@ -268,7 +275,10 @@ internal sealed unsafe class AtmospherePass : IDisposable
 
             var transmittance = SunTransmittance(description, description.GroundRadius + altitude, sunCosZenith);
             var lit = transmittance * (illuminance / Math.PI);
-            _sunColor[v] = new float3(Math.Min((float)lit.X, Largest), Math.Min((float)lit.Y, Largest), Math.Min((float)lit.Z, Largest));
+            // Scaled by one factor, so a sun past the cap keeps its colour.
+            var brightest = Math.Max(lit.X, Math.Max(lit.Y, lit.Z));
+            var scale = brightest > Largest ? Largest / brightest : 1;
+            _sunColor[v] = new float3((float)(lit.X * scale), (float)(lit.Y * scale), (float)(lit.Z * scale));
         }
 
         _preparedViews = views.Count;

@@ -16,7 +16,7 @@ Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a
   - a dawn golden on lavapipe.
 - Research first: froxel depth distribution for ground views; how Unreal handles the Scene Target's pre-exposure with FP16 overflow at the sun.
 
-**Result:** built as specified in [atmosphere-and-sky.md](../design/atmosphere-and-sky.md#gpu-passes), with squared froxel slices to 128 km ([research](../research/sky-rendering.md)) and a CPU aerial-perspective reference. Measured there. Not done: sky ambient on meshes.
+**Result:** built as specified in [atmosphere-and-sky.md](../design/atmosphere-and-sky.md#gpu-passes), with squared froxel slices to 128 km ([research](../research/sky-rendering.md)) and a CPU aerial-perspective reference. Measured there; GPU 0.072 ms at 1440p. Not done: sky ambient.
 
 ### 18. Sky Objects
 

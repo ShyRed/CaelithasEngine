@@ -333,12 +333,20 @@ void multiScatteringMain(uint3 id : SV_DispatchThreadID)
     multiScatteringOut[id.xy] = float4(secondOrder / (1.0 - min(transfer, float3(0.999))), 1.0);
 }
 
-// A value safe to write into FP16: scaled down to the largest value written, keeping its hue, and NaN made 0.
+// A value safe to write into FP16: scaled down to the largest value written, keeping its hue. NaN becomes 0 and
+// infinity a finite value first, so the scale never multiplies infinity by 0 and an infinite channel ends at the cap.
 float3 safe(float3 value)
 {
-    float brightest = max(value.x, max(value.y, value.z));
-    float3 scaled = value * min(1.0, atmosphere->sun.z / max(brightest, 1e-30));
-    return float3(isnan(scaled.x) ? 0.0 : scaled.x, isnan(scaled.y) ? 0.0 : scaled.y, isnan(scaled.z) ? 0.0 : scaled.z);
+    float3 v = float3(isnan(value.x) ? 0.0 : value.x, isnan(value.y) ? 0.0 : value.y, isnan(value.z) ? 0.0 : value.z);
+    v = clamp(v, float3(0.0), float3(3.0e38));
+    float brightest = max(v.x, max(v.y, v.z));
+    return v * min(1.0, atmosphere->sun.z / max(brightest, 1e-30));
+}
+
+// A transmittance safe to write and blend with: NaN becomes 1 (clear air), anything else 0 to 1.
+float safeTransmittance(float t)
+{
+    return isnan(t) ? 1.0 : saturate(t);
 }
 
 // Sky-view, 192 x 108 per View: sky luminance for the View's altitude and sun, pre-exposed. Tile `view`, downwards.
@@ -453,7 +461,7 @@ void aerialMain(uint3 id : SV_DispatchThreadID)
 
         start = max(start, end);
         float transmittance = (ray.throughput.x + ray.throughput.y + ray.throughput.z) / 3.0;
-        aerialOut[uint3((view * AerialSlices) + id.x, id.y, k)] = float4(safe(ray.luminance), transmittance);
+        aerialOut[uint3((view * AerialSlices) + id.x, id.y, k)] = float4(safe(ray.luminance), safeTransmittance(transmittance));
     }
 }
 
@@ -517,10 +525,11 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
     float distance = (a.projection.z / depth) * length(ray);
     float w = sqrt(distance / AerialDistance);
     float first = 0.5 / AerialSlices;
-    float fade = saturate(w / first);
+    // Linear in distance, as the light a short path adds is: the first slice's centre is 128 km / 32² / 4 = 31 m.
+    float fade = saturate(distance / (AerialDistance * first * first));
     float3 froxel = float3((view + clamp(uv.x, first, 1.0 - first)) / MaxViews, uv.y, max(w, first));
     float4 aerial = aerialTable.SampleLevel(froxel, 0);
 
-    // Nearer than the first slice, fade from clear air at the camera to the first slice's value (Hillaire's code).
+    // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
     return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
 }

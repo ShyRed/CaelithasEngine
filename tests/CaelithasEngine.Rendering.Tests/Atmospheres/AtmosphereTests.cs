@@ -19,8 +19,8 @@ using Microsoft.Extensions.Logging;
 namespace CaelithasEngine.Rendering.Tests.Atmospheres;
 
 // Gpu: the Atmosphere on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation.
-// Three tests for the slice's three GPU measurements: the tables against the CPU reference, the dawn golden, and the
-// Atmosphere's GPU time.
+// Two tests: the tables against the CPU reference, and the dawn golden with a steady Frame. The passes' GPU time is
+// logged, not asserted: budgets belong in Bench (docs/design/testing-and-ci.md).
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
 public sealed unsafe class AtmosphereTests : IDisposable
@@ -101,7 +101,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
             }
         }
 
-        // Floors about 20 dB under an RTX 5090's 140, 78, 77, 78 and 71 dB: float shaders against the double reference.
+        // Floors 14 dB or more under lavapipe's 139.8, 78.2, 64.6, 77.6 and 71.1 dB (RTX 5090: 140, 78, 77, 78, 71): float
+        // shaders against the double reference.
         var report = new[]
         {
             ("transmittance", Psnr(readback.Transmittance(), transmittance), 80.0),
@@ -161,41 +162,15 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-dawn");
         Assert.Equal(["scene clear", "atmosphere", "views", "sky", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        // A splitscreen player joining and leaving keeps the pass set, so the graph is not rebuilt.
+        var version = renderer.Graph.Version;
+        renderer.RemoveView(renderer.AddView(new Camera { Position = front.Position }, new ViewArea(0, 0, 0.25f, 0.25f)));
+        Assert.Equal(version, renderer.Graph.Version);
+
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
-    }
-
-    [Fact]
-    public void The_Atmosphere_takes_under_0_3_ms_of_GPU_time_at_2560_x_1440_on_a_hardware_GPU()
-    {
-        using var folder = new TemporaryFolder();
-        using var host = Start(nameof(AtmosphereTests) + " time", folder, new int2(2560, 1440));
-        var renderer = host.Game.Rendering;
-        var earth = AtmosphereDesc.Earth;
-        var frame = new ReferenceFrames().Root;
-        renderer.AddAtmosphere(earth, new UniversePosition(frame, new double3(0, -earth.GroundRadius, 0)));
-        renderer.Light = new DirectionalLight(default, new double3(-1, 0.05, -0.3), new float3(1), 0.2f);
-        renderer.Exposure = new Exposure(12);
-        renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 1.7, 0)) });
-        var (vertices, indices) = ViewTests.Cube();
-        renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(frame, new double3(0, 0, -5))).Scale = 2;
-        for (var i = 0; i < 120; i++)
-        {
-            host.Client.RunFrame();
-        }
-
         var report = renderer.Timings.Report();
-        var atmosphere = report.Passes.Where(p => p.Pass is "atmosphere" or "sky").Sum(p => p.Mean);
-        var size = renderer.MainSwapchain.Extent;
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"{report.Gpu} ({report.Driver}) at {size.X} x {size.Y}: atmosphere + sky {atmosphere:F3} ms; " +
-            string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3}")));
-        Assert.True(report.Frames > 0, "no Frame was timed");
-        if (Goldens.RendererOf(report.Driver) != "llvmpipe")
-        {
-            Assert.True(atmosphere < 0.3, $"The Atmosphere took {atmosphere:F3} ms at {size.X} x {size.Y}, over the 0.3 ms budget.");
-        }
-
+            $"{report.Gpu} ({report.Driver}), {report.Frames} Frames: " + string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3} ms")));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

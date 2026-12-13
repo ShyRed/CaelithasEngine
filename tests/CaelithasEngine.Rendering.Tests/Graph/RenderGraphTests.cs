@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Rendering.Graph;
 
@@ -86,6 +87,26 @@ public sealed class RenderGraphTests
             [new GraphBarrier(swapchain.Index, VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit,
                 VkPipelineStageFlags2.None, VkAccessFlags2.None, VkImageLayout.ColorAttachmentOptimal, VkImageLayout.PresentSrcKHR)],
             plan.ExportBarriers.ToArray());
+    }
+
+    // The pool keys targets on this extent and dimension: a 3D target never shares a 2D one's image.
+    [Theory]
+    [InlineData(TargetSize.Full, 0, 0, 0, 1920, 1080, 1, false)]
+    [InlineData(TargetSize.Half, 0, 0, 0, 960, 540, 1, false)]
+    [InlineData(TargetSize.Quarter, 0, 0, 0, 480, 270, 1, false)]
+    [InlineData(TargetSize.Fixed, 192, 864, 1, 192, 864, 1, false)]
+    [InlineData(TargetSize.Fixed, 256, 32, 32, 256, 32, 32, true)]
+    public void CreateTarget_EachSize_ResolvesToItsExtentAndDimensionAtAnyOutput(TargetSize size, int x, int y, int z, int width, int height, int depth, bool is3D)
+    {
+        var graph = new RenderGraph();
+        var target = size == TargetSize.Fixed
+            ? graph.CreateTarget("table", VkFormat.R16G16B16A16SFloat, new int3(x, y, z))
+            : graph.CreateTarget("target", VkFormat.R16G16B16A16SFloat, size);
+        var info = graph.Resources[target.Index];
+
+        Assert.Equal(new int3(width, height, depth), RenderTargets.ExtentOf(info, new int2(1920, 1080)));
+        Assert.Equal(is3D, info.Is3D);
+        Assert.Throws<ArgumentOutOfRangeException>(() => graph.CreateTarget("empty", VkFormat.R16G16B16A16SFloat, new int3(8, 8, 0)));
     }
 
     [Fact]

@@ -37,7 +37,10 @@ public sealed class AtmosphereInstance
     }
 
     /// <summary>The Atmosphere's physical description, such as an <c>IAtmosphere.Desc</c>; setting it rebuilds the body's tables.</summary>
-    /// <exception cref="ArgumentException">A radius, scale height or layer width is not positive and finite, or the top is not above the ground.</exception>
+    /// <exception cref="ArgumentException">
+    /// A radius, scale height or layer width is not positive and finite, the top is not above the ground, a scattering or
+    /// absorption coefficient or the ground albedo is negative or not finite, or the Mie phase g is not between -1 and 1.
+    /// </exception>
     public AtmosphereDesc Description
     {
         get => _description;
@@ -77,15 +80,25 @@ public sealed class AtmosphereInstance
     {
         ArgumentNullException.ThrowIfNull(description);
         var radiiPositive = description.GroundRadius > 0 && double.IsFinite(description.TopRadius) && description.TopRadius > description.GroundRadius;
-        var heightsPositive = description.RayleighScaleHeight > 0 && description.MieScaleHeight > 0 && description.AbsorberLayer.HalfWidth > 0;
-        if (!radiiPositive || !heightsPositive)
+        var heightsPositive = Positive(description.RayleighScaleHeight) && Positive(description.MieScaleHeight) &&
+            Positive(description.AbsorberLayer.HalfWidth) && double.IsFinite(description.AbsorberLayer.PeakAltitude);
+        var coefficientsValid = NonNegative(description.RayleighScattering) && NonNegative(description.MieScattering) &&
+            NonNegative(description.MieAbsorption) && NonNegative(description.AbsorberAbsorption) && NonNegative(description.GroundAlbedo) &&
+            description.MiePhaseG > -1 && description.MiePhaseG < 1;
+        if (!radiiPositive || !heightsPositive || !coefficientsValid)
         {
             throw new ArgumentException(
-                "An Atmosphere needs a positive ground radius below its top radius, and positive scale heights and absorber layer width. " +
+                "An Atmosphere needs a positive ground radius below its top radius, positive finite scale heights and absorber layer width, " +
+                "finite coefficients and ground albedo of zero or more, and a Mie phase g between -1 and 1. " +
                 "The Atmosphere Generator's clamps keep a generated one in range.",
                 nameof(description));
         }
 
         return description;
     }
+
+    private static bool Positive(double value) => value > 0 && double.IsFinite(value);
+
+    private static bool NonNegative(Brutal.Numerics.double3 value) =>
+        value.X >= 0 && value.Y >= 0 && value.Z >= 0 && double.IsFinite(value.X) && double.IsFinite(value.Y) && double.IsFinite(value.Z);
 }
