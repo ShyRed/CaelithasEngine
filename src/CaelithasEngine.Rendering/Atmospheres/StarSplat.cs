@@ -51,6 +51,71 @@ internal static class StarSplat
         return origin;
     }
 
+    // How much of a sun or moon rho pixels in radius the pass draws as a disc: none below 2 pixels, all above 3. A
+    // smaller disc drawn by coverage alone is up to 12% off its light at 1 pixel and flickers as it moves.
+    [HotPath]
+    public static float DiscWeight(float rho) => Math.Clamp(rho - 2f, 0f, 1f);
+
+    // The rest is a splat of the PSF widened by the disc's own spread, rho / 2 per axis.
+    [HotPath]
+    public static float DiscSigma(float rho) => MathF.Sqrt((MinSigma * MinSigma) + (0.25f * rho * rho));
+
+    // The block's half width for a disc: its splat's, or past every pixel the disc touches.
+    [HotPath]
+    public static int DiscRadius(float rho) => Math.Max(Radius(DiscSigma(rho)), (int)MathF.Ceiling(rho + 1f));
+
+    // Writes each pixel's share of a disc's light, rho pixels in radius at position, as the pass draws it: DiscWeight
+    // of it as a disc whose pixels each take the part they cover, ramping over one pixel at its edge (sky-objects.slang,
+    // coverage), the rest as a splat of DiscSigma. (2 DiscRadius + 1)² weights, row by row; returns the block's first pixel.
+    [HotPath]
+    public static int2 WriteDisc(float2 position, float rho, Span<float> weights)
+    {
+        var radius = DiscRadius(rho);
+        var side = (2 * radius) + 1;
+        if (weights.Length < side * side)
+        {
+            throw new ArgumentException($"A disc of {rho} pixels needs {side * side} weights; there are {weights.Length}.", nameof(weights));
+        }
+
+        weights[..(side * side)].Clear();
+        var origin = new int2((int)MathF.Floor(position.X) - radius, (int)MathF.Floor(position.Y) - radius);
+        var disc = DiscWeight(rho);
+        if (disc < 1)
+        {
+            var sigma = DiscSigma(rho);
+            var inner = Radius(sigma);
+            var innerSide = (2 * inner) + 1;
+            Span<float> splat = stackalloc float[innerSide * innerSide];
+            Write(position, sigma, splat);
+            var offset = radius - inner;
+            for (var j = 0; j < innerSide; j++)
+            {
+                for (var i = 0; i < innerSide; i++)
+                {
+                    weights[((j + offset) * side) + i + offset] += splat[(j * innerSide) + i] * (1 - disc);
+                }
+            }
+        }
+
+        if (disc > 0)
+        {
+            // The ramp counts the area 1 + 1 / (12 rho²) times over; the pass divides that out.
+            var area = MathF.PI * rho * rho * (1f + (1f / (12f * rho * rho)));
+            for (var j = 0; j < side; j++)
+            {
+                for (var i = 0; i < side; i++)
+                {
+                    var dx = origin.X + i + 0.5f - position.X;
+                    var dy = origin.Y + j + 0.5f - position.Y;
+                    var cover = Math.Clamp(rho - MathF.Sqrt((dx * dx) + (dy * dy)) + 0.5f, 0f, 1f);
+                    weights[(j * side) + i] += disc * cover / area;
+                }
+            }
+        }
+
+        return origin;
+    }
+
     // The Gaussian's mass below edge along one axis, less a half: erf((edge - centre) / (sigma √2)) / 2.
     [HotPath]
     public static float Cumulative(float edge, float centre, float scale) => 0.5f * Erf((edge - centre) * scale);

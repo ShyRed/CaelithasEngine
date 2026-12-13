@@ -251,7 +251,16 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(shot.IsWritten, shot.Failure);
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-night");
-        Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+
+        // A worker's query handed over every Frame, as the guidance on SkyObjects has it: copied and uploaded, allocating nothing.
+        var handedOver = objects.AsMemory(0, counts.Glow + counts.Stars);
+        Allocations.AssertNone(
+            () =>
+            {
+                skyObjects.SetStars(handedOver.Span, galaxy);
+                host.Client.RunFrame();
+            },
+            runs: 20);
         var report = renderer.Timings.Report();
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{counts.Stars} stars. {report.Gpu} ({report.Driver}), {report.Frames} Frames: " + string.Join(", ", report.Passes.Select(p => $"{p.Pass} {p.Mean:F3} ms")));

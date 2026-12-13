@@ -14,7 +14,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 /// <item><b>Moon:</b> <c>E = E_sun · p · (R/d)² · Φ(α)</c>, with p the geometric albedo and Φ the Moon's empirical phase
 /// law (Allen), <c>10^(−0.4 (0.026 α + 4e−9 α⁴))</c> in degrees, which holds to 150°; past it Φ follows the
 /// Lommel–Seeliger law down. The disc is shaded Lommel–Seeliger, <c>μ0 / (μ0 + μ)</c>, scaled so the disc sums to E.
-/// The opposition surge is left out (about 5% at 2°).</item>
+/// The opposition surge is left out: about 20% within 0.25° of full, a few percent out to a few degrees.</item>
 /// <item><b>Earthshine:</b> the home body as a Lambert sphere lit by the sun, seen from the moon at phase 180° − α.</item>
 /// <item><b>Stars:</b> Hecht's contrast threshold <c>I = c (1 + √(k B))²</c> in Schaefer's constants, in lux and
 /// cd/m²; a star fades in over a log₁₀ span of 0.8 about it.</item>
@@ -133,7 +133,9 @@ public static class SkyObjectLight
     // The sun's centre luminance per channel: its mean, E / Ω, times (α + 2) / 2.
     internal static double3 SunCentre(double sunIlluminance, double angularRadius)
     {
-        var solidAngle = 2 * Math.PI * (1 - Math.Cos(angularRadius));
+        // 2π(1 − cos R), without the cancellation that makes it 0 for a tiny disc.
+        var half = Math.Sin(angularRadius / 2);
+        var solidAngle = 4 * Math.PI * half * half;
         var mean = sunIlluminance / solidAngle;
         var limb = LimbDarkening;
         return new double3(mean * (limb.X + 2) / 2, mean * (limb.Y + 2) / 2, mean * (limb.Z + 2) / 2);
@@ -146,7 +148,7 @@ public static class SkyObjectLight
         return 2 * albedo / Math.PI * sunIlluminance * MoonPhaseLaw(phaseAngle) / LommelSeeliger(degrees);
     }
 
-    // The disc-integrated phase law of a Lommel–Seeliger sphere, 1 when full.
+    // The disc-integrated phase law of a Lommel–Seeliger sphere, 1 when full and 0 when new.
     private static double LommelSeeliger(double degrees)
     {
         if (degrees < 1e-9)
@@ -154,8 +156,16 @@ public static class SkyObjectLight
             return 1;
         }
 
+        // Near new, tan(α/2) grows as the logarithm vanishes and their product rounds past 1: use the series,
+        // 2δ²/3 with δ = (π − α)/2, within a relative 1e-6 of the law there; 0 at and past new.
         var a = degrees * Math.PI / 180;
-        return 1 - (Math.Sin(a / 2) * Math.Tan(a / 2) * Math.Log(1 / Math.Tan(a / 4)));
+        var delta = (Math.PI - a) / 2;
+        if (delta < 1e-3)
+        {
+            return delta <= 0 ? 0 : 2 * delta * delta / 3;
+        }
+
+        return Math.Max(0, 1 - (Math.Sin(a / 2) * Math.Tan(a / 2) * Math.Log(1 / Math.Tan(a / 4))));
     }
 
     private static double Allen(double degrees) => Math.Pow(10, -0.4 * ((0.026 * degrees) + (4e-9 * degrees * degrees * degrees * degrees)));

@@ -13,6 +13,8 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 
 // The "sky objects" pass (engine/shaders/sky-objects.slang), after "sky": per View, a full-screen triangle adds the
 // galaxy glow, the sun disc and the moon, then one instanced quad per star adds its splat, where depth shows no surface.
+// A sun or moon under 3 pixels in radius fades from its disc into a splat, two more instances after the stars, which
+// carries its whole light.
 // It shares the Atmosphere's pipeline layout and descriptor sets, so it reads the View's body's transmittance table,
 // the sky-view table and the glow cube map (binding 9); its own data goes through the push block's Sky pointer, which
 // took the block's padding: the block stays 32 bytes.
@@ -31,6 +33,12 @@ internal sealed unsafe partial class AtmospherePass
     private const int StarsOffset = GlowOffset + (GalaxySky.GlowTileCount * 8);
     private const int GlowFaces = 6;
     private const int NeverUploaded = int.MinValue;
+
+    // Seconds after which the twinkle clock wraps; sky-objects.slang rounds each wave to whole cycles in it.
+    private const double TwinklePeriod = 600;
+
+    // Instances drawn after the stars: the sun's and the moon's splats, while their radius is under 3 pixels.
+    private const int DiscSplats = 2;
 
     private readonly SkyBuffer[] _skyBuffers = new SkyBuffer[Swapchains.Swapchain.FramesInFlight];
     private readonly SkyRecord[] _sky = new SkyRecord[MaxViews];
@@ -54,6 +62,11 @@ internal sealed unsafe partial class AtmospherePass
         {
             throw new InvalidOperationException(
                 $"sky-objects.slang's push constants take {shader.Layout.PushConstantBytes} bytes and AtmospherePass.Push {sizeof(Push)}: make the two layouts match.");
+        }
+
+        if (sizeof(SkyRecord) > ColoursOffset / MaxViews)
+        {
+            throw new InvalidOperationException($"AtmospherePass.SkyRecord takes {sizeof(SkyRecord)} bytes, more than the {ColoursOffset / MaxViews} each View has in the sky buffer.");
         }
 
         RequireFormat(_gpu, GlowFormat, VkFormatFeatureFlags.SampledImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "the galaxy glow");
@@ -88,10 +101,12 @@ internal sealed unsafe partial class AtmospherePass
             Limb = new float4((float)limb.X, (float)limb.Y, (float)limb.Z, 0),
             Light = new float4((float)brightness.Starlight, (float)(brightness.GalaxyGlow * SkyObjects.GlowUnit), (float)objects.Twinkle, 0),
             Visibility = new float4((float)SkyObjectLight.NightC, (float)SkyObjectLight.NightK, (float)SkyObjectLight.DayC, (float)SkyObjectLight.DayK),
-            Time = (float)(_content.Time.GetElapsedTime(_started).TotalSeconds % 600),
+            Time = (float)(_content.Time.GetElapsedTime(_started).TotalSeconds % TwinklePeriod),
+            SunSplat = new float4((float)(sunIlluminance * exposure), (float)(sunIlluminance * exposure), (float)(sunIlluminance * exposure), 0),
         };
 
-        if (objects.Moon is { } moon)
+        // A moon with no light is not drawn, so it hides nothing either.
+        if (objects.Moon is { } moon && brightness.Moonlight > 0)
         {
             var toMoon = moon.Frame == default ? moon.Direction : _content.ToCamera(moon.Frame, camera.Frame).ApplyDirection(moon.Direction);
             toMoon *= 1 / Math.Sqrt(double3.Dot(toMoon, toMoon));
@@ -101,6 +116,12 @@ internal sealed unsafe partial class AtmospherePass
             record.Moon = new float4((float)double3.Dot(toMoon, x), (float)double3.Dot(toMoon, y), (float)double3.Dot(toMoon, up), (float)Math.Sin(moon.AngularRadius));
             record.MoonLight = new float4(
                 (float)(SkyObjectLight.MoonScale(sunIlluminance, moon.Albedo, phase) * scale), (float)(earthshine * scale), (float)Math.Cos(moon.AngularRadius), 0);
+
+            // The whole disc's light: the sunlit part sums to MoonIlluminance; earthshine, lit from about where the
+            // observer stands, gives half its scale over the disc's projected area.
+            var size = Math.Sin(moon.AngularRadius);
+            var whole = (SkyObjectLight.MoonIlluminance(sunIlluminance, moon.Albedo, moon.AngularRadius, phase) + (earthshine * Math.PI * size * size / 2)) * scale;
+            record.MoonSplat = new float4((float)whole, (float)whole, (float)whole, 0);
         }
 
         // The Galaxy's axes in local axes: row i holds local axis i's components along the Galaxy's.
@@ -199,11 +220,8 @@ internal sealed unsafe partial class AtmospherePass
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyObjects);
             table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
-            if (stars > 0)
-            {
-                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _stars);
-                table.vkCmdDraw.Invoke(commands, 6, stars, 0, 0);
-            }
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _stars);
+            table.vkCmdDraw.Invoke(commands, 6, stars + DiscSplats, 0, 0);
         }
 
         table.vkCmdEndRendering.Invoke(commands);
@@ -364,6 +382,8 @@ internal sealed unsafe partial class AtmospherePass
         public float4 GalaxyZ;
         public float4 Light;
         public float4 Visibility;
+        public float4 SunSplat;
+        public float4 MoonSplat;
     }
 
     private struct SkyBuffer

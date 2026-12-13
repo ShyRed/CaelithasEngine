@@ -12,10 +12,11 @@ public sealed class SkyObjectLightTests
 
     // Our moon from Earth at its mean distance, with multiplier 1, summed pixel by pixel over its shaded disc as the pass
     // draws it: full, 0.31 lux (the M2 plan's target; V = -12.74 is 0.316 lux); at quarter, Schaefer's V = -10.13, which is
-    // 0.0286 lux by the lux zero point. Within 10%.
+    // 0.0286 lux by the lux zero point. Within 10%. New, none: never negative.
     [Theory]
     [InlineData(0.0, 0.31)]
     [InlineData(90.0, 0.0286)]
+    [InlineData(180.0, 0.0)]
     public void A_moon_of_lunar_size_shaded_over_its_disc_gives_the_measured_illuminance(double phaseDegrees, double lux)
     {
         var radius = Math.Asin(1737.4 / 384_400);
@@ -94,10 +95,26 @@ public sealed class SkyObjectLightTests
 
     // A star splat is a Gaussian integrated over each pixel and normalised over its block, so whatever the star's
     // sub-pixel position its pixels sum to the star's light, and their centroid follows the star: no flicker in total
-    // light and no snapping as it drifts.
+    // light and no snapping as it drifts. A sun or moon of any size, from a tenth of a pixel up, keeps its light too as
+    // it fades from splat to disc, within 2%.
     [Fact]
     public void A_star_splat_conserves_its_light_and_follows_the_star_under_sub_pixel_motion()
     {
+        Gen.Select(Gen.Float[0f, 1f], Gen.Float[0f, 1f], Gen.Float[0.1f, 6f]).Sample((x, y, rho) =>
+        {
+            var side = (2 * StarSplat.DiscRadius(rho)) + 1;
+            Span<float> weights = stackalloc float[side * side];
+            StarSplat.WriteDisc(new float2(100 + x, 40 + y), rho, weights);
+
+            double sum = 0;
+            foreach (var w in weights)
+            {
+                sum += w;
+            }
+
+            Assert.Equal(1.0, sum, 0.02);
+        });
+
         Gen.Select(Gen.Float[0f, 1f], Gen.Float[0f, 1f], Gen.Float[StarSplat.MinSigma, StarSplat.MaxSigma]).Sample((x, y, sigma) =>
         {
             var position = new float2(100 + x, 40 + y);

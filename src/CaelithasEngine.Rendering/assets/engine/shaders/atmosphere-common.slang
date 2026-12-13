@@ -54,7 +54,7 @@ struct Sky
     float4* colours;        // 64 blackbody colours of unit luminance (BlackbodyColour), rgb
     Star* stars;
     uint starCount;
-    float time;             // seconds, for twinkling
+    float time;             // seconds, for twinkling; wraps every 600
     uint pad0;
     uint pad1;
     float4 sunDisc;         // x: sin of the sun's angular radius; y: its cos; z: 1 to draw it
@@ -67,6 +67,8 @@ struct Sky
     float4 galaxyZ;
     float4 light;           // x: starlight multiplier; y: glow multiplier times GlowUnit (cd/m² per glow texel unit); z: twinkle at the zenith
     float4 visibility;      // Hecht's star threshold, c (1 + sqrt(k B))² lux: x, y: c and k at night; z, w: by day
+    float4 sunSplat;        // rgb: the sun's whole illuminance, pre-exposed, for the splat of a sun under 3 pixels in radius
+    float4 moonSplat;       // rgb: the moon's whole illuminance (sunlit and earthshine), pre-exposed, likewise
 };
 
 [[vk::push_constant]] cbuffer Push

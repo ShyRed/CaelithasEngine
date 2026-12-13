@@ -15,22 +15,34 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 /// it as on the rest of the scene (docs/design/atmosphere-and-sky.md, "Sky Objects").
 /// </para>
 /// <para>
-/// The renderer never runs a <see cref="GalaxySky"/> query: the game queries on the main thread when the observer has
-/// moved far enough to change the sky (light-years, so never while on a planet), and passes the output here. Owned by
-/// the main thread.
+/// Owned by the main thread. The renderer never runs a <see cref="GalaxySky"/> query, and neither should the main
+/// thread: a query from a new place costs a jump, about 10 ms. A worker owns the <see cref="GalaxySky"/> and queries
+/// when the observer has moved far enough to change the sky (light-years, so never while on a planet), into one of two
+/// output buffers it owns. It sends the filled buffer to the main thread through a queue; the main thread passes it to
+/// <see cref="SetStars"/>, which copies it, and sends the buffer back. Once the buffers have grown, nothing allocates.
 /// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// var sky = new GalaxySky(new GalaxyRecipe(42, GalaxyShape.MilkyWay), SkyParameters.Physical);
-/// var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
-/// var counts = sky.Query(observerInGalaxy, objects);
-/// renderer.SkyObjects.SetStars(objects.AsSpan(0, counts.Glow + counts.Stars), galaxyFrame);
+/// // On the worker that owns the sky:
+/// var counts = sky.Query(observerInGalaxy, buffer);
+/// filled.Enqueue((buffer, counts.Glow + counts.Stars));
+///
+/// // On the main thread, before the Frame:
+/// if (filled.TryDequeue(out var result))
+/// {
+///     renderer.SkyObjects.SetStars(result.Buffer.AsSpan(0, result.Length), galaxyFrame);
+///     free.Enqueue(result.Buffer);
+/// }
+///
 /// renderer.SkyObjects.Moon = new SkyMoon(bodyFixed, moonDirection, moonSemiDiameter);
 /// </code>
 /// </example>
 public sealed class SkyObjects
 {
+    /// <summary>The smallest <see cref="SunAngularRadius"/>, 1e-9 rad.</summary>
+    public const double MinSunAngularRadius = 1e-9;
+
     // Glow luminance is stored in units of 1e-4 cd/m², so FP16 keeps a faint band's precision.
     internal const float GlowUnit = 1e-4f;
 
@@ -46,15 +58,16 @@ public sealed class SkyObjects
     }
 
     /// <summary>The sun disc's angular radius, in radians: our sun's from Earth, 16′, by default.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The value is not above 0 and at most π/4.</exception>
+    /// <remarks>Rails draw a sun only within 1,000 AU, where ours is 4.6e-6 rad; below <see cref="MinSunAngularRadius"/> the disc's light would overflow float.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not from <see cref="MinSunAngularRadius"/> to π/4.</exception>
     public double SunAngularRadius
     {
         get => _sunAngularRadius;
         set
         {
-            if (!(value > 0 && value <= Math.PI / 4))
+            if (!(value >= MinSunAngularRadius && value <= Math.PI / 4))
             {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "The sun's angular radius is in radians, above 0 and at most π/4.");
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"The sun's angular radius is in radians, from {MinSunAngularRadius} to π/4.");
             }
 
             _sunAngularRadius = value;
@@ -122,14 +135,15 @@ public sealed class SkyObjects
 
     /// <summary>Draws the sky of a <see cref="GalaxySky.Query(in UniversePosition, Span{SkyObject})"/>: its Glow Tiles and its stars.</summary>
     /// <remarks>
-    /// Copies <paramref name="sky"/>; the GPU gets it at the next Frame. Call it when the query's output changes, not per
-    /// Frame: a copy costs about 0.1 ms for the physical sky's 11,000 Sky Objects, and grows the renderer's buffers the
-    /// first time a sky holds more stars.
+    /// Copies <paramref name="sky"/>, so its buffer can go back to the worker that queried it; the GPU gets it at the
+    /// next Frame. Call it when the query's output changes, not per Frame: a copy costs about 0.1 ms for the physical
+    /// sky's 11,000 Sky Objects. It allocates only the first time a sky holds more stars than any before.
     /// </remarks>
     /// <param name="sky">The query's output: <see cref="GalaxySky.GlowTileCount"/> Glow Tiles in order, then the stars.</param>
     /// <param name="galaxy">The Reference Frame whose axes the directions are in: the Galaxy frame.</param>
     /// <exception cref="ArgumentException">
-    /// <paramref name="sky"/> does not start with exactly <see cref="GalaxySky.GlowTileCount"/> Glow Tiles followed by stars only.
+    /// <paramref name="sky"/> does not start with exactly <see cref="GalaxySky.GlowTileCount"/> Glow Tiles followed by
+    /// stars only, a star's log flux is not finite, or a colour is past <see cref="BlackbodyColour.Count"/>.
     /// </exception>
     public void SetStars(ReadOnlySpan<SkyObject> sky, FrameId galaxy)
     {
@@ -141,10 +155,17 @@ public sealed class SkyObjects
 
         for (var i = 0; i < sky.Length; i++)
         {
-            if ((sky[i].Kind == SkyObjectKind.Glow) != (i < tiles))
+            var item = sky[i];
+            if ((item.Kind == SkyObjectKind.Glow) != (i < tiles))
             {
                 throw new ArgumentException(
-                    $"Sky Object {i} is a {sky[i].Kind}: a sky holds its {tiles} Glow Tiles first, then stars only. Pass the query's output.", nameof(sky));
+                    $"Sky Object {i} is a {item.Kind}: a sky holds its {tiles} Glow Tiles first, then stars only. Pass the query's output.", nameof(sky));
+            }
+
+            if (item.Colour >= BlackbodyColour.Count || (i >= tiles && !Half.IsFinite(item.LogFlux)))
+            {
+                throw new ArgumentException(
+                    $"Sky Object {i} has colour {item.Colour} and log flux {item.LogFlux}: colours run below {BlackbodyColour.Count} and a star's flux is finite.", nameof(sky));
             }
         }
 
@@ -154,9 +175,9 @@ public sealed class SkyObjects
             var flux = Math.Pow(10, (double)sky[i].LogFlux);
             var luminance = double.IsFinite(flux) ? flux / GalaxySky.GlowTileSolidAngle(i) / GlowUnit : 0;
             var colour = sky[i].Colour * 3;
-            _glow[(i * 4) + 0] = (Half)(luminance * colours[colour]);
-            _glow[(i * 4) + 1] = (Half)(luminance * colours[colour + 1]);
-            _glow[(i * 4) + 2] = (Half)(luminance * colours[colour + 2]);
+            _glow[(i * 4) + 0] = ToHalf(luminance * colours[colour]);
+            _glow[(i * 4) + 1] = ToHalf(luminance * colours[colour + 1]);
+            _glow[(i * 4) + 2] = ToHalf(luminance * colours[colour + 2]);
             _glow[(i * 4) + 3] = (Half)1;
         }
 
@@ -171,6 +192,9 @@ public sealed class SkyObjects
         GalaxyFrame = galaxy;
         Version++;
     }
+
+    // A glow beyond FP16, over 6.55 cd/m² (a GlowStrength near 1e4), holds at its largest value instead of infinity.
+    private static Half ToHalf(double value) => (Half)Math.Min(value, (double)Half.MaxValue);
 
     /// <summary>Removes the stars and the galaxy glow.</summary>
     public void ClearStars()
@@ -230,7 +254,7 @@ public readonly record struct SkyMoon(FrameId Frame, double3 Direction, double A
 /// glow a query wrote, which <see cref="SkyParameters.GlowStrength"/> may already have scaled; this one costs nothing
 /// to change per Frame.
 /// </remarks>
-/// <param name="Moonlight">On the moon's disc, sunlit and earthshine alike.</param>
+/// <param name="Moonlight">On the moon's disc, sunlit and earthshine alike; at 0 the moon is not drawn and hides nothing.</param>
 /// <param name="Starlight">On every star.</param>
 /// <param name="GalaxyGlow">On the Glow Tiles.</param>
 public readonly record struct SkyBrightness(double Moonlight, double Starlight, double GalaxyGlow)

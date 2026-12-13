@@ -240,7 +240,7 @@ A View's small image of the sky's light in every direction, from its altitude an
 _Avoid_: skybox, sky LUT (name the table)
 
 **Star Splat**:
-How a star is drawn: a small Gaussian integrated over each pixel it covers and normalised over its block, so the star gives exactly its light wherever it falls within a pixel, and grows wider rather than brighter past a set peak.
+How a star is drawn: a small Gaussian integrated over each pixel it covers and normalised over its block, so the star gives exactly its light wherever it falls within a pixel, and grows wider rather than brighter past a set peak. A sun or moon too small for its disc is drawn as one too.
 _Avoid_: star sprite, point sprite, billboard
 
 **Earthshine**:
