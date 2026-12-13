@@ -124,6 +124,18 @@ _Avoid_: converter, processor
 `cook.lock.json`, committed beside a folder of sources: each source's content hash, Importer, version and key, and its cooked outputs. `Cook --check` compares the sources with it.
 _Avoid_: import manifest, `.import` file
 
+**Cooked Mesh**:
+A mesh as `Cook` writes it from a glTF model (`.mesh`, read by `MeshFile`): optimised vertices and indices, a Submesh per glTF primitive, Meshlets, materials and bounds. The game loads it, never the glTF.
+_Avoid_: model file, runtime mesh
+
+**Submesh**:
+One draw range of a Cooked Mesh with one material: a run of its indices and of its Meshlets.
+_Avoid_: primitive (glTF's word for its source), section, mesh part
+
+**Meshlet**:
+A small cluster of a Cooked Mesh's triangles, at most 64 vertices and 124 triangles, with a bounding sphere and a normal cone, so the GPU can cull it on its own.
+_Avoid_: cluster (alone), chunk (Surface Chunks are terrain)
+
 **Provenance**:
 The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.
 _Avoid_: attribution (that is one part of it), metadata

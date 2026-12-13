@@ -9,7 +9,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Package | New headless `CaelithasEngine.Animation` (Core, Universe, Procedural data types); Rendering depends on it | The Authority needs poses; rendering must not own them |
-| Formats | glTF skins and clips via BRUTAL Gltf, baked to a compressed clip in the **Asset Cache** | One import path |
+| Formats | glTF skins and clips via the engine's glTF reader in `Cook` ([asset-cook.md](asset-cook.md#gltf-importer)), baked to a compressed clip in the **Asset Cache** | One import path |
 | Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
@@ -33,7 +33,7 @@ Per frame: movement state (speed, turn, grounded, Seat, Montage ids) is the inpu
 
 ### Clips and runtime model
 
-- Import: glTF 2.0 skins and channels via BRUTAL Gltf; a bake resamples to 30 Hz, drops redundant keys and quantises, cached by file hash plus bake version. Clips carry named events (footstep, hit window) that fire once per crossing, also across loops and jumps.
+- Import: glTF 2.0 skins and channels via the engine's glTF reader, which reads meshes today; a bake resamples to 30 Hz, drops redundant keys and quantises, cached by file hash plus bake version. Clips carry named events (footstep, hit window) that fire once per crossing, also across loops and jumps.
 - Root motion is a separate track, per clip "apply" or "ignore". In networked play it feeds the movement step as a desired delta, so prediction can replay it.
 - Skeletons hold up to 256 bones (default cap 128 characters, 64 creatures), parents before children: evaluation is one linear pass. `Pose` is SoA; each worker owns a pose arena reset per frame, with no heap allocation after warm-up.
 - Budget (default, to measure): 25 bones, 3 layers, one IK pair under 20 microseconds per character on one core.
