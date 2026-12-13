@@ -27,6 +27,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/terrain.slang",
+      "kind": "shader",
+      "title": "Terrain shader: shared grid, morph and Tile Pool reads",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows Strugar's CDLOD morph (MIT); method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/mesh.slang",
       "kind": "shader",
       "title": "Mesh and sky fill shader",

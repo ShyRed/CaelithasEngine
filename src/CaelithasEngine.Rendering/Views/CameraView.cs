@@ -88,6 +88,13 @@ public readonly struct CameraView
     /// <summary>Row 2: the camera's +Z, pointing backwards out of the screen.</summary>
     public float3 ViewRow2 { get; }
 
+    // The camera's axes in its frame's axes, in double, for culling and level of detail.
+    internal double3 AxisX => _axisX;
+
+    internal double3 AxisY => _axisY;
+
+    internal double3 AxisZ => _axisZ;
+
     /// <summary>A draw's model transform relative to the camera, worked in double and narrowed for the GPU.</summary>
     /// <param name="toCamera">From the draw's Reference Frame into <see cref="Frame"/>; <see cref="FrameTransform.Identity"/> when they are the same.</param>
     /// <param name="position">The draw's origin in its frame, in metres.</param>

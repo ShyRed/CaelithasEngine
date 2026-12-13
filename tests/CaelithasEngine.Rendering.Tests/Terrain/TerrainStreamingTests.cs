@@ -1,0 +1,190 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CaelithasEngine.Rendering.Tests.Terrain;
+
+// Surface Chunk streaming into the Tile Pool, on the CPU: a real terrain Surface and real Generation threads, with a fake
+// only at the GPU edge, where Surface Chunks would be uploaded. Selection refines only where the children are resident,
+// so every Frame draws resident Nodes that never overlap; once streaming settles the view meets the error target. At most
+// 8 Surface Chunks integrate per Frame, and a full pool evicts the least recently used Node, never one in use or a root.
+public sealed class TerrainStreamingTests
+{
+    private const double Radius = 6_371_000;
+
+    [Fact]
+    public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target()
+    {
+        var surface = Surface();
+        var uploads = new RecordingUploads();
+        var options = new TerrainOptions { PixelError = 3, Threads = 4, Priority = ThreadPriority.Normal };
+        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 1500, pitch: -0.2);
+
+        var settled = 0;
+        var frames = 0;
+        var error = 0.0;
+        TerrainNode[] drawn = [];
+        Eventually.Until(
+            () =>
+            {
+                frames++;
+                streamer.BeginFrame();
+                drawn = streamer.Select(eye).ToArray();
+                streamer.EndFrame();
+
+                Assert.InRange(streamer.Stats.Integrated, 0, 8);
+                AssertDrawable(drawn, uploads);
+                settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == error ? settled + 1 : 0;
+                error = streamer.Stats.PixelError;
+                return settled == 3;
+            },
+            "streaming to settle");
+
+        var detail = eye.Detail(error, options.MaxLevel);
+        Assert.NotEmpty(drawn);
+        Assert.True(frames > 3, "Refining from the roots takes Frames.");
+        Assert.Equal(options.PixelError, error);
+        foreach (var node in drawn)
+        {
+            var bounds = CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node));
+            var shown = DetailView.NodeError(Radius, node.Node.Level) * detail.ProjectionScale / bounds.DistanceTo(eye.Position);
+            Assert.True(
+                shown <= error || node.CoarserEdges != NodeEdges.None || node.Node.Level == options.MaxLevel,
+                $"{node.Node} shows {shown:F2} px once streaming settled at {error:F2}.");
+        }
+
+        // As deep as selection by error alone goes in view: demoting Nodes out of view does not hold back those in it.
+        var deepest = new DetailSelector(8192).Select(surface, detail).ToArray()
+            .Where(n => InView(eye, CubeSphere.Bounds(n.Node, Radius, surface.Bounds(n.Node))))
+            .Max(n => n.Node.Level);
+        Assert.Equal(deepest, drawn.Max(n => n.Node.Level));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{frames} Frames, {streamer.Stats}, deepest level {deepest}");
+    }
+
+    [Fact]
+    public void A_full_Tile_Pool_coarsens_selection_and_evicts_the_least_recently_used_Node_never_one_in_use_or_a_root()
+    {
+        var surface = Surface();
+        var uploads = new RecordingUploads();
+        var options = new TerrainOptions { PixelError = 4, PoolSlots = 100, Threads = 4, Priority = ThreadPriority.Normal };
+        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var lastUse = new Dictionary<NodeId, int>();
+        var frame = 0;
+
+        // Two places on opposite sides of the body, visited in turn: each needs most of the pool.
+        foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.3, 0.8, 0.5)])
+        {
+            var eye = Eye(direction, altitude: 800, pitch: -0.3);
+            var settled = 0;
+            Eventually.Until(
+                () =>
+                {
+                    frame++;
+                    uploads.Overwritten.Clear();
+                    streamer.BeginFrame();
+                    var drawn = streamer.Select(eye).ToArray();
+                    streamer.EndFrame();
+
+                    AssertDrawable(drawn, uploads);
+                    foreach (var node in drawn)
+                    {
+                        lastUse[node.Node] = frame;
+                    }
+
+                    foreach (var evicted in uploads.Overwritten)
+                    {
+                        Assert.True(evicted.Level > 0, $"Root {evicted} was evicted.");
+                        Assert.NotEqual(frame, lastUse.GetValueOrDefault(evicted));
+                    }
+
+                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } ? settled + 1 : 0;
+                    return settled == 3;
+                },
+                "streaming to settle at " + direction);
+        }
+
+        Assert.True(streamer.Stats.Evicted > 0, $"Two far apart places should not fit 100 slots: {streamer.Stats}, {frame} Frames.");
+        Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 2);
+        Assert.Equal(100, streamer.Stats.Resident);
+        for (var face = 0; face < 6; face++)
+        {
+            Assert.True(streamer.IsResident(new NodeId(face, 0, 0, 0), out _));
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
+    }
+
+    // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.
+    internal static TerrainSurface Surface() => new TerrainGenerator().Generate(
+        new TerrainRecipe { Seed = new Seed(15), Radius = Radius, ContinentOctaves = 2, DetailOctaves = 2 },
+        new GenContext(new GenScratch(0)));
+
+    // A 60 degree, 16:9 camera at 180 px high, `altitude` above the ground, looking along the ground towards
+    // the body's +Y side, pitched down by `pitch` radians.
+    internal static TerrainEye Eye(double3 direction, double altitude, double pitch)
+    {
+        var up = Normalize(direction);
+        var east = Normalize(Cross(double3.UnitY, up));
+        if (double.IsNaN(east.X))
+        {
+            east = Normalize(Cross(double3.UnitX, up));
+        }
+
+        var north = Cross(up, east);
+        var forward = (north * Math.Cos(pitch)) + (up * Math.Sin(pitch));
+        var cameraUp = (up * Math.Cos(pitch)) - (north * Math.Sin(pitch));
+        var tanHalfHeight = Math.Tan(Math.PI / 6);
+        var ground = Surface().Sample(up).Height;
+        return new TerrainEye(up * (Radius + ground + altitude), east, cameraUp, forward * -1, tanHalfHeight * 16 / 9, tanHalfHeight, 180);
+    }
+
+    private static bool InView(TerrainEye eye, NodeBounds bounds) =>
+        eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, Radius - 10_000);
+
+    // Every drawn Node holds its own Surface Chunk, and no drawn Node covers another.
+    private static void AssertDrawable(TerrainNode[] drawn, RecordingUploads uploads)
+    {
+        var nodes = new HashSet<NodeId>();
+        foreach (var node in drawn)
+        {
+            Assert.Equal(node.Node, uploads.Slots[node.Slot]);
+            Assert.True(nodes.Add(node.Node), $"{node.Node} drawn twice.");
+        }
+
+        foreach (var node in drawn)
+        {
+            for (var at = node.Node; at.Level > 0;)
+            {
+                at = at.Parent;
+                Assert.False(nodes.Contains(at), $"{node.Node} and its ancestor {at} are both drawn.");
+            }
+        }
+    }
+
+    private static double3 Cross(double3 a, double3 b) =>
+        new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
+    private static double3 Normalize(double3 v) => v * (1 / Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z)));
+
+    // The GPU edge: which Node each slot was last given, and the Nodes overwritten this Frame.
+    private sealed class RecordingUploads : ITileUploads
+    {
+        public Dictionary<int, NodeId> Slots { get; } = [];
+
+        public List<NodeId> Overwritten { get; } = [];
+
+        public void Write(int slot, SurfaceChunk chunk)
+        {
+            if (Slots.TryGetValue(slot, out var old))
+            {
+                Overwritten.Add(old);
+            }
+
+            Slots[slot] = chunk.Node;
+        }
+    }
+}

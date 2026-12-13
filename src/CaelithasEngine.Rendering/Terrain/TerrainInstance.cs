@@ -1,0 +1,53 @@
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Rendering.Terrain;
+
+/// <summary>A terrain Surface the renderer draws in every View, streaming its Surface Chunks into a Tile Pool.</summary>
+/// <remarks>
+/// <para>
+/// Add one with <see cref="Renderer.AddTerrain"/>. Each Frame, every View selects the Surface's Nodes by screen-space
+/// error; a Node splits only once its four children are resident, so what is drawn is always resident, balanced and
+/// crack-free, and refines over a few Frames as Generation threads build the Surface Chunks it asks for. Out of view a
+/// Node stays whole. At most <see cref="TerrainOptions.MaxIntegrations"/> Surface Chunks are integrated per Frame, and a
+/// full Tile Pool evicts the least recently used Node that no View touched this Frame (docs/design/terrain-rendering.md).
+/// </para>
+/// <para>
+/// Owned by the main thread. <see cref="Centre"/>'s frame needs a path to each camera's frame through
+/// <see cref="Renderer.Frames"/>, unless the two are the same frame; its axes are the Surface's body-fixed axes.
+/// </para>
+/// </remarks>
+public sealed class TerrainInstance
+{
+    internal TerrainInstance(ISurface surface, UniversePosition centre, TerrainOptions options, TerrainStreamer streamer, TilePool pool)
+    {
+        Surface = surface;
+        Centre = centre;
+        Options = options;
+        Streamer = streamer;
+        Pool = pool;
+    }
+
+    /// <summary>The Surface it draws.</summary>
+    public ISurface Surface { get; }
+
+    /// <summary>The body's centre, in the body-fixed frame whose axes the Surface uses.</summary>
+    public UniversePosition Centre { get; set; }
+
+    /// <summary>How it streams and draws.</summary>
+    public TerrainOptions Options { get; }
+
+    /// <summary>Whether it is drawn at all; streaming pauses while it is not.</summary>
+    public bool Visible { get; set; } = true;
+
+    /// <summary>The wireframe Debug View: each triangle's edges drawn over the ground. Needs the device's
+    /// <c>fillModeNonSolid</c>; without it the ground is drawn as usual.</summary>
+    public bool Wireframe { get; set; }
+
+    /// <summary>What it streamed and drew in the last Frame.</summary>
+    public TerrainStats Stats => Streamer.Stats;
+
+    internal TerrainStreamer Streamer { get; }
+
+    internal TilePool Pool { get; }
+}

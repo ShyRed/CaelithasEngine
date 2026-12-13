@@ -1,0 +1,391 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Rendering.Terrain;
+
+// Where integrated Surface Chunks go: the Tile Pool's upload path on the GPU, a recording fake in tests.
+internal interface ITileUploads
+{
+    // Copies a Surface Chunk's vertices and normals for upload into a Tile Pool slot. The chunk is reused once this
+    // returns.
+    void Write(int slot, SurfaceChunk chunk);
+}
+
+// One Node to draw: its Tile Pool slot and the edges that face another level.
+internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges);
+
+// Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
+// (docs/design/terrain-rendering.md).
+// Each Frame: BeginFrame, Select once per View, EndFrame. Selection runs with this streamer as its gate: a Node that error
+// would split splits only if it is in view and its four children are resident; otherwise the missing children are
+// requested and the Node is drawn whole. So every drawn Node is resident, the drawn set is balanced with the selector's
+// edge flags, and a Node merging back is still resident: it was touched every Frame its children were drawn. EndFrame
+// cancels requests no View wanted, then integrates at most MaxIntegrations Surface Chunks into free slots or, once the
+// pool is full, into the least recently used one that no View touched this Frame. The six roots are never evicted.
+internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposable
+{
+    private const int NoSlot = -1;
+
+    // How many of its radii from the view a Node out of view may still split.
+    private const double NearRadii = 2;
+
+    // The pixel error's budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below
+    // the low share, refine back by Refine a Frame. Never finer than asked, nor coarser than MaxScale times it, which
+    // keeps 1080p at the default deep enough (TerrainOptions.PixelError). The band is wide enough that one step does not
+    // cross it: the Nodes wanted fall about in proportion to the error.
+    private const double HighShare = 0.9;
+    private const double LowShare = 0.6;
+    private const double Coarsen = 1.1;
+    private const double Refine = 1 / 1.05;
+    private const double MaxScale = 2;
+
+    private readonly ISurface _surface;
+    private readonly TerrainOptions _options;
+    private readonly ITileUploads _uploads;
+    private readonly DetailSelector _selector;
+    private readonly SurfaceChunkScheduler _scheduler;
+    private readonly double _ground;
+
+    private readonly Dictionary<NodeId, int> _resident;
+    private readonly NodeId[] _slotNode;
+    private readonly long[] _slotUsed;
+    private readonly NodeBounds[] _slotBounds;
+    private readonly double3[] _slotOrigin;
+    private readonly int[] _free;
+    private int _freeCount;
+
+    private readonly NodeId[] _pending;
+    private readonly long[] _pendingWanted;
+    private int _pendingCount;
+
+    private TerrainNode[] _drawn = new TerrainNode[256];
+    private TerrainEye _eye;
+    private long _frame;
+    private int _touched;
+    private int _touchedBefore;
+    private int _selected;
+    private int _drawnTotal;
+    private int _integrated;
+    private long _evicted;
+    private long _dropped;
+    private double _scale = 1;
+    private bool _disposed;
+
+    public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, TimeProvider? time = null, ILogger? logger = null)
+    {
+        _surface = surface;
+        _options = options;
+        _uploads = uploads;
+        var slots = options.PoolSlots;
+        _resident = new Dictionary<NodeId, int>(slots);
+        _slotNode = new NodeId[slots];
+        _slotUsed = new long[slots];
+        _slotBounds = new NodeBounds[slots];
+        _slotOrigin = new double3[slots];
+        _free = new int[slots];
+        for (var i = slots - 1; i >= 0; i--)
+        {
+            _free[_freeCount++] = i;
+        }
+
+        _pending = new NodeId[options.Chunks];
+        _pendingWanted = new long[options.Chunks];
+
+        // Room for a whole-sphere selection at the finest error: four times the pool, as the selector's bounds cache keeps
+        // four times its capacity.
+        _selector = new DetailSelector(Math.Max(4096, slots * 4));
+
+        // The horizon is that of the lowest ground any root admits: conservative wherever the ground is higher.
+        _ground = double.PositiveInfinity;
+        for (var face = 0; face < 6; face++)
+        {
+            _ground = Math.Min(_ground, surface.Radius + surface.Bounds(new NodeId(face, 0, 0, 0)).Min);
+        }
+
+        _scheduler = new SurfaceChunkScheduler(
+            surface,
+            new SurfaceChunkOptions
+            {
+                Chunks = options.Chunks,
+                Threads = options.Threads,
+                Priority = options.Priority,
+                MaxIntegrations = options.MaxIntegrations,
+                IntegrationBudget = TimeSpan.FromMilliseconds(1),
+            },
+            time,
+            logger);
+    }
+
+    public ISurface Surface => _surface;
+
+    public TerrainStats Stats => new(_selected, _drawnTotal, _resident.Count, _scheduler.Requested, _integrated, _evicted, _dropped, PixelError);
+
+    // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
+    public double PixelError => _options.PixelError * _scale;
+
+    // The body-fixed point a slot's vertices are relative to.
+    public double3 OriginOf(int slot) => _slotOrigin[slot];
+
+    // Whether a Node is in the Tile Pool, and in which slot.
+    public bool IsResident(NodeId node, out int slot) => _resident.TryGetValue(node, out slot);
+
+    [HotPath]
+    public void BeginFrame()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _frame++;
+        _touchedBefore = _touched;
+        _touched = 0;
+        _selected = 0;
+        _drawnTotal = 0;
+        _integrated = 0;
+    }
+
+    // Selects one View's Nodes and returns those to draw: resident and in view. Valid until the next call.
+    [HotPath]
+    public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye)
+    {
+        _eye = eye;
+        var detail = eye.Detail(PixelError, _options.MaxLevel);
+        var selected = _selector.Select(_surface, detail, this);
+        if (_drawn.Length < selected.Length)
+        {
+            Grow(selected.Length);
+        }
+
+        var count = 0;
+        foreach (var node in selected)
+        {
+            if (!_resident.TryGetValue(node.Node, out var slot))
+            {
+                // A root not yet loaded, or a Node evicted under a full pool: drawn once it arrives.
+                Want(node.Node, 0);
+                continue;
+            }
+
+            Touch(slot);
+            var bounds = _slotBounds[slot];
+            if (eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
+            {
+                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges);
+            }
+        }
+
+        _selected += selected.Length;
+        _drawnTotal += count;
+        return _drawn.AsSpan(0, count);
+    }
+
+    // After every View: cancels what no View wanted this Frame, then integrates unless told to wait, as while the Tile
+    // Pool still holds uploads no Frame has recorded.
+    [HotPath]
+    public void EndFrame(bool integrate = true)
+    {
+        for (var i = _pendingCount - 1; i >= 0; i--)
+        {
+            if (_pendingWanted[i] != _frame)
+            {
+                _scheduler.Cancel(_pending[i]);
+                RemovePending(i);
+            }
+        }
+
+        _integrated = integrate ? _scheduler.Integrate(this) : 0;
+
+        // What the Views keep and want against the pool: coarsen while it runs short, refine back once it has room.
+        var used = _touched + _pendingCount;
+        if (used > _options.PoolSlots * HighShare)
+        {
+            _scale = Math.Min(_scale * Coarsen, MaxScale);
+        }
+        else if (used < _options.PoolSlots * LowShare)
+        {
+            _scale = Math.Max(_scale * Refine, 1);
+        }
+    }
+
+    // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
+    [HotPath]
+    public bool MaySplit(NodeId node, in NodeBounds bounds)
+    {
+        // Out of view, a Node stays whole, unless it is within its own size of the view: balancing lets a Node split
+        // only beside same-level Nodes, so the levels must ramp down around what is in view.
+        var margin = bounds.Radius * NearRadii;
+        if (!_eye.InFrustum(bounds.Centre, margin) || _eye.BelowHorizon(bounds.Centre, margin, _ground))
+        {
+            return false;
+        }
+
+        // Nearer and coarser first: the inverse of the children's screen-space error, up to a constant.
+        var priority = bounds.DistanceTo(_eye.Position) / DetailView.NodeError(_surface.Radius, node.Level + 1);
+
+        // A split Node stays resident, drawn again the moment its children merge back; one not yet loaded is wanted
+        // first, as a root is before anything below it.
+        if (_resident.TryGetValue(node, out var own))
+        {
+            Touch(own);
+        }
+        else
+        {
+            Want(node, priority * 0.5);
+        }
+
+        var all = true;
+        for (var c = 0; c < 4; c++)
+        {
+            var child = node.Child(c);
+            if (_resident.TryGetValue(child, out var slot))
+            {
+                // Kept while its siblings load.
+                Touch(slot);
+            }
+            else
+            {
+                all = false;
+                Want(child, priority);
+            }
+        }
+
+        return all;
+    }
+
+    // Integration: a built Surface Chunk into a free slot, else the least recently used one no View touched this Frame.
+    [HotPath]
+    public void Integrate(SurfaceChunk chunk)
+    {
+        var node = chunk.Node;
+        for (var i = 0; i < _pendingCount; i++)
+        {
+            if (_pending[i] == node)
+            {
+                RemovePending(i);
+                break;
+            }
+        }
+
+        var slot = TakeSlot();
+        if (slot == NoSlot)
+        {
+            _dropped++;
+            return;
+        }
+
+        _resident.Add(node, slot);
+        _slotNode[slot] = node;
+        _slotUsed[slot] = _frame;
+        _slotOrigin[slot] = chunk.Origin;
+        _slotBounds[slot] = BoundsOf(chunk);
+        _uploads.Write(slot, chunk);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _scheduler.Dispose();
+    }
+
+    // The tightest sphere around the box of the chunk's own vertices, about its origin.
+    private static NodeBounds BoundsOf(SurfaceChunk chunk)
+    {
+        var vertices = chunk.Vertices;
+        var min = new float3(float.MaxValue);
+        var max = new float3(float.MinValue);
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            var row = vertices.Slice(SurfaceChunk.IndexOf(0, j), SurfaceChunk.Samples);
+            foreach (var v in row)
+            {
+                min = new float3(MathF.Min(min.X, v.X), MathF.Min(min.Y, v.Y), MathF.Min(min.Z, v.Z));
+                max = new float3(MathF.Max(max.X, v.X), MathF.Max(max.Y, v.Y), MathF.Max(max.Z, v.Z));
+            }
+        }
+
+        var centre = new double3((min.X + (double)max.X) * 0.5, (min.Y + (double)max.Y) * 0.5, (min.Z + (double)max.Z) * 0.5);
+        var half = new double3(max.X - (double)min.X, max.Y - (double)min.Y, max.Z - (double)min.Z) * 0.5;
+        return new NodeBounds(chunk.Origin + centre, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)));
+    }
+
+    private void Grow(int nodes) => _drawn = new TerrainNode[nodes * 2];
+
+    private void Touch(int slot)
+    {
+        if (_slotUsed[slot] != _frame)
+        {
+            _slotUsed[slot] = _frame;
+            _touched++;
+        }
+    }
+
+    // Requests a Node, or keeps a pending request alive at a new priority. New requests stop while the pool could not
+    // take them without evicting a Node in use.
+    private void Want(NodeId node, double priority)
+    {
+        if (_scheduler.IsRequested(node))
+        {
+            for (var i = 0; i < _pendingCount; i++)
+            {
+                if (_pending[i] == node)
+                {
+                    _pendingWanted[i] = _frame;
+                    break;
+                }
+            }
+
+            _scheduler.Request(node, priority);
+            return;
+        }
+
+        if (_pendingCount == _pending.Length || _pendingCount + Math.Max(_touched, _touchedBefore) >= _options.PoolSlots)
+        {
+            return;
+        }
+
+        if (_scheduler.Request(node, priority))
+        {
+            _pending[_pendingCount] = node;
+            _pendingWanted[_pendingCount] = _frame;
+            _pendingCount++;
+        }
+    }
+
+    private void RemovePending(int i)
+    {
+        _pendingCount--;
+        _pending[i] = _pending[_pendingCount];
+        _pendingWanted[i] = _pendingWanted[_pendingCount];
+    }
+
+    private int TakeSlot()
+    {
+        if (_freeCount > 0)
+        {
+            return _free[--_freeCount];
+        }
+
+        var victim = NoSlot;
+        var oldest = _frame;
+        for (var slot = 0; slot < _slotNode.Length; slot++)
+        {
+            if (_slotUsed[slot] < oldest && _slotNode[slot].Level > 0)
+            {
+                oldest = _slotUsed[slot];
+                victim = slot;
+            }
+        }
+
+        if (victim != NoSlot)
+        {
+            _resident.Remove(_slotNode[victim]);
+            _evicted++;
+        }
+
+        return victim;
+    }
+}
