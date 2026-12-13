@@ -86,7 +86,8 @@ public sealed partial class GltfFuzzTests
             uri => GltfImporter.Resolve(AssetName.Parse("fuzz/model.gltf"), uri),
             output,
             MaxDecodedBytes,
-            MaxElements);
+            MaxElements,
+            static (_, bytes, _) => bytes.ToArray()); // as the nightly target: the reader, not stb_image
         return output.Assets;
     }
 

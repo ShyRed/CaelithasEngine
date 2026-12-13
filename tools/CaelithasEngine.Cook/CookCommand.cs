@@ -14,10 +14,11 @@ namespace CaelithasEngine.Cook;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A source is every file in the folder except files named <c>provenance*</c> or <c>cook.lock.json</c> at any depth, as
-/// <c>NoticeTests</c> skips them, and the licence texts the root <c>provenance.json</c> lists (kind <c>licence</c>,
+/// A source is every file in the folder except files named <c>provenance*</c>, <c>cook.lock.json</c> or
+/// <c>cook.settings.json</c> at any depth, as <c>NoticeTests</c> skips them, and the licence texts the root <c>provenance.json</c> lists (kind <c>licence</c>,
 /// which ship as notices). The Pack must be outside the folder. Each source needs a Provenance entry and an importer
-/// for its extension. Its import is keyed in the Asset Cache by the importer's id and version, its Asset name, the
+/// for its extension. The root <c>cook.settings.json</c> may give a source an importer option, such as a texture's kind.
+/// Its import is keyed in the Asset Cache by the importer's id and version, its Asset name, the
 /// importer's settings and the SHA-256 of its content, so an unchanged source is never imported twice.
 /// </para>
 /// <para>
@@ -48,7 +49,7 @@ public static class CookCommand
     private const int BadUsage = 2;
 
     // The layout of an import's Asset Cache entry (WriteEntry); bump it when that layout changes, so old entries miss.
-    private const int EntryFormatVersion = 1;
+    private const int EntryFormatVersion = 2;
 
     /// <summary>Runs Cook with <paramref name="args"/>, writing what it does and every problem to <paramref name="output"/>.</summary>
     /// <param name="args">The source folder, then the options in <see cref="Usage"/>.</param>
@@ -169,8 +170,7 @@ public static class CookCommand
         }
 
         var sources = FindSources(options.Sources, importers, problems, out var present, (path, sha256) =>
-            cookLock.Sources.FirstOrDefault(s => s.Path == path && s.Sha256 == sha256)?.Dependencies?
-                .Select(d => AssetName.TryParse(d, out var name) ? name : default).Where(n => n.Value.Length > 0).ToArray());
+            cookLock.Sources.FirstOrDefault(s => s.Path == path && s.Sha256 == sha256));
         var byPath = new Dictionary<string, CookLockSource>(StringComparer.Ordinal);
         foreach (var entry in cookLock.Sources)
         {
@@ -260,13 +260,14 @@ public static class CookCommand
         }
     }
 
-    // A source's key covers its dependencies' content; with only a Git LFS pointer, its dependencies come from the lock.
+    // A source's key covers its dependencies' content and the options other sources give it; with only a Git LFS
+    // pointer, a source's dependencies and the options it gives come from the lock.
     private static List<Source> FindSources(
         string folder,
         ImporterSet importers,
         List<string> problems,
         out HashSet<string> present,
-        Func<string, string, IReadOnlyList<AssetName>?>? lockedDependencies = null)
+        Func<string, string, CookLockSource?>? locked = null)
     {
         present = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(folder))
@@ -285,8 +286,11 @@ public static class CookCommand
             }
         }
 
+        var optionsPath = Path.Combine(folder, CookSettingsFile.FileName);
+        var options = (File.Exists(optionsPath) ? SourceFiles.ReadJson(optionsPath, CookJson.Default.CookSettingsFile)?.Options : null)
+            ?? new Dictionary<string, string>();
         var sources = new List<Source>();
-        var found = new List<(AssetName Name, IImporter Importer, string Sha256, byte[]? Content)>();
+        var found = new List<(AssetName Name, IImporter Importer, string Sha256, byte[]? Content, string Settings)>();
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/'))
             .Where(path => !IsCookFile(path))
@@ -325,18 +329,42 @@ public static class CookCommand
                 continue;
             }
 
-            found.Add((name, importer, sha256, read.Content));
+            string settings;
+            try
+            {
+                settings = options.TryGetValue(path, out var option) ? importer.Settings(name, option) : importer.Settings(name);
+            }
+            catch (InvalidDataException exception)
+            {
+                problems.Add($"{path}: its option in {CookSettingsFile.FileName} is refused: {exception.Message}");
+                continue;
+            }
+
+            found.Add((name, importer, sha256, read.Content, settings));
         }
 
         var byName = found.ToDictionary(f => f.Name, f => (f.Sha256, f.Content));
-        foreach (var (name, importer, sha256, content) in found)
+        var reads = new List<(AssetName Name, IImporter Importer, string Sha256, byte[]? Content, string Settings, IReadOnlyList<AssetName> Dependencies, IReadOnlyDictionary<AssetName, string> Gives)>();
+        var given = new Dictionary<AssetName, (string Choice, AssetName By)>();
+        foreach (var (name, importer, sha256, content, settings) in found)
         {
             IReadOnlyList<AssetName> dependencies;
+            IReadOnlyDictionary<AssetName, string> gives;
             try
             {
-                dependencies = content is not null
-                    ? importer.FindDependencies(new ImportSource(name, content))
-                    : lockedDependencies?.Invoke(name.Value, sha256) ?? [];
+                if (content is not null)
+                {
+                    var source = new ImportSource(name, content, settings);
+                    dependencies = importer.FindDependencies(source);
+                    gives = importer.FindOptions(source);
+                }
+                else
+                {
+                    var entry = locked?.Invoke(name.Value, sha256);
+                    dependencies = [.. (entry?.Dependencies ?? []).Select(d => AssetName.TryParse(d, out var n) ? n : default).Where(n => n.Value.Length > 0)];
+                    gives = (entry?.Options ?? new Dictionary<string, string>())
+                        .Where(o => AssetName.TryParse(o.Key, out _)).ToDictionary(o => AssetName.Parse(o.Key), o => o.Value);
+                }
             }
             catch (InvalidDataException exception)
             {
@@ -344,7 +372,45 @@ public static class CookCommand
                 continue;
             }
 
-            var settings = importer.Settings(name);
+            foreach (var (target, choice) in gives.OrderBy(g => g.Key.Value, StringComparer.Ordinal))
+            {
+                if (!given.TryAdd(target, (choice, name)) && given[target].Choice != choice)
+                {
+                    problems.Add($"{target}: {given[target].By} cooks it as '{given[target].Choice}' and {name} as '{choice}'; give each its own file");
+                }
+            }
+
+            reads.Add((name, importer, sha256, content, settings, dependencies, gives));
+        }
+
+        var settingsOf = found.ToDictionary(f => f.Name, f => f.Settings);
+        foreach (var (target, (choice, by)) in given)
+        {
+            var source = found.Find(f => f.Name == target);
+            if (source.Importer is null)
+            {
+                problems.Add($"{by}: uses {target}, which is not a source in the folder");
+            }
+            else if (options.TryGetValue(target.Value, out var option) && option != choice)
+            {
+                problems.Add($"{target}: {by} cooks it as '{choice}', but {CookSettingsFile.FileName} gives it '{option}'");
+            }
+            else
+            {
+                try
+                {
+                    settingsOf[target] = source.Importer.Settings(target, choice);
+                }
+                catch (InvalidDataException exception)
+                {
+                    problems.Add($"{target}: {by} gives it the option '{choice}', which is refused: {exception.Message}");
+                }
+            }
+        }
+
+        foreach (var (name, importer, sha256, content, _, dependencies, gives) in reads)
+        {
+            var settings = settingsOf[name];
             using var key = new AssetCacheKeyBuilder(AssetCacheSection.Imported, importer.Id, importer.Version);
             key.Add(EntryFormatVersion).Add(name.Value).Add(settings).AddBytes(Convert.FromHexString(sha256));
             var missing = false;
@@ -362,18 +428,26 @@ public static class CookCommand
 
             if (!missing)
             {
-                sources.Add(new Source(name, sha256, content, importer, settings, key.Build(), dependencies, byName));
+                sources.Add(new Source(name, sha256, content, importer, settings, key.Build(), dependencies, gives, byName));
+            }
+        }
+
+        foreach (var path in options.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!present.Contains(path))
+            {
+                problems.Add($"{path}: {CookSettingsFile.FileName} gives it an option, but it is not a source");
             }
         }
 
         return sources;
     }
 
-    // Provenance files and Cook Locks at any depth are Cook's own, as NoticeTests treats them; only the root's are read.
+    // Provenance files, Cook Locks and Cook settings at any depth are Cook's own, as NoticeTests treats them; only the root's are read.
     private static bool IsCookFile(string path)
     {
         var name = path[(path.LastIndexOf('/') + 1)..];
-        return name.StartsWith("provenance", StringComparison.Ordinal) || name == CookLock.FileName;
+        return name.StartsWith("provenance", StringComparison.Ordinal) || name is CookLock.FileName or CookSettingsFile.FileName;
     }
 
     private static bool WritePack(string path, IEnumerable<CookedAsset> assets)
@@ -449,13 +523,14 @@ public static class CookCommand
         asset.Name.Value,
         CompressionText(asset.Compression),
         asset.Content.Length,
-        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))));
+        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))),
+        asset.Info);
 
     private static string CompressionText(PackCompression compression) => compression == PackCompression.Stored ? "stored" : "zstandard";
 
     private static string HashText(UInt128 hash) => hash.ToString("x32", CultureInfo.InvariantCulture);
 
-    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length and bytes.
+    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length, bytes and info (empty for none).
     private static byte[] WriteEntry(IReadOnlyList<CookedAsset> assets)
     {
         using var stream = new MemoryStream();
@@ -468,6 +543,7 @@ public static class CookCommand
                 writer.Write((byte)asset.Compression);
                 writer.Write(asset.Content.Length);
                 writer.Write(asset.Content);
+                writer.Write(asset.Info ?? string.Empty);
             }
         }
 
@@ -499,7 +575,8 @@ public static class CookCommand
                     return false;
                 }
 
-                list.Add(new CookedAsset(assetName, content, compression));
+                var info = reader.ReadString();
+                list.Add(new CookedAsset(assetName, content, compression, info.Length == 0 ? null : info));
             }
 
             return reader.BaseStream.Position == entry.Length;
@@ -598,16 +675,18 @@ public static class CookCommand
         string Settings,
         AssetCacheKey Key,
         IReadOnlyList<AssetName> Dependencies,
+        IReadOnlyDictionary<AssetName, string> Gives,
         IReadOnlyDictionary<AssetName, (string Sha256, byte[]? Content)> All)
     {
         public CookLockSource ToLock(IReadOnlyList<CookLockOutput> outputs) =>
             new(Name.Value, Sha256, Importer.Id, Importer.Version, Settings, Key.HashText, outputs)
             {
                 Dependencies = Dependencies.Count == 0 ? null : Dependencies.Select(d => d.Value).ToArray(),
+                Options = Gives.Count == 0 ? null : new SortedDictionary<string, string>(Gives.ToDictionary(g => g.Key.Value, g => g.Value), StringComparer.Ordinal),
             };
 
         // Cooking refuses Git LFS pointers before it imports, so every content here is real.
-        public ImportSource ToImportSource() => new(Name, Content)
+        public ImportSource ToImportSource() => new(Name, Content, Settings)
         {
             Dependencies = Dependencies.ToDictionary(d => d, d => (ReadOnlyMemory<byte>)All[d].Content),
         };

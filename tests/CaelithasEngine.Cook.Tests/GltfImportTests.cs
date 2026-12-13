@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CaelithasEngine.Core.Assets;
 
@@ -11,17 +12,16 @@ namespace CaelithasEngine.Cook.Tests;
 [Collection(SerialTests.Name)]
 public sealed class GltfImportTests
 {
-    // A GLB cooks into one mesh, with node transforms applied, and its embedded images, stored as they are. The
-    // material keeps its factors and names its texture by the embedded image's Asset name.
+    // A GLB cooks into one mesh, with node transforms applied, and its embedded image into a texture, stored. The
+    // material keeps its factors and names its texture by the texture's Asset name.
     [Fact]
     public void Import_TexturedGlb_CooksTransformedMeshMaterialAndEmbeddedImage()
     {
         var assets = GltfModels.Import("props/tri.glb", GltfModels.Glb(GltfModels.Triangle(), GltfModels.TriangleBin()));
 
-        Assert.Equal(["props/tri.image0.png", "props/tri.mesh"], assets.Select(a => a.Name.Value).Order(StringComparer.Ordinal));
-        var image = assets.Single(a => a.Name.Value == "props/tri.image0.png");
-        Assert.Equal(GltfModels.Png, image.Content);
-        Assert.Equal(PackCompression.Stored, image.Compression);
+        Assert.Equal(["props/tri.image0.ktx2", "props/tri.mesh"], assets.Select(a => a.Name.Value).Order(StringComparer.Ordinal));
+        var image = assets.Single(a => a.Name.Value == "props/tri.image0.ktx2");
+        Assert.Equal(("Bc7Srgb, 1 x 1, 1 levels", PackCompression.Stored), (image.Info, image.Compression));
         var (file, header) = GltfModels.Mesh(assets);
         Assert.Equal((3, 3, 1, 1), (header.VertexCount, header.IndexCount, header.SubmeshCount, header.MeshletCount));
         Assert.Equal(new Vector3(10, 0, 0), header.BoundsMin);
@@ -34,8 +34,26 @@ public sealed class GltfImportTests
         Assert.Equal(new Vector4(1, 1, 1, 1), material.Emissive);
         Assert.Equal((0f, 1f), (material.Metallic, material.Roughness));
         var texture = MeshFile.Textures(file, header)[material.BaseColorTexture.Texture];
-        Assert.Equal("props/tri.image0.png", Encoding.ASCII.GetString(MeshFile.TextureName(file, header, texture)));
+        Assert.Equal("props/tri.image0.ktx2", Encoding.ASCII.GetString(MeshFile.TextureName(file, header, texture)));
         Assert.Equal(-1, material.NormalTexture.Texture);
+    }
+
+    // The material slot that uses an embedded image decides how it cooks, whatever else would: base colour and
+    // emissive are sRGB colour, a normal map BC5, metallic-roughness and occlusion linear data.
+    [Theory]
+    [InlineData("materials[0].emissiveTexture={\"index\":0}", "Bc7Srgb")]
+    [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture=null;materials[0].normalTexture={\"index\":0}", "Bc5Unorm")]
+    [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture=null;materials[0].occlusionTexture={\"index\":0}", "Bc7Unorm")]
+    [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture=null;materials[0].pbrMetallicRoughness.metallicRoughnessTexture={\"index\":0}", "Bc7Unorm")]
+    [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture=null", "Bc7Srgb")] // a texture no material uses still cooks, as colour
+    public void Import_EmbeddedImage_CooksAsTheSlotThatUsesIt(string changes, string format)
+    {
+        var json = GltfModels.Triangle();
+        Change(json, changes);
+
+        var assets = GltfModels.Import("props/tri.glb", GltfModels.Glb(json, GltfModels.TriangleBin()));
+
+        Assert.StartsWith(format + ",", assets.Single(a => a.Name.Value == "props/tri.image0.ktx2").Info, StringComparison.Ordinal);
     }
 
     // A model that breaks the spec, needs what the importer lacks, or could read out of bounds is refused with a
@@ -47,7 +65,7 @@ public sealed class GltfImportTests
     [InlineData("extensionsUsed=[\"KHR_lights_punctual\"];extensionsRequired=[\"KHR_lights_punctual\"]", "'KHR_lights_punctual', which is not supported")]
     [InlineData("extensionsRequired=[\"KHR_texture_transform\"]", "extensionsUsed does not list")]
     [InlineData("buffers[0].byteLength=0", "at least 1")]
-    [InlineData("buffers[0].byteLength=4096", "its data holds 116 bytes")]
+    [InlineData("buffers[0].byteLength=4096", "its data holds 176 bytes")]
     [InlineData("buffers[0].uri=\"data:application/octet-stream;base64,@@@@\"", "not valid base64")]
     [InlineData("buffers[0].uri=\"https://example.com/a.bin\"", "not a relative URI")]
     [InlineData("buffers[0].uri=\"../../a.bin\"", "leaves the source folder")]
@@ -68,7 +86,7 @@ public sealed class GltfImportTests
     [InlineData("bufferViews[0].byteStride=8", "less than its 12-byte elements")]
     [InlineData("accessors[2].sparse={\"count\":4,\"indices\":{\"bufferView\":3,\"componentType\":5123},\"values\":{\"bufferView\":2}}", "sparse.count is 4")]
     [InlineData("accessors[2].sparse={\"count\":2,\"indices\":{\"bufferView\":3,\"componentType\":5126},\"values\":{\"bufferView\":2}}", "componentType 5126")]
-    [InlineData("accessors[2].sparse={\"count\":3,\"indices\":{\"bufferView\":3,\"componentType\":5123},\"values\":{\"bufferView\":4}}", "runs past its view")]
+    [InlineData("accessors[2].sparse={\"count\":3,\"indices\":{\"bufferView\":3,\"componentType\":5123},\"values\":{\"bufferView\":3}}", "runs past its view")]
     [InlineData("accessors[2].sparse={\"count\":2,\"indices\":{\"bufferView\":2,\"componentType\":5123},\"values\":{\"bufferView\":2}}", "increase strictly")] // indices 0, 0
     [InlineData("accessors[2].sparse={\"count\":1,\"indices\":{\"bufferView\":0,\"componentType\":5125,\"byteOffset\":12},\"values\":{\"bufferView\":2}}", "stay below 3")] // 1.0f as an index
     [InlineData("accessors[3].type=\"VEC3\";accessors[3].count=1", "indices must be an unnormalized SCALAR")]
@@ -105,14 +123,12 @@ public sealed class GltfImportTests
     [InlineData("accessors[3].bufferView=1;accessors[3].componentType=5125", "has index 1065353216")] // the normals' 1.0f as an index
     [InlineData("meshes[0].primitives[0].indices=null;accessors[0].count=2;accessors[1].count=2;accessors[2].count=2", "not a whole number of triangles")]
     [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture.texCoord=2", "TEXCOORD_2")]
+    [InlineData("materials[0].normalTexture={\"index\":0}", "images[0] is colour for materials[0].pbrMetallicRoughness.baseColorTexture and a normal map for materials[0].normalTexture")]
+    [InlineData("bufferViews[4].byteLength=20", "images[0] can't be cooked")] // a cut-off PNG
     public void Import_DamagedOrUnsupportedModel_IsRefusedWithAReason(string changes, string reason)
     {
         var json = GltfModels.Triangle();
-        foreach (var change in Regex.Split(changes, @";(?=[a-zA-Z]+[\[.=])"))
-        {
-            var equals = change.IndexOf('=', StringComparison.Ordinal);
-            GltfModels.Set(json, change[..equals], change[(equals + 1)..]);
-        }
+        Change(json, changes);
 
         var model = GltfModels.Glb(json, GltfModels.TriangleBin());
         var exception = Assert.Throws<InvalidDataException>(() => GltfModels.Import("props/tri.glb", model));
@@ -205,19 +221,25 @@ public sealed class GltfImportTests
         Assert.Equal(GltfModels.Mesh(plain).File, GltfModels.Mesh(compressed).File);
     }
 
-    // KHR_texture_basisu's KTX2 image is the one a material names, not the PNG fallback: the texture importer
-    // transcodes it to BC7. The KTX2 bytes ship as they are until it can be handed embedded images.
+    // KHR_texture_basisu's KTX2 image is the one a material names, transcoded to BC7; the PNG fallback is not cooked.
     [Fact]
-    public void Import_TextureWithBasisu_MaterialNamesTheKtx2Image()
+    public void Import_TextureWithBasisu_CooksAndNamesTheKtx2Image()
     {
         var json = GltfModels.Triangle();
+        var bin = GltfModels.TriangleBin().ToList();
+        bin.AddRange(new byte[(4 - (bin.Count % 4)) % 4]);
+        var at = bin.Count;
+        bin.AddRange(TextureImporterTests.Uastc([.. Enumerable.Repeat((byte)200, 4 * 4 * 4)], 4, 4));
         GltfModels.Set(json, "extensionsUsed", "[\"KHR_texture_basisu\"]");
         GltfModels.Set(json, "textures[0].extensions", "{\"KHR_texture_basisu\":{\"source\":1}}");
-        GltfModels.Set(json, "images", "[{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"bufferView\":4,\"mimeType\":\"image/ktx2\"}]");
+        GltfModels.Set(json, "images", "[{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"bufferView\":5,\"mimeType\":\"image/ktx2\"}]");
+        json["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = at, ["byteLength"] = bin.Count - at });
+        GltfModels.Set(json, "buffers[0].byteLength", $"{bin.Count}");
 
-        var assets = GltfModels.Import("props/tri.glb", GltfModels.Glb(json, GltfModels.TriangleBin()));
+        var assets = GltfModels.Import("props/tri.glb", GltfModels.Glb(json, bin.ToArray()));
 
-        Assert.Contains(assets, a => a.Name.Value == "props/tri.image1.ktx2");
+        Assert.Equal(["props/tri.image1.ktx2", "props/tri.mesh"], assets.Select(a => a.Name.Value).Order(StringComparer.Ordinal));
+        Assert.StartsWith("Bc7Srgb, 4 x 4", assets[0].Name.Value == "props/tri.mesh" ? assets[1].Info : assets[0].Info, StringComparison.Ordinal);
         var (file, header) = GltfModels.Mesh(assets);
         var texture = MeshFile.Textures(file, header)[MeshFile.Materials(file, header)[0].BaseColorTexture.Texture];
         Assert.Equal("props/tri.image1.ktx2", Encoding.ASCII.GetString(MeshFile.TextureName(file, header, texture)));
@@ -265,5 +287,15 @@ public sealed class GltfImportTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.True(allocated < 16 * 1024, $"Reading allocated {allocated} bytes.");
+    }
+
+    // Applies "path=json" changes to a model; ';' separates several.
+    private static void Change(JsonNode json, string changes)
+    {
+        foreach (var change in Regex.Split(changes, @";(?=[a-zA-Z]+[\[.=])"))
+        {
+            var equals = change.IndexOf('=', StringComparison.Ordinal);
+            GltfModels.Set(json, change[..equals], change[(equals + 1)..]);
+        }
     }
 }

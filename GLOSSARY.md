@@ -121,7 +121,7 @@ What turns one source file into cooked Assets, such as a PNG into a KTX2 texture
 _Avoid_: converter, processor
 
 **Cook Lock**:
-`cook.lock.json`, committed beside a folder of sources: each source's content hash, Importer, version and key, and its cooked outputs. `Cook --check` compares the sources with it.
+`cook.lock.json`, committed beside a folder of sources: each source's content hash, Importer, version and key, and its cooked outputs with what the Importer reports about each (a texture's format, a sound's channel layout and length). `Cook --check` compares the sources with it.
 _Avoid_: import manifest, `.import` file
 
 **Cooked Mesh**:
@@ -135,6 +135,9 @@ _Avoid_: primitive (glTF's word for its source), section, mesh part
 **Meshlet**:
 A small cluster of a Cooked Mesh's triangles, at most 64 vertices and 124 triangles, with a bounding sphere and a normal cone, so the GPU can cull it on its own.
 _Avoid_: cluster (alone), chunk (Surface Chunks are terrain)
+**Texture Kind**:
+What a texture source holds, read from its name, or set in `cook.settings.json` or by the glTF material slot that uses it: sRGB colour, linear data (roughness, ambient occlusion), a normal map (OpenGL style, or DirectX style with green flipped), or HDR. It decides the mips, the block format (BC7, BC5 or BC6H) and the colour space.
+_Avoid_: texture type, usage, preset
 
 **Provenance**:
 The record of where a shipped Asset came from: author, source, licence, changes, and whether AI made it.

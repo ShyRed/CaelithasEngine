@@ -12,7 +12,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Names | `AssetName` = lower-case path-like string, matched exactly on every OS; one load per name | Stable in saves and Recipes |
 | Sources | Loose files (dev), Packs (ship), Generator (`gen:` names) | One lookup path for all three |
 | Engine Assets | Embedded resources in the package, overridable by a loose file ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)) | Nothing to copy, nothing to lose |
-| Mesh format | glTF 2.0 / .glb sources, read by our own reader in `Cook` and cooked to a `.mesh` (`MeshFile`); extensions in [asset-cook.md](asset-cook.md#gltf-importer) | glTF is the common interchange format; our reader bounds-checks untrusted bytes and is fuzzed, and the game loads only the cooked mesh |
+| Mesh format | glTF 2.0 / .glb sources, read by our own reader in `Cook` and cooked to a `.mesh` (`MeshFile`); extensions in [gltf-import.md](gltf-import.md) | glTF is the common interchange format; our reader bounds-checks untrusted bytes and is fuzzed, and the game loads only the cooked mesh |
 | Texture format | KTX2 (zstd, BC7/BC5/BC6H) cooked by bc7enc_rdo; PNG/JPEG/HDR import via Stb. EXR not in v1 | Desktop GPUs all do BC ([rendering.md](rendering.md)) |
 | Audio format | WAV, Ogg Vorbis (NVorbis, AOT-safe), Opus. FLAC not in v1 | Small managed decoders, permissive licences |
 | Fonts | Static TTF/OTF, rasterised by Dear ImGui's stb_truetype | No natives to ship; FreeType's hinting is not needed at 18 px and up ([ui-kit.md](ui-kit.md#fonts-and-scale)) |

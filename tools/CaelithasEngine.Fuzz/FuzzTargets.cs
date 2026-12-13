@@ -27,7 +27,7 @@ internal static class FuzzTargets
     // The gltf-accessors target's model: a sparse, textured triangle whose buffer, accessors.bin, is the input.
     private static readonly byte[] AccessorModel = ReadResource("gltf-accessors.gltf");
 
-    public static IEnumerable<string> Names => ["pack", "ktx2", "mesh", "glb", "gltf", "gltf-accessors"];
+    public static IEnumerable<string> Names => ["pack", "ktx2", "ogg", "mesh", "glb", "gltf", "gltf-accessors"];
 
     public static bool TryGet(string name, [NotNullWhen(true)] out FuzzTarget? target)
     {
@@ -35,6 +35,7 @@ internal static class FuzzTargets
         {
             "pack" => PackTableOfContents,
             "ktx2" => Ktx2Header,
+            "ogg" => OggPages,
             "mesh" => CookedMesh,
             "glb" or "gltf" => GltfModel, // one parser, two seed sets: GLB chunks, and JSON
             "gltf-accessors" => GltfAccessors,
@@ -112,7 +113,8 @@ internal static class FuzzTargets
                 uri => GltfImporter.Resolve(ModelName, uri),
                 new ImportOutput(),
                 MaxDecodedModelBytes,
-                MaxModelElements);
+                MaxModelElements,
+                static (_, bytes, _) => bytes.ToArray()); // the reader is the target; stb_image and the encoders are not ours
         }
         catch (InvalidDataException)
         {
@@ -128,4 +130,6 @@ internal static class FuzzTargets
         stream.ReadExactly(bytes);
         return bytes;
     }
+    /// <summary>A whole Ogg Vorbis file: every page and the identification header, as Cook checks a sound.</summary>
+    public static void OggPages(ReadOnlySpan<byte> input) => OggVorbisFile.TryReadInfo(input, out _, out _);
 }

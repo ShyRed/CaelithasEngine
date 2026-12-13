@@ -1,18 +1,20 @@
+using System.Collections.ObjectModel;
+using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Cook.Gltf;
 
 /// <summary>
 /// Imports glTF 2.0 models, <c>.glb</c> and <c>.gltf</c>: cooks the default scene into one cooked mesh,
-/// <c>&lt;name&gt;.mesh</c>, read by <see cref="MeshFile"/>, and adds the images the model embeds.
+/// <c>&lt;name&gt;.mesh</c>, read by <see cref="MeshFile"/>, and cooks the images the model embeds into textures.
 /// </summary>
 /// <remarks>
 /// <para>
 /// For <c>props/barrel.glb</c> it adds <c>props/barrel.mesh</c> (Zstandard) and, for each image stored inside the
-/// model, <c>props/barrel.image&lt;i&gt;.&lt;png|jpg|ktx2&gt;</c> (stored as it is). A material names an image the
-/// model keeps in a separate file by that file's Asset name, which the texture importer cooks on its own. Until it can
-/// be handed embedded images, they ship unchanged: the texture importer's BC7 and BC5 encoding and its
-/// <c>KHR_texture_basisu</c> transcode are slice 9's (docs/design/asset-cook.md).
+/// model that a texture shows, <c>props/barrel.image&lt;i&gt;.ktx2</c>, cooked by <see cref="TextureImporter"/> as the
+/// material slots using it decide (<see cref="GltfImages"/>). An image kept in a separate file is named by the texture
+/// that file cooks into, such as <c>props/bark.png.ktx2</c>; <see cref="FindOptions"/> gives that file the slot's kind
+/// as its texture importer option, so its name does not decide it.
 /// </para>
 /// <para>
 /// A <c>.gltf</c>'s external buffers (<c>.bin</c>) are its dependencies: their content enters its key, and they are
@@ -25,7 +27,7 @@ public sealed class GltfImporter : IImporter
     public string Id => "gltf";
 
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
 
     /// <inheritdoc/>
     public IReadOnlyList<string> Extensions { get; } = [".glb", ".gltf", ".bin"];
@@ -53,6 +55,38 @@ public sealed class GltfImporter : IImporter
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// For each external PNG or JPEG image a material slot uses, the slot's kind: <c>colour</c>, <c>data</c> or
+    /// <c>normal</c>. A KTX2 image keeps its own format and gets none.
+    /// </remarks>
+    public IReadOnlyDictionary<AssetName, string> FindOptions(ImportSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (IsBuffer(source.Name))
+        {
+            return ReadOnlyDictionary<AssetName, string>.Empty;
+        }
+
+        var root = GltfDocument.ReadJson(source.Content);
+        var images = root.Images ?? [];
+        var kinds = GltfImages.Kinds(root);
+        var options = new Dictionary<AssetName, string>();
+        for (var i = 0; i < images.Length; i++)
+        {
+            if (kinds[i] is { } kind && images[i] is { BufferView: null, Uri: { } uri } && !uri.StartsWith("data:", StringComparison.Ordinal))
+            {
+                var image = Resolve(source.Name, Uri.UnescapeDataString(uri));
+                if (!image.Value.EndsWith(".ktx2", StringComparison.Ordinal))
+                {
+                    options[image] = GltfImages.Option(kind);
+                }
+            }
+        }
+
+        return options;
+    }
+
+    /// <inheritdoc/>
     public void Import(ImportSource source, ImportOutput output)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -68,7 +102,7 @@ public sealed class GltfImporter : IImporter
             uri => source.Dependencies.TryGetValue(Resolve(source.Name, uri), out var bytes)
                 ? bytes
                 : throw new InvalidDataException($"The buffer '{uri}' ({Resolve(source.Name, uri)}) is not in the source folder."),
-            uri => Resolve(source.Name, uri),
+            uri => GltfImages.CookedName(Resolve(source.Name, uri)),
             output);
     }
 
@@ -76,10 +110,11 @@ public sealed class GltfImporter : IImporter
     /// <param name="name">The model's Asset name; outputs are named after it.</param>
     /// <param name="content">The model's bytes.</param>
     /// <param name="buffer">The bytes of an external buffer, by its URI.</param>
-    /// <param name="externalImage">The Asset name of an external image, by its URI.</param>
-    /// <param name="output">Receives the cooked mesh and the embedded images.</param>
+    /// <param name="externalImage">The name of the texture an external image cooks into, by its URI.</param>
+    /// <param name="output">Receives the cooked mesh and the embedded images' textures.</param>
     /// <param name="maxDecodedBytes">The most bytes to decode from data URIs and meshopt views; smaller when fuzzing.</param>
     /// <param name="maxElements">The most vertices, and indices, to cook; smaller when fuzzing.</param>
+    /// <param name="cookImage">Cooks an embedded image of a kind; <see cref="GltfImages.Cook"/> unless fuzzing, which tests the reader, not stb_image.</param>
     internal static void Import(
         AssetName name,
         ReadOnlyMemory<byte> content,
@@ -87,14 +122,23 @@ public sealed class GltfImporter : IImporter
         Func<string, AssetName> externalImage,
         ImportOutput output,
         long maxDecodedBytes = GltfDocument.DefaultMaxDecodedBytes,
-        int maxElements = MeshFile.MaxElements)
+        int maxElements = MeshFile.MaxElements,
+        Func<GltfImage, ReadOnlyMemory<byte>, TextureKind, byte[]>? cookImage = null)
     {
+        cookImage ??= static (image, bytes, kind) => GltfImages.Cook(image, bytes.Span, kind);
         var document = GltfDocument.Read(content, buffer, maxDecodedBytes);
         var stem = Stem(name);
         var images = document.Root.Images ?? [];
+        var shown = GltfImages.Shown(document.Root);
+        var kinds = GltfImages.Kinds(document.Root);
         var names = new AssetName[images.Length];
         for (var i = 0; i < images.Length; i++)
         {
+            if (!shown[i])
+            {
+                continue; // a fallback behind KHR_texture_basisu, or unused: no cooked mesh names it
+            }
+
             var bytes = document.ImageBytes(i);
             if (bytes.IsEmpty)
             {
@@ -102,8 +146,18 @@ public sealed class GltfImporter : IImporter
                 continue;
             }
 
-            names[i] = AssetName.Parse($"{stem}.image{i}.{ImageExtension(images[i], bytes.Span)}");
-            output.Add(names[i], bytes.Span, PackCompression.Stored);
+            byte[] texture;
+            try
+            {
+                texture = cookImage(images[i], bytes, kinds[i] ?? TextureKind.Colour);
+            }
+            catch (InvalidDataException exception)
+            {
+                throw new InvalidDataException($"images[{i}] can't be cooked: {exception.Message}", exception);
+            }
+
+            names[i] = AssetName.Parse($"{stem}.image{i}.ktx2");
+            output.Add(names[i], texture, PackCompression.Stored, Info(texture));
         }
 
         output.Add(AssetName.Parse($"{stem}.mesh"), GltfMeshCooker.Cook(document, image => names[image], maxElements), PackCompression.Zstandard);
@@ -146,14 +200,7 @@ public sealed class GltfImporter : IImporter
 
     private static string Stem(AssetName name) => name.Value[..name.Value.LastIndexOf('.')];
 
-    private static string ImageExtension(GltfImage image, ReadOnlySpan<byte> bytes) => image.MimeType switch
-    {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/ktx2" => "ktx2",
-        "image/webp" => "webp",
-        _ when bytes.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47]) => "png",
-        _ when bytes.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) => "jpg",
-        _ => throw new InvalidDataException($"An embedded image has mime type '{image.MimeType}', which is not PNG, JPEG, KTX2 or WebP."),
-    };
+    // A fuzzed model's images are not KTX2 when the cooker is skipped; they get no info then.
+    private static string? Info(byte[] texture) =>
+        texture.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB]) ? TextureImporter.Describe(texture) : null;
 }

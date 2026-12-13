@@ -9,7 +9,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Package | New headless `CaelithasEngine.Animation` (Core, Universe, Procedural data types); Rendering depends on it | The Authority needs poses; rendering must not own them |
-| Formats | glTF skins and clips via the engine's glTF reader in `Cook` ([asset-cook.md](asset-cook.md#gltf-importer)), baked to a compressed clip in the **Asset Cache** | One import path |
+| Formats | glTF skins and clips via the engine's glTF reader in `Cook` ([gltf-import.md](gltf-import.md)), baked to a compressed clip in the **Asset Cache** | One import path |
 | Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |

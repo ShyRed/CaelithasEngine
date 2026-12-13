@@ -111,6 +111,10 @@ internal sealed class GltfDocument
         return uris;
     }
 
+    /// <summary>Reads only the container and the JSON, checking nothing else: for what a model names before it is read.</summary>
+    /// <exception cref="InvalidDataException">The container or JSON is damaged.</exception>
+    public static GltfRoot ReadJson(ReadOnlyMemory<byte> file) => ReadRoot(file, out _);
+
     /// <summary>The scene to show: <c>scene</c>, else the first; null if the model has none.</summary>
     public GltfScene? DefaultScene => Root.Scenes is { Length: > 0 } scenes ? scenes[Root.Scene ?? 0] : null;
 

@@ -11,15 +11,15 @@ namespace CaelithasEngine.Cook.Tests;
 /// <summary>Hand-built glTF models for the importer's tests: a textured triangle to damage, and GLB packing.</summary>
 internal static class GltfModels
 {
-    /// <summary>A tiny stand-in for an embedded PNG: its signature, then bytes that are no image. Stored as it is.</summary>
     private static readonly int[] Sequence = [0, 1, 2];
 
-    public static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    /// <summary>An embedded PNG: one texel, RGBA (255, 128, 64, 255), 70 bytes.</summary>
+    public static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0xF8, 0xDF, 0xE0, 0xF0, 0x1F, 0x00, 0x07, 0x00, 0x02, 0xBF, 0xF4, 0x89, 0xD5, 0xF2, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
 
     /// <summary>
     /// One triangle in the XY plane facing +Z, indexed with three ushorts, with normals, UVs, a textured material and a
     /// node that moves it by (10, 0, 0). Binary layout: positions 0–35, normals 36–71, UVs 72–95, indices 96–101
-    /// (+2 padding), the image 104–115.
+    /// (+2 padding), the 70-byte PNG 104–173.
     /// </summary>
     public static JsonObject Triangle() => (JsonObject)JsonNode.Parse("""
         {
@@ -34,13 +34,13 @@ internal static class GltfModels
           } ],
           "textures": [ { "source": 0 } ],
           "images": [ { "bufferView": 4, "mimeType": "image/png" } ],
-          "buffers": [ { "byteLength": 116 } ],
+          "buffers": [ { "byteLength": 174 } ],
           "bufferViews": [
             { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
             { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
             { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
             { "buffer": 0, "byteOffset": 96, "byteLength": 6 },
-            { "buffer": 0, "byteOffset": 104, "byteLength": 12 }
+            { "buffer": 0, "byteOffset": 104, "byteLength": 70 }
           ],
           "accessors": [
             { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
@@ -54,7 +54,7 @@ internal static class GltfModels
     /// <summary>The triangle's binary chunk.</summary>
     public static byte[] TriangleBin()
     {
-        var bin = new byte[116];
+        var bin = new byte[174];
         var floats = MemoryMarshal.Cast<byte, float>(bin.AsSpan(0, 96));
         float[] values = [0, 0, 0, 1, 0, 0, 0, 1, 0, /* normals */ 0, 0, 1, 0, 0, 1, 0, 0, 1, /* uv */ 0, 0, 1, 0, 0, 1];
         values.CopyTo(floats);
@@ -73,7 +73,7 @@ internal static class GltfModels
     {
         var plain = TriangleBin();
         var json = Triangle();
-        var bin = new List<byte>(plain[104..116]); // the image stays uncompressed, at 0
+        var bin = new List<byte>(plain[104..]); // the image stays uncompressed, at 0
         json["bufferViews"]![4]!["byteOffset"] = 0;
         json["images"]![0]!["bufferView"] = 4;
         MeshOptimizer.EncodeVertexVersion(0);

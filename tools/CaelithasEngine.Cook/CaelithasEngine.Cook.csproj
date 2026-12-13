@@ -7,6 +7,18 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <PackageReference Include="Ahwoo.BRUTAL.Stb" />
+    <PackageReference Include="Ahwoo.BRUTAL.Ktx" />
+    <PackageReference Include="NVorbis" />
+  </ItemGroup>
+
+  <!--
+    caelithas_texenc, the native block encoders, built from native/ by .github/workflows/texenc.yml and committed with
+    their Provenance in runtimes/README.md. Both go beside Cook: each OS loads its own file name.
+  -->
+  <ItemGroup>
+    <None Include="runtimes/win-x64/native/caelithas_texenc.dll" Link="caelithas_texenc.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('runtimes/win-x64/native/caelithas_texenc.dll')" />
+    <None Include="runtimes/linux-x64/native/libcaelithas_texenc.so" Link="libcaelithas_texenc.so" CopyToOutputDirectory="PreserveNewest" Condition="Exists('runtimes/linux-x64/native/libcaelithas_texenc.so')" />
   </ItemGroup>
 
   <ItemGroup>

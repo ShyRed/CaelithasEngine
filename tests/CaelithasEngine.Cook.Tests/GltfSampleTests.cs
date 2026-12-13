@@ -12,12 +12,12 @@ public sealed class GltfSampleTests
     // Each sample cooks to pinned bytes (the first 16 bytes of the cooked mesh's SHA-256), and to what its spec feature
     // means: a change in output fails here and bumps GltfImporter.Version with a new hash, as for Generators (ADR 0006).
     [Theory]
-    [InlineData("EmissiveStrengthTest/glTF-Binary/EmissiveStrengthTest.glb", "dc6b6bd37795a389a5232f38a93b9566")]
+    [InlineData("EmissiveStrengthTest/glTF-Binary/EmissiveStrengthTest.glb", "e31991fc555237c0c16a1d247d18e272")]
     [InlineData("SimpleSparseAccessor/glTF/SimpleSparseAccessor.gltf", "85439e0366b0041ce355bd0d9327bf8e")]
     [InlineData("SimpleSparseAccessor/glTF-Embedded/SimpleSparseAccessor.gltf", "85439e0366b0041ce355bd0d9327bf8e")]
-    [InlineData("TextureTransformTest/glTF/TextureTransformTest.gltf", "44969d7e645b7706e517121bde0dcf38")]
+    [InlineData("TextureTransformTest/glTF/TextureTransformTest.gltf", "debba463c163b55e292eb19d29eeb8be")]
     [InlineData("AnimatedMorphCube/glTF-Quantized/AnimatedMorphCube.gltf", "6a315ec2c6cb7272b4ade2b661e7ba49")]
-    [InlineData("MeshoptCubeTest/glTF-Meshopt/MeshoptCubeTest.gltf", "d8ad1c5ea10d30da41112b8b0fd6a898")]
+    [InlineData("MeshoptCubeTest/glTF-Meshopt/MeshoptCubeTest.gltf", "e8d22053d46fcb0e32415486d6b6c485")]
     public void Import_Sample_CooksPinnedBytesThatKeepItsFeature(string path, string hash)
     {
         var (file, header) = Cook(path);
@@ -64,7 +64,7 @@ public sealed class GltfSampleTests
             AssetName.Parse("samples/model.gltf"),
             File.ReadAllBytes(full),
             uri => File.ReadAllBytes(Path.Combine(folder, uri)),
-            uri => AssetName.Parse($"samples/{uri.ToLowerInvariant()}"),
+            uri => Gltf.GltfImages.CookedName(AssetName.Parse($"samples/{uri.ToLowerInvariant()}")),
             output);
         return GltfModels.Mesh(output.Assets);
     }

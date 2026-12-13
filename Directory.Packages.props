@@ -32,6 +32,7 @@
     <PackageVersion Include="Ahwoo.BRUTAL.ImGui" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Texture" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Ktx" Version="2026.10.2" />
+    <PackageVersion Include="Ahwoo.BRUTAL.Stb" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Gltf" Version="2026.10.3" />
     <!-- Cooked meshes depend on this native build: a bump bumps GltfImporter.Version (docs/design/asset-cook.md). -->
     <PackageVersion Include="Ahwoo.BRUTAL.MeshOptimizer" Version="2026.10.2" />
@@ -47,6 +48,11 @@
   -->
   <ItemGroup Label="ECS">
     <PackageVersion Include="Arch" Version="3.2.0" />
+  </ItemGroup>
+
+  <!-- Cook only, never shipped: validates Ogg Vorbis sources (MIT; AOT-safe, docs/research/asset-import-toolchain.md). -->
+  <ItemGroup Label="Audio import">
+    <PackageVersion Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
 
   <ItemGroup Label="Logging">
