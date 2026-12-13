@@ -56,6 +56,13 @@ public sealed class PackSourceTests : IDisposable
                     pack.Read(entry, content.Length / 4, middle);
                     Assert.Equal(content.AsSpan(content.Length / 4, middle.Length).ToArray(), middle);
                 }
+
+                // Opened, any entry reads in ranges as loaders stream it; a stored one from its place in the file.
+                Assert.True(((IAssetSource)pack).TryOpen(AssetName.Parse(name), out var reader));
+                var tail = new byte[content.Length - (content.Length / 3)];
+                reader.Read(content.Length / 3, tail);
+                Assert.Equal(content.AsSpan(content.Length / 3).ToArray(), tail);
+                Assert.Equal((content.Length, entry.Offset), (reader.Length, reader.Position));
             }
 
             Assert.False(pack.TryRead(AssetName.Parse("folder9/missing.bin"), out _));
@@ -149,9 +156,12 @@ public sealed class PackSourceTests : IDisposable
     }
 
     // A table of contents that claims more bytes than an entry's Zstandard frame can hold is refused before the claimed
-    // length is allocated, so a small damaged Pack can't make a Streaming thread ask for gigabytes.
-    [Fact]
-    public void TryRead_ZstandardEntryClaimingMoreThanItsFrame_ThrowsBeforeAllocatingIt()
+    // length is allocated, so a small damaged Pack can't make a Streaming thread ask for gigabytes: whole, or by range
+    // through TryOpen, as a texture loader reads its header.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Read_ZstandardEntryClaimingMoreThanItsFrame_ThrowsBeforeAllocatingIt(bool byRange)
     {
         var frame = new byte[64];
         Assert.True(ZstandardEncoder.TryCompress("hello"u8, frame, out var frameLength));
@@ -160,7 +170,17 @@ public sealed class PackSourceTests : IDisposable
         using var pack = new PackSource(path);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var exception = Assert.Throws<InvalidDataException>(() => pack.TryRead(AssetName.Parse("a.bin"), out _));
+        var exception = Assert.Throws<InvalidDataException>(() =>
+        {
+            if (!byRange)
+            {
+                pack.TryRead(AssetName.Parse("a.bin"), out _);
+            }
+            else if (((IAssetSource)pack).TryOpen(AssetName.Parse("a.bin"), out var reader))
+            {
+                reader.Read(0, stackalloc byte[16]);
+            }
+        });
 
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1 << 20);
         Assert.Contains("a.bin", exception.Message, StringComparison.Ordinal);

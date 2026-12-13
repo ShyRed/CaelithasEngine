@@ -28,6 +28,32 @@ internal static unsafe class DeviceQuery
         return new DeviceInfo(VulkanDeviceInfo.GetDeviceName(properties), Kind(properties.DeviceType), version, deviceLocal, features, presentFamily >= 0);
     }
 
+    // The family uploads go through: one with transfer but neither graphics nor compute, the DMA engine on desktop GPUs,
+    // whose minImageTransferGranularity has no zero (zero allows only whole mips, which could not keep to the upload
+    // budget); -1 when there is none, and the graphics queue uploads. Its granularity height is in BC blocks.
+    public static int TransferFamily(PhysicalDevice physical, int graphicsFamily, out int granularityHeight)
+    {
+        granularityHeight = 1;
+        var count = physical.GetQueueFamilyProperties_Count();
+        Span<VkQueueFamilyProperties> families = stackalloc VkQueueFamilyProperties[count];
+        families.Clear();
+        physical.GetQueueFamilyProperties_Write(families);
+        for (var i = 0; i < count; i++)
+        {
+            var flags = families[i].QueueFlags;
+            var granularity = families[i].MinImageTransferGranularity;
+            if (i != graphicsFamily && (flags & VkQueueFlags.TransferBit) != 0 &&
+                (flags & (VkQueueFlags.GraphicsBit | VkQueueFlags.ComputeBit)) == 0 &&
+                families[i].QueueCount > 0 && granularity.Width > 0 && granularity.Height > 0 && granularity.Depth > 0)
+            {
+                granularityHeight = granularity.Height;
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     public static string Text(byte* nullTerminated) => Marshal.PtrToStringUTF8((nint)nullTerminated) ?? "";
 
     // The first queue family with graphics and compute that can present to the surface; -1 when none can. The one queue
@@ -98,6 +124,8 @@ internal static unsafe class DeviceQuery
         Set(ref result, DeviceFeatures.MeshShader, meshShader && mesh.MeshShader && mesh.TaskShader);
         Set(ref result, DeviceFeatures.HdrMetadata, physical.SupportsExtension("VK_EXT_hdr_metadata"u8));
         Set(ref result, DeviceFeatures.SwapchainMaintenance1, maintenance && present.SwapchainMaintenance1);
+        Set(ref result, DeviceFeatures.TextureCompressionBc, all.Features.TextureCompressionBC);
+        Set(ref result, DeviceFeatures.ImageCubeArray, all.Features.ImageCubeArray);
         return result;
     }
 

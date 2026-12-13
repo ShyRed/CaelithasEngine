@@ -162,31 +162,97 @@ public sealed class PackSource : IAssetSource, IDisposable
             return true;
         }
 
-        byte[] content;
         var stored = ArrayPool<byte>.Shared.Rent((int)entry.StoredLength);
         try
         {
-            var frame = stored.AsSpan(0, (int)entry.StoredLength);
-            Read(entry, 0, frame);
-
-            // The frame's header bounds what it can decode to, so a damaged length can't make this allocate gigabytes.
-            if (!ZstandardDecoder.TryGetMaxDecompressedLength(frame, out var most) || most < entry.Length)
-            {
-                throw Damaged($"has a Zstandard entry '{name}' whose frame can't hold the {entry.Length} bytes its table of contents records. Cook the Pack again.");
-            }
-
-            content = new byte[entry.Length];
-            if (!ZstandardDecoder.TryDecompress(frame, content, out var written) || written != content.Length)
-            {
-                throw Damaged($"has a damaged Zstandard entry '{name}': it does not decode to its {content.Length} bytes. Cook the Pack again.");
-            }
+            var frame = Frame(entry, name, stored);
+            bytes = new byte[entry.Length];
+            Decompress(entry, name, frame, bytes);
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(stored);
         }
 
-        bytes = content;
+        return true;
+    }
+
+    // Decodes a whole Zstandard entry into destination, entry.Length bytes long.
+    internal void DecodeInto(in PackEntry entry, AssetName name, Span<byte> destination)
+    {
+        var stored = ArrayPool<byte>.Shared.Rent((int)entry.StoredLength);
+        try
+        {
+            Decompress(entry, name, Frame(entry, name, stored), destination);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(stored);
+        }
+    }
+
+    // Decodes a Zstandard entry and copies destination.Length bytes from offset. The frame is checked before the whole
+    // entry is rented, as for whole reads, so a damaged length can't make a partial read allocate gigabytes either.
+    internal void DecodeRange(in PackEntry entry, AssetName name, long offset, Span<byte> destination)
+    {
+        var stored = ArrayPool<byte>.Shared.Rent((int)entry.StoredLength);
+        try
+        {
+            var frame = Frame(entry, name, stored);
+            var whole = ArrayPool<byte>.Shared.Rent((int)entry.Length);
+            try
+            {
+                Decompress(entry, name, frame, whole.AsSpan(0, (int)entry.Length));
+                whole.AsSpan((int)offset, destination.Length).CopyTo(destination);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(whole);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(stored);
+        }
+    }
+
+    // Reads a Zstandard entry's frame into stored. The frame's header bounds what it can decode to, so a damaged length
+    // can't make a reader allocate gigabytes: checked before anything the size of the entry is allocated.
+    private ReadOnlySpan<byte> Frame(in PackEntry entry, AssetName name, byte[] stored)
+    {
+        var frame = stored.AsSpan(0, (int)entry.StoredLength);
+        Read(entry, 0, frame);
+        if (!ZstandardDecoder.TryGetMaxDecompressedLength(frame, out var most) || most < entry.Length)
+        {
+            throw Damaged($"has a Zstandard entry '{name}' whose frame can't hold the {entry.Length} bytes its table of contents records. Cook the Pack again.");
+        }
+
+        return frame;
+    }
+
+    private void Decompress(in PackEntry entry, AssetName name, ReadOnlySpan<byte> frame, Span<byte> destination)
+    {
+        if (!ZstandardDecoder.TryDecompress(frame, destination, out var written) || written != entry.Length)
+        {
+            throw Damaged($"has a damaged Zstandard entry '{name}': it does not decode to its {entry.Length} bytes. Cook the Pack again.");
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Keeps nothing of the Asset in memory. A stored entry reads a range from the mapped file and allocates nothing; a
+    /// Zstandard entry decodes its frame from the mapped file at each read (straight into a whole-Asset destination),
+    /// and throws <see cref="InvalidDataException"/> then if the frame is damaged.
+    /// </remarks>
+    public bool TryOpen(AssetName name, [NotNullWhen(true)] out AssetReader? reader)
+    {
+        reader = null;
+        if (!TryFind(name, out var entry))
+        {
+            return false;
+        }
+
+        reader = entry.Compression == PackCompression.Stored ? new PackAssetReader(this, entry) : new ZstandardPackAssetReader(this, entry, name);
         return true;
     }
 

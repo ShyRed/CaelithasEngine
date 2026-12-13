@@ -23,10 +23,11 @@ public sealed class AssetLibraryTests : IDisposable
         using var library = Open(Folder());
 
         var handle = library.Load<Text>("text/greeting.txt");
-        var before = (handle.IsReady, handle.Value, handle.Version);
+        var before = (handle.IsReady, handle.HasFailed, handle.Value, handle.Version);
         WaitUntilReady(library, handle);
 
-        Assert.Equal((false, TextLoader.Fallback, 0), before);
+        Assert.Equal((false, false, TextLoader.Fallback, 0), before);
+        Assert.False(handle.HasFailed);
         Assert.Equal(("hello", 1), (handle.Value.Content, handle.Version));
         Assert.Equal(handle, library.Load<Text>("text/greeting.txt"));
         Assert.Equal(new AssetStats { Loaded = 1 }, library.Stats);
@@ -51,7 +52,7 @@ public sealed class AssetLibraryTests : IDisposable
         library.Load<Text>(name);
         library.Apply();
 
-        Assert.Equal((false, TextLoader.Fallback), (handle.IsReady, handle.Value));
+        Assert.Equal((false, true, TextLoader.Fallback), (handle.IsReady, handle.HasFailed, handle.Value));
         var warning = Assert.Single(_recorded.Entries, entry => entry.Level >= LogLevel.Warning);
         Assert.Contains(name, warning.Message, StringComparison.Ordinal);
         if (failureNamesTheSource && !(OperatingSystem.IsLinux() && name == "text/capital.txt"))
@@ -115,21 +116,39 @@ public sealed class AssetLibraryTests : IDisposable
         Allocations.AssertNone(() => library.Apply());
     }
 
+    // The loose folder overrides the shipped Packs, read in ordinal order: b.cpack's copy of "b.txt" loses to a.cpack's.
     [Fact]
-    public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderLeavesTheCacheOffAndFramesApplyLoads()
+    public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderThenThePacksLeavesTheCacheOffAndFramesApplyLoads()
     {
         WriteFile("a.txt", "a");
+        Directory.CreateDirectory(_folder.Combine("packs"));
+        foreach (var (pack, entries) in (ValueTuple<string, string[]>[])[("b.cpack", ["a.txt", "b.txt"]), ("a.cpack", ["b.txt"])])
+        {
+            using var file = File.Create(_folder.Combine("packs", pack));
+            var writer = new PackWriter(file);
+            foreach (var entry in entries)
+            {
+                writer.Add(AssetName.Parse(entry), Encoding.UTF8.GetBytes($"{entry} in {pack}"), PackCompression.Zstandard);
+            }
+
+            writer.Finish();
+        }
+
         var builder = EngineApp.CreateBuilder(["--no-cache"]);
         builder.ConfigureLogging(logging => logging.ClearProviders());
-        var options = new AssetOptions { AssetsDirectory = _folder.Combine("assets"), CacheDirectory = _folder.Combine("cache") };
+        var options = new AssetOptions
+        {
+            AssetsDirectory = _folder.Combine("assets"), PacksDirectory = _folder.Combine("packs"), CacheDirectory = _folder.Combine("cache"),
+        };
 
         using var app = builder.UseAssets(options).UseClient().Build();
         var assets = app.Context.Assets;
         assets.AddLoader(new TextLoader());
-        var handle = assets.Load<Text>("a.txt");
-        Eventually.Until(() => { app.Context.Client.RunFrame(); return handle.IsReady; }, "a Frame applies the load");
+        var loose = assets.Load<Text>("a.txt");
+        var packed = assets.Load<Text>("b.txt");
+        Eventually.Until(() => { app.Context.Client.RunFrame(); return loose.IsReady && packed.IsReady; }, "a Frame applies the loads");
 
-        Assert.Equal("a", handle.Value.Content);
+        Assert.Equal(("a", "b.txt in a.cpack"), (loose.Value.Content, packed.Value.Content));
         Assert.Equal((false, false), (assets.Cache.IsEnabled, Directory.Exists(_folder.Combine("cache"))));
     }
 

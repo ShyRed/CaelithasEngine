@@ -12,6 +12,7 @@ using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
 using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Ui;
@@ -67,6 +68,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly ReadOnlyCollection<AtmosphereInstance> _atmosphereList;
     private readonly ViewContent _content = new();
     private readonly List<Mesh> _meshes = [];
+    private readonly StagingRing _ring = null!;
+    private readonly Mesh _fallbackMesh = null!;
     private UiPass? _ui;
     private ViewPass? _views;
     private GraphPass? _viewsPass;
@@ -96,7 +99,7 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, TransferQueue = options.TransferQueue }, logger);
             cleanup.Add(Gpu);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
             cleanup.Add(MainSwapchain);
@@ -106,6 +109,16 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(Timings);
             _targets = new RenderTargets(Gpu);
             cleanup.Add(_targets);
+            _ring = new StagingRing(Gpu, StagingRing.DefaultBudgetBytes, StagingRing.DefaultBudgetTime);
+            cleanup.Add(_ring);
+            Streaming = new GpuStreaming(Gpu, _ring, options.StreamingBudgetBytes, logger);
+            cleanup.Add(Streaming);
+            _fallbackMesh = CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices());
+            cleanup.Add(_fallbackMesh);
+            var checker = TextureLoader.Checker();
+            Streaming.Arrive(checker);
+            assets.AddLoader(new TextureLoader(Streaming, checker));
+            assets.AddLoader(new MeshLoader(Streaming, _fallbackMesh));
 
             SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
@@ -136,6 +149,13 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The Vulkan device rendering runs on.</summary>
     public GpuDevice Gpu { get; } = null!;
+
+    /// <summary>Texture and mesh residency: what streams in through the Staging Ring each Frame and what is evicted to keep within the budget.</summary>
+    public GpuStreaming Streaming { get; } = null!;
+
+    // The Staging Ring, for other Rendering uploads (terrain tiles). Copy only between its BeginFrame and EndFrame, which
+    // RenderFrame calls around GpuStreaming.Update: add the call there.
+    internal StagingRing Staging => _ring;
 
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
@@ -356,7 +376,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ArgumentNullException.ThrowIfNull(camera);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
-        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content);
+        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -436,7 +456,7 @@ public sealed unsafe partial class Renderer : IDisposable
         return true;
     }
 
-    /// <summary>Puts triangles on the GPU, to draw with <see cref="AddMesh"/>.</summary>
+    /// <summary>Puts triangles on the GPU, to draw with <see cref="AddMesh(Mesh, UniversePosition)"/>.</summary>
     /// <param name="vertices">The vertices, in the mesh's own axes.</param>
     /// <param name="indices">Three per triangle, counter-clockwise seen from the front.</param>
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
@@ -468,6 +488,28 @@ public sealed unsafe partial class Renderer : IDisposable
         return instance;
     }
 
+    /// <summary>Draws the mesh <paramref name="mesh"/> loads at <paramref name="position"/> in every View until it is removed.</summary>
+    /// <remarks>
+    /// Until the mesh has loaded, and while it streams back in after an eviction, the Views draw a unit cube in its place.
+    /// A drawn mesh is wanted each Frame, so it is never evicted.
+    /// </remarks>
+    /// <returns>The instance: set its position, rotation, scale and albedo on the main thread.</returns>
+    /// <example>
+    /// <code>
+    /// var avocado = game.Assets.Load&lt;Mesh&gt;("props/avocado/avocado.mesh");
+    /// renderer.AddMesh(avocado, new UniversePosition(zone, new double3(0, 1, -3)));
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException"><paramref name="mesh"/> is default.</exception>
+    public MeshInstance AddMesh(Handle<Mesh> mesh, UniversePosition position)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _ = mesh.Value; // a default handle throws here, not in the Frame
+        var instance = new MeshInstance(mesh, position);
+        _content.Meshes.Add(instance);
+        return instance;
+    }
+
     /// <summary>Stops drawing <paramref name="instance"/>.</summary>
     /// <returns>Whether it was drawn.</returns>
     public bool RemoveMesh(MeshInstance instance)
@@ -492,6 +534,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _ui?.Dispose();
         _views?.Dispose();
         _atmosphere?.Dispose();
+        Streaming.Dispose();
+        _ring.Dispose();
         foreach (var mesh in _meshes)
         {
             mesh.Dispose();
@@ -542,13 +586,17 @@ public sealed unsafe partial class Renderer : IDisposable
         _screenshots.Format = frame.Format;
 
         _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
+        // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
+        _ring.BeginFrame(frame.Slot, frame.Commands);
+        Streaming.Update();
+        var uploaded = _ring.EndFrame();
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
         _plan.Execute(ref recorder);
-        MainSwapchain.EndFrame(frame);
+        MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
         if (FramesPresented++ == 0)
         {
             FirstPresentTime = TimeProvider.System.GetElapsedTime(_started);

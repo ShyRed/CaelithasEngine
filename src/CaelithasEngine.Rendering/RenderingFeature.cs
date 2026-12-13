@@ -4,7 +4,9 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Screenshots;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasEngine.Rendering;
 
@@ -48,6 +50,19 @@ public sealed record RenderingOptions
     /// <c>UiOptions.BrutalSplashPermission</c> instead; this is for engine tests and tools that are not products.
     /// </remarks>
     public string? NoBrutalSplash { get; init; }
+
+    /// <summary>
+    /// The most device-local memory, in bytes, that streamed textures, meshes and targets may hold together, split 60/15/25
+    /// (<see cref="Streaming.ResidencyBudget"/>); 0 (the default) for <see cref="Devices.GpuMemoryBudget.Share"/> of what
+    /// <c>VK_EXT_memory_budget</c> reports. Tests and Scripted Runs set it so eviction does not depend on the GPU.
+    /// </summary>
+    public long StreamingBudgetBytes { get; init; }
+
+    /// <summary>
+    /// Whether uploads may use a transfer-only queue when the GPU has one (the default). False puts them on the graphics
+    /// queue, the path GPUs with a single queue family, such as lavapipe, take: tests run both.
+    /// </summary>
+    public bool TransferQueue { get; init; } = true;
 }
 
 /// <summary>
@@ -63,7 +78,9 @@ public abstract class BrutalSplashFeature : Feature;
 /// <see cref="RenderingOptions.NoBrutalSplash"/> says why not. Start opens the main window through the Platform, creates the Vulkan device, the window's
 /// swapchain and the render graph, and adds the Frame System that renders. It adds two Scripted Run steps:
 /// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot"/>, done when the file is written) and
-/// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured). Game code reaches the
+/// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured), and
+/// <c>--expect-resident name</c> (loads a <c>.mesh</c> or <c>.ktx2</c> Asset, wants it at full detail, and is done once
+/// it is resident on the GPU; fails if it fails to stream). Game code reaches the
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
 /// acceptable GPU.
 /// </remarks>
@@ -107,6 +124,7 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
         game.Client.Add(new RenderSystem(renderer));
         game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path), example: "out/menu.png");
         game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, path), example: "out/timings.json");
+        game.ScriptedRun.AddStep("--expect-resident", name => new ExpectResidentStep(game.Assets, renderer.Streaming, name), example: "props/avocado/avocado.mesh");
     }
 
     private sealed class RenderSystem(Renderer renderer) : IFrameSystem
@@ -141,6 +159,56 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
             return !_saved.IsFinished ? StepStatus.Running
                 : _saved.Failure is { } reason ? StepStatus.Failed(reason)
                 : StepStatus.Done;
+        }
+    }
+
+    // --expect-resident <name>: loads the mesh or texture, wants all of it each Frame, done once it is resident.
+    private sealed class ExpectResidentStep(AssetLibrary assets, GpuStreaming streaming, string name) : IScriptedStep
+    {
+        private Handle<Mesh> _mesh;
+        private Handle<Texture> _texture;
+
+        public StepStatus Advance()
+        {
+            if (_mesh == default && _texture == default)
+            {
+                if (name.EndsWith(".mesh", StringComparison.Ordinal))
+                {
+                    _mesh = assets.Load<Mesh>(name);
+                }
+                else if (name.EndsWith(".ktx2", StringComparison.Ordinal))
+                {
+                    _texture = assets.Load<Texture>(name);
+                }
+                else
+                {
+                    return StepStatus.Failed($"--expect-resident takes a .mesh or .ktx2 Asset, not '{name}'.");
+                }
+            }
+
+            var (ready, failed) = _mesh != default ? (_mesh.IsReady, _mesh.HasFailed) : (_texture.IsReady, _texture.HasFailed);
+            if (failed)
+            {
+                return StepStatus.Failed($"{name} did not load: it is missing or its bytes are bad; the log names the reason.");
+            }
+
+            if (!ready)
+            {
+                return StepStatus.Running;
+            }
+
+            if (_mesh != default)
+            {
+                streaming.Want(_mesh.Value);
+                return _mesh.Value.IsResident ? StepStatus.Done
+                    : _mesh.Value.Failed ? StepStatus.Failed($"{name} failed to stream; the log says why.")
+                    : StepStatus.Running;
+            }
+
+            streaming.Want(_texture.Value, float.PositiveInfinity);
+            return _texture.Value.ResidentLevel == 0 ? StepStatus.Done
+                : _texture.Value.Failed ? StepStatus.Failed($"{name} failed to stream; the log says why.")
+                : StepStatus.Running;
         }
     }
 

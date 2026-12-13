@@ -21,7 +21,7 @@ namespace CaelithasEngine.Rendering.Swapchains;
 /// It is recreated before the next acquire when the window was resized or its display changed (HDR toggle, paper white,
 /// another monitor), when <see cref="Mode"/> changes, and when acquire or present reports it out of date or suboptimal.
 /// A failed acquire leaves its semaphore unsignalled, so the slot simply tries again after the recreation. A minimised
-/// or zero-sized window skips Frames. <see cref="TryBeginFrame"/> and <see cref="EndFrame"/> allocate nothing.
+/// or zero-sized window skips Frames. <see cref="TryBeginFrame"/> and <see cref="EndFrame(in SwapchainFrame)"/> allocate nothing.
 /// </para>
 /// </remarks>
 /// <example>
@@ -192,7 +192,12 @@ public sealed unsafe partial class Swapchain : IDisposable
     /// <remarks>The commands must leave the image in <c>PRESENT_SRC_KHR</c>. They start after the image was acquired, at the colour attachment output stage.</remarks>
     /// <param name="frame">What <see cref="TryBeginFrame"/> gave this Frame.</param>
     [HotPath]
-    public void EndFrame(in SwapchainFrame frame)
+    public void EndFrame(in SwapchainFrame frame) => EndFrame(frame, default, 0);
+
+    // Also waits for a timeline semaphore to reach a value (above 0) before any of the Frame's commands run: the transfer queue's
+    // uploads, whose ownership the Frame's first commands acquire. A value of 0 waits for nothing more.
+    [HotPath]
+    internal void EndFrame(in SwapchainFrame frame, VkSemaphore uploads, ulong uploaded)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var slot = frame.Slot;
@@ -200,15 +205,17 @@ public sealed unsafe partial class Swapchain : IDisposable
         ref var table = ref _device.PInvoke;
         GpuDevice.Check(table.vkEndCommandBuffer.Invoke(frame.Commands), "vkEndCommandBuffer");
 
-        var wait = new VkSemaphoreSubmitInfo
+        var waits = stackalloc VkSemaphoreSubmitInfo[2];
+        waits[0] = new VkSemaphoreSubmitInfo
         {
             Semaphore = _acquired[slot], StageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
         };
+        waits[1] = new VkSemaphoreSubmitInfo { Semaphore = uploads, Value = (nint)uploaded, StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var signal = new VkSemaphoreSubmitInfo { Semaphore = _rendered[index], StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var commands = new VkCommandBufferSubmitInfo { CommandBuffer = frame.Commands };
         var submit = new VkSubmitInfo2
         {
-            WaitSemaphoreInfoCount = 1, WaitSemaphoreInfos = &wait,
+            WaitSemaphoreInfoCount = uploaded == 0 ? 1 : 2, WaitSemaphoreInfos = waits,
             CommandBufferInfoCount = 1, CommandBufferInfos = &commands,
             SignalSemaphoreInfoCount = 1, SignalSemaphoreInfos = &signal,
         };

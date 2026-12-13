@@ -105,7 +105,7 @@ assets.Cache.Stats;          // hits, misses, writes, discarded, evicted
 - BC6H encoder for HDR textures: bc7enc_rdo has none (slice 9).
 - ~~Is a Pack format of our own justified, or is a plain zip enough for v1?~~ Our own: zip opens 3.4 times slower, allocates per read and has no zstd ([ADR 0024](../adr/0024-packs-are-our-own-format.md)).
 - Sparse texture residency: is mip streaming enough for terrain textures? (profile)
-- How large should the default Asset Cache budget be for forests of impostor atlases? (measure)
+- ~~How large should the default Asset Cache budget be for forests of impostor atlases?~~ Keep 2 GiB: a 2048² BC7 atlas with its mips is 5,592,432 bytes, so it holds 383, a forest zone's worth. Unreal's local cache also ages entries out; an unused-for-30-days rule beside the size rule is a candidate ([gpu-upload.md](../research/gpu-upload.md) section 6).
 - Does NativeAOT keep an embedded resource that no code names by a literal? Verify with the first embedded engine Asset in the nightly AOT publish ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)).
 
 ## Sources

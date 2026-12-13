@@ -29,6 +29,9 @@ public readonly struct Handle<T> : IEquatable<Handle<T>>
     /// <summary>Whether the data has arrived. Stays false for an Asset that is missing or failed to load.</summary>
     public bool IsReady => _slot is not null && _slot.Version > 0;
 
+    /// <summary>Whether the last load ended without data: the Asset is missing, failed to load or its name is invalid, so the fallback shows. A later reload that succeeds clears it.</summary>
+    public bool HasFailed => _slot is not null && _slot.HasFailed;
+
     /// <summary>The Asset's data, or its type's fallback until <see cref="IsReady"/>.</summary>
     public T Value => Slot.Value;
 
@@ -60,7 +63,7 @@ public readonly struct Handle<T> : IEquatable<Handle<T>>
 /// <summary>Turns an Asset's bytes into its data, and gives the fallback shown until then.</summary>
 /// <remarks>
 /// The package that owns a type provides its loader, such as <c>UI</c> for fonts, and adds it with
-/// <see cref="AssetLibrary.AddLoader{T}"/> while it starts. <see cref="Load"/> runs on Streaming workers, so it must
+/// <see cref="AssetLibrary.AddLoader{T}"/> while it starts. <c>Load</c> runs on Streaming workers, so it must
 /// be thread safe and must not touch GPU or window state. It throws <see cref="InvalidDataException"/> for bad bytes.
 /// </remarks>
 /// <typeparam name="T">The Asset's type.</typeparam>
@@ -72,6 +75,25 @@ public interface IAssetLoader<T>
 
     /// <summary>Decodes the Asset called <paramref name="name"/> from <paramref name="bytes"/>.</summary>
     T Load(AssetName name, ReadOnlySpan<byte> bytes);
+
+    /// <summary>Decodes the Asset called <paramref name="name"/> from its source, a range at a time. The library calls this one.</summary>
+    /// <remarks>
+    /// By default reads the whole Asset and calls <see cref="Load(AssetName, ReadOnlySpan{byte})"/>. A loader that
+    /// streams overrides it to read only what the Asset needs now, such as a texture's tail mips, and keeps
+    /// <paramref name="reader"/> to read the rest later.
+    /// </remarks>
+    T Load(AssetName name, AssetReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (reader is MemoryAssetReader memory)
+        {
+            return Load(name, memory.Bytes.Span);
+        }
+
+        var bytes = new byte[reader.Length];
+        reader.Read(0, bytes);
+        return Load(name, bytes);
+    }
 }
 
 // One Asset's state. The owner thread writes it in Apply; any thread reads it through a Handle.
@@ -80,6 +102,7 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
 {
     private volatile T _value = loader.Fallback;
     private volatile int _version;
+    private volatile bool _failed;
 
     // Written by the worker, read by the owner after the slot comes out of the finished queue.
     private T? _loaded;
@@ -94,6 +117,8 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
 
     public int Version => _version;
 
+    public bool HasFailed => _failed;
+
     [SuppressMessage("Design", "CA1031", Justification = "Any failure of a source or loader becomes a logged fallback.")]
     public void Run(IReadOnlyList<IAssetSource> sources)
     {
@@ -107,9 +132,9 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
             foreach (var source in sources)
             {
                 _source = source.Description;
-                if (source.TryRead(Name, out var bytes))
+                if (source.TryOpen(Name, out var reader))
                 {
-                    _loaded = loader.Load(Name, bytes);
+                    _loaded = loader.Load(Name, reader);
                     return;
                 }
             }
@@ -129,8 +154,11 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
             _value = loaded;
             _version++;
             _loaded = null;
+            _failed = false;
             return AssetLoadResult.Loaded;
         }
+
+        _failed = true;
 
         if (_failure is { } failure)
         {

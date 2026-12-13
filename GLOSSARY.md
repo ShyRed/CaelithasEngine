@@ -251,6 +251,22 @@ _Avoid_: voxel (voxels are world-aligned)
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
 _Avoid_: test card, HGIG pattern
 
+**Staging Ring**:
+The mapped host buffer every texture and mesh upload is copied through, one segment per frame slot, on the transfer queue when the GPU has one.
+_Avoid_: upload heap, staging pool
+
+**Upload Budget**:
+The most a Frame copies through the Staging Ring: 8 MiB and 2 ms by default. Larger uploads continue over the next Frames.
+_Avoid_: upload cap, bandwidth limit
+
+**Resident**:
+On the GPU and usable by this Frame's passes. A texture is resident from its `ResidentLevel` down; a loaded mesh is resident or not.
+_Avoid_: loaded (an Asset is loaded once its data is in memory, before it is resident), cached
+
+**Tail**:
+A texture's levels at most 64 texels across. They load with the texture and stay Resident, so it never samples black.
+_Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
+
 ## Simulation and play
 
 **World**:

@@ -128,8 +128,8 @@ Hillaire's tables from a per-body `AtmosphereDesc`, in lux and cd/m², with star
 
 - Textures: KTX2 BC7/BC5/BC1 with zstd and full mips; tail mips resident; priority by desired mip (CPU estimate in v1, GPU feedback later). Virtual texturing only if profiling demands.
 - Meshes: coarse levels resident, finer paged in; old meshes stay until replacements are uploaded.
-- Reads and transcoding on the `Streaming` scheduler; uploads on a transfer queue (graphics queue fallback).
-- Budgets from `VK_EXT_memory_budget`: 60% textures, 15% meshes, 25% targets; uploads capped per frame.
+- Reads on a `Streaming` scheduler; uploads through the Staging Ring on a transfer queue (graphics queue fallback), 8 MiB and 2 ms per Frame.
+- Budgets from `VK_EXT_memory_budget`: 60% textures, 15% meshes, 25% targets. Built: [gpu-upload.md](gpu-upload.md).
 
 ### Shader pipeline and caches
 
