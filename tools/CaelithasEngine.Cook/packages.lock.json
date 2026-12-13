@@ -2,6 +2,23 @@
   "version": 2,
   "dependencies": {
     "net11.0": {
+      "Ahwoo.BRUTAL.MeshOptimizer": {
+        "type": "Direct",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "0horEpNslasAtzX246tw/DSlo5X/8SJ4R0LBrh1gHO7KHULvI2cuCWS8GtUkiaZgcsT7Fdw98qDLXRv0DFPuMw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.MeshOptimizer.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.MeshOptimizer.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "bRpEb5Z/ZKhjWi10dnUVjfQpZTpUFw6jQUxwmJqFQpT4i/HqxTwNfVcfnx9jWbcRD+cW7BQckKSbyKXQr8kMNw=="
+      },
       "Arch.LowLevel": {
         "type": "Transitive",
         "resolved": "1.1.5",
@@ -119,6 +136,15 @@
           "CommunityToolkit.HighPerformance": "8.4.2",
           "Microsoft.Extensions.Logging": "10.0.0",
           "Microsoft.Extensions.Logging.Console": "10.0.0"
+        }
+      },
+      "Ahwoo.BRUTAL.Interop": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "zkw974UmzSw35DpsPcqttmE4JsvqFrMfweQ0TiKDchtjAFSK1W1BDUrSJm6Xd73gz7YiqSBW533D5S4EOLH4Hw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4"
         }
       },
       "Ahwoo.BRUTAL.Logging": {

@@ -8,4 +8,13 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- meshoptimizer (MIT): decodes meshopt-compressed glTF views and optimises cooked meshes. Cook is never shipped. -->
+    <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Fuzz" />
+  </ItemGroup>
 </Project>

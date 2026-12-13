@@ -13,7 +13,7 @@ public sealed class CookTests : IDisposable
     {
         Directory.CreateDirectory(Sources);
         AddSource("textures/bark.png", "a png, stored as it is");
-        AddSource("props/crate.glb", "a glb, compressed with zstd");
+        AddSource("data/crate.json", "a json file, compressed with zstd");
     }
 
     public void Dispose() => _folder.Dispose();
@@ -33,7 +33,7 @@ public sealed class CookTests : IDisposable
         var first = File.ReadAllBytes(Pack);
         using (var pack = new PackSource(Pack))
         {
-            Assert.True(pack.TryFind(AssetName.Parse("props/crate.glb"), out var crate));
+            Assert.True(pack.TryFind(AssetName.Parse("data/crate.json"), out var crate));
             Assert.Equal(PackCompression.Zstandard, crate.Compression);
             Assert.True(pack.TryRead(AssetName.Parse("textures/bark.png"), out var bark));
             Assert.Equal("a png, stored as it is", Encoding.UTF8.GetString(bark));
@@ -59,13 +59,13 @@ public sealed class CookTests : IDisposable
     [InlineData("importer version", "textures/bark.png: stale, its importer changed from copy 1 to copy 2")]
     [InlineData("new source", "audio/wind.ogg: not cooked yet")]
     [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
-    [InlineData("removed source", "props/crate.glb: cooked, but the source is gone")]
+    [InlineData("removed source", "data/crate.json: cooked, but the source is gone")]
     [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
     [InlineData("pack entry", "game.cpack: stale, textures/bark.png differs from cook.lock.json in its content, length or compression")]
     [InlineData("settings", "textures/bark.png: stale, its settings changed from 'stored' to 'stored fast'")]
     [InlineData("damaged lfs pointer", "textures/bark.png: a damaged Git LFS pointer")]
     [InlineData("no importer", "textures/bark.png: no importer takes this extension")]
-    [InlineData("lock duplicate", "cook.lock.json: lists props/crate.glb twice")]
+    [InlineData("lock duplicate", "cook.lock.json: lists data/crate.json twice")]
     [InlineData("lock null sources", "cook.lock.json is not valid")]
     [InlineData("provenance null path", "provenance.json is not valid")]
     public void Check_AfterCook_FailsOnlyOnStaleLockOrPackOrMissingProvenance(string change, string expected)
@@ -116,13 +116,13 @@ public sealed class CookTests : IDisposable
                 AddSource("audio/wind.ogg", "an ogg", withProvenance: false);
                 break;
             case "removed source":
-                File.Delete(Path.Combine(Sources, "props", "crate.glb"));
+                File.Delete(Path.Combine(Sources, "data", "crate.json"));
                 break;
             case "pack" or "pack entry":
                 using (var file = File.Create(Pack))
                 {
                     var writer = new PackWriter(file);
-                    writer.Add(AssetName.Parse("props/crate.glb"), "a glb, compressed with zstd"u8, PackCompression.Zstandard);
+                    writer.Add(AssetName.Parse("data/crate.json"), "a json file, compressed with zstd"u8, PackCompression.Zstandard);
                     if (change == "pack entry")
                     {
                         writer.Add(AssetName.Parse("textures/bark.png"), "another png"u8, PackCompression.Stored);
@@ -176,6 +176,35 @@ public sealed class CookTests : IDisposable
         Assert.Empty(Directory.GetFiles(_folder.Path, "*.cpack", SearchOption.AllDirectories));
         Assert.False(File.Exists(_folder.Combine("--check")));
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    // A .gltf's .bin is a dependency: its content enters the .gltf's key, so changing only the .bin makes --check
+    // report the .gltf stale, by name, and the next cook imports it again. A .bin adds nothing to the Pack itself.
+    [Fact]
+    public void Check_GltfWhoseBinChanged_IsStaleAndCooksAgain()
+    {
+        var json = GltfModels.Triangle();
+        json["buffers"]![0]!["uri"] = "tri.bin";
+        AddSource("props/tri.gltf", json.ToJsonString());
+        AddSource("props/tri.bin", "");
+        File.WriteAllBytes(Path.Combine(Sources, "props", "tri.bin"), GltfModels.TriangleBin());
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        using (var pack = new PackSource(Pack))
+        {
+            Assert.Equal(["data/crate.json", "props/tri.image0.png", "props/tri.mesh", "textures/bark.png"], pack.List().Select(n => n.Value));
+        }
+
+        var bin = GltfModels.TriangleBin();
+        bin[0] ^= 0x40; // moves a vertex
+        File.WriteAllBytes(Path.Combine(Sources, "props", "tri.bin"), bin);
+        (code, output) = Run("--check");
+
+        Assert.Equal(1, code);
+        Assert.Contains("props/tri.gltf: stale, a source it reads changed: props/tri.bin", output, StringComparison.Ordinal);
+        (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        Assert.Contains("2 imported, 2 from the Asset Cache", output, StringComparison.Ordinal);
     }
 
     private void AddSource(string name, string content, bool withProvenance = true)

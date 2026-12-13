@@ -1,3 +1,4 @@
+using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Cook;
@@ -30,6 +31,14 @@ public interface IImporter
     /// <remarks>Such as <c>bc7 srgb</c> for a colour texture. It enters the key, so a change in it imports the source again.</remarks>
     string Settings(AssetName source);
 
+    /// <summary>The other sources this one's import reads, such as a <c>.gltf</c>'s <c>.bin</c>; none by default.</summary>
+    /// <remarks>
+    /// Their names and the SHA-256 of their content enter the key, and <c>Cook</c> hands their bytes to
+    /// <see cref="Import"/> in <see cref="ImportSource.Dependencies"/>. <see cref="ImportSource.Dependencies"/> is empty here.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source is too damaged to tell.</exception>
+    IReadOnlyList<AssetName> FindDependencies(ImportSource source) => [];
+
     /// <summary>Imports one source, adding each cooked Asset to <paramref name="output"/>.</summary>
     /// <exception cref="InvalidDataException">The source is damaged or unsupported; the message says why.</exception>
     void Import(ImportSource source, ImportOutput output);
@@ -38,7 +47,11 @@ public interface IImporter
 /// <summary>A source file an <see cref="IImporter"/> reads.</summary>
 /// <param name="Name">Its Asset name: its path inside the source folder, such as <c>props/barrel.glb</c>.</param>
 /// <param name="Content">Its bytes.</param>
-public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content);
+public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content)
+{
+    /// <summary>The content of each source <see cref="IImporter.FindDependencies"/> named.</summary>
+    public IReadOnlyDictionary<AssetName, ReadOnlyMemory<byte>> Dependencies { get; init; } = new Dictionary<AssetName, ReadOnlyMemory<byte>>();
+}
 
 /// <summary>Collects what an <see cref="IImporter"/> cooks from one source.</summary>
 public sealed class ImportOutput
@@ -73,9 +86,9 @@ public sealed class ImporterSet
     private readonly Dictionary<string, IImporter> _byExtension = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
 
-    /// <summary>The set <c>Cook</c> runs with: today only <see cref="CopyImporter"/>.</summary>
-    /// <remarks>Slices 9 and 10 add the texture, Ogg and glTF importers here and take their extensions from it.</remarks>
-    public static ImporterSet CreateDefault() => new ImporterSet().Add(new CopyImporter());
+    /// <summary>The set <c>Cook</c> runs with: <see cref="GltfImporter"/>, and <see cref="CopyImporter"/> for the rest.</summary>
+    /// <remarks>Slice 9 adds the texture and Ogg importers here and takes their extensions from the copy importer.</remarks>
+    public static ImporterSet CreateDefault() => new ImporterSet().Add(new GltfImporter()).Add(new CopyImporter());
 
     /// <summary>Registers an importer for its extensions.</summary>
     /// <exception cref="ArgumentException">Its id or one of its extensions is taken, or its id breaks the naming rules.</exception>
@@ -117,12 +130,12 @@ public sealed class ImporterSet
 /// <summary>Puts a source in the Pack unchanged: stored if it is compressed already, otherwise as Zstandard.</summary>
 /// <remarks>
 /// The importer for every source type until a real importer claims its extension: slice 9's texture importer takes
-/// <c>.png</c> and <c>.jpg</c>, and slice 10's glTF importer takes <c>.glb</c> and <c>.gltf</c>.
+/// <c>.png</c> and <c>.jpg</c>; <see cref="GltfImporter"/> took <c>.glb</c>, <c>.gltf</c> and <c>.bin</c>.
 /// </remarks>
 public sealed class CopyImporter : IImporter
 {
     private static readonly string[] Stored = [".png", ".jpg", ".jpeg", ".ogg", ".ktx2"];
-    private static readonly string[] Compressed = [".glb", ".gltf", ".bin", ".json", ".wav", ".ttf", ".otf"];
+    private static readonly string[] Compressed = [".json", ".wav", ".ttf", ".otf"];
 
     /// <inheritdoc/>
     public string Id => "copy";

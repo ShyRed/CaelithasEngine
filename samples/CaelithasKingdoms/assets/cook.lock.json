@@ -20,16 +20,34 @@
     {
       "path": "props/avocado/avocado.glb",
       "sha256": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4",
-      "importer": "copy",
+      "importer": "gltf",
       "importerVersion": 1,
-      "settings": "zstandard",
-      "key": "88fa6993d1947e4c22dccf17310c69f8",
+      "settings": "mesh",
+      "key": "fc787852e0788eb1eaa06503b08f60e6",
       "outputs": [
         {
-          "name": "props/avocado/avocado.glb",
+          "name": "props/avocado/avocado.image0.png",
+          "compression": "stored",
+          "length": 3158729,
+          "hash": "726e790d931c3ec98b9e3b8c94ce5d38"
+        },
+        {
+          "name": "props/avocado/avocado.image1.png",
+          "compression": "stored",
+          "length": 1655059,
+          "hash": "2613a5f05ebdcf5a8236fdccf780ee33"
+        },
+        {
+          "name": "props/avocado/avocado.image2.png",
+          "compression": "stored",
+          "length": 3271114,
+          "hash": "3b0f49e2d3fd9724e3b76117213c7825"
+        },
+        {
+          "name": "props/avocado/avocado.mesh",
           "compression": "zstandard",
-          "length": 8110040,
-          "hash": "20371535c29993b020374256cec3c9cc"
+          "length": 39152,
+          "hash": "242a4b9f03f4cbeb5f98af4dbd3ee62e"
         }
       ]
     },

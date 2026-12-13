@@ -100,8 +100,9 @@ public sealed class NoticeTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    public static TheoryData<string> AssetFolders() => new(Repository.ShippedAssetFolders);
+    public static TheoryData<string> AssetFolders() => new(Repository.ShippedAssetFolders.Concat(Repository.TestAssetFolders));
 
+    // Shipped Assets, and third-party test Assets held to the same rules.
     [Theory]
     [MemberData(nameof(AssetFolders))]
     public void ShippedAsset_Has_ProvenanceWithAllowedLicence(string assetFolder)

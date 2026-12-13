@@ -1,5 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <!-- Khronos glTF-Sample-Assets for the importer's goldens (Assets/gltf/provenance.json), in Git LFS. -->
+  <ItemGroup>
+    <None Include="Assets/gltf/**" Exclude="Assets/gltf/provenance.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Own-work seeds of the glTF fuzz targets (Assets/gltf-seeds/README.md), in plain git: the nightly Fuzz job's
+       checkout has no LFS. -->
+  <ItemGroup>
+    <None Include="Assets/gltf-seeds/**" Exclude="Assets/gltf-seeds/README.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

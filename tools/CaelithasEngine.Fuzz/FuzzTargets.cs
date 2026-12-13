@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using CaelithasEngine.Cook;
+using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Fuzz;
@@ -8,14 +10,24 @@ internal delegate void FuzzTarget(ReadOnlySpan<byte> input);
 
 /// <summary>
 /// The fuzz targets, by the name the nightly job passes. Each runs a parser exactly as the engine does on bytes from
-/// disk: a parser reports damage as a result (false, a problem string), so every exception is a bug.
+/// disk: a parser reports damage as a result (false, a problem string), so every exception is a bug. The glTF importer
+/// is the exception: it refuses a damaged model with <see cref="InvalidDataException"/>, which is not a crash.
 /// </summary>
 internal static class FuzzTargets
 {
     // Decoding a level allocates its uncompressed length; bigger claims are checked but not decoded.
     private const long MaxDecodedLevel = 4 << 20;
 
-    public static IEnumerable<string> Names => ["pack", "ktx2"];
+    // A model may decode this much and cook this many vertices; a damaged count must not allocate gigabytes.
+    private const long MaxDecodedModelBytes = 16 << 20;
+    private const int MaxModelElements = 1 << 16;
+
+    private static readonly AssetName ModelName = AssetName.Parse("fuzz/model.gltf");
+
+    // The gltf-accessors target's model: a sparse, textured triangle whose buffer, accessors.bin, is the input.
+    private static readonly byte[] AccessorModel = ReadResource("gltf-accessors.gltf");
+
+    public static IEnumerable<string> Names => ["pack", "ktx2", "glb", "gltf", "gltf-accessors"];
 
     public static bool TryGet(string name, [NotNullWhen(true)] out FuzzTarget? target)
     {
@@ -23,6 +35,8 @@ internal static class FuzzTargets
         {
             "pack" => PackTableOfContents,
             "ktx2" => Ktx2Header,
+            "glb" or "gltf" => GltfModel, // one parser, two seed sets: GLB chunks, and JSON
+            "gltf-accessors" => GltfAccessors,
             _ => null,
         };
         return target is not null;
@@ -57,5 +71,39 @@ internal static class FuzzTargets
                 Ktx2File.TryDecodeLevel(header, level, input.Slice((int)level.Offset, (int)level.Length), new byte[level.UncompressedLength], out _);
             }
         }
+    }
+
+    /// <summary>A whole glTF model, GLB or JSON, imported and cooked: its only buffers are embedded.</summary>
+    public static void GltfModel(ReadOnlySpan<byte> input) => ImportModel(input.ToArray(), null);
+
+    /// <summary>The bytes of a fixed model's buffer: its accessors, sparse ones included, read and cooked.</summary>
+    public static void GltfAccessors(ReadOnlySpan<byte> input) => ImportModel(AccessorModel, input.ToArray());
+
+    private static void ImportModel(byte[] model, byte[]? buffer)
+    {
+        try
+        {
+            GltfImporter.Import(
+                ModelName,
+                model,
+                uri => uri == "accessors.bin" && buffer is not null ? buffer : throw new InvalidDataException($"No buffer '{uri}'."),
+                uri => GltfImporter.Resolve(ModelName, uri),
+                new ImportOutput(),
+                MaxDecodedModelBytes,
+                MaxModelElements);
+        }
+        catch (InvalidDataException)
+        {
+            // Refused: what a damaged model must do.
+        }
+    }
+
+    private static byte[] ReadResource(string name)
+    {
+        using var stream = typeof(FuzzTargets).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException($"The harness lacks its resource '{name}'.");
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
     }
 }

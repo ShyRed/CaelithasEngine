@@ -105,6 +105,16 @@ internal static class Repository
         .Order(StringComparer.Ordinal)
         .ToArray();
 
+    /// <summary>
+    /// Every folder of third-party test Assets, relative to the root with '/' separators: those under tests/ with a
+    /// provenance.json, such as the glTF importer's Khronos samples. They never ship, but their licences are recorded too.
+    /// </summary>
+    public static IReadOnlyList<string> TestAssetFolders { get; } = Directory
+        .GetFiles(Path.Combine(Root, "tests"), "provenance.json", SearchOption.AllDirectories)
+        .Select(f => Path.GetRelativePath(Root, Path.GetDirectoryName(f)!).Replace('\\', '/'))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
     /// <summary>The Provenance entries in an engine package's assets/provenance.json, or none.</summary>
     public static IReadOnlyList<ProvenanceEntry> ReadProvenance(string enginePackage) =>
         AssetFolder(enginePackage) is { } folder ? ReadProvenanceIn(folder) : [];

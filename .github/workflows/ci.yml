@@ -17,11 +17,11 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  # Fast suite: everything except the nightly traits.
+  # Fast suite: everything except the nightly traits, and the Lfs trait, whose tests read LFS content (lfs-assets runs them).
   TEST_ARGS: >-
     --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 5m --crashdump
     --filter-not-trait Category=Slow --filter-not-trait Category=Gpu
-    --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine
+    --filter-not-trait Category=Fuzz --filter-not-trait Category=Quarantine --filter-not-trait Category=Lfs
 
 jobs:
   changes:
@@ -87,14 +87,14 @@ jobs:
           path: artifacts/TestResults/**
           retention-days: 7
 
-  # A sample's source Assets are in Git LFS. Every other job checks out pointers, which NoticeTests check against
-  # Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS object fails the PR, and it
-  # cooks the sample's Pack. The cache keeps LFS bandwidth to one download per change of the Asset set
-  # (docs/design/testing-and-ci.md, "Git LFS").
+  # A sample's source Assets and third-party test Assets are in Git LFS. Every other job checks out pointers, which
+  # NoticeTests check against Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS
+  # object fails the PR, and it cooks the sample's Pack and runs the Lfs-trait tests (the glTF importer's goldens). The
+  # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/testing-and-ci.md, "Git LFS").
   lfs-assets:
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
@@ -118,6 +118,8 @@ jobs:
         run: git diff --exit-code -- samples/CaelithasKingdoms/assets/cook.lock.json
       - if: needs.changes.outputs.code == 'true'
         run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
+      - if: needs.changes.outputs.code == 'true'
+        run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs
 
   # The only required status check: passes when build-test passed or was skipped by the path filter.
   ci-gate:

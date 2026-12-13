@@ -121,7 +121,7 @@ public static class CookCommand
                 var importOutput = new ImportOutput();
                 try
                 {
-                    source.Importer.Import(new ImportSource(source.Name, source.Content), importOutput);
+                    source.Importer.Import(source.ToImportSource(), importOutput);
                 }
                 catch (InvalidDataException exception)
                 {
@@ -160,7 +160,6 @@ public static class CookCommand
     private static int Check(Options options, ImporterSet importers, TextWriter output)
     {
         var problems = new List<string>();
-        var sources = FindSources(options.Sources, importers, problems, out var present);
         var lockPath = Path.Combine(options.Sources, CookLock.FileName);
         var cookLock = File.Exists(lockPath) ? SourceFiles.ReadJson(lockPath, CookJson.Default.CookLock) : null;
         if (cookLock is null || cookLock.Version != CookLock.CurrentVersion)
@@ -169,6 +168,9 @@ public static class CookCommand
             return Fail(problems, output);
         }
 
+        var sources = FindSources(options.Sources, importers, problems, out var present, (path, sha256) =>
+            cookLock.Sources.FirstOrDefault(s => s.Path == path && s.Sha256 == sha256)?.Dependencies?
+                .Select(d => AssetName.TryParse(d, out var name) ? name : default).Where(n => n.Value.Length > 0).ToArray());
         var byPath = new Dictionary<string, CookLockSource>(StringComparer.Ordinal);
         foreach (var entry in cookLock.Sources)
         {
@@ -220,7 +222,14 @@ public static class CookCommand
                 $"its importer changed from {entry.Importer} {entry.ImporterVersion} to {source.Importer.Id} {source.Importer.Version}");
         }
 
-        return entry.Settings != source.Settings ? $"its settings changed from '{entry.Settings}' to '{source.Settings}'" : "its key changed";
+        if (entry.Settings != source.Settings)
+        {
+            return $"its settings changed from '{entry.Settings}' to '{source.Settings}'";
+        }
+
+        return source.Dependencies.Count > 0
+            ? $"a source it reads changed: {string.Join(", ", source.Dependencies)}"
+            : "its key changed";
     }
 
     private static void CheckPack(string packPath, CookLock cookLock, List<string> problems)
@@ -251,7 +260,13 @@ public static class CookCommand
         }
     }
 
-    private static List<Source> FindSources(string folder, ImporterSet importers, List<string> problems, out HashSet<string> present)
+    // A source's key covers its dependencies' content; with only a Git LFS pointer, its dependencies come from the lock.
+    private static List<Source> FindSources(
+        string folder,
+        ImporterSet importers,
+        List<string> problems,
+        out HashSet<string> present,
+        Func<string, string, IReadOnlyList<AssetName>?>? lockedDependencies = null)
     {
         present = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(folder))
@@ -271,6 +286,7 @@ public static class CookCommand
         }
 
         var sources = new List<Source>();
+        var found = new List<(AssetName Name, IImporter Importer, string Sha256, byte[]? Content)>();
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/'))
             .Where(path => !IsCookFile(path))
@@ -309,10 +325,45 @@ public static class CookCommand
                 continue;
             }
 
+            found.Add((name, importer, sha256, read.Content));
+        }
+
+        var byName = found.ToDictionary(f => f.Name, f => (f.Sha256, f.Content));
+        foreach (var (name, importer, sha256, content) in found)
+        {
+            IReadOnlyList<AssetName> dependencies;
+            try
+            {
+                dependencies = content is not null
+                    ? importer.FindDependencies(new ImportSource(name, content))
+                    : lockedDependencies?.Invoke(name.Value, sha256) ?? [];
+            }
+            catch (InvalidDataException exception)
+            {
+                problems.Add($"{name}: the {importer.Id} importer refused it: {exception.Message}");
+                continue;
+            }
+
             var settings = importer.Settings(name);
             using var key = new AssetCacheKeyBuilder(AssetCacheSection.Imported, importer.Id, importer.Version);
             key.Add(EntryFormatVersion).Add(name.Value).Add(settings).AddBytes(Convert.FromHexString(sha256));
-            sources.Add(new Source(name, sha256, read.Content, importer, settings, key.Build()));
+            var missing = false;
+            foreach (var dependency in dependencies)
+            {
+                if (!byName.TryGetValue(dependency, out var input))
+                {
+                    problems.Add($"{name}: reads {dependency}, which is not a source in the folder");
+                    missing = true;
+                    continue;
+                }
+
+                key.Add(dependency.Value).AddBytes(Convert.FromHexString(input.Sha256));
+            }
+
+            if (!missing)
+            {
+                sources.Add(new Source(name, sha256, content, importer, settings, key.Build(), dependencies, byName));
+            }
         }
 
         return sources;
@@ -539,10 +590,27 @@ public static class CookCommand
         public AssetCacheMode CacheMode { get; init; }
     }
 
-    private sealed record Source(AssetName Name, string Sha256, byte[]? Content, IImporter Importer, string Settings, AssetCacheKey Key)
+    private sealed record Source(
+        AssetName Name,
+        string Sha256,
+        byte[]? Content,
+        IImporter Importer,
+        string Settings,
+        AssetCacheKey Key,
+        IReadOnlyList<AssetName> Dependencies,
+        IReadOnlyDictionary<AssetName, (string Sha256, byte[]? Content)> All)
     {
         public CookLockSource ToLock(IReadOnlyList<CookLockOutput> outputs) =>
-            new(Name.Value, Sha256, Importer.Id, Importer.Version, Settings, Key.HashText, outputs);
+            new(Name.Value, Sha256, Importer.Id, Importer.Version, Settings, Key.HashText, outputs)
+            {
+                Dependencies = Dependencies.Count == 0 ? null : Dependencies.Select(d => d.Value).ToArray(),
+            };
+
+        // Cooking refuses Git LFS pointers before it imports, so every content here is real.
+        public ImportSource ToImportSource() => new(Name, Content)
+        {
+            Dependencies = Dependencies.ToDictionary(d => d, d => (ReadOnlyMemory<byte>)All[d].Content),
+        };
     }
 
     // The Asset Cache warns once when it can't be used; Cook shows that, and nothing below a warning.
