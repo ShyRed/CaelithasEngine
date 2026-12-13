@@ -9,7 +9,7 @@ Split out of [universe.md](universe.md), next to [universe-rails.md](universe-ra
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Main sequence | Eker et al. 2018's six-piece mass–luminosity, quadratic radius to 1.5 M☉ and temperature above, each break blended, ±0.01 to ±0.06 dex | Fitted to 509 eclipsing binaries; unblended, luminosity drops 15% at 0.72 M☉ and 12% at 2.4 |
-| Population | Kroupa 2001 masses from 0.08 to 150 M☉, ages uniform over 10 Gyr: giant for a tenth of the main-sequence life, then white dwarf or remnant | The age draw is the lifetime weighting, and it gives giants and remnants for the Galaxy's sky (slice 6) |
+| Population | Kroupa 2001 masses from 0.08 to 150 M☉, ages uniform over 10 Gyr: giant for 15% of the main-sequence life, then white dwarf or remnant | The age draw is the lifetime weighting, and it gives giants and remnants for the Galaxy's sky; 15% brings its count to magnitude 6.5 to the naked eye's ([universe-galaxy.md](universe-galaxy.md#the-galaxy)) |
 | Habitable Zone | Kopparapu et al. 2013's erratum coefficients, runaway to maximum greenhouse, 2,600 to 7,200 K on the main sequence | The arXiv version holds the uncorrected numbers ([research](../research/star-systems.md)) |
 | Layout | The home and its moon first, then planets 10 to 20 mutual Hill radii apart inward and outward from the home | The constraints are about the home; the rest is spacing |
 | Pins | `SystemBrief`'s nullable values: `null` derives, a value wins | [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md) |
@@ -17,17 +17,17 @@ Split out of [universe.md](universe.md), next to [universe-rails.md](universe-ra
 
 ## Stellar population
 
-`MainSequence.Of(mass)` gives luminosity, radius and temperature in SI units from Eker's relations, extended past their 0.179 to 31 M☉ range; a test holds the Sun within 3%. Each break is blended over the narrowest width that keeps luminosity and radius from falling as mass grows (±0.06 dex at 2.4 M☉, where the radius takes the luminosity's drop), and a property test with a dense sweep from 0.08 to 150 M☉ and around 2.4 M☉ holds them to that. Temperature still dips 0.34% between 0.43 and 0.45 M☉, inside Eker's first piece. `StellarPopulation.Sample(seed)` draws the initial mass by inverting Kroupa's two segments (α = 1.3 below 0.5 M☉, 2.3 above) and an age uniform over 10 Gyr. A star past `MainSequence.Lifetime` (10 Gyr · M^−2.5) is a giant for a tenth of that, at least the red clump's 50 L☉ and 4,600 K (3,800 K above 8 M☉), then a 0.6 M☉, 0.0125 R☉ white dwarf fading by Mestel's law, or a neutron star or black hole above 8 M☉. Giants are coarse on purpose: the sky count in slice 6 calibrates them. A 200,000-sample test matches the model's share per mass band and stage, integrated independently.
+`MainSequence.Of(mass)` gives luminosity, radius and temperature in SI units from Eker's relations, extended past their 0.179 to 31 M☉ range; a test holds the Sun within 3%. Each break is blended over the narrowest width that keeps luminosity and radius from falling as mass grows (±0.06 dex at 2.4 M☉, where the radius takes the luminosity's drop), and a property test with a dense sweep from 0.08 to 150 M☉ and around 2.4 M☉ holds them to that. Temperature still dips 0.34% between 0.43 and 0.45 M☉, inside Eker's first piece. `StellarPopulation.Sample(seed)` draws the initial mass by inverting Kroupa's two segments (α = 1.3 below 0.5 M☉, 2.3 above) and an age uniform over 10 Gyr. A star past `MainSequence.Lifetime` (10 Gyr · M^−2.5) is a giant for 15% of that (`StellarPopulation.GiantShare`), at least the red clump's 50 L☉ and 4,600 K (3,800 K above 8 M☉), then a 0.6 M☉, 0.0125 R☉ white dwarf fading by Mestel's law, or a neutron star or black hole above 8 M☉. Giants are coarse on purpose: the sky count of slice 6 calibrated their share, from a tenth. A 200,000-sample test matches the model's share per mass band and stage, integrated independently, and a nightly million-sample run holds the Galaxy's Star Tiers to it within 1%.
 
 `HabitableZone.Of(star)` returns the two edges in metres and `IsModelled`, false for giants, white dwarfs and stars outside 2,600 to 7,200 K, whose edges come from the nearer end of the range. The Sun's are 0.98 and 1.69 AU, within 2% of the erratum's printed 0.97 and 1.67.
 
-`StarId(sector, index).SeedIn(galaxySeed)` is the star's Seed, the same for the Galaxy's sky and its Star System, so a save stores the id and the Generator Version only.
+`StarId(sector, index).SeedIn(galaxySeed)` is the star's Seed, the same for the Galaxy's sky and its Star System, so a save stores the id and the Generator Version only. The index names the star's Star Tier, `tier · 2^24 + j`, and `GalaxyGenerator.StarOf(galaxySeed, id)` gives the star: the one the sky draws ([universe-galaxy.md](universe-galaxy.md)).
 
 ## Generating a Star System
 
 `StarSystemGenerator.Generate(StarSystemRecipe(galaxySeed, starId, brief))`:
 
-1. **Star:** the Galaxy's star from its Seed, or with `StarMass` pinned a main-sequence star of that mass at an age inside its lifetime.
+1. **Star:** the Galaxy's star from its Seed and Star Tier (Generator Version 2; Version 1 sampled the population directly), or with `StarMass` pinned a main-sequence star of that mass at an age inside its lifetime.
 2. **Home and moon,** one configuration. The home has 0.5 to 2 Earth masses, a Chen and Kipping 2017 radius, a semi-major axis inside the Habitable Zone, eccentricity up to 0.05, tilt up to 30° and a sidereal day of 10 to 40 hours, unless Gladman et al. 1996's despin time by the star is shorter than the star's age: then it is tidally locked. Its moon has 0.1% to 2% of its mass at 3,000 to 3,500 kg/m³, and sits at the distance its angular size asks, or log-uniformly between 1.1 times the Roche limit and 0.9 times 0.4 Hill radii. Moons lock to their planet by the same despin time.
 3. **Checks and attempts:** the checks run in order (Roche, Hill, east, Habitable Zone if asked). For each that fails, up to 16 configurations are drawn from `Seed.At(check · 16 + attempt)`, and the first that meets it without breaking an earlier check that held is kept. A configuration whose moon would touch the home is skipped, and the first one is drawn again from spare Seeds.
 4. **Planets:** inward from the home while above the inner limit (four stellar radii or 0.01 AU) and outward to 15 to 45 AU · √(M/M☉), at most 12. Neighbours sit `K` mutual Hill radii apart, `K` from 10 to 20, so `a₂ = a₁ (1 + s)/(1 − s)` with `s = K x / 2` and `x = ((m₁ + m₂)/3M)^⅓`. Two giants too heavy for that are spaced at a ratio of 4 (`s` at most 0.6). Inside the frost line, `2.7 √(L/L☉)` AU, planets are 0.1 to 4 Earth masses; beyond it seven in ten are giants of 10 to 1,000.
@@ -84,7 +84,7 @@ The sample pins a 5° moon, our moon's sidereal month of 27.3 days and a 24-hour
 
 ## Threads and cost
 
-`StarSystemGenerator` is pure and stateless, safe on any thread. `StarSystem` is immutable. Bench (Ryzen 7 9800X3D): 14 µs a Star System for the physical Recipe (`Universe.StarSystem`) and 9.7 µs for the pinned one (`Universe.StarSystemPinned`), allocating about 12.8 KB: a working list of bodies, its copy as the output array, the checks and the `StarSystem`. Golden hashes pin the Star System with no Brief, the physical Recipe and the sample's, on Windows for CI's Linux run.
+`StarSystemGenerator` is pure and stateless, safe on any thread. `StarSystem` is immutable. Bench (Ryzen 7 9800X3D): 6.1 µs a Star System for the physical Recipe (`Universe.StarSystem`) and for the pinned one (`Universe.StarSystemPinned`), around the Galaxy's sun-like stars since slice 6 (14 and 9.7 µs before, around other stars), allocating about 13.4 KB: a working list of bodies, its copy as the output array, the checks and the `StarSystem`. Golden hashes pin the Star System with no Brief, the physical Recipe and the sample's, on Windows for CI's Linux run.
 
 ## Not yet
 
@@ -92,7 +92,7 @@ The sample pins a 5° moon, our moon's sidereal month of 27.3 days and a 24-hour
 - `TidalLock(body)` in the Brief: the lock comes from the despin time, and only a pinned day turns it off.
 - `Conjunction`, `Ring` and `GasGiantInSky` constraints ([universe.md](universe.md#star-system-generation-and-art-direction)), and resonant periods.
 - Pins for bodies other than the home and its moon, more than one home moon, and moons in their planet's equatorial plane.
-- Binary stars, and the Galaxy that hands out Star Ids (slice 6).
+- Binary stars.
 
 ## Sources
 

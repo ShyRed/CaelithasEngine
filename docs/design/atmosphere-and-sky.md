@@ -50,7 +50,7 @@ A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/
 
 ## Sky Objects
 
-Stars: a GPU buffer of (direction, absolute magnitude, colour) for nearby Sectors yields apparent magnitude and HDR point sprites with a PSF and an adaptive cut; far Sectors aggregate into a glow that is also the galaxy band. Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop. Sky Objects draw at far depth, times the per-channel transmittance along the view ray, plus the sky-view in-scatter, so horizon reddening and star extinction come free. Moon and brightness multipliers: slice 18 of the [M2 plan](../plans/m2-slices-sky.md).
+Stars: a GPU buffer of 16-byte Sky Objects from `GalaxySky` (direction, log₁₀ lux after dust, colour index into `BlackbodyColour`) yields HDR point sprites with a PSF and an adaptive cut; stars too faint to draw come as a 16² cube map of glow tiles that is also the galaxy band ([universe-galaxy.md](universe-galaxy.md#the-sky)). Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop. Sky Objects draw at far depth, times the per-channel transmittance along the view ray, plus the sky-view in-scatter, so horizon reddening and star extinction come free. Moon and brightness multipliers: slice 18 of the [M2 plan](../plans/m2-slices-sky.md).
 
 Clouds come later.
 
