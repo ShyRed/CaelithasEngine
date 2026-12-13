@@ -28,6 +28,10 @@ target_compile_definitions(caelithas_texenc PRIVATE _XM_NO_INTRINSICS_ NDEBUG)
 if(MSVC)
   # /fp:precise is the default; it does not contract a * b + c into FMA unless /fp:contract is given.
   target_compile_options(caelithas_texenc PRIVATE /fp:precise /O2 /W3 /wd4244 /wd4267)
+  # The same bytes from every build: /Brepro puts a content hash where the compiler and linker put timestamps, and
+  # without /DEBUG no PDB path is written into the DLL.
+  target_compile_options(caelithas_texenc PRIVATE /Brepro)
+  target_link_options(caelithas_texenc PRIVATE /Brepro /INCREMENTAL:NO)
   set_property(TARGET caelithas_texenc PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 else()
   # GCC contracts to FMA by default in GNU mode; bc7enc_rdo's bytes differ from MSVC's without this (slice 1c).
