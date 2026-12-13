@@ -1,3 +1,4 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 
@@ -9,8 +10,9 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The result is a pure function of the <see cref="ISurface"/> and the <see cref="DetailView"/>: the selector only owns
-/// scratch, sized once by its capacity, so <see cref="Select"/> allocates nothing. It belongs to one thread.
+/// The result is a pure function of the <see cref="ISurface"/> and the <see cref="DetailView"/>: the selector owns only
+/// scratch and a cache of bounds (below), sized once by its capacity, so <see cref="Select"/> allocates nothing. It
+/// belongs to one thread.
 /// </para>
 /// <para>
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
@@ -25,6 +27,12 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// renderer does. When a level would not fit the capacity, no Node of that level splits and
 /// <see cref="Truncated"/> is set.
 /// </para>
+/// <para>
+/// A real Surface's bounds cost about as much as one sample of its ground, and selection asks for thousands. So the
+/// selector keeps each Node's bounding sphere between selections, in a four-way set-associative cache of four times its
+/// capacity, keyed by Node and dropped when the Surface changes. A camera that moves a little between Frames then pays
+/// only for the Nodes it has not seen. Because <see cref="ISurface"/> is pure, the cache never changes what is selected.
+/// </para>
 /// </remarks>
 [Deterministic]
 public sealed class DetailSelector
@@ -33,6 +41,7 @@ public sealed class DetailSelector
 
     private readonly SelectedNode[] _selected;
     private readonly int[] _firstChild;
+    private readonly SphereCache _spheres;
     private Level _level;
     private Level _next;
 
@@ -46,6 +55,7 @@ public sealed class DetailSelector
         _firstChild = new int[capacity];
         _level = new Level(capacity);
         _next = new Level(capacity);
+        _spheres = new SphereCache(capacity);
     }
 
     /// <summary>The most Nodes one selection returns.</summary>
@@ -70,6 +80,7 @@ public sealed class DetailSelector
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)view.MaxLevel, (uint)NodeId.MaxLevel, nameof(view));
 
         Truncated = false;
+        _spheres.Begin(surface);
         var count = 6;
         for (var face = 0; face < 6; face++)
         {
@@ -155,13 +166,20 @@ public sealed class DetailSelector
     /// </summary>
     private bool Within(ISurface surface, int i, double radius, double3 camera, double reach)
     {
-        var heights = surface.Bounds(_level.Nodes[i]);
-        CubeSphere.CheckHeights(heights, radius);
-        var corners = _level.Corners.AsSpan(i * 4, 4);
-        var (sphereCentre, radiusSquared) = CubeSphere.Sphere(
-            corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
-        var beyond = double3.Distance(camera, sphereCentre) - reach;
-        return beyond <= 0 || beyond * beyond < radiusSquared;
+        var node = _level.Nodes[i];
+        ref var sphere = ref _spheres.Find(node, out var found);
+        if (!found)
+        {
+            var heights = surface.Bounds(node);
+            CubeSphere.CheckHeights(heights, radius);
+            var corners = _level.Corners.AsSpan(i * 4, 4);
+            (sphere.Centre, sphere.RadiusSquared) = CubeSphere.Sphere(
+                corners[0], corners[1], corners[2], corners[3], radius + heights.Min, radius + heights.Max);
+            _spheres.Keep(ref sphere);
+        }
+
+        var beyond = double3.Distance(camera, sphere.Centre) - reach;
+        return beyond <= 0 || beyond * beyond < sphere.RadiusSquared;
     }
 
     private SelectedNode Leaf(int i)
@@ -231,6 +249,95 @@ public sealed class DetailSelector
                 _next.Neighbours[(k * 4) + edge] = _firstChild[owner] + across;
             }
         }
+    }
+
+    /// <summary>
+    /// Bounding spheres of Nodes seen in earlier selections of one Surface: four ways per set, the least recently used
+    /// replaced. Entries of an earlier Surface are stale by their epoch, so a Surface change clears nothing.
+    /// </summary>
+    private sealed class SphereCache
+    {
+        private const int Ways = 4;
+
+        private readonly Entry[] _entries;
+        private readonly int _mask;
+        private ISurface? _surface;
+        private uint _epoch;
+        private uint _selection;
+
+        public SphereCache(int capacity)
+        {
+            var sets = (int)BitOperations.RoundUpToPowerOf2((uint)capacity);
+            _entries = new Entry[sets * Ways];
+            _mask = sets - 1;
+        }
+
+        /// <summary>Starts a selection of <paramref name="surface"/>.</summary>
+        public void Begin(ISurface surface)
+        {
+            if (!ReferenceEquals(surface, _surface))
+            {
+                // Epoch 0 marks entries never kept. When the count wraps, entries of old epochs are cleared.
+                _surface = surface;
+                if (++_epoch == 0)
+                {
+                    Array.Clear(_entries);
+                    _epoch = 1;
+                }
+            }
+
+            _selection++;
+        }
+
+        /// <summary>The Node's entry: its sphere if <paramref name="found"/>, otherwise a slot to write it into.</summary>
+        public ref Entry Find(NodeId node, out bool found)
+        {
+            var hash = ((ulong)(uint)node.X * 0x9E3779B97F4A7C15UL) ^ ((ulong)(uint)node.Y * 0xC2B2AE3D27D4EB4FUL)
+                ^ ((ulong)((node.Face << 5) | node.Level) * 0x165667B19E3779F9UL);
+            var set = (int)((hash >> 32) & (uint)_mask) * Ways;
+            var victim = set;
+            for (var way = set; way < set + Ways; way++)
+            {
+                ref var entry = ref _entries[way];
+                if (entry.Holds(node, _epoch))
+                {
+                    entry.Used = _selection;
+                    found = true;
+                    return ref entry;
+                }
+
+                // Replace a stale entry, else the one used least recently.
+                ref var worst = ref _entries[victim];
+                if (worst.Epoch == _epoch && (entry.Epoch != _epoch || entry.Used < worst.Used))
+                {
+                    victim = way;
+                }
+            }
+
+            // Stale until kept, in case the Surface throws before the sphere is written.
+            ref var slot = ref _entries[victim];
+            slot.Node = node;
+            slot.Epoch = 0;
+            slot.Used = _selection;
+            found = false;
+            return ref slot;
+        }
+
+        /// <summary>Marks an entry <see cref="Find"/> did not find as written.</summary>
+        public void Keep(ref Entry entry) => entry.Epoch = _epoch;
+    }
+
+    /// <summary>One cached Node's bounding sphere.</summary>
+    private struct Entry
+    {
+        public NodeId Node;
+        public uint Epoch;
+        public uint Used;
+        public double3 Centre;
+        public double RadiusSquared;
+
+        public readonly bool Holds(NodeId node, uint epoch) =>
+            Epoch == epoch && Node.X == node.X && Node.Y == node.Y && Node.Face == node.Face && Node.Level == node.Level;
     }
 
     /// <summary>One level's Nodes: ids, corner directions and same-level neighbour indices.</summary>

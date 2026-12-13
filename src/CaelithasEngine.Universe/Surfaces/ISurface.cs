@@ -33,7 +33,8 @@ public interface ISurface
 
     /// <summary>Generates a Node's Surface Chunk into a buffer the caller owns and reuses.</summary>
     /// <remarks>The Surface writes all of the chunk: <see cref="SurfaceChunk.Node"/>, <see cref="SurfaceChunk.Origin"/>
-    /// and every height, border included. The caller only provides the buffer.</remarks>
+    /// and every height, normal and vertex, border included. The caller only provides the buffer. Building allocates
+    /// nothing, and may run on any thread.</remarks>
     void Build(NodeId node, SurfaceChunk chunk);
 
     /// <summary>The ground below a unit direction: what gameplay, audio and pathfinding read.</summary>

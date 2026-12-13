@@ -46,7 +46,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 - A cross-platform CI job runs every golden test on Windows and Linux.
 
 ### Building blocks
-- **Noise** (`CaelithasEngine.Procedural.Noise`): value, gradient (Perlin), simplex, cellular (Worley, F1/F2), fBm, ridged, domain warp. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
+- **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient and fBm are built ([terrain.md](terrain.md#noise)); value, simplex, cellular (Worley, F1/F2), ridged and domain warp are planned. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
 - **SDF and mesh ops**: primitives, smooth union/subtract, marching or dual contouring to mesh, plus weld, normals, tangents, UVs, bend and twist, merge, simplify (BRUTAL's MeshOptimizer, run in a pure wrapper).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
@@ -59,13 +59,7 @@ Blue-noise placement by hash-priority thinning (Matern type II: each candidate h
 - **GPU Scatter is for visual-only instances** (grass, flowers, small debris, ground cover). It uses the same integer hash, so it is stable, but never feeds gameplay. Where it must match the CPU (grass suppressed under trees), a parity probe checks.
 
 ### Terrain Generator
-`TerrainSurface` is an `ISurface` ([universe.md](universe.md)) built by a Recipe (Seed, radius, water fraction, plate count, climate inputs from the body's Rails and star, erosion budget). All stages that decide collision or gameplay are CPU-deterministic with exact maths; output is a per-body coarse **body map** (cube-sphere height, drainage, climate, default 6×1024², to measure) cached in the Asset Cache, plus pure noise detail per Surface Chunk.
-
-1. **Continents**: seeded plates on the sphere (Voronoi by direction), each continental or oceanic; collisions raise ridge lines, rifts and trenches; fBm, ridged and domain-warped noise break up the shapes. Sea level is chosen to hit the water fraction.
-2. **Erosion**: on the body map, thermal (talus relaxation) and hydraulic (stream-power incision along flow, deposition downstream) in fixed iteration order. GPU erosion may add visual-only detail (normals, albedo) and never feeds back into heights or collision.
-3. **Rivers and lakes**: flow accumulation after depression filling gives the river network; discharge sets width; filled depressions become lakes. Both are exposed through `ISurface.Liquid` and feed water rendering, buoyancy and audio ([rendering.md](rendering.md#water)).
-4. **Biomes**: temperature (latitude from the rotation axis, altitude lapse, star flux), humidity (distance to water, wind, rain shadow) and altitude select a biome from a Whittaker-style table. The biome sets the `MaterialId` and Scatter rules per Surface Chunk.
-5. **Far estimates**: `Estimate(NodeId)` reads the body map directly (mean height, albedo, water fraction), with no Surface Chunk build.
+`TerrainSurface` is the rocky `ISurface`, made by `TerrainGenerator` from a `TerrainRecipe`. Its noise, heights, normals, bounds, Surface Chunks, Generation and the later stages (plates, erosion, rivers, biomes, the body map) are in [terrain.md](terrain.md).
 
 ### Detail Levels and Impostors
 The contract every mesh Generator honours:

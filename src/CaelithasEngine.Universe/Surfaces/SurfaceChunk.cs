@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Universe.Surfaces;
 
@@ -7,11 +8,21 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// allocates nothing.
 /// </summary>
 /// <remarks>
-/// Heights are a <see cref="Stride"/> by <see cref="Stride"/> grid, row by row along <c>y</c>: the Node's
+/// <para>
+/// Every tile is a <see cref="Stride"/> by <see cref="Stride"/> grid, row by row along <c>y</c>: the Node's
 /// <see cref="Samples"/> by <see cref="Samples"/> lattice vertices (<see cref="CubeSphere.LatticeDirection"/> with
-/// <see cref="Quads"/>) plus a border of <see cref="Border"/> sample on each side for normals. Renderers place vertices
-/// as floats relative to <see cref="Origin"/>. <see cref="ISurface.Build"/> writes every field; the caller only owns
-/// the buffer.
+/// <see cref="Quads"/>) plus a border of <see cref="Border"/> sample on each side. Sample <c>(i, j)</c> of the lattice,
+/// with <c>i</c> and <c>j</c> from 0 to <see cref="Quads"/>, sits at index <see cref="IndexOf"/>. The border continues
+/// the face's lattice past the Node's edges, even past a face edge, for filters that read a neighbour.
+/// </para>
+/// <para>
+/// Three tiles share that layout. <see cref="Heights"/> are metres above the Surface's radius. <see cref="Normals"/>
+/// are unit ground normals in the body-fixed frame, octahedral and packed into two 16-bit signed normalised values
+/// (<see cref="EncodeNormal"/>), the layout a GPU reads as <c>RG16_SNORM</c>. <see cref="Vertices"/> are the ground
+/// points in metres relative to <see cref="Origin"/>: a double origin with float vertices, so a Node a few metres wide
+/// keeps millimetres on a body thousands of kilometres across. <see cref="ISurface.Build"/> writes every field; the
+/// caller only owns the buffer.
+/// </para>
 /// </remarks>
 public sealed class SurfaceChunk
 {
@@ -28,6 +39,8 @@ public sealed class SurfaceChunk
     public const int Stride = Samples + (2 * Border);
 
     private readonly float[] _heights = new float[Stride * Stride];
+    private readonly uint[] _normals = new uint[Stride * Stride];
+    private readonly float3[] _vertices = new float3[Stride * Stride];
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
@@ -37,4 +50,56 @@ public sealed class SurfaceChunk
 
     /// <summary>The heights in metres above the Surface's radius, border included.</summary>
     public Span<float> Heights => _heights;
+
+    /// <summary>The unit ground normals in the body-fixed frame, packed by <see cref="EncodeNormal"/>, border
+    /// included.</summary>
+    public Span<uint> Normals => _normals;
+
+    /// <summary>The ground points in metres relative to <see cref="Origin"/>, in the body-fixed frame, border
+    /// included.</summary>
+    public Span<float3> Vertices => _vertices;
+
+    /// <summary>The index of lattice sample <c>(i, j)</c> in every tile; <c>-1</c> and <see cref="Samples"/> reach the
+    /// border.</summary>
+    public static int IndexOf(int i, int j) => ((j + Border) * Stride) + i + Border;
+
+    /// <summary>
+    /// Packs a unit normal octahedrally into two 16-bit signed normalised values, <c>x</c> in the low half: about
+    /// 0.003° of error at worst.
+    /// </summary>
+    /// <remarks>Cigolle et al. 2014's octahedral map: the direction is projected onto the octahedron
+    /// <c>|x| + |y| + |z| = 1</c>, and the lower half folds over the upper half's diagonals.</remarks>
+    [Deterministic]
+    public static uint EncodeNormal(double3 normal)
+    {
+        var sum = Math.Abs(normal.X) + Math.Abs(normal.Y) + Math.Abs(normal.Z);
+        var x = normal.X / sum;
+        var y = normal.Y / sum;
+        if (normal.Z < 0)
+        {
+            (x, y) = ((1 - Math.Abs(y)) * Sign(x), (1 - Math.Abs(x)) * Sign(y));
+        }
+
+        return Snorm16(x) | (Snorm16(y) << 16);
+    }
+
+    /// <summary>Unpacks a normal packed by <see cref="EncodeNormal"/>, as a unit vector.</summary>
+    [Deterministic]
+    public static double3 DecodeNormal(uint packed)
+    {
+        var x = Math.Max((short)(packed & 0xFFFF) / 32767.0, -1);
+        var y = Math.Max((short)(packed >> 16) / 32767.0, -1);
+        var z = 1 - Math.Abs(x) - Math.Abs(y);
+        if (z < 0)
+        {
+            (x, y) = ((1 - Math.Abs(y)) * Sign(x), (1 - Math.Abs(x)) * Sign(y));
+        }
+
+        var length = Math.Sqrt((x * x) + (y * y) + (z * z));
+        return new double3(x / length, y / length, z / length);
+    }
+
+    private static double Sign(double value) => value >= 0 ? 1 : -1;
+
+    private static uint Snorm16(double value) => (ushort)(short)Math.Round(Math.Clamp(value, -1, 1) * 32767);
 }
