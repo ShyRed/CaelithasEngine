@@ -101,9 +101,8 @@ public sealed class MainMenuRunTests
     {
         Device.Gamepad =>
         [
-            // The main menu after the splash, Play first; Play's placeholder dialog.
+            // The main menu after the splash, Play first (the dawn Scripted Run plays: DawnRunTests).
             "--expect-focus", "Play", "--screenshot", dark,
-            "--press", "PadButton/South", "--expect-focus", "OK", "--press", "PadButton/South", "--expect-focus", "Play",
 
             // Settings, top to bottom.
             "--press", "PadButton/DPadDown", "--expect-focus", "Settings", "--press", "PadButton/South",
@@ -123,7 +122,7 @@ public sealed class MainMenuRunTests
             "--press", "PadButton/DPadDown", "--expect-focus", "Controls", "--press", "PadButton/South",
             "--expect-focus", "Jump: keyboard", "--press", "PadButton/DPadDown", "--expect-focus", "Jump: pad",
             "--press", "PadButton/South", "--press", "PadButton/RightShoulder", "--expect-focus", "Jump: pad",
-            .. Walk("PadButton/DPadDown", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Reset all controls"),
+            .. Walk("PadButton/DPadDown", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Reset all controls"),
             "--press", "PadButton/South", "--expect-focus", "Cancel", "--press", "PadButton/East", "--expect-focus", "Reset all controls",
             "--press", "PadButton/DPadDown", "--expect-focus", "Back", "--press", "PadButton/South", "--expect-focus", "Controls",
             "--press", "PadButton/DPadDown", "--expect-focus", "Back", "--press", "PadButton/South", "--expect-focus", "Settings",
@@ -140,7 +139,6 @@ public sealed class MainMenuRunTests
         Device.Keyboard =>
         [
             "--expect-focus", "Play", "--screenshot", dark,
-            "--press", "Key/Enter", "--expect-focus", "OK", "--press", "Key/Enter", "--expect-focus", "Play",
 
             "--press", "Key/Down", "--expect-focus", "Settings", "--press", "Key/Enter",
             "--expect-focus", "Skin", "--press", "Key/Right", "--wait", "3", "--screenshot", light,
@@ -154,7 +152,7 @@ public sealed class MainMenuRunTests
 
             "--press", "Key/Down", "--expect-focus", "Controls", "--press", "Key/Enter",
             "--expect-focus", "Jump: keyboard", "--press", "Key/Enter", "--press", "Key/J", "--expect-focus", "Jump: keyboard",
-            .. Walk("Key/Down", "Jump: pad", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Reset all controls"),
+            .. Walk("Key/Down", "Jump: pad", "Interact: keyboard", "Interact: pad", "Sprint: keyboard", "Sprint: pad", "Map: keyboard", "Map: pad", "Time warp: keyboard", "Time warp: pad", "Reset all controls"),
             "--press", "Key/Enter", "--expect-focus", "Cancel", "--press", "Key/Escape", "--expect-focus", "Reset all controls",
             "--press", "Key/Down", "--expect-focus", "Back", "--press", "Key/Enter", "--expect-focus", "Controls",
             "--press", "Key/Escape", "--expect-focus", "Settings",
@@ -169,7 +167,7 @@ public sealed class MainMenuRunTests
         _ =>
         [
             // Dropdowns open on a click and take one on their options; a slider takes the click's position.
-            "--point", "Play", "--screenshot", dark, .. Click("Play"), .. Click("OK"),
+            "--point", "Play", "--screenshot", dark,
 
             .. Click("Settings"),
             .. Click("Skin"), .. Click("Light"), "--wait", "3", "--screenshot", light,
@@ -185,6 +183,7 @@ public sealed class MainMenuRunTests
             .. Click("Jump: keyboard"), "--press", "MouseButton/Middle", "--point", "Jump: keyboard",
             "--point", "Jump: pad", "--point", "Interact: keyboard", "--point", "Interact: pad", "--point", "Sprint: keyboard",
             "--point", "Sprint: pad", "--point", "Map: keyboard", "--point", "Map: pad",
+            "--point", "Time warp: keyboard", "--point", "Time warp: pad",
             .. Click("Reset all controls"), .. Click("Cancel"),
             .. Click("Back"), .. Click("Back"),
 

@@ -8,5 +8,8 @@
 
   <ItemGroup>
     <Compile Include="../CaelithasEngine.Rendering.Tests/Screenshots/PngImage.cs" Link="PngImage.cs" />
+    <Compile Include="../CaelithasEngine.Rendering.Tests/Screenshots/Goldens.cs" Link="Goldens.cs" />
+    <!-- The dawn Scripted Run's screenshot goldens, per renderer (DawnRunTests). -->
+    <None Include="Goldens/**/*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

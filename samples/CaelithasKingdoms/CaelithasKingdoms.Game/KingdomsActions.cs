@@ -2,11 +2,17 @@ using CaelithasEngine.Core.Actions;
 
 namespace CaelithasKingdoms.Game;
 
-/// <summary>The sample's gameplay Actions. M1 has no gameplay yet: they exist so the Controls Screen has rows to rebind.</summary>
+/// <summary>The sample's gameplay Actions: walking the ground at dawn, time warp and the pause Screen.</summary>
 internal static class KingdomsActions
 {
     /// <summary>The on-foot map, the Local Player's only one for now.</summary>
     public static readonly ActionMap OnFoot = new("OnFoot");
+
+    /// <summary>Walk: forward, back and sideways.</summary>
+    public static readonly Axis2DAction Move = new(OnFoot, "Move", Binding.Wasd, DeviceInput.LeftStick);
+
+    /// <summary>Turn and look up or down.</summary>
+    public static readonly Axis2DAction Look = new(OnFoot, "Look", Binding.Arrows, DeviceInput.RightStick);
 
     /// <summary>Jump.</summary>
     public static readonly ButtonAction Jump = new(OnFoot, "Jump", Key.Space, PadButton.South);
@@ -19,4 +25,10 @@ internal static class KingdomsActions
 
     /// <summary>Open the Realm's map.</summary>
     public static readonly ButtonAction OpenMap = new(OnFoot, "Map", Key.M, PadButton.North);
+
+    /// <summary>Time warp: each press turns it on or off.</summary>
+    public static readonly ButtonAction TimeWarp = new(OnFoot, "TimeWarp", Key.T, PadButton.RightShoulder);
+
+    /// <summary>Opens the pause Screen, and closes it again.</summary>
+    public static readonly ButtonAction Pause = new(OnFoot, "Pause", Key.Escape, PadButton.Start);
 }

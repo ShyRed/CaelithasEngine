@@ -1,0 +1,112 @@
+using System.Globalization;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Rendering;
+
+namespace CaelithasKingdoms.Game;
+
+// The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
+// the light and Universe Time before the renderer draws the Frame.
+internal sealed class DawnFeature : Feature
+{
+    private const long Minute = 60_000_000;
+
+    public DawnScene? Scene { get; private set; }
+
+    public override string UseCall => "Use(new DawnFeature())";
+
+    public override ProcessRoles Roles => ProcessRoles.Client;
+
+    protected override void Start(GameContext game)
+    {
+        Scene = new DawnScene(game);
+        game.Client.Add(Scene);
+        var scene = Scene;
+        game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene));
+        game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
+    }
+
+    // --settle: holds Universe Time while the terrain streams, the ground textures, the model and the stars arrive and
+    // the exposure stops moving, then lets it run again. Screenshots after it see the same Frame on any machine.
+    private sealed class SettleStep(GameContext game, DawnScene scene) : IScriptedStep
+    {
+        private int _quiet;
+        private int _still;
+        private double _ev = double.NaN;
+
+        public StepStatus Advance()
+        {
+            if (!scene.IsActive)
+            {
+                return StepStatus.Failed("--settle needs the morning: Play first, as in --press Key/Enter.");
+            }
+
+            scene.IsHeld = true;
+            var terrain = scene.Terrain!;
+            _quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident(scene) ? _quiet + 1 : 0;
+            var ev = game.Rendering.Exposure.Ev100;
+            _still = Math.Abs(ev - _ev) < 0.002 ? _still + 1 : 0;
+            _ev = ev;
+            if (_quiet < 3 || _still < 10 || !scene.HasStars)
+            {
+                return StepStatus.Running;
+            }
+
+            scene.IsHeld = false;
+            return StepStatus.Done;
+        }
+
+        private static bool IsResident(DawnScene scene)
+        {
+            var material = scene.Terrain!.Material!;
+            foreach (var layer in (ReadOnlySpan<CaelithasEngine.Rendering.Terrain.TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+            {
+                if (!Settled(layer.Colour) || !Settled(layer.Normal))
+                {
+                    return false;
+                }
+            }
+
+            var model = scene.ModelMesh;
+            return model.HasFailed || (model.IsReady && model.Value.IsResident);
+        }
+
+        private static bool Settled(CaelithasEngine.Core.Assets.Handle<CaelithasEngine.Rendering.Streaming.Texture> texture) =>
+            texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
+    }
+
+    // --until moonrise+40m: runs until Universe Time reaches that many minutes after (or before, with -) the moonrise or
+    // sunrise of the morning.
+    private sealed class UntilStep : IScriptedStep
+    {
+        private readonly DawnScene _scene;
+        private readonly bool _sunrise;
+        private readonly long _offset;
+
+        public UntilStep(DawnScene scene, string value)
+        {
+            _scene = scene;
+            var sign = value.IndexOfAny(['+', '-']);
+            var name = sign < 0 ? value : value[..sign];
+            var minutes = 0L;
+            if (name is not ("moonrise" or "sunrise")
+                || (sign >= 0 && !(value.EndsWith('m') && long.TryParse(value[sign..^1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out minutes))))
+            {
+                throw new ArgumentException($"--until needs moonrise or sunrise and minutes, such as --until moonrise+40m or --until sunrise-5m, not '{value}'.", nameof(value));
+            }
+
+            _sunrise = name == "sunrise";
+            _offset = minutes * Minute;
+        }
+
+        public StepStatus Advance()
+        {
+            if (_scene.World is not { } world)
+            {
+                return StepStatus.Failed("--until needs the morning: Play first, as in --press Key/Enter.");
+            }
+
+            var target = (_sunrise ? world.Plan.Sunrise : world.Plan.Moonrise).Microseconds + _offset;
+            return _scene.Now.Microseconds >= target ? StepStatus.Done : StepStatus.Running;
+        }
+    }
+}

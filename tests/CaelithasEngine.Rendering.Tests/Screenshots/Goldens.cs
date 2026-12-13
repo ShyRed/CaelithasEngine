@@ -23,7 +23,7 @@ internal static class Goldens
             var saved = Save(actualPath, renderer, name);
             Assert.False(
                 Required.Contains(renderer),
-                $"No golden {renderer}/{name}.png. Check {saved} by eye, then copy it to tests/CaelithasEngine.Rendering.Tests/Goldens/{renderer}/.");
+                $"No golden {renderer}/{name}.png. Check {saved} by eye, then copy it to the test project's Goldens/{renderer}/.");
             TestContext.Current.TestOutputHelper?.WriteLine($"No goldens for {renderer}: the screenshot is at {saved} for a person to check.");
             return;
         }

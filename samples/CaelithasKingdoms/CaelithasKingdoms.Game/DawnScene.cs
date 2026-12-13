@@ -1,0 +1,384 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Atmospheres;
+using CaelithasEngine.Rendering.Streaming;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.UI;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Galaxy;
+using CaelithasEngine.Universe.Rails;
+
+namespace CaelithasKingdoms.Game;
+
+// The first morning: Play puts the player on the home body before dawn, at the Rise Search's place and time
+// (DawnWorld), and walks the ground by Actions while Universe Time runs. Choices from docs/research/dawn-sample.md:
+// Universe Time at 20x, time warp a toggle to 300x (60x once the sun is within 6 degrees of the horizon), eased in
+// log-rate over a second; walking at 1.4 m/s, 3 m/s running, eased in and out; turning at 90 degrees a second; no head
+// bob; the ground's height followed with a 0.12 s time constant; a 65-degree vertical field of view. Owned by the main
+// thread; a Frame on the ground allocates nothing.
+internal sealed class DawnScene : IFrameSystem
+{
+    // Universe Time: seconds of it per real second.
+    public const double DefaultRate = 20;
+    public const double WarpRate = 300;
+    public const double TwilightWarpRate = 60;
+
+    // The sky's tuning, by eye on the local GPU (docs/plans/m2-slices-sky.md, slice 20): stars at 10 and the galaxy's
+    // glow at 20 times their physical light, so the night sky reads; the moon's multiplier is the Recipe's.
+    public const double Starlight = 10;
+    public const double GalaxyGlow = 20;
+
+    // The model stands this many metres ahead of the start, past the few metres the Scripted Run walks.
+    private const double ModelDistance = 10;
+
+    private const double Degree = Math.PI / 180;
+    private const double TwilightAltitude = -6 * Degree;
+    private const double WalkSpeed = 1.4;
+    private const double RunSpeed = 3.0;
+    private const double SpeedUp = 0.15;
+    private const double SlowDown = 0.10;
+    private const double TurnRate = 90 * Degree;
+    private const double PitchRate = 60 * Degree;
+    private const double TurnEase = 0.2;
+    private const double MaxPitch = 85 * Degree;
+    private const double GroundEase = 0.12;
+    private const double EyeHeight = 1.7;
+    private const double FieldOfView = 65 * Degree;
+
+    private readonly GameContext _game;
+    private readonly PauseScreen _pause;
+    private DawnWorld? _world;
+    private DirectionalLight _menuLight;
+    private ReferenceFrames? _frames;
+    private FrameId _body;
+    private FrameId _galaxy;
+    private GroundCamera? _walker;
+    private View? _view;
+    private TerrainInstance? _terrain;
+    private AtmosphereInstance? _atmosphere;
+    private MeshInstance? _model;
+    private Thread? _starWorker;
+    private SkyObject[]? _stars;
+    private int _starCount;
+    private bool _starsSet;
+    private long _now;
+    private double _fraction;
+    private double _logRate;
+    private bool _warp;
+    private double2 _velocity;
+    private double2 _turn;
+    private double _ground;
+    private Request _request;
+
+    public DawnScene(GameContext game)
+    {
+        _game = game;
+        _pause = new PauseScreen(game, this);
+    }
+
+    // The Screen the pause Screen's Main menu returns to.
+    public IScreen? Menu { get; set; }
+
+    // Whether the morning is on: from Play until the pause Screen's Main menu.
+    public bool IsActive => _world is not null;
+
+    public DawnWorld? World => _world;
+
+    // Universe Time now.
+    public UniverseTime Now => new(_now);
+
+    // Seconds of Universe Time per real second, now: eased towards the target.
+    public double Rate => Math.Exp(_logRate);
+
+    // Whether a Scripted Run holds Universe Time still (--settle).
+    public bool IsHeld { get; set; }
+
+    public TerrainInstance? Terrain => _terrain;
+
+    public Handle<Mesh> ModelMesh { get; private set; }
+
+    public bool HasStars => _starsSet;
+
+    private enum Request
+    {
+        None,
+        Play,
+        Menu,
+    }
+
+    // Play, from the main menu: the next Frame starts the morning. Screens draw while the Frame records, so the scene
+    // changes only at the start of this Frame System's own Frame.
+    public void RequestPlay() => _request = Request.Play;
+
+    // Main menu, from the pause Screen: the next Frame ends the morning and shows the main menu.
+    public void RequestMenu() => _request = Request.Menu;
+
+    // Generates the morning and puts the player there. Closes every Screen.
+    private void Start()
+    {
+        if (IsActive)
+        {
+            return;
+        }
+
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var renderer = _game.Rendering;
+        _menuLight = renderer.Light;
+        var recipe = world.Recipe;
+        var frames = new ReferenceFrames();
+        _galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, _galaxy, FramePlacement.InSector(world.Star.Id.Sector, world.Star.Offset, Rotation.Normalize(recipe.SystemTilt)));
+        var orbit = world.Sky.Orbit.PositionAt(world.Start);
+        var inertial = frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(orbit));
+        _body = frames.AddBodyFixed(inertial, world.Sky.Spin);
+        frames.Update(world.Start);
+        renderer.Frames = frames;
+        _frames = frames;
+
+        var centre = new UniversePosition(_body, default);
+        _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
+        // The default 8 px error at 1080p and above; less in shorter windows, whose projection scale would otherwise
+        // stop refinement above the eye (docs/design/terrain-rendering.md, "Level of detail and pool size").
+        var pixels = Math.Max(1, renderer.MainSwapchain.Extent.Y);
+        var pixelError = Math.Min(8, 8.0 * pixels / 1080);
+        _terrain = renderer.AddTerrain(world.Ground, centre, new TerrainOptions { PoolSlots = 2048, PixelError = pixelError });
+        _terrain.Material = new TerrainMaterial
+        {
+            Shore = Layer("terrain/brown-mud/brown_mud"),
+            Flat = Layer("terrain/aerial-grass-rock/aerial_grass_rock"),
+            Steep = Layer("terrain/rock-face/rock_face"),
+        };
+
+        // Facing where the moon will rise.
+        var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
+        _walker = new GroundCamera(world.Ground, centre, world.Point / world.Point.Length(), Horizontal(world.Point, 0, moonrise.Azimuth)) { Pitch = 8 * Degree };
+        _walker.Camera.VerticalFieldOfView = FieldOfView;
+        _ground = _walker.GroundHeight;
+        _view = renderer.AddView(_walker.Camera);
+
+        // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall.
+        var up = _walker.Direction;
+        var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
+        var height = world.Ground.Sample(spot).Height;
+        ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
+        _model = renderer.AddMesh(ModelMesh, new UniversePosition(_body, spot * (world.Ground.Radius + height)));
+        _model.Rotation = Turn(new double3(0, 1, 0), spot);
+        _model.Scale = 20;
+        _model.Albedo = new float3(0.20f, 0.26f, 0.07f);
+
+        var objects = renderer.SkyObjects;
+        objects.Brightness = new SkyBrightness(recipe.Moonlight, Starlight, GalaxyGlow);
+        renderer.Exposure = new Exposure(-4);
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+
+        // A worker builds the Galaxy's sky and queries it once from the home star; the main thread hands it over.
+        _stars = null;
+        _starsSet = false;
+        var galaxy = recipe.Galaxy;
+        var from = new UniversePosition(_galaxy, world.Star.Id.Sector, world.Star.Offset);
+        _starWorker = new Thread(() => QueryStars(galaxy, from)) { IsBackground = true, Name = "Dawn stars", Priority = ThreadPriority.BelowNormal };
+        _starWorker.Start();
+
+        _now = world.Start.Microseconds;
+        _fraction = 0;
+        _logRate = Math.Log(DefaultRate);
+        _warp = false;
+        _velocity = default;
+        _turn = default;
+        _world = world;
+        // The Screens read the devices themselves; the morning's Actions come from the on-foot map while it plays.
+        _game.Client.Input.Push(KingdomsActions.OnFoot);
+        _game.Ui.Close();
+        UpdateSky();
+    }
+
+    // Takes the morning out of the renderer.
+    private void Stop()
+    {
+        if (_world is null)
+        {
+            return;
+        }
+
+        _game.Client.Input.Pop(KingdomsActions.OnFoot);
+
+        var renderer = _game.Rendering;
+        renderer.RemoveView(_view!);
+        renderer.RemoveTerrain(_terrain!);
+        renderer.RemoveAtmosphere(_atmosphere!);
+        renderer.RemoveMesh(_model!);
+        renderer.SkyObjects.ClearStars();
+        renderer.SkyObjects.Moon = null;
+        renderer.AutoExposure = null;
+        renderer.Exposure = Exposure.Daylight;
+        renderer.Light = _menuLight;
+        renderer.Frames = null;
+        _starWorker?.Join();
+        (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starWorker, _stars) = (null, null, null, null, null, null, null, null, null);
+    }
+
+    public void Frame(in FrameContext frame)
+    {
+        var request = _request;
+        _request = Request.None;
+        if (request == Request.Play)
+        {
+            Start();
+        }
+        else if (request == Request.Menu)
+        {
+            Stop();
+            _game.Ui.Close();
+            _game.Ui.Show(Menu!);
+        }
+
+        if (_world is null)
+        {
+            return;
+        }
+
+        var ui = _game.Ui;
+        var input = frame.Input;
+        var seconds = Math.Min(frame.Delta.TotalSeconds, 0.1);
+        var playing = ui.Current is null;
+        if (input.Pressed(KingdomsActions.Pause))
+        {
+            // Escape and Start are also the kit's Back: from Settings they return here, and only on the pause Screen
+            // itself does the press resume.
+            if (playing)
+            {
+                ui.Show(_pause);
+                playing = false;
+            }
+            else if (ReferenceEquals(ui.Current, _pause))
+            {
+                ui.Close();
+                playing = true;
+            }
+        }
+
+        if (playing)
+        {
+            if (input.Pressed(KingdomsActions.TimeWarp))
+            {
+                _warp = !_warp;
+            }
+
+            Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
+            Advance(seconds);
+        }
+
+        UpdateSky();
+    }
+
+    // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
+    private void Advance(double seconds)
+    {
+        var target = !_warp ? DefaultRate
+            : _world!.Sky.At(SkyBody.Sun, _world.Point, Now).Altitude > TwilightAltitude ? TwilightWarpRate
+            : WarpRate;
+        var step = Math.Log(WarpRate / DefaultRate) * seconds;
+        _logRate += Math.Clamp(Math.Log(target) - _logRate, -step, step);
+        if (IsHeld)
+        {
+            return;
+        }
+
+        _fraction += seconds * Rate * UniverseTime.MicrosecondsPerSecond;
+        var whole = Math.Floor(_fraction);
+        _now += (long)whole;
+        _fraction -= whole;
+    }
+
+    // Walks and turns the Ground Camera, eased, and follows the ground's height.
+    private void Walk(float2 move, bool run, float2 look, double seconds)
+    {
+        var speed = run ? RunSpeed : WalkSpeed;
+        var wanted = new double2(move.X, move.Y) * speed;
+        var ease = wanted.X * wanted.X + (wanted.Y * wanted.Y) > 0 ? SpeedUp : SlowDown;
+        _velocity += (wanted - _velocity) * (1 - Math.Exp(-seconds / ease));
+        _turn += (new double2(look.X, look.Y) - _turn) * (1 - Math.Exp(-seconds / TurnEase));
+        var walker = _walker!;
+        if (Math.Abs(_turn.X) > 1e-4)
+        {
+            walker.Turn(-_turn.X * TurnRate * seconds);
+        }
+
+        if (Math.Abs(_turn.Y) > 1e-4)
+        {
+            walker.Pitch = Math.Clamp(walker.Pitch + (_turn.Y * PitchRate * seconds), -MaxPitch, MaxPitch);
+        }
+
+        if (Math.Abs(_velocity.X) + Math.Abs(_velocity.Y) > 1e-4)
+        {
+            walker.Walk(_velocity.Y * seconds, _velocity.X * seconds);
+        }
+
+        // The eye follows the ground's height with a time constant, never below half a metre over it.
+        _ground += (walker.GroundHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
+        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.GroundHeight);
+    }
+
+    // The frames to Universe Time now; the sun's light and the moon from the home's sky; the stars once queried.
+    private void UpdateSky()
+    {
+        var world = _world!;
+        var now = Now;
+        _frames!.Update(now);
+        var point = _walker!.Direction * world.Sky.Radius;
+        var sun = world.Sky.At(SkyBody.Sun, point, now);
+        var moon = world.Sky.At(SkyBody.Moon, point, now);
+        var renderer = _game.Rendering;
+        renderer.Light = new DirectionalLight(_body, Horizontal(point, sun.Altitude, sun.Azimuth), new float3(1), 0.05f);
+        var objects = renderer.SkyObjects;
+        objects.Moon = new SkyMoon(_body, Horizontal(point, moon.Altitude, moon.Azimuth), moon.SemiDiameter)
+        {
+            HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
+        };
+        objects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
+        if (!_starsSet && Volatile.Read(ref _stars) is { } stars)
+        {
+            objects.SetStars(stars.AsSpan(0, _starCount), _galaxy);
+            _starsSet = true;
+        }
+    }
+
+    private void QueryStars(GalaxyRecipe galaxy, UniversePosition from)
+    {
+        var sky = new GalaxySky(galaxy, SkyParameters.Physical);
+        var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+        var counts = sky.Query(from, objects);
+        _starCount = counts.Glow + counts.Stars;
+        Volatile.Write(ref _stars, objects);
+    }
+
+    private TerrainLayer Layer(string stem) =>
+        new(_game.Assets.Load<Texture>(stem + "_diff_1k.jpg.ktx2"), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
+
+    // A direction at an altitude and azimuth from a point, in the body-fixed frame: HomeSky's east and north there.
+    private static double3 Horizontal(double3 point, double altitude, double azimuth)
+    {
+        var up = point / point.Length();
+        var east = Normalize(new double3(-up.Y, up.X, 0));
+        var north = Cross(up, east);
+        var flat = Math.Cos(altitude);
+        return (east * (flat * Math.Sin(azimuth))) + (north * (flat * Math.Cos(azimuth))) + (up * Math.Sin(altitude));
+    }
+
+    // The shortest turn taking unit vector a onto unit vector b.
+    private static doubleQuat Turn(double3 a, double3 b)
+    {
+        var axis = Cross(a, b);
+        var w = 1 + double3.Dot(a, b);
+        var length = Math.Sqrt((axis.X * axis.X) + (axis.Y * axis.Y) + (axis.Z * axis.Z) + (w * w));
+        return new doubleQuat(axis.X / length, axis.Y / length, axis.Z / length, w / length);
+    }
+
+    private static double3 Cross(double3 a, double3 b) =>
+        new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
+    private static double3 Normalize(double3 v) => v / v.Length();
+}

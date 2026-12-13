@@ -3,16 +3,10 @@ using CaelithasEngine.UI;
 
 namespace CaelithasKingdoms.Game;
 
-// The main menu: Play (focused first, a placeholder until M2), Settings, Credits and Quit. Settings are saved to the
-// settings file when the player comes back from Settings, however they leave it.
-internal sealed class MainMenuScreen(GameContext game) : IScreen
+// The main menu: Play (focused first: the morning on the home body, DawnScene), Settings, Credits and Quit. Settings
+// are saved to the settings file when the player comes back from Settings, however they leave it.
+internal sealed class MainMenuScreen(GameContext game, DawnScene dawn) : IScreen
 {
-    private static readonly Dialog Play = new("Not built yet", "Play arrives with the first Realm to explore, in the next milestone.")
-    {
-        Confirm = "OK",
-        Cancel = null,
-    };
-
     private static readonly Dialog Quit = new("Quit Caelithas Kingdoms?")
     {
         Confirm = "Quit to desktop",
@@ -34,7 +28,7 @@ internal sealed class MainMenuScreen(GameContext game) : IScreen
         ui.Title(KingdomsInfo.Title);
         if (ui.Button("Play"))
         {
-            ui.Open(Play);
+            dawn.RequestPlay();
         }
 
         if (ui.Button("Settings"))
@@ -53,7 +47,6 @@ internal sealed class MainMenuScreen(GameContext game) : IScreen
             ui.Open(Quit);
         }
 
-        ui.Dialog(Play);
         if (ui.Dialog(Quit) == DialogAnswer.Confirmed)
         {
             game.RequestStop();
