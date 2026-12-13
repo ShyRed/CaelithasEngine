@@ -15,8 +15,9 @@ namespace CaelithasEngine.Universe.Systems;
 /// Zone (<see cref="HabitableZone"/>), the moon between its Roche limit and 0.4 Hill radii, or at the distance its
 /// angular size asks. The checks run in a fixed order (<see cref="ConstraintKind"/>); for each that fails, up to
 /// <see cref="AttemptsPerConstraint"/> configurations drawn from child Seeds are tried, and the first that meets it
-/// without breaking an earlier one that held is kept. A check that still fails names the first Pin it depends on, or
-/// is <see cref="CheckOutcome.Unmet"/> (ADR 0023).
+/// without breaking an earlier one that held is kept. A check that still fails names a Pin only if deriving that Pin
+/// instead makes it hold; otherwise it is <see cref="CheckOutcome.Unmet"/> (ADR 0023). A candidate whose moon would touch
+/// the home is drawn again, and Generate throws only when no draw can place it clear.
 /// </para>
 /// <para>
 /// Then the other planets are laid out inward and outward from the home, 10 to 20 mutual Hill radii apart
@@ -27,7 +28,8 @@ namespace CaelithasEngine.Universe.Systems;
 /// </para>
 /// <para>
 /// Every value comes from the Recipe's Seeds and <see cref="DetMath"/>, so every machine builds the same Star System
-/// (ADR 0006). The output allocates its two arrays and the <see cref="StarSystem"/>.
+/// (ADR 0006). It allocates a working list of bodies, its copy as the output array, the checks array and the
+/// <see cref="StarSystem"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -73,15 +75,22 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     private const double Hour = 3_600e6; // microseconds
     private const double G = Orbit.GravitationalConstant;
 
-    // The Pins each check depends on, in the order the first set one is named.
+    // The Pins each check depends on, in the order they are tried, and named.
     private static readonly SystemPin[] RochePins =
         [SystemPin.MoonSemiMajorAxis, SystemPin.MoonAngularSize, SystemPin.MoonEccentricity, SystemPin.MoonRadius, SystemPin.MoonMass, SystemPin.HomeRadius, SystemPin.HomeMass];
 
     private static readonly SystemPin[] HillPins =
-        [SystemPin.MoonSemiMajorAxis, SystemPin.MoonAngularSize, SystemPin.MoonEccentricity, SystemPin.HomeSemiMajorAxis, SystemPin.HomeEccentricity, SystemPin.HomeMass, SystemPin.StarMass];
+    [
+        SystemPin.MoonSemiMajorAxis, SystemPin.MoonAngularSize, SystemPin.MoonEccentricity, SystemPin.MoonRadius, SystemPin.MoonMass,
+        SystemPin.HomeSemiMajorAxis, SystemPin.HomeEccentricity, SystemPin.HomeRadius, SystemPin.HomeMass, SystemPin.StarMass,
+    ];
 
     private static readonly SystemPin[] EastPins =
-        [SystemPin.MoonPeriod, SystemPin.MoonSemiMajorAxis, SystemPin.MoonAngularSize, SystemPin.HomeDayLength, SystemPin.MoonInclination, SystemPin.HomeAxialTilt, SystemPin.HomeInclination, SystemPin.HomeMass, SystemPin.MoonMass];
+    [
+        SystemPin.MoonPeriod, SystemPin.MoonSemiMajorAxis, SystemPin.MoonAngularSize, SystemPin.HomeDayLength, SystemPin.MoonInclination,
+        SystemPin.HomeAxialTilt, SystemPin.HomeInclination, SystemPin.MoonRadius, SystemPin.MoonMass, SystemPin.HomeRadius,
+        SystemPin.HomeMass, SystemPin.HomeSemiMajorAxis, SystemPin.StarMass,
+    ];
 
     private static readonly SystemPin[] ZonePins = [SystemPin.HomeSemiMajorAxis, SystemPin.StarMass];
 
@@ -92,20 +101,24 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
     public override int Version => 1;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">A Pin or the Sky Feature is out of range, the moon's size, distance and radius are all pinned, or the pinned moon would touch the home body.</exception>
+    /// <exception cref="ArgumentException">A Pin or the Sky Feature is out of range, the moon's size, distance and radius are all pinned, or the Pins leave the moon no room outside the home body.</exception>
     public override StarSystem Generate(in StarSystemRecipe recipe, in GenContext context)
     {
         var brief = recipe.Brief;
         Validate(brief);
         var seed = recipe.Star.SeedIn(recipe.Galaxy);
-        var star = brief.StarMass is { } starMass
-            ? StellarPopulation.AtAge(starMass, seed.Derive("age").ToUnitDouble() * Math.Min(StellarPopulation.FormationSpan, MainSequence.Lifetime(starMass)))
-            : StellarPopulation.Sample(seed);
+        var star = StarOf(brief, seed);
         var zone = HabitableZone.Of(star);
 
         // The home and its moon: one configuration, retried per failing check.
         var attempts = seed.Derive("home");
-        var config = Draw(brief, star, zone, attempts.At(0));
+        if (!TryFirst(brief, star, zone, attempts, out var config, out var chosen))
+        {
+            throw new ArgumentException(
+                $"The Pins leave the moon no room: in each of {AttemptsPerConstraint + 1} draws its orbit touches the home body. Pin a larger MoonSemiMajorAxis, or a smaller MoonRadius or HomeRadius.",
+                nameof(recipe));
+        }
+
         var held = Evaluate(config, star, zone);
         var checkCount = brief.HabitableHome ? 4 : 3;
         for (var check = 0; check < checkCount; check++)
@@ -118,12 +131,18 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
             var earlier = (1 << check) - 1;
             for (var attempt = 1; attempt <= AttemptsPerConstraint; attempt++)
             {
-                var candidate = Draw(brief, star, zone, attempts.At((ulong)((check * AttemptsPerConstraint) + attempt)));
+                var candidateSeed = attempts.At(AttemptIndex(check, attempt));
+                if (!TryDraw(brief, star, zone, candidateSeed, out var candidate))
+                {
+                    continue;
+                }
+
                 var candidateHeld = Evaluate(candidate, star, zone);
                 if ((candidateHeld & (1 << check)) != 0 && (held & earlier & ~candidateHeld) == 0)
                 {
                     config = candidate;
                     held = candidateHeld;
+                    chosen = candidateSeed;
                     break;
                 }
             }
@@ -135,7 +154,7 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
             var kind = (ConstraintKind)check;
             checks[check] = (held & (1 << check)) != 0
                 ? new ConstraintResult(kind, CheckOutcome.Held, SystemPin.None)
-                : Broken(brief, kind);
+                : Attribute(brief, seed, kind, chosen, attempts);
         }
 
         context.ThrowIfCancelled();
@@ -143,30 +162,61 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
         return new StarSystem(recipe.Star, star, zone, bodies, home, moon, checks);
     }
 
-    // The home body and its moon, every value pinned or drawn. Every draw is taken whether or not it is used, so a Pin
-    // never shifts the values drawn after it.
-    private static HomeConfig Draw(in SystemBrief brief, in Star star, HabitableZone zone, Seed seed)
+    // The Galaxy's star, or a main-sequence star of the pinned mass at an age inside its lifetime.
+    private static Star StarOf(in SystemBrief brief, Seed seed) => brief.StarMass is { } mass
+        ? StellarPopulation.AtAge(mass, seed.Derive("age").ToUnitDouble() * Math.Min(StellarPopulation.FormationSpan, MainSequence.Lifetime(mass)))
+        : StellarPopulation.Sample(seed);
+
+    // Attempt seeds: 0 is the plain configuration, check k's attempts are k·16 + 1 to k·16 + 16, and spares for a moon
+    // that touches its planet come after every check's.
+    private static ulong AttemptIndex(int check, int attempt) => (ulong)((check * AttemptsPerConstraint) + attempt);
+
+    private static bool TryFirst(in SystemBrief brief, in Star star, HabitableZone zone, Seed attempts, out HomeConfig config, out Seed chosen)
+    {
+        for (var spare = 0; spare <= AttemptsPerConstraint; spare++)
+        {
+            chosen = attempts.At(spare == 0 ? 0 : AttemptIndex(4, spare));
+            if (TryDraw(brief, star, zone, chosen, out config))
+            {
+                return true;
+            }
+        }
+
+        config = default;
+        chosen = default;
+        return false;
+    }
+
+    // The home body and its moon, every value pinned or drawn; false when the moon's orbit would touch the home. Every
+    // draw is taken before any Pin is applied, so a Pin never shifts the values drawn after it, and the same Seed with a
+    // Pin derived instead gives the same configuration but for that value.
+    private static bool TryDraw(in SystemBrief brief, in Star star, HabitableZone zone, Seed seed, out HomeConfig config)
     {
         var draw = new Draws(seed);
+        double uHomeMass = draw.Next(), uHomeA = draw.Next(), uHomeE = draw.Next(), uHomeI = draw.Next();
+        double uHomeNode = draw.Next(), uHomePeriapsis = draw.Next(), uHomeAnomaly = draw.Next();
+        double uTilt = draw.Next(), uDay = draw.Next(), uMeridian = draw.Next();
+        double uDensity = draw.Next(), uRatio = draw.Next(), uMoonE = draw.Next(), uMoonI = draw.Next();
+        double uMoonNode = draw.Next(), uMoonPeriapsis = draw.Next(), uMoonAnomaly = draw.Next(), uPlacement = draw.Next();
+        double uMoonDay = draw.Next(), uMoonTilt = draw.Next(), uMoonMeridian = draw.Next();
 
         // Home.
-        var homeMass = brief.HomeMass ?? EarthMass * LogUniform(0.5, 2, draw.Next());
+        var homeMass = brief.HomeMass ?? EarthMass * LogUniform(0.5, 2, uHomeMass);
         var homeRadius = brief.HomeRadius ?? PlanetRadius(homeMass);
         var inner = zone.Outer > 0 ? zone.Inner : 0.5 * Au;
         var outer = zone.Outer > 0 ? zone.Outer : 2 * Au;
-        var homeA = brief.HomeSemiMajorAxis ?? LogUniform(inner, outer, draw.Next());
+        var homeA = brief.HomeSemiMajorAxis ?? LogUniform(inner, outer, uHomeA);
         var homeElements = new OrbitElements
         {
-            Eccentricity = brief.HomeEccentricity ?? (0.05 * draw.Next()),
-            Inclination = brief.HomeInclination ?? (2 * Degree * draw.Next()),
-            AscendingNode = Tau * draw.Next(),
-            ArgumentOfPeriapsis = Tau * draw.Next(),
-            MeanAnomalyAtEpoch = Tau * draw.Next(),
+            Eccentricity = brief.HomeEccentricity ?? (0.05 * uHomeE),
+            Inclination = brief.HomeInclination ?? (2 * Degree * uHomeI),
+            AscendingNode = Tau * uHomeNode,
+            ArgumentOfPeriapsis = Tau * uHomePeriapsis,
+            MeanAnomalyAtEpoch = Tau * uHomeAnomaly,
         };
         var homeOrbit = Orbit.Physical(star.Mass, homeMass, homeA, homeElements);
-        var tilt = brief.HomeAxialTilt ?? (30 * Degree * draw.Next());
-        var day = LogUniform(10 * Hour, 40 * Hour, draw.Next());
-        var meridian = Tau * draw.Next();
+        var tilt = brief.HomeAxialTilt ?? (30 * Degree * uTilt);
+        var day = LogUniform(10 * Hour, 40 * Hour, uDay);
         var homeLocked = false;
         if (brief.HomeDayLength is { } solar)
         {
@@ -180,21 +230,20 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
 
         var homeSpin = homeLocked
             ? Spin.FromOrbit(homeOrbit, brief.HomeAxialTilt ?? 0, homeOrbit.PeriodMicroseconds, homeElements.ArgumentOfPeriapsis + homeElements.MeanAnomalyAtEpoch + Math.PI)
-            : Spin.FromOrbit(homeOrbit, tilt, (long)Math.Round(day), meridian);
+            : Spin.FromOrbit(homeOrbit, tilt, (long)Math.Round(day), Tau * uMeridian);
 
         // Moon: size, distance and radius tie together; a pinned or asked-for size sets the distance.
-        var density = 3_000 + (500 * draw.Next());
-        var ratio = LogUniform(1e-3, 2e-2, draw.Next());
+        var density = 3_000 + (500 * uDensity);
+        var ratio = LogUniform(1e-3, 2e-2, uRatio);
         var size = brief.MoonAngularSize ?? brief.SkyFeature?.AngularDiameter;
         var moonElements = new OrbitElements
         {
-            Eccentricity = brief.MoonEccentricity ?? (0.06 * draw.Next()),
-            Inclination = brief.MoonInclination ?? (6 * Degree * draw.Next()),
-            AscendingNode = Tau * draw.Next(),
-            ArgumentOfPeriapsis = Tau * draw.Next(),
-            MeanAnomalyAtEpoch = Tau * draw.Next(),
+            Eccentricity = brief.MoonEccentricity ?? (0.06 * uMoonE),
+            Inclination = brief.MoonInclination ?? (6 * Degree * uMoonI),
+            AscendingNode = Tau * uMoonNode,
+            ArgumentOfPeriapsis = Tau * uMoonPeriapsis,
+            MeanAnomalyAtEpoch = Tau * uMoonAnomaly,
         };
-        var placement = draw.Next();
         double moonRadius;
         if (size is { } fromSize && brief.MoonSemiMajorAxis is { } pinnedA && brief.MoonRadius is null)
         {
@@ -226,29 +275,29 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
         {
             var roche = Roche(homeMass, homeRadius, moonMass, moonRadius) / (1 - e);
             var hill = HillFraction * HillRadius(homeOrbit, homeMass, star.Mass) / (1 + e);
-            moonA = roche * 1.1 < hill * 0.9 ? LogUniform(roche * 1.1, hill * 0.9, placement) : roche * 1.1;
+            moonA = roche * 1.1 < hill * 0.9 ? LogUniform(roche * 1.1, hill * 0.9, uPlacement) : roche * 1.1;
         }
 
         // A pinned distance inside the home, with a pinned size, would give the moon no radius at all.
         if (!(moonRadius > 0 && moonA > homeRadius + moonRadius))
         {
-            throw new ArgumentException($"The pinned moon would touch the home body: its orbit of {moonA} m with a radius of {moonRadius} m is inside {homeRadius + moonRadius} m.", nameof(brief));
+            config = default;
+            return false;
         }
 
         var moonOrbit = brief.MoonPeriod is { } period
             ? Orbit.Pinned(moonA, period, moonElements)
             : Orbit.Physical(homeMass, moonMass, moonA, moonElements);
-        var moonDay = LogUniform(10 * Hour, 40 * Hour, draw.Next());
-        var moonTilt = 10 * Degree * draw.Next();
-        var moonMeridian = Tau * draw.Next();
+        var moonDay = LogUniform(10 * Hour, 40 * Hour, uMoonDay);
         var moonLocked = DespinTime(Tau / (moonDay / 1e6), moonA, moonMass, moonRadius, homeMass, BodyKind.Rocky) < star.Age;
         var moonSpin = moonLocked
             ? Spin.TidallyLocked(moonOrbit)
-            : Spin.FromOrbit(moonOrbit, moonTilt, (long)Math.Round(moonDay), moonMeridian);
+            : Spin.FromOrbit(moonOrbit, 10 * Degree * uMoonTilt, (long)Math.Round(moonDay), Tau * uMoonMeridian);
 
-        return new HomeConfig(
+        config = new HomeConfig(
             new OrbitalBodyDesc(KindOf(homeMass), -1, homeMass, homeRadius, homeOrbit, homeSpin, homeLocked),
             new OrbitalBodyDesc(BodyKind.Rocky, 0, moonMass, moonRadius, moonOrbit, moonSpin, moonLocked));
+        return true;
     }
 
     // Bit k set when check k holds.
@@ -286,7 +335,10 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
         return held;
     }
 
-    private static ConstraintResult Broken(in SystemBrief brief, ConstraintKind kind)
+    // ADR 0023: a Pin broke a check when, with that Pin derived instead, the check holds, for the configuration's own
+    // draws or one of the check's attempts. When no single Pin does, the check's set Pins are derived together, and if
+    // that holds the first is named. Otherwise physics could not meet the check: it is Unmet. Runs only for failed checks.
+    private static ConstraintResult Attribute(in SystemBrief brief, Seed starSeed, ConstraintKind kind, Seed chosen, Seed attempts)
     {
         var pins = kind switch
         {
@@ -296,16 +348,64 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
             _ => ZonePins,
         };
 
+        var together = brief;
+        var first = SystemPin.None;
         foreach (var pin in pins)
         {
-            if (brief.IsPinned(pin))
+            if (!brief.IsPinned(pin))
+            {
+                continue;
+            }
+
+            first = first == SystemPin.None ? pin : first;
+            together = Without(together, pin);
+            if (Meets(Without(brief, pin), starSeed, kind, chosen, attempts))
             {
                 return new ConstraintResult(kind, CheckOutcome.BrokenByPin, pin);
             }
         }
 
-        return new ConstraintResult(kind, CheckOutcome.Unmet, SystemPin.None);
+        return first != SystemPin.None && Meets(together, starSeed, kind, chosen, attempts)
+            ? new ConstraintResult(kind, CheckOutcome.BrokenByPin, first)
+            : new ConstraintResult(kind, CheckOutcome.Unmet, SystemPin.None);
     }
+
+    private static bool Meets(in SystemBrief brief, Seed starSeed, ConstraintKind kind, Seed chosen, Seed attempts)
+    {
+        var star = StarOf(brief, starSeed);
+        var zone = HabitableZone.Of(star);
+        var bit = 1 << (int)kind;
+        for (var attempt = 0; attempt <= AttemptsPerConstraint; attempt++)
+        {
+            var seed = attempt == 0 ? chosen : attempts.At(AttemptIndex((int)kind, attempt));
+            if (TryDraw(brief, star, zone, seed, out var config) && (Evaluate(config, star, zone) & bit) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static SystemBrief Without(in SystemBrief brief, SystemPin pin) => pin switch
+    {
+        SystemPin.StarMass => brief with { StarMass = null },
+        SystemPin.HomeSemiMajorAxis => brief with { HomeSemiMajorAxis = null },
+        SystemPin.HomeEccentricity => brief with { HomeEccentricity = null },
+        SystemPin.HomeInclination => brief with { HomeInclination = null },
+        SystemPin.HomeMass => brief with { HomeMass = null },
+        SystemPin.HomeRadius => brief with { HomeRadius = null },
+        SystemPin.HomeDayLength => brief with { HomeDayLength = null },
+        SystemPin.HomeAxialTilt => brief with { HomeAxialTilt = null },
+        SystemPin.MoonAngularSize => brief with { MoonAngularSize = null },
+        SystemPin.MoonSemiMajorAxis => brief with { MoonSemiMajorAxis = null },
+        SystemPin.MoonPeriod => brief with { MoonPeriod = null },
+        SystemPin.MoonMass => brief with { MoonMass = null },
+        SystemPin.MoonRadius => brief with { MoonRadius = null },
+        SystemPin.MoonEccentricity => brief with { MoonEccentricity = null },
+        SystemPin.MoonInclination => brief with { MoonInclination = null },
+        _ => brief,
+    };
 
     // The planets around the home, in order of semi-major axis, then their moons.
     private static OrbitalBodyDesc[] Layout(in HomeConfig config, in Star star, Seed seed, out int home, out int moon)

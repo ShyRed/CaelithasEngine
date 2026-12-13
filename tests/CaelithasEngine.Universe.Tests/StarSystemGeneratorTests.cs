@@ -140,13 +140,20 @@ public sealed class StarSystemGeneratorTests
     // Each check reports that it held, that a Pin broke it (naming the Pin), or that physics could not meet it in 16
     // attempts. A 12° moon is inside the Roche limit; a 3-hour moon outruns the day and rises in the west; a home at
     // 3 AU around a sun-like star is outside the Habitable Zone; a moon at 0.1 AU leaves the Hill sphere. A 25° moon
-    // without a Pin is a Sky Feature that physics cannot hold.
+    // without a Pin is a Sky Feature that physics cannot hold, and a Pin it does not hinge on (an Earth-mass home, a
+    // circular moon) is not blamed. A moon pinned 7,600 km out touches a heavy home: it is drawn again, never thrown,
+    // on any of 2,000 stars, and the pinned distance is named for the Roche limit.
+    private static readonly SkyFeature Feature25 = new(BodyRole.Home, BodyRole.Moon, 25 * Degree);
+
     [Theory]
     [InlineData("roche-pin", ConstraintKind.RocheLimit, CheckOutcome.BrokenByPin, SystemPin.MoonAngularSize)]
     [InlineData("east-pin", ConstraintKind.RisesInEast, CheckOutcome.BrokenByPin, SystemPin.MoonPeriod)]
     [InlineData("zone-pin", ConstraintKind.HabitableZone, CheckOutcome.BrokenByPin, SystemPin.HomeSemiMajorAxis)]
     [InlineData("hill-pin", ConstraintKind.HillStability, CheckOutcome.BrokenByPin, SystemPin.MoonSemiMajorAxis)]
     [InlineData("feature", ConstraintKind.RocheLimit, CheckOutcome.Unmet, SystemPin.None)]
+    [InlineData("feature-earth", ConstraintKind.RocheLimit, CheckOutcome.Unmet, SystemPin.None)]
+    [InlineData("feature-circular", ConstraintKind.RocheLimit, CheckOutcome.Unmet, SystemPin.None)]
+    [InlineData("touch", ConstraintKind.RocheLimit, CheckOutcome.BrokenByPin, SystemPin.MoonSemiMajorAxis)]
     [InlineData("sample", ConstraintKind.RisesInEast, CheckOutcome.Held, SystemPin.None)]
     public void Checks_ReportWhetherTheyHeld_OrWhichPinBrokeThem(string brief, ConstraintKind kind, CheckOutcome outcome, SystemPin pin)
     {
@@ -156,16 +163,22 @@ public sealed class StarSystemGeneratorTests
             "east-pin" => new SystemBrief { MoonPeriod = 3 * Hour },
             "zone-pin" => new SystemBrief { HabitableHome = true, HomeSemiMajorAxis = 3 * Au },
             "hill-pin" => new SystemBrief { MoonSemiMajorAxis = 0.1 * Au },
-            "feature" => new SystemBrief { SkyFeature = new SkyFeature(BodyRole.Home, BodyRole.Moon, 25 * Degree) },
+            "feature" => new SystemBrief { SkyFeature = Feature25 },
+            "feature-earth" => new SystemBrief { SkyFeature = Feature25, HomeMass = 5.9722e24 },
+            "feature-circular" => new SystemBrief { SkyFeature = Feature25, MoonEccentricity = 0 },
+            "touch" => new SystemBrief { MoonSemiMajorAxis = 7.6e6, MoonRadius = 3e5 },
             _ => Sample,
         };
 
-        var system = Generate(SunLikeStars(1)[0], recipe);
+        foreach (var star in SunLikeStars(brief == "touch" ? 2_000 : 1))
+        {
+            var system = Generate(star, recipe);
 
-        var result = Find(system, kind);
-        Assert.Equal(outcome, result.Outcome);
-        Assert.Equal(pin, result.BrokenBy);
-        Assert.Equal(outcome != CheckOutcome.Unmet, system.ConstraintsHold);
+            var result = Find(system, kind);
+            Assert.Equal(outcome, result.Outcome);
+            Assert.Equal(pin, result.BrokenBy);
+            Assert.Equal(outcome != CheckOutcome.Unmet, system.ConstraintsHold);
+        }
     }
 
     // The golden Star Systems: one with no Brief per Generator Version, the physical Recipe and the sample's pinned one.
