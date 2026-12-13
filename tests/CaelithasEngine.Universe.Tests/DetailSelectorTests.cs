@@ -10,7 +10,7 @@ namespace CaelithasEngine.Universe.Tests;
 /// coarser or finer neighbour, leave no T-junction once the fine side drops its odd vertices on coarser edges, and at
 /// up to 4 px of error stay clear of the coarser level's morph range. A spike in a Surface's bounds makes selection by
 /// error alone unbalanced, so it tests the balancing rule. What a selector caches between selections never changes
-/// what it selects.
+/// what it selects. A gate that refuses splits keeps all of that but the error target.
 /// </summary>
 public sealed class DetailSelectorTests
 {
@@ -41,11 +41,14 @@ public sealed class DetailSelectorTests
                 var below = new double3(a, b, c) / length;
                 var surface = spiky ? new SmoothSurface(Radius, below + new double3(1e-3, -5e-4, 2e-4)) : smooth;
 
+                // Some samples refuse a quarter of the splits, as a renderer does for Nodes out of view or not resident.
+                var gate = pick is 1 or 5 ? new RefusingGate(surface) : null;
+
                 // A selector keeps what it learnt of a Surface between selections. After a selection from elsewhere,
                 // on the smooth Surface, it still selects exactly what a fresh selector does, Surface swapped or not.
                 selector.Select(smooth, view with { Camera = camera * 1.01 });
-                var selected = selector.Select(surface, view).ToArray();
-                Assert.Equal(new DetailSelector(selector.Capacity).Select(surface, view).ToArray(), selected);
+                var selected = selector.Select(surface, view, gate).ToArray();
+                Assert.Equal(new DetailSelector(selector.Capacity).Select(surface, view, gate).ToArray(), selected);
 
                 var leaves = new Dictionary<NodeId, SelectedNode>();
                 var area = 0.0;
@@ -72,13 +75,25 @@ public sealed class DetailSelectorTests
                     }
 
                     var error = DetailView.NodeError(Radius, node.Node.Level) * view.ProjectionScale / bounds.DistanceTo(camera);
-                    var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated;
+                    var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated || gate is not null;
                     Assert.True(
                         node.Node.Level == maxLevel || error <= pixelError || heldBack,
                         $"{node.Node} shows {error:f2} px of error, over {pixelError:f2} px.");
                 }
             },
             iter: 150);
+    }
+
+    /// <summary>Refuses a fixed quarter of the Nodes it is asked about, by a hash of the Node, and checks their bounds.</summary>
+    private sealed class RefusingGate(ISurface surface) : IDetailGate
+    {
+        public bool MaySplit(NodeId node, in NodeBounds bounds)
+        {
+            var expected = CubeSphere.Bounds(node, Radius, surface.Bounds(node));
+            Assert.Equal(expected.Centre, bounds.Centre);
+            Assert.Equal(expected.Radius, bounds.Radius, 1e-9 * expected.Radius);
+            return ((uint)(node.X * 31 + node.Y * 17 + node.Level) & 3) != 0;
+        }
     }
 
     /// <summary>Checks each edge of one selected Node against what lies across it.</summary>

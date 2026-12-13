@@ -19,7 +19,9 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// while its bounding sphere (<see cref="CubeSphere.Bounds"/> of <see cref="ISurface.Bounds"/>) shows more than
 /// <see cref="DetailView.PixelError"/> pixels of error, and only if all four Nodes of its level beside it exist. That
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
-/// back by it shows up with a coarser edge. Each Node knows its same-level neighbours from its parent's, and its corner
+/// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
+/// for a Node out of view or whose children are not resident; balancing then works as for any Node that does not split.
+/// Each Node knows its same-level neighbours from its parent's, and its corner
 /// directions from its parent's, so balancing needs no search and a split costs five new directions.
 /// </para>
 /// <para>
@@ -65,11 +67,15 @@ public sealed class DetailSelector
     public bool Truncated { get; private set; }
 
     /// <summary>The Nodes to draw for a view, coarsest level first. Valid until the next call.</summary>
+    /// <param name="surface">The Surface whose Nodes to select.</param>
+    /// <param name="view">The camera and the error it accepts.</param>
+    /// <param name="gate">Decides whether each Node that error would split may split; every such Node may when
+    /// null.</param>
     /// <exception cref="ArgumentOutOfRangeException">The view's projection scale or pixel error is not positive, its
     /// finest level is outside 0 to <see cref="NodeId.MaxLevel"/>, or the Surface returned a height range that is empty
     /// or reaches the body's centre.</exception>
     [HotPath]
-    public ReadOnlySpan<SelectedNode> Select(ISurface surface, in DetailView view)
+    public ReadOnlySpan<SelectedNode> Select(ISurface surface, in DetailView view, IDetailGate? gate = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         if (!(view.ProjectionScale > 0) || !(view.PixelError > 0))
@@ -97,7 +103,7 @@ public sealed class DetailSelector
         var radius = surface.Radius;
         for (var level = 0; count > 0; level++)
         {
-            var splits = DecideSplits(surface, view, level, count, radius);
+            var splits = DecideSplits(surface, view, gate, level, count, radius);
             if (selected + count + (3 * splits) > Capacity)
             {
                 _firstChild.AsSpan(0, count).Fill(NoNode);
@@ -139,7 +145,7 @@ public sealed class DetailSelector
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
 
     /// <summary>Marks the Nodes of this level that split, in <see cref="_firstChild"/>, and counts them.</summary>
-    private int DecideSplits(ISurface surface, in DetailView view, int level, int count, double radius)
+    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, int count, double radius)
     {
         var splits = 0;
         // A Node splits while error · scale / distance > PixelError: while the camera is nearer its sphere than `reach`.
@@ -152,7 +158,8 @@ public sealed class DetailSelector
                 && neighbours[(i * 4) + 1] != NoNode
                 && neighbours[(i * 4) + 2] != NoNode
                 && neighbours[(i * 4) + 3] != NoNode
-                && Within(surface, i, radius, view.Camera, reach);
+                && Within(surface, i, radius, view.Camera, reach, out var sphere)
+                && (gate is null || gate.MaySplit(_level.Nodes[i], new NodeBounds(sphere.Centre, Math.Sqrt(sphere.RadiusSquared))));
             _firstChild[i] = split ? 0 : NoNode;
             splits += split ? 1 : 0;
         }
@@ -164,7 +171,7 @@ public sealed class DetailSelector
     /// Whether <paramref name="camera"/> is nearer than <paramref name="reach"/> to the Node's bounding sphere: the same
     /// sphere as <see cref="CubeSphere.Bounds"/>, from the Node's cached directions, compared without its square root.
     /// </summary>
-    private bool Within(ISurface surface, int i, double radius, double3 camera, double reach)
+    private bool Within(ISurface surface, int i, double radius, double3 camera, double reach, out Entry within)
     {
         var node = _level.Nodes[i];
         ref var sphere = ref _spheres.Find(node, out var found);
@@ -178,6 +185,7 @@ public sealed class DetailSelector
             _spheres.Keep(ref sphere);
         }
 
+        within = sphere;
         var beyond = double3.Distance(camera, sphere.Centre) - reach;
         return beyond <= 0 || beyond * beyond < sphere.RadiusSquared;
     }
