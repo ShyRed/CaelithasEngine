@@ -9,8 +9,10 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// The Tile Pool: one device-local storage buffer of slots, each one Surface Chunk's 67 x 67 samples of (float3 vertex,
-// packed normal), 16 bytes each, which terrain.slang reads by device address. Owned by the main thread.
+// The Tile Pool: one device-local storage buffer of slots, each one Surface Chunk's 67 x 67 TileSamples (each ground
+// point encoded on its own by TerrainPosition, and its packed normal), 24 bytes each, which terrain.slang reads by
+// device address: every slot's 16-byte halves (whole units, normal) first, then every slot's 8-byte fractions, so the
+// shader makes one aligned 16-byte and one 8-byte load per sample. Owned by the main thread.
 // Integration packs each chunk into a CPU staging array (Prepare runs before the Frame's slot is known); recording copies
 // that into the frame slot's host-visible staging buffer and records buffer copies into the pool between two barriers:
 // earlier Frames' vertex reads before the copy (a slot may be evicted and rewritten), the copy before this Frame's.
@@ -19,23 +21,29 @@ namespace CaelithasEngine.Rendering.Terrain;
 internal sealed unsafe class TilePool : ITileUploads, IDisposable
 {
     public const int Samples = SurfaceChunk.Stride * SurfaceChunk.Stride;
-    public const int SlotBytes = Samples * 16;
+    public const int HighBytes = Samples * 16;
+    public const int LowBytes = Samples * 8;
+    public const int SlotBytes = HighBytes + LowBytes;
 
     private readonly GpuDevice _gpu;
     private readonly int _slots;
     private readonly VkBuffer _pool;
     private readonly VmaAllocation _poolMemory;
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
-    private readonly Sample[] _pending;
+    private readonly double _unit;
+    private readonly High[] _pendingHigh;
+    private readonly ulong[] _pendingLow;
     private readonly int[] _pendingSlots;
     private int _pendingCount;
     private bool _disposed;
 
-    public TilePool(GpuDevice gpu, int slots, int maxIntegrations)
+    public TilePool(GpuDevice gpu, int slots, int maxIntegrations, double radius)
     {
         _gpu = gpu;
         _slots = slots;
-        _pending = new Sample[maxIntegrations * Samples];
+        _unit = TerrainPosition.Unit(radius);
+        _pendingHigh = new High[maxIntegrations * Samples];
+        _pendingLow = new ulong[maxIntegrations * Samples];
         _pendingSlots = new int[maxIntegrations];
         var info = new VkBufferCreateInfo
         {
@@ -45,6 +53,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         };
         GpuDevice.Check(gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _poolMemory, out _), "vmaCreateBuffer");
         Address = Unsafe(gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _pool }));
+        LowAddress = Address + ((ulong)slots * HighBytes);
         try
         {
             for (var i = 0; i < _staging.Length; i++)
@@ -59,8 +68,14 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         }
     }
 
-    // The pool's device address, for terrain.slang.
+    // The pool's device address, for terrain.slang: the slots' whole units and normals.
     public ulong Address { get; }
+
+    // Where the slots' fractions start.
+    public ulong LowAddress { get; }
+
+    // The unit TerrainPosition encodes this terrain's points and eye in.
+    public double Unit => _unit;
 
     // Chunks packed for the next recorded Frame's upload.
     public int PendingCount => _pendingCount;
@@ -75,12 +90,15 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
             ThrowFull(_pendingSlots.Length);
         }
 
-        var target = _pending.AsSpan(_pendingCount * Samples, Samples);
-        var vertices = chunk.Vertices;
+        var high = _pendingHigh.AsSpan(_pendingCount * Samples, Samples);
+        var low = _pendingLow.AsSpan(_pendingCount * Samples, Samples);
+        var points = chunk.Points;
         var normals = chunk.Normals;
-        for (var i = 0; i < target.Length; i++)
+        for (var i = 0; i < high.Length; i++)
         {
-            target[i] = new Sample(vertices[i], normals[i]);
+            var sample = TerrainPosition.Sample(points[i], normals[i], _unit);
+            high[i] = new High(sample.High, sample.Normal);
+            low[i] = sample.LowXY | ((ulong)sample.LowZ << 32);
         }
 
         _pendingSlots[_pendingCount++] = slot;
@@ -96,10 +114,12 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         }
 
         ref var table = ref _gpu.Device.PInvoke;
+        // Staging holds the halves of every pending chunk, then their fractions, after the pool's fashion.
         var staging = _staging[frameSlot];
-        var bytes = _pendingCount * SlotBytes;
-        MemoryMarshal.AsBytes(_pending.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped, bytes));
-        GpuDevice.Check(_gpu.Allocator.FlushAllocation(staging.Memory, default, (Brutal.ByteSize)bytes), "vmaFlushAllocation");
+        var lows = _pendingSlots.Length * HighBytes;
+        MemoryMarshal.AsBytes(_pendingHigh.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped, _pendingCount * HighBytes));
+        MemoryMarshal.AsBytes(_pendingLow.AsSpan(0, _pendingCount * Samples)).CopyTo(new Span<byte>(staging.Mapped + lows, _pendingCount * LowBytes));
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(staging.Memory, default, (Brutal.ByteSize)(lows + (_pendingCount * LowBytes))), "vmaFlushAllocation");
 
         // Write after read: earlier Frames may still draw the slots being rewritten.
         var barrier = new VkBufferMemoryBarrier2
@@ -115,18 +135,26 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         };
         Barrier(commands, barrier);
 
-        var regions = stackalloc VkBufferCopy[_pendingCount];
+        var regions = stackalloc VkBufferCopy[2 * _pendingCount];
+        var highs = (long)_slots * HighBytes;
         for (var i = 0; i < _pendingCount; i++)
         {
-            regions[i] = new VkBufferCopy
+            var slot = (long)_pendingSlots[i];
+            regions[2 * i] = new VkBufferCopy
             {
-                SrcOffset = (Brutal.ByteSize64)((long)i * SlotBytes),
-                DstOffset = (Brutal.ByteSize64)((long)_pendingSlots[i] * SlotBytes),
-                Size = (Brutal.ByteSize64)SlotBytes,
+                SrcOffset = (Brutal.ByteSize64)((long)i * HighBytes),
+                DstOffset = (Brutal.ByteSize64)(slot * HighBytes),
+                Size = (Brutal.ByteSize64)HighBytes,
+            };
+            regions[(2 * i) + 1] = new VkBufferCopy
+            {
+                SrcOffset = (Brutal.ByteSize64)(lows + ((long)i * LowBytes)),
+                DstOffset = (Brutal.ByteSize64)(highs + (slot * LowBytes)),
+                Size = (Brutal.ByteSize64)LowBytes,
             };
         }
 
-        table.vkCmdCopyBuffer.Invoke(commands, staging.Buffer, _pool, _pendingCount, regions);
+        table.vkCmdCopyBuffer.Invoke(commands, staging.Buffer, _pool, 2 * _pendingCount, regions);
         Barrier(commands, barrier with
         {
             SrcStageMask = VkPipelineStageFlags2.CopyBit,
@@ -183,11 +211,11 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         return new Staging(buffer, memory, (byte*)allocated.PMappedData);
     }
 
-    // terrain.slang's uint4 per sample: the vertex's float bits, then the packed normal.
+    // terrain.slang's uint4 per sample: the whole units' float bits, then the packed normal.
     [StructLayout(LayoutKind.Sequential)]
-    private readonly struct Sample(float3 vertex, uint normal)
+    private readonly struct High(float3 units, uint normal)
     {
-        public readonly float3 Vertex = vertex;
+        public readonly float3 Units = units;
         public readonly uint Normal = normal;
     }
 

@@ -268,7 +268,7 @@ A texture's levels at most 64 texels across. They load with the texture and stay
 _Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
 
 **Tile Pool**:
-The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's vertices and normals. A full pool reuses the least recently used slot.
+The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the least recently used slot.
 _Avoid_: tile cache, heightmap atlas, texture pool
 
 **Morph**:
@@ -276,7 +276,7 @@ Moving a terrain vertex towards where the next coarser Detail Level puts it, ove
 _Avoid_: geomorphing (in prose), blend, fade (a fade changes transparency)
 
 **Skirt**:
-A strip hanging down from a terrain Node's edges that hides sub-pixel gaps where neighbouring Nodes' vertices round differently.
+A strip hanging down from a terrain Node's edges that hides sub-pixel gaps at T-junctions, where a finer Node's snapped vertex meets a coarser Node's edge.
 _Avoid_: flange, curtain
 
 **Ground Camera**:

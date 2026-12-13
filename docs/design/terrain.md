@@ -18,7 +18,7 @@ Split out of [procedural.md](procedural.md), which keeps the Generator contract.
 | Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
 | Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
 | Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame; the cache helps a steady camera most, not a teleport (below) |
-| Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, float vertices relative to a double origin | A Node a few metres wide keeps millimetres on a 6,000 km body |
+| Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, exact ground points in double ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)) | A shared point has the same bits in every Node, so whatever is derived from it agrees along edges |
 | Generation | `SurfaceChunkScheduler` on its own `StreamingScheduler`: below-normal threads, priority −distance, cancellable | Nearest first; never starves the tick |
 | Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Terrain rendering uploads within it ([terrain-rendering.md](terrain-rendering.md)) |
 
@@ -40,14 +40,14 @@ They come from a random search refined by hill climbing, not a proof. A property
 
 ## Terrain Surface
 
-`TerrainGenerator` (Id `terrain`, Version 1) checks the Recipe and returns a `TerrainSurface`. That is cheap: each octave's key and offset. Its output for golden tests is what the Surface builds: three Surface Chunks per Recipe, with their bounds and estimates. Default Recipe: 6,371 km; continents of 4 octaves from a 5,000 km cell and 3,000 m; detail of 16 octaves from a 100 km cell and 1,500 m, down to about 3 m. Heights stay within ±9.0 km (`TerrainSurface.Relief`).
+`TerrainGenerator` (Id `terrain`, Version 2: exact points instead of floats relative to an origin) checks the Recipe and returns a `TerrainSurface`. That is cheap: each octave's key and offset. Its output for golden tests is what the Surface builds: three Surface Chunks per Recipe, with their bounds and estimates. Default Recipe: 6,371 km; continents of 4 octaves from a 5,000 km cell and 3,000 m; detail of 16 octaves from a 100 km cell and 1,500 m, down to about 3 m. Heights stay within ±9.0 km (`TerrainSurface.Relief`).
 
 - **`Bounds(node)`.** Every direction in a Node lies within the largest chord from its centre to a corner, since its edges are great circles. Per octave, `Fbm.Range` picks the tighter of two bounds:
   - the Taylor bound: the octave sampled at the centre, the summed gradient times the chord, plus `MaxCurvature · r² / 2`;
   - `MaxValue · amplitude`, without sampling.
 
   Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by about one float ulp of the height (`|h| · 2⁻²³`, plus 1 nm), because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
-- **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, so neighbours agree on shared edges.
+- **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, and each point is the direction times the radius plus the height in double, so neighbours agree on shared edges.
 - **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share below 0 as water, and albedo 0.25 for land or 0.06 for water by that share.
 
 Tested:

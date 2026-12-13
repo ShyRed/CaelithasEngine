@@ -40,10 +40,7 @@ public sealed class TerrainSurfaceTests
                     Assert.Equal((float)sample.Height, built.Heights[index]);
                     Assert.InRange(built.Heights[index], bounds.Min, bounds.Max);
                     Assert.True(Angle(SurfaceChunk.DecodeNormal(built.Normals[index]), sample.Normal) < 1e-4, "normal");
-                    var vertex = built.Vertices[index];
-                    var ground = (direction * (Default.Radius + sample.Height)) - built.Origin;
-                    var error = Math.Sqrt(Square(vertex.X - ground.X) + Square(vertex.Y - ground.Y) + Square(vertex.Z - ground.Z));
-                    Assert.True(error <= Math.Sqrt(Dot(ground, ground)) * 2e-7, $"vertex off by {error} m");
+                    Assert.Equal(direction * (Default.Radius + sample.Height), built.Points[index]);
                 }
             }
 
@@ -80,20 +77,19 @@ public sealed class TerrainSurfaceTests
     {
         var (recipe, hash) = row switch
         {
-            "default" => (new TerrainRecipe { Seed = Seed.From(7) }, "a6b05ff3a127d119d21c1e4e27b007d1"),
+            "default" => (new TerrainRecipe { Seed = Seed.From(7) }, "555a4846686fefcb6430ea12a17eb92e"),
             _ => (new TerrainRecipe { Seed = Seed.From(11), Radius = 600_000, ContinentOctaves = 2, DetailHeight = 6_000, DetailOctaves = 20, BaseHeight = -500 },
-                "4d9fa2635a3a3db56eb11904e0fd6f4f"),
+                "bd48a31a3a99ee94224cf2a55a06ea40"),
         };
 
-        GoldenTest.Check(new TerrainGenerator(), recipe, version: 1, hash, (surface, golden) =>
+        GoldenTest.Check(new TerrainGenerator(), recipe, version: 2, hash, (surface, golden) =>
         {
             var chunk = new SurfaceChunk();
             NodeId[] nodes = [new(0, 0, 0, 0), new(3, 5, 17, 9), new(5, 18, 123_456, 65_432)];
             foreach (var node in nodes)
             {
                 surface.Build(node, chunk);
-                golden.Add(chunk.Origin.X).Add(chunk.Origin.Y).Add(chunk.Origin.Z);
-                golden.Add<float>(chunk.Heights).Add<uint>(chunk.Normals).Add<float3>(chunk.Vertices);
+                golden.Add<float>(chunk.Heights).Add<uint>(chunk.Normals).Add<double3>(chunk.Points);
                 var bounds = surface.Bounds(node);
                 var estimate = surface.Estimate(node);
                 golden.Add(bounds.Min).Add(bounds.Max).Add(estimate.MeanHeight).Add(estimate.Albedo).Add(estimate.WaterFraction);
@@ -112,6 +108,4 @@ public sealed class TerrainSurfaceTests
     private static double3 Normalise(double3 a) => a / Math.Sqrt(Dot(a, a));
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
-
-    private static double Square(double a) => a * a;
 }

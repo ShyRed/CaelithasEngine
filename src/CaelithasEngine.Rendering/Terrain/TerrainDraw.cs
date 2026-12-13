@@ -14,7 +14,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 // Draws terrains inside the Views pass (engine/shaders/terrain.slang): per View and terrain, one instanced draw of the
 // shared grid mesh, an instance per drawn Node, after the View's meshes and before its sky fill, so terrain shares the
 // View's viewport, depth clear and order with everything else. Prepare runs before the Frame acquires its image: it
-// streams each terrain (TerrainStreamer) and works out every drawn Node's camera-relative record in double. Upload runs
+// streams each terrain (TerrainStreamer), records every drawn Node and encodes each View's eye (TerrainPosition). Upload runs
 // in the pass before its rendering scope: the Tile Pools' copies and the records into the frame slot's ring. Neither
 // allocates once the arrays and rings have grown.
 internal sealed unsafe class TerrainDraw : IDisposable
@@ -294,27 +294,29 @@ internal sealed unsafe class TerrainDraw : IDisposable
         var first = _recordCount;
         foreach (var node in drawn)
         {
-            var origin = streamer.OriginOf(node.Slot);
-            var relative = camera.Relative(toCamera, centre.Offset + origin, doubleQuat.Identity, 1);
             var level = node.Node.Level;
             var range = TerrainMorph.Range(detail, radius, level);
             _records[_recordCount++] = new NodeRecord
             {
-                OffsetHigh = new float4(relative.OffsetHigh, range.X),
-                OffsetLow = new float4(relative.OffsetLow, range.Y),
-                Origin = new float4((float)origin.X, (float)origin.Y, (float)origin.Z, (float)DetailView.NodeError(radius, level)),
+                Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
                 Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
             };
         }
 
+        // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
         var axes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
+        var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         return new Batch(
             new DrawConstants
             {
                 Model0 = new float4(axes.Row0, (float)radius),
-                Model1 = new float4(axes.Row1, 0),
+                Model1 = new float4(axes.Row1, offset.LowScale),
                 Model2 = new float4(axes.Row2, 0),
+                EyeHigh = new float4(offset.High, 0),
+                EyeLow = new float4(offset.Low, 0),
+                EyeRest = new float4(offset.Rest, 0),
                 Pool = terrain.Pool.Address,
+                PoolLow = terrain.Pool.LowAddress,
             },
             first,
             _recordCount - first,
@@ -428,20 +430,22 @@ internal sealed unsafe class TerrainDraw : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct NodeRecord
     {
-        public float4 OffsetHigh;
-        public float4 OffsetLow;
-        public float4 Origin;
+        public float4 Morph;
         public uint4 Info;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
-    [StructLayout(LayoutKind.Sequential, Size = 80)]
+    [StructLayout(LayoutKind.Sequential, Size = 128)]
     private struct DrawConstants
     {
         public float4 Model0;
         public float4 Model1;
         public float4 Model2;
+        public float4 EyeHigh;
+        public float4 EyeLow;
+        public float4 EyeRest;
         public ulong Pool;
+        public ulong PoolLow;
         public ulong Nodes;
         public ulong View;
     }

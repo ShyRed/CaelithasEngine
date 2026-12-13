@@ -8,7 +8,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 // Where integrated Surface Chunks go: the Tile Pool's upload path on the GPU, a recording fake in tests.
 internal interface ITileUploads
 {
-    // Copies a Surface Chunk's vertices and normals for upload into a Tile Pool slot. The chunk is reused once this
+    // Copies a Surface Chunk's points and normals for upload into a Tile Pool slot. The chunk is reused once this
     // returns.
     void Write(int slot, SurfaceChunk chunk);
 }
@@ -52,7 +52,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly NodeId[] _slotNode;
     private readonly long[] _slotUsed;
     private readonly NodeBounds[] _slotBounds;
-    private readonly double3[] _slotOrigin;
     private readonly int[] _free;
     private int _freeCount;
 
@@ -83,7 +82,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotNode = new NodeId[slots];
         _slotUsed = new long[slots];
         _slotBounds = new NodeBounds[slots];
-        _slotOrigin = new double3[slots];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
         {
@@ -124,9 +122,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
     public double PixelError => _options.PixelError * _scale;
-
-    // The body-fixed point a slot's vertices are relative to.
-    public double3 OriginOf(int slot) => _slotOrigin[slot];
 
     // Whether a Node is in the Tile Pool, and in which slot.
     public bool IsResident(NodeId node, out int slot) => _resident.TryGetValue(node, out slot);
@@ -281,7 +276,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         _slotUsed[slot] = _frame;
-        _slotOrigin[slot] = chunk.Origin;
         _slotBounds[slot] = BoundsOf(chunk);
         _uploads.Write(slot, chunk);
     }
@@ -297,25 +291,24 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _scheduler.Dispose();
     }
 
-    // The tightest sphere around the box of the chunk's own vertices, about its origin.
+    // The tightest sphere around the box of the chunk's own points.
     private static NodeBounds BoundsOf(SurfaceChunk chunk)
     {
-        var vertices = chunk.Vertices;
-        var min = new float3(float.MaxValue);
-        var max = new float3(float.MinValue);
+        var points = chunk.Points;
+        var min = new double3(double.MaxValue);
+        var max = new double3(double.MinValue);
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
-            var row = vertices.Slice(SurfaceChunk.IndexOf(0, j), SurfaceChunk.Samples);
-            foreach (var v in row)
+            var row = points.Slice(SurfaceChunk.IndexOf(0, j), SurfaceChunk.Samples);
+            foreach (var p in row)
             {
-                min = new float3(MathF.Min(min.X, v.X), MathF.Min(min.Y, v.Y), MathF.Min(min.Z, v.Z));
-                max = new float3(MathF.Max(max.X, v.X), MathF.Max(max.Y, v.Y), MathF.Max(max.Z, v.Z));
+                min = new double3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+                max = new double3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
             }
         }
 
-        var centre = new double3((min.X + (double)max.X) * 0.5, (min.Y + (double)max.Y) * 0.5, (min.Z + (double)max.Z) * 0.5);
-        var half = new double3(max.X - (double)min.X, max.Y - (double)min.Y, max.Z - (double)min.Z) * 0.5;
-        return new NodeBounds(chunk.Origin + centre, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)));
+        var half = (max - min) * 0.5;
+        return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)));
     }
 
     private void Grow(int nodes) => _drawn = new TerrainNode[nodes * 2];

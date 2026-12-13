@@ -24,7 +24,6 @@ internal sealed class SmoothSurface(double radius, double3? spike = null) : ISur
     public void Build(NodeId node, SurfaceChunk chunk)
     {
         chunk.Node = node;
-        chunk.Origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * radius;
         chunk.Heights.Clear();
     }
 

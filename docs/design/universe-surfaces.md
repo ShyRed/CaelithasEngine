@@ -19,7 +19,7 @@ Split out of [universe.md](universe.md), which covers the Surface seam's place i
 | Morph | The last 25 % of each level's range (`DetailView.MorphStart`, `MorphEnd`), by 3D distance | Inside CDLOD's 15 to 30 % ([research](../research/cube-sphere-lod.md#1-cdlod-ranges-and-morph)) |
 | Culling | None in selection: the result always covers the sphere once | The renderer culls; streaming demotes Nodes out of view rather than dropping them |
 | Bounds cache | The selector keeps each Node's bounding sphere between selections: four-way, four times its capacity, per Surface | A terrain `Bounds` samples noise (0.5 µs); a moving camera meets few new Nodes per Frame |
-| Surface Chunk | Heights, octahedral normals (two snorm16) and float vertices relative to a double `Origin`, each 67² with the border | Renderer-ready; millimetres on any body |
+| Surface Chunk | Heights, octahedral normals (two snorm16) and exact ground points in double, each 67² with the border ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)) | Shared points identical in every Node; consumers encode them for their own precision |
 | Generation | `SurfaceChunkScheduler`: nearest first on below-normal threads, cancellable, at most 1 ms and 8 Surface Chunks integrated per Frame | Slice 7's priority queue; never starves the tick |
 
 ## Mapping and the canonical route

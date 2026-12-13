@@ -1,21 +1,22 @@
 using Brutal.Numerics;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Terrain;
-using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe.Surfaces;
 using CsCheck;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
-// The morph, through its CPU mirror of terrain.slang, on real Surface Chunks: for any camera, every edge vertex a
-// selected Node draws, morphed and made camera-relative as the vertex shader does, lies on the edge its neighbour draws,
-// whether the neighbour is as fine, coarser or finer. So no crack opens at any morph factor, up to float rounding.
+// The morph and the camera-relative position, through their CPU mirror of terrain.slang, on real Surface Chunks: for
+// any camera, every edge vertex a selected Node draws comes out bit-identical to the same vertex drawn by its
+// neighbour, whether the neighbour is as fine, coarser or finer, and every odd vertex snapped onto a coarser Node's
+// edge lies on the line that Node draws. So the mesh is closed by construction at shared vertices, and each point is
+// still where it should be relative to the camera to within the encoding's 15 µm.
 public sealed class TerrainMorphTests
 {
     private const int Built = 24;
 
-    // A camera 182 m from a level-8 Node whose vertices lie 35 km from its Origin: two such Nodes store a shared point
-    // 0.5 mm apart, which a tolerance without the Chunks' own float storage (0.46 mm there) failed.
+    // A camera 182 m from a level-8 Node whose vertices lie 35 km from its centre: when Chunks stored floats relative
+    // to each Node's own origin, two such Nodes drew a shared point 0.5 mm apart.
     private const string NearAWideNode = "deSgoltUvDE1";
 
     // The PR suite checks the pinned camera, about 0.2 s; the Slow variant sweeps 200 random ones nightly.
@@ -50,10 +51,10 @@ public sealed class TerrainMorphTests
                     .OrderBy(n => CubeSphere.Bounds(n.Node, radius, surface.Bounds(n.Node)).DistanceTo(camera))
                     .Take(Built)
                     .ToDictionary(n => n.Node, n => Edges(surface, n, view, camera));
-                var checkedEdges = 0;
+                var shared = 0;
                 foreach (var (node, edges) in nearest)
                 {
-                    foreach (var (edge, points) in edges.Lines)
+                    foreach (var (edge, points) in edges)
                     {
                         var across = node.Neighbour(edge);
                         var theirs = nearest.Keys.Where(m => m != node && Covers(m, across)).ToArray();
@@ -62,70 +63,80 @@ public sealed class TerrainMorphTests
                             continue; // the neighbour was not among the Nodes built
                         }
 
-                        checkedEdges++;
                         // Only their edges facing back: with balanced levels, the ones whose neighbour region is this Node,
                         // its parent or one of its children.
                         var lines = theirs
-                            .SelectMany(m => nearest[m].Lines.Where(l => Covers(node, m.Neighbour(l.Key)) || Covers(m.Neighbour(l.Key), node)))
+                            .SelectMany(m => nearest[m].Where(l => Covers(node, m.Neighbour(l.Key)) || Covers(m.Neighbour(l.Key), node)))
                             .Select(l => l.Value)
                             .ToArray();
-                        var stored = edges.Precision + theirs.Max(m => nearest[m].Precision);
-                        foreach (var point in points)
+                        var drawnThere = lines.SelectMany(line => line).ToLookup(p => p.Ground, p => p.Drawn);
+                        foreach (var (ground, drawn) in points)
                         {
-                            var gap = lines.Min(line => DistanceTo(line, point));
+                            var there = drawnThere[ground].ToArray();
+                            if (there.Length > 0)
+                            {
+                                // A vertex both Nodes have: the same bits from both, at any morph factor.
+                                shared++;
+                                Assert.All(there, d => Assert.True(Same(d, drawn), $"{node}'s {edge} edge draws a shared vertex at {drawn} and its neighbour at {d}."));
+                                continue;
+                            }
 
-                            // Rounding the morph cannot remove: both sides store the shared ground points as floats
-                            // relative to their own Origin (`stored`, which grows with the Node's size; a real seam the
-                            // Skirts close, see terrain-rendering.md), and the camera-relative sum and the morph round
-                            // again in float at the point's distance. A crack the morph or snap leaves is the height
-                            // between levels, metres at these levels.
-                            var tolerance = stored + 1e-4 + (2e-6 * Length(point));
+                            // An odd vertex snapped onto a coarser Node's straight edge: on that line, up to the float
+                            // rounding of the midpoint at the point's distance. A crack the morph or snap leaves is the
+                            // height between levels, metres at these levels.
+                            var point = Wide(drawn);
+                            var gap = lines.Min(line => DistanceTo(line, point));
+                            var tolerance = 2e-6 * Length(point);
                             Assert.True(gap <= tolerance, $"{node}'s {edge} edge leaves a {gap:G3} m gap {Length(point):F0} m from the camera.");
                         }
                     }
                 }
 
-                Assert.True(checkedEdges > 0);
+                Assert.True(shared > 0);
             },
             seed: seed,
             iter: iter);
     }
 
-    // A Node's four edges as drawn: each lattice vertex on it morphed by the vertex shader's rule, camera-relative.
-    // `Precision` bounds how far a drawn edge point strays from the exact one through the Chunk's float storage: a
-    // float rounds a vertex by at most |v| 2^-24, and the morph's midpoint rounds once more.
-    private static (Dictionary<NodeEdges, double3[]> Lines, double Precision) Edges(TerrainSurface surface, SelectedNode selected, in DetailView view, double3 camera)
+    // A Node's four edges as drawn: each lattice vertex on it encoded for the Tile Pool, made camera-relative and morphed
+    // by the vertex shader's rule, keyed by the exact ground point it stands for.
+    private static Dictionary<NodeEdges, (double3 Ground, float3 Drawn)[]> Edges(TerrainSurface surface, SelectedNode selected, in DetailView view, double3 camera)
     {
         var chunk = new SurfaceChunk();
         surface.Build(selected.Node, chunk);
-        var offset = chunk.Origin - camera;
-        var high = new float3((float)offset.X, (float)offset.Y, (float)offset.Z);
-        var low = new float3((float)(offset.X - high.X), (float)(offset.Y - high.Y), (float)(offset.Z - high.Z));
-        var relative = new CameraRelative(new float3(1, 0, 0), new float3(0, 1, 0), new float3(0, 0, 1), high, low);
-        var range = TerrainMorph.Range(view, surface.Radius, selected.Node.Level);
-
-        double3 Drawn(int i, int j)
+        var unit = TerrainPosition.Unit(surface.Radius);
+        var eye = TerrainPosition.Eye(camera, unit);
+        var relative = new float3[chunk.Points.Length];
+        for (var n = 0; n < relative.Length; n++)
         {
-            var distance = Length(Wide(relative.Apply(chunk.Vertices[SurfaceChunk.IndexOf(i, j)])));
-            var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, TerrainMorph.Factor((float)distance, range));
-            return Wide(relative.Apply(TerrainMorph.Position(chunk.Vertices, i, j, factor)));
+            relative[n] = TerrainPosition.Relative(TerrainPosition.Sample(chunk.Points[n], chunk.Normals[n], unit), eye);
+
+            // And precise: the encoding's 2^-16 m steps, then one float rounding at the point's distance.
+            var exact = chunk.Points[n] - camera;
+            var error = Length(Wide(relative[n]) - exact);
+            Assert.True(error <= 3e-5 + (1e-7 * Length(exact)), $"A point {Length(exact):F0} m away is drawn {error:G3} m off.");
         }
 
-        var farthest = 0.0;
-        foreach (var vertex in chunk.Vertices)
+        var range = TerrainMorph.Range(view, surface.Radius, selected.Node.Level);
+        var points = chunk.Points.ToArray();
+
+        (double3, float3) Drawn(int i, int j)
         {
-            farthest = Math.Max(farthest, Length(Wide(vertex)));
+            var index = SurfaceChunk.IndexOf(i, j);
+            var distance = Length(Wide(relative[index]));
+            var factor = TerrainMorph.EdgeFactor(i, j, selected.CoarserEdges, selected.FinerEdges, TerrainMorph.Factor((float)distance, range));
+            return (points[index], TerrainMorph.Position(relative, i, j, factor));
         }
 
         const int last = SurfaceChunk.Quads;
         var k = Enumerable.Range(0, SurfaceChunk.Samples).ToArray();
-        return (new Dictionary<NodeEdges, double3[]>
+        return new Dictionary<NodeEdges, (double3, float3)[]>
         {
             [NodeEdges.MinX] = [.. k.Select(j => Drawn(0, j))],
             [NodeEdges.MaxX] = [.. k.Select(j => Drawn(last, j))],
             [NodeEdges.MinY] = [.. k.Select(i => Drawn(i, 0))],
             [NodeEdges.MaxY] = [.. k.Select(i => Drawn(i, last))],
-        }, 2 * farthest * Math.ScaleB(1, -24));
+        };
     }
 
     // Whether a Node lies over `region`: the region itself, an ancestor of it, or one of its children.
@@ -145,18 +156,24 @@ public sealed class TerrainMorphTests
         return at == node;
     }
 
-    private static double DistanceTo(double3[] line, double3 point)
+    private static double DistanceTo((double3 Ground, float3 Drawn)[] line, double3 point)
     {
         var best = double.MaxValue;
         for (var i = 0; i + 1 < line.Length; i++)
         {
-            var segment = line[i + 1] - line[i];
-            var t = Math.Clamp(Dot(point - line[i], segment) / Math.Max(Dot(segment, segment), 1e-300), 0, 1);
-            best = Math.Min(best, Length(point - (line[i] + (segment * t))));
+            var start = Wide(line[i].Drawn);
+            var segment = Wide(line[i + 1].Drawn) - start;
+            var t = Math.Clamp(Dot(point - start, segment) / Math.Max(Dot(segment, segment), 1e-300), 0, 1);
+            best = Math.Min(best, Length(point - (start + (segment * t))));
         }
 
         return best;
     }
+
+    private static bool Same(float3 a, float3 b) =>
+        BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X)
+        && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y)
+        && BitConverter.SingleToInt32Bits(a.Z) == BitConverter.SingleToInt32Bits(b.Z);
 
     private static double3 Wide(float3 v) => new(v.X, v.Y, v.Z);
 
