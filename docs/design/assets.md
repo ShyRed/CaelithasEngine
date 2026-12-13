@@ -12,7 +12,7 @@ An **Asset** is content the engine loads by name, from a file or from a **Genera
 | Names | `AssetName` = lower-case path-like string, matched exactly on every OS; one load per name | Stable in saves and Recipes |
 | Sources | Loose files (dev), Packs (ship), Generator (`gen:` names) | One lookup path for all three |
 | Engine Assets | Embedded resources in the package, overridable by a loose file ([ADR 0019](../adr/0019-engine-assets-are-embedded-resources.md)) | Nothing to copy, nothing to lose |
-| Mesh format | glTF 2.0 / .glb with `KHR_materials_*`, `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual` | Common, BRUTAL has a Gltf loader with meshopt and basisu |
+| Mesh format | glTF 2.0 / .glb sources, read by our own reader in `Cook` and cooked to a `.mesh` (`MeshFile`); extensions in [gltf-import.md](gltf-import.md) | glTF is the common interchange format; our reader bounds-checks untrusted bytes and is fuzzed, and the game loads only the cooked mesh |
 | Texture format | KTX2 (zstd, BC7/BC5/BC6H) cooked by bc7enc_rdo; PNG/JPEG/HDR import via Stb. EXR not in v1 | Desktop GPUs all do BC ([rendering.md](rendering.md)) |
 | Audio format | WAV, Ogg Vorbis (NVorbis, AOT-safe), Opus. FLAC not in v1 | Small managed decoders, permissive licences |
 | Fonts | Static TTF/OTF, rasterised by Dear ImGui's stb_truetype | No natives to ship; FreeType's hinting is not needed at 18 px and up ([ui-kit.md](ui-kit.md#fonts-and-scale)) |
@@ -65,7 +65,7 @@ Moved to [asset-streaming.md](asset-streaming.md): priorities, the scheduler, bu
 In dev builds, a watcher on loose files re-runs the importer on a worker, then swaps the data under the same handle and bumps its version. Failed imports keep the old data and show the error in the Editor. Shaders recompile in the background and the old pipelines keep drawing until the new set is ready. Disabled in shipping builds.
 
 ### Provenance and licences
-Every shipped file has an entry in the `provenance.json` of its folder: `src/<package>/assets/` for an engine package (not embedded), `samples/<sample>/assets/` for a sample's source Assets, which its `Cook` packs. Entries hold path, source, author, copyright, licence, version, SHA-256, `modified`, and optionally a `licenceUrl`. Allowed licences: own work, CC0, CC BY 3.0/4.0, MIT/BSD/zlib-style permissive, and SIL OFL 1.1 for fonts only ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)); no NC, other SA, or GPL. A test fails the build if a shipped file has no entry, a disallowed licence, or an entry points to a missing file. Code notices: the build copies these manifests, licence files and `NOTICE.txt` beside the game for `Credits` ([ADR 0022](../adr/0022-notices-ship-as-files-beside-the-game.md)). AI-generated output is not shipped by the engine ([overview.md](overview.md)).
+Every shipped file has an entry in the `provenance.json` of its folder: `src/<package>/assets/` for an engine package (not embedded), `samples/<sample>/assets/` for a sample's source Assets, which its `Cook` packs. Entries hold path, source, author, copyright, licence, version, SHA-256, `modified`, and optionally a `licenceUrl`. Allowed licences: own work, CC0, CC BY 3.0/4.0, MIT/BSD/zlib-style permissive, and SIL OFL 1.1 for fonts only ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)); no NC, other SA, or GPL. A test fails the build if a shipped file has no entry, a disallowed licence, or an entry points to a missing file. Third-party test Assets under `tests/`, such as the glTF importer's Khronos samples, have a `provenance.json` too and pass the same test. Code notices: the build copies these manifests, licence files and `NOTICE.txt` beside the game for `Credits` ([ADR 0022](../adr/0022-notices-ship-as-files-beside-the-game.md)). AI-generated output is not shipped by the engine ([overview.md](overview.md)).
 
 ### Missing-asset fallbacks
 Each type has a visible fallback built in code, not a file: a magenta and black checker texture, a unit cube with a question mark texture, a short 440 Hz tone in development builds (silence in shipping builds), the default font. A missing or failed asset logs once with its name and source in either build, is counted for tests, and the game keeps running. Tests can set "fail on fallback" to catch missing content.
@@ -74,7 +74,7 @@ Each type has a visible fallback built in code, not a file: a magenta and black 
 
 ```csharp
 var assets = game.Assets;
-Handle<Mesh>     barrel = assets.Load<Mesh>("props/barrel.glb");
+Handle<Mesh>     barrel = assets.Load<Mesh>("props/barrel.mesh");   // cooked from props/barrel.glb
 Handle<Texture>  bark   = assets.Load<Texture>("materials/bark.ktx2");
 Handle<Material> moss   = assets.Generate(new MaterialRecipe(Seed: 4, Kind: MaterialKind.Moss));
 

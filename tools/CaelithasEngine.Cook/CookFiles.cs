@@ -31,7 +31,18 @@ internal sealed record CookLock
 /// <param name="Key">The Asset Cache key of its import, 32 hex digits.</param>
 /// <param name="Outputs">What it cooked into.</param>
 internal sealed record CookLockSource(
-    string Path, string Sha256, string Importer, int ImporterVersion, string Settings, string Key, IReadOnlyList<CookLockOutput> Outputs);
+    string Path, string Sha256, string Importer, int ImporterVersion, string Settings, string Key, IReadOnlyList<CookLockOutput> Outputs)
+{
+    /// <summary>The other sources its import read, such as a <c>.gltf</c>'s <c>.bin</c>; left out when none.</summary>
+    /// <remarks><c>--check</c> uses them for a source it has only as a Git LFS pointer, whose content it can't parse.</remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Dependencies { get; init; }
+
+    /// <summary>The options its import gives other sources, by their path, such as a model's normal map; left out when none.</summary>
+    /// <remarks><c>--check</c> uses them as it does <see cref="Dependencies"/>.</remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? Options { get; init; }
+}
 
 /// <summary>One cooked Asset in the <see cref="CookLock"/>.</summary>
 /// <param name="Name">Its name in the Pack.</param>

@@ -21,16 +21,37 @@
     {
       "path": "props/avocado/avocado.glb",
       "sha256": "ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "zstandard",
-      "key": "59323cbc7ab1448afba48ca902a09ebf",
+      "importer": "gltf",
+      "importerVersion": 2,
+      "settings": "mesh",
+      "key": "889f61010a60fea08a20b3de292a2d50",
       "outputs": [
         {
-          "name": "props/avocado/avocado.glb",
+          "name": "props/avocado/avocado.image0.ktx2",
+          "compression": "stored",
+          "length": 2726428,
+          "hash": "658e3287bca10896e2e1033a42981e0c",
+          "info": "Bc7Srgb, 2048 x 2048, 12 levels"
+        },
+        {
+          "name": "props/avocado/avocado.image1.ktx2",
+          "compression": "stored",
+          "length": 430461,
+          "hash": "ae53cc4ebaa5de1b1b87a312ac17a9f9",
+          "info": "Bc7Unorm, 2048 x 2048, 12 levels"
+        },
+        {
+          "name": "props/avocado/avocado.image2.ktx2",
+          "compression": "stored",
+          "length": 3380040,
+          "hash": "5a5cb954e8bef4733b6683efb30c5a7d",
+          "info": "Bc5Unorm, 2048 x 2048, 12 levels"
+        },
+        {
+          "name": "props/avocado/avocado.mesh",
           "compression": "zstandard",
-          "length": 8110040,
-          "hash": "20371535c29993b020374256cec3c9cc"
+          "length": 39155,
+          "hash": "9089621531766dd812061eaf966ff745"
         }
       ]
     },

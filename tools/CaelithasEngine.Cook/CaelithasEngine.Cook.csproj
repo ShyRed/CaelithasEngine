@@ -20,4 +20,14 @@
     <None Include="runtimes/win-x64/native/caelithas_texenc.dll" Link="caelithas_texenc.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('runtimes/win-x64/native/caelithas_texenc.dll')" />
     <None Include="runtimes/linux-x64/native/libcaelithas_texenc.so" Link="libcaelithas_texenc.so" CopyToOutputDirectory="PreserveNewest" Condition="Exists('runtimes/linux-x64/native/libcaelithas_texenc.so')" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- meshoptimizer (MIT): decodes meshopt-compressed glTF views and optimises cooked meshes. Cook is never shipped.
+         Its version is in the cooked bytes: a bump bumps GltfImporter.Version and recooks. -->
+    <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Fuzz" />
+  </ItemGroup>
 </Project>

@@ -13,7 +13,7 @@ public sealed class CookTests : IDisposable
     {
         Directory.CreateDirectory(Sources);
         AddSource("fonts/bark.ttf", "a font, compressed with zstd");
-        AddSource("props/crate.glb", "a glb, compressed with zstd");
+        AddSource("data/crate.json", "a json file, compressed with zstd");
     }
 
     public void Dispose() => _folder.Dispose();
@@ -33,7 +33,7 @@ public sealed class CookTests : IDisposable
         var first = File.ReadAllBytes(Pack);
         using (var pack = new PackSource(Pack))
         {
-            Assert.True(pack.TryFind(AssetName.Parse("props/crate.glb"), out var crate));
+            Assert.True(pack.TryFind(AssetName.Parse("data/crate.json"), out var crate));
             Assert.Equal(PackCompression.Zstandard, crate.Compression);
             Assert.True(pack.TryRead(AssetName.Parse("fonts/bark.ttf"), out var bark));
             Assert.Equal("a font, compressed with zstd", Encoding.UTF8.GetString(bark));
@@ -59,13 +59,13 @@ public sealed class CookTests : IDisposable
     [InlineData("importer version", "fonts/bark.ttf: stale, its importer changed from copy 1 to copy 2")]
     [InlineData("new source", "audio/wind.ogg: not cooked yet")]
     [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
-    [InlineData("removed source", "props/crate.glb: cooked, but the source is gone")]
+    [InlineData("removed source", "data/crate.json: cooked, but the source is gone")]
     [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
     [InlineData("pack entry", "game.cpack: stale, fonts/bark.ttf differs from cook.lock.json in its content, length or compression")]
     [InlineData("settings", "fonts/bark.ttf: stale, its settings changed from 'zstandard' to 'zstandard fast'")]
     [InlineData("damaged lfs pointer", "fonts/bark.ttf: a damaged Git LFS pointer")]
     [InlineData("no importer", "fonts/bark.ttf: no importer takes this extension")]
-    [InlineData("lock duplicate", "cook.lock.json: lists fonts/bark.ttf twice")]
+    [InlineData("lock duplicate", "cook.lock.json: lists data/crate.json twice")]
     [InlineData("lock null sources", "cook.lock.json is not valid")]
     [InlineData("provenance null path", "provenance.json is not valid")]
     public void Check_AfterCook_FailsOnlyOnStaleLockOrPackOrMissingProvenance(string change, string expected)
@@ -116,13 +116,13 @@ public sealed class CookTests : IDisposable
                 AddSource("audio/wind.ogg", "an ogg", withProvenance: false);
                 break;
             case "removed source":
-                File.Delete(Path.Combine(Sources, "props", "crate.glb"));
+                File.Delete(Path.Combine(Sources, "data", "crate.json"));
                 break;
             case "pack" or "pack entry":
                 using (var file = File.Create(Pack))
                 {
                     var writer = new PackWriter(file);
-                    writer.Add(AssetName.Parse("props/crate.glb"), "a glb, compressed with zstd"u8, PackCompression.Zstandard);
+                    writer.Add(AssetName.Parse("data/crate.json"), "a json file, compressed with zstd"u8, PackCompression.Zstandard);
                     if (change == "pack entry")
                     {
                         writer.Add(AssetName.Parse("fonts/bark.ttf"), "another font"u8, PackCompression.Zstandard);
@@ -246,6 +246,186 @@ public sealed class CookTests : IDisposable
         Assert.Empty(Directory.GetFiles(_folder.Path, "*.cpack", SearchOption.AllDirectories));
         Assert.False(File.Exists(_folder.Combine("--check")));
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    // A .gltf's .bin is a dependency: its content enters the .gltf's key, so changing only the .bin makes --check
+    // report the .gltf stale, by name, and the next cook imports it again. A .bin adds nothing to the Pack itself.
+    [Fact]
+    public void Check_GltfWhoseBinChanged_IsStaleAndCooksAgain()
+    {
+        var json = GltfModels.Triangle();
+        json["buffers"]![0]!["uri"] = "tri.bin";
+        AddSource("props/tri.gltf", json.ToJsonString());
+        AddSource("props/tri.bin", GltfModels.TriangleBin());
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        using (var pack = new PackSource(Pack))
+        {
+            Assert.Equal(["data/crate.json", "fonts/bark.ttf", "props/tri.image0.ktx2", "props/tri.mesh"], pack.List().Select(n => n.Value));
+        }
+
+        var bin = GltfModels.TriangleBin();
+        bin[0] ^= 0x40; // moves a vertex
+        File.WriteAllBytes(Path.Combine(Sources, "props", "tri.bin"), bin);
+        (code, output) = Run("--check");
+
+        Assert.Equal(1, code);
+        Assert.Contains("props/tri.gltf: stale, a source it reads changed: props/tri.bin", output, StringComparison.Ordinal);
+        (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        Assert.Contains("2 imported, 2 from the Asset Cache", output, StringComparison.Ordinal);
+    }
+
+    // Every texture a cooked mesh names is in the Pack: an embedded image cooks under the model's name, an external
+    // one under its own. The material slot decides how an image cooks, not its name: bark_rough.png says linear data,
+    // but as base colour it is sRGB colour. The lock records the option the model gave, so --check stays up to date.
+    [Fact]
+    public void Cook_GltfWithEmbeddedAndExternalImages_PackHoldsEveryTextureItsMeshNames()
+    {
+        AddTexturedModel("props/tri.gltf", "bark_rough.png");
+        AddSource("props/bark_rough.png", TextureImporterTests.Fixture("colour_64.png"));
+
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.True(code == 0, output);
+        using (var pack = new PackSource(Pack))
+        {
+            Assert.True(pack.TryRead(AssetName.Parse("props/tri.mesh"), out var mesh));
+            Assert.True(MeshFile.TryRead(mesh, out var header, out var problem), problem);
+            var named = new List<string>();
+            foreach (var texture in MeshFile.Textures(mesh, header))
+            {
+                named.Add(Encoding.ASCII.GetString(MeshFile.TextureName(mesh, header, texture)));
+            }
+
+            Assert.Equal(["props/tri.image0.ktx2", "props/bark_rough.png.ktx2"], named);
+            Assert.All(named, name => Assert.True(pack.TryFind(AssetName.Parse(name), out _), $"{name} is not in the Pack"));
+        }
+
+        var lockText = File.ReadAllText(Path.Combine(Sources, "cook.lock.json"));
+        Assert.Contains("\"settings\": \"colour bc7-srgb box-mips\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"options\": {\n        \"props/bark_rough.png\": \"colour\"\n      }", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"info\": \"Bc5Unorm, 1 x 1, 1 levels\"", lockText, StringComparison.Ordinal); // the embedded normal map
+        var model = Path.Combine(Sources, "props", "tri.gltf");
+        var pointer = $"version https://git-lfs.github.com/spec/v1\noid sha256:{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(model)))}\nsize {new FileInfo(model).Length}\n";
+        File.WriteAllText(model, pointer); // --check takes the model's option from the lock
+        (code, output) = Run("--check", "--out", Pack);
+        Assert.True(code == 0, output);
+    }
+
+    // An image's kind comes from the model, so --check reports the image stale when the model's slot for it changes,
+    // when the model is gone (its name decides again: "rough" is data), or when the lock's option for it is damaged.
+    [Theory]
+    [InlineData("slot", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'normal bc5 renormalised-box-mips'")]
+    [InlineData("model gone", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'data bc7-linear box-mips'")]
+    [InlineData("lock null option", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'data bc7-linear box-mips'")]
+    public void Check_GltfWhoseSlotChangedOrIsGone_ReportsItsImageStale(string change, string expected)
+    {
+        AddTexturedModel("props/tri.gltf", "bark_rough.png");
+        AddSource("props/bark_rough.png", TextureImporterTests.Fixture("colour_64.png"));
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        var model = Path.Combine(Sources, "props", "tri.gltf");
+        switch (change)
+        {
+            case "slot": // the image becomes the normal map, the embedded one the base colour
+                AddTexturedModel("props/tri.gltf", "bark_rough.png", change: json =>
+                {
+                    GltfModels.Set(json, "materials[0].pbrMetallicRoughness.baseColorTexture", "{\"index\":0}");
+                    GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":1}");
+                });
+                break;
+            case "model gone":
+                File.Delete(model);
+                break;
+            case "lock null option": // with the model only an LFS pointer, its options come from the lock
+                var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(model)));
+                File.WriteAllText(model, $"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize {new FileInfo(model).Length}\n");
+                var lockFile = Path.Combine(Sources, "cook.lock.json");
+                File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace("\"props/bark_rough.png\": \"colour\"", "\"props/bark_rough.png\": null", StringComparison.Ordinal));
+                break;
+        }
+
+        (code, output) = Run("--check");
+
+        Assert.Equal(1, code);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+    }
+
+    // An image used as two kinds can't cook both ways, so the cook fails naming both uses, also when two URIs name
+    // one file. So does a missing image that a texture shows, KTX2 or kindless ones too, or the Pack would lack a
+    // texture the mesh names.
+    [Theory]
+    [InlineData("missing", "props/tri.gltf: uses props/bark.png, which is not a source in the folder")]
+    [InlineData("settings", "props/bark.png: props/tri.gltf cooks it as 'colour', but cook.settings.json gives it 'normal'")]
+    [InlineData("two models", "props/bark.png: props/a.gltf cooks it as 'normal' and props/tri.gltf as 'colour'")]
+    [InlineData("one model", "props/tri.gltf: the gltf importer refused it: images[1] is colour for materials[0].pbrMetallicRoughness.baseColorTexture and a normal map for materials[0].normalTexture")]
+    [InlineData("one file", "props/tri.gltf: the gltf importer refused it: images[1] and images[2] both name props/bark.png, one as 'colour' and one as 'normal'")]
+    [InlineData("missing ktx2", "props/tri.gltf: uses props/bark.ktx2, which is not a source in the folder")]
+    [InlineData("missing unused", "props/tri.gltf: uses props/other.png, which is not a source in the folder")]
+    public void Cook_GltfImageUsedAsTwoKindsOrMissing_IsRefusedNamingWhy(string change, string expected)
+    {
+        AddTexturedModel("props/tri.gltf", "bark.png", change == "one model" ? 1 : 0, json =>
+        {
+            const string Images = "{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"uri\":\"bark.png\"}";
+            switch (change)
+            {
+                case "one file": // "./bark.png" as the normal map
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"./bark.png\"}}]");
+                    GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1},{\"source\":2}]");
+                    GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":2}");
+                    break;
+                case "missing ktx2": // the base colour's KHR_texture_basisu image
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"bark.ktx2\"}}]");
+                    GltfModels.Set(json, "textures[1].extensions", "{\"KHR_texture_basisu\":{\"source\":2}}");
+                    GltfModels.Set(json, "extensionsUsed", "[\"KHR_texture_basisu\"]");
+                    break;
+                case "missing unused": // a texture no material uses
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"other.png\"}}]");
+                    GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1},{\"source\":2}]");
+                    break;
+            }
+        });
+        if (change != "missing")
+        {
+            AddSource("props/bark.png", TextureImporterTests.Fixture("colour_64.png"));
+        }
+
+        if (change == "settings")
+        {
+            File.WriteAllText(Path.Combine(Sources, "cook.settings.json"), """{ "options": { "props/bark.png": "normal" } }""");
+        }
+
+        if (change == "two models")
+        {
+            var json = GltfModels.Triangle();
+            GltfModels.Set(json, "images", "[{\"uri\":\"bark.png\"}]");
+            GltfModels.Set(json, "materials[0].pbrMetallicRoughness.baseColorTexture", "null");
+            GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":0}");
+            json["buffers"]![0]!["uri"] = "tri.bin";
+            AddSource("props/a.gltf", json.ToJsonString());
+        }
+
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.Equal(1, code);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Pack));
+    }
+
+    // props/<model> and props/tri.bin: the triangle with its embedded PNG as the normal map, and the external image as
+    // base colour (and also as the normal map when normalImage is 1).
+    private void AddTexturedModel(string name, string image, int normalImage = 0, Action<System.Text.Json.Nodes.JsonObject>? change = null)
+    {
+        var json = GltfModels.Triangle();
+        json["buffers"]![0]!["uri"] = "tri.bin";
+        GltfModels.Set(json, "images", $"[{{\"bufferView\":4,\"mimeType\":\"image/png\"}},{{\"uri\":\"{image}\"}}]");
+        GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1}]");
+        GltfModels.Set(json, "materials[0].pbrMetallicRoughness.baseColorTexture", "{\"index\":1}");
+        GltfModels.Set(json, "materials[0].normalTexture", $"{{\"index\":{normalImage}}}");
+        change?.Invoke(json);
+        AddSource(name, json.ToJsonString());
+        AddSource("props/tri.bin", GltfModels.TriangleBin());
     }
 
     private static byte[] OggFixture(string file) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "ogg", file));

@@ -241,10 +241,10 @@ public sealed class TextureImporter : IImporter
     }
 
     // A KTX2 file's supercompression scheme 1 is BasisLZ (ETC1S); UASTC has vkFormat 0 (undefined) and its own model.
-    private static bool IsBasis(ReadOnlySpan<byte> ktx2) =>
+    internal static bool IsBasis(ReadOnlySpan<byte> ktx2) =>
         ktx2.Length >= Ktx2File.HeaderLength && (BitConverter.ToUInt32(ktx2[12..]) == 0 || BitConverter.ToUInt32(ktx2[44..]) == 1);
 
-    private static byte[] Checked(ReadOnlySpan<byte> ktx2)
+    internal static byte[] Checked(ReadOnlySpan<byte> ktx2)
     {
         Span<Ktx2Level> levels = stackalloc Ktx2Level[Ktx2File.MaxLevels];
         if (!Ktx2File.TryReadHeader(ktx2[..Math.Min(ktx2.Length, Ktx2File.MaxIndexLength)], ktx2.Length, out _, levels, out var problem))
@@ -255,7 +255,7 @@ public sealed class TextureImporter : IImporter
         return ktx2.ToArray();
     }
 
-    private static string Describe(byte[] ktx2)
+    internal static string Describe(byte[] ktx2)
     {
         Span<Ktx2Level> levels = stackalloc Ktx2Level[Ktx2File.MaxLevels];
         if (!Ktx2File.TryReadHeader(ktx2.AsSpan(0, Math.Min(ktx2.Length, Ktx2File.MaxIndexLength)), ktx2.Length, out var header, levels, out var problem))

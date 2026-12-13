@@ -22,15 +22,18 @@ How a folder of source Assets becomes the Pack a game ships, how CI knows the co
 | Output | Entries in ordinal name order; the Pack written to a temporary file and renamed over the old one; the Pack and the lock written only when their bytes change | Deterministic: the same sources give the same bytes, and an unchanged run touches no file ([ADR 0024](../adr/0024-packs-are-our-own-format.md)) |
 | Errors | Every problem is listed once with its source's path, then one line says what to do; exit 1. A damaged LFS pointer, lock or Provenance file is a problem, never a crash. Bad usage, such as an option without its value, exits 2 | A cook fails once with the whole list, not one fix at a time |
 
-### Importers today and how slice 10 plugs in
+### Importers today
 
-`ImporterSet.CreateDefault()` holds three importers. Each change in an importer's output bumps its version in the same change, with its golden test, as for Generators ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); `--check` then fails on every source it imports until the folder is cooked again and the new lock committed.
+`ImporterSet.CreateDefault()` holds four importers. Each change in an importer's output bumps its version in the same change, with its golden test, as for Generators ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); `--check` then fails on every source it imports until the folder is cooked again and the new lock committed.
 
 - **`texture`** (`TextureImporter`, version 2) takes `.png`, `.jpg`, `.jpeg`, `.hdr` and `.ktx2`, below.
 - **`ogg`** (`OggImporter`, version 1) takes `.ogg`, below.
-- **`copy`** (`CopyImporter`, version 1) puts everything else (`.glb`, `.gltf`, `.bin`, `.json`, `.wav`, `.ttf`, `.otf`) in the Pack unchanged, compressed with Zstandard.
-- **Slice 10:** a `gltf` importer takes `.glb` and `.gltf` from `copy` and adds the cooked mesh, materials and textures under names derived from the source's. It cooks embedded images with `TextureImporter.Cook` and `KHR_texture_basisu` images with `TextureImporter.TranscodeBasisToBc7`. A `.gltf` reads its `.bin` and images: their SHA-256 must enter the key as settings or extra inputs, as Bevy folds dependencies into its hash ([research](../research/cook-keys.md#3-unity-and-bevy)), or `--check` misses a changed buffer.
+- **`gltf`** (`GltfImporter`, version 2) takes `.glb`, `.gltf` and `.bin`: [gltf-import.md](gltf-import.md).
+- **`copy`** (`CopyImporter`, version 1) puts everything else (`.json`, `.wav`, `.ttf`, `.otf`) in the Pack unchanged, compressed with Zstandard.
 - An importer may give each output a one-line **info** that goes into the Cook Lock (`"info"`), such as a texture's format, size and levels or a sound's channel layout and length; Cook's cache entries carry it (entry layout version 2).
+- **Dependencies:** an importer whose source reads other sources names them in `IImporter.FindDependencies` (a `.gltf` its `.bin` files). `Cook` adds each one's name and SHA-256 to the key, hands their bytes to `Import`, and records them in the lock's `dependencies`, from which `--check` takes them for LFS pointers. A changed `.bin` makes its `.gltf` stale ("a source it reads changed"), as Bevy folds dependencies into its hash ([research](../research/cook-keys.md#3-unity-and-bevy)).
+- **Options from other sources:** `IImporter.FindOptions` gives other sources an option as `cook.settings.json` would: a model gives each external PNG or JPEG image the kind its material slot needs. `Cook` applies it before keying, records it in the lock's `options` for `--check`, and fails when the image is missing, its importer refuses the option, or `cook.settings.json` or another model asks another kind. The slot, not a file name, says what an image holds.
+- **References:** `IImporter.FindReferences` names the sources whose cooked Assets an output names, such as every external image a model's textures show, KTX2 and kindless ones included. `Cook` fails when one is not a source, so the Pack never lacks what a mesh names. Their content stays out of the key: their own import cooks them.
 
 ### Texture and Ogg import (slice 9)
 
@@ -39,7 +42,7 @@ Research: [texture-import.md](../research/texture-import.md) and [asset-import-t
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Output | `<source name>.ktx2`, such as `rock_diff.jpg.ktx2`, stored: one 2D texture, full mip chain to 1 × 1, each level a Zstandard frame (level 19), smallest level first, a data format descriptor as libktx writes it, read by Core's `Ktx2File` | A PNG and a JPEG of one stem never collide; the tail mips stream first ([asset-streaming.md](asset-streaming.md#ktx2-textures)) |
-| Kind | From the name (`TextureImporter.KindOf`): `.hdr` is HDR; a stem token `nor`, `nrm`, `normal` or `normalgl` is a normal map (OpenGL, +Y), and `normaldx` or a normal token with `dx` a DirectX one (+Y down), whose green is flipped; `rough`, `ao`, `ambientocclusion`, `arm`, `metal`, `disp`, `bump`, `opacity`, `gloss`, `mask` and the like are linear data; the rest is sRGB colour. The root `cook.settings.json` overrides it per source (`{"options": {"terrain/cliff.png": "normal"}}`: `colour`, `data`, `normal`, `normal-dx`), through `IImporter.Settings(name, choice)`. The kind is the importer's settings, so it enters the key | Poly Haven's and ambientCG's suffixes (`_nor_gl`, `_NormalGL`, `_NormalDX`, `_AmbientOcclusion`, `_Opacity`) say it for their maps; one file of options covers other names without a sidecar per texture |
+| Kind | From the name (`TextureImporter.KindOf`): `.hdr` is HDR; a stem token `nor`, `nrm`, `normal` or `normalgl` is a normal map (OpenGL, +Y), and `normaldx` or a normal token with `dx` a DirectX one (+Y down), whose green is flipped; `rough`, `ao`, `ambientocclusion`, `arm`, `metal`, `disp`, `bump`, `opacity`, `gloss`, `mask` and the like are linear data; the rest is sRGB colour. The root `cook.settings.json` overrides it per source (`{"options": {"terrain/cliff.png": "normal"}}`: `colour`, `data`, `normal`, `normal-dx`), through `IImporter.Settings(name, choice)`, and so does the material slot of a glTF model that uses the image. The kind is the importer's settings, so it enters the key | Poly Haven's and ambientCG's suffixes (`_nor_gl`, `_NormalGL`, `_NormalDX`, `_AmbientOcclusion`, `_Opacity`) say it for their maps; one file of options covers other names without a sidecar per texture |
 | Formats | Colour BC7 sRGB, data BC7 unorm, normals BC5 (X, Y), HDR BC6H unsigned float | As [assets.md](assets.md) decided |
 | Decoding | stb_image through BRUTAL.Stb, 8 bits per channel (16-bit PNGs are rounded), Radiance HDR as float; a side over 32768 texels (`Ktx2File.MaxDimension`) is refused | One decoder for all three formats, the same bytes on both OSes |
 | Mips | Box filter, deterministic: even sides average pairs; an odd side of 2n + 1 takes three texels with weights (n − x, n, x + 1) / (2n + 1). Colour is filtered premultiplied in linear light, through constant sRGB tables rather than `MathF.Pow`; where every texel averaged is transparent, their plain average is kept, and level 0 is the image's own texels, so cut-outs never bleed black; normals are averaged as vectors and renormalised; data as stored | The GPU filters sRGB in linear light; a box has no ringing; the C runtime's `pow` differs between OSes |
@@ -54,6 +57,10 @@ Measured (Windows, 16 threads, Release; start-up of about 0.4 s excluded):
 - **PSNR of level 0 against the source**, with floors in the tests about 1 dB under what each synthetic fixture measured: colour 36.2 and 33.6 dB (hashed noise, a hard disc and an alpha fade, on purpose), data 52.0, normals 45.9, HDR 46.2, a UASTC source transcoded 34.0. Measured once and not tested: the sample's Poly Haven colour maps 41.2 to 49.7 dB (mean 46.6, as slice 1c measured) and normal maps 38.6 to 41.8 dB on X and Y (slice 1c had 43.0 dB without renormalising; what each difference costs was not measured).
 - **Time:** about 0.3 s per megapixel for BC7 colour and 0.4 s for BC5 normals, mips and Zstandard included; BC6H about 20 s per megapixel. The sample's six 1k maps and two other sources cook in 2.7 s.
 
+### glTF import (slice 10)
+
+The `gltf` importer cooks a model into a `MeshFile` and its embedded images into textures: [gltf-import.md](gltf-import.md).
+
 ### CI
 
 - `build-test` runs `Cook --check` on `samples/CaelithasKingdoms/assets/` on Linux and, with the `windows` label, on Windows, over LFS pointers. A pull request that changes only a sample's Assets still runs it.
@@ -61,7 +68,7 @@ Measured (Windows, 16 threads, Release; start-up of about 0.4 s excluded):
 
 ## Source formats
 
-- **Meshes**: glTF 2.0 and `.glb` through BRUTAL's Gltf loader, with MeshOptimizer meshlet building at cook time. Extensions supported: `KHR_materials_*` (PBR set), `KHR_texture_basisu`, `EXT_meshopt_compression`, `KHR_lights_punctual`, `KHR_texture_transform`. Draco is not supported (to verify need). OBJ and FBX are a deliberate non-goal: FBX needs a proprietary SDK, so convert with an outside tool; a trivial OBJ importer may follow later.
+- **Meshes**: glTF 2.0 and `.glb` through our own reader, cooked to a `MeshFile` with meshlets ([gltf-import.md](gltf-import.md)). Draco is refused. OBJ and FBX are a deliberate non-goal: FBX needs a proprietary SDK, so convert with an outside tool; a trivial OBJ importer may follow later.
 - **Textures**: PNG, JPEG and Radiance HDR, and KTX2 in Basis Universal, cooked as above; EXR is not in v1. Generated textures use a GPU BC7/BC5 encoder (to verify).
 - **Audio**: WAV (own parser), Ogg Vorbis through NVorbis (MIT, managed, AOT-safe on both OSes), Opus (Concentus-class C# decoder; to verify). `Cook` validates Ogg and keeps its bytes (above); the M6 run-time decoder is ShyRed.NVorbis, a fork that allocates nothing per packet. FLAC is import-only if added later.
 - **Fonts**: static TTF and OTF (stb_truetype reads no variable-font axes), loaded into ImGui's dynamic atlas. The Skin's sizes are pre-warmed when it loads ([ui-kit.md](ui-kit.md#fonts-and-scale)).
@@ -72,5 +79,5 @@ Measured (Windows, 16 threads, Release; start-up of about 0.4 s excluded):
 - The sample game does not load its Pack yet; that comes with the loaders (slices 10 and 11).
 - A normal map's lost length turned into roughness (Toksvig), alpha-coverage-preserving mips for cutouts, a Kaiser filter, 16-bit sources at full precision, and a faster BC6H encoder ([research](../research/texture-import.md)).
 - Several Packs per folder, such as one per Zone, and patch Packs.
-- Dependencies between sources in the key (slice 10, above).
-- Running importers in parallel: block encoding is parallel inside an import, and the sample cooks in 2.7 s.
+- glTF: skins, morph targets, animations and the rest in [gltf-import.md](gltf-import.md#not-built).
+- Running importers in parallel: block encoding is parallel inside an import, and the sample cooks in about 4.5 s.

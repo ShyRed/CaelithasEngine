@@ -1,4 +1,5 @@
 using CaelithasEngine.Cook.Audio;
+using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
 
@@ -40,6 +41,37 @@ public interface IImporter
     /// <exception cref="InvalidDataException">The importer has no such option for this source; the message says which it has.</exception>
     string Settings(AssetName source, string choice) => throw new InvalidDataException($"the {Id} importer takes no options.");
 
+    /// <summary>The other sources this one's import reads, such as a <c>.gltf</c>'s <c>.bin</c>; none by default.</summary>
+    /// <remarks>
+    /// Their names and the SHA-256 of their content enter the key, and <c>Cook</c> hands their bytes to
+    /// <see cref="Import"/> in <see cref="ImportSource.Dependencies"/>. <see cref="ImportSource.Dependencies"/> is empty here.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source is too damaged to tell.</exception>
+    IReadOnlyList<AssetName> FindDependencies(ImportSource source) => [];
+
+    /// <summary>
+    /// The options this source gives other sources, as <c>cook.settings.json</c> would, such as <c>normal</c> for the
+    /// image a <c>.gltf</c> uses as its normal map; none by default.
+    /// </summary>
+    /// <remarks>
+    /// <c>Cook</c> hands each to its source's importer as <see cref="Settings(AssetName, string)"/>. It is a problem when
+    /// that source is missing or refuses it, or when <c>cook.settings.json</c> or another source gives it a different
+    /// option. The Cook Lock records them, so <c>--check</c> needs no content for a Git LFS pointer.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source is too damaged to tell, or asks two options of one source.</exception>
+    IReadOnlyDictionary<AssetName, string> FindOptions(ImportSource source) => System.Collections.ObjectModel.ReadOnlyDictionary<AssetName, string>.Empty;
+
+    /// <summary>
+    /// The other sources whose cooked Assets this source's output names, such as the images a model's textures show;
+    /// none by default.
+    /// </summary>
+    /// <remarks>
+    /// <c>Cook</c> fails when one is not a source, so nothing cooked names an Asset the Pack lacks. Unlike
+    /// <see cref="FindDependencies"/>, their content does not enter the key: their own import cooks them.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source is too damaged to tell.</exception>
+    IReadOnlyList<AssetName> FindReferences(ImportSource source) => [];
+
     /// <summary>Imports one source, adding each cooked Asset to <paramref name="output"/>.</summary>
     /// <exception cref="InvalidDataException">The source is damaged or unsupported; the message says why.</exception>
     void Import(ImportSource source, ImportOutput output);
@@ -53,7 +85,11 @@ public interface IImporter
 /// <c>cook.settings.json</c> gives the source an option, otherwise <see cref="IImporter.Settings(AssetName)"/>. Empty
 /// means the importer's own <see cref="IImporter.Settings(AssetName)"/>.
 /// </param>
-public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content, string Settings = "");
+public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content, string Settings = "")
+{
+    /// <summary>The content of each source <see cref="IImporter.FindDependencies"/> named.</summary>
+    public IReadOnlyDictionary<AssetName, ReadOnlyMemory<byte>> Dependencies { get; init; } = new Dictionary<AssetName, ReadOnlyMemory<byte>>();
+}
 
 /// <summary>Collects what an <see cref="IImporter"/> cooks from one source.</summary>
 public sealed class ImportOutput
@@ -92,9 +128,12 @@ public sealed class ImporterSet
     private readonly Dictionary<string, IImporter> _byExtension = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
 
-    /// <summary>The set <c>Cook</c> runs with: <see cref="TextureImporter"/>, <see cref="OggImporter"/> and <see cref="CopyImporter"/> for the rest.</summary>
-    /// <remarks>Slice 10 adds the glTF importer here and takes its extensions from <see cref="CopyImporter"/>.</remarks>
-    public static ImporterSet CreateDefault() => new ImporterSet().Add(new TextureImporter()).Add(new OggImporter()).Add(new CopyImporter());
+    /// <summary>
+    /// The set <c>Cook</c> runs with: <see cref="GltfImporter"/>, <see cref="TextureImporter"/>, <see cref="OggImporter"/>
+    /// and <see cref="CopyImporter"/> for the rest.
+    /// </summary>
+    public static ImporterSet CreateDefault() =>
+        new ImporterSet().Add(new GltfImporter()).Add(new TextureImporter()).Add(new OggImporter()).Add(new CopyImporter());
 
     /// <summary>Registers an importer for its extensions.</summary>
     /// <exception cref="ArgumentException">Its id or one of its extensions is taken, or its id breaks the naming rules.</exception>
@@ -135,8 +174,8 @@ public sealed class ImporterSet
 
 /// <summary>Puts a source in the Pack unchanged, compressed with Zstandard.</summary>
 /// <remarks>
-/// The importer for every source type no real importer claims. <see cref="TextureImporter"/> and <see cref="OggImporter"/>
-/// took images and sounds, which were stored; slice 10's glTF importer takes <c>.glb</c> and <c>.gltf</c>.
+/// The importer for every source type no real importer claims. <see cref="TextureImporter"/>, <see cref="OggImporter"/>
+/// and <see cref="GltfImporter"/> took images, sounds and models.
 /// </remarks>
 public sealed class CopyImporter : IImporter
 {
@@ -147,7 +186,7 @@ public sealed class CopyImporter : IImporter
     public int Version => 1;
 
     /// <inheritdoc/>
-    public IReadOnlyList<string> Extensions { get; } = [".glb", ".gltf", ".bin", ".json", ".wav", ".ttf", ".otf"];
+    public IReadOnlyList<string> Extensions { get; } = [".json", ".wav", ".ttf", ".otf"];
 
     /// <inheritdoc/>
     public string Settings(AssetName source) => "zstandard";

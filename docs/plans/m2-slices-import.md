@@ -26,6 +26,7 @@ Status: slice 9 done · Slices 9 to 11 of the [M2 plan](m2-a-world-to-stand-on.m
   - goldens on a set of Khronos glTF-Sample-Assets, each with its licence recorded (DamagedHelmet is avoided);
   - reading a 10 MB GLB allocates only its output buffers.
 - Research first: the GLB byte layout and alignment rules at the spec; which glTF-Sample-Assets models are CC0 or CC BY; the glTF-Validator's checks worth porting.
+- **Result:** the `gltf` Importer reads glTF and GLB with our own fuzzed reader, including EXT and KHR meshopt, and cooks each model into one **Cooked Mesh** (`MeshFile` in `Core`) with meshlets, and its embedded images into textures of the kind each material slot needs. `.gltf` buffers enter the key, and a model gives its external images their kind. Six Khronos samples are LFS goldens. Design, measurements and what is not built: [gltf-import.md](../design/gltf-import.md).
 
 ### 11. GPU upload and residency
 

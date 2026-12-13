@@ -12,6 +12,21 @@
           "dnlib": "4.4.0"
         }
       },
+      "Ahwoo.BRUTAL.Ktx.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "/QXqaaVhV2hXZQPvWIFhSY4ICwPEtNWSfe2ooPyrlCg23a7oZepNFO5/ccqTgzMlw2U95C0odV88lddjbBTQCg=="
+      },
+      "Ahwoo.BRUTAL.MeshOptimizer.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "bRpEb5Z/ZKhjWi10dnUVjfQpZTpUFw6jQUxwmJqFQpT4i/HqxTwNfVcfnx9jWbcRD+cW7BQckKSbyKXQr8kMNw=="
+      },
+      "Ahwoo.BRUTAL.Stb.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "YVmNOHa8pnQqfI7HBHuBWTIrIafK2Ctllnkssi2ZinAX3L/JDyZHYBiur4sPDM+cW+A2LTbOseGC6rQ63E6Jmw=="
+      },
       "Arch.LowLevel": {
         "type": "Transitive",
         "resolved": "1.1.5",
@@ -99,6 +114,16 @@
           "CommunityToolkit.HighPerformance": "8.2.2"
         }
       },
+      "caelithasengine.cook": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Ktx": "[2026.10.2, )",
+          "Ahwoo.BRUTAL.MeshOptimizer": "[2026.10.2, )",
+          "Ahwoo.BRUTAL.Stb": "[2026.10.3, )",
+          "CaelithasEngine.Core": "[1.0.0, )",
+          "NVorbis": "[0.10.5, )"
+        }
+      },
       "caelithasengine.core": {
         "type": "Project",
         "dependencies": {
@@ -141,6 +166,26 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
       },
+      "Ahwoo.BRUTAL.Interop": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "zkw974UmzSw35DpsPcqttmE4JsvqFrMfweQ0TiKDchtjAFSK1W1BDUrSJm6Xd73gz7YiqSBW533D5S4EOLH4Hw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4"
+        }
+      },
+      "Ahwoo.BRUTAL.Ktx": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "xUXO3XcdJOhfvjWM5gbgR9EzE3mYsPZTIke7wdBjoOcmB6db5uzfPMRDOqdF6y1paq0BzLYX7AS2ictweb12cw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Ktx.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
       "Ahwoo.BRUTAL.Logging": {
         "type": "CentralTransitive",
         "requested": "[2026.10.3, )",
@@ -173,6 +218,18 @@
           "Microsoft.Extensions.Logging.Console": "10.0.0"
         }
       },
+      "Ahwoo.BRUTAL.MeshOptimizer": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "0horEpNslasAtzX246tw/DSlo5X/8SJ4R0LBrh1gHO7KHULvI2cuCWS8GtUkiaZgcsT7Fdw98qDLXRv0DFPuMw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.MeshOptimizer.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
       "Ahwoo.BRUTAL.Numerics": {
         "type": "CentralTransitive",
         "requested": "[2026.10.2, )",
@@ -183,6 +240,18 @@
           "CommunityToolkit.HighPerformance": "8.4.2",
           "Microsoft.Extensions.Logging": "10.0.0",
           "Microsoft.Extensions.Logging.Console": "10.0.0"
+        }
+      },
+      "Ahwoo.BRUTAL.Stb": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "+yI/jhThN7g5rKXDBN6wqhg2NCYvd28QxjLMbnSRsqxXR7Pt6vNMrkjKra/vpBawfFPvxkWQullMgpC/Q51sOw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Stb.Native": "2026.10.3",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2"
         }
       },
       "Ahwoo.BRUTAL.Strings": {
@@ -221,6 +290,12 @@
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection": "11.0.1"
         }
+      },
+      "NVorbis": {
+        "type": "CentralTransitive",
+        "requested": "[0.10.5, )",
+        "resolved": "0.10.5",
+        "contentHash": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw=="
       }
     }
   }

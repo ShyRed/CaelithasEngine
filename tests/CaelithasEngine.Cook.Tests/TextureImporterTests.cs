@@ -234,7 +234,7 @@ public sealed class TextureImporterTests
     }
 
     // A one-level UASTC KTX2 file of the pixels, as a glTF's KHR_texture_basisu image would hold.
-    private static unsafe byte[] Uastc(byte[] rgba, int width, int height)
+    internal static unsafe byte[] Uastc(byte[] rgba, int width, int height)
     {
         var info = new KtxTextureCreateInfo
         {

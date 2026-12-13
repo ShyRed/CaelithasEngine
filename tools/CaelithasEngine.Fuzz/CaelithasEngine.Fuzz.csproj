@@ -7,7 +7,13 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <ProjectReference Include="../CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
     <!-- SharpFuzz (MIT): AFL's fork server and coverage map for IL that its command-line tool instrumented. -->
     <PackageReference Include="SharpFuzz" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The fixed model of the gltf-accessors target, whose buffer is the input. -->
+    <EmbeddedResource Include="../../tests/CaelithasEngine.Cook.Tests/Assets/gltf-seeds/gltf-accessors.gltf" LogicalName="gltf-accessors.gltf" />
   </ItemGroup>
 </Project>

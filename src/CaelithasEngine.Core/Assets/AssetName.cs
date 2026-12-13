@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 
 namespace CaelithasEngine.Core.Assets;
 
@@ -10,7 +11,7 @@ namespace CaelithasEngine.Core.Assets;
 /// </remarks>
 public readonly record struct AssetName
 {
-    private const int MaxLength = 255;
+    internal const int MaxLength = 255;
 
     private readonly string? _value;
 
@@ -36,28 +37,9 @@ public readonly record struct AssetName
     public static bool TryParse([NotNullWhen(true)] string? name, out AssetName assetName)
     {
         assetName = default;
-        if (string.IsNullOrEmpty(name) || name.Length > MaxLength)
+        if (name is null || !IsValid<char>(name))
         {
             return false;
-        }
-
-        var segmentStart = 0;
-        for (var i = 0; i <= name.Length; i++)
-        {
-            if (i == name.Length || name[i] == '/')
-            {
-                var segment = name.AsSpan(segmentStart, i - segmentStart);
-                if (segment.IsEmpty || segment is "." or "..")
-                {
-                    return false;
-                }
-
-                segmentStart = i + 1;
-            }
-            else if (name[i] is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-'))
-            {
-                return false;
-            }
         }
 
         assetName = new AssetName(name);
@@ -66,4 +48,52 @@ public readonly record struct AssetName
 
     /// <inheritdoc/>
     public override string ToString() => Value;
+
+    /// <summary>Whether ASCII or UTF-8 bytes spell a valid name, without allocating.</summary>
+    internal static bool IsValid(ReadOnlySpan<byte> name) => IsValid<byte>(name);
+
+    private static bool IsValid<T>(ReadOnlySpan<T> name)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        if (name.IsEmpty || name.Length > MaxLength)
+        {
+            return false;
+        }
+
+        var segmentStart = 0;
+        for (var i = 0; i <= name.Length; i++)
+        {
+            var c = i == name.Length ? '/' : (char)int.CreateTruncating(name[i]);
+            if (c == '/')
+            {
+                var length = i - segmentStart;
+                if (length == 0 || (length <= 2 && IsDots(name.Slice(segmentStart, length))))
+                {
+                    return false;
+                }
+
+                segmentStart = i + 1;
+            }
+            else if (c is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDots<T>(ReadOnlySpan<T> segment)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        foreach (var c in segment)
+        {
+            if (int.CreateTruncating(c) != '.')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
