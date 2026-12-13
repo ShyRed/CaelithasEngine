@@ -84,6 +84,7 @@ One owner thread per piece of state: the main thread runs the variable-rate **Fr
 ## Time and logging
 
 - **Time** comes from the `TimeProvider` an engine type is given: `TimeProvider.System` in a game, `FakeTimeProvider` in tests. Reading the system clock directly (`DateTime.Now`, `Stopwatch`, `Environment.TickCount`) is a build error in engine packages (`src/BannedSymbols.txt`).
+- **Universe Time** belongs to the Authority, which changes its rate for Time Warp. One temporary exception: the M2 sample has no simulation yet, so its morning keeps Universe Time on the Frame thread, which owns the whole scene ([sample-game.md](sample-game.md)). It moves to the Authority with the first Tick System that reads it.
 - `TickClock` paces fixed-rate Ticks for the Authority and for client prediction. It accumulates time as exact integers, so a rate never drifts, and caps catch-up, counting the Ticks it drops.
 - **Logging** goes through `ILogger` with source-generated `[LoggerMessage]` methods only. The app host owns one `ILoggerFactory`, with the console provider by default. BRUTAL's process-wide `LogSystem` drops messages until it is initialized, so the host routes it into that factory under `Brutal.*` categories (`BrutalLogRouting`): one set of sinks and one level filter cover both.
 

@@ -8,6 +8,9 @@ internal static class Goldens
     // The renderers CI must have goldens for.
     private static readonly string[] Required = ["llvmpipe"];
 
+    // The test project whose goldens these are: the test host is named after it.
+    private static string Project => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "<the test project>";
+
     // The renderer key of a driver name from the timing report, such as "llvmpipe Mesa 26.2.4 (LLVM 20.1.8)".
     public static string RendererOf(string driver) => driver.Split(' ', 2)[0].ToLowerInvariant();
 
@@ -23,7 +26,7 @@ internal static class Goldens
             var saved = Save(actualPath, renderer, name);
             Assert.False(
                 Required.Contains(renderer),
-                $"No golden {renderer}/{name}.png. Check {saved} by eye, then copy it to tests/CaelithasEngine.Rendering.Tests/Goldens/{renderer}/.");
+                $"No golden {renderer}/{name}.png. Check {saved} by eye, then copy it to tests/{Project}/Goldens/{renderer}/.");
             TestContext.Current.TestOutputHelper?.WriteLine($"No goldens for {renderer}: the screenshot is at {saved} for a person to check.");
             return;
         }
@@ -35,7 +38,7 @@ internal static class Goldens
         {
             var saved = Save(actualPath, renderer, name);
             Assert.Fail(
-                $"{name} differs from the {renderer} golden: {far} pixels off by more than 2/255 (at most {allowed} allowed), " +
+                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {allowed} allowed), " +
                 $"the worst channel by {worst} of {actual.Max}. The screenshot is at {saved}.");
         }
 

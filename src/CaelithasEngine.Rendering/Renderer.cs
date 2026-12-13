@@ -557,7 +557,7 @@ public sealed unsafe partial class Renderer : IDisposable
         options ??= new TerrainOptions();
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
-            Gpu, _terrainShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content);
+            Gpu, _terrainShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, Streaming);
         var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius);
         TerrainStreamer streamer;
         try

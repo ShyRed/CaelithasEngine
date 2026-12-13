@@ -73,6 +73,12 @@ Halving the error about doubles the Nodes near the ground. About a quarter of wh
 
 `GroundCamera` places a `Camera` at `EyeHeight` above `ISurface.Sample` along a direction from the body's centre, looking along `Heading` pitched by `Pitch`. `Walk` moves along the great circle of the heading by the reference sphere's arc, so walking back returns to the start; `Turn` turns left about the local up. No physics: it follows the sampled ground exactly.
 
+## Ground textures
+
+`TerrainInstance.Material` takes a `TerrainMaterial`: a colour texture and a normal map each for shore, flat and steep ground, repeating every `TileSize` metres (4 by default). The terrain wants each texture at full detail. The ground keeps its flat colours until all six have at least their tails on the GPU, and keeps them for good if one fails, so a half-loaded material never shows; finer levels stream in after that. Up to 8 textured terrains draw at once, each with one descriptor set per frame slot; the push constants did not grow. Terrains without a material use a vertex shader that skips the texture work.
+
+Coordinates come from the Node, never from the body position, which floats cannot hold at a planet's size. Each colour is sampled twice: at its repeat, and turned a quarter and `TerrainDraw.MacroRepeats` (7) times larger, blended to break up the repeat. `TerrainDraw.TextureOrigin` gives each Node its origin along its face with whole multiples of `MacroRepeats` taken off. So Nodes that meet inside a face differ by a whole multiple of it, and both samples join without a seam. A quarter turn keeps whole numbers whole. A Node's own span is not reduced: a level-0 Node spans about 2.7 million repeats on a 6,900 km body, where floats step a quarter of a repeat. That is harmless, because coarse Nodes are only drawn far away, where one pixel covers thousands of repeats and the textures sample their smallest levels. Near the eye a level-20 Node spans about 2.6 repeats. Cube faces meet with the grid's directions turned, so the textures show a seam along a face's edge. Normal maps are applied along the grid's own directions, taken by central differences in the vertex shader. Weights by height and slope pick shore, flat or steep; snow and the seabed keep their flat colours.
+
 ## Debug View
 
 `TerrainInstance.Wireframe` draws every triangle's edges over the ground, pulled forward by a slope depth bias, tested `GREATER_OR_EQUAL` without depth writes. It needs `fillModeNonSolid`, which the device enables when offered (`DeviceFeatures.FillModeNonSolid`); without it the ground draws as usual.
@@ -85,6 +91,7 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 - CPU, a real terrain Surface and real Generation threads, faking only the upload: streaming draws only resident Nodes that never overlap, integrates at most 8 a Frame and settles on the error target and on the depth an ungated selection reaches; a full pool coarsens selection and evicts the least recently used Node, never one in use or a root.
 - CPU, through the shader's mirror: every vertex two Nodes share is drawn with the same bits by both, morphed, and every snapped odd vertex lies within 2e-6 of its distance of the coarser edge; one pinned camera in the PR suite, 200 random ones `Slow` (CsCheck).
+- CPU: where two Nodes of a face meet, along either grid direction or between parent and child, ground texture coordinates differ by whole multiples of the larger sample's repeat, at any level and position (CsCheck).
 - CPU: walking keeps the eye at its height above the sampled ground, looking along the heading, and walking back returns (CsCheck).
 - GPU, under synchronization validation: a Scripted Run flies from 2,000 km to the ground and walks, then matches `terrain-ground` and runs a steady Frame without allocating; the wireframe Debug View over a magenta sky shows no sky pixel and matches `terrain-wireframe`.
 

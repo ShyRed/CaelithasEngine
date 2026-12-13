@@ -27,6 +27,10 @@ _Avoid_: orbital simulation, n-body
 The one clock that places every Orbital Body on its Rails. The Authority owns it, and time warp changes its rate.
 _Avoid_: game time, world time
 
+**Time Warp**:
+Running Universe Time faster than its normal rate at the player's request, eased in and out, so hours of the sky pass in seconds.
+_Avoid_: fast-forward, time skip (a skip jumps without passing through)
+
 **Rise Search**:
 Finding a place and a Universe Time on a body's surface where its moon rises a set time before its sun, both limbs on the horizon. A scene such as a pre-dawn moonrise starts there.
 _Avoid_: sunrise finder, ephemeris (that is a table of positions)
@@ -302,6 +306,10 @@ _Avoid_: flange, curtain
 **Ground Camera**:
 A Camera that walks a Surface at eye height, following its sampled ground, with no physics.
 _Avoid_: walk camera, FPS camera
+
+**Terrain Material**:
+The ground textures a Surface is drawn with: a colour and a normal map each for shore, flat and steep ground, tiled at a set size in metres.
+_Avoid_: splat map (that paints weights per texel), terrain shader
 
 ## Simulation and play
 

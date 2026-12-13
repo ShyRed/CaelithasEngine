@@ -21,6 +21,7 @@ internal sealed class ControlsScreen(GameContext game) : IScreen
         changed |= Row(ui, "Interact: keyboard", "Interact: pad", KingdomsActions.Interact);
         changed |= Row(ui, "Sprint: keyboard", "Sprint: pad", KingdomsActions.Sprint);
         changed |= Row(ui, "Map: keyboard", "Map: pad", KingdomsActions.OpenMap);
+        changed |= Row(ui, "Time warp: keyboard", "Time warp: pad", KingdomsActions.TimeWarp);
         if (ui.Button("Reset all controls"))
         {
             ui.Open(Reset);

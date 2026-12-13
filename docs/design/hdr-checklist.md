@@ -70,4 +70,4 @@ Tick each box, or write down what you saw instead.
 
 | Date | Who | OS and build | GPU and driver | Display, specified peak | Steps that passed | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+| 2026-12-13 | An agent (M2 slice 20), steps 7 and 8 only | Windows 11, Debug and Release | RTX 5090, 617.14 | OS HDR off, so SDR only (encoding `Srgb`) | 7 in SDR, by screenshots at 640 × 360 and 1280 × 720: night (stars on a dark sky, black ground), moonrise (a reddened disc with its lit crescent, faint earthshine), sunrise (the sun the only white, its glow orange, no banding seen). 8: zero validation errors through Play, pause, Main menu, Play, both warps and the walk | Needs a person at an HDR panel: steps 1 to 6, and in step 7 the UI against the second app's white, the sun's core against the calibration block at peak, how smoothly the scene brightens, and the SDR fallback after turning HDR off. The pause Screen is opaque, so the scene can't be seen behind it |

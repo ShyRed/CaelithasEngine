@@ -20,6 +20,8 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
+    float4 uv;           // xy: the ground textures' coordinates at sample (0, 0), in repeats, whole repeats taken
+                         // off; z: repeats per sample step (TerrainDraw.TextureOrigin)
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
@@ -58,7 +60,13 @@ struct TerrainOut
     float3 normal : NORMAL;     // view axes
     float height : HEIGHT;      // metres above the body's radius
     float slope : SLOPE;        // cosine between the ground normal and the way up
+    float2 uv : TEXCOORD;       // the ground textures' coordinates, in repeats
+    float3 alongI : TANGENT;    // the ground along the grid's i and j, view axes, for the normal maps
+    float3 alongJ : BINORMAL;
 };
+
+// A TerrainMaterial's textures: the Shore, Flat and Steep colours, then their normal maps (TerrainDraw.UpdateMaterial).
+[[vk::binding(0, 0)]] Sampler2D ground[6];
 
 float4 clipOf(float3 p)
 {
@@ -128,8 +136,20 @@ bool before(float3 x, float3 y)
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
 // MinY, MaxX, MaxY, MinX.
+// The untextured pipelines skip the texture coordinates and the four extra samples the normal maps' directions take.
 [shader("vertex")]
 TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    return vertexOf(vertex, instance, false);
+}
+
+[shader("vertex")]
+TerrainOut texturedVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    return vertexOf(vertex, instance, true);
+}
+
+TerrainOut vertexOf(uint vertex, uint instance, bool textured)
 {
     NodeRecord node = nodes[instance];
     uint tile = node.info.x * Stride * Stride;
@@ -193,6 +213,19 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     output.normal = toView(turned(normal));
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
+    output.uv = float2(0.0, 0.0);
+    output.alongI = float3(0.0, 0.0, 0.0);
+    output.alongJ = float3(0.0, 0.0, 0.0);
+    if (textured)
+    {
+        // The ground's directions along the grid, by central differences over the tile's border, for the normal maps.
+        float3 alongI = relativeOf(sampleAt(tile, i + 1, j)) - relativeOf(sampleAt(tile, i - 1, j));
+        float3 alongJ = relativeOf(sampleAt(tile, i, j + 1)) - relativeOf(sampleAt(tile, i, j - 1));
+        output.uv = node.uv.xy + float2(float(i), float(j)) * node.uv.z;
+        output.alongI = toView(turned(alongI));
+        output.alongJ = toView(turned(alongJ));
+    }
+
     return output;
 }
 
@@ -216,6 +249,69 @@ float4 terrainFragment(TerrainOut input) : SV_Target
     float3 normal = normalize(input.normal);
     float lit = max(dot(normal, view->toLight.xyz), 0.0) + view->light.w;
     return float4(groundAlbedo(input.height, input.slope) * view->light.rgb * lit, 1.0);
+}
+
+// A layer's colour, blended with itself turned a quarter and MacroRepeats times larger, so its repeats show less.
+// TerrainDraw.TextureOrigin keeps Nodes that meet a whole multiple of MacroRepeats apart, and a quarter turn keeps
+// whole numbers whole, so both samples join across Node edges.
+static const float MacroRepeats = 7.0;
+
+float3 layerColour(uint layer, float2 uv)
+{
+    float2 macro = float2(-uv.y, uv.x) / MacroRepeats + 0.37;
+    return (ground[layer].Sample(uv).rgb + ground[layer].Sample(macro).rgb) * 0.5;
+}
+
+// A layer's normal in its texture's axes: BC5 holds x and y, OpenGL style.
+float3 layerNormal(uint layer, float2 uv)
+{
+    float2 xy = ground[3 + layer].Sample(uv).xy * 2.0 - 1.0;
+    return float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
+}
+
+// The ground with a TerrainMaterial: Shore, Flat and Steep blend by height and slope as groundAlbedo's sand, grass and
+// rock do; snow and the sea floor keep their stand-in colours. A normal map's +Y is up in its image, which is the
+// grid's -j, as image rows run with j.
+[shader("fragment")]
+float4 texturedFragment(TerrainOut input) : SV_Target
+{
+    float steep = smoothstep(0.93, 0.80, input.slope);
+    float shore = (1.0 - smoothstep(4.0, 40.0, input.height)) * (1.0 - steep);
+    float plain = (1.0 - shore) * (1.0 - steep);
+    float3 colour = float3(0.0);
+    float3 bent = float3(0.0);
+    if (shore > 0.001)
+    {
+        colour += layerColour(0, input.uv) * shore;
+        bent += layerNormal(0, input.uv) * shore;
+    }
+
+    if (plain > 0.001)
+    {
+        colour += layerColour(1, input.uv) * plain;
+        bent += layerNormal(1, input.uv) * plain;
+    }
+
+    if (steep > 0.001)
+    {
+        colour += layerColour(2, input.uv) * steep;
+        bent += layerNormal(2, input.uv) * steep;
+    }
+
+    float3 snow = float3(0.80, 0.82, 0.86);
+    float3 seabed = float3(0.10, 0.11, 0.10);
+    float snowy = smoothstep(2200.0, 2600.0, input.height) * smoothstep(0.70, 0.85, input.slope);
+    colour = lerp(colour, snow, snowy);
+    colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
+
+    float3 normal = normalize(input.normal);
+    float3 alongI = normalize(input.alongI - normal * dot(normal, input.alongI));
+    float3 alongJ = normalize(input.alongJ - normal * dot(normal, input.alongJ));
+    bent = normalize(bent);
+    float3 shaded = normalize(alongI * bent.x - alongJ * bent.y + normal * bent.z);
+    shaded = normalize(lerp(shaded, normal, snowy));
+    float lit = max(dot(shaded, view->toLight.xyz), 0.0) * smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) + view->light.w;
+    return float4(colour * view->light.rgb * lit, 1.0);
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.
