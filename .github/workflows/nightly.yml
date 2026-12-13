@@ -242,10 +242,11 @@ jobs:
           AFL_NO_UI: 1
         run: |
           echo core | sudo tee /proc/sys/kernel/core_pattern # crashes reach afl-fuzz at once, not through apport
-          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2 artifacts/fuzz-findings # afl-fuzz creates only the last folder
+          mkdir -p artifacts/fuzz-seeds/pack artifacts/fuzz-seeds/ktx2 artifacts/fuzz-seeds/ogg artifacts/fuzz-findings # afl-fuzz creates only the last folder
           cp tests/CaelithasEngine.Core.Tests/Assets/packs/*.cpack artifacts/fuzz-seeds/pack/
           cp tests/CaelithasEngine.Core.Tests/Assets/ktx2/*.ktx2 artifacts/fuzz-seeds/ktx2/
-          for target in pack ktx2; do
+          cp tests/CaelithasEngine.Core.Tests/Assets/ogg/*.ogg artifacts/fuzz-seeds/ogg/
+          for target in pack ktx2 ogg; do
             afl-fuzz -V 300 -t 10000 -m none -i "artifacts/fuzz-seeds/$target" -o "artifacts/fuzz-findings/$target" \
               -- dotnet artifacts/fuzz/CaelithasEngine.Fuzz.dll "$target"
             grep -E "execs_done|execs_per_sec|corpus_count|saved_crashes|saved_hangs" "artifacts/fuzz-findings/$target/default/fuzzer_stats"

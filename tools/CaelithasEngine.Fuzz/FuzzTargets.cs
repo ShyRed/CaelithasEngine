@@ -15,7 +15,7 @@ internal static class FuzzTargets
     // Decoding a level allocates its uncompressed length; bigger claims are checked but not decoded.
     private const long MaxDecodedLevel = 4 << 20;
 
-    public static IEnumerable<string> Names => ["pack", "ktx2"];
+    public static IEnumerable<string> Names => ["pack", "ktx2", "ogg"];
 
     public static bool TryGet(string name, [NotNullWhen(true)] out FuzzTarget? target)
     {
@@ -23,6 +23,7 @@ internal static class FuzzTargets
         {
             "pack" => PackTableOfContents,
             "ktx2" => Ktx2Header,
+            "ogg" => OggPages,
             _ => null,
         };
         return target is not null;
@@ -58,4 +59,7 @@ internal static class FuzzTargets
             }
         }
     }
+
+    /// <summary>A whole Ogg Vorbis file: every page and the identification header, as Cook checks a sound.</summary>
+    public static void OggPages(ReadOnlySpan<byte> input) => OggVorbisFile.TryReadInfo(input, out _, out _);
 }
