@@ -12,7 +12,7 @@ The Universe package gives a game one coordinate model from Galaxy to blade of g
 | Rails | Kepler orbits as a pure function of Universe Time, physical or pinned, Danby's solver and `DetMath`: [universe-rails.md](universe-rails.md) | Warp, saves and multiplayer agree for free ([ADR 0006](../adr/0006-pure-deterministic-generators.md), [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | Galaxy | One Seed, per-Sector integer hash, density from disc, bulge and arms | Every star is visitable; nothing stored |
 | Real stars | Only through the `StarCatalog` data-pack seam | Catalog licences clash with MIT ([ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)) |
-| Star System placement | Constraint-first with bounded seeded retries, then fill | Art direction (a moon filling the sky) without breaking determinism |
+| Star System placement | Home and moon first with up to 16 seeded attempts per failing check, then planets spaced 10 to 20 mutual Hill radii; Pins win and checks report: [universe-systems.md](universe-systems.md) | Art direction (a moon filling the sky) without breaking determinism ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
 | Surface | `ISurface`: Node-based on S2's cube-sphere, one plug-in per body (implementations in Procedural), same data feeds render, physics and gameplay, including the liquid layer. Mapping, Nodes and Detail Level selection: [universe-surfaces.md](universe-surfaces.md) | Visuals and collision can never disagree |
 | Travel between scales | Zone re-parenting. Warp, jump and travel between Galaxies are game features built on `Universe.Travel` | The engine supplies the mechanism, not the fiction |
 
@@ -40,17 +40,16 @@ Moved to [universe-rails.md](universe-rails.md): the Kepler solver, physical and
 
 ### Star System generation and art direction
 
-`StarSystemGenerator` turns `(star id, GenVersion, SystemBrief)` into a list of Orbital Body Recipes. The `SystemBrief` holds optional **art-direction constraints**:
+`StarSystemGenerator` turns `(star id, GenVersion, SystemBrief)` into the star and its Orbital Bodies on Rails. The stellar population, the layout, the Pins, the constraint checks and the measured physical moon range are in [universe-systems.md](universe-systems.md). The `SystemBrief` holds optional **art-direction constraints**, met with physical values, and Pins, which win:
 
 | Constraint | Meaning |
 | --- | --- |
-| `SkyFeature(Home, Moon, angularSize: 4°–12°)` | A moon of the home body appears that large from its surface |
+| `SkyFeature(Home, Moon, angularSize)` | A moon of the home body appears that large from its surface. Physical values reach about 5°; above, pin `MoonAngularSize` (built in slice 5) |
+| `HabitableHome` | Home sits in the star's Habitable Zone (built in slice 5) |
 | `Conjunction(A, B, maxSeparation, period)` | Two bodies pass within a few degrees as seen from the home body each period |
 | `Ring`, `GasGiantInSky(minAngularSize)` | Ringed or gas body visible from home |
-| `HabitableHome` | Home sits in the star's habitable zone |
-| `TidalLock(body)` | Sets the lock flag |
 
-Algorithm: (1) place the star and a plausible set of bodies by a seeded, physically shaped process (frost line, spacing ratios); (2) per constraint, up to 16 attempts with child seeds `hash(seed, constraintIndex, attempt)` nudge orbit radius, size and phase inside plausibility limits (semi-major axis within 2x, radius within 1.5x); (3) choose resonant periods so conjunctions repeat; (4) if all fail, keep the plain result and report an unmet constraint. Constraints bend realism; they never break determinism.
+Each failing check gets up to 16 attempts with child Seeds, then reports `Unmet`, or names the Pin that broke it. Constraints bend realism; they never break determinism.
 
 ### Orbital Body and the Surface seam
 
@@ -128,4 +127,4 @@ Tests: golden hashes for Sectors and Star Systems per `GenVersion`; Kepler round
 
 ## Sources
 
-[universe-frames.md](universe-frames.md) · [universe-surfaces.md](universe-surfaces.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)
+[universe-frames.md](universe-frames.md) · [universe-surfaces.md](universe-surfaces.md) · [universe-systems.md](universe-systems.md) · [large-worlds.md](../research/large-worlds.md) sections 1, 3, 4, 5, 6 · [ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md) · [ADR 0015](../adr/0015-jolt-without-a-physics-seam.md) · [Kepler's equation](https://en.wikipedia.org/wiki/Kepler%27s_equation) · [UE5 large world coordinates](https://dev.epicgames.com/documentation/en-us/unreal-engine/large-world-coordinates-rendering-in-unreal-engine-5)

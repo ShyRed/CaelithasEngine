@@ -42,6 +42,7 @@ The PDF text extraction scrambled the row labels, so the rows are mapped by orde
 - [calc] Moon (omega from 12 h, a = 384,400 km, mu = 3e10, Q = 100): rho = 3342 kg/m^3, g = 1.62 m/s^2, k2 = 0.048, t = 2.4e7 yr (24 Myr).
 - [calc] Earth by the Moon (24 h start, same mu and Q): k2 = 0.82, t = 7.7e9 yr. Real Earth is not locked after 4.5 Gyr, so the order is plausible.
 - `t` scales as a^6: halving `a` cuts `t` by 64.
+- [calc] For a planet despun by its moon at a fixed angular size `theta`, `a ~ R_m / theta` and `m_m ~ R_m^3`, so `t ~ theta^-6` whatever the moon's radius: 7.7 Gyr for our moon (0.52 deg), about 0.15 Gyr at 1 deg, 2 Myr at 2 deg. A large physical moon stands only beside a young planet or a locked one; the formula holds `a` fixed, while tides push the moon outward.
 
 ## 3. Main sequence: Eker et al. 2018
 

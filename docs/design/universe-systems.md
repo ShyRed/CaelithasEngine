@@ -1,0 +1,85 @@
+# Star Systems, Pins and constraint checks
+
+Status: built in M2 slice 5 · Package: `CaelithasEngine.Universe` (headless; depends on Core only), namespaces `CaelithasEngine.Universe.Stars` and `CaelithasEngine.Universe.Systems`
+
+Split out of [universe.md](universe.md), next to [universe-rails.md](universe-rails.md). This doc holds what kind of star a Seed gives, how a Star System is laid out around it, how a System Brief pins values and asks for constraints, and how the constraint checks report. Types: `Star`, `MainSequence`, `StellarPopulation`, `HabitableZone`, `StarId`, `SystemBrief`, `SkyFeature`, `StarSystemRecipe`, `StarSystemGenerator`, `StarSystem`, `OrbitalBodyDesc`, `ConstraintResult`.
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Main sequence | Eker et al. 2018's six-piece mass–luminosity, quadratic radius to 1.5 M☉ and temperature above, each break blended over ±0.01 dex | Fitted to 509 eclipsing binaries; unblended, luminosity drops 15% at 0.72 M☉ |
+| Population | Kroupa 2001 masses from 0.08 to 150 M☉, ages uniform over 10 Gyr: giant for a tenth of the main-sequence life, then white dwarf or remnant | The age draw is the lifetime weighting, and it gives giants and remnants for the Galaxy's sky (slice 6) |
+| Habitable Zone | Kopparapu et al. 2013's erratum coefficients, runaway to maximum greenhouse, 2,600 to 7,200 K on the main sequence | The arXiv version holds the uncorrected numbers ([research](../research/star-systems.md)) |
+| Layout | The home and its moon first, then planets 10 to 20 mutual Hill radii apart inward and outward from the home | The constraints are about the home; the rest is spacing |
+| Pins | `SystemBrief`'s nullable values: `null` derives, a value wins | [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md) |
+| Checks | Roche limit, Hill stability, rising in the east, Habitable Zone: held, broken by a named Pin, or unmet after 16 seeded attempts per check | A game decides which outcomes are errors |
+
+## Stellar population
+
+`MainSequence.Of(mass)` gives luminosity, radius and temperature in SI units from Eker's relations, extended past their 0.179 to 31 M☉ range; a test holds the Sun within 3% and a property test finds no step down from 0.08 to 150 M☉. `StellarPopulation.Sample(seed)` draws the initial mass by inverting Kroupa's two segments (α = 1.3 below 0.5 M☉, 2.3 above) and an age uniform over 10 Gyr. A star past `MainSequence.Lifetime` (10 Gyr · M^−2.5) is a giant for a tenth of that, at least the red clump's 50 L☉ and 4,600 K (3,800 K above 8 M☉), then a 0.6 M☉, 0.0125 R☉ white dwarf fading by Mestel's law, or a neutron star or black hole above 8 M☉. Giants are coarse on purpose: the sky count in slice 6 calibrates them. A 200,000-sample test matches the model's share per mass band and stage, integrated independently.
+
+`HabitableZone.Of(star)` returns the two edges in metres and `IsModelled`, false for giants, white dwarfs and stars outside 2,600 to 7,200 K, whose edges come from the nearer end of the range. The Sun's are 0.98 and 1.69 AU, within 2% of the erratum's printed 0.97 and 1.67.
+
+`StarId(sector, index).SeedIn(galaxySeed)` is the star's Seed, the same for the Galaxy's sky and its Star System, so a save stores the id and the Generator Version only.
+
+## Generating a Star System
+
+`StarSystemGenerator.Generate(StarSystemRecipe(galaxySeed, starId, brief))`:
+
+1. **Star:** the Galaxy's star from its Seed, or with `StarMass` pinned a main-sequence star of that mass at an age inside its lifetime.
+2. **Home and moon,** one configuration. The home has 0.5 to 2 Earth masses, a Chen and Kipping 2017 radius, a semi-major axis inside the Habitable Zone, eccentricity up to 0.05, tilt up to 30° and a sidereal day of 10 to 40 hours, unless Gladman et al. 1996's despin time by the star is shorter than the star's age: then it is tidally locked. Its moon has 0.1% to 2% of its mass at 3,000 to 3,500 kg/m³, and sits at the distance its angular size asks, or log-uniformly between 1.1 times the Roche limit and 0.9 times 0.4 Hill radii. Moons lock to their planet by the same despin time.
+3. **Checks and attempts:** the checks run in order (Roche, Hill, east, Habitable Zone if asked). For each that fails, up to 16 configurations are drawn from `Seed.At(check · 16 + attempt)`, and the first that meets it without breaking an earlier check that held is kept.
+4. **Planets:** inward from the home while above the inner limit (four stellar radii or 0.01 AU) and outward to 15 to 45 AU · √(M/M☉), at most 12. Neighbours sit `K` mutual Hill radii apart, `K` from 10 to 20, so `a₂ = a₁ (1 + s)/(1 − s)` with `s = K x / 2` and `x = ((m₁ + m₂)/3M)^⅓`. Two giants too heavy for that are spaced at a ratio of 4 (`s` at most 0.6). Inside the frost line, `2.7 √(L/L☉)` AU, planets are 0.1 to 4 Earth masses; beyond it seven in ten are giants of 10 to 1,000.
+5. **Other moons:** a rocky planet has one three times in ten, a giant up to four of 0.001% to 0.01% of its mass, spaced like planets between the Roche limit and 0.4 Hill radii.
+
+Every value comes from Seeds and `DetMath`, and every draw is taken whether a Pin replaces it or not, so a Pin never shifts the values drawn after it. A sun-like star gets about 20 bodies. `StarSystem.HomeSky(refraction)` hands the home, its moon and the star to [the home sky and Rise Search](universe-rails.md#the-home-sky).
+
+## Pins
+
+| Pin | Derived when `null` |
+| --- | --- |
+| `StarMass` | The Star Id's star |
+| `HomeSemiMajorAxis`, `HomeEccentricity`, `HomeInclination` | Inside the Habitable Zone; up to 0.05; up to 2° |
+| `HomeMass`, `HomeRadius` | 0.5 to 2 Earth masses; Chen and Kipping |
+| `HomeDayLength` | The solar day: from a 10 to 40 h sidereal day, or tidal lock. A pinned day is never locked |
+| `HomeAxialTilt` | Up to 30° |
+| `MoonAngularSize` | From radius and distance, `2 asin(R / (a − R_home))` |
+| `MoonSemiMajorAxis`, `MoonPeriod` | Roche to 0.4 Hill radii; Kepler's third law (a pinned period makes a pinned `Orbit`) |
+| `MoonMass`, `MoonRadius`, `MoonEccentricity`, `MoonInclination` | 0.1% to 2% of the home; from mass and density; up to 0.06; up to 6° |
+
+Size, distance and radius tie together, so a Brief pins at most two of them and the third follows. A pinned size replaces a Sky Feature's. The day is pinned as the solar day, sunrise to sunrise, because that is what a player sees; the sidereal day follows for a prograde spin. Pins out of range throw, as does a pinned moon that would touch its planet: those are errors in the Recipe, not choices.
+
+A **Sky Feature** (`SkyFeature(Home, Moon, size)`) asks for the size with physical values: its checks are retried, and one still failing is `Unmet`. A Pin states the size outright, and a check it breaks reports it by name.
+
+## Constraint checks
+
+| Check | Holds when | Pins named, first set wins |
+| --- | --- | --- |
+| `RocheLimit` | Moon periapsis ≥ `2.44 R_home (ρ_home/ρ_moon)^⅓`, the fluid limit | Moon semi-major axis, size, eccentricity, radius, mass; home radius, mass |
+| `HillStability` | Moon apoapsis ≤ 0.4 of the home's Hill radius at the home's periapsis | Moon semi-major axis, size, eccentricity; home semi-major axis, eccentricity, mass; star mass |
+| `RisesInEast` | The moon's mean motion along the home's pole is slower than the home's sidereal spin | Moon period, semi-major axis, size; day length; moon inclination; tilt; home inclination, mass; moon mass |
+| `HabitableZone` | The home's semi-major axis is inside the zone and the star is modelled | Home semi-major axis; star mass |
+
+`StarSystem.ConstraintsHold` is true when no check is `Unmet`. A realistic game can also refuse `BrokenByPin`; the sample accepts it. The 0.4 is Domingos et al. 2006's 0.49 for circular prograde moons with a margin for eccentricity.
+
+## The physical moon and the sample's
+
+Measured over 10,000 sun-like stars (main sequence, 0.85 to 1.15 M☉), with a Sky Feature and no Pins: every check holds for every Star System up to 5°, 99.86% at 6° and 92.6% at 8°, where the moon starts to outrun a 10-hour day and rise in the west. Roche and Hill never fail: a moon of 0.1% to 2% of its planet's mass at 8° is still outside its Roche limit. So the 2° to 4° the M2 plan named is not where these checks stop. The limit is tides, which no check here covers: Gladman's despin time of the planet by its moon scales as `θ^−6` at a fixed angular size, whatever the moon's radius, from 7.7 Gyr for our moon to about 0.15 Gyr at 1°. A large physical moon stands beside a young planet or a tidally locked one, while tides push it outward, which the fixed-distance formula ignores ([research](../research/star-systems.md)).
+
+The sample pins a 5° moon, our moon's sidereal month of 27.3 days and a 24-hour day. No check breaks: Roche and Hill hold for every seed, and the moon rises in the east. What the Pins do break is Kepler: such a moon would circle in about a day, so its pinned `Orbit` carries a gravitational parameter 400 to 4,000 times smaller than the home's mass gives, by the moon's drawn radius ([universe-rails.md](universe-rails.md#orbits)). Positions, phase and the Rise Search stay consistent because they all read that one orbit.
+
+## Threads and cost
+
+`StarSystemGenerator` is pure and stateless, safe on any thread. `StarSystem` is immutable. Bench (Ryzen 7 9800X3D): 14 µs a Star System for the physical Recipe (`Universe.StarSystem`) and 9.7 µs for the pinned one (`Universe.StarSystemPinned`), allocating about 12.8 KB, the output's arrays. Golden hashes pin the Star System with no Brief, the physical Recipe and the sample's, on Windows for CI's Linux run.
+
+## Not yet
+
+- A check for the planet despun by its moon, and tidal migration.
+- `Conjunction`, `Ring` and `GasGiantInSky` constraints ([universe.md](universe.md#star-system-generation-and-art-direction)), and resonant periods.
+- Pins for bodies other than the home and its moon, more than one home moon, and moons in their planet's equatorial plane.
+- Binary stars, and the Galaxy that hands out Star Ids (slice 6).
+
+## Sources
+
+[star-systems.md](../research/star-systems.md) · [orbits-and-star-systems.md](../research/orbits-and-star-systems.md) section 3 · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md) · [M2 slice 5 result](../plans/m2-slices-universe.md#5-star-system-generation)
