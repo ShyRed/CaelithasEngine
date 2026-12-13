@@ -136,8 +136,20 @@ bool before(float3 x, float3 y)
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
 // MinY, MaxX, MaxY, MinX.
+// The untextured pipelines skip the texture coordinates and the four extra samples the normal maps' directions take.
 [shader("vertex")]
 TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    return vertexOf(vertex, instance, false);
+}
+
+[shader("vertex")]
+TerrainOut texturedVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    return vertexOf(vertex, instance, true);
+}
+
+TerrainOut vertexOf(uint vertex, uint instance, bool textured)
 {
     NodeRecord node = nodes[instance];
     uint tile = node.info.x * Stride * Stride;
@@ -196,19 +208,24 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
 
     float3 relative = turned(p);
 
-    // The ground's directions along the grid, by central differences over the tile's border; only the textured
-    // fragment reads them and the coordinates.
-    float3 alongI = relativeOf(sampleAt(tile, i + 1, j)) - relativeOf(sampleAt(tile, i - 1, j));
-    float3 alongJ = relativeOf(sampleAt(tile, i, j + 1)) - relativeOf(sampleAt(tile, i, j - 1));
-
     TerrainOut output;
     output.position = clipOf(toView(relative));
     output.normal = toView(turned(normal));
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
-    output.uv = node.uv.xy + float2(float(i), float(j)) * node.uv.z;
-    output.alongI = toView(turned(alongI));
-    output.alongJ = toView(turned(alongJ));
+    output.uv = float2(0.0, 0.0);
+    output.alongI = float3(0.0, 0.0, 0.0);
+    output.alongJ = float3(0.0, 0.0, 0.0);
+    if (textured)
+    {
+        // The ground's directions along the grid, by central differences over the tile's border, for the normal maps.
+        float3 alongI = relativeOf(sampleAt(tile, i + 1, j)) - relativeOf(sampleAt(tile, i - 1, j));
+        float3 alongJ = relativeOf(sampleAt(tile, i, j + 1)) - relativeOf(sampleAt(tile, i, j - 1));
+        output.uv = node.uv.xy + float2(float(i), float(j)) * node.uv.z;
+        output.alongI = toView(turned(alongI));
+        output.alongJ = toView(turned(alongJ));
+    }
+
     return output;
 }
 
@@ -234,10 +251,15 @@ float4 terrainFragment(TerrainOut input) : SV_Target
     return float4(groundAlbedo(input.height, input.slope) * view->light.rgb * lit, 1.0);
 }
 
-// A layer's colour, at two scales so its repeats show less.
+// A layer's colour, blended with itself turned a quarter and MacroRepeats times larger, so its repeats show less.
+// TerrainDraw.TextureOrigin keeps Nodes that meet a whole multiple of MacroRepeats apart, and a quarter turn keeps
+// whole numbers whole, so both samples join across Node edges.
+static const float MacroRepeats = 7.0;
+
 float3 layerColour(uint layer, float2 uv)
 {
-    return (ground[layer].Sample(uv).rgb + ground[layer].Sample(uv * 0.173 + 0.37).rgb) * 0.5;
+    float2 macro = float2(-uv.y, uv.x) / MacroRepeats + 0.37;
+    return (ground[layer].Sample(uv).rgb + ground[layer].Sample(macro).rgb) * 0.5;
 }
 
 // A layer's normal in its texture's axes: BC5 holds x and y, OpenGL style.

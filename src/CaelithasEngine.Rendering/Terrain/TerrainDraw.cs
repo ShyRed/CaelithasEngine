@@ -21,7 +21,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 // the textured fragment, through a descriptor set per frame slot written in Upload.
 internal sealed unsafe class TerrainDraw : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "terrainFragment", "wireFragment", "texturedFragment");
+    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "texturedVertex", "terrainFragment", "wireFragment", "texturedFragment");
 
     // A TerrainMaterial's textures, and how many terrains per Frame can draw textured.
     public const int MaterialTextures = 6;
@@ -132,11 +132,11 @@ internal sealed unsafe class TerrainDraw : IDisposable
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
-        _fill = CreatePipeline(cache, sceneFormat, depthFormat, "terrainFragment\0"u8, wire: false);
-        _textured = CreatePipeline(cache, sceneFormat, depthFormat, "texturedFragment\0"u8, wire: false);
+        _fill = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "terrainFragment\0"u8, wire: false);
+        _textured = CreatePipeline(cache, sceneFormat, depthFormat, "texturedVertex\0"u8, "texturedFragment\0"u8, wire: false);
         if ((gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
         {
-            _wire = CreatePipeline(cache, sceneFormat, depthFormat, "wireFragment\0"u8, wire: true);
+            _wire = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "wireFragment\0"u8, wire: true);
         }
 
         var indices = GridIndices();
@@ -418,16 +418,20 @@ internal sealed unsafe class TerrainDraw : IDisposable
             material);
     }
 
+    // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
+    public const int MacroRepeats = 7;
+
     // The ground textures' coordinates at a Node's sample (0, 0), in repeats along the face grid's i and j with whole
-    // repeats taken off, and the repeats per sample step. A face is taken as a quarter of the reference sphere's great
-    // circle long; neighbours on a face differ by whole repeats where they meet, so the textures join without a seam.
+    // multiples of MacroRepeats taken off, and the repeats per sample step. A face is taken as a quarter of the reference
+    // sphere's great circle long. Where two Nodes of a face meet, their coordinates differ by a whole multiple of
+    // MacroRepeats, so both of the shader's samples join without a seam.
     public static float4 TextureOrigin(NodeId node, double radius, double tileSize)
     {
         var repeatsPerFace = radius * Math.PI / 2 / tileSize;
         var perNode = repeatsPerFace / (1L << node.Level);
-        return new float4((float)Fraction(node.X * perNode), (float)Fraction(node.Y * perNode), (float)(perNode / SurfaceChunk.Quads), 0);
+        return new float4((float)Remainder(node.X * perNode), (float)Remainder(node.Y * perNode), (float)(perNode / SurfaceChunk.Quads), 0);
 
-        static double Fraction(double value) => value - Math.Floor(value);
+        static double Remainder(double value) => value - (Math.Floor(value / MacroRepeats) * MacroRepeats);
     }
 
     // Wants a material's textures at full detail this Frame; whether all of them have at least their tails on the GPU.
@@ -515,9 +519,9 @@ internal sealed unsafe class TerrainDraw : IDisposable
         }
     }
 
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ReadOnlySpan<byte> fragmentName, bool wire)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool wire)
     {
-        fixed (byte* vertex = "terrainVertex\0"u8)
+        fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
