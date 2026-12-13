@@ -39,19 +39,45 @@ public sealed class StellarPopulationTests
         Assert.False(HabitableZone.Of(sun with { Stage = StarStage.Giant }).IsModelled);
     }
 
-    // Eker's pieces do not meet at their breaks; the blend must leave no step down anywhere from 0.08 to 150 solar masses.
-    [Fact]
-    public void MainSequence_RisesWithMass_WithoutAStepDown()
+    // Eker's pieces do not meet at their breaks: luminosity drops 15% at 0.72 solar masses and 12% at 2.4, and above 1.5
+    // the radius takes every drop. The blends must leave luminosity and radius never falling, from a dense sweep and
+    // from random pairs, with the two worst breaks swept finely on their own. Temperature may dip, by Eker's own fits,
+    // at most 0.4% below the highest temperature of any lighter star (0.34%, from 0.43 to 0.45 solar masses).
+    [Theory]
+    [InlineData(0.08, 150, 200_000)]
+    [InlineData(2.3, 2.7, 20_000)]
+    [InlineData(0.65, 0.8, 20_000)]
+    public void MainSequence_RisesWithMass_WithoutAStepDown(double fromSolar, double toSolar, int steps)
     {
-        Gen.Double[Math.Log(0.08), Math.Log(150)].Sample(log =>
+        var from = Math.Log(fromSolar);
+        var span = Math.Log(toSolar) - from;
+        var previous = MainSequence.Of(fromSolar * Star.SolarMass);
+        var hottest = previous.Temperature;
+        for (var i = 1; i <= steps; i++)
         {
-            var mass = Math.Exp(log) * Star.SolarMass;
-            var lighter = MainSequence.Of(mass);
-            var heavier = MainSequence.Of(Math.Min(mass * 1.0001, MainSequence.MaxMass));
-            Assert.True(heavier.Luminosity >= lighter.Luminosity, $"Luminosity falls at {mass / Star.SolarMass} solar masses.");
-            Assert.True(heavier.Radius >= lighter.Radius, $"Radius falls at {mass / Star.SolarMass} solar masses.");
-            Assert.True(heavier.Temperature >= lighter.Temperature * 0.9999, $"Temperature falls at {mass / Star.SolarMass} solar masses.");
-        });
+            var mass = Math.Min(Math.Exp(from + (span * i / steps)) * Star.SolarMass, MainSequence.MaxMass);
+            var star = MainSequence.Of(mass);
+            Rises(previous, star, hottest);
+            hottest = Math.Max(hottest, star.Temperature);
+            previous = star;
+        }
+
+        Gen.Double[from, from + span].Sample(
+            log =>
+            {
+                var mass = Math.Exp(log) * Star.SolarMass;
+                var lighter = MainSequence.Of(mass);
+                Rises(lighter, MainSequence.Of(Math.Min(mass * 1.000_01, MainSequence.MaxMass)), lighter.Temperature);
+            },
+            iter: 20_000);
+
+        static void Rises(in Star lighter, in Star heavier, double hottest)
+        {
+            var solar = heavier.Mass / Star.SolarMass;
+            Assert.True(heavier.Luminosity >= lighter.Luminosity, $"Luminosity falls at {solar} solar masses.");
+            Assert.True(heavier.Radius >= lighter.Radius, $"Radius falls at {solar} solar masses.");
+            Assert.True(heavier.Temperature >= hottest * 0.996, $"Temperature falls more than 0.4% at {solar} solar masses.");
+        }
     }
 
     // The present-day population: Kroupa 2001 masses born at a steady rate over 10 Gyr, so a star whose main-sequence
