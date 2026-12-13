@@ -48,6 +48,15 @@ A real importer implements `IImporter` and is added to `CreateDefault`, taking i
 | Goldens | Six Khronos glTF-Sample-Assets models (CC0 or CC BY, Provenance in `tests/CaelithasEngine.Cook.Tests/Assets/gltf/`, in LFS), each pinned by its cooked bytes' hash and a check of its feature; the `Lfs` trait, run by `lfs-assets` | Byte-exact output catches any change; the feature check says what broke |
 | Fuzzing | Nightly targets `glb`, `gltf` and `gltf-accessors` with own-work seeds in plain git, under limits of 16 MiB and 2^16 vertices; `GltfFuzzTests` damages the seeds in process, bytes and JSON numbers | The JSON, the GLB chunks and the accessors are where hostile bytes enter |
 
+Measured (slice 10):
+- reading a 10 MB GLB of 280,000 vertices allocates 4,152 B beyond its output buffers;
+- `MeshFile.TryRead` allocates nothing;
+- the sample's `avocado.glb` (8.1 MB) cooks to a 39 KB `avocado.mesh` plus its three PNGs, and the folder cooks with `--no-cache` in about 0.6 s in Release, start-up included.
+
+Fuzzing found two bugs before merge:
+- positions under a large node scale overflowed the bounds' float maths, hence the ±1e8 limit;
+- damaged counts could allocate gigabytes, hence the limit parameters.
+
 ### CI
 
 - `build-test` runs `Cook --check` on `samples/CaelithasKingdoms/assets/` on Linux and, with the `windows` label, on Windows, over LFS pointers. A pull request that changes only a sample's Assets still runs it.

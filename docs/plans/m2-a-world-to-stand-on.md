@@ -137,8 +137,7 @@ Where research shows a better approach than a design doc, the slice named here u
 **Slice details:**
 - [m2-slices.md](m2-slices.md): slices 1a to 2.
 - [m2-slices-universe.md](m2-slices-universe.md): slices 3 to 6.
-- [m2-slices-streaming.md](m2-slices-streaming.md): slices 7, 8a and 8b.
-- [m2-slices-assets.md](m2-slices-assets.md): slices 9 to 11.
+- [m2-slices-assets.md](m2-slices-assets.md): slices 7 to 11, including 8a and 8b.
 - [m2-slices-rendering.md](m2-slices-rendering.md): slices 12 to 20.
 
 ## Not in M2
