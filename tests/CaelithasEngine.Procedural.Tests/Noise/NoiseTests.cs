@@ -21,23 +21,34 @@ public sealed class NoiseTests
             .Where(u => Length(u) > 1e-3)
             .Select(u => u / Length(u));
 
-        Gen.Select(Gen.ULong, AnyPoint, unit).Sample((seed, point, along) =>
+        // Pinned: at |x| near 1e6 a double's step is about 1.2e-10, so point ± along · 1e-4 lands up to 1e-6 of the step
+        // off. Scored against the nominal step, this case's slope missed the gradient's by 1.75e-6.
+        Check(30, new double3(-9.43e-85, 864776.4492034039, -788499.3893051103), new double3(3.2773972259227478e-34, 0.3648182391064529, -0.9310787573644169));
+        Gen.Select(Gen.ULong, AnyPoint, unit).Sample(Check);
+
+        static void Check(ulong seed, double3 point, double3 along)
         {
             var key = NoiseKey.From(seed);
             var value = GradientNoise.Sample(key, point, out var gradient);
             Assert.Equal(value, GradientNoise.Sample(key, point));
             Assert.InRange(Math.Abs(value), 0, GradientNoise.MaxValue);
 
-            // Central differences along a direction: first and second derivative.
+            // Central differences along a direction: first and second derivative. They are scored against the points
+            // actually sampled, as rounding moves them off point ± along · Step; the differences of nearby doubles
+            // below are exact (Sterbenz). What is left is the differences' truncation, Step² times the third derivative
+            // over 6, and the values' rounding over 2 · Step: together under 2e-8 in 9 million samples, against 1e-6.
             const double Step = 1e-4;
-            var ahead = GradientNoise.Sample(key, point + (along * Step));
-            var behind = GradientNoise.Sample(key, point - (along * Step));
+            var aheadPoint = point + (along * Step);
+            var behindPoint = point - (along * Step);
+            var ahead = GradientNoise.Sample(key, aheadPoint);
+            var behind = GradientNoise.Sample(key, behindPoint);
             var slope = (ahead - behind) / (2 * Step);
-            var curvature = (ahead - (2 * value) + behind) / (Step * Step);
-            Assert.True(Math.Abs(slope - Dot(gradient, along)) < 1e-6, $"slope {slope} against the gradient's {Dot(gradient, along)}");
+            var expected = Dot(gradient, aheadPoint - behindPoint) / (2 * Step);
+            var curvature = (ahead - (2 * value) + behind - Dot(gradient, (aheadPoint - point) + (behindPoint - point))) / (Step * Step);
+            Assert.True(Math.Abs(slope - expected) < 1e-6, $"slope {slope} against the gradient's {expected}");
             Assert.InRange(Math.Abs(Dot(gradient, along)), 0, GradientNoise.MaxSlope);
             Assert.InRange(Math.Abs(curvature), 0, GradientNoise.MaxCurvature * 1.01);
-        });
+        }
     }
 
     [Fact]
