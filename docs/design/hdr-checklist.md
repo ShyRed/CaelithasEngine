@@ -55,7 +55,16 @@ Tick each box, or write down what you saw instead.
 - [ ] With the game in HDR, turn HDR off in the OS. After a focus change the game runs in SDR with a correct UI, and the log shows no error.
 - [ ] With two displays, one HDR and one SDR: dragging the window across switches the encoding each way.
 
-**7. Validation (developers only).** Start the game with `--validation`. After steps 2 to 6, the log has no Vulkan validation error.
+**7. Dawn scene.** With HDR on and the peak and paper white from steps 3 and 4, Play: the game starts before dawn (M2 slice 20) with auto exposure on ([exposure.md](exposure.md)). Wait at night, then time-warp through the moonrise to the sunrise, with the pause Screen open once at night and once after sunrise. The headless dawn goldens (night, moonrise, sunrise) check the same scene in SDR on lavapipe.
+
+- [ ] UI at paper white: the pause Screen's text matches the second app's white at night and after sunrise alike. Exposure moves the scene, never the UI.
+- [ ] Night: stars show against a dark, clean sky; the ground is dark, not lifted to grey.
+- [ ] Moonrise: the moon reads as a reddened disc with its lit crescent, not a white blob.
+- [ ] Sunrise: the sun is the brightest thing on screen, and at its core as bright as the calibration's large block at the peak you set, never brighter. The glow around it keeps its orange, with no banding or hard edge where it clips.
+- [ ] The scene brightens smoothly over a few seconds as the sun comes up: no pumping, no flicker.
+- [ ] SDR fallback: turn HDR off in the OS after sunrise. After a focus change the sun is still the only white, the glow keeps its colour, and the UI still matches the second app's white.
+
+**8. Validation (developers only).** Start the game with `--validation`. After steps 2 to 7, the log has no Vulkan validation error.
 
 ## Results
 

@@ -46,6 +46,8 @@ Status: slices 17 and 18 done · Slices 17 to 20 of the [M2 plan](m2-a-world-to-
   - goldens at night, at moonrise and at sunrise.
 - Research first: the luminance histogram in compute (Unreal, AMD's FidelityFX luminance pyramid); eye adaptation curves for night vision.
 
+**Result:** built as specified in [exposure.md](../design/exposure.md) ([research](../research/auto-exposure.md)). `Renderer.AutoExposure` (null keeps the fixed `Exposure`) meters a 128-bin log-luminance histogram two Frames late on the CPU: the mean between the 75th and 95th percentile goes to Middle Grey, within a clamp per scene, adapting at 3 EV/s towards light and 1 EV/s towards dark, exponentially within 1.5 EV. An 8-stop light step comes within 0.1 EV in 212 Frames towards light and 634 towards dark at 60 Frames a second; on the GPU at 10 Frames a second of fake time, within 0.25 EV in 33 and 94 Frames, with a metered shift of 7.97 EV for 8. The histogram path allocates nothing, and `exposure` costs 0.013 ms at 1440p. Aerial perspective already reached the terrain through the composite; the dawn goldens (night, moonrise, sunrise over terrain) show it, with night and moonrise on the EV100 −4 clamp and sunrise at 12.96 with only the sun's splat white. The HDR checklist has a dawn scene, not yet run on a panel. Not done: scotopic tint, bloom and glare, an exposure per View, haze past 124 km.
+
 ### 20. Dawn sample
 
 - `CaelithasKingdoms.Game`:

@@ -1,12 +1,19 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Tests.Views;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
+using CaelithasEngine.Universe.Galaxy;
+using CaelithasEngine.Universe.Rails;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Exposures;
@@ -67,10 +74,143 @@ public sealed class ExposureTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // The Dawn sample's morning over a generated terrain, auto exposed: the rise search's place at 40 degrees north, where a
+    // 5-degree moon rises an hour before the sun. Night is an hour before moonrise, looking where the moon will rise: the
+    // stars and the glow over a black ground. Moonrise is 10 minutes after it, in nautical twilight. Sunrise is 8 minutes
+    // after the sun's limb clears the horizon. The clamp keeps night at EV100 -4, as the night golden, and the sun is the
+    // only white: AgX takes every other pixel below paper white's clip.
+    [Theory]
+    [InlineData("night")]
+    [InlineData("moonrise")]
+    [InlineData("sunrise")]
+    public void From_night_to_sunrise_over_terrain_the_auto_exposed_sky_matches_its_golden_and_a_Frame_allocates_nothing(string scene)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ExposureTests) + " " + scene, folder, new int2(192, 108));
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        var earth = AtmosphereDesc.Earth;
+        var orbit = Orbit.Physical(1.989e30, 5.97e24, 1.496e11, new OrbitElements { Eccentricity = 0.0167 });
+        var moonOrbit = Orbit.Pinned(4e7, 2_360_591_500_000, new OrbitElements { Inclination = 0.09 });
+        var home = new HomeSky
+        {
+            Orbit = orbit, Spin = Spin.FromOrbit(orbit, 0.41, 86_164_090_500, 0), Radius = earth.GroundRadius, SunRadius = 6.96e8,
+            MoonOrbit = moonOrbit, MoonRadius = 4e7 * Math.Tan(2.5 * Math.PI / 180), Refraction = HomeSky.StandardRefraction,
+        };
+        const long Hour = 3_600_000_000L;
+        Assert.True(home.TryFindMoonriseBeforeSunrise(40, 3 * Hour, default, 40 * 24 * Hour, out var plan));
+        var point = home.SurfacePoint(plan.LatitudeDegrees, plan.LongitudeDegrees);
+        var (time, look, pitch) = scene switch
+        {
+            "night" => (new UniverseTime(plan.Moonrise.Microseconds - Hour), SkyBody.Moon, 0.3),
+            "moonrise" => (new UniverseTime(plan.Moonrise.Microseconds + (2 * Hour / 3)), SkyBody.Moon, 0.15),
+            _ => (new UniverseTime(plan.Sunrise.Microseconds + (8 * Hour / 60)), SkyBody.Sun, 0.15),
+        };
+        var sun = home.At(SkyBody.Sun, point, time);
+        var moon = home.At(SkyBody.Moon, point, time);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{scene}: {plan.LongitudeDegrees:F1} deg east, sun {sun.Altitude * 180 / Math.PI:F1} deg, moon {moon.Altitude * 180 / Math.PI:F1} deg up, phase {home.MoonPhaseAngle(time) * 180 / Math.PI:F0} deg");
+
+        // The body-fixed frame is the Star System's, turned as the night golden turns it so the galaxy crosses the sky.
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var tilt = Rotation.Normalize(new doubleQuat(0.6235, 0.0733, 0.5769, 0.5226));
+        var body = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(new long3(3343, 0, 10), default, tilt));
+        renderer.Frames = frames;
+        var centre = new UniversePosition(body, default);
+        renderer.AddAtmosphere(earth, centre);
+        renderer.Light = new DirectionalLight(body, BodyFixed(point, sun), new float3(1), 0.05f);
+        var sky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay), SkyParameters.Physical);
+        var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];
+        var counts = sky.Query(new UniversePosition(galaxy, new long3(3343, 0, 10), default), objects);
+        var skyObjects = renderer.SkyObjects;
+        skyObjects.SetStars(objects.AsSpan(0, counts.Glow + counts.Stars), galaxy);
+        skyObjects.Moon = new SkyMoon(body, BodyFixed(point, moon), moon.SemiDiameter)
+        {
+            HomeAngularRadius = Math.Asin(home.Radius / moonOrbit.PositionAt(time).Length()),
+        };
+        skyObjects.Brightness = new SkyBrightness(0.002, 10, 20);
+        skyObjects.Twinkle = 0;
+
+        // The terrain test's Surface on the Atmosphere's ground, settled at full detail before the exposure is.
+        var surface = new TerrainGenerator().Generate(
+            new TerrainRecipe { Seed = new Seed(15), Radius = earth.GroundRadius, ContinentOctaves = 3, DetailOctaves = 10, DetailHeight = 5_000 },
+            new GenContext(new GenScratch(0)));
+        var terrain = renderer.AddTerrain(surface, centre, new TerrainOptions { PixelError = 1, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+        var walker = new GroundCamera(surface, centre, point, BodyFixed(point, scene == "sunrise" ? sun : moon)) { Pitch = pitch };
+        walker.Camera.VerticalFieldOfView = 0.8;
+        renderer.AddView(walker.Camera);
+        renderer.Exposure = new Exposure(scene == "sunrise" ? 10 : -4);
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+        var quiet = 0;
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && terrain.Pool.PendingCount == 0 ? quiet + 1 : 0;
+                return quiet >= 3;
+            },
+            "terrain streaming to settle");
+        var settled = Settle(host, TimeSpan.FromSeconds(0.5));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: settled at EV100 {settled:F2}");
+
+        var path = folder.Combine("out", $"dawn-{scene}.png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), $"dawn-{scene}");
+
+        // White, all three channels clipped, only in the sun's splat: a Gaussian of at most 2.5 px over a 17 px block.
+        var png = PngImage.Read(path);
+        var clip = 250 * png.Max / 255;
+        var (white, left, top, right, bottom) = (0, png.Width, png.Height, -1, -1);
+        for (var y = 0; y < png.Height; y++)
+        {
+            for (var x = 0; x < png.Width; x++)
+            {
+                if (png.Sample(x, y, 0) >= clip && png.Sample(x, y, 1) >= clip && png.Sample(x, y, 2) >= clip)
+                {
+                    (white, left, top, right, bottom) = (white + 1, Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
+                }
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: {white} white pixels in {right - left + 1} x {bottom - top + 1}");
+        Assert.True(white == 0 || (scene == "sunrise" && right - left < 17 && bottom - top < 17), $"{white} white pixels from ({left}, {top}) to ({right}, {bottom}).");
+
+        Allocations.AssertNone(
+            () =>
+            {
+                host.Advance(Step);
+                host.Client.RunFrame();
+            },
+            runs: 20);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     public void Dispose() => _log.Dispose();
 
+    // A body's direction from the point, in the body-fixed frame (HomeSky's east and north there).
+    private static double3 BodyFixed(double3 point, HorizontalPosition position)
+    {
+        var up = point / point.Length();
+        var east = new double3(-up.Y, up.X, 0);
+        east /= east.Length();
+        var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
+        var flat = Math.Cos(position.Altitude);
+        return (east * (flat * Math.Sin(position.Azimuth))) + (north * (flat * Math.Cos(position.Azimuth))) + (up * Math.Sin(position.Altitude));
+    }
+
     // Frames on fake time until the exposure moves less than 0.005 EV a Frame for five Frames; returns where it settled.
-    private static double Settle(TestHost host)
+    private static double Settle(TestHost host) => Settle(host, Step);
+
+    private static double Settle(TestHost host, TimeSpan step)
     {
         var renderer = host.Game.Rendering;
         var still = 0;
@@ -78,7 +218,7 @@ public sealed class ExposureTests : IDisposable
         Eventually.Until(
             () =>
             {
-                host.Advance(Step);
+                host.Advance(step);
                 host.Client.RunFrame();
                 var ev = renderer.Exposure.Ev100;
                 still = Math.Abs(ev - last) < 0.005 ? still + 1 : 0;
