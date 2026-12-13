@@ -189,7 +189,6 @@ public sealed class SurfaceChunkSchedulerTests
                 throw new InvalidOperationException("A broken Node.");
             }
             chunk.Node = node;
-            chunk.Origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * Radius;
             chunk.Heights.Clear();
             Interlocked.Increment(ref _finished);
         }

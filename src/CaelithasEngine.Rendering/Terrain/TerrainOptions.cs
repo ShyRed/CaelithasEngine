@@ -16,8 +16,8 @@ public sealed record TerrainOptions
     /// <summary>The finest Detail Level to select.</summary>
     public int MaxLevel { get; init; } = 20;
 
-    /// <summary>Slots in the Tile Pool: Surface Chunks resident on the GPU at once, 71,824 bytes each. The default
-    /// 1,024 takes 70 MiB.</summary>
+    /// <summary>Slots in the Tile Pool: Surface Chunks resident on the GPU at once, 107,736 bytes each. The default
+    /// 1,024 takes 105 MiB.</summary>
     public int PoolSlots { get; init; } = 1024;
 
     /// <summary>The most Surface Chunks integrated per Frame, 1 to 64.</summary>

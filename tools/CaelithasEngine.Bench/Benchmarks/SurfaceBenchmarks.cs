@@ -61,7 +61,6 @@ internal sealed class SurfaceSelect20Levels(bool terrain) : Benchmark
         public void Build(NodeId node, SurfaceChunk chunk)
         {
             chunk.Node = node;
-            chunk.Origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * Radius;
             chunk.Heights.Clear();
         }
 

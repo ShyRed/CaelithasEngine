@@ -1,6 +1,6 @@
 // Terrain (CaelithasEngine.Rendering.Terrain.TerrainDraw): one shared 65 x 65 grid mesh with skirts, instanced once
 // per drawn Node, its vertices read from the Tile Pool by the Node's slot. TerrainMorph is the CPU mirror of the morph,
-// CameraView and CameraRelative of the camera-relative maths; docs/design/terrain-rendering.md gives the reasons.
+// TerrainPosition of the camera-relative position; docs/design/terrain-rendering.md gives the reasons.
 
 // One View's constants: the same block as mesh.slang's, in the Views pass's per-frame-slot ring.
 struct ViewConstants
@@ -14,22 +14,35 @@ struct ViewConstants
     float4 sky;          // rgb: the sky fill's colour
 };
 
-// One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord.
+// One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
+// sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
 struct NodeRecord
 {
-    float4 offsetHigh;   // xyz: camera-to-origin offset as a hi/lo float pair; w: where the morph starts, metres
-    float4 offsetLow;    // xyz: the low half; w: where the morph ends, metres
-    float4 origin;       // xyz: the Node's origin from the body's centre, body axes (to about 0.5 m); w: skirt depth
+    float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
+};
+
+// One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
+// 16-bit fractions of a unit, and its packed normal. The pool holds it as a uint4 and a uint2 (TilePool).
+struct TileSample
+{
+    float3 high;
+    uint normal;
+    uint lowXY;          // x in the low half, y in the high half
+    uint lowZ;           // z in the low half
 };
 
 // One terrain in one View.
 [[vk::push_constant]] cbuffer Draw
 {
     float4 model0;       // rows of the turn from body axes into the camera frame's axes (xyz); model0.w: body radius
-    float4 model1;
+    float4 model1;       // w: one fraction step in metres
     float4 model2;
-    uint4* pool;         // the Tile Pool: per slot 67 x 67 samples of (float3 vertex bits, packed normal)
+    float4 eyeHigh;      // xyz: the eye in body axes, encoded as the samples are (TerrainPosition.Eye)
+    float4 eyeLow;       // xyz: its fractions, whole numbers
+    float4 eyeRest;      // xyz: what the encoding leaves out, metres
+    uint4* pool;         // the Tile Pool's whole units and normals: per slot 67 x 67
+    uint2* poolLow;      // its fractions, by the same index
     NodeRecord* nodes;   // this View's drawn Nodes, by instance
     ViewConstants* view;
 };
@@ -80,9 +93,37 @@ float3 decodeNormal(uint packed)
     return normalize(float3(x, y, z));
 }
 
-uint4 sampleAt(uint4* tile, int i, int j)
+TileSample sampleAt(uint tile, int i, int j)
 {
-    return tile[(j + 1) * Stride + i + 1];
+    uint index = tile + uint((j + 1) * int(Stride) + i + 1);
+    uint4 high = pool[index];
+    uint2 low = poolLow[index];
+    TileSample s;
+    s.high = asfloat(high.xyz);
+    s.normal = high.w;
+    s.lowXY = low.x;
+    s.lowZ = low.y;
+    return s;
+}
+
+float3 lowOf(TileSample s)
+{
+    return float3(float(s.lowXY & 0xFFFFu), float(s.lowXY >> 16), float(s.lowZ & 0xFFFFu));
+}
+
+// A sample's point relative to the eye, in body axes (TerrainPosition.Relative). Near the eye both differences are
+// exact and the sum rounds once; the result depends only on the sample and the View.
+float3 relativeOf(TileSample s)
+{
+    return ((s.high - eyeHigh.xyz) + (lowOf(s) - eyeLow.xyz) * model1.w) - eyeRest.xyz;
+}
+
+// Whether x orders before y by their bits, x first: the same answer from every Node holding both.
+bool before(float3 x, float3 y)
+{
+    uint3 u = asuint(x);
+    uint3 w = asuint(y);
+    return u.x != w.x ? u.x < w.x : u.y != w.y ? u.y < w.y : u.z < w.z;
 }
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
@@ -91,7 +132,7 @@ uint4 sampleAt(uint4* tile, int i, int j)
 TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
     NodeRecord node = nodes[instance];
-    uint4* tile = pool + node.info.x * Stride * Stride;
+    uint tile = node.info.x * Stride * Stride;
 
     bool skirt = vertex >= GridVertices;
     int i;
@@ -110,36 +151,42 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
         j = int(vertex / Samples);
     }
 
-    uint4 own = sampleAt(tile, i, j);
-    float3 v = asfloat(own.xyz);
+    TileSample own = sampleAt(tile, i, j);
+    float3 v = relativeOf(own);
 
     // The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node
     // snap fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor).
-    float3 unmorphed = (node.offsetHigh.xyz + turned(v)) + node.offsetLow.xyz;
-    float k = saturate((length(unmorphed) - node.offsetHigh.w) / (node.offsetLow.w - node.offsetHigh.w));
+    float k = saturate((length(v) - node.morph.x) / (node.morph.y - node.morph.x));
     uint edge = i == 0 ? 1u : i == int(Quads) ? 2u : j == 0 ? 4u : j == int(Quads) ? 8u : 0u;
     k = (node.info.y & edge) != 0 ? 1.0 : (node.info.z & edge) != 0 ? 0.0 : k;
 
-    // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position).
+    // Towards the midpoint of the two even vertices the coarser grid joins (TerrainMorph.Position). A vertex that
+    // does not move takes v itself, and the two targets are summed in an order fixed by their bits, not by the Node's
+    // orientation: a driver may reassociate without NoContraction, so shared vertices must take identical paths.
     int di = i & 1;
     int dj = j & 1;
-    uint4 a = sampleAt(tile, i - di, j - dj);
-    uint4 b = sampleAt(tile, i + di, j + dj);
-    float3 middle = (asfloat(a.xyz) + asfloat(b.xyz)) * 0.5;
-    float3 p = v + ((middle - v) * k);
+    TileSample a = sampleAt(tile, i - di, j - dj);
+    TileSample b = sampleAt(tile, i + di, j + dj);
+    float3 ra = relativeOf(a);
+    float3 rb = relativeOf(b);
+    float3 first = before(rb, ra) ? rb : ra;
+    float3 second = before(rb, ra) ? ra : rb;
+    float3 middle = (first + second) * 0.5;
+    float3 p = (di | dj) == 0 || k == 0.0 ? v : v + ((middle - v) * k);
 
-    float3 normal = decodeNormal(own.w);
-    float3 coarseNormal = normalize(decodeNormal(a.w) + decodeNormal(b.w));
+    float3 normal = decodeNormal(own.normal);
+    float3 coarseNormal = normalize(decodeNormal(a.normal) + decodeNormal(b.normal));
     normal = normalize(normal + ((coarseNormal - normal) * k));
 
-    float3 body = node.origin.xyz + p;
+    // The point from the body's centre, to about half a metre: enough for the way up and the height's colours.
+    float3 body = own.high + lowOf(own) * model1.w;
     float3 up = normalize(body);
     if (skirt)
     {
-        p -= up * node.origin.w;
+        p -= up * node.morph.z;
     }
 
-    precise float3 relative = (node.offsetHigh.xyz + turned(p)) + node.offsetLow.xyz;
+    float3 relative = turned(p);
 
     TerrainOut output;
     output.position = clipOf(toView(relative));

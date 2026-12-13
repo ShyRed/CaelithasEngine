@@ -102,12 +102,10 @@ public sealed class TerrainSurface : ISurface
     public void Build(NodeId node, SurfaceChunk chunk)
     {
         ArgumentNullException.ThrowIfNull(chunk);
-        var origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * Radius;
         chunk.Node = node;
-        chunk.Origin = origin;
         var heights = chunk.Heights;
         var normals = chunk.Normals;
-        var vertices = chunk.Vertices;
+        var points = chunk.Points;
 
         // The lattice's exact binary fractions, as CubeSphere.LatticeDirection computes them, continued past the edges.
         const int Quads = SurfaceChunk.Quads;
@@ -123,8 +121,7 @@ public sealed class TerrainSurface : ISurface
                 var index = SurfaceChunk.IndexOf(i, j);
                 heights[index] = (float)height;
                 normals[index] = SurfaceChunk.EncodeNormal(normal);
-                var vertex = (direction * (Radius + height)) - origin;
-                vertices[index] = new float3((float)vertex.X, (float)vertex.Y, (float)vertex.Z);
+                points[index] = direction * (Radius + height);
             }
         }
     }

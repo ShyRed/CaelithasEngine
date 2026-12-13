@@ -32,8 +32,8 @@ public interface ISurface
     SurfaceEstimate Estimate(NodeId node);
 
     /// <summary>Generates a Node's Surface Chunk into a buffer the caller owns and reuses.</summary>
-    /// <remarks>The Surface writes all of the chunk: <see cref="SurfaceChunk.Node"/>, <see cref="SurfaceChunk.Origin"/>
-    /// and every height, normal and vertex, border included. The caller only provides the buffer. Building allocates
+    /// <remarks>The Surface writes all of the chunk: <see cref="SurfaceChunk.Node"/> and every
+    /// height, normal and point, border included. The caller only provides the buffer. Building allocates
     /// nothing, and may run on any thread.</remarks>
     void Build(NodeId node, SurfaceChunk chunk);
 

@@ -467,7 +467,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>Adds a terrain: <paramref name="surface"/> around <paramref name="centre"/>, drawn in every View.</summary>
     /// <remarks>
-    /// Each terrain owns a Tile Pool of <see cref="TerrainOptions.PoolSlots"/> Surface Chunks on the GPU (70 MiB at the
+    /// Each terrain owns a Tile Pool of <see cref="TerrainOptions.PoolSlots"/> Surface Chunks on the GPU (105 MiB at the
     /// default 1,024) and Generation threads that build them. Every View selects its Nodes by screen-space error each
     /// Frame and draws them after its meshes, from the coarsest Nodes at first to full detail over a few Frames.
     /// </remarks>
@@ -492,7 +492,7 @@ public sealed unsafe partial class Renderer : IDisposable
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
             Gpu, _terrainShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content);
-        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations);
+        var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius);
         TerrainStreamer streamer;
         try
         {

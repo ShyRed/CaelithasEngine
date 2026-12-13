@@ -18,10 +18,11 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <para>
 /// Three tiles share that layout. <see cref="Heights"/> are metres above the Surface's radius. <see cref="Normals"/>
 /// are unit ground normals in the body-fixed frame, octahedral and packed into two 16-bit signed normalised values
-/// (<see cref="EncodeNormal"/>), the layout a GPU reads as <c>RG16_SNORM</c>. <see cref="Vertices"/> are the ground
-/// points in metres relative to <see cref="Origin"/>: a double origin with float vertices, so a Node a few metres wide
-/// keeps millimetres on a body thousands of kilometres across. <see cref="ISurface.Build"/> writes every field; the
-/// caller only owns the buffer.
+/// (<see cref="EncodeNormal"/>), the layout a GPU reads as <c>RG16_SNORM</c>. <see cref="Points"/> are the ground
+/// points in metres from the body's centre, in the body-fixed frame, in double and not rounded further: a point two
+/// Nodes share has the same bits in both, so whatever a consumer derives from a point alone (a renderer's encoding, a
+/// collision mesh) agrees along shared edges. <see cref="ISurface.Build"/> writes every field; the caller only owns
+/// the buffer.
 /// </para>
 /// </remarks>
 public sealed class SurfaceChunk
@@ -40,13 +41,10 @@ public sealed class SurfaceChunk
 
     private readonly float[] _heights = new float[Stride * Stride];
     private readonly uint[] _normals = new uint[Stride * Stride];
-    private readonly float3[] _vertices = new float3[Stride * Stride];
+    private readonly double3[] _points = new double3[Stride * Stride];
 
     /// <summary>The Node this buffer holds.</summary>
     public NodeId Node { get; set; }
-
-    /// <summary>The body-fixed point vertices are relative to, in metres.</summary>
-    public double3 Origin { get; set; }
 
     /// <summary>The heights in metres above the Surface's radius, border included.</summary>
     public Span<float> Heights => _heights;
@@ -55,9 +53,8 @@ public sealed class SurfaceChunk
     /// included.</summary>
     public Span<uint> Normals => _normals;
 
-    /// <summary>The ground points in metres relative to <see cref="Origin"/>, in the body-fixed frame, border
-    /// included.</summary>
-    public Span<float3> Vertices => _vertices;
+    /// <summary>The ground points in metres from the body's centre, in the body-fixed frame, border included.</summary>
+    public Span<double3> Points => _points;
 
     /// <summary>The index of lattice sample <c>(i, j)</c> in every tile; <c>-1</c> and <see cref="Samples"/> reach the
     /// border.</summary>

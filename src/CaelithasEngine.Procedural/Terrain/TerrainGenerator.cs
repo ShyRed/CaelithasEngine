@@ -7,7 +7,7 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <remarks>
 /// Generating is cheap: it checks the Recipe and lays out each octave's noise field. The Surface Chunks come later, one
 /// Node at a time, from <see cref="TerrainSurface.Build"/>, and they are this Generator's output for its golden tests:
-/// a change to any height, normal, vertex, bound or estimate bumps <see cref="Version"/>.
+/// a change to any height, normal, point, bound or estimate bumps <see cref="Version"/>.
 /// </remarks>
 [Deterministic]
 public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
@@ -28,7 +28,8 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
     public override string Id => "terrain";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    /// <remarks>2: Surface Chunks hold exact ground points instead of floats relative to each Node's origin.</remarks>
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="MinRadius"/> to
