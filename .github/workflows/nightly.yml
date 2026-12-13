@@ -9,7 +9,7 @@ on:
       fuzz:
         description: >-
           Run the fuzz job (about 40 minutes). Turn it off to check a branch's Gpu tests, goldens and AOT run in about
-          five minutes, unless the branch changes a parser.
+          ten minutes (the dawn Scripted Run takes four), unless the branch changes a parser.
         type: boolean
         default: true
 
