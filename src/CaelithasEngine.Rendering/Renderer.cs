@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Exposures;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
@@ -66,6 +67,10 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _atmosphereShader = null!;
     private readonly CompiledShader _skyObjectsShader = null!;
     private readonly CompiledShader _terrainShader = null!;
+    private readonly CompiledShader _exposureShader = null!;
+    private ExposurePass? _exposure;
+    private GraphPass? _exposurePass;
+    private AutoExposure? _autoExposure;
     private readonly ReadOnlyCollection<TerrainInstance> _terrainList;
     private AtmospherePass? _atmosphere;
     private GraphPass? _atmospherePass;
@@ -96,13 +101,14 @@ public sealed unsafe partial class Renderer : IDisposable
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader]);
+        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
         _atmosphereShader = shaders[3];
         _terrainShader = shaders[4];
         _skyObjectsShader = shaders[5];
+        _exposureShader = shaders[6];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -228,11 +234,12 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <remarks>
     /// The Scene Target is pre-exposed, so the final pass applies no exposure (docs/design/hdr-output.md). It applies to
     /// light in physical units, such as an Atmosphere's sky and sunlight, not to values already in Scene Target units,
-    /// such as <see cref="ClearColor"/>. Fixed until auto exposure; <see cref="Exposure.Daylight"/> by default.
+    /// such as <see cref="ClearColor"/>. <see cref="Exposure.Daylight"/> by default. Fixed while <see cref="AutoExposure"/>
+    /// is null; otherwise it is where adaptation stands, and setting it jumps there, as after a camera cut.
     /// </remarks>
     public Exposure Exposure
     {
-        get => _content.Exposure;
+        get => _autoExposure is null ? _content.Exposure : new Exposure(_exposure!.Ev100);
         set
         {
             if (!double.IsFinite(value.Ev100))
@@ -241,6 +248,57 @@ public sealed unsafe partial class Renderer : IDisposable
             }
 
             _content.Exposure = value;
+            if (_exposure is not null)
+            {
+                _exposure.Ev100 = value.Ev100;
+            }
+        }
+    }
+
+    /// <summary>How <see cref="Exposure"/> follows the scene, or null to keep it fixed (the default).</summary>
+    /// <remarks>
+    /// Setting it adds the <c>exposure</c> pass, which meters each Frame's Scene Target; the exposure adapts on the app's
+    /// clock, starting from <see cref="Exposure"/>. Turning it on or off compiles the graph again, which idles the GPU,
+    /// so set it per scene, not per Frame; changing only its values costs nothing (docs/design/exposure.md).
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range: see <see cref="Rendering.AutoExposure.Validate"/>.</exception>
+    /// <example>
+    /// <code>
+    /// renderer.Exposure = new Exposure(-3);   // start from moonlight
+    /// renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+    /// </code>
+    /// </example>
+    public AutoExposure? AutoExposure
+    {
+        get => _autoExposure;
+        set
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            value?.Validate();
+            if (value is null)
+            {
+                if (_exposurePass is not null)
+                {
+                    _content.Exposure = new Exposure(_exposure!.Ev100);
+                    Graph.Remove(_exposurePass);
+                    _exposurePass = null;
+                }
+            }
+            else
+            {
+                _exposure ??= new ExposurePass(Gpu, _exposureShader, _pipelineCache.Handle, SceneTarget, _content.Time);
+                _exposure.Settings = value;
+                if (_exposurePass is null)
+                {
+                    _exposure.Ev100 = _content.Exposure.Ev100;
+                    _exposure.Reset();
+                    _exposurePass = Graph.AddPass("exposure", RenderPhase.PostProcess, ExposurePass.Record, _exposure)
+                        .Use(SceneTarget, ResourceAccess.Sampled)
+                        .KeepAlive();
+                }
+            }
+
+            _autoExposure = value;
         }
     }
 
@@ -610,6 +668,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _ui?.Dispose();
         _views?.Dispose();
         _atmosphere?.Dispose();
+        _exposure?.Dispose();
         foreach (var terrain in _content.Terrains)
         {
             Dispose(terrain);
@@ -648,6 +707,13 @@ public sealed unsafe partial class Renderer : IDisposable
             Compile();
         }
 
+        // The exposure adapted so far pre-exposes this Frame, whose histogram records it.
+        if (_exposurePass is not null)
+        {
+            _content.Exposure = new Exposure(_exposure!.Ev100);
+            _exposure.FrameEv100 = _exposure.Ev100;
+        }
+
         // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset. The
         // Atmosphere first, since it lights the Views' meshes.
         if (_atmospherePass is not null)
@@ -671,6 +737,11 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _screenshots.Collect(frame.Slot);
+        if (_exposurePass is not null)
+        {
+            _exposure!.Collect(frame.Slot);
+        }
+
         _screenshots.Format = frame.Format;
 
         _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
@@ -834,6 +905,11 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_atmospherePass is not null)
         {
             _atmosphere!.Bind(_images);
+        }
+
+        if (_exposurePass is not null)
+        {
+            _exposure!.Bind(_images);
         }
 
         _preparedVersion = _plan.Version;

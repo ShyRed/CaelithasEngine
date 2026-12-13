@@ -1,0 +1,101 @@
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Rendering.Exposures;
+
+// The CPU half of auto exposure (docs/design/exposure.md): metering a Frame's luminance histogram, as exposure.slang
+// fills it, and adapting the EV100 towards the metered one. Pure functions of their inputs; nothing allocates.
+//
+// The histogram counts pre-exposed luminance, Y = 0.2126 R + 0.7152 G + 0.0722 B of the Scene Target, by log2: bin 0
+// holds black, NaN and infinity (never metered), and bins 1 to 127 have their centres evenly from MinLog2 to MaxLog2. A pixel splits its
+// Weight between the two bins whose centres it lies between, in proportion, so the mean of bin centres is its exact log2
+// luminance: a scene of a few flat colours meters without the bin-edge jumps that would make the exposure hunt.
+// Values outside fall into the end bins. Pre-exposed values sit near Middle Grey whatever the exposure, so the fixed
+// range follows the scene: 11.5 stops below grey and 8.5 above.
+internal static class ExposureMeter
+{
+    public const int Bins = 128;
+    public const float MinLog2 = -14f;
+    public const float MaxLog2 = 6f;
+    public const double MiddleGrey = 0.18;
+
+    // What one pixel adds, split between two bins: 256 parts, so 4K's 8.3 million pixels fit a uint bin.
+    public const uint Weight = 256;
+
+    // Within this many EV of the target the exposure eases in exponentially; beyond it, it moves at its speed (Unreal's
+    // exponential transition distance).
+    public const double Transition = 1.5;
+
+    // Bin i's centre is MinLog2 + (i - 0.5) BinWidth.
+    private const double BinWidth = (MaxLog2 - MinLog2) / (Bins - 1);
+
+    // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
+    // compensation, within the clamp. False when it has no lit pixel.
+    [HotPath]
+    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, out double ev100)
+    {
+        ev100 = 0;
+        var total = 0.0;
+        for (var i = 1; i < histogram.Length; i++)
+        {
+            total += histogram[i];
+        }
+
+        if (total == 0)
+        {
+            return false;
+        }
+
+        // The mean bin centre over the weight ranked between the two percentiles, counting a bin's part of that band.
+        var low = total * settings.LowPercentile;
+        var high = total * settings.HighPercentile;
+        var below = 0.0;
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var i = 1; i < histogram.Length; i++)
+        {
+            var count = (double)histogram[i];
+            var inBand = Math.Min(below + count, high) - Math.Max(below, low);
+            if (inBand > 0)
+            {
+                sum += inBand * (MinLog2 + ((i - 0.5) * BinWidth));
+                weight += inBand;
+            }
+
+            below += count;
+        }
+
+        // A pre-exposed mean above Middle Grey asks for that many more EV: L = value · 1.2 · 2^EV, and the target puts it at
+        // 0.18 · 1.2 · 2^target.
+        var meanLog2 = sum / weight;
+        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation;
+        ev100 = Math.Clamp(target, settings.MinEv100, settings.MaxEv100);
+        return true;
+    }
+
+    // Moves ev100 towards target over the given seconds: at the side's speed until within Transition, then exponentially
+    // with the same slope there. The closed form of d' = -speed · min(1, d / Transition), so any split of the time lands in
+    // the same place.
+    [HotPath]
+    public static double Adapt(double ev100, double target, double seconds, AutoExposure settings)
+    {
+        var difference = target - ev100;
+        if (difference == 0 || !(seconds > 0))
+        {
+            return ev100;
+        }
+
+        var speed = difference > 0 ? settings.LightAdaptationSpeed : settings.DarkAdaptationSpeed;
+        var distance = Math.Abs(difference);
+        var steady = Math.Max(0, (distance - Transition) / speed);
+        if (seconds <= steady)
+        {
+            distance -= speed * seconds;
+        }
+        else
+        {
+            distance = Math.Min(distance, Transition) * Math.Exp(-speed * (seconds - steady) / Transition);
+        }
+
+        return target - (Math.Sign(difference) * distance);
+    }
+}

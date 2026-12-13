@@ -10,6 +10,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/exposure.slang",
+      "kind": "shader",
+      "title": "Auto exposure luminance histogram shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows the histogram method of Microsoft's MiniEngine (MIT) and Unreal's eye adaptation; method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/ui.slang",
       "kind": "shader",
       "title": "UI shader",
