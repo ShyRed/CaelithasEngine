@@ -55,10 +55,15 @@
 - Options [M]: (A) build vendored source on every CI run, no binary in git but a toolchain on every build; (C) NuGet `runtimes/<rid>/native`, right for a shipped dependency, wrong for an offline tool.
 - Option B, binaries committed after a workflow builds them: contributors need no toolchain, and the bytes are reviewable by hash. Cost: binary churn in git. [M]
 
+## 5. Measured in slice 9
+
+- With these flags, MSVC 19.52 on `windows-latest` and GCC 15.2 on `ubuntu-latest` give byte-identical KTX2 output for BC7, BC5 and BC6H, and stb_image decodes the JPEG fixture to the same bytes on both. Five golden hashes pass on both builds. [V] measured, texenc workflow run 49099624661
+- On a 16-thread Windows machine, BC6H from DirectXTex takes about 20 s per megapixel, against about 0.3 s for bc7enc_rdo's BC7. [V] measured
+
 ## Consequences
 
 - Colour mips: 2x2 box in linear light (decode sRGB, average, encode), alpha averaged unconverted and premultiplied for blending, coverage-scaled for cutouts. The sources support it (NVTT calls box good in most cases; DirectXTex defaults to its box-equal Fant). Kaiser stays a later option. Its gain is sharpness; its costs are ringing and a wider float kernel.
 - Normal maps: average in float, then renormalise, as the sources assume. Keep the lost length as extra roughness before BC5, since BC5 cannot carry it. LEAN and CLEAN are deferred and unread.
 - BC6H: DirectXTex `BC6HBC7.cpp` (MIT), built with `_XM_NO_INTRINSICS_`, `-ffp-contract=off` on GCC and `/fp:precise` on MSVC. Compressonator is rejected for now (OS-specific defines, run-time SIMD choice, BC6H dispatch not understood). ISPC TC and NVTT are archived. GPU encoders cannot run in `Cook` tests. Basis Universal would add a second format step.
 - Native build: vendored sources built by a CI workflow on `windows-latest` and `ubuntu-latest`, binaries committed beside `Cook` with their Provenance and never shipped with a game. Pin the CMake policy because the runners differ.
-- Not verified: the Khronos Data Format 13.3 text, stb_image_resize2, the NVTT header and Castaño's blog, the Toksvig PDF text, LEAN and CLEAN, Compressonator's root licence and BC6H dispatch, and that the same DirectXTex bytes come out on both OSes. The last needs a measured run in the spike.
+- Not verified: the Khronos Data Format 13.3 text, stb_image_resize2, the NVTT header and Castaño's blog, the Toksvig PDF text, LEAN and CLEAN, and Compressonator's root licence and BC6H dispatch.
