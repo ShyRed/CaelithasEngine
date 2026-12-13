@@ -11,3 +11,7 @@ identification header alone, the comment and setup headers with the first audio,
 | --- | --- | --- | ---: | --- |
 | `mono-22050.ogg` | 1 | 22050 Hz | 5513 | `f168cd8add0172ecea190f50d9ab6cdbfff9721fcaf28dad5aaf2f4ec5eeaff0` |
 | `stereo-44100.ogg` | 2 (right at half volume) | 44100 Hz | 22050 | `83acc7778406fab61942ad87adde010e1cc144e4b0b8c250dd7dfd1f10d23c56` |
+| `mono-22050-bad-setup.ogg` | 1 | 22050 Hz | 5513 | `1b707de94f4ff63c49ca0bd948ac5583e3aeae23f6b8a1c34e13c819aa600487` |
+
+`mono-22050-bad-setup.ogg` is `mono-22050.ogg` with byte 500, inside the setup header, set to 255 and the page CRCs
+written again: its pages are sound, but it does not decode. Cook's tests use it.

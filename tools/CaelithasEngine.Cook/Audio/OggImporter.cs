@@ -65,8 +65,9 @@ public sealed class OggImporter : IImporter
                 decoded += read / info.Channels;
             }
         }
-        catch (Exception exception) when (exception is not InvalidDataException and (ArgumentException or InvalidOperationException or IndexOutOfRangeException or NullReferenceException or IOException))
+        catch (Exception exception) when (exception is not (InvalidDataException or OutOfMemoryException))
         {
+            // NVorbis throws many types at damaged packets; each one means the file does not decode.
             throw new InvalidDataException($"It does not decode: {exception.Message}", exception);
         }
 
