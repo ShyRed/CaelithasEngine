@@ -5,12 +5,20 @@ on:
   schedule:
     - cron: '17 2 * * *' # 02:17 UTC, off the top of the hour to avoid queue peaks
   workflow_dispatch:
+    inputs:
+      fuzz:
+        description: >-
+          Run the fuzz job (about 40 minutes). Turn it off to check a branch's Gpu tests, goldens and AOT run in about
+          five minutes, unless the branch changes a parser.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+# One run per branch at a time, so a branch's check never queues behind main's night or another branch.
 concurrency:
-  group: nightly
+  group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -241,6 +249,7 @@ jobs:
   # minutes per target (tools/CaelithasEngine.Fuzz). Any crash fails the night; its inputs are uploaded to become
   # regression tests.
   fuzz:
+    if: github.event_name == 'schedule' || inputs.fuzz
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
