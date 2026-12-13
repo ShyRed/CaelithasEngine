@@ -229,9 +229,10 @@ public sealed class StarSystemGenerator : Generator<StarSystemRecipe, StarSystem
             moonA = roche * 1.1 < hill * 0.9 ? LogUniform(roche * 1.1, hill * 0.9, placement) : roche * 1.1;
         }
 
-        if (!(moonA > homeRadius + moonRadius))
+        // A pinned distance inside the home, with a pinned size, would give the moon no radius at all.
+        if (!(moonRadius > 0 && moonA > homeRadius + moonRadius))
         {
-            throw new ArgumentException($"The pinned moon would touch the home body: its orbit of {moonA} m is inside {homeRadius + moonRadius} m.", nameof(brief));
+            throw new ArgumentException($"The pinned moon would touch the home body: its orbit of {moonA} m with a radius of {moonRadius} m is inside {homeRadius + moonRadius} m.", nameof(brief));
         }
 
         var moonOrbit = brief.MoonPeriod is { } period
