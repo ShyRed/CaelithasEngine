@@ -149,10 +149,16 @@ public sealed class GroundCamera
     // The camera's +X: forward × up, so +Y is up and it looks down −Z.
     private double3 Right => Cross(_heading, _direction);
 
-    // Samples the ground and moves the camera: up is the direction, its axes the heading turned up by the pitch.
+    // Samples the ground and moves the camera: up is the direction, its axes the heading turned up by the pitch. A
+    // sample that is not finite keeps the last good height, so a broken Surface never makes a NaN camera.
     private void Update()
     {
-        GroundHeight = _surface.Sample(_direction).Height;
+        var height = _surface.Sample(_direction).Height;
+        if (double.IsFinite(height))
+        {
+            GroundHeight = height;
+        }
+
         var position = _centre.Offset + (_direction * (_surface.Radius + GroundHeight + _eyeHeight));
         Camera.Position = new UniversePosition(_centre.Frame, _centre.Sector, position);
         var (sin, cos) = Math.SinCos(_pitch);

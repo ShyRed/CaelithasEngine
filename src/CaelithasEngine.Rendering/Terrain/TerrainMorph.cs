@@ -20,7 +20,8 @@ internal static class TerrainMorph
     {
         if (level == 0)
         {
-            return new float2(float.MaxValue, float.MaxValue);
+            // Never reached, and finite with a width, so the shader's division stays defined.
+            return new float2(float.MaxValue * 0.5f, float.MaxValue);
         }
 
         var start = view.MorphStart(radius, level);

@@ -9,7 +9,7 @@ How a terrain Surface reaches the screen: which Nodes each View draws, how their
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Mesh | One index buffer of 64 × 64 quads plus four skirts, every quad's diagonal from (i, j) to (i + 1, j + 1); vertices come from the Tile Pool by vertex id | One draw per View and terrain, instanced per Node; the morph's midpoint target needs one diagonal direction |
-| Tile Pool | One device-local storage buffer reached by device address: 1,024 slots of 67² samples, 16 B each (float3 vertex, packed normal), 70 MiB | 55 % of the guaranteed 2^27-byte storage range; no descriptor or image layout per slot; the shader reads the border for the morph |
+| Tile Pool | One device-local storage buffer reached by device address: 1,024 slots of 67² samples, 16 B each (float3 vertex, packed normal), 70 MiB | No descriptor, so no storage-range limit (only `maxBufferSize`, at least 1 GiB); no image layout or layer limit per slot; one 16-byte load per sample, border included for the morph |
 | Positions | Float vertices relative to each Node's double origin; per Node a hi/lo camera offset worked in double | About 6e-6 px per ulp at the range limit, at every level (research §3) |
 | Morph | 3D, towards the midpoint of the two even neighbours, over the last 25 % of the range, ending 1 % early; normals morph with the same factor | CDLOD's scheme on a sphere; the early end makes the coarse grid exact before the switch |
 | Edges | Odd vertices facing a coarser Node snap fully, those facing finer Nodes stay | Shared edges match whatever the two morph factors are |
@@ -35,7 +35,7 @@ Each slot holds a Surface Chunk's 67 × 67 samples in `SurfaceChunk.IndexOf` ord
 2. The edge rules override it: 1 for an odd vertex on an edge facing a coarser Node, 0 on one facing finer Nodes.
 3. The vertex moves towards the midpoint of its two even neighbours along the row, column or diagonal; even vertices stay.
 
-The far end of the morph band is the coarser level's switch distance, so a pop would be visible only where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). `precise` is not relied on: Slang emits no `NoContraction` for it.
+The far end of the morph band is the coarser level's switch distance, so the morph alone pops only where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). The gate pops too: a Node whose children arrive after its range was reached, or one held whole out of view that turns into view, splits to full detail in one Frame once its children are resident. Streaming fast enough keeps that rare; it is not morphed. `precise` is not relied on: Slang emits no `NoContraction` for it.
 
 ## Streaming
 

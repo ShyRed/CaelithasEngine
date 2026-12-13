@@ -20,7 +20,7 @@ public sealed record TerrainOptions
     /// 1,024 takes 70 MiB.</summary>
     public int PoolSlots { get; init; } = 1024;
 
-    /// <summary>The most Surface Chunks integrated per Frame.</summary>
+    /// <summary>The most Surface Chunks integrated per Frame, 1 to 64.</summary>
     public int MaxIntegrations { get; init; } = 8;
 
     /// <summary>Surface Chunks in flight between request and Integration.</summary>
@@ -45,6 +45,9 @@ public sealed record TerrainOptions
         // Six roots stay resident, and a split needs its four children: fewer slots could never refine.
         ArgumentOutOfRangeException.ThrowIfLessThan(PoolSlots, 32, nameof(PoolSlots));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxIntegrations, nameof(MaxIntegrations));
+
+        // The Tile Pool records one copy region per integrated Surface Chunk on the stack.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxIntegrations, 64, nameof(MaxIntegrations));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Chunks, nameof(Chunks));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Threads, nameof(Threads));
     }
