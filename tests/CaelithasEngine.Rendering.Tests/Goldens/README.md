@@ -4,6 +4,6 @@ One folder per renderer, named by the driver's first word (`llvmpipe`, `nvidia`)
 
 | Renderer | Made on | From |
 | --- | --- | --- |
-| `llvmpipe` | Mesa 26.2.4 lavapipe (LLVM 22.1.2), Ubuntu 26.04 runner, Xvfb | Nightly run 48959538920; `views-depth` from run 49013718431; `sky-dawn` from run 49100272217; `sky-night` from run 49147333218; `terrain-ground` and `terrain-wireframe` from run 49134214687 (ADR 0025's encoding) |
+| `llvmpipe` | Mesa 26.2.4 lavapipe (LLVM 22.1.2), Ubuntu 26.04 runner, Xvfb | Nightly run 48959538920; `views-depth` from run 49013718431; `sky-dawn` from run 49100272217; `sky-night` from run 49149608244 (stars faded after extinction); `terrain-ground` and `terrain-wireframe` from run 49134214687 (ADR 0025's encoding) |
 
 To add or update one: run the nightly, take the PNG from the `gpu-tests` artefact's `screenshots/<renderer>/`, check it by eye, and commit it here. A Mesa bump updates every `llvmpipe` golden in one commit.
