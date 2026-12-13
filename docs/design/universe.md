@@ -44,10 +44,11 @@ Moved to [universe-rails.md](universe-rails.md): the Kepler solver, physical and
 
 | Constraint | Meaning |
 | --- | --- |
-| `SkyFeature(Home, Moon, angularSize)` | A moon of the home body appears that large from its surface. Physical values reach about 5°; above, pin `MoonAngularSize` (built in slice 5) |
+| `SkyFeature(Home, Moon, angularSize)` | A moon of the home body appears that large from its surface. Physical values reach about 5° around a sun-like star; above, pin `MoonAngularSize` (built in slice 5) |
 | `HabitableHome` | Home sits in the star's Habitable Zone (built in slice 5) |
 | `Conjunction(A, B, maxSeparation, period)` | Two bodies pass within a few degrees as seen from the home body each period |
 | `Ring`, `GasGiantInSky(minAngularSize)` | Ringed or gas body visible from home |
+| `TidalLock(body)` | Sets the lock flag. Not yet: slice 5 derives the lock from the despin time, and a Brief cannot ask for it |
 
 Each failing check gets up to 16 attempts with child Seeds, then reports `Unmet`, or names the Pin that broke it. Constraints bend realism; they never break determinism.
 
