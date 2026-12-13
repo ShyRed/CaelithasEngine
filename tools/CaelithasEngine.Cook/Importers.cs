@@ -61,6 +61,17 @@ public interface IImporter
     /// <exception cref="InvalidDataException">The source is too damaged to tell, or asks two options of one source.</exception>
     IReadOnlyDictionary<AssetName, string> FindOptions(ImportSource source) => System.Collections.ObjectModel.ReadOnlyDictionary<AssetName, string>.Empty;
 
+    /// <summary>
+    /// The other sources whose cooked Assets this source's output names, such as the images a model's textures show;
+    /// none by default.
+    /// </summary>
+    /// <remarks>
+    /// <c>Cook</c> fails when one is not a source, so nothing cooked names an Asset the Pack lacks. Unlike
+    /// <see cref="FindDependencies"/>, their content does not enter the key: their own import cooks them.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The source is too damaged to tell.</exception>
+    IReadOnlyList<AssetName> FindReferences(ImportSource source) => [];
+
     /// <summary>Imports one source, adding each cooked Asset to <paramref name="output"/>.</summary>
     /// <exception cref="InvalidDataException">The source is damaged or unsupported; the message says why.</exception>
     void Import(ImportSource source, ImportOutput output);

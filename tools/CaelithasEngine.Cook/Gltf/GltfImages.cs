@@ -10,7 +10,8 @@ namespace CaelithasEngine.Cook.Gltf;
 /// <remarks>
 /// Base colour and emissive are colour, the normal map a normal map (OpenGL style, as glTF defines it), and
 /// metallic-roughness and occlusion linear data. The slot decides, not the file's name: a <c>bark_rough.png</c> used as
-/// base colour is colour. An image two slots use as different kinds is refused, since it cooks one way. Works on a
+/// base colour is colour. A PNG or JPEG image two slots use as different kinds is refused, since it cooks one way; a
+/// KTX2 image keeps its own format, so its kind decides nothing. Works on a
 /// model <see cref="GltfDocument.Read"/> has not checked: an index out of range is skipped here and refused there.
 /// </remarks>
 internal static class GltfImages
@@ -113,6 +114,11 @@ internal static class GltfImages
 
         if (kinds[image] is { } other && other != kind)
         {
+            if (IsKtx2((root.Images ?? [])[image]))
+            {
+                return; // a KTX2 image keeps its own format whatever the slot, so two kinds don't conflict
+            }
+
             throw new InvalidDataException(
                 $"images[{image}] is {Describe(other)} for {uses[image]} and {Describe(kind)} for {use}; an image cooks one way, so give each use its own image.");
         }
@@ -120,6 +126,11 @@ internal static class GltfImages
         kinds[image] = kind;
         uses[image] ??= use;
     }
+
+    private static bool IsKtx2(GltfImage? image) =>
+        image is not null && (image.MimeType == "image/ktx2"
+            || image.Uri?.StartsWith("data:image/ktx2", StringComparison.Ordinal) == true
+            || image.Uri?.EndsWith(".ktx2", StringComparison.OrdinalIgnoreCase) == true);
 
     private static string Describe(TextureKind kind) => kind switch
     {

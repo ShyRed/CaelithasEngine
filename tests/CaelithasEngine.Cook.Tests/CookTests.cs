@@ -313,15 +313,79 @@ public sealed class CookTests : IDisposable
         Assert.True(code == 0, output);
     }
 
-    // An image used as two kinds can't cook both ways, so the cook fails naming both uses; so does a missing image.
+    // An image's kind comes from the model, so --check reports the image stale when the model's slot for it changes,
+    // when the model is gone (its name decides again: "rough" is data), or when the lock's option for it is damaged.
+    [Theory]
+    [InlineData("slot", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'normal bc5 renormalised-box-mips'")]
+    [InlineData("model gone", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'data bc7-linear box-mips'")]
+    [InlineData("lock null option", "props/bark_rough.png: stale, its settings changed from 'colour bc7-srgb box-mips' to 'data bc7-linear box-mips'")]
+    public void Check_GltfWhoseSlotChangedOrIsGone_ReportsItsImageStale(string change, string expected)
+    {
+        AddTexturedModel("props/tri.gltf", "bark_rough.png");
+        AddSource("props/bark_rough.png", TextureImporterTests.Fixture("colour_64.png"));
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+        Assert.True(code == 0, output);
+        var model = Path.Combine(Sources, "props", "tri.gltf");
+        switch (change)
+        {
+            case "slot": // the image becomes the normal map, the embedded one the base colour
+                AddTexturedModel("props/tri.gltf", "bark_rough.png", change: json =>
+                {
+                    GltfModels.Set(json, "materials[0].pbrMetallicRoughness.baseColorTexture", "{\"index\":0}");
+                    GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":1}");
+                });
+                break;
+            case "model gone":
+                File.Delete(model);
+                break;
+            case "lock null option": // with the model only an LFS pointer, its options come from the lock
+                var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(model)));
+                File.WriteAllText(model, $"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize {new FileInfo(model).Length}\n");
+                var lockFile = Path.Combine(Sources, "cook.lock.json");
+                File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace("\"props/bark_rough.png\": \"colour\"", "\"props/bark_rough.png\": null", StringComparison.Ordinal));
+                break;
+        }
+
+        (code, output) = Run("--check");
+
+        Assert.Equal(1, code);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+    }
+
+    // An image used as two kinds can't cook both ways, so the cook fails naming both uses, also when two URIs name
+    // one file. So does a missing image that a texture shows, KTX2 or kindless ones too, or the Pack would lack a
+    // texture the mesh names.
     [Theory]
     [InlineData("missing", "props/tri.gltf: uses props/bark.png, which is not a source in the folder")]
     [InlineData("settings", "props/bark.png: props/tri.gltf cooks it as 'colour', but cook.settings.json gives it 'normal'")]
     [InlineData("two models", "props/bark.png: props/a.gltf cooks it as 'normal' and props/tri.gltf as 'colour'")]
     [InlineData("one model", "props/tri.gltf: the gltf importer refused it: images[1] is colour for materials[0].pbrMetallicRoughness.baseColorTexture and a normal map for materials[0].normalTexture")]
+    [InlineData("one file", "props/tri.gltf: the gltf importer refused it: images[1] and images[2] both name props/bark.png, one as 'colour' and one as 'normal'")]
+    [InlineData("missing ktx2", "props/tri.gltf: uses props/bark.ktx2, which is not a source in the folder")]
+    [InlineData("missing unused", "props/tri.gltf: uses props/other.png, which is not a source in the folder")]
     public void Cook_GltfImageUsedAsTwoKindsOrMissing_IsRefusedNamingWhy(string change, string expected)
     {
-        AddTexturedModel("props/tri.gltf", "bark.png", change == "one model" ? 1 : 0);
+        AddTexturedModel("props/tri.gltf", "bark.png", change == "one model" ? 1 : 0, json =>
+        {
+            const string Images = "{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"uri\":\"bark.png\"}";
+            switch (change)
+            {
+                case "one file": // "./bark.png" as the normal map
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"./bark.png\"}}]");
+                    GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1},{\"source\":2}]");
+                    GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":2}");
+                    break;
+                case "missing ktx2": // the base colour's KHR_texture_basisu image
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"bark.ktx2\"}}]");
+                    GltfModels.Set(json, "textures[1].extensions", "{\"KHR_texture_basisu\":{\"source\":2}}");
+                    GltfModels.Set(json, "extensionsUsed", "[\"KHR_texture_basisu\"]");
+                    break;
+                case "missing unused": // a texture no material uses
+                    GltfModels.Set(json, "images", $"[{Images},{{\"uri\":\"other.png\"}}]");
+                    GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1},{\"source\":2}]");
+                    break;
+            }
+        });
         if (change != "missing")
         {
             AddSource("props/bark.png", TextureImporterTests.Fixture("colour_64.png"));
@@ -351,7 +415,7 @@ public sealed class CookTests : IDisposable
 
     // props/<model> and props/tri.bin: the triangle with its embedded PNG as the normal map, and the external image as
     // base colour (and also as the normal map when normalImage is 1).
-    private void AddTexturedModel(string name, string image, int normalImage = 0)
+    private void AddTexturedModel(string name, string image, int normalImage = 0, Action<System.Text.Json.Nodes.JsonObject>? change = null)
     {
         var json = GltfModels.Triangle();
         json["buffers"]![0]!["uri"] = "tri.bin";
@@ -359,6 +423,7 @@ public sealed class CookTests : IDisposable
         GltfModels.Set(json, "textures", "[{\"source\":0},{\"source\":1}]");
         GltfModels.Set(json, "materials[0].pbrMetallicRoughness.baseColorTexture", "{\"index\":1}");
         GltfModels.Set(json, "materials[0].normalTexture", $"{{\"index\":{normalImage}}}");
+        change?.Invoke(json);
         AddSource(name, json.ToJsonString());
         AddSource("props/tri.bin", GltfModels.TriangleBin());
     }

@@ -357,13 +357,20 @@ public static class CookCommand
                     var source = new ImportSource(name, content, settings);
                     dependencies = importer.FindDependencies(source);
                     gives = importer.FindOptions(source);
+                    foreach (var reference in importer.FindReferences(source))
+                    {
+                        if (!byName.ContainsKey(reference))
+                        {
+                            problems.Add($"{name}: uses {reference}, which is not a source in the folder");
+                        }
+                    }
                 }
                 else
                 {
                     var entry = locked?.Invoke(name.Value, sha256);
                     dependencies = [.. (entry?.Dependencies ?? []).Select(d => AssetName.TryParse(d, out var n) ? n : default).Where(n => n.Value.Length > 0)];
-                    gives = (entry?.Options ?? new Dictionary<string, string>())
-                        .Where(o => AssetName.TryParse(o.Key, out _)).ToDictionary(o => AssetName.Parse(o.Key), o => o.Value);
+                    gives = (entry?.Options ?? new Dictionary<string, string>()) // a damaged entry's options make its targets stale
+                        .Where(o => o.Value is not null && AssetName.TryParse(o.Key, out _)).ToDictionary(o => AssetName.Parse(o.Key), o => o.Value);
                 }
             }
             catch (InvalidDataException exception)
@@ -389,7 +396,11 @@ public static class CookCommand
             var source = found.Find(f => f.Name == target);
             if (source.Importer is null)
             {
-                problems.Add($"{by}: uses {target}, which is not a source in the folder");
+                var problem = $"{by}: uses {target}, which is not a source in the folder";
+                if (!problems.Contains(problem)) // FindReferences reported it already
+                {
+                    problems.Add(problem);
+                }
             }
             else if (options.TryGetValue(target.Value, out var option) && option != choice)
             {

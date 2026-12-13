@@ -59,6 +59,9 @@ public sealed class GltfImporter : IImporter
     /// For each external PNG or JPEG image a material slot uses, the slot's kind: <c>colour</c>, <c>data</c> or
     /// <c>normal</c>. A KTX2 image keeps its own format and gets none.
     /// </remarks>
+    /// <exception cref="InvalidDataException">
+    /// Two slots use one file as different kinds, also through two images whose URIs name the same file.
+    /// </exception>
     public IReadOnlyDictionary<AssetName, string> FindOptions(ImportSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -68,22 +71,50 @@ public sealed class GltfImporter : IImporter
         }
 
         var root = GltfDocument.ReadJson(source.Content);
-        var images = root.Images ?? [];
         var kinds = GltfImages.Kinds(root);
         var options = new Dictionary<AssetName, string>();
-        for (var i = 0; i < images.Length; i++)
+        var from = new Dictionary<AssetName, int>();
+        foreach (var (i, image) in ExternalImages(source.Name, root, shownOnly: false))
         {
-            if (kinds[i] is { } kind && images[i] is { BufferView: null, Uri: { } uri } && !uri.StartsWith("data:", StringComparison.Ordinal))
+            if (kinds[i] is not { } kind || image.Value.EndsWith(".ktx2", StringComparison.Ordinal))
             {
-                var image = Resolve(source.Name, Uri.UnescapeDataString(uri));
-                if (!image.Value.EndsWith(".ktx2", StringComparison.Ordinal))
-                {
-                    options[image] = GltfImages.Option(kind);
-                }
+                continue;
             }
+
+            var option = GltfImages.Option(kind);
+            if (options.TryGetValue(image, out var other) && other != option)
+            {
+                throw new InvalidDataException(
+                    $"images[{from[image]}] and images[{i}] both name {image}, one as '{other}' and one as '{option}'; a file cooks one way, so give each use its own file.");
+            }
+
+            options[image] = option;
+            from.TryAdd(image, i);
         }
 
         return options;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Every external image a texture shows: the cooked mesh names the texture each one cooks into.</remarks>
+    public IReadOnlyList<AssetName> FindReferences(ImportSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (IsBuffer(source.Name))
+        {
+            return [];
+        }
+
+        var names = new List<AssetName>();
+        foreach (var (_, image) in ExternalImages(source.Name, GltfDocument.ReadJson(source.Content), shownOnly: true))
+        {
+            if (!names.Contains(image))
+            {
+                names.Add(image);
+            }
+        }
+
+        return names;
     }
 
     /// <inheritdoc/>
@@ -194,6 +225,23 @@ public sealed class GltfImporter : IImporter
         return AssetName.TryParse(joined, out var name)
             ? name
             : throw new InvalidDataException($"'{uri}' names '{joined}', which is not an Asset name: use lower-case letters, digits, '.', '_' and '-'.");
+    }
+
+    // The images a model keeps in separate files, by index, resolved to Asset names.
+    private static List<(int Index, AssetName Name)> ExternalImages(AssetName model, GltfRoot root, bool shownOnly)
+    {
+        var images = root.Images ?? [];
+        var shown = GltfImages.Shown(root);
+        var external = new List<(int, AssetName)>();
+        for (var i = 0; i < images.Length; i++)
+        {
+            if ((shown[i] || !shownOnly) && images[i] is { BufferView: null, Uri: { } uri } && !uri.StartsWith("data:", StringComparison.Ordinal))
+            {
+                external.Add((i, Resolve(model, Uri.UnescapeDataString(uri))));
+            }
+        }
+
+        return external;
     }
 
     private static bool IsBuffer(AssetName name) => name.Value.EndsWith(".bin", StringComparison.Ordinal);

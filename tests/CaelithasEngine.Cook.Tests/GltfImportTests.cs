@@ -222,6 +222,7 @@ public sealed class GltfImportTests
     }
 
     // KHR_texture_basisu's KTX2 image is the one a material names, transcoded to BC7; the PNG fallback is not cooked.
+    // A KTX2 image keeps its own format, so using it as two kinds (here base colour and normal map) is no conflict.
     [Fact]
     public void Import_TextureWithBasisu_CooksAndNamesTheKtx2Image()
     {
@@ -232,6 +233,7 @@ public sealed class GltfImportTests
         bin.AddRange(TextureImporterTests.Uastc([.. Enumerable.Repeat((byte)200, 4 * 4 * 4)], 4, 4));
         GltfModels.Set(json, "extensionsUsed", "[\"KHR_texture_basisu\"]");
         GltfModels.Set(json, "textures[0].extensions", "{\"KHR_texture_basisu\":{\"source\":1}}");
+        GltfModels.Set(json, "materials[0].normalTexture", "{\"index\":0}");
         GltfModels.Set(json, "images", "[{\"bufferView\":4,\"mimeType\":\"image/png\"},{\"bufferView\":5,\"mimeType\":\"image/ktx2\"}]");
         json["bufferViews"]!.AsArray().Add(new JsonObject { ["buffer"] = 0, ["byteOffset"] = at, ["byteLength"] = bin.Count - at });
         GltfModels.Set(json, "buffers[0].byteLength", $"{bin.Count}");
