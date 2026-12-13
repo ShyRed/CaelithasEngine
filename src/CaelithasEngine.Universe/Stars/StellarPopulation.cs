@@ -34,7 +34,6 @@ public static class StellarPopulation
     private const double Lower = 0.08;
     private const double Break = 0.5;
     private const double Upper = 150;
-    private const double StefanBoltzmannSun = Star.SolarTemperature; // T = T☉ (L/R²)^¼ in solar units
 
     // The two Kroupa segments' shares of all stars: ∫ m^−1.3 from 0.08 to 0.5, and 0.5 ∫ m^−2.3 from 0.5 to 150.
     private static readonly double LowCount = (DetMath.Pow(Lower, -0.3) - DetMath.Pow(Break, -0.3)) / 0.3;
@@ -82,13 +81,13 @@ public static class StellarPopulation
             const double radius = 0.0125;
             var cooling = Math.Max((age - (life * (1 + GiantShare))) / Star.Gigayear, 0.01);
             var luminosity = mass * DetMath.Pow(0.1 / (12 * cooling), 1.4);
-            var temperature = StefanBoltzmannSun * Math.Sqrt(Math.Sqrt(luminosity / (radius * radius)));
+            var temperature = Star.SolarTemperature * Math.Sqrt(Math.Sqrt(luminosity / (radius * radius))); // T☉ (L/R²)^¼, solar units
             return new Star(mass * Star.SolarMass, luminosity * Star.SolarLuminosity, radius * Star.SolarRadius, temperature, StarStage.WhiteDwarf, age, initialMass);
         }
 
         // A neutron star of 1.4 M☉ and 12 km below 20 M☉; above, a black hole of a quarter the mass, at its Schwarzschild radius.
         var remnant = m < 20 ? 1.4 * Star.SolarMass : 0.25 * initialMass;
-        var size = m < 20 ? 12_000 : 2 * Orbit_G * remnant / (SpeedOfLight * SpeedOfLight);
+        var size = m < 20 ? 12_000 : 2 * Rails.Orbit.GravitationalConstant * remnant / (SpeedOfLight * SpeedOfLight);
         return new Star(remnant, 0, size, 0, StarStage.Remnant, age, initialMass);
     }
 
@@ -113,10 +112,9 @@ public static class StellarPopulation
 
     private static double RadiusOf(double luminosity, double temperature)
     {
-        var ratio = StefanBoltzmannSun / temperature;
+        var ratio = Star.SolarTemperature / temperature;
         return Math.Sqrt(luminosity) * ratio * ratio;
     }
 
-    private const double Orbit_G = Rails.Orbit.GravitationalConstant;
     private const double SpeedOfLight = 299_792_458;
 }

@@ -8,7 +8,8 @@ namespace CaelithasEngine.Bench.Benchmarks;
 /// <summary>
 /// One <see cref="StarSystemGenerator.Generate"/> per operation, over 64 sun-like stars: the physical Recipe (a home in
 /// the Habitable Zone with a 2.5° Sky Feature moon) or the sample's pinned one (a 5° moon, 27.3-day period, 24-hour
-/// day). Reported per Star System (M2 slice 5).
+/// day). Reported per Star System (M2 slice 5). Each allocates its working list of bodies, that list's copy as the output
+/// array, the checks and the <see cref="StarSystem"/>; this is not a hot path.
 /// </summary>
 internal sealed class StarSystemGenerate(bool pinned) : Benchmark
 {
