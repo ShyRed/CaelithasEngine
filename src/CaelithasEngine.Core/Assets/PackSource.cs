@@ -191,6 +191,31 @@ public sealed class PackSource : IAssetSource, IDisposable
         }
     }
 
+    // Decodes a Zstandard entry and copies destination.Length bytes from offset. The frame is checked before the whole
+    // entry is rented, as for whole reads, so a damaged length can't make a partial read allocate gigabytes either.
+    internal void DecodeRange(in PackEntry entry, AssetName name, long offset, Span<byte> destination)
+    {
+        var stored = ArrayPool<byte>.Shared.Rent((int)entry.StoredLength);
+        try
+        {
+            var frame = Frame(entry, name, stored);
+            var whole = ArrayPool<byte>.Shared.Rent((int)entry.Length);
+            try
+            {
+                Decompress(entry, name, frame, whole.AsSpan(0, (int)entry.Length));
+                whole.AsSpan((int)offset, destination.Length).CopyTo(destination);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(whole);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(stored);
+        }
+    }
+
     // Reads a Zstandard entry's frame into stored. The frame's header bounds what it can decode to, so a damaged length
     // can't make a reader allocate gigabytes: checked before anything the size of the entry is allocated.
     private ReadOnlySpan<byte> Frame(in PackEntry entry, AssetName name, byte[] stored)

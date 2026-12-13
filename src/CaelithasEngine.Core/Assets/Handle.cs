@@ -29,6 +29,9 @@ public readonly struct Handle<T> : IEquatable<Handle<T>>
     /// <summary>Whether the data has arrived. Stays false for an Asset that is missing or failed to load.</summary>
     public bool IsReady => _slot is not null && _slot.Version > 0;
 
+    /// <summary>Whether the last load ended without data: the Asset is missing, failed to load or its name is invalid, so the fallback shows. A later reload that succeeds clears it.</summary>
+    public bool HasFailed => _slot is not null && _slot.HasFailed;
+
     /// <summary>The Asset's data, or its type's fallback until <see cref="IsReady"/>.</summary>
     public T Value => Slot.Value;
 
@@ -99,6 +102,7 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
 {
     private volatile T _value = loader.Fallback;
     private volatile int _version;
+    private volatile bool _failed;
 
     // Written by the worker, read by the owner after the slot comes out of the finished queue.
     private T? _loaded;
@@ -112,6 +116,8 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
     public T Value => _value;
 
     public int Version => _version;
+
+    public bool HasFailed => _failed;
 
     [SuppressMessage("Design", "CA1031", Justification = "Any failure of a source or loader becomes a logged fallback.")]
     public void Run(IReadOnlyList<IAssetSource> sources)
@@ -148,8 +154,11 @@ internal sealed class AssetSlot<T>(AssetName name, string requested, IAssetLoade
             _value = loaded;
             _version++;
             _loaded = null;
+            _failed = false;
             return AssetLoadResult.Loaded;
         }
+
+        _failed = true;
 
         if (_failure is { } failure)
         {

@@ -23,10 +23,11 @@ public sealed class AssetLibraryTests : IDisposable
         using var library = Open(Folder());
 
         var handle = library.Load<Text>("text/greeting.txt");
-        var before = (handle.IsReady, handle.Value, handle.Version);
+        var before = (handle.IsReady, handle.HasFailed, handle.Value, handle.Version);
         WaitUntilReady(library, handle);
 
-        Assert.Equal((false, TextLoader.Fallback, 0), before);
+        Assert.Equal((false, false, TextLoader.Fallback, 0), before);
+        Assert.False(handle.HasFailed);
         Assert.Equal(("hello", 1), (handle.Value.Content, handle.Version));
         Assert.Equal(handle, library.Load<Text>("text/greeting.txt"));
         Assert.Equal(new AssetStats { Loaded = 1 }, library.Stats);
@@ -51,7 +52,7 @@ public sealed class AssetLibraryTests : IDisposable
         library.Load<Text>(name);
         library.Apply();
 
-        Assert.Equal((false, TextLoader.Fallback), (handle.IsReady, handle.Value));
+        Assert.Equal((false, true, TextLoader.Fallback), (handle.IsReady, handle.HasFailed, handle.Value));
         var warning = Assert.Single(_recorded.Entries, entry => entry.Level >= LogLevel.Warning);
         Assert.Contains(name, warning.Message, StringComparison.Ordinal);
         if (failureNamesTheSource && !(OperatingSystem.IsLinux() && name == "text/capital.txt"))

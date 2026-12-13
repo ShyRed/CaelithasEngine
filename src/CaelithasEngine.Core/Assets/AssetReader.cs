@@ -1,4 +1,3 @@
-using System.Buffers;
 using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Core.Assets;
@@ -87,15 +86,6 @@ internal sealed class ZstandardPackAssetReader(PackSource pack, PackEntry entry,
             return;
         }
 
-        var whole = ArrayPool<byte>.Shared.Rent((int)entry.Length);
-        try
-        {
-            pack.DecodeInto(entry, name, whole.AsSpan(0, (int)entry.Length));
-            whole.AsSpan((int)offset, destination.Length).CopyTo(destination);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(whole);
-        }
+        pack.DecodeRange(entry, name, offset, destination);
     }
 }
