@@ -152,8 +152,8 @@ internal static class GltfModels
     }
 
     /// <summary>
-    /// Sets a value at a path such as <c>accessors[0].byteOffset</c>, creating objects on the way; the value is JSON.
-    /// <c>null</c> removes the property.
+    /// Sets a value at a path such as <c>accessors[0].byteOffset</c>, creating objects on the way; the value is JSON, so
+    /// <c>null</c> writes a literal null, which a model may not hold where the spec has a default.
     /// </summary>
     public static void Set(JsonNode root, string path, string value)
     {
@@ -176,14 +176,7 @@ internal static class GltfModels
             }
             else if (last)
             {
-                if (value == "null")
-                {
-                    ((JsonObject)node).Remove(name);
-                }
-                else
-                {
-                    node[name] = JsonNode.Parse(value);
-                }
+                node[name] = JsonNode.Parse(value);
             }
             else
             {

@@ -26,6 +26,9 @@ internal static class GltfMeshCooker
 {
     private const float ConeWeight = 0.25f;
 
+    // The most index uses (corners) one cooked vertex gets: see Builder.SplitSharedVertices.
+    private const int MaxValence = 256;
+
     // The largest coordinate a cooked position may have. Meshlet cones square the cross products of edges in float,
     // so an edge's fourth power must stay under float's 3.4e38: ±1e8 leaves room, and no mesh is that large (big
     // worlds place meshes in Universe frames).
@@ -143,7 +146,8 @@ internal static class GltfMeshCooker
 
         // Checked before anything per vertex is allocated: instancing can multiply a small file's geometry.
         var count = document.Count(positionAccessor);
-        var indexCount = primitive.Indices is { } indexAccessor ? (long)document.Count(indexAccessor) * (primitive.Mode == 4 ? 1 : 3) : (long)count * 3;
+        // A list has as many indices as elements; a strip or fan of n elements makes n - 2 triangles, under 3n indices.
+        var indexCount = (primitive.Indices is { } indexAccessor ? (long)document.Count(indexAccessor) : count) * (primitive.Mode == 4 ? 1 : 3);
         if ((mesh.SourceVertices += count) > mesh.MaxElements || (mesh.SourceIndices += indexCount) > mesh.MaxElements)
         {
             throw new InvalidDataException($"The model's scene has more than {mesh.MaxElements} vertices or indices once {what} is added.");
@@ -382,8 +386,8 @@ internal static class GltfMeshCooker
         {
             var material = materials[m];
             var pbr = material.PbrMetallicRoughness ?? new GltfPbr();
-            var color = pbr.BaseColorFactor;
-            var emissive = material.EmissiveFactor;
+            var color = pbr.BaseColorFactor!; // GltfDocument refused a null factor
+            var emissive = material.EmissiveFactor!;
             cooked[m] = new MeshFileMaterial(
                 new Vector4(color[0], color[1], color[2], color[3]),
                 new Vector4(emissive[0], emissive[1], emissive[2], material.Extensions?.EmissiveStrength?.EmissiveStrength ?? 1),
@@ -424,9 +428,9 @@ internal static class GltfMeshCooker
             : new MeshFileTextureSlot(
                 info.Index!.Value,
                 (uint)texCoord,
-                new Vector2(transform.Offset[0], transform.Offset[1]),
+                new Vector2(transform.Offset![0], transform.Offset[1]), // GltfDocument refused a null offset or scale
                 transform.Rotation,
-                new Vector2(transform.Scale[0], transform.Scale[1]),
+                new Vector2(transform.Scale![0], transform.Scale[1]),
                 0);
     }
 
@@ -455,24 +459,38 @@ internal static class GltfMeshCooker
         {
             var vertexSize = (Brutal.ByteSize64)sizeof(MeshFileVertex);
             var remap = new int[source.Length];
-            var indices = new uint[sourceIndices.Length];
+            var welded = new uint[sourceIndices.Length];
             int unique;
-            MeshFileVertex[] vertices;
+            MeshFileVertex[] weldedVertices;
             fixed (int* map = remap)
             fixed (uint* from = sourceIndices)
-            fixed (uint* to = indices)
+            fixed (uint* to = welded)
             fixed (MeshFileVertex* v = source)
             {
                 unique = (int)(long)MeshOptimizer.GenerateVertexRemap(map, (int*)from, sourceIndices.Length, v, source.Length, vertexSize);
-                vertices = new MeshFileVertex[unique];
-                fixed (MeshFileVertex* welded = vertices)
+                weldedVertices = new MeshFileVertex[unique];
+                fixed (MeshFileVertex* w = weldedVertices)
                 {
-                    MeshOptimizer.RemapVertexBuffer(welded, v, source.Length, vertexSize, map);
-                    MeshOptimizer.RemapIndexBuffer((int*)to, (int*)from, sourceIndices.Length, map);
-                    MeshOptimizer.OptimizeVertexCache((int*)to, (int*)to, indices.Length, unique);
-                    MeshOptimizer.OptimizeVertexFetch(welded, (int*)to, indices.Length, welded, unique, vertexSize);
+                    MeshOptimizer.RemapVertexBuffer(w, v, source.Length, vertexSize, map);
                 }
+
+                MeshOptimizer.RemapIndexBuffer((int*)to, (int*)from, sourceIndices.Length, map);
             }
+
+            var (vertices, indices) = SplitSharedVertices(weldedVertices, DropDegenerate(welded));
+            if (indices.Length == 0)
+            {
+                return; // nothing visible: every triangle had a repeated vertex once welded
+            }
+
+            fixed (uint* to = indices)
+            fixed (MeshFileVertex* w = vertices)
+            {
+                MeshOptimizer.OptimizeVertexCache((int*)to, (int*)to, indices.Length, vertices.Length);
+                unique = (int)(long)MeshOptimizer.OptimizeVertexFetch(w, (int*)to, indices.Length, w, vertices.Length, vertexSize);
+            }
+
+            vertices = vertices[..unique]; // vertices only degenerate triangles used are gone
 
             if ((long)Vertices.Count + unique > MeshFile.MaxElements || (long)Indices.Count + indices.Length > MeshFile.MaxElements)
             {
@@ -491,6 +509,72 @@ internal static class GltfMeshCooker
 
             Submeshes.Add(new MeshFileSubmesh(
                 firstIndex, (uint)indices.Length, firstMeshlet, (uint)meshletCount, material is { } m ? (uint)m : MeshFileSubmesh.NoMaterial, 0, 0, 0));
+        }
+
+        // Triangles with a repeated vertex after welding cover no area; the GPU would only discard them.
+        private static uint[] DropDegenerate(uint[] indices)
+        {
+            var kept = 0;
+            for (var t = 0; t < indices.Length; t += 3)
+            {
+                var (a, b, c) = (indices[t], indices[t + 1], indices[t + 2]);
+                if (a != b && b != c && a != c)
+                {
+                    (indices[kept], indices[kept + 1], indices[kept + 2]) = (a, b, c);
+                    kept += 3;
+                }
+            }
+
+            return indices[..kept];
+        }
+
+        // meshoptimizer's vertex cache optimiser and meshlet builder cost the square of a vertex's triangle count, so a fan
+        // around one vertex is quadratic. A vertex gets a fresh copy for each further MaxValence triangles, which keeps
+        // the work linear and draws the same; real meshes rarely reach it (a UV sphere's pole has one per segment).
+        private static (MeshFileVertex[] Vertices, uint[] Indices) SplitSharedVertices(MeshFileVertex[] vertices, uint[] indices)
+        {
+            var uses = new int[vertices.Length];
+            foreach (var index in indices)
+            {
+                uses[index]++;
+            }
+
+            var copies = 0L;
+            foreach (var count in uses)
+            {
+                copies += (count - 1) / MaxValence;
+            }
+
+            if (copies == 0)
+            {
+                return (vertices, indices);
+            }
+
+            var split = new MeshFileVertex[vertices.Length + copies];
+            vertices.CopyTo(split, 0);
+            var current = new uint[vertices.Length]; // the copy each vertex's next triangles use
+            for (var v = 0; v < current.Length; v++)
+            {
+                current[v] = (uint)v;
+            }
+
+            Array.Clear(uses);
+            var next = (uint)vertices.Length;
+            for (var i = 0; i < indices.Length; i++)
+            {
+                var v = indices[i];
+                if (uses[v] == MaxValence)
+                {
+                    split[next] = vertices[v];
+                    current[v] = next++;
+                    uses[v] = 0;
+                }
+
+                uses[v]++;
+                indices[i] = current[v];
+            }
+
+            return (split, indices);
         }
 
         private unsafe int BuildMeshlets(MeshFileVertex[] vertices, uint[] indices, uint vertexBase)

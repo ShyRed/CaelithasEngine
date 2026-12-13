@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 namespace CaelithasEngine.Cook.Gltf;
 
 // The glTF 2.0 JSON the importer reads, as plain classes for System.Text.Json's source generator: no reflection.
-// Properties a glTF leaves out keep the spec's defaults set here; indices it leaves out are null. Unknown properties
-// and extensions are skipped. GltfDocument checks every index and range before anything is read through them.
+// Properties a glTF leaves out keep the spec's defaults set here; indices it leaves out are null. Every reference-typed
+// property is nullable, defaults included: an explicit JSON null overwrites a default (the generator does not enforce
+// nullability), and GltfDocument refuses it. Unknown properties and extensions are skipped. GltfDocument checks every index and range before anything is read through them.
 
 /// <summary>The root object.</summary>
 internal sealed class GltfRoot
@@ -104,7 +105,7 @@ internal sealed class GltfMeshoptView
 
     public string? Mode { get; init; }
 
-    public string Filter { get; init; } = "NONE";
+    public string? Filter { get; init; } = "NONE";
 }
 
 internal sealed class GltfAccessor
@@ -206,9 +207,9 @@ internal sealed class GltfMaterial
 
     public GltfTextureInfo? EmissiveTexture { get; init; }
 
-    public float[] EmissiveFactor { get; init; } = [0, 0, 0];
+    public float[]? EmissiveFactor { get; init; } = [0, 0, 0];
 
-    public string AlphaMode { get; init; } = "OPAQUE";
+    public string? AlphaMode { get; init; } = "OPAQUE";
 
     public float AlphaCutoff { get; init; } = 0.5f;
 
@@ -230,7 +231,7 @@ internal sealed class GltfEmissiveStrength
 
 internal sealed class GltfPbr
 {
-    public float[] BaseColorFactor { get; init; } = [1, 1, 1, 1];
+    public float[]? BaseColorFactor { get; init; } = [1, 1, 1, 1];
 
     public GltfTextureInfo? BaseColorTexture { get; init; }
 
@@ -263,11 +264,11 @@ internal sealed class GltfTextureInfoExtensions
 
 internal sealed class GltfTextureTransform
 {
-    public float[] Offset { get; init; } = [0, 0];
+    public float[]? Offset { get; init; } = [0, 0];
 
     public float Rotation { get; init; }
 
-    public float[] Scale { get; init; } = [1, 1];
+    public float[]? Scale { get; init; } = [1, 1];
 
     public int? TexCoord { get; init; }
 }

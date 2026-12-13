@@ -32,7 +32,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | **Analyzer test** | A rule flags what it should and nothing else: rows of source strings compiled against `Core`, one theory per rule (`CaelithasEngine.Generators.Tests`) | `tests/CaelithasEngine.Generators.Tests/` |
 | **Layering test** | Package references follow [architecture.md](architecture.md#package-layers) | `CaelithasEngine.Architecture.Tests` |
 | **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | Nightly `Gpu` job |
-| **Fuzz** (SharpFuzz) | Parsers and network message readers: today the Pack table of contents, the KTX2 header, and glTF models (GLB, JSON and accessors) through Cook's importer (`tools/CaelithasEngine.Fuzz`) | Nightly `Fuzz` job, crashes become regression tests |
+| **Fuzz** (SharpFuzz) | Parsers and network message readers: today the Pack table of contents, the KTX2 header, cooked meshes (`MeshFile`), and glTF models (GLB, JSON and accessors) through Cook's importer (`tools/CaelithasEngine.Fuzz`) | Nightly `Fuzz` job, crashes become regression tests |
 
 ### Screenshot goldens
 

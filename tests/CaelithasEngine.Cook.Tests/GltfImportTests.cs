@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using CaelithasEngine.Core.Assets;
@@ -86,6 +87,17 @@ public sealed class GltfImportTests
     [InlineData("materials[0].pbrMetallicRoughness.baseColorTexture.index=5", "texture index is 5")]
     [InlineData("textures[0].source=null", "no source image")]
     [InlineData("images[0].mimeType=null", "needs a mimeType")]
+    // A few hundred bytes of JSON asking for 200,000 zero vertices: welded to one vertex, every triangle repeats it and is
+    // dropped before meshoptimizer, which spent minutes on such a fan. With more zeros than a model may hold without
+    // data, it is refused before anything is allocated.
+    [InlineData("meshes[0].primitives[0].attributes={\"POSITION\":0};accessors[0].bufferView=null;accessors[0].count=200000;accessors[3].bufferView=null;accessors[3].count=600000", "no triangles to cook")]
+    [InlineData("meshes[0].primitives[0].attributes={\"POSITION\":0};accessors[0].bufferView=null;accessors[0].count=16777215;accessors[3].bufferView=null;accessors[3].count=16777215", "without a bufferView")]
+    [InlineData("materials[0].pbrMetallicRoughness.baseColorFactor=null", "wrong length")] // a literal null overwrites the default
+    [InlineData("materials[0].emissiveFactor=null", "wrong length")]
+    [InlineData("materials[0].alphaMode=null", "unknown alphaMode")]
+    [InlineData("extensionsUsed=[\"KHR_texture_transform\"];materials[0].pbrMetallicRoughness.baseColorTexture.extensions={\"KHR_texture_transform\":{\"offset\":null}}", "transform of the wrong shape")]
+    [InlineData("extensionsUsed=[\"KHR_texture_transform\"];materials[0].pbrMetallicRoughness.baseColorTexture.extensions={\"KHR_texture_transform\":{\"scale\":null}}", "transform of the wrong shape")]
+    [InlineData("textures[0].sampler=0;samplers=[{\"magFilter\":1}]", "not a glTF value")]
     [InlineData("meshes[0].primitives[0].mode=1", "points or lines")]
     [InlineData("meshes[0].primitives[0].attributes={\"NORMAL\":1}", "no POSITION")]
     [InlineData("accessors[1].componentType=5121;accessors[1].normalized=true", "NORMAL accessor is VEC3 of component type 5121")]
@@ -139,6 +151,42 @@ public sealed class GltfImportTests
         {
             Assert.True(Vector3.Dot(face, vertex.Normal) > 0.999f, $"face {face}, normal {vertex.Normal}");
         }
+    }
+
+    // A fan around one vertex keeps every triangle, but no cooked vertex serves more than 256 corners: the shared vertex
+    // is copied, which keeps meshoptimizer's work linear (it is quadratic in a vertex's triangle count).
+    [Fact]
+    public void Import_FanAroundOneVertex_KeepsEveryTriangleWithBoundedSharing()
+    {
+        const int Ring = 3000;
+        var positions = new float[(Ring + 1) * 3]; // the centre, then the ring
+        for (var i = 1; i <= Ring; i++)
+        {
+            positions[3 * i] = MathF.Cos(i * MathF.Tau / Ring);
+            positions[(3 * i) + 1] = MathF.Sin(i * MathF.Tau / Ring);
+        }
+
+        var bin = MemoryMarshal.AsBytes(positions.AsSpan()).ToArray();
+        var json = GltfModels.Triangle();
+        GltfModels.Set(json, "meshes[0].primitives", "[{\"attributes\":{\"POSITION\":0},\"mode\":6}]");
+        GltfModels.Set(json, "materials", "null");
+        GltfModels.Set(json, "textures", "null");
+        GltfModels.Set(json, "images", "null");
+        GltfModels.Set(json, "buffers", $"[{{\"byteLength\":{bin.Length}}}]");
+        GltfModels.Set(json, "bufferViews", $"[{{\"buffer\":0,\"byteLength\":{bin.Length}}}]");
+        GltfModels.Set(json, "accessors", $"[{{\"bufferView\":0,\"componentType\":5126,\"count\":{Ring + 1},\"type\":\"VEC3\"}}]");
+
+        var (file, header) = GltfModels.Mesh(GltfModels.Import("props/fan.glb", GltfModels.Glb(json, bin)));
+
+        var indices = MeshFile.Indices(file, header);
+        Assert.Equal((Ring - 1) * 3, indices.Length);
+        var uses = new int[header.VertexCount];
+        foreach (var index in indices)
+        {
+            uses[index]++;
+        }
+
+        Assert.InRange(uses.Max(), 1, 256);
     }
 
     // Meshopt-compressed views, EXT_meshopt_compression or its successor KHR_meshopt_compression, decode with

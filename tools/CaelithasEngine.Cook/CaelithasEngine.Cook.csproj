@@ -10,7 +10,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- meshoptimizer (MIT): decodes meshopt-compressed glTF views and optimises cooked meshes. Cook is never shipped. -->
+    <!-- meshoptimizer (MIT): decodes meshopt-compressed glTF views and optimises cooked meshes. Cook is never shipped.
+         Its version is in the cooked bytes: a bump bumps GltfImporter.Version and recooks. -->
     <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
   </ItemGroup>
 

@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using Brutal.MeshOptimizer;
+using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Cook.Gltf;
 
@@ -27,6 +29,12 @@ internal sealed class GltfDocument
 {
     /// <summary>The most elements an accessor may have: 64 Mi.</summary>
     public const int MaxAccessorCount = 1 << 26;
+
+    /// <summary>
+    /// The most elements all accessors without a bufferView may hold together: 2^20. Such an accessor is zeros (plus its
+    /// sparse values), so it costs a model no bytes; this keeps what a few bytes of JSON can make Cook allocate small.
+    /// </summary>
+    public const int MaxElementsWithoutData = 1 << 20;
 
     /// <summary>The most bytes <see cref="Read"/> decodes from data URIs and meshopt views together by default: 1 GiB.</summary>
     public const long DefaultMaxDecodedBytes = 1L << 30;
@@ -552,6 +560,7 @@ internal sealed class GltfDocument
     {
         var accessors = Root.Accessors ?? [];
         var views = Root.BufferViews ?? [];
+        var withoutData = 0L;
         for (var i = 0; i < accessors.Length; i++)
         {
             var a = accessors[i] ?? throw new InvalidDataException($"accessors[{i}] is null.");
@@ -571,6 +580,12 @@ internal sealed class GltfDocument
             if (a.Count < 1 || a.Count > MaxAccessorCount)
             {
                 throw new InvalidDataException($"{what}.count is {a.Count}; it must be 1 to {MaxAccessorCount}.");
+            }
+
+            if (a.BufferView is null && (withoutData += a.Count) > MaxElementsWithoutData)
+            {
+                throw new InvalidDataException(
+                    $"The accessors without a bufferView hold more than {MaxElementsWithoutData} elements once {what} is added; give large accessors their data.");
             }
 
             if (a.Normalized && a.ComponentType is 5125 or 5126)
@@ -808,8 +823,13 @@ internal sealed class GltfDocument
         }
     }
 
+    // An optional vector: absent (null) or of the length with finite values.
     private static bool HasLength(float[]? values, int length) =>
-        values is null || (values.Length == length && Array.TrueForAll(values, float.IsFinite));
+        values is null || IsVector(values, length);
+
+    // A vector with a spec default: null only when the JSON says null, which the spec does not allow.
+    private static bool IsVector([NotNullWhen(true)] float[]? values, int length) =>
+        values is not null && values.Length == length && Array.TrueForAll(values, float.IsFinite);
 
     private void CheckMaterialsAndTextures()
     {
@@ -826,8 +846,8 @@ internal sealed class GltfDocument
             CheckTextureInfo(material.NormalTexture, textures.Length, what);
             CheckTextureInfo(material.OcclusionTexture, textures.Length, what);
             CheckTextureInfo(material.EmissiveTexture, textures.Length, what);
-            if ((pbr is not null && (!HasLength(pbr.BaseColorFactor, 4) || !float.IsFinite(pbr.MetallicFactor) || !float.IsFinite(pbr.RoughnessFactor)))
-                || !HasLength(material.EmissiveFactor, 3)
+            if ((pbr is not null && (!IsVector(pbr.BaseColorFactor, 4) || !float.IsFinite(pbr.MetallicFactor) || !float.IsFinite(pbr.RoughnessFactor)))
+                || !IsVector(material.EmissiveFactor, 3)
                 || material.AlphaMode is not ("OPAQUE" or "MASK" or "BLEND")
                 || !float.IsFinite(material.AlphaCutoff)
                 || material.Extensions?.EmissiveStrength is { EmissiveStrength: var strength } && !(strength >= 0 && float.IsFinite(strength)))
@@ -859,9 +879,15 @@ internal sealed class GltfDocument
             }
         }
 
-        if (Array.IndexOf(Root.Samplers ?? [], null) is var nullSampler and >= 0)
+        var samplers = Root.Samplers ?? [];
+        for (var i = 0; i < samplers.Length; i++)
         {
-            throw new InvalidDataException($"samplers[{nullSampler}] is null.");
+            var sampler = samplers[i] ?? throw new InvalidDataException($"samplers[{i}] is null.");
+            if (!MeshFile.IsValidSampler(sampler.MagFilter, sampler.MinFilter, sampler.WrapS, sampler.WrapT))
+            {
+                throw new InvalidDataException(
+                    $"samplers[{i}] has magFilter {sampler.MagFilter}, minFilter {sampler.MinFilter}, wrapS {sampler.WrapS} and wrapT {sampler.WrapT}; one is not a glTF value.");
+            }
         }
 
         for (var i = 0; i < images.Length; i++)
@@ -893,7 +919,7 @@ internal sealed class GltfDocument
         var transform = info.Extensions?.TextureTransform;
         var texCoord = transform?.TexCoord ?? info.TexCoord;
         if (texCoord < 0 || !float.IsFinite(info.Scale) || !float.IsFinite(info.Strength)
-            || (transform is not null && (!HasLength(transform.Offset, 2) || !HasLength(transform.Scale, 2) || !float.IsFinite(transform.Rotation))))
+            || (transform is not null && (!IsVector(transform.Offset, 2) || !IsVector(transform.Scale, 2) || !float.IsFinite(transform.Rotation))))
         {
             throw new InvalidDataException($"{what} has a texture with a negative texCoord or a transform of the wrong shape.");
         }
