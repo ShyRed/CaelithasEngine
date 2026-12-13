@@ -12,6 +12,10 @@ public sealed record AssetOptions
     /// <summary>The loose Asset folder, searched before the Assets packages embed. Defaults to <c>assets</c> beside the executable.</summary>
     public string AssetsDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "assets");
 
+    /// <summary>The folder of shipped Packs: every <c>*.cpack</c> in it is searched after the loose folder, in ordinal name order. Defaults to <c>packs</c> beside the executable.</summary>
+    /// <remarks>A missing folder means no Packs. A damaged Pack fails the start, naming the file (<see cref="PackSource"/>).</remarks>
+    public string PacksDirectory { get; init; } = Path.Combine(AppContext.BaseDirectory, "packs");
+
     /// <summary>The Asset Cache folder. Defaults to <see cref="AssetCache.DefaultDirectory"/> for <see cref="GameName"/>.</summary>
     public string? CacheDirectory { get; init; }
 }
@@ -24,7 +28,7 @@ public sealed record AssetCacheSettings
     public long BudgetBytes { get; init; } = 2L << 30;
 }
 
-/// <summary>Gives the app an <see cref="AssetLibrary"/>, <c>game.Assets</c>, over the loose folder and an <see cref="AssetCache"/>.</summary>
+/// <summary>Gives the app an <see cref="AssetLibrary"/>, <c>game.Assets</c>, over the loose folder, the shipped Packs and an <see cref="AssetCache"/>.</summary>
 /// <remarks>
 /// Added by <c>UseAssets()</c>. The command line picks the cache mode: <c>--no-cache</c> or <c>--rebuild-cache</c>
 /// (<see cref="AssetCache.ModeFromArgs"/>). The cache is swept on a Streaming worker at start and every 10 minutes.
@@ -60,9 +64,41 @@ public sealed partial class AssetsFeature(AssetOptions options) : Feature
             game.Logging.CreateLogger("CaelithasEngine.AssetCache"),
             game.Time);
         var library = new AssetLibrary([new LooseFileSource(options.AssetsDirectory)], cache, logger);
+        try
+        {
+            AddPacks(library, options.PacksDirectory, logger);
+        }
+        catch
+        {
+            library.Dispose();
+            throw;
+        }
+
         library.SweepCacheEvery(game.Time, SweepInterval);
         game.Services.Add(library);
     }
+
+    // Every Pack in the folder, in ordinal name order, owned by the library so they close with it.
+    private static void AddPacks(AssetLibrary library, string folder, ILogger logger)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        var paths = Directory.GetFiles(folder, "*.cpack");
+        Array.Sort(paths, StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            var pack = new PackSource(path);
+            library.Own(pack);
+            library.AddSource(pack);
+            LogPack(logger, path, pack.Count);
+        }
+    }
+
+    [LoggerMessage(2, LogLevel.Information, "Reading Assets from the Pack {Path} ({Count} Assets)")]
+    private static partial void LogPack(ILogger logger, string path, int count);
 
     [LoggerMessage(1, LogLevel.Warning, "AssetCacheSettings.BudgetBytes is {Value}, but must be above zero; using {Default}")]
     private static partial void LogBadBudget(ILogger logger, long value, long @default);

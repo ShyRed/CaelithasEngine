@@ -56,6 +56,13 @@ public sealed class PackSourceTests : IDisposable
                     pack.Read(entry, content.Length / 4, middle);
                     Assert.Equal(content.AsSpan(content.Length / 4, middle.Length).ToArray(), middle);
                 }
+
+                // Opened, any entry reads in ranges as loaders stream it; a stored one from its place in the file.
+                Assert.True(((IAssetSource)pack).TryOpen(AssetName.Parse(name), out var reader));
+                var tail = new byte[content.Length - (content.Length / 3)];
+                reader.Read(content.Length / 3, tail);
+                Assert.Equal(content.AsSpan(content.Length / 3).ToArray(), tail);
+                Assert.Equal((content.Length, entry.Offset), (reader.Length, reader.Position));
             }
 
             Assert.False(pack.TryRead(AssetName.Parse("folder9/missing.bin"), out _));

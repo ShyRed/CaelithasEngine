@@ -46,6 +46,7 @@ public sealed partial class AssetLibrary : IDisposable
     private readonly Dictionary<Type, object> _loaders = [];
     private readonly Dictionary<string, IAssetWork> _loads = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<IAssetWork> _finished = new();
+    private readonly List<IDisposable> _owned = [];
     private IAssetSource[] _sources;
     private ITimer? _sweeps;
     private int _pending;
@@ -183,12 +184,21 @@ public sealed partial class AssetLibrary : IDisposable
         _workers.Enqueue(work);
     }
 
-    /// <summary>Finishes the queued loads and stops the Streaming workers.</summary>
+    /// <summary>Finishes the queued loads, stops the Streaming workers and closes the Packs <c>UseAssets()</c> opened.</summary>
     public void Dispose()
     {
         _sweeps?.Dispose();
         _workers.Dispose();
+        foreach (var owned in _owned)
+        {
+            owned.Dispose();
+        }
+
+        _owned.Clear();
     }
+
+    // Closes a source with the library, such as a Pack the Assets Feature opened.
+    internal void Own(IDisposable source) => _owned.Add(source);
 
     // Sweeps the cache on a Streaming worker now and every interval, so it keeps within its budget.
     internal void SweepCacheEvery(TimeProvider time, TimeSpan interval)

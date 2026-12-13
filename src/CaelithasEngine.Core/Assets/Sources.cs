@@ -19,6 +19,14 @@ public interface IAssetSource
 
     /// <summary>Every Asset this source has, in no particular order.</summary>
     IEnumerable<AssetName> List();
+
+    /// <summary>Opens the Asset for reads a range at a time, or returns false when this source doesn't have it.</summary>
+    /// <remarks>By default reads the whole Asset with <see cref="TryRead"/>. A <see cref="PackSource"/> reads a stored entry from its mapped file instead.</remarks>
+    bool TryOpen(AssetName name, [NotNullWhen(true)] out AssetReader? reader)
+    {
+        reader = TryRead(name, out var bytes) ? new MemoryAssetReader(bytes) : null;
+        return reader is not null;
+    }
 }
 
 /// <summary>An <see cref="IAssetSource"/> over a folder of loose files: <c>props/barrel.glb</c> is <c>folder/props/barrel.glb</c>.</summary>
