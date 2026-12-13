@@ -12,7 +12,7 @@ public sealed class CookTests : IDisposable
     public CookTests()
     {
         Directory.CreateDirectory(Sources);
-        AddSource("textures/bark.png", "a png, stored as it is");
+        AddSource("fonts/bark.ttf", "a font, compressed with zstd");
         AddSource("props/crate.glb", "a glb, compressed with zstd");
     }
 
@@ -35,8 +35,8 @@ public sealed class CookTests : IDisposable
         {
             Assert.True(pack.TryFind(AssetName.Parse("props/crate.glb"), out var crate));
             Assert.Equal(PackCompression.Zstandard, crate.Compression);
-            Assert.True(pack.TryRead(AssetName.Parse("textures/bark.png"), out var bark));
-            Assert.Equal("a png, stored as it is", Encoding.UTF8.GetString(bark));
+            Assert.True(pack.TryRead(AssetName.Parse("fonts/bark.ttf"), out var bark));
+            Assert.Equal("a font, compressed with zstd", Encoding.UTF8.GetString(bark));
         }
 
         (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
@@ -55,17 +55,17 @@ public sealed class CookTests : IDisposable
     [Theory]
     [InlineData("nothing", "Up to date: 2 sources match cook.lock.json and")]
     [InlineData("lfs pointer", "Up to date: 2 sources match cook.lock.json and")]
-    [InlineData("content", "textures/bark.png: stale, its content changed")]
-    [InlineData("importer version", "textures/bark.png: stale, its importer changed from copy 1 to copy 2")]
+    [InlineData("content", "fonts/bark.ttf: stale, its content changed")]
+    [InlineData("importer version", "fonts/bark.ttf: stale, its importer changed from copy 1 to copy 2")]
     [InlineData("new source", "audio/wind.ogg: not cooked yet")]
     [InlineData("no provenance", "audio/wind.ogg: has no Provenance entry in provenance.json")]
     [InlineData("removed source", "props/crate.glb: cooked, but the source is gone")]
     [InlineData("pack", "game.cpack: stale, holds 1 Assets where cook.lock.json lists 2")]
-    [InlineData("pack entry", "game.cpack: stale, textures/bark.png differs from cook.lock.json in its content, length or compression")]
-    [InlineData("settings", "textures/bark.png: stale, its settings changed from 'stored' to 'stored fast'")]
-    [InlineData("damaged lfs pointer", "textures/bark.png: a damaged Git LFS pointer")]
-    [InlineData("no importer", "textures/bark.png: no importer takes this extension")]
-    [InlineData("lock duplicate", "cook.lock.json: lists props/crate.glb twice")]
+    [InlineData("pack entry", "game.cpack: stale, fonts/bark.ttf differs from cook.lock.json in its content, length or compression")]
+    [InlineData("settings", "fonts/bark.ttf: stale, its settings changed from 'zstandard' to 'zstandard fast'")]
+    [InlineData("damaged lfs pointer", "fonts/bark.ttf: a damaged Git LFS pointer")]
+    [InlineData("no importer", "fonts/bark.ttf: no importer takes this extension")]
+    [InlineData("lock duplicate", "cook.lock.json: lists fonts/bark.ttf twice")]
     [InlineData("lock null sources", "cook.lock.json is not valid")]
     [InlineData("provenance null path", "provenance.json is not valid")]
     public void Check_AfterCook_FailsOnlyOnStaleLockOrPackOrMissingProvenance(string change, string expected)
@@ -76,16 +76,16 @@ public sealed class CookTests : IDisposable
         switch (change)
         {
             case "lfs pointer":
-                var bark = Path.Combine(Sources, "textures", "bark.png");
+                var bark = Path.Combine(Sources, "fonts", "bark.ttf");
                 var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(bark)));
-                File.WriteAllText(bark, $"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize 22\n");
+                File.WriteAllText(bark, $"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize {new FileInfo(bark).Length}\n");
                 break;
             case "content":
-                File.AppendAllText(Path.Combine(Sources, "textures", "bark.png"), "!");
+                File.AppendAllText(Path.Combine(Sources, "fonts", "bark.ttf"), "!");
                 break;
             case "damaged lfs pointer":
                 File.WriteAllText(
-                    Path.Combine(Sources, "textures", "bark.png"),
+                    Path.Combine(Sources, "fonts", "bark.ttf"),
                     "version https://git-lfs.github.com/spec/v1\noid sha256:" + new string('z', 64) + "\nsize 22\n");
                 break;
             case "importer version":
@@ -125,7 +125,7 @@ public sealed class CookTests : IDisposable
                     writer.Add(AssetName.Parse("props/crate.glb"), "a glb, compressed with zstd"u8, PackCompression.Zstandard);
                     if (change == "pack entry")
                     {
-                        writer.Add(AssetName.Parse("textures/bark.png"), "another png"u8, PackCompression.Stored);
+                        writer.Add(AssetName.Parse("fonts/bark.ttf"), "another font"u8, PackCompression.Zstandard);
                     }
 
                     writer.Finish();
@@ -147,18 +147,88 @@ public sealed class CookTests : IDisposable
         Assert.Equal(lockBefore, File.ReadAllBytes(Path.Combine(Sources, "cook.lock.json")));
     }
 
+    // Images cook to KTX2 and Ogg Vorbis sounds go in unchanged; the Cook Lock records what each became, also when
+    // the second run takes them from the Asset Cache. cook.settings.json overrides what a texture's name says.
+    [Fact]
+    public void Cook_ImagesAndSound_RecordWhatEachBecameInTheLockAlsoFromTheCache()
+    {
+        AddSource("textures/colour_64.png", TextureImporterTests.Fixture("colour_64.png"));
+        AddSource("textures/cliff.png", TextureImporterTests.Fixture("rock_nor_gl_64.png"));
+        AddSource("audio/tone.ogg", OggFixture("stereo-44100.ogg"));
+        File.WriteAllText(Path.Combine(Sources, "cook.settings.json"), """{ "options": { "textures/cliff.png": "normal" } }""");
+
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.True(code == 0, output);
+        using (var pack = new PackSource(Pack))
+        {
+            Assert.True(pack.TryFind(AssetName.Parse("textures/colour_64.png.ktx2"), out var texture));
+            Assert.Equal(PackCompression.Stored, texture.Compression);
+            Assert.True(pack.TryFind(AssetName.Parse("audio/tone.ogg"), out var sound));
+            Assert.Equal(PackCompression.Stored, sound.Compression);
+        }
+
+        var lockText = File.ReadAllText(Path.Combine(Sources, "cook.lock.json"));
+        Assert.Contains("\"info\": \"Bc7Srgb, 64 x 64, 7 levels\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"settings\": \"normal bc5 renormalised-box-mips\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"info\": \"Bc5Unorm, 64 x 64, 7 levels\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"info\": \"Vorbis, stereo, 44100 Hz, 22050 frames\"", lockText, StringComparison.Ordinal);
+
+        (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.True(code == 0, output);
+        Assert.Contains("0 imported, 5 from the Asset Cache", output, StringComparison.Ordinal);
+        Assert.Equal(lockText, File.ReadAllText(Path.Combine(Sources, "cook.lock.json")));
+    }
+
+    // A source its importer can't read, or an option it doesn't take, fails the cook naming it and why, and nothing is
+    // written.
+    [Theory]
+    [InlineData("textures/bark.png", "not an image", "textures/bark.png: the texture importer refused it: stb_image can't read it")]
+    [InlineData("textures/wide.png", "too wide", "textures/wide.png: the texture importer refused it: it is 65536 x 1; a texture side is at most 32768")]
+    [InlineData("audio/wind.ogg", "not a sound", "audio/wind.ogg: the ogg importer refused it: No Ogg capture pattern")]
+    [InlineData("audio/cut.ogg", "cut", "audio/cut.ogg: the ogg importer refused it: The page at byte")]
+    [InlineData("audio/bad.ogg", "bad setup", "audio/bad.ogg: the ogg importer refused it: It does not decode")]
+    [InlineData("textures/bark.png", "option sideways", "textures/bark.png: its option in cook.settings.json is refused: 'sideways' is not a texture kind")]
+    [InlineData("audio/wind.ogg", "option normal", "audio/wind.ogg: its option in cook.settings.json is refused: the ogg importer takes no options")]
+    [InlineData("textures/bark.png", "option elsewhere", "textures/gone.png: cook.settings.json gives it an option, but it is not a source")]
+    public void Cook_DamagedSourceOrOption_IsRefusedNamingWhy(string name, string content, string expected)
+    {
+        var bytes = content switch
+        {
+            "cut" => OggFixture("mono-22050.ogg")[..3000],
+            "bad setup" => OggFixture("mono-22050-bad-setup.ogg"),
+            "too wide" => TextureImporterTests.Fixture("wide_65536x1.png"),
+            _ when content.StartsWith("option", StringComparison.Ordinal) && name.EndsWith(".png", StringComparison.Ordinal) => TextureImporterTests.Fixture("colour_64.png"),
+            _ when content.StartsWith("option", StringComparison.Ordinal) => OggFixture("mono-22050.ogg"),
+            _ => Encoding.UTF8.GetBytes(content),
+        };
+        AddSource(name, bytes);
+        if (content.StartsWith("option", StringComparison.Ordinal))
+        {
+            var (path, option) = content == "option elsewhere" ? ("textures/gone.png", "normal") : (name, content["option ".Length..]);
+            File.WriteAllText(Path.Combine(Sources, "cook.settings.json"), $$"""{ "options": { "{{path}}": "{{option}}" } }""");
+        }
+
+        var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.Equal(1, code);
+        Assert.Contains(expected, output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Pack));
+    }
+
     // Cooking needs the content: a Git LFS pointer is refused with what to do, and nothing is written.
     [Fact]
     public void Cook_LfsPointer_IsRefusedAndWritesNothing()
     {
         File.WriteAllText(
-            Path.Combine(Sources, "textures", "bark.png"),
+            Path.Combine(Sources, "fonts", "bark.ttf"),
             "version https://git-lfs.github.com/spec/v1\noid sha256:" + new string('a', 64) + "\nsize 22\n");
 
         var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
 
         Assert.Equal(1, code);
-        Assert.Contains("textures/bark.png: is a Git LFS pointer. Run 'git lfs pull' first", output, StringComparison.Ordinal);
+        Assert.Contains("fonts/bark.ttf: is a Git LFS pointer. Run 'git lfs pull' first", output, StringComparison.Ordinal);
         Assert.False(File.Exists(Pack));
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
     }
@@ -178,11 +248,15 @@ public sealed class CookTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
     }
 
-    private void AddSource(string name, string content, bool withProvenance = true)
+    private static byte[] OggFixture(string file) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "ogg", file));
+
+    private void AddSource(string name, string content, bool withProvenance = true) => AddSource(name, Encoding.UTF8.GetBytes(content), withProvenance);
+
+    private void AddSource(string name, byte[] content, bool withProvenance = true)
     {
         var path = Path.Combine(Sources, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content);
+        File.WriteAllBytes(path, content);
         if (withProvenance)
         {
             _provenance.Add(name);

@@ -14,10 +14,11 @@ namespace CaelithasEngine.Cook;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A source is every file in the folder except files named <c>provenance*</c> or <c>cook.lock.json</c> at any depth, as
-/// <c>NoticeTests</c> skips them, and the licence texts the root <c>provenance.json</c> lists (kind <c>licence</c>,
+/// A source is every file in the folder except files named <c>provenance*</c>, <c>cook.lock.json</c> or
+/// <c>cook.settings.json</c> at any depth, as <c>NoticeTests</c> skips them, and the licence texts the root <c>provenance.json</c> lists (kind <c>licence</c>,
 /// which ship as notices). The Pack must be outside the folder. Each source needs a Provenance entry and an importer
-/// for its extension. Its import is keyed in the Asset Cache by the importer's id and version, its Asset name, the
+/// for its extension. The root <c>cook.settings.json</c> may give a source an importer option, such as a texture's kind.
+/// Its import is keyed in the Asset Cache by the importer's id and version, its Asset name, the
 /// importer's settings and the SHA-256 of its content, so an unchanged source is never imported twice.
 /// </para>
 /// <para>
@@ -48,7 +49,7 @@ public static class CookCommand
     private const int BadUsage = 2;
 
     // The layout of an import's Asset Cache entry (WriteEntry); bump it when that layout changes, so old entries miss.
-    private const int EntryFormatVersion = 1;
+    private const int EntryFormatVersion = 2;
 
     /// <summary>Runs Cook with <paramref name="args"/>, writing what it does and every problem to <paramref name="output"/>.</summary>
     /// <param name="args">The source folder, then the options in <see cref="Usage"/>.</param>
@@ -121,7 +122,7 @@ public static class CookCommand
                 var importOutput = new ImportOutput();
                 try
                 {
-                    source.Importer.Import(new ImportSource(source.Name, source.Content), importOutput);
+                    source.Importer.Import(new ImportSource(source.Name, source.Content, source.Settings), importOutput);
                 }
                 catch (InvalidDataException exception)
                 {
@@ -270,6 +271,9 @@ public static class CookCommand
             }
         }
 
+        var optionsPath = Path.Combine(folder, CookSettingsFile.FileName);
+        var options = (File.Exists(optionsPath) ? SourceFiles.ReadJson(optionsPath, CookJson.Default.CookSettingsFile)?.Options : null)
+            ?? new Dictionary<string, string>();
         var sources = new List<Source>();
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(folder, file).Replace('\\', '/'))
@@ -309,20 +313,38 @@ public static class CookCommand
                 continue;
             }
 
-            var settings = importer.Settings(name);
+            string settings;
+            try
+            {
+                settings = options.TryGetValue(path, out var option) ? importer.Settings(name, option) : importer.Settings(name);
+            }
+            catch (InvalidDataException exception)
+            {
+                problems.Add($"{path}: its option in {CookSettingsFile.FileName} is refused: {exception.Message}");
+                continue;
+            }
+
             using var key = new AssetCacheKeyBuilder(AssetCacheSection.Imported, importer.Id, importer.Version);
             key.Add(EntryFormatVersion).Add(name.Value).Add(settings).AddBytes(Convert.FromHexString(sha256));
             sources.Add(new Source(name, sha256, read.Content, importer, settings, key.Build()));
         }
 
+        foreach (var path in options.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!present.Contains(path))
+            {
+                problems.Add($"{path}: {CookSettingsFile.FileName} gives it an option, but it is not a source");
+            }
+        }
+
         return sources;
     }
 
-    // Provenance files and Cook Locks at any depth are Cook's own, as NoticeTests treats them; only the root's are read.
+    // Provenance files, Cook Locks and Cook settings at any depth are Cook's own, as NoticeTests treats them; only the root's are read.
     private static bool IsCookFile(string path)
     {
         var name = path[(path.LastIndexOf('/') + 1)..];
-        return name.StartsWith("provenance", StringComparison.Ordinal) || name == CookLock.FileName;
+        return name.StartsWith("provenance", StringComparison.Ordinal) || name is CookLock.FileName or CookSettingsFile.FileName;
     }
 
     private static bool WritePack(string path, IEnumerable<CookedAsset> assets)
@@ -398,13 +420,14 @@ public static class CookCommand
         asset.Name.Value,
         CompressionText(asset.Compression),
         asset.Content.Length,
-        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))));
+        HashText(BinaryPrimitives.ReadUInt128LittleEndian(SHA256.HashData(asset.Content))),
+        asset.Info);
 
     private static string CompressionText(PackCompression compression) => compression == PackCompression.Stored ? "stored" : "zstandard";
 
     private static string HashText(UInt128 hash) => hash.ToString("x32", CultureInfo.InvariantCulture);
 
-    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length and bytes.
+    // An Asset Cache entry of an import: the count, then each Asset's name, compression, length, bytes and info (empty for none).
     private static byte[] WriteEntry(IReadOnlyList<CookedAsset> assets)
     {
         using var stream = new MemoryStream();
@@ -417,6 +440,7 @@ public static class CookCommand
                 writer.Write((byte)asset.Compression);
                 writer.Write(asset.Content.Length);
                 writer.Write(asset.Content);
+                writer.Write(asset.Info ?? string.Empty);
             }
         }
 
@@ -448,7 +472,8 @@ public static class CookCommand
                     return false;
                 }
 
-                list.Add(new CookedAsset(assetName, content, compression));
+                var info = reader.ReadString();
+                list.Add(new CookedAsset(assetName, content, compression, info.Length == 0 ? null : info));
             }
 
             return reader.BaseStream.Position == entry.Length;

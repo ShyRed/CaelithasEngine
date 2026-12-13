@@ -2,6 +2,45 @@
   "version": 2,
   "dependencies": {
     "net11.0": {
+      "Ahwoo.BRUTAL.Ktx": {
+        "type": "Direct",
+        "requested": "[2026.10.2, )",
+        "resolved": "2026.10.2",
+        "contentHash": "xUXO3XcdJOhfvjWM5gbgR9EzE3mYsPZTIke7wdBjoOcmB6db5uzfPMRDOqdF6y1paq0BzLYX7AS2ictweb12cw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Ktx.Native": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2"
+        }
+      },
+      "Ahwoo.BRUTAL.Stb": {
+        "type": "Direct",
+        "requested": "[2026.10.3, )",
+        "resolved": "2026.10.3",
+        "contentHash": "+yI/jhThN7g5rKXDBN6wqhg2NCYvd28QxjLMbnSRsqxXR7Pt6vNMrkjKra/vpBawfFPvxkWQullMgpC/Q51sOw==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Stb.Native": "2026.10.3",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2"
+        }
+      },
+      "NVorbis": {
+        "type": "Direct",
+        "requested": "[0.10.5, )",
+        "resolved": "0.10.5",
+        "contentHash": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw=="
+      },
+      "Ahwoo.BRUTAL.Ktx.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "/QXqaaVhV2hXZQPvWIFhSY4ICwPEtNWSfe2ooPyrlCg23a7oZepNFO5/ccqTgzMlw2U95C0odV88lddjbBTQCg=="
+      },
+      "Ahwoo.BRUTAL.Stb.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.3",
+        "contentHash": "YVmNOHa8pnQqfI7HBHuBWTIrIafK2Ctllnkssi2ZinAX3L/JDyZHYBiur4sPDM+cW+A2LTbOseGC6rQ63E6Jmw=="
+      },
       "Arch.LowLevel": {
         "type": "Transitive",
         "resolved": "1.1.5",

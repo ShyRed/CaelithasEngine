@@ -3,7 +3,7 @@ using CsCheck;
 
 namespace CaelithasEngine.Core.Tests.Assets;
 
-// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack and KTX2 targets. A parser
+// The in-process half of the nightly Fuzz job: random damage to the seed files of its pack, KTX2 and Ogg targets. A parser
 // of bytes from disk reports damage (InvalidDataException from a pack, a problem string from KTX2) and nothing else
 // escapes it. A crash AFL++ finds becomes a regression test at the highest seam it shows at, such as a row of
 // PackSourceTests or Ktx2FileTests.
@@ -62,6 +62,15 @@ public sealed class ParserFuzzTests : IDisposable
                 }
             }
         }, iter: 2000);
+    }
+
+    [Theory]
+    [InlineData("mono-22050.ogg")]
+    [InlineData("stereo-44100.ogg")]
+    public void ReadOgg_RandomDamage_ReadsOrRefusesWithoutThrowing(string file)
+    {
+        var seed = OggVorbisFileTests.Fixture(file);
+        Damage.Sample(damage => { OggVorbisFile.TryReadInfo(Damaged(seed, damage), out _, out _); }, iter: 2000);
     }
 
     private static byte[] Damaged(byte[] seed, ((int Position, byte Value)[] Changes, int Cut) damage)

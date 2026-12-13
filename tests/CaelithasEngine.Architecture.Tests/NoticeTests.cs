@@ -109,8 +109,8 @@ public sealed class NoticeTests
         var folder = Path.Combine(Repository.Root, assetFolder);
         var assets = Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
             .Where(f => !Path.GetFileName(f).StartsWith("provenance", StringComparison.Ordinal))
-            // Cook's record of what it cooked from the folder (docs/design/asset-cook.md), not an Asset.
-            .Where(f => Path.GetFileName(f) != "cook.lock.json")
+            // Cook's record of what it cooked from the folder and its per-source options (docs/design/asset-cook.md), not Assets.
+            .Where(f => Path.GetFileName(f) is not ("cook.lock.json" or "cook.settings.json"))
             .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))
             .ToArray();
         var provenance = Repository.ReadProvenanceIn(folder);

@@ -4,16 +4,17 @@
     {
       "path": "audio/scroll_003.ogg",
       "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
-      "importer": "copy",
+      "importer": "ogg",
       "importerVersion": 1,
       "settings": "stored",
-      "key": "ea03ae4b6232e45ca070f37be23088ac",
+      "key": "4826570f9202a1526710dab459174d8b",
       "outputs": [
         {
           "name": "audio/scroll_003.ogg",
           "compression": "stored",
           "length": 29488,
-          "hash": "23c2d103d30b1d14d7737ce3a6cafec2"
+          "hash": "23c2d103d30b1d14d7737ce3a6cafec2",
+          "info": "Vorbis, mono, 44100 Hz, 44101 frames"
         }
       ]
     },
@@ -23,7 +24,7 @@
       "importer": "copy",
       "importerVersion": 1,
       "settings": "zstandard",
-      "key": "88fa6993d1947e4c22dccf17310c69f8",
+      "key": "59323cbc7ab1448afba48ca902a09ebf",
       "outputs": [
         {
           "name": "props/avocado/avocado.glb",
@@ -36,96 +37,102 @@
     {
       "path": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
       "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "5d8e3d22f06a7d31bb8938bce0d63b07",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "colour bc7-srgb box-mips",
+      "key": "c716fa5d6c80db987ab5e612c976c45d",
       "outputs": [
         {
-          "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
+          "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 666655,
-          "hash": "dde745adba4d0e43010f0dfe1b04b857"
+          "length": 1323465,
+          "hash": "979b3b9c2c2c146b83c882277ea60fbf",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
         }
       ]
     },
     {
       "path": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
       "sha256": "1aa3e23bff453f152e089b9f83aa36b4901651e019f7e2ca01d5331a9bbbda78",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "d13e2e77ad97d0aa35dbf5bce5c065d4",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "normal bc5 renormalised-box-mips",
+      "key": "6ebbc3a74dc703ac6d307e194c887be8",
       "outputs": [
         {
-          "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
+          "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 904956,
-          "hash": "b436aa839f9b082e153f45ff3be2a31a"
+          "length": 1383067,
+          "hash": "860d4409b9521ee815ca175ceb7c080c",
+          "info": "Bc5Unorm, 1024 x 1024, 11 levels"
         }
       ]
     },
     {
       "path": "terrain/brown-mud/brown_mud_diff_1k.jpg",
       "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "c623f5b7144ddf1ba5a37cb47c675dd5",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "colour bc7-srgb box-mips",
+      "key": "f75abfc80e9f6d88574be15a06fd429e",
       "outputs": [
         {
-          "name": "terrain/brown-mud/brown_mud_diff_1k.jpg",
+          "name": "terrain/brown-mud/brown_mud_diff_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 501955,
-          "hash": "cb22b243837318b0a3109f895c133fdf"
+          "length": 1080486,
+          "hash": "69159b40a3ac8ae3fc85d5045db1e78a",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
         }
       ]
     },
     {
       "path": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
       "sha256": "ac517ca39eb507ae0f27e2b3db431c60888f9b5c3c52bec49d2c0775da0920cb",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "b51341e6dfa65b105bb37c048680d7b1",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "normal bc5 renormalised-box-mips",
+      "key": "f327f9ad59d52b62d10156efde04137a",
       "outputs": [
         {
-          "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
+          "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 1011780,
-          "hash": "601c43dbb3e2270fae07b59ea37c51ac"
+          "length": 1391598,
+          "hash": "f16a01de7832241feb6545c1bd96585e",
+          "info": "Bc5Unorm, 1024 x 1024, 11 levels"
         }
       ]
     },
     {
       "path": "terrain/rock-face/rock_face_diff_1k.jpg",
       "sha256": "cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "b12b178696afde25faf679b16cb9df27",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "colour bc7-srgb box-mips",
+      "key": "4b0eace4138e607b6458778c0a2f10da",
       "outputs": [
         {
-          "name": "terrain/rock-face/rock_face_diff_1k.jpg",
+          "name": "terrain/rock-face/rock_face_diff_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 732721,
-          "hash": "327e245e6f19efbd6412161705b5e4cc"
+          "length": 1174065,
+          "hash": "26808bccff350b24b6c8e8601e321bae",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
         }
       ]
     },
     {
       "path": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
       "sha256": "e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef",
-      "importer": "copy",
-      "importerVersion": 1,
-      "settings": "stored",
-      "key": "4dfd1e1f8a45dc5c9cf11652e52c6bef",
+      "importer": "texture",
+      "importerVersion": 2,
+      "settings": "normal bc5 renormalised-box-mips",
+      "key": "6d27f8815b45e982999364960ae733b9",
       "outputs": [
         {
-          "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
+          "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg.ktx2",
           "compression": "stored",
-          "length": 1139857,
-          "hash": "2617feb8a71be0a7acb6c886122e68e2"
+          "length": 1377785,
+          "hash": "0a52f0389183f920319173b9c531bfd0",
+          "info": "Bc5Unorm, 1024 x 1024, 11 levels"
         }
       ]
     }

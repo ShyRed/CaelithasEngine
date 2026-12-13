@@ -1,5 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <!-- Source images the texture importer's goldens cook (Assets/textures/README.md), read from the output folder. -->
+  <ItemGroup>
+    <None Include="Assets/textures/*.png;Assets/textures/*.jpg;Assets/textures/*.hdr" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Ogg Vorbis fixtures of Core's parser tests (tests/CaelithasEngine.Core.Tests/Assets/ogg/README.md). -->
+    <None Include="../CaelithasEngine.Core.Tests/Assets/ogg/*.ogg" Link="Assets/ogg/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

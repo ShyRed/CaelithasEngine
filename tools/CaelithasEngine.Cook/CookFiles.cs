@@ -38,13 +38,24 @@ internal sealed record CookLockSource(
 /// <param name="Compression">How the Pack stores it.</param>
 /// <param name="Length">Its length in bytes, uncompressed.</param>
 /// <param name="Hash">Its Pack entry hash: 128 bits of its SHA-256, 32 hex digits.</param>
-internal sealed record CookLockOutput(string Name, string Compression, long Length, string Hash);
+/// <param name="Info">What its importer reports about it, such as a texture's format and size or a sound's channel layout and length; left out when none.</param>
+internal sealed record CookLockOutput(
+    string Name, string Compression, long Length, string Hash, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Info = null);
 
 /// <summary>The fields of a <c>provenance.json</c> that Cook reads.</summary>
 internal sealed record ProvenanceFile(IReadOnlyList<ProvenanceFileEntry> Files);
 
 /// <summary>One Provenance entry: Cook needs only its path and kind.</summary>
 internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
+
+/// <summary>
+/// <c>cook.settings.json</c>, beside the sources: an importer option per source path, such as <c>normal</c> for a
+/// texture whose name doesn't say it is a normal map.
+/// </summary>
+internal sealed record CookSettingsFile(IReadOnlyDictionary<string, string>? Options = null)
+{
+    public const string FileName = "cook.settings.json";
+}
 
 [JsonSourceGenerationOptions(
     RespectNullableAnnotations = true,
@@ -56,6 +67,7 @@ internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(CookLock))]
 [JsonSerializable(typeof(ProvenanceFile))]
+[JsonSerializable(typeof(CookSettingsFile))]
 internal sealed partial class CookJson : JsonSerializerContext;
 
 /// <summary>A source as read: its SHA-256 and content, or for a Git LFS pointer the SHA-256 alone, or a problem.</summary>

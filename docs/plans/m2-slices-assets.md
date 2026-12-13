@@ -72,19 +72,10 @@ Status: slices 7, 8a and 8b done · Slices 7 to 11 (with 8a and 8b) of the [M2 p
 
 ### 9. Texture and Ogg import
 
-- Texture importer (in `Cook`):
-  - PNG, JPEG and Radiance HDR through BRUTAL.Stb;
-  - deterministic mips, sRGB-aware;
-  - BC7 for colour, BC5 for normals and BC6H for HDR, with the encoder slice 1c picked;
-  - output as KTX2 with zstd.
-- `KHR_texture_basisu` sources are transcoded to BC7 here, never at load.
-- Ogg Vorbis is imported unchanged. The importer validates the stream with the decoder slice 1c picked, inside `Cook` only, and writes its length and channel layout to the metadata. The run-time decoder waits for M6.
-- A SharpFuzz target for the Ogg page and header parser.
-- Measured:
-  - importer golden hashes;
-  - PSNR floors per format;
-  - import time per megapixel.
-- Research first: sRGB-correct mip filtering (box against Kaiser); normal-map mips that keep length; BC6H encoders and their licences.
+- Texture importer in `Cook`: PNG, JPEG and Radiance HDR through BRUTAL.Stb; deterministic, sRGB-aware mips; BC7 colour, BC5 normals, BC6H HDR with slice 1c's encoder; KTX2 with zstd. `KHR_texture_basisu` sources become BC7 here, never at load.
+- Ogg Vorbis imported unchanged, validated by slice 1c's decoder in `Cook` only, its length and channel layout in the metadata. A SharpFuzz target for the Ogg page and header parser.
+- Measured: importer golden hashes; PSNR floors per format; import time per megapixel. Research first: sRGB mip filtering (box against Kaiser); normal mips that keep length; BC6H encoders and licences.
+- **Result:** `texture` and `ogg` importers, Core's `OggVorbisFile`, the `ogg` fuzz target and the Cook Lock's `info`. Decisions, PSNR and times: [asset-cook.md](../design/asset-cook.md#texture-and-ogg-import-slice-9); research: [texture-import.md](../research/texture-import.md).
 
 ### 10. glTF import
 
