@@ -1,0 +1,283 @@
+using System.Diagnostics.CodeAnalysis;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+
+namespace CaelithasEngine.Universe.Surfaces;
+
+/// <summary>Takes built Surface Chunks on the owner thread, such as a renderer that uploads them.</summary>
+public interface ISurfaceChunkSink
+{
+    /// <summary>Takes in one built Surface Chunk. Copy what is needed: the buffer is reused once this returns.</summary>
+    void Integrate(SurfaceChunk chunk);
+}
+
+/// <summary>How a <see cref="SurfaceChunkScheduler"/> runs.</summary>
+public sealed record SurfaceChunkOptions
+{
+    /// <summary>Surface Chunks in flight at once, from request to integration: one buffer each.</summary>
+    public int Chunks { get; init; } = 64;
+
+    /// <summary>Generation threads, each building one Surface Chunk at a time.</summary>
+    public int Threads { get; init; } = 2;
+
+    /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
+    public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>Owner-thread time one <see cref="SurfaceChunkScheduler.Integrate"/> may spend per Frame.</summary>
+    public TimeSpan IntegrationBudget { get; init; } = TimeSpan.FromMilliseconds(1);
+
+    /// <summary>The most Surface Chunks one <see cref="SurfaceChunkScheduler.Integrate"/> takes in.</summary>
+    public int MaxIntegrations { get; init; } = 8;
+}
+
+/// <summary>
+/// The Generation scheduler for one Surface's Chunks: builds requested Nodes on below-normal threads, nearest first,
+/// and hands them to the owner thread within a per-Frame budget. A cancelled Node is never integrated.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It runs on its own <see cref="StreamingScheduler"/>, slice 7's priority queue, with a request's priority the
+/// negated distance: the nearest Node runs first, and a request made again with a new distance moves until a thread
+/// picks it. Building is the request's decode stage; a Surface's <see cref="ISurface.Build"/> is pure, so a worker
+/// gets only the Node and a buffer and returns the filled buffer through the scheduler's finished queue.
+/// </para>
+/// <para>
+/// All members belong to one owner thread, typically the render thread: <see cref="Request"/> and <see cref="Cancel"/>
+/// as selection changes, then <see cref="Integrate"/> once per Frame. Each request holds one of
+/// <see cref="SurfaceChunkOptions.Chunks"/> buffers until it is integrated or cancelled; a cancelled build that is
+/// running gives its buffer back when it ends. Requesting, cancelling and integrating allocate nothing.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// foreach (var selected in selector.Select(surface, view))
+/// {
+///     chunks.Request(selected.Node, distance: DistanceTo(selected.Node));
+/// }
+///
+/// chunks.Cancel(nodeNoLongerSelected);
+/// chunks.Integrate(tilePool); // at most 1 ms and 8 Surface Chunks
+/// </code>
+/// </example>
+public sealed class SurfaceChunkScheduler : IDisposable
+{
+    private readonly ISurface _surface;
+    private readonly StreamingScheduler _streaming;
+    private readonly TimeProvider _time;
+    private readonly long _budgetTicks;
+    private readonly int _maxIntegrations;
+    private readonly Dictionary<NodeId, Build> _requested;
+    private readonly Build[] _free;
+    private readonly Build[] _ending;
+    private int _freeCount;
+    private int _endingCount;
+    private bool _disposed;
+
+    /// <summary>Starts the Generation threads for <paramref name="surface"/>.</summary>
+    /// <param name="surface">The Surface whose Chunks to build.</param>
+    /// <param name="options">Buffers, threads and the integration budget; the defaults when null.</param>
+    /// <param name="time">Measures the integration budget; the system clock when null.</param>
+    /// <exception cref="ArgumentOutOfRangeException">No buffers, no threads, no integrations, or a negative
+    /// budget.</exception>
+    public SurfaceChunkScheduler(ISurface surface, SurfaceChunkOptions? options = null, TimeProvider? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        options ??= new SurfaceChunkOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Chunks);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxIntegrations);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.IntegrationBudget, TimeSpan.Zero);
+        _surface = surface;
+        _time = time ?? TimeProvider.System;
+        _budgetTicks = (long)(options.IntegrationBudget.TotalSeconds * _time.TimestampFrequency);
+        _maxIntegrations = options.MaxIntegrations;
+        _requested = new Dictionary<NodeId, Build>(options.Chunks);
+        _free = new Build[options.Chunks];
+        _ending = new Build[options.Chunks];
+        for (var i = 0; i < options.Chunks; i++)
+        {
+            _free[_freeCount++] = new Build(surface);
+        }
+
+        _streaming = new StreamingScheduler(new StreamingOptions { Threads = options.Threads, Priority = options.Priority });
+    }
+
+    /// <summary>The Surface whose Chunks this scheduler builds.</summary>
+    public ISurface Surface => _surface;
+
+    /// <summary>Nodes requested and not yet integrated or cancelled.</summary>
+    public int Requested => _requested.Count;
+
+    /// <summary>Whether a Node is requested and not yet integrated or cancelled.</summary>
+    public bool IsRequested(NodeId node) => _requested.ContainsKey(node);
+
+    /// <summary>Asks for a Node's Surface Chunk, or moves a pending request to a new distance.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="distance">How far the camera is from it, in metres: nearer builds sooner.</param>
+    /// <returns>False when every buffer is taken; the caller asks again in a later Frame.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The distance is not a finite number.</exception>
+    /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
+    [HotPath]
+    public bool Request(NodeId node, double distance)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!double.IsFinite(distance))
+        {
+            throw new ArgumentOutOfRangeException(nameof(distance), distance, "Expected a finite distance.");
+        }
+
+        var priority = (float)-distance;
+        if (_requested.TryGetValue(node, out var pending))
+        {
+            _streaming.SetPriority(pending.Request, priority);
+            return true;
+        }
+
+        Reclaim();
+        if (_freeCount == 0)
+        {
+            return false;
+        }
+
+        var build = _free[--_freeCount];
+        build.Start(node);
+        build.Request = _streaming.Enqueue(build, priority, bytes: 0);
+        _requested.Add(node, build);
+        return true;
+    }
+
+    /// <summary>Withdraws a Node's request: its Surface Chunk is never integrated.</summary>
+    /// <returns>False when the Node was not requested, or was already integrated.</returns>
+    [HotPath]
+    public bool Cancel(NodeId node)
+    {
+        if (!_requested.Remove(node, out var build))
+        {
+            return false;
+        }
+
+        _streaming.Cancel(build.Request);
+        _ending[_endingCount++] = build;
+        return true;
+    }
+
+    /// <summary>
+    /// Hands built Surface Chunks to <paramref name="sink"/>, nearest first among those done, until the integration
+    /// budget or the most integrations per call is reached.
+    /// </summary>
+    /// <returns>How many Surface Chunks the sink took.</returns>
+    /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
+    [HotPath]
+    public int Integrate(ISurfaceChunkSink sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Reclaim();
+        var start = _time.GetTimestamp();
+        var integrated = 0;
+        while (integrated < _maxIntegrations
+            && _time.GetTimestamp() - start < _budgetTicks
+            && TryTake(out var request, out var build))
+        {
+            _requested.Remove(build.Node);
+            if (build.Failure is null)
+            {
+                sink.Integrate(build.Chunk);
+                integrated++;
+            }
+
+            _streaming.Release(request);
+            _free[_freeCount++] = build;
+        }
+
+        return integrated;
+    }
+
+    /// <summary>Cancels every request, then stops the Generation threads once their builds end.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (var build in _requested.Values)
+        {
+            _streaming.Cancel(build.Request);
+        }
+
+        _requested.Clear();
+        _streaming.Dispose();
+    }
+
+    private bool TryTake(out StreamingRequest request, [NotNullWhen(true)] out Build? build)
+    {
+        if (_streaming.TryTakeFinished(out request, out var work))
+        {
+            build = (Build)work;
+            return true;
+        }
+
+        build = null;
+        return false;
+    }
+
+    /// <summary>Returns the buffers of cancelled builds that have ended.</summary>
+    private void Reclaim()
+    {
+        for (var i = _endingCount - 1; i >= 0; i--)
+        {
+            var build = _ending[i];
+            if (build.HasEnded)
+            {
+                _ending[i] = _ending[--_endingCount];
+                _ending[_endingCount] = null!;
+                _free[_freeCount++] = build;
+            }
+        }
+    }
+
+    /// <summary>One buffer and the Node being built into it.</summary>
+    private sealed class Build(ISurface surface) : IStreamingWork
+    {
+        private int _ended;
+
+        public SurfaceChunk Chunk { get; } = new();
+
+        public NodeId Node { get; private set; }
+
+        public StreamingRequest Request { get; set; }
+
+        /// <summary>What <see cref="ISurface.Build"/> threw, if it did: the Node is not integrated.</summary>
+        public Exception? Failure { get; private set; }
+
+        /// <summary>A cancelled build has ended, and no thread touches it any more.</summary>
+        public bool HasEnded => Volatile.Read(ref _ended) != 0;
+
+        public void Start(NodeId node)
+        {
+            Node = node;
+            Failure = null;
+            Volatile.Write(ref _ended, 0);
+        }
+
+        public void Read()
+        {
+        }
+
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "An exception escaping a Streaming thread ends the process; the owner skips the Node instead.")]
+        public void Decode()
+        {
+            try
+            {
+                surface.Build(Node, Chunk);
+            }
+            catch (Exception exception)
+            {
+                Failure = exception;
+            }
+        }
+
+        public void Cancelled() => Volatile.Write(ref _ended, 1);
+    }
+}
