@@ -231,6 +231,14 @@ The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper Wh
 The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.
 _Avoid_: brightness, gain
 
+**Auto Exposure**:
+Choosing the Exposure each Frame from the scene: a luminance histogram is metered, and the Exposure adapts towards it over time within a clamp per scene, faster towards light than towards dark, as an eye does.
+_Avoid_: eye adaptation (Unreal's name), auto brightness
+
+**Middle Grey**:
+The Scene Target value 0.18, where Auto Exposure puts a scene's metered mean luminance and where AgX keeps grey unchanged.
+_Avoid_: 18% grey card, key value
+
 **Paper White**:
 The brightness in nits that SDR white and UI white are shown at on an HDR display.
 _Avoid_: SDR white level (Windows' name for the same value), reference white

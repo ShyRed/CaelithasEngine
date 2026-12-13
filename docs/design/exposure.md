@@ -1,0 +1,53 @@
+# Exposure
+
+Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
+
+How the camera's **Exposure** is chosen each Frame: fixed, or metered from the scene and adapted over time as an eye does. Pre-exposure itself, the FP16 cap and the final pass are in [hdr-output.md](hdr-output.md#exposure); the physical units the sky is drawn in are in [atmosphere-and-sky.md](atmosphere-and-sky.md#units-and-exposure). Research: [auto-exposure.md](../research/auto-exposure.md).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Fixed or auto | `Renderer.AutoExposure` null keeps `Renderer.Exposure` fixed (the default); set, the exposure adapts | Goldens, cut-scenes and tools want a fixed EV; a walk from night to day wants an eye |
+| Where it runs | The GPU counts a histogram; the CPU meters it two Frames late and adapts | The CPU already pre-exposes lights and sky in doubles (slice 17); the adaptation runs on the app's clock, so tests use fake time |
+| Histogram | 128 bins of log2 pre-exposed luminance, −14 to +6, each pixel split between two bins; bin 0 is black | Pre-exposed values sit near Middle Grey whatever the EV, so the range follows the scene; the split stops flat scenes from hunting |
+| Cost | One pixel of each 2 × 2, shared-memory atomics, counted in device memory and copied (512 B) to a host buffer per frame slot | 0.013 ms at 1440p on an RTX 5090; atomics straight into host memory cost 0.16 ms |
+| Metering | The mean log luminance between the 75th and 95th percentile goes to Middle Grey (0.18), less `Compensation` | Epic's suggested band: it exposes for the sky over unlit ground and leaves out the sun |
+| Adaptation | A steady speed, then exponential within 1.5 EV; 3 EV/s towards light, 1 EV/s towards dark | Unreal's transition; eyes adapt to light in seconds and to dark in minutes, compressed for play |
+| Clamp | `MinEv100` to `MaxEv100` per scene, −6 to 16 by default | Without it a night is metered up to day |
+
+## The loop
+
+Each Frame, before anything is prepared, the renderer pre-exposes with the adapted EV100, and the `exposure` pass (compute, `RenderPhase.PostProcess`, so after every Scene pass) counts the Scene Target with that EV recorded for its frame slot. When the slot comes round, its fence has signalled: `ExposurePass.Collect` reads the counts, meters them against the EV that Frame was drawn at, and moves the EV towards the result by the time since the last Collect, on the app's `TimeProvider`. Nothing waits and nothing allocates.
+
+So a histogram exposes the Frame three later: 50 ms at 60 Frames a second, against adaptation times of 0.5 to 1.5 s. The meter's result is a property of the scene (its luminance in cd/m²), not an error against the current EV, so the delay cannot make the loop overshoot or oscillate. Setting `Renderer.Exposure` jumps the adaptation there, as a camera cut wants. Turning auto exposure on or off adds or removes the pass and so compiles the graph, which idles the GPU: set it per scene. Changing its values costs nothing.
+
+Only light in physical units follows the exposure: the Atmosphere, the sun on meshes and terrain, and Sky Objects. `Renderer.ClearColor`, `View.SkyColor` and a `DirectionalLight` without an Atmosphere are already in Scene Target units, so a scene of them meters to a clamp.
+
+## Metering
+
+`ExposureMeter` is the CPU half and the shader's twin. A pixel's luminance is `0.2126 R + 0.7152 G + 0.0722 B` of the pre-exposed Scene Target. Bin `i` (1 to 127) has its centre at `−14 + (i − ½) · 20/127` in log2; a pixel splits a weight of 256 between the two bins whose centres it lies between, so the mean of bin centres is its exact log2. Black and NaN go to bin 0 and are never metered; values outside the range go to the end bins. The trimmed mean takes the weight ranked between the two percentiles, counting a bin's part of the band. Because of the split it leans by less than a bin, at most 0.12 EV, but it is continuous in the exposure, which is what keeps the loop from hunting between two bins.
+
+The metered EV100 is `frameEv + meanLog2 − log2 0.18 − Compensation`, clamped. That is the saturation-based meter of Frostbite and Filament (K = 12.5) moved by +0.79 EV so the mean lands on Middle Grey rather than 0.10. Metering the brightest quarter is Epic's choice too; for us it also stands in for the sky ambient the ground still lacks, which would otherwise make every dawn meter on a black ground and clip the sky.
+
+## Adaptation
+
+`ExposureMeter.Adapt` is the closed form of `d' = −s · min(1, d / 1.5)` for the distance `d` to the target, with `s` the speed on that side. So the EV moves at `s` EV per second until 1.5 EV away, then eases in exponentially with time constant `1.5 / s`, and any split of the time lands in the same place (a CsCheck property). An 8-stop step takes 3.5 s towards light and 10.6 s towards dark to come within 0.1 EV.
+
+## Dawn tuning
+
+The Dawn sample's scene, a 5° moon rising before the sun over a generated terrain, is tuned with `AutoExposure { MinEv100 = −4, MaxEv100 = 15 }` and the night golden's `SkyBrightness(0.002, 10, 20)`; twinkle stays a reduced-motion choice. Measured on the goldens below: at night and at moonrise the meter asks for more light than EV100 −4 lets in, so both sit on the clamp, so the stars and the reddened moon with its crescent stay visible; sunrise settles at EV100 12.96, where the horizon glow keeps its colour and the only white pixels are the sun's own splat (at most 17 px across). In HDR the sun stays below peak by construction: AgX saturates at the headroom; the checklist's dawn scene is where a person checks it on a panel ([hdr-checklist.md](hdr-checklist.md)).
+
+## Tests
+
+- `ExposureMeterTests` (headless): the trimmed mean at Middle Grey ignores a sun and dark ground; a black Frame meters nothing and the clamp bounds the rest; adapting is frame-rate independent and never overshoots (CsCheck); an 8-stop step converges at 60 Frames a second in 212 Frames towards light and 634 towards dark.
+- `ExposureTests` (Gpu, synchronization validation): an 8-stop light step at noon on 10 Frames a second of fake time, with an allocation-free Frame; and the dawn over terrain at night, moonrise and sunrise against lavapipe goldens, allocation-free, with the sun the only white.
+
+Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. The light step settles at EV100 15.90 at noon and 7.92 with the sun 256 times dimmer (−7.97 EV, so the metering is linear); darker takes 94 Frames and lighter 33 at 10 Frames a second, readback included.
+
+## Not done
+
+- Scotopic vision: the blue shift and loss of colour below about 0.03 cd/m² (Purkinje), and slow dark adaptation in minutes.
+- Local exposure, bloom and a glare PSF around the sun.
+- An exposure per View: splitscreen Views share one histogram.
+- A debug view of the histogram.
