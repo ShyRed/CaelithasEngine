@@ -161,11 +161,13 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
     {
         private Handle<Mesh> _mesh;
         private Handle<Texture> _texture;
+        private int _fallbacks;
 
         public StepStatus Advance()
         {
             if (_mesh == default && _texture == default)
             {
+                _fallbacks = assets.Stats.Fallbacks;
                 if (name.EndsWith(".mesh", StringComparison.Ordinal))
                 {
                     _mesh = assets.Load<Mesh>(name);
@@ -180,20 +182,20 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
                 }
             }
 
+            var ready = _mesh != default ? _mesh.IsReady : _texture.IsReady;
+            if (!ready)
+            {
+                // A missing Asset or bad bytes leave the handle on its fallback for good, and count as a fallback.
+                return assets.Stats.Fallbacks > _fallbacks
+                    ? StepStatus.Failed($"{name} did not load: it is missing or its bytes are bad; the log names the reason.")
+                    : StepStatus.Running;
+            }
+
             if (_mesh != default)
             {
-                if (!_mesh.IsReady)
-                {
-                    return StepStatus.Running;
-                }
 
                 streaming.Want(_mesh.Value);
                 return _mesh.Value.IsResident ? StepStatus.Done : _mesh.Value.Failed ? StepStatus.Failed($"{name} failed to stream; the log says why.") : StepStatus.Running;
-            }
-
-            if (!_texture.IsReady)
-            {
-                return StepStatus.Running;
             }
 
             streaming.Want(_texture.Value, float.PositiveInfinity);

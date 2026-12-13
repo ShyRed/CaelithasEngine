@@ -113,6 +113,9 @@ public sealed unsafe class Mesh : IDisposable
     internal long WantedFrame = -1;
     internal bool Failed;
 
+    // No new read before this Frame: set when the GPU had no memory for the last one.
+    internal long RetryFrame;
+
     // The loader's data, uploaded first and then dropped; later uploads read the mesh again.
     internal byte[]? Pending;
 

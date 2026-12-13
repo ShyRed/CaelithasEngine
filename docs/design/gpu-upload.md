@@ -26,7 +26,8 @@ How cooked textures and meshes get from a Pack onto the GPU, and off it again, w
 | Mesh residency | A cooked mesh has one Detail Level, so it is resident or not. A drawn mesh is never evicted; an undrawn one is, least recently drawn first | "Lowest detail stays resident" needs Detail Levels, which `MeshFile` does not have yet |
 | Budget | `ResidencyBudget.From`: 90% (`GpuMemoryBudget.Share`) of `VK_EXT_memory_budget`'s budget, read every 30 Frames, or `RenderingOptions.StreamingBudgetBytes`; split 60% textures, 15% meshes, 25% targets | The split rendering.md set; the cap makes tests and lavapipe (whose heap is all of system RAM) deterministic |
 | Eviction | When a kind is over its share, and before a request that would not fit: drop the streamed image (to the Tail) or the mesh that nothing wanted this Frame and that was wanted longest ago | A wanted resource is never evicted to make room for another; a request that still does not fit asks for the next coarser level |
-| Order | Meshes before textures; textures by the largest on-screen size wanted this Frame; at most 32 reads queued | Missing geometry is worse than a blurred texture; a cap keeps a burst of wants from queueing every mip |
+| Order | Meshes before textures; textures by the largest on-screen size wanted this Frame; at most 32 reads queued; a read nothing wanted for 30 Frames is cancelled | Missing geometry is worse than a blurred texture; a camera sweep must not upload what it passed |
+| Out of memory | Streamed images and buffers allocate within VMA's budget (`WITHIN_BUDGET`); a refused one waits 60 Frames, a refused Tail fails the texture. `Update` never throws | It runs after the Frame's fence is reset: a throw there left the fence unsignalled and shutdown waiting forever |
 | Formats | A texture whose BC format the GPU can't sample with optimal tiling fails with a warning and keeps the checker fallback | `textureCompressionBC` is optional in Vulkan; every desktop GPU and lavapipe has it |
 | Frame | Upload after the Frame's image is acquired and before its passes: `BeginFrame`, `GpuStreaming.Update`, `EndFrame`, then the plan | The acquire barriers must precede every pass that reads what they wrote |
 
@@ -51,3 +52,4 @@ On an RTX 5090 with sync validation, by `GpuStreamingTests` (a Pack of a 4096² 
 - Distance and Interest in the priority; GPU sampler feedback.
 - Hot reload leaves the replaced texture's Tail resident until the renderer is disposed.
 - A Debug View of residency (editor-and-tools.md lists it).
+- A texture stored Zstandard-compressed as a whole Pack entry decodes the whole entry on every level read. Cook stores textures (KTX2 compresses per level), so this only costs a hand-made Pack.

@@ -26,6 +26,9 @@ internal sealed class TextureWork(Texture texture) : IStreamingWork
 
     public StreamingRequest Request { get; set; }
 
+    // Owner thread only: queued or running on the scheduler, not yet taken or cancelled.
+    public bool Reading { get; set; }
+
     public byte[]? Decoded { get; private set; }
 
     public string? Problem { get; private set; }
@@ -155,6 +158,9 @@ internal sealed class MeshWork(Mesh mesh) : IStreamingWork
     private volatile bool _busy;
 
     public StreamingRequest Request { get; set; }
+
+    // Owner thread only: queued or running on the scheduler, not yet taken or cancelled.
+    public bool Reading { get; set; }
 
     public byte[]? Data { get; private set; }
 

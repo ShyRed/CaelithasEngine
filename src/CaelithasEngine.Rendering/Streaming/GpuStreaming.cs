@@ -83,6 +83,12 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     // The budget is read from VK_EXT_memory_budget this often, in Frames.
     private const int BudgetInterval = 30;
 
+    // A read nothing wanted for this many Frames is cancelled, so a camera sweep doesn't upload what it passed.
+    private const int StaleFrames = 30;
+
+    // After the GPU had no memory for an image or buffer, its texture or mesh waits this many Frames to try again.
+    private const int RetryFrames = 60;
+
     // Meshes stream ahead of textures: missing geometry is worse than a blurred texture.
     private const float MeshPriority = 1e9f;
 
@@ -104,6 +110,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     private long _textureBytes;
     private long _meshBytes;
     private long _reserved;
+    private long _meshReserved;
     private int _requests;
     private long _streamedIn;
     private long _evicted;
@@ -188,7 +195,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         {
             Free(texture.Tail);
             Free(texture.Streamed);
-            if (texture.Upload.Active && !texture.Upload.IsTail)
+            if (texture.Upload.Active)
             {
                 Free(texture.Upload.Image);
             }
@@ -254,15 +261,27 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
-                var image = CreateImage(texture, texture.TailLevel);
+                if (!TryCreateImage(texture, texture.TailLevel, out var image))
+                {
+                    Fail(texture, "the GPU had no memory for its tail");
+                    continue;
+                }
+
                 texture.Upload.Begin(image, null);
                 _uploading.Add(texture);
             }
             else if (loaded is Mesh mesh)
             {
                 _meshes.Add(mesh);
-                mesh.Upload!.Begin(CreateBuffer(mesh), mesh.Pending!);
+                var data = mesh.Pending!;
                 mesh.Pending = null;
+                if (!TryCreateBuffer(mesh, out var buffer))
+                {
+                    Fail(mesh, "the GPU had no memory for it");
+                    continue;
+                }
+
+                mesh.Upload!.Begin(buffer, data);
                 _uploading.Add(mesh);
             }
         }
@@ -274,7 +293,13 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         for (var i = 0; i < _textures.Count && _requests < MaxRequests; i++)
         {
             var texture = _textures[i];
-            if (texture.WantedFrame != _frame || texture.Failed || texture.Work.Busy || texture.Upload.Active || !texture.Tail.Exists)
+            if (texture.Work.Reading && _frame - texture.WantedFrame > StaleFrames)
+            {
+                Cancel(texture);
+                continue;
+            }
+
+            if (texture.WantedFrame != _frame || texture.Failed || texture.Work.Busy || texture.Upload.Active || !texture.Tail.Exists || _frame < texture.RetryFrame)
             {
                 if (texture.Work.Busy && texture.WantedFrame == _frame)
                 {
@@ -298,6 +323,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
 
             var work = texture.Work;
             work.Start(level);
+            work.Reading = true;
             _reserved += texture.ImageBytes(level);
             work.Request = _scheduler.Enqueue(work, texture.WantedTexels, work.DecodedBytes(level), texture.Reader!.Position + texture.LevelIndex[level].Offset);
             _requests++;
@@ -306,16 +332,25 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         for (var i = 0; i < _meshes.Count && _requests < MaxRequests; i++)
         {
             var mesh = _meshes[i];
-            if (mesh.WantedFrame != _frame || mesh.Failed || mesh.IsResident || mesh.Work!.Busy || mesh.Upload!.Active)
+            if (mesh.Work!.Reading && _frame - mesh.WantedFrame > StaleFrames)
+            {
+                Cancel(mesh);
+                continue;
+            }
+
+            if (mesh.WantedFrame != _frame || mesh.Failed || mesh.IsResident || mesh.Work.Busy || mesh.Upload!.Active || _frame < mesh.RetryFrame)
             {
                 continue;
             }
 
-            while (_meshBytes + mesh.DataBytes > _budget.Meshes && EvictMesh())
+            // A drawn mesh reads even over budget: missing geometry is worse than a budget overrun.
+            while (_meshBytes + _meshReserved + mesh.DataBytes > _budget.Meshes && EvictMesh())
             {
             }
 
             mesh.Work.Start();
+            mesh.Work.Reading = true;
+            _meshReserved += mesh.DataBytes;
             mesh.Work.Request = _scheduler.Enqueue(mesh.Work, MeshPriority, mesh.DataBytes, mesh.Reader!.Position);
             _requests++;
         }
@@ -324,7 +359,8 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     // Whether an image of levels [top, …) fits the texture budget, evicting textures no one wanted this Frame to make room.
     private bool Fits(Texture texture, int top)
     {
-        var needed = texture.ImageBytes(top);
+        // The new image replaces the streamed one, which is retired once it has uploaded.
+        var needed = Math.Max(0, texture.ImageBytes(top) - texture.Streamed.Bytes);
         while (_textureBytes + _reserved + needed > _budget.Textures)
         {
             if (!EvictTexture())
@@ -344,6 +380,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             if (work is TextureWork textureWork)
             {
                 var texture = FindTexture(textureWork);
+                textureWork.Reading = false;
                 _reserved -= texture.ImageBytes(textureWork.Top);
                 if (textureWork.Problem is { } problem)
                 {
@@ -353,13 +390,24 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
+                if (!TryCreateImage(texture, textureWork.Top, out var image))
+                {
+                    _scheduler.Release(request);
+                    textureWork.End();
+                    texture.RetryFrame = _frame + RetryFrames;
+                    LogNoMemory(_logger, texture.Name.Value, RetryFrames);
+                    continue;
+                }
+
                 // The scheduler's budget counts the decoded bytes until they are staged.
-                texture.Upload.Begin(CreateImage(texture, textureWork.Top), textureWork.Decoded);
+                texture.Upload.Begin(image, textureWork.Decoded);
                 _uploading.Add(texture);
             }
             else if (work is MeshWork meshWork)
             {
                 var mesh = FindMesh(meshWork);
+                meshWork.Reading = false;
+                _meshReserved -= mesh.DataBytes;
                 if (meshWork.Problem is { } problem)
                 {
                     _scheduler.Release(request);
@@ -368,7 +416,16 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
-                mesh.Upload!.Begin(CreateBuffer(mesh), meshWork.Data!);
+                if (!TryCreateBuffer(mesh, out var buffer))
+                {
+                    _scheduler.Release(request);
+                    meshWork.End();
+                    mesh.RetryFrame = _frame + RetryFrames;
+                    LogNoMemory(_logger, mesh.Name.Value, RetryFrames);
+                    continue;
+                }
+
+                mesh.Upload!.Begin(buffer, meshWork.Data!);
                 _uploading.Add(mesh);
             }
         }
@@ -422,6 +479,25 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             _streamedIn++;
             _uploading.RemoveAt(i);
         }
+    }
+
+    // Cancels a read nothing wants any more. Its work ends now, or on its thread when the running stage returns.
+    private void Cancel(Texture texture)
+    {
+        var work = texture.Work;
+        work.Reading = false;
+        _reserved -= texture.ImageBytes(work.Top);
+        _requests--;
+        _scheduler.Cancel(work.Request);
+    }
+
+    private void Cancel(Mesh mesh)
+    {
+        var work = mesh.Work!;
+        work.Reading = false;
+        _meshReserved -= mesh.DataBytes;
+        _requests--;
+        _scheduler.Cancel(work.Request);
     }
 
     private void End(TextureWork work)
@@ -538,8 +614,10 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         return known > 0;
     }
 
-    private GpuImage CreateImage(Texture texture, int top)
+    // False when the GPU has no memory for it within its budget: Update never throws, since the Frame's fence is reset.
+    private bool TryCreateImage(Texture texture, int top, out GpuImage created)
     {
+        created = default;
         var size = texture.Size(top);
         var header = texture.Header;
         var cube = header.Faces == 6;
@@ -557,8 +635,12 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             SharingMode = VkSharingMode.Exclusive,
             InitialLayout = VkImageLayout.Undefined,
         };
-        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
-        GpuDevice.Check(_gpu.Allocator.CreateImage(info, allocation, out var image, out var memory, out var allocated), "vmaCreateImage");
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice, Flags = VmaAllocationCreateFlags.WithinBudgetBit };
+        if (_gpu.Allocator.CreateImage(info, allocation, out var image, out var memory, out var allocated) != VkResult.Success)
+        {
+            return false;
+        }
+
         var viewType = cube ? (header.IsArray ? VkImageViewType.CubeArray : VkImageViewType.Cube)
             : header.IsArray ? VkImageViewType._2DArray : VkImageViewType._2D;
         var view = _gpu.Device.CreateImageView(
@@ -575,22 +657,29 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             null);
         var bytes = (long)allocated.Size.Value;
         _textureBytes += bytes;
-        return new GpuImage(image, view, memory, bytes, top);
+        created = new GpuImage(image, view, memory, bytes, top);
+        return true;
     }
 
-    private GpuBuffer CreateBuffer(Mesh mesh)
+    private bool TryCreateBuffer(Mesh mesh, out GpuBuffer created)
     {
+        created = default;
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)mesh.DataBytes,
             Usage = VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.TransferDstBit,
             SharingMode = VkSharingMode.Exclusive,
         };
-        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
-        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice, Flags = VmaAllocationCreateFlags.WithinBudgetBit };
+        if (_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated) != VkResult.Success)
+        {
+            return false;
+        }
+
         var bytes = (long)allocated.Size.Value;
         _meshBytes += bytes;
-        return new GpuBuffer(buffer, memory, bytes);
+        created = new GpuBuffer(buffer, memory, bytes);
+        return true;
     }
 
     // Frees after the Frames that may still use it have finished: the last Frame that drew it is at most this one's
@@ -651,6 +740,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
 
     [LoggerMessage(2, LogLevel.Warning, "The mesh '{Name}' stays as it is: {Problem}")]
     private static partial void LogMeshFailed(ILogger logger, string name, string problem);
+
+    [LoggerMessage(3, LogLevel.Warning, "The GPU has no memory for more of '{Name}' within its budget; trying again in {Frames} Frames")]
+    private static partial void LogNoMemory(ILogger logger, string name, int frames);
 
     private readonly record struct Retired(long Frame, GpuImage Image, GpuBuffer Buffer);
 }

@@ -93,6 +93,9 @@ public sealed class Texture
 
     internal TextureWork Work { get; }
 
+    // No new read before this Frame: set when the GPU had no memory for the last one.
+    internal long RetryFrame;
+
     internal TextureUpload Upload { get; }
 
     /// <summary>The level whose size best fits <paramref name="screenTexels"/> texels across on screen: the smallest at least that large.</summary>
