@@ -1,12 +1,14 @@
 using Brutal.Numerics;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
 /// The Generation scheduler for Surface Chunks builds the nearest requested Node first, never integrates a cancelled
-/// one (queued, building or built), gives every buffer back, and stops integrating at its per-Frame budget.
+/// one (queued, building or built), gives every buffer back, even when a build or the sink throws, builds a failed Node
+/// once until told otherwise, and stops integrating at its per-Frame budget.
 /// </summary>
 public sealed class SurfaceChunkSchedulerTests
 {
@@ -63,8 +65,8 @@ public sealed class SurfaceChunkSchedulerTests
             surface.Gate.Set();
         }
 
-        // Node 3 finishes after node 2; cancel it once built, before it integrates.
-        Eventually.Until(() => surface.Finished == 3, "the running, second and third builds end");
+        // Node 3 finishes after node 2; cancel it once the scheduler holds it built, before it integrates.
+        Eventually.Until(() => chunks.Stats.Finished == 2, "nodes 2 and 3 are built");
         Assert.True(chunks.Cancel(Node(3)), "built");
         Eventually.Until(() => Drain(chunks, sink) == 1, "the one live Surface Chunk integrates");
 
@@ -89,23 +91,61 @@ public sealed class SurfaceChunkSchedulerTests
         }
     }
 
-    [Fact]
-    public void Integrate_SlowSink_StopsAtTheBudget()
+    [Theory]
+    [InlineData("build throws")]
+    [InlineData("sink throws")]
+    public void Integrate_BuildOrSinkThrows_GivesTheBufferBackAndBuildsAFailedNodeOnce(string row)
+    {
+        var surface = new GatedSurface { Throws = row == "build throws" ? Node(9) : null };
+        surface.Gate.Set();
+        using var logs = new RecordingLoggerProvider();
+        using var chunks = new SurfaceChunkScheduler(surface, OneThread with { Chunks = 1 }, logger: logs.CreateLogger("Surfaces"));
+        var sink = new RecordingSink(throws: row == "sink throws");
+
+        chunks.Request(Node(9), distance: 1);
+        Eventually.Until(() => chunks.Stats.Finished == 1, "the build ends");
+        if (row == "sink throws")
+        {
+            Assert.Throws<InvalidOperationException>(() => chunks.Integrate(sink));
+            Assert.True(chunks.Request(Node(9), distance: 1), "the only buffer came back");
+            Assert.Empty(logs.Entries);
+            return;
+        }
+
+        Assert.Equal(0, chunks.Integrate(sink));
+        Assert.Empty(sink.Nodes);
+        Assert.Equal(LogLevel.Error, Assert.Single(logs.Entries).Level);
+
+        // Asking again builds nothing until the failure is cancelled; the only buffer is free all along.
+        Assert.False(chunks.Request(Node(9), distance: 1));
+        Assert.True(chunks.HasFailed(Node(9)));
+        Assert.True(chunks.Request(Node(8), distance: 1));
+        Assert.True(chunks.Cancel(Node(8)));
+        Assert.True(chunks.Cancel(Node(9)));
+        Assert.False(chunks.HasFailed(Node(9)));
+        Eventually.Until(() => chunks.Request(Node(9), distance: 1), "the buffer comes back and Node 9 is requested again");
+        Eventually.Until(() => surface.Failed == 2, "Node 9 is built again");
+    }
+
+    [Theory]
+    [InlineData(1.0, 0.4, 3, 2)] // at 0, 0.4 and 0.8 ms; 1.2 ms is over
+    [InlineData(1.0, 1.5, 1, 1)] // one Surface Chunk over the budget still fits
+    public void Integrate_SlowSink_StopsAtTheBudgetButTakesAtLeastOne(double budgetMs, double costMs, int first, int second)
     {
         var time = new FakeTimeProvider();
         var surface = new GatedSurface();
         surface.Gate.Set();
-        using var chunks = new SurfaceChunkScheduler(surface, OneThread with { IntegrationBudget = TimeSpan.FromMilliseconds(1) }, time);
+        using var chunks = new SurfaceChunkScheduler(surface, OneThread with { IntegrationBudget = TimeSpan.FromMilliseconds(budgetMs) }, time);
         for (var i = 0; i < 5; i++)
         {
             chunks.Request(Node(i), distance: i);
         }
 
-        Eventually.Until(() => surface.Finished == 5, "all five build");
-        var sink = new RecordingSink(time, TimeSpan.FromMilliseconds(0.4));
+        Eventually.Until(() => chunks.Stats.Finished == 5, "all five build");
+        var sink = new RecordingSink(time, TimeSpan.FromMilliseconds(costMs));
 
-        Assert.Equal(3, chunks.Integrate(sink)); // at 0, 0.4 and 0.8 ms; 1.2 ms is over
-        Assert.Equal(2, chunks.Integrate(sink));
+        Assert.Equal(first, chunks.Integrate(sink));
+        Assert.Equal(second, chunks.Integrate(sink));
     }
 
     private static NodeId Node(int x) => new(2, 10, x, 7);
@@ -116,11 +156,16 @@ public sealed class SurfaceChunkSchedulerTests
         return sink.Nodes.Count;
     }
 
-    /// <summary>A flat Surface whose builds wait at a gate, counting builds started and finished.</summary>
+    /// <summary>A flat Surface whose builds wait at a gate, counting builds started, finished and failed.</summary>
     private sealed class GatedSurface : ISurface
     {
         private int _started;
         private int _finished;
+        private int _failed;
+
+        public NodeId? Throws { get; init; }
+
+        public int Failed => Volatile.Read(ref _failed);
 
         public ManualResetEventSlim Gate { get; } = new();
 
@@ -138,6 +183,11 @@ public sealed class SurfaceChunkSchedulerTests
         {
             Interlocked.Increment(ref _started);
             Gate.Wait();
+            if (node == Throws)
+            {
+                Interlocked.Increment(ref _failed);
+                throw new InvalidOperationException("A broken Node.");
+            }
             chunk.Node = node;
             chunk.Origin = CubeSphere.LatticeDirection(node, 1, 1, 2) * Radius;
             chunk.Heights.Clear();
@@ -148,12 +198,17 @@ public sealed class SurfaceChunkSchedulerTests
     }
 
     /// <summary>Records the Nodes it integrates, each taking a fixed time on a fake clock.</summary>
-    private sealed class RecordingSink(FakeTimeProvider? time = null, TimeSpan cost = default) : ISurfaceChunkSink
+    private sealed class RecordingSink(FakeTimeProvider? time = null, TimeSpan cost = default, bool throws = false) : ISurfaceChunkSink
     {
         public List<NodeId> Nodes { get; } = [];
 
         public void Integrate(SurfaceChunk chunk)
         {
+            if (throws)
+            {
+                throw new InvalidOperationException("The upload failed.");
+            }
+
             Nodes.Add(chunk.Node);
             time?.Advance(cost);
         }

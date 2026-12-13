@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Universe.Surfaces;
 
@@ -23,7 +25,8 @@ public sealed record SurfaceChunkOptions
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 
-    /// <summary>Owner-thread time one <see cref="SurfaceChunkScheduler.Integrate"/> may spend per Frame.</summary>
+    /// <summary>Owner-thread time one <see cref="SurfaceChunkScheduler.Integrate"/> may spend per Frame; above zero.
+    /// The first Surface Chunk of a call always fits.</summary>
     public TimeSpan IntegrationBudget { get; init; } = TimeSpan.FromMilliseconds(1);
 
     /// <summary>The most Surface Chunks one <see cref="SurfaceChunkScheduler.Integrate"/> takes in.</summary>
@@ -47,6 +50,11 @@ public sealed record SurfaceChunkOptions
 /// <see cref="SurfaceChunkOptions.Chunks"/> buffers until it is integrated or cancelled; a cancelled build that is
 /// running gives its buffer back when it ends. Requesting, cancelling and integrating allocate nothing.
 /// </para>
+/// <para>
+/// A build that throws is logged once and never integrated, and its Node is not built again: <see cref="Request"/>
+/// refuses it until <see cref="Cancel"/> forgets the failure, so a broken Node costs one build, not one per Frame. A
+/// sink that throws still gets the buffer back; the exception reaches the caller of <see cref="Integrate"/>.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -59,7 +67,7 @@ public sealed record SurfaceChunkOptions
 /// chunks.Integrate(tilePool); // at most 1 ms and 8 Surface Chunks
 /// </code>
 /// </example>
-public sealed class SurfaceChunkScheduler : IDisposable
+public sealed partial class SurfaceChunkScheduler : IDisposable
 {
     private readonly ISurface _surface;
     private readonly StreamingScheduler _streaming;
@@ -67,6 +75,8 @@ public sealed class SurfaceChunkScheduler : IDisposable
     private readonly long _budgetTicks;
     private readonly int _maxIntegrations;
     private readonly Dictionary<NodeId, Build> _requested;
+    private readonly HashSet<NodeId> _failed = [];
+    private readonly ILogger _logger;
     private readonly Build[] _free;
     private readonly Build[] _ending;
     private int _freeCount;
@@ -77,16 +87,18 @@ public sealed class SurfaceChunkScheduler : IDisposable
     /// <param name="surface">The Surface whose Chunks to build.</param>
     /// <param name="options">Buffers, threads and the integration budget; the defaults when null.</param>
     /// <param name="time">Measures the integration budget; the system clock when null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">No buffers, no threads, no integrations, or a negative
-    /// budget.</exception>
-    public SurfaceChunkScheduler(ISurface surface, SurfaceChunkOptions? options = null, TimeProvider? time = null)
+    /// <param name="logger">Hears of builds that throw; nobody when null.</param>
+    /// <exception cref="ArgumentOutOfRangeException">No buffers, no threads, no integrations, or a budget of zero or
+    /// less.</exception>
+    public SurfaceChunkScheduler(ISurface surface, SurfaceChunkOptions? options = null, TimeProvider? time = null, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         options ??= new SurfaceChunkOptions();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Chunks);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxIntegrations);
-        ArgumentOutOfRangeException.ThrowIfLessThan(options.IntegrationBudget, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.IntegrationBudget, TimeSpan.Zero);
         _surface = surface;
+        _logger = logger ?? NullLogger.Instance;
         _time = time ?? TimeProvider.System;
         _budgetTicks = (long)(options.IntegrationBudget.TotalSeconds * _time.TimestampFrequency);
         _maxIntegrations = options.MaxIntegrations;
@@ -107,13 +119,20 @@ public sealed class SurfaceChunkScheduler : IDisposable
     /// <summary>Nodes requested and not yet integrated or cancelled.</summary>
     public int Requested => _requested.Count;
 
+    /// <summary>What the Generation threads hold now: queued, building, and built but not yet integrated.</summary>
+    public StreamingStats Stats => _streaming.Stats;
+
     /// <summary>Whether a Node is requested and not yet integrated or cancelled.</summary>
     public bool IsRequested(NodeId node) => _requested.ContainsKey(node);
+
+    /// <summary>Whether a Node's build threw: <see cref="Request"/> refuses it until <see cref="Cancel"/>.</summary>
+    public bool HasFailed(NodeId node) => _failed.Contains(node);
 
     /// <summary>Asks for a Node's Surface Chunk, or moves a pending request to a new distance.</summary>
     /// <param name="node">The Node.</param>
     /// <param name="distance">How far the camera is from it, in metres: nearer builds sooner.</param>
-    /// <returns>False when every buffer is taken; the caller asks again in a later Frame.</returns>
+    /// <returns>False when every buffer is taken, so the caller asks again in a later Frame, or when the Node's build
+    /// failed.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The distance is not a finite number.</exception>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
     [HotPath]
@@ -133,7 +152,7 @@ public sealed class SurfaceChunkScheduler : IDisposable
         }
 
         Reclaim();
-        if (_freeCount == 0)
+        if (_freeCount == 0 || _failed.Contains(node))
         {
             return false;
         }
@@ -145,14 +164,15 @@ public sealed class SurfaceChunkScheduler : IDisposable
         return true;
     }
 
-    /// <summary>Withdraws a Node's request: its Surface Chunk is never integrated.</summary>
-    /// <returns>False when the Node was not requested, or was already integrated.</returns>
+    /// <summary>Withdraws a Node's request, so its Surface Chunk is never integrated, or forgets that its build
+    /// failed.</summary>
+    /// <returns>False when the Node was neither requested nor failed, or was already integrated.</returns>
     [HotPath]
     public bool Cancel(NodeId node)
     {
         if (!_requested.Remove(node, out var build))
         {
-            return false;
+            return _failed.Remove(node);
         }
 
         _streaming.Cancel(build.Request);
@@ -175,18 +195,29 @@ public sealed class SurfaceChunkScheduler : IDisposable
         var start = _time.GetTimestamp();
         var integrated = 0;
         while (integrated < _maxIntegrations
-            && _time.GetTimestamp() - start < _budgetTicks
+            && (integrated == 0 || _time.GetTimestamp() - start < _budgetTicks)
             && TryTake(out var request, out var build))
         {
             _requested.Remove(build.Node);
-            if (build.Failure is null)
+            try
             {
-                sink.Integrate(build.Chunk);
-                integrated++;
+                if (build.Failure is null)
+                {
+                    integrated++;
+                    sink.Integrate(build.Chunk);
+                }
+                else
+                {
+                    // Off the hot path: a failure allocates its log entry and its place in the failed set.
+                    _failed.Add(build.Node);
+                    LogBuildFailed(_logger, build.Failure, build.Node);
+                }
             }
-
-            _streaming.Release(request);
-            _free[_freeCount++] = build;
+            finally
+            {
+                _streaming.Release(request);
+                _free[_freeCount++] = build;
+            }
         }
 
         return integrated;
@@ -236,6 +267,9 @@ public sealed class SurfaceChunkScheduler : IDisposable
             }
         }
     }
+
+    [LoggerMessage(1, LogLevel.Error, "Building the Surface Chunk of {Node} failed; it is not requested again until cancelled")]
+    private static partial void LogBuildFailed(ILogger logger, Exception exception, NodeId node);
 
     /// <summary>One buffer and the Node being built into it.</summary>
     private sealed class Build(ISurface surface) : IStreamingWork
