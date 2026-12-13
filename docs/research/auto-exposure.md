@@ -17,7 +17,7 @@ Scope: slice 19 auto exposure on the pre-exposed FP16 Scene Target: GPU log-lumi
 
 **For us**
 - [A] Copy the shape: histogram, percentile band, EV clamps, speeds in EV per second, linear then exponential.
-- [A] Epic's "bright-biased band" (80-95) is a look choice. Our night scenes want a band centred on the mean.
+- [A] Epic's "bright-biased band" (80-95) is a look choice, and our dawn needs it: until the sky lights the ground, a band centred on the mean meters the black ground and clips the sky. "Choices this drives" below records the band we chose.
 
 ## 2. AMD FidelityFX SPD
 
@@ -73,8 +73,8 @@ What slice 19 built ([exposure.md](../design/exposure.md)), and where it departs
 - **Histogram:** 128 bins over log2 of the pre-exposed value, -14 to +6, bin 0 black and skipped, shared atomics then one merge per group, as MiniEngine. Departure [A]: each pixel splits its weight between the two nearest bin centres. With hard bins and a narrow percentile band, a scene of a few flat colours made the exposure hunt between two bins in our light-step test.
 - **Cost:** one pixel of each 2 x 2 (Unreal meters a downsampled scene), counted in device memory and copied to a host buffer. [calc] Global atomics straight into host-visible memory measured 0.16 ms at 1440p on an RTX 5090; the copy brings it to 0.013 ms.
 - **Latency:** read two Frames late, so a histogram exposes the third Frame after it. The CPU meters with the EV that Frame used.
-- **Percentiles:** 75 and 95, inside Epic's suggested 70-80 and 80-95. Departure from the 10/95 recommended above [A]: until the sky lights the ground, a dawn meters on black ground and clips the sky.
+- **Percentiles:** 75 and 95, inside Epic's suggested 70-80 and 80-95. [A] A band starting lower, nearer the mean, would meter the black ground at dawn and clip the sky. Revisit the low end when sky ambient lights the ground.
 - **Metering:** `EV100 = frameEv + meanLog2 - log2 0.18 - compensation`, which is Filament's K = 12.5 meter moved by the +0.79 EV computed above.
 - **Adaptation:** the closed form of `d' = -s min(1, d / 1.5)`: linear at `s`, then exponential with time constant `1.5 / s`. Frame-rate independent by construction. Light 3 EV/s, dark 1 EV/s.
-- **Clamps:** -6 to 16 by default; the dawn scene uses -4 to 15, so night stays at the night golden's EV.
+- **Clamps:** -6 to 17 by default, a stop past full sun; the dawn scene uses -4 to 15, so night stays at the night golden's EV.
 - **Out of scope:** scotopic tint and desaturation, local exposure, bloom, the slow pigment terms, an exposure per View.
