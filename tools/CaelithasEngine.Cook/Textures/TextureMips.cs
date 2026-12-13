@@ -3,7 +3,10 @@ namespace CaelithasEngine.Cook.Textures;
 /// <summary>What a texture holds, which decides its mips, block format and colour space.</summary>
 public enum TextureKind
 {
-    /// <summary>sRGB colour with straight alpha: filtered in linear light, weighted by alpha, encoded BC7 sRGB.</summary>
+    /// <summary>
+    /// sRGB colour with straight alpha: filtered in linear light, weighted by alpha, encoded BC7 sRGB. Where every texel
+    /// averaged is transparent, the plain average of their colours is kept, so no colour bleeds to black.
+    /// </summary>
     Colour,
 
     /// <summary>Linear data such as roughness or ambient occlusion: filtered as stored, encoded BC7 unorm.</summary>
@@ -14,10 +17,20 @@ public enum TextureKind
 
     /// <summary>High dynamic range colour in linear light: encoded BC6H unsigned float.</summary>
     Hdr,
+
+    /// <summary>
+    /// A DirectX-style (+Y down) normal map: its green channel is flipped to OpenGL style (+Y up), then it cooks as
+    /// <see cref="Normal"/>.
+    /// </summary>
+    NormalDirectX,
 }
 
 /// <summary>One mip level as RGBA float texels, row by row.</summary>
-internal sealed record MipLevel(int Width, int Height, float[] Texels);
+/// <param name="Width">Its width in texels.</param>
+/// <param name="Height">Its height in texels.</param>
+/// <param name="Texels">RGBA per texel, in the working form of its kind.</param>
+/// <param name="Straight">For colour only: the linear RGB not weighted by alpha, for texels whose alpha averaged to 0.</param>
+internal sealed record MipLevel(int Width, int Height, float[] Texels, float[]? Straight = null);
 
 /// <summary>
 /// Builds a full mip chain down to 1 × 1 with a box filter, the same bytes on every OS: float arithmetic in a fixed
@@ -37,20 +50,24 @@ internal static class TextureMips
     public static MipLevel FromBytes(TextureKind kind, int width, int height, ReadOnlySpan<byte> rgba)
     {
         var texels = new float[width * height * 4];
+        var straight = kind == TextureKind.Colour ? new float[texels.Length] : null;
         for (var i = 0; i < texels.Length; i += 4)
         {
             switch (kind)
             {
                 case TextureKind.Colour:
                     var alpha = rgba[i + 3] / 255f;
-                    texels[i] = SrgbTables.ToLinear(rgba[i]) * alpha;
-                    texels[i + 1] = SrgbTables.ToLinear(rgba[i + 1]) * alpha;
-                    texels[i + 2] = SrgbTables.ToLinear(rgba[i + 2]) * alpha;
+                    for (var c = 0; c < 3; c++)
+                    {
+                        straight![i + c] = SrgbTables.ToLinear(rgba[i + c]);
+                        texels[i + c] = straight[i + c] * alpha;
+                    }
+
                     texels[i + 3] = alpha;
                     break;
-                case TextureKind.Normal:
+                case TextureKind.Normal or TextureKind.NormalDirectX:
                     texels[i] = (rgba[i] * (2f / 255f)) - 1f;
-                    texels[i + 1] = (rgba[i + 1] * (2f / 255f)) - 1f;
+                    texels[i + 1] = kind == TextureKind.Normal ? (rgba[i + 1] * (2f / 255f)) - 1f : 1f - (rgba[i + 1] * (2f / 255f));
                     texels[i + 2] = (rgba[i + 2] * (2f / 255f)) - 1f;
                     texels[i + 3] = 1f;
                     break;
@@ -64,8 +81,8 @@ internal static class TextureMips
             }
         }
 
-        var level = new MipLevel(width, height, texels);
-        if (kind == TextureKind.Normal)
+        var level = new MipLevel(width, height, texels, straight);
+        if (IsNormal(kind))
         {
             Normalise(level);
         }
@@ -99,7 +116,7 @@ internal static class TextureMips
         while (level.Width > 1 || level.Height > 1)
         {
             level = Halve(level);
-            if (kind == TextureKind.Normal)
+            if (IsNormal(kind))
             {
                 Normalise(level);
             }
@@ -123,12 +140,12 @@ internal static class TextureMips
                     var alpha = texels[i + 3];
                     for (var c = 0; c < 3; c++)
                     {
-                        bytes[i + c] = alpha > 0f ? SrgbTables.FromLinear(texels[i + c] / alpha) : (byte)0;
+                        bytes[i + c] = SrgbTables.FromLinear(alpha > 0f ? texels[i + c] / alpha : level.Straight![i + c]);
                     }
 
                     bytes[i + 3] = Unorm(alpha);
                     break;
-                case TextureKind.Normal:
+                case TextureKind.Normal or TextureKind.NormalDirectX:
                     for (var c = 0; c < 3; c++)
                     {
                         bytes[i + c] = Unorm((texels[i + c] + 1f) * 0.5f);
@@ -149,25 +166,35 @@ internal static class TextureMips
         return bytes;
     }
 
+    private static bool IsNormal(TextureKind kind) => kind is TextureKind.Normal or TextureKind.NormalDirectX;
+
     private static byte Unorm(float value) => (byte)Math.Clamp((int)((value * 255f) + 0.5f), 0, 255);
 
     private static MipLevel Halve(MipLevel source)
     {
         var width = Math.Max(1, source.Width / 2);
         var height = Math.Max(1, source.Height / 2);
-        var across = new float[width * source.Height * 4];
-        for (var y = 0; y < source.Height; y++)
+        return new MipLevel(
+            width, height, Halve(source.Texels, source.Width, source.Height), source.Straight is null ? null : Halve(source.Straight, source.Width, source.Height));
+    }
+
+    private static float[] Halve(float[] source, int sourceWidth, int sourceHeight)
+    {
+        var width = Math.Max(1, sourceWidth / 2);
+        var height = Math.Max(1, sourceHeight / 2);
+        var across = new float[width * sourceHeight * 4];
+        for (var y = 0; y < sourceHeight; y++)
         {
-            Filter(source.Texels, (y * source.Width * 4), 4, source.Width, across, y * width * 4, 4, width);
+            Filter(source, y * sourceWidth * 4, 4, sourceWidth, across, y * width * 4, 4, width);
         }
 
         var result = new float[width * height * 4];
         for (var x = 0; x < width; x++)
         {
-            Filter(across, x * 4, width * 4, source.Height, result, x * 4, width * 4, height);
+            Filter(across, x * 4, width * 4, sourceHeight, result, x * 4, width * 4, height);
         }
 
-        return new MipLevel(width, height, result);
+        return result;
     }
 
     // One row or column of RGBA texels, from `count` to `outCount` (count / 2, or 1), strides in floats.

@@ -38,9 +38,9 @@
       "path": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg",
       "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "colour bc7-srgb box-mips",
-      "key": "ac8b0795ee9280d1f8d99fde0398a56d",
+      "key": "c716fa5d6c80db987ab5e612c976c45d",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg.ktx2",
@@ -55,9 +55,9 @@
       "path": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg",
       "sha256": "1aa3e23bff453f152e089b9f83aa36b4901651e019f7e2ca01d5331a9bbbda78",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "normal bc5 renormalised-box-mips",
-      "key": "9a34d2073345d316b429386ab93c9898",
+      "key": "6ebbc3a74dc703ac6d307e194c887be8",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg.ktx2",
@@ -72,9 +72,9 @@
       "path": "terrain/brown-mud/brown_mud_diff_1k.jpg",
       "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "colour bc7-srgb box-mips",
-      "key": "7cf4f2393e93cd73686bec63cb80dc7a",
+      "key": "f75abfc80e9f6d88574be15a06fd429e",
       "outputs": [
         {
           "name": "terrain/brown-mud/brown_mud_diff_1k.jpg.ktx2",
@@ -89,9 +89,9 @@
       "path": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg",
       "sha256": "ac517ca39eb507ae0f27e2b3db431c60888f9b5c3c52bec49d2c0775da0920cb",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "normal bc5 renormalised-box-mips",
-      "key": "e1865d6abb4bc8a9029537628324c37a",
+      "key": "f327f9ad59d52b62d10156efde04137a",
       "outputs": [
         {
           "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg.ktx2",
@@ -106,9 +106,9 @@
       "path": "terrain/rock-face/rock_face_diff_1k.jpg",
       "sha256": "cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "colour bc7-srgb box-mips",
-      "key": "c013cc8ec2cfd659404931720a20e05b",
+      "key": "4b0eace4138e607b6458778c0a2f10da",
       "outputs": [
         {
           "name": "terrain/rock-face/rock_face_diff_1k.jpg.ktx2",
@@ -123,9 +123,9 @@
       "path": "terrain/rock-face/rock_face_nor_gl_1k.jpg",
       "sha256": "e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef",
       "importer": "texture",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "normal bc5 renormalised-box-mips",
-      "key": "92e79ef3f99f450e65bc825bf1f3f1e6",
+      "key": "6d27f8815b45e982999364960ae733b9",
       "outputs": [
         {
           "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg.ktx2",

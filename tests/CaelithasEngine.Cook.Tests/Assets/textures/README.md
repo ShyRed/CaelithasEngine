@@ -14,3 +14,5 @@ for the normal map, a ripple ramp for roughness, and a Gaussian sun over a sky g
 | `bark_rough_32.png` | Linear data (`rough` in the name): BC7 unorm | 32 × 32 grey | `b5de8c3e6361ca2b2b06a41941c4636cff163e96737025641e9e912803fea496` |
 | `rock_nor_gl_64.png` | Normal map, OpenGL +Y (`nor`): BC5 | 64 × 64 RGB | `1b4279ee07629526848d31eef059da0a2a5757af238ad42ff05948b80a26c93f` |
 | `sky_32.hdr` | Radiance HDR, up to about 40: BC6H | 32 × 32 | `49b74f3c6187878283c13fcfe3cedae9fe9b6cc2fe869736fe90dce2f210c774` |
+| `cutout_8.png` | Transparent texels keep their colour, in level 0 and the mips | 8 × 8 RGBA | `3b4b9f8c55d8b119248108b7f98b907ec04729f177edad0b5164006b0a5e379b` |
+| `wide_65536x1.png` | A side over KTX2's 32768 limit is refused | 65536 × 1 grey | `1873950993773b57f8f2d355867c13815f2d08e2aacf507ebdbc0a65d939b3fa` |

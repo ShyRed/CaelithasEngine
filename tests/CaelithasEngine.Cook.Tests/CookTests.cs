@@ -147,12 +147,15 @@ public sealed class CookTests : IDisposable
         Assert.Equal(lockBefore, File.ReadAllBytes(Path.Combine(Sources, "cook.lock.json")));
     }
 
-    // Images cook to KTX2 and Ogg Vorbis sounds go in unchanged; the Cook Lock records what each became.
+    // Images cook to KTX2 and Ogg Vorbis sounds go in unchanged; the Cook Lock records what each became, also when
+    // the second run takes them from the Asset Cache. cook.settings.json overrides what a texture's name says.
     [Fact]
-    public void Cook_ImageAndSound_RecordsTheTextureAndTheSoundsLayoutInTheLock()
+    public void Cook_ImagesAndSound_RecordWhatEachBecameInTheLockAlsoFromTheCache()
     {
         AddSource("textures/colour_64.png", TextureImporterTests.Fixture("colour_64.png"));
-        AddSource("audio/tone.ogg", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "ogg", "stereo-44100.ogg")));
+        AddSource("textures/cliff.png", TextureImporterTests.Fixture("rock_nor_gl_64.png"));
+        AddSource("audio/tone.ogg", OggFixture("stereo-44100.ogg"));
+        File.WriteAllText(Path.Combine(Sources, "cook.settings.json"), """{ "options": { "textures/cliff.png": "normal" } }""");
 
         var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
 
@@ -167,20 +170,45 @@ public sealed class CookTests : IDisposable
 
         var lockText = File.ReadAllText(Path.Combine(Sources, "cook.lock.json"));
         Assert.Contains("\"info\": \"Bc7Srgb, 64 x 64, 7 levels\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"settings\": \"normal bc5 renormalised-box-mips\"", lockText, StringComparison.Ordinal);
+        Assert.Contains("\"info\": \"Bc5Unorm, 64 x 64, 7 levels\"", lockText, StringComparison.Ordinal);
         Assert.Contains("\"info\": \"Vorbis, stereo, 44100 Hz, 22050 frames\"", lockText, StringComparison.Ordinal);
+
+        (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
+
+        Assert.True(code == 0, output);
+        Assert.Contains("0 imported, 5 from the Asset Cache", output, StringComparison.Ordinal);
+        Assert.Equal(lockText, File.ReadAllText(Path.Combine(Sources, "cook.lock.json")));
     }
 
-    // A source its importer can't read fails the cook naming it and why, and nothing is written.
+    // A source its importer can't read, or an option it doesn't take, fails the cook naming it and why, and nothing is
+    // written.
     [Theory]
     [InlineData("textures/bark.png", "not an image", "textures/bark.png: the texture importer refused it: stb_image can't read it")]
+    [InlineData("textures/wide.png", "too wide", "textures/wide.png: the texture importer refused it: it is 65536 x 1; a texture side is at most 32768")]
     [InlineData("audio/wind.ogg", "not a sound", "audio/wind.ogg: the ogg importer refused it: No Ogg capture pattern")]
     [InlineData("audio/cut.ogg", "cut", "audio/cut.ogg: the ogg importer refused it: The page at byte")]
-    public void Cook_DamagedSource_IsRefusedNamingWhy(string name, string content, string expected)
+    [InlineData("audio/bad.ogg", "bad setup", "audio/bad.ogg: the ogg importer refused it: It does not decode")]
+    [InlineData("textures/bark.png", "option sideways", "textures/bark.png: its option in cook.settings.json is refused: 'sideways' is not a texture kind")]
+    [InlineData("audio/wind.ogg", "option normal", "audio/wind.ogg: its option in cook.settings.json is refused: the ogg importer takes no options")]
+    [InlineData("textures/bark.png", "option elsewhere", "textures/gone.png: cook.settings.json gives it an option, but it is not a source")]
+    public void Cook_DamagedSourceOrOption_IsRefusedNamingWhy(string name, string content, string expected)
     {
-        var bytes = content == "cut"
-            ? File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "ogg", "mono-22050.ogg"))[..3000]
-            : Encoding.UTF8.GetBytes(content);
+        var bytes = content switch
+        {
+            "cut" => OggFixture("mono-22050.ogg")[..3000],
+            "bad setup" => OggFixture("mono-22050-bad-setup.ogg"),
+            "too wide" => TextureImporterTests.Fixture("wide_65536x1.png"),
+            _ when content.StartsWith("option", StringComparison.Ordinal) && name.EndsWith(".png", StringComparison.Ordinal) => TextureImporterTests.Fixture("colour_64.png"),
+            _ when content.StartsWith("option", StringComparison.Ordinal) => OggFixture("mono-22050.ogg"),
+            _ => Encoding.UTF8.GetBytes(content),
+        };
         AddSource(name, bytes);
+        if (content.StartsWith("option", StringComparison.Ordinal))
+        {
+            var (path, option) = content == "option elsewhere" ? ("textures/gone.png", "normal") : (name, content["option ".Length..]);
+            File.WriteAllText(Path.Combine(Sources, "cook.settings.json"), $$"""{ "options": { "{{path}}": "{{option}}" } }""");
+        }
 
         var (code, output) = Run("--out", Pack, "--cache", _folder.Combine("cache"));
 
@@ -219,6 +247,8 @@ public sealed class CookTests : IDisposable
         Assert.False(File.Exists(_folder.Combine("--check")));
         Assert.False(File.Exists(Path.Combine(Sources, "cook.lock.json")));
     }
+
+    private static byte[] OggFixture(string file) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "ogg", file));
 
     private void AddSource(string name, string content, bool withProvenance = true) => AddSource(name, Encoding.UTF8.GetBytes(content), withProvenance);
 

@@ -125,7 +125,7 @@ _Avoid_: converter, processor
 _Avoid_: import manifest, `.import` file
 
 **Texture Kind**:
-What a texture source holds, read from its name: sRGB colour, linear data (roughness, ambient occlusion), a normal map, or HDR. It decides the mips, the block format (BC7, BC5 or BC6H) and the colour space.
+What a texture source holds, read from its name or set in `cook.settings.json`: sRGB colour, linear data (roughness, ambient occlusion), a normal map (OpenGL style, or DirectX style with green flipped), or HDR. It decides the mips, the block format (BC7, BC5 or BC6H) and the colour space.
 _Avoid_: texture type, usage, preset
 
 **Provenance**:

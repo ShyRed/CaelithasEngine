@@ -48,6 +48,15 @@ internal sealed record ProvenanceFile(IReadOnlyList<ProvenanceFileEntry> Files);
 /// <summary>One Provenance entry: Cook needs only its path and kind.</summary>
 internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
 
+/// <summary>
+/// <c>cook.settings.json</c>, beside the sources: an importer option per source path, such as <c>normal</c> for a
+/// texture whose name doesn't say it is a normal map.
+/// </summary>
+internal sealed record CookSettingsFile(IReadOnlyDictionary<string, string>? Options = null)
+{
+    public const string FileName = "cook.settings.json";
+}
+
 [JsonSourceGenerationOptions(
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true,
@@ -58,6 +67,7 @@ internal sealed record ProvenanceFileEntry(string Path, string? Kind = null);
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(CookLock))]
 [JsonSerializable(typeof(ProvenanceFile))]
+[JsonSerializable(typeof(CookSettingsFile))]
 internal sealed partial class CookJson : JsonSerializerContext;
 
 /// <summary>A source as read: its SHA-256 and content, or for a Git LFS pointer the SHA-256 alone, or a problem.</summary>

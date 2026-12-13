@@ -66,6 +66,64 @@ public sealed class TextureImporterTests
         Assert.All(TextureMips.ToBytes(kind, chain[1]), (value, i) => Assert.Equal(i % 4 == 3 ? 255 : expected, value));
     }
 
+    // What a texture holds comes from the words in its name, as Poly Haven and ambientCG (lower-cased) name their maps;
+    // an option in cook.settings.json overrides the name.
+    [Theory]
+    [InlineData("rock/rock_face_diff_1k.png", null, "colour bc7-srgb box-mips")]
+    [InlineData("rock/rock_face_nor_gl_1k.png", null, "normal bc5 renormalised-box-mips")]
+    [InlineData("rock/rock_face_nor_dx_1k.png", null, "normal-dx bc5 flip-green renormalised-box-mips")]
+    [InlineData("rock/rock_face_arm_1k.jpg", null, "data bc7-linear box-mips")]
+    [InlineData("bricks/bricks076c_1k-png_color.png", null, "colour bc7-srgb box-mips")]
+    [InlineData("bricks/bricks076c_1k-png_normalgl.png", null, "normal bc5 renormalised-box-mips")]
+    [InlineData("bricks/bricks076c_1k-png_normaldx.png", null, "normal-dx bc5 flip-green renormalised-box-mips")]
+    [InlineData("bricks/bricks076c_1k-png_ambientocclusion.png", null, "data bc7-linear box-mips")]
+    [InlineData("bricks/bricks076c_1k-png_opacity.png", null, "data bc7-linear box-mips")]
+    [InlineData("leaf_gloss.png", null, "data bc7-linear box-mips")]
+    [InlineData("leaf_smoothness.png", null, "data bc7-linear box-mips")]
+    [InlineData("wall_bump.png", null, "data bc7-linear box-mips")]
+    [InlineData("helmet_metallicroughness.png", null, "data bc7-linear box-mips")]
+    [InlineData("dx_logo.png", null, "colour bc7-srgb box-mips")] // "dx" alone is not a normal map
+    [InlineData("sky/noon.hdr", null, "hdr bc6h-ufloat box-mips")]
+    [InlineData("ui/button.ktx2", null, "ktx2 basis-to-bc7")]
+    [InlineData("terrain/cliff.png", "normal", "normal bc5 renormalised-box-mips")]
+    [InlineData("terrain/cliff_n.png", "normal-dx", "normal-dx bc5 flip-green renormalised-box-mips")]
+    [InlineData("ui/mask_icon.png", "colour", "colour bc7-srgb box-mips")]
+    public void Settings_SourceNameOrOption_SaysWhatTheTextureHolds(string name, string? option, string expected)
+    {
+        var importer = new TextureImporter();
+        var source = AssetName.Parse(name);
+
+        Assert.Equal(expected, option is null ? importer.Settings(source) : importer.Settings(source, option));
+    }
+
+    // A transparent texel keeps its colour: level 0 as the image has it, and a mip of only transparent texels their
+    // plain average, so filtering at a cut-out's edge never bleeds black.
+    [Fact]
+    public void Cook_TransparentTexels_KeepTheirColourAtEveryLevel()
+    {
+        var ktx2 = TextureImporter.Cook(TextureKind.Colour, Fixture("cutout_8.png")); // left half opaque blue, right half transparent red
+
+        var levels = new Ktx2Level[Ktx2File.MaxLevels];
+        Assert.True(Ktx2File.TryReadHeader(ktx2, ktx2.Length, out var header, levels, out var problem), problem);
+        for (var level = 0; level < 2; level++)
+        {
+            var (width, height) = (8 >> level, 8 >> level);
+            var blocks = new byte[levels[level].UncompressedLength];
+            Assert.True(Ktx2File.TryDecodeLevel(header, levels[level], ktx2.AsSpan((int)levels[level].Offset, (int)levels[level].Length), blocks, out problem), problem);
+            var texels = TextureBlocks.Decode(Ktx2Format.Bc7Srgb, width, height, blocks);
+            for (var y = 0; y < height; y++)
+            {
+                var (left, right) = (y * width * 4, ((y * width) + width - 1) * 4);
+                for (var c = 0; c < 4; c++)
+                {
+                    // Within BC7's rounding of flat colour.
+                    Assert.InRange(texels[left + c], c >= 2 ? 253 : 0, c >= 2 ? 255 : 2);
+                    Assert.InRange(texels[right + c], c == 0 ? 253 : 0, c == 0 ? 255 : 2);
+                }
+            }
+        }
+    }
+
     // Normal map mips keep unit vectors at every level and size, odd sides included, and stay inside the hemisphere
     // a tangent-space map can hold.
     [Fact]

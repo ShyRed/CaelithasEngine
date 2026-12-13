@@ -9,7 +9,7 @@ namespace CaelithasEngine.Cook;
 /// <para>
 /// An importer registers in an <see cref="ImporterSet"/> by its <see cref="Id"/> and claims file extensions. Its output
 /// is cached in the Asset Cache under a key of its id, its <see cref="Version"/>, the source's Asset name, its
-/// <see cref="Settings"/> for that source and the SHA-256 of the source's content, so it must depend on nothing else.
+/// <see cref="Settings(AssetName)"/> for that source and the SHA-256 of the source's content, so it must depend on nothing else.
 /// </para>
 /// <para>
 /// Bump <see cref="Version"/> in the same change as anything that changes the output for the same input: every source
@@ -32,6 +32,14 @@ public interface IImporter
     /// <remarks>Such as <c>bc7 srgb</c> for a colour texture. It enters the key, so a change in it imports the source again.</remarks>
     string Settings(AssetName source);
 
+    /// <summary>The settings for a source given an option for it in the source folder's <c>cook.settings.json</c>.</summary>
+    /// <remarks>
+    /// Such as <c>normal</c> for a texture whose name doesn't say it is a normal map. The result enters the key as
+    /// <see cref="Settings(AssetName)"/> does, and <see cref="Import"/> gets it in <see cref="ImportSource.Settings"/>.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">The importer has no such option for this source; the message says which it has.</exception>
+    string Settings(AssetName source, string choice) => throw new InvalidDataException($"the {Id} importer takes no options.");
+
     /// <summary>Imports one source, adding each cooked Asset to <paramref name="output"/>.</summary>
     /// <exception cref="InvalidDataException">The source is damaged or unsupported; the message says why.</exception>
     void Import(ImportSource source, ImportOutput output);
@@ -40,7 +48,12 @@ public interface IImporter
 /// <summary>A source file an <see cref="IImporter"/> reads.</summary>
 /// <param name="Name">Its Asset name: its path inside the source folder, such as <c>props/barrel.glb</c>.</param>
 /// <param name="Content">Its bytes.</param>
-public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content);
+/// <param name="Settings">
+/// Its settings as the importer gave them for the key: from <see cref="IImporter.Settings(AssetName, string)"/> when
+/// <c>cook.settings.json</c> gives the source an option, otherwise <see cref="IImporter.Settings(AssetName)"/>. Empty
+/// means the importer's own <see cref="IImporter.Settings(AssetName)"/>.
+/// </param>
+public sealed record ImportSource(AssetName Name, ReadOnlyMemory<byte> Content, string Settings = "");
 
 /// <summary>Collects what an <see cref="IImporter"/> cooks from one source.</summary>
 public sealed class ImportOutput
