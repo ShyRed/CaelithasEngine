@@ -25,6 +25,10 @@ internal sealed class ViewContent
     public ReferenceFrames? Frames;
     public DirectionalLight Light = new(default, new double3(0.4, 1, 0.6), new float3(1, 1, 1), 0.15f);
     public Exposure Exposure = Exposure.Daylight;
+    public readonly SkyObjects SkyObjects = new();
+
+    // The app's clock, for what moves on screen without game time, such as twinkling stars.
+    public TimeProvider Time = TimeProvider.System;
 
     // The Atmosphere pass while there is an Atmosphere and a View: it lights each View's meshes and draws its sky.
     public AtmospherePass? Atmosphere;
