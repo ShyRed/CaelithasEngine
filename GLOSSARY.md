@@ -126,6 +126,22 @@ _Avoid_: quality level, LOD (in prose; fine in code)
 A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
 _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 
+**fBm**:
+Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
+_Avoid_: fractal noise, octave noise
+
+**Continents**:
+The low-frequency noise layer of a terrain Surface that decides where land and sea are. Detail adds relief on top.
+_Avoid_: landmass map, macro noise
+
+**Generation Scheduler**:
+The engine-owned threads that run Generator work below normal priority, nearest first and cancellable, and return results for Integration. Surface Chunks have their own (`SurfaceChunkScheduler`).
+_Avoid_: job system, worker pool
+
+**Integration**:
+Taking finished background work into the owner thread's state, such as uploading a built Surface Chunk, within a budget per Frame. A cancelled request is never integrated.
+_Avoid_: commit, apply
+
 **Scatter**:
 The rule-driven placement of many instances (trees, rocks, grass, creatures) over a Surface.
 _Avoid_: foliage painting, spawning (spawning creates live entities)

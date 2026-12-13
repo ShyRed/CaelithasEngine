@@ -51,6 +51,8 @@ Status: slices 12, 13 and 16 done · Slices 12 to 20 of the [M2 plan](m2-a-world
   - cancelled Surface Chunks never integrate.
 - Research first: OpenSimplex2's licence and design against gradient noise with derivatives (Quilez); the 2D simplex patent status (expired, check).
 
+**Result:** see [terrain.md](../design/terrain.md): noise, `TerrainSurface`, chunk tiles, Generation, and a bounds cache keeping selection at 162 µs.
+
 ### 15. Terrain rendering
 
 - In `Rendering`:

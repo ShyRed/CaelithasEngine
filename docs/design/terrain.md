@@ -1,0 +1,125 @@
+# Terrain and noise
+
+Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; plates, erosion, rivers, biomes and the noise's Slang twin designed · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
+
+Split out of [procedural.md](procedural.md), which keeps the Generator contract. This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Noise | 3D gradient noise: Perlin's improved lattice (12 edge gradients, quintic fade) with its analytic gradient (Quilez) | Normals and bounds need derivatives, and these cost a few operations more; C²; ports exactly to a GPU ([research](../research/terrain-noise.md)) |
+| Not OpenSimplex2 | CC0, but no derivatives, a 64-bit hash and a float reference | Kept as the fallback if the cubic lattice's axis artefacts show |
+| Patent | Perlin's US 6,867,776 expired on 8 Jan 2022 | Neither Perlin-style nor simplex noise is encumbered |
+| Hash | `pcg3d` (Jarzynski and Olano, MIT) on the cell's coordinates XOR a 96-bit `NoiseKey` | Counter-based: no table, no state; uint32 operations only, so a GPU twin picks the same gradients |
+| Domain | Noise read at the unit direction times cells per unit | No seams at cube edges, no poles; a height is a pure function of direction |
+| fBm | Lacunarity 2, gain ½; each octave its own key and an offset in [0, 1)³ | Offsets keep the octaves' zeros from lining up |
+| Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates and erosion come later |
+| Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
+| Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
+| Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame (below) |
+| Surface Chunk | 67² heights (65² plus a border), octahedral normals as two snorm16, float vertices relative to a double origin | A Node a few metres wide keeps millimetres on a 6,000 km body |
+| Generation | `SurfaceChunkScheduler` on its own `StreamingScheduler`: below-normal threads, priority −distance, cancellable | Nearest first; never starves the tick |
+| Integration | On the owner thread, at most 1 ms and 8 Surface Chunks per Frame | Slice 15 uploads within it |
+
+## Noise
+
+`GradientNoise.Sample(key, point, out gradient)` blends eight corner ramps `g · (p − corner)` by the quintic fade. The value is the same blend with or without the gradient, to the bit. Only `+ − × ÷` and floor are used, cell coordinates wrap at 2^32, and everything is `[Deterministic]` (CE0003).
+
+**Bounds.** The worst case over every gradient choice is, per corner, the sum of the two largest components of the vector the gradient meets. A search over the cell (and over directions, for derivatives) finds the suprema, so they hold for any key:
+
+| Bound | Supremum found | Constant | Where |
+| --- | --- | --- | --- |
+| Value | 1.03635 | `MaxValue` 1.04 | near (0.64, 0.5, 0.52) |
+| Directional derivative | 3.75 | `MaxSlope` 3.76 | cell centre, along an axis |
+| Second directional derivative | 14.47 | `MaxCurvature` 14.6 | near (0.4, 0.4, 0.5) |
+
+They come from a random search refined by hill climbing, not a proof. A property test checks that the noise stays inside them and that its gradient matches central differences.
+
+**Precision.** The CPU evaluates in double, up to 2^30 cells per radius (`TerrainGenerator.MaxCellsPerRadius`). A float GPU twin cannot hold such coordinates, so it must evaluate relative to a local origin. The M3 parity probe compares at matched points.
+
+## Terrain Surface
+
+`TerrainGenerator` (Id `terrain`, Version 1) checks the Recipe and returns a `TerrainSurface`. That is cheap: each octave's key and offset. Its output for golden tests is what the Surface builds: three Surface Chunks per Recipe, with their bounds and estimates. Default Recipe: 6,371 km; continents of 4 octaves from a 5,000 km cell and 3,000 m; detail of 16 octaves from a 100 km cell and 1,500 m, down to about 3 m. Heights stay within ±9.0 km (`TerrainSurface.Relief`).
+
+- **`Bounds(node)`.** Every direction in a Node lies within the largest chord from its centre to a corner, since its edges are great circles. Per octave, `Fbm.Range` picks the tighter of two bounds:
+  - the Taylor bound: the octave sampled at the centre, the summed gradient times the chord, plus `MaxCurvature · r² / 2`;
+  - `MaxValue · amplitude`, without sampling.
+
+  Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by half a float ulp, because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
+- **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, so neighbours agree on shared edges.
+- **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share below 0 as water, and albedo 0.25 for land or 0.06 for water by that share.
+
+Tested:
+- golden Surface Chunk hashes for two Recipes, three chunks each, with their bounds and estimates, equal on Windows and Linux CI;
+- a CsCheck property over Nodes at levels 0 to 24: every lattice sample equals `Sample` and lies inside `Bounds`;
+- normals match the ground's finite-difference slope;
+- `Build`, `Bounds`, `Estimate` and `Sample` allocate nothing.
+
+### Later stages
+
+These come in later Versions. Everything that decides collision or gameplay stays CPU-deterministic. The output becomes a per-body coarse **body map** (cube-sphere height, drainage and climate, default 6 × 1024², to measure), cached in the Asset Cache, plus pure noise detail per Surface Chunk.
+
+1. **Continents.** Seeded plates on the sphere (Voronoi by direction), each continental or oceanic. Collisions raise ridges, rifts and trenches. fBm, ridged and domain-warped noise break up the shapes, and sea level is set to hit a water fraction.
+2. **Erosion** on the body map, in fixed iteration order:
+   - thermal: talus relaxation;
+   - hydraulic: stream-power incision along flow, deposition downstream.
+
+   GPU erosion may add visual-only detail and never feeds heights or collision.
+3. **Rivers and lakes.** Flow accumulation after depression filling gives the river network, and discharge sets its width. Filled depressions become lakes. Both are exposed through `ISurface.Liquid` ([rendering.md](rendering.md#water)).
+4. **Biomes.** Temperature (latitude, altitude lapse, star flux), humidity and altitude select a biome from a Whittaker-style table. The biome sets the `MaterialId` and the Scatter rules.
+5. **Far estimates.** `Estimate` will read the body map.
+
+## Generation and Integration
+
+`SurfaceChunkScheduler` owns a pool of `SurfaceChunkOptions.Chunks` buffers (64) and a `StreamingScheduler` with 2 below-normal threads.
+
+- `Request(node, distance)` queues a build at priority `−distance`. Asking again moves the request.
+- The build is the request's decode stage. A worker gets only the Node and a buffer, and `ISurface.Build` is pure.
+- `Cancel(node)` withdraws the request, whether queued, building or built. A cancelled Surface Chunk never reaches the sink. A cancelled build that is still running gives its buffer back once its `Cancelled` callback runs.
+- `Integrate(sink)` hands finished chunks to an `ISurfaceChunkSink` until 1 ms (measured on a `TimeProvider`) or 8 chunks.
+
+All members belong to the owner thread, and requesting, cancelling and integrating allocate nothing. Tests cover:
+
+- nearest-first order, with a request moved while queued;
+- cancels in all three states, with every buffer returned;
+- the budget, on a fake clock;
+- zero allocation.
+
+## Selection budget
+
+Slice 13's 0.2 ms budget for `Surface.Select20Levels` had about 2 % headroom, with a Bench sphere whose `Bounds` cost almost nothing. A terrain `Bounds` costs 0.53 µs, because it samples about 20 octaves with gradients. About 5,300 Nodes are visited per selection, so an uncached selection took 1.69 ms.
+
+The fix is the cache in [universe-surfaces.md](universe-surfaces.md#selection), not culling. A camera that moves a little between Frames then pays only for Nodes it has not seen. Horizon and frustum demotion remain open there.
+
+## Costs
+
+Bench `--compare origin/main`, 3 alternating rounds, on a machine shared with other builds. `Universe.ConvertTick1000` read about 20 % slower than its documented speed.
+
+| Benchmark | Median | Allocated |
+| --- | --- | --- |
+| `Surface.Select20Levels`, terrain, cached (main: bare sphere, uncached) | 162 µs (main 191 µs) | 0 B |
+| `Surface.Select20LevelsBare` (cached) | 159 µs | 0 B |
+| `Surface.SelectAfterTeleport` (nothing cached) | 1.60 ms | 0 B |
+| `Surface.BuildChunk` (67² samples, 20 octaves) | 3.41 ms | 0 B |
+| `Surface.TerrainBounds` | 533 ns | 0 B |
+
+A Surface Chunk costs about 0.76 µs per sample, about 38 ns per octave with its gradient. Two threads build about 580 Surface Chunks a second.
+
+## Gotchas
+
+- A fresh selector, or one switched to another Surface, pays the full 1.6 ms once. Keep one selector per Surface.
+- The noise bounds are measured suprema with a margin. Changing the gradients or the fade means searching again.
+- Heights are floats in a Surface Chunk and doubles in `Sample`. `Bounds` covers both.
+- `StreamingScheduler.Dispose` runs what is still queued. `SurfaceChunkScheduler.Dispose` cancels everything first.
+
+## Open questions
+
+- Quilez's erosion-like fBm divides each octave by the slope so far. Bounding it needs per-octave slope bounds.
+- Do the cubic lattice's axis artefacts show along the body's axes? If so, rotate the octaves or fall back to OpenSimplex2.
+- After a teleport the first selection takes 1.6 ms. Should the cache warm over several Frames instead, with selection refining no deeper than its cache can answer?
+- Build time is 3.4 ms per Surface Chunk. A far Node must still sample every octave, or neighbours disagree. Could a Generation thread reuse the parent's coarse octaves?
+
+## Sources
+
+[terrain-noise.md](../research/terrain-noise.md) (OpenSimplex2, Quilez, the patent, `pcg3d`, Perlin 2002) · [cube-sphere-lod.md](../research/cube-sphere-lod.md) · [ADR 0006](../adr/0006-pure-deterministic-generators.md) · [PCG3D](https://github.com/markjarzynski/PCG3D) (MIT, restated, notice shipped) · Cigolle et al. JCGT 2014 (octahedral normals)
