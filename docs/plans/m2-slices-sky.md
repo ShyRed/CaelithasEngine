@@ -1,6 +1,6 @@
 # M2 slices: sky, exposure and the dawn sample
 
-Status: slices 17, 18 and 19 done · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), and 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: all done (slices 17 to 20) · Slices 17 to 20 of the [M2 plan](m2-a-world-to-stand-on.md). Other slices: 1a to 2 in [m2-slices.md](m2-slices.md), 3 to 6 in [m2-slices-universe.md](m2-slices-universe.md), 7 to 8b in [m2-slices-assets.md](m2-slices-assets.md), 9 to 11 in [m2-slices-import.md](m2-slices-import.md), and 12 to 16 in [m2-slices-rendering.md](m2-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 17. Sky rendering
 
