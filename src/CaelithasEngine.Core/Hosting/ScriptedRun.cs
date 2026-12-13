@@ -66,7 +66,8 @@ public interface IScriptedStep
 /// Dedicated Server before each Tick, on the Authority thread. Steps run in command-line order, one at a time; a step
 /// that finishes lets the next start in the same Frame. Core gives <c>--wait N</c> (Frames, or Ticks without a client),
 /// <c>--press Key/Enter</c> (down for one Frame through a <see cref="ScriptedInput"/>; as the last step it may stop the
-/// app itself, as a menu's Quit does, and passes), <c>--quit</c> (the last step:
+/// app itself, as a menu's Quit does, and passes), <c>--hold Key/W</c> and <c>--release Key/W</c> (down from the next Frame
+/// until the release, to walk or steer for a number of Frames), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
 /// the app's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
 /// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). Features add their own in <c>Start</c>, such
@@ -104,7 +105,9 @@ public sealed partial class ScriptedRun
         _logger = logger;
         AddStep("--quit", () => new QuitStep(this));
         AddStep("--wait", static value => new WaitStep(Count(value)), example: "30");
-        AddStep("--press", CreatePress, example: "Key/Enter");
+        AddStep("--press", value => new PressStep(ScriptInput("--press", value), Parse("--press", value)), example: "Key/Enter");
+        AddStep("--hold", value => new HoldStep(ScriptInput("--hold", value), Parse("--hold", value), down: true), example: "Key/W");
+        AddStep("--release", value => new HoldStep(ScriptInput("--release", value), Parse("--release", value), down: false), example: "Key/W");
     }
 
     /// <summary>Whether the command line holds steps or a timeout, so the run reports through its exit code.</summary>
@@ -290,24 +293,23 @@ public sealed partial class ScriptedRun
         }
     }
 
-    private IScriptedStep CreatePress(string value)
+    // The run's ScriptedInput, created by the first step that presses something; throws without a client.
+    private ScriptedInput ScriptInput(string flag, string value)
     {
         if ((_game.Roles & ProcessRoles.Client) == 0)
         {
-            throw new ArgumentException("--press needs a client: call builder.UseClient(...). A Dedicated Server has no device input.", nameof(value));
+            throw new ArgumentException($"{flag} needs a client: call builder.UseClient(...). A Dedicated Server has no device input.", nameof(value));
         }
 
-        if (!DeviceInput.TryParse(value, out var input)
-            || input.Kind is not (DeviceInputKind.Key or DeviceInputKind.MouseButton or DeviceInputKind.PadButton))
-        {
-            throw new ArgumentException(
-                $"--press needs a key, mouse button or pad button, such as --press Key/Enter, MouseButton/Left or PadButton/South, not '{value}'.",
-                nameof(value));
-        }
-
-        Input ??= new ScriptedInput();
-        return new PressStep(Input, input);
+        return Input ??= new ScriptedInput();
     }
+
+    private static DeviceInput Parse(string flag, string value) =>
+        DeviceInput.TryParse(value, out var input) && input.Kind is DeviceInputKind.Key or DeviceInputKind.MouseButton or DeviceInputKind.PadButton
+            ? input
+            : throw new ArgumentException(
+                $"{flag} needs a key, mouse button or pad button, such as {flag} Key/Enter, MouseButton/Left or PadButton/South, not '{value}'.",
+                nameof(value));
 
     private void TimedOut()
     {
@@ -402,6 +404,33 @@ public sealed partial class ScriptedRun
                 _ => script.Press(0, (PadButton)input.Code),
             };
             _releasedBy = script.Polls + 2;
+            return StepStatus.Running;
+        }
+    }
+
+    // --hold and --release: the input goes down (or up) in the next Frame and stays so; done once that reached the Actions.
+    private sealed class HoldStep(ScriptedInput script, DeviceInput input, bool down) : IScriptedStep
+    {
+        private long _deliveredBy = -1;
+
+        public StepStatus Advance()
+        {
+            if (_deliveredBy >= 0)
+            {
+                return script.Polls >= _deliveredBy ? StepStatus.Done : StepStatus.Running;
+            }
+
+            var deviceEvent = (input.Kind, down) switch
+            {
+                (DeviceInputKind.Key, true) => DeviceEvent.KeyDown((Key)input.Code),
+                (DeviceInputKind.Key, false) => DeviceEvent.KeyUp((Key)input.Code),
+                (DeviceInputKind.MouseButton, true) => DeviceEvent.MouseButtonDown((MouseButton)input.Code),
+                (DeviceInputKind.MouseButton, false) => DeviceEvent.MouseButtonUp((MouseButton)input.Code),
+                (_, true) => DeviceEvent.PadButtonDown(0, (PadButton)input.Code),
+                _ => DeviceEvent.PadButtonUp(0, (PadButton)input.Code),
+            };
+            script.At(0, deviceEvent);
+            _deliveredBy = script.Polls + 1;
             return StepStatus.Running;
         }
     }

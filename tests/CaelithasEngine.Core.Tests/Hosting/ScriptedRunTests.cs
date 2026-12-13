@@ -10,7 +10,8 @@ namespace CaelithasEngine.Core.Tests.Hosting;
 [Collection(SerialTests.Name)]
 public sealed class ScriptedRunTests
 {
-    // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions; a
+    // Each Frame records "F<n>" after the steps ran, with "jump" when the scripted press reached the Actions and "held"
+    // while it stays down after that; a
     // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. After
     // --stop-on-jump, a jump stops the app, as a menu's Quit does: a last --press may end the run. Every Frame moves fake
     // time by one second, so a 5 s timeout ends the run at F5, the first Frame that starts at 5 s.
@@ -25,6 +26,7 @@ public sealed class ScriptedRunTests
     [InlineData("--frames 2", ExitCode.Passed, "F0, F1")]
     [InlineData("--stop-on-jump --press Key/Space", ExitCode.Passed, "F0 jump")]
     [InlineData("--stop-on-jump --press Key/Space --wait 3", ExitCode.StepFailed, "F0 jump")]
+    [InlineData("--hold Key/Space --wait 2 --release Key/Space --quit", ExitCode.Passed, "F0 jump, F1 held, F2 held, F3, F4")]
     public void Run_ClientSteps_RunInOrderBeforeEachFrameAndEndWithTheirExitCode(string commandLine, ExitCode expected, string recorded)
     {
         var log = new List<string>();
@@ -71,6 +73,7 @@ public sealed class ScriptedRunTests
     [InlineData(true, "--press PadAxis/LeftTrigger", "--press needs a key, mouse button or pad button, such as --press Key/Enter")]
     [InlineData(true, "--quit --wait 1", "--quit ends the run, so it must be the last step")]
     [InlineData(true, "--capture", "--capture needs a value, such as --capture <value>")]
+    [InlineData(true, "--hold Space", "--hold needs a key, mouse button or pad button, such as --hold Key/Enter")]
     [InlineData(false, "--press Key/Enter", "--press needs a client: call builder.UseClient(...)")]
     public void Build_BadStep_FailsNamingTheStepAndTheFix(bool client, string commandLine, string message)
     {
@@ -114,7 +117,7 @@ public sealed class ScriptedRunTests
                 throw new InvalidOperationException("The fake renderer lost its device.");
             }
 
-            log.Add($"F{frame.Frame}{(frame.Input.Pressed(OnFoot.Jump) ? " jump" : "")}");
+            log.Add($"F{frame.Frame}{(frame.Input.Pressed(OnFoot.Jump) ? " jump" : frame.Input.Held(OnFoot.Jump) ? " held" : "")}");
             if (stopOnJump.Value && frame.Input.Pressed(OnFoot.Jump))
             {
                 frame.Game.RequestStop();
