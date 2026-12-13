@@ -225,7 +225,7 @@ public sealed unsafe class ViewTests : IDisposable
     private static readonly uint[] QuadIndices = [0, 1, 2, 0, 2, 3];
 
     // A unit cube, 24 vertices so each face has its own normal, wound counter-clockwise seen from outside.
-    private static (MeshVertex[] Vertices, uint[] Indices) Cube()
+    internal static (MeshVertex[] Vertices, uint[] Indices) Cube()
     {
         var vertices = new List<MeshVertex>();
         var indices = new List<uint>();
@@ -247,7 +247,7 @@ public sealed unsafe class ViewTests : IDisposable
         return ([.. vertices], [.. indices]);
     }
 
-    private static void AddTestScene(Renderer renderer, FrameId zone)
+    internal static void AddTestScene(Renderer renderer, FrameId zone)
     {
         var (vertices, indices) = Cube();
         var cube = renderer.CreateMesh(vertices, indices);

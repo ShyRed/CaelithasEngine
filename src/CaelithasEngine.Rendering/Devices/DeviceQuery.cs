@@ -30,7 +30,8 @@ internal static unsafe class DeviceQuery
 
     public static string Text(byte* nullTerminated) => Marshal.PtrToStringUTF8((nint)nullTerminated) ?? "";
 
-    // The first queue family with graphics that can present to the surface; -1 when none can.
+    // The first queue family with graphics and compute that can present to the surface; -1 when none can. The one queue
+    // runs the Atmosphere's compute passes too.
     private static int PresentFamily(PhysicalDevice physical, VkSurfaceKHR surface)
     {
         var count = physical.GetQueueFamilyProperties_Count();
@@ -39,7 +40,8 @@ internal static unsafe class DeviceQuery
         physical.GetQueueFamilyProperties_Write(families);
         for (var i = 0; i < count; i++)
         {
-            if ((families[i].QueueFlags & VkQueueFlags.GraphicsBit) != 0 && physical.GetSurfaceSupportKHR(i, surface))
+            const VkQueueFlags needed = VkQueueFlags.GraphicsBit | VkQueueFlags.ComputeBit;
+            if ((families[i].QueueFlags & needed) == needed && physical.GetSurfaceSupportKHR(i, surface))
             {
                 return i;
             }

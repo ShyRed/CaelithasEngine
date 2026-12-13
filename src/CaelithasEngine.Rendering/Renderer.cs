@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Output;
@@ -16,6 +17,7 @@ using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
@@ -58,6 +60,11 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader _meshShader = null!;
+    private readonly CompiledShader _atmosphereShader = null!;
+    private AtmospherePass? _atmosphere;
+    private GraphPass? _atmospherePass;
+    private GraphPass? _skyPass;
+    private readonly ReadOnlyCollection<AtmosphereInstance> _atmosphereList;
     private readonly ViewContent _content = new();
     private readonly List<Mesh> _meshes = [];
     private UiPass? _ui;
@@ -73,14 +80,16 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         _logger = logger;
         _viewList = _content.Views.AsReadOnly();
+        _atmosphereList = _content.Atmospheres.AsReadOnly();
         _settings = section;
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader]);
+        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
+        _atmosphereShader = shaders[3];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -177,6 +186,29 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The Views drawn each Frame, in the order they were added.</summary>
     public IReadOnlyList<View> Views => _viewList;
+
+    /// <summary>The Atmospheres drawn, in the order they were added.</summary>
+    public IReadOnlyList<AtmosphereInstance> Atmospheres => _atmosphereList;
+
+    /// <summary>The exposure Scene passes write the Scene Target with: physical light times <see cref="Exposure.Scale"/>.</summary>
+    /// <remarks>
+    /// The Scene Target is pre-exposed, so the final pass applies no exposure (docs/design/hdr-output.md). It applies to
+    /// light in physical units, such as an Atmosphere's sky and sunlight, not to values already in Scene Target units,
+    /// such as <see cref="ClearColor"/>. Fixed until auto exposure; <see cref="Exposure.Daylight"/> by default.
+    /// </remarks>
+    public Exposure Exposure
+    {
+        get => _content.Exposure;
+        set
+        {
+            if (!double.IsFinite(value.Ev100))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value.Ev100, "An EV100 is a finite number, such as 15 in full sun.");
+            }
+
+            _content.Exposure = value;
+        }
+    }
 
     /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
     public GraphResource OutputImage { get; }
@@ -325,10 +357,8 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content);
-        _viewsPass ??= Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
-            .Use(SceneTarget, ResourceAccess.ColorBlend)
-            .Use(DepthTarget, ResourceAccess.DepthWrite);
         _content.Views.Add(view);
+        UpdateScenePasses();
         return view;
     }
 
@@ -342,12 +372,67 @@ public sealed unsafe partial class Renderer : IDisposable
             return false;
         }
 
-        if (_content.Views.Count == 0 && _viewsPass is not null)
+        UpdateScenePasses();
+        return true;
+    }
+
+    /// <summary>Adds an Orbital Body's Atmosphere around <paramref name="centre"/>: each View draws the sky of the nearest one.</summary>
+    /// <remarks>
+    /// <para>
+    /// The first Atmosphere adds two passes around the Views pass: <c>atmosphere</c> (compute) builds the body's
+    /// transmittance and multi-scattering tables when needed, then each View's sky-view table and aerial-perspective
+    /// froxels; <c>sky</c> draws the sky where no mesh was drawn and the haze over what was. Views then light their
+    /// meshes with the sun through the Atmosphere and no longer draw <see cref="View.SkyColor"/>. Light is pre-exposed
+    /// with <see cref="Exposure"/>; the sun's direction is <see cref="Light"/>'s (docs/design/atmosphere-and-sky.md).
+    /// </para>
+    /// <para>At most 8 Views draw with an Atmosphere, and at most 16 Atmospheres are drawn at once.</para>
+    /// </remarks>
+    /// <param name="atmosphere">The Atmosphere's description, such as <see cref="IAtmosphere.Desc"/>.</param>
+    /// <param name="centre">The body's centre.</param>
+    /// <returns>The placed Atmosphere: set its centre, description and sun on the main thread.</returns>
+    /// <exception cref="ArgumentException">The description is out of range: see <see cref="AtmosphereInstance.Description"/>.</exception>
+    /// <exception cref="InvalidOperationException">16 Atmospheres are drawn already.</exception>
+    /// <exception cref="NotSupportedException">The GPU lacks a storage or sampled format the tables need.</exception>
+    /// <example>
+    /// <code>
+    /// var earth = AtmosphereDesc.Earth;
+    /// renderer.AddAtmosphere(earth, new UniversePosition(zone, new double3(0, -earth.GroundRadius, 0)));
+    /// renderer.Exposure = new Exposure(12);
+    /// </code>
+    /// </example>
+    public AtmosphereInstance AddAtmosphere(AtmosphereDesc atmosphere, UniversePosition centre)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var instance = new AtmosphereInstance(atmosphere, centre);
+        if (_atmosphere is null)
         {
-            Graph.Remove(_viewsPass);
-            _viewsPass = null;
+            var skyView = Graph.CreateTarget(
+                "sky view", AtmospherePass.TableFormat, new int3(Procedural.Atmospheres.AtmosphereReference.SkyViewWidth, Procedural.Atmospheres.AtmosphereReference.SkyViewHeight * AtmospherePass.MaxViews, 1));
+            var slices = Procedural.Atmospheres.AtmosphereReference.AerialPerspectiveSlices;
+            var aerial = Graph.CreateTarget("aerial perspective", AtmospherePass.TableFormat, new int3(slices * AtmospherePass.MaxViews, slices, slices));
+            _atmosphere = new AtmospherePass(
+                Gpu, _atmosphereShader, _pipelineCache.Handle, _content, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, skyView, aerial);
         }
 
+        _atmosphere.Add(instance);
+        _content.Atmospheres.Add(instance);
+        UpdateScenePasses();
+        return instance;
+    }
+
+    /// <summary>Stops drawing <paramref name="atmosphere"/> and frees its tables; the GPU goes idle first.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveAtmosphere(AtmosphereInstance atmosphere)
+    {
+        ArgumentNullException.ThrowIfNull(atmosphere);
+        if (!_content.Atmospheres.Contains(atmosphere))
+        {
+            return false;
+        }
+
+        _atmosphere!.Remove(atmosphere);
+        _content.Atmospheres.Remove(atmosphere);
+        UpdateScenePasses();
         return true;
     }
 
@@ -406,6 +491,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _output.Dispose();
         _ui?.Dispose();
         _views?.Dispose();
+        _atmosphere?.Dispose();
         foreach (var mesh in _meshes)
         {
             mesh.Dispose();
@@ -430,7 +516,13 @@ public sealed unsafe partial class Renderer : IDisposable
             Compile();
         }
 
-        // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset.
+        // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset. The
+        // Atmosphere first, since it lights the Views' meshes.
+        if (_atmospherePass is not null)
+        {
+            _atmosphere!.Prepare();
+        }
+
         if (_viewsPass is not null)
         {
             _views!.Prepare();
@@ -461,6 +553,48 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             FirstPresentTime = TimeProvider.System.GetElapsedTime(_started);
             LogFirstPresent(_logger, FirstPresentTime.TotalMilliseconds);
+        }
+    }
+
+    // The Scene passes in their order: the Atmosphere's tables, the Views, then the sky over them. The Atmosphere's
+    // passes run only while there is an Atmosphere and a View; re-adding keeps that order whichever came first.
+    private void UpdateScenePasses()
+    {
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _viewsPass, _skyPass])
+        {
+            if (pass is not null)
+            {
+                Graph.Remove(pass);
+            }
+        }
+
+        _atmospherePass = _viewsPass = _skyPass = null;
+        _content.Atmosphere = null;
+        _atmosphere?.Unbind();
+        if (_content.Views.Count == 0)
+        {
+            return;
+        }
+
+        var sky = _content.Atmospheres.Count > 0 ? _atmosphere : null;
+        if (sky is not null)
+        {
+            _atmospherePass = Graph.AddPass("atmosphere", RenderPhase.Scene, AtmospherePass.RecordTables, sky)
+                .Use(sky.SkyView, ResourceAccess.StorageWrite)
+                .Use(sky.Aerial, ResourceAccess.StorageWrite);
+        }
+
+        _viewsPass = Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
+            .Use(SceneTarget, ResourceAccess.ColorBlend)
+            .Use(DepthTarget, ResourceAccess.DepthWrite);
+        if (sky is not null)
+        {
+            _skyPass = Graph.AddPass("sky", RenderPhase.Scene, AtmospherePass.RecordComposite, sky)
+                .Use(SceneTarget, ResourceAccess.ColorBlend)
+                .Use(DepthTarget, ResourceAccess.Sampled)
+                .Use(sky.SkyView, ResourceAccess.Sampled)
+                .Use(sky.Aerial, ResourceAccess.Sampled);
+            _content.Atmosphere = sky;
         }
     }
 
@@ -548,6 +682,11 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _output.Prepare(_images, frame.Format.Format, hasUi);
+        if (_atmospherePass is not null)
+        {
+            _atmosphere!.Bind(_images);
+        }
+
         _preparedVersion = _plan.Version;
         _preparedGeneration = MainSwapchain.Generation;
     }

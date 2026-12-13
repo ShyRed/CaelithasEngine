@@ -204,9 +204,25 @@ What a Render Graph compiles to: the pass order, culled passes, barriers and tar
 **Scene Target**:
 The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World.
 
+**Exposure**:
+The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.
+_Avoid_: brightness, gain
+
 **Paper White**:
 The brightness in nits that SDR white and UI white are shown at on an HDR display.
 _Avoid_: SDR white level (Windows' name for the same value), reference white
+
+**Sky-View Table**:
+A View's small image of the sky's light in every direction, from its altitude and sun, rebuilt each Frame and sampled where no surface was drawn.
+_Avoid_: skybox, sky LUT (name the table)
+
+**Aerial Perspective**:
+The light the air adds and takes away between a camera and a surface, stored per View as Froxels.
+_Avoid_: fog (fog is a separate medium)
+
+**Froxel**:
+A cell of a volume aligned with a View's frustum: a screen tile times a depth slice.
+_Avoid_: voxel (voxels are world-aligned)
 
 **Calibration Pattern**:
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.

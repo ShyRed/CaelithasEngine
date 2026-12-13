@@ -5,9 +5,9 @@ Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a
 ### 17. Sky rendering
 
 - In `Rendering`:
-  - **Pre-exposure:** the FP16 Scene Target is pre-exposed with a fixed `Exposure.Ev100`, and exposure is applied there. [hdr-output.md](../design/hdr-output.md) gets updated to say so.
+  - **Pre-exposure:** the FP16 Scene Target is pre-exposed with a fixed `Exposure.Ev100`, and exposure is applied there.
   - **Shared tables:** GPU transmittance and multi-scatter tables per body.
-  - **3D targets:** 3D and storage targets in the render graph. [render-graph.md](../design/render-graph.md) gets updated.
+  - **3D targets:** 3D and storage targets in the render graph.
   - **Per-View:** the sky-view table and aerial perspective froxels, 32³ at 4 km a slice.
   - **Composite:** sky composite and aerial perspective on slice 12's test scene.
 - Measured:
@@ -15,6 +15,8 @@ Status: not started; slice 17 in review · Slices 17 to 20 of the [M2 plan](m2-a
   - Atmosphere GPU time on the local GPU (target 0.3 ms);
   - a dawn golden on lavapipe.
 - Research first: froxel depth distribution for ground views; how Unreal handles the Scene Target's pre-exposure with FP16 overflow at the sun.
+
+**Result:** built as specified in [atmosphere-and-sky.md](../design/atmosphere-and-sky.md#gpu-passes), with squared froxel slices to 128 km ([research](../research/sky-rendering.md)) and a CPU aerial-perspective reference. Measured there. Not done: sky ambient on meshes.
 
 ### 18. Sky Objects
 
