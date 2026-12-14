@@ -164,6 +164,48 @@ public sealed class TreeGeneratorTests
         }, iter: 6);
     }
 
+    // Every Recipe the Generator accepts grows a tree within its budgets, down to the extremes it allows.
+    [Theory]
+    [InlineData("conifer", "no-twigs")]
+    [InlineData("broadleaf", "smallest-budgets")]
+    [InlineData("conifer", "smallest-low-poly")]
+    public void Recipe_ExtremeButValid_GrowsWithinItsBudgets(string species, string edit)
+    {
+        var least = TreeGenerator.MinLevelBudget;
+        var basis = Recipe(species, 11);
+        var recipe = basis with
+        {
+            Twigs = edit == "no-twigs" ? 0 : basis.Twigs,
+            Details = edit switch
+            {
+                "smallest-budgets" => new DetailBudgets(least, least, least, least),
+                "smallest-low-poly" => DetailBudgets.Tree with { Level3 = 4 * least, LowPoly = true },
+                _ => DetailBudgets.Tree,
+            },
+        };
+
+        var levels = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))).Mesh.Levels;
+
+        for (var l = 0; l < levels.Length; l++)
+        {
+            Assert.InRange(levels[l].Triangles, 1, recipe.Details.Of(l));
+        }
+    }
+
+    // Budgets the mesher cannot meet are refused up front, naming the rule, rather than failing part way.
+    [Theory]
+    [InlineData(20_000, 6_000, 1_500, 31, false)]
+    [InlineData(20_000, 6_000, 1_500, 127, true)]
+    [InlineData(6_000, 20_000, 1_500, 300, false)]
+    public void Recipe_BudgetsTheMesherCannotMeet_AreRefused(int level0, int level1, int level2, int level3, bool lowPoly)
+    {
+        var recipe = Recipe("broadleaf", 11) with { Details = new DetailBudgets(level0, level1, level2, level3) { LowPoly = lowPoly } };
+
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
+
+        Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
+    }
+
     internal static TreeRecipe Recipe(string species, ulong seed) => species switch
     {
         "broadleaf" => TreeSpecies.Broadleaf(Seed.From(seed)),
@@ -196,18 +238,32 @@ public sealed class TreeAllocationTests
 {
     private const int Scratch = 16 << 20;
 
-    // With its scratch memory warm, a tree allocates only its output: the levels' arrays, the skeleton and the colliders.
+    // With its scratch memory warm, a tree allocates only its output: the levels' arrays, the skeleton and the colliders,
+    // plus their object headers and the bundle objects (about 1.5 KB). The least of a few runs is taken, because a GC
+    // or tiered JIT can land in any one run and count several KB against this thread (once 9.5 KB on Linux CI); an
+    // allocation the Generator makes recurs in every run.
     [Fact]
     public void Generate_WarmScratch_AllocatesOnlyItsOutput()
     {
         var context = new GenContext(new GenScratch(Scratch));
         var recipe = TreeSpecies.Broadleaf(Seed.From(3));
-        _ = new TreeGenerator().Generate(recipe, context);
-        context.Scratch.Reset();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var tree = new TreeGenerator().Generate(recipe, context);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var generator = new TreeGenerator();
+        _ = generator.Generate(recipe, context);
+        var (least, payload) = (long.MaxValue, 0L);
+        for (var run = 0; run < 3; run++)
+        {
+            context.Scratch.Reset();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var tree = generator.Generate(recipe, context);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+            payload = Payload(tree);
+        }
 
+        Assert.InRange(least, payload, payload + 4096);
+    }
+
+    private static long Payload(TreeBundle tree)
+    {
         var payload = (tree.Skeleton.Nodes.Length * 24L) + (tree.Skeleton.Limbs.Length * 24L) + (tree.Mesh.Physics.Capsules.Length * 28L);
         foreach (var level in tree.Mesh.Levels)
         {
@@ -215,42 +271,6 @@ public sealed class TreeAllocationTests
                 + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
         }
 
-        Assert.True(allocated >= payload && allocated <= payload + 4096, $"allocated {allocated}, payload {payload}; " + Diagnose(recipe, context));
-    }
-
-    // TEMPORARY: per-stage allocations, three warm runs, to find what allocates beside the output on Linux.
-    private static string Diagnose(TreeRecipe recipe, GenContext context)
-    {
-        var text = new System.Text.StringBuilder();
-        for (var run = 0; run < 3; run++)
-        {
-            var scratch = context.Scratch;
-            scratch.Reset();
-            var t0 = GC.GetAllocatedBytesForCurrentThread();
-            var skeleton = SkeletonDraft.Take(scratch, SpaceColonisation.Capacity.Item1, SpaceColonisation.Capacity.Item2);
-            SpaceColonisation.Grow(ref skeleton, recipe, scratch);
-            skeleton.Finish(recipe.Seed, recipe.Height);
-            var t1 = GC.GetAllocatedBytesForCurrentThread();
-            var levels = new DetailLevel[MeshBundle.LevelCount];
-            TreeMesher.Build(skeleton, recipe, scratch, levels, context);
-            var t2 = GC.GetAllocatedBytesForCurrentThread();
-            var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
-            var t3 = GC.GetAllocatedBytesForCurrentThread();
-            var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(System.Numerics.Vector3.Zero));
-            var t4 = GC.GetAllocatedBytesForCurrentThread();
-            var tree = new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
-            var t5 = GC.GetAllocatedBytesForCurrentThread();
-            long levelBytes = 0;
-            foreach (var level in levels)
-            {
-                levelBytes += (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)
-                    + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
-            }
-
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"run {run}: grow {t1 - t0}, build {t2 - t1} (levels {levelBytes}), fit {t3 - t2}, create {t4 - t3}, bundle {t5 - t4} (nodes {tree.Skeleton.Nodes.Length}, limbs {tree.Skeleton.Limbs.Length}); ");
-        }
-
-        text.Append(System.Globalization.CultureInfo.InvariantCulture, $"gc {System.Runtime.GCSettings.IsServerGC} cpus {Environment.ProcessorCount} {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}");
-        return text.ToString();
+        return payload;
     }
 }
