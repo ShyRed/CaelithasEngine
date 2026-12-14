@@ -79,6 +79,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/brdf.slang",
+      "kind": "shader",
+      "title": "Photoreal's BRDF: GGX, Smith, Schlick, Lambert and energy compensation",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/cull.slang",
       "kind": "shader",
       "title": "Instance cull: frustum, Detail Level and fade, Hi-Z occlusion",
@@ -98,6 +106,14 @@
       "path": "engine/shaders/hiz.slang",
       "kind": "shader",
       "title": "Hi-Z pyramid MIN reduction",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/materials.slang",
+      "kind": "shader",
+      "title": "Material records and bindless textures",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false

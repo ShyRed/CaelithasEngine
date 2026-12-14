@@ -6,10 +6,10 @@ using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// One device-local buffer suballocated in fixed-size units: the mesh buffer (24-byte vertices) and the instance pool
-// (32-byte records). Ranges are first fit over a sorted free list that merges neighbours. When none fits, the capacity
-// doubles at once; the next Record makes the bigger buffer and copies the old one into it on the graphics queue, so
-// offsets never change. A freed range, and a replaced buffer, wait out the Frames in flight that may still read them.
+// One device-local buffer suballocated in fixed-size units: the mesh buffer (32-byte vertices), the instance pool
+// (32-byte records) and the material table (64-byte records). Ranges are first fit over a sorted free list that
+// merges neighbours. When none fits, the capacity doubles at once; the next Record makes the bigger buffer and copies
+// the old one into it on the graphics queue, so offsets never change. A freed range, and a replaced buffer, wait out the Frames in flight that may still read them.
 // Owned by the main thread; nothing allocates once the lists have grown.
 internal sealed unsafe class GpuArena : IDisposable
 {
@@ -158,10 +158,10 @@ internal sealed unsafe class GpuArena : IDisposable
         }
     }
 
-    // Every stage that reads an arena: index and vertex input, the vertex shader and the cull.
+    // Every stage that reads an arena: index and vertex input, the vertex and fragment shaders, and the cull.
     public const VkPipelineStageFlags2 ReadStages =
         VkPipelineStageFlags2.IndexInputBit | VkPipelineStageFlags2.VertexAttributeInputBit | VkPipelineStageFlags2.VertexShaderBit |
-        VkPipelineStageFlags2.ComputeShaderBit;
+        VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit;
 
     public const VkAccessFlags2 ReadAccess =
         VkAccessFlags2.IndexReadBit | VkAccessFlags2.VertexAttributeReadBit | VkAccessFlags2.ShaderStorageReadBit;

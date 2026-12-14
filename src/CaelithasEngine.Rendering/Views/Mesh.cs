@@ -2,16 +2,103 @@ using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
-/// <summary>A mesh vertex: a position and a unit normal, in the mesh's own axes, in metres.</summary>
+/// <summary>A mesh vertex, in the mesh's own axes, in metres; packed to 32 bytes on the GPU.</summary>
 /// <param name="Position">The position.</param>
 /// <param name="Normal">The unit normal.</param>
+/// <param name="Tangent">
+/// The unit tangent along +u in xyz and the bitangent's sign in w, as glTF's: bitangent = cross(normal, tangent) * w. A
+/// normal map needs it; all zero picks a tangent perpendicular to the normal.
+/// </param>
+/// <param name="TexCoord">The texture coordinates, (0, 0) at an image's top-left.</param>
+/// <param name="Color">
+/// For a <see cref="VertexKind.Static"/> mesh, the linear vertex colour as RGBA8 (R in the low byte), multiplying the
+/// base colour; white by default. For a <see cref="VertexKind.Foliage"/> mesh, its wind word: branch weight, phase,
+/// flutter and size.
+/// </param>
 [StructLayout(LayoutKind.Sequential)]
-public readonly record struct MeshVertex(float3 Position, float3 Normal);
+public readonly record struct MeshVertex(float3 Position, float3 Normal, float4 Tangent = default, float2 TexCoord = default, uint Color = uint.MaxValue);
+
+/// <summary>What a mesh's vertices carry beside position, normal, tangent and texture coordinates: one pipeline each.</summary>
+public enum VertexKind
+{
+    /// <summary>A vertex colour: props, rocks, buildings, imported meshes.</summary>
+    Static = 0,
+
+    /// <summary>A wind word instead of the colour, which the foliage pipeline animates by (M3 slice 17): trees, bushes, grass.</summary>
+    Foliage = 1,
+}
+
+// mesh.slang's vertex input: 32 bytes. Normal and tangent are octahedral snorm16 pairs; the tangent's x keeps the
+// bitangent's sign in its low bit (set: negative).
+[StructLayout(LayoutKind.Sequential, Size = Bytes)]
+internal readonly struct PackedVertex
+{
+    public const int Bytes = 32;
+
+    public readonly float3 Position;
+    public readonly uint Normal;
+    public readonly uint Tangent;
+    public readonly float2 TexCoord;
+    public readonly uint Color;
+
+    public PackedVertex(float3 position, float3 normal, float4 tangent, float2 texCoord, uint color)
+    {
+        Position = position;
+        TexCoord = texCoord;
+        Color = color;
+        var n = Unit(normal, new float3(0, 0, 1));
+        Normal = Octahedral(n);
+        var t = new float3(tangent.X, tangent.Y, tangent.Z);
+        t -= n * Dot(n, t);
+        if (!(Dot(t, t) > 1e-12f))
+        {
+            // Any direction across the normal.
+            t = MathF.Abs(n.X) < 0.9f ? new float3(1, 0, 0) : new float3(0, 1, 0);
+            t -= n * Dot(n, t);
+        }
+
+        Tangent = (Octahedral(Unit(t, new float3(1, 0, 0))) & ~1u) | (tangent.W < 0 ? 1u : 0u);
+    }
+
+    // mesh.slang's octahedral decode of a packed pair, as the shader runs it.
+    public static float3 Decode(uint packed)
+    {
+        var e = new float2(Math.Max((short)(ushort)packed / 32767f, -1f), Math.Max((short)(ushort)(packed >> 16) / 32767f, -1f));
+        var v = new float3(e.X, e.Y, 1 - MathF.Abs(e.X) - MathF.Abs(e.Y));
+        var t = Math.Clamp(-v.Z, 0f, 1f);
+        v = new float3(v.X + (v.X >= 0 ? -t : t), v.Y + (v.Y >= 0 ? -t : t), v.Z);
+        return Unit(v, new float3(0, 0, 1));
+    }
+
+    private static uint Octahedral(float3 n)
+    {
+        var sum = MathF.Abs(n.X) + MathF.Abs(n.Y) + MathF.Abs(n.Z);
+        var x = n.X / sum;
+        var y = n.Y / sum;
+        if (n.Z < 0)
+        {
+            (x, y) = ((1 - MathF.Abs(y)) * (x >= 0 ? 1 : -1), (1 - MathF.Abs(x)) * (y >= 0 ? 1 : -1));
+        }
+
+        return Snorm16(x) | (Snorm16(y) << 16);
+    }
+
+    private static uint Snorm16(float value) => (uint)(ushort)(short)MathF.Round(Math.Clamp(value, -1f, 1f) * 32767f);
+
+    private static float Dot(float3 a, float3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static float3 Unit(float3 v, float3 fallback)
+    {
+        var length2 = Dot(v, v);
+        return length2 > 0 && float.IsFinite(length2) ? v * (1 / MathF.Sqrt(length2)) : fallback;
+    }
+}
 
 /// <summary>One Detail Level of a mesh: a run of its indices, and the height on screen below which the next level takes over.</summary>
 /// <param name="FirstIndex">Its first index, a multiple of 3.</param>
@@ -38,11 +125,22 @@ public readonly record struct MeshDetailLevel(int FirstIndex, int IndexCount, fl
 public sealed unsafe class Mesh : IDisposable
 {
     private readonly MeshDetailLevel[] _levels;
+    private readonly Material[] _materials;
+
+    // Each Detail Level's run of each Submesh, level by level: (first index, index count), a count of 0 for a Submesh
+    // a level lacks.
+    private readonly (int First, int Count)[] _draws;
     private MeshBuffer? _buffer;
     private bool _disposed;
 
-    internal Mesh(MeshBuffer buffer, ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels)
+    internal Mesh(MeshBuffer buffer, ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels, Material material, VertexKind kind)
     {
+        ArgumentNullException.ThrowIfNull(material);
+        if (kind is not (VertexKind.Static or VertexKind.Foliage))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A mesh's vertices are Static or Foliage.");
+        }
+
         if (vertices.IsEmpty || indices.IsEmpty || indices.Length % 3 != 0)
         {
             throw new ArgumentException(
@@ -59,17 +157,34 @@ public sealed unsafe class Mesh : IDisposable
         }
 
         _levels = CheckLevels(levels, indices.Length);
+        _materials = [material];
+        _draws = new (int, int)[_levels.Length];
+        for (var i = 0; i < _levels.Length; i++)
+        {
+            _draws[i] = (_levels[i].FirstIndex, _levels[i].IndexCount);
+        }
+
         Name = default;
+        VertexKind = kind;
         VertexCount = vertices.Length;
         IndexCount = indices.Length;
         Sphere = SphereAround(vertices);
         _buffer = buffer;
-        buffer.Create(this, MemoryMarshal.AsBytes(vertices), MemoryMarshal.AsBytes(indices));
+        var packed = new PackedVertex[vertices.Length];
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            var v = vertices[i];
+            packed[i] = new PackedVertex(v.Position, v.Normal, v.Tangent, v.TexCoord, v.Color);
+        }
+
+        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices));
     }
 
     // A cooked mesh, loaded on a Streaming worker: not resident until GpuStreaming uploads data, its vertices then its
     // indices, and the mesh buffer takes it.
-    internal Mesh(AssetName name, AssetReader reader, int vertexCount, int indexCount, float4 sphere, byte[] data)
+    // One Detail Level of one or more Submeshes, each drawn with Material.Default until the main thread resolves the
+    // cooked materials into Materials (MaterialTable.Resolve).
+    internal Mesh(AssetName name, AssetReader reader, int vertexCount, int indexCount, float4 sphere, byte[] data, (int First, int Count)[] submeshes, CookedMaterials? materials)
     {
         Name = name;
         Reader = reader;
@@ -77,6 +192,10 @@ public sealed unsafe class Mesh : IDisposable
         IndexCount = indexCount;
         Sphere = sphere;
         _levels = [new MeshDetailLevel(0, indexCount, 0)];
+        _draws = submeshes;
+        _materials = new Material[submeshes.Length];
+        Array.Fill(_materials, Material.Default);
+        Cooked = materials;
         Pending = data;
         IsStreamed = true;
         Work = new MeshWork(this);
@@ -95,6 +214,29 @@ public sealed unsafe class Mesh : IDisposable
     /// <summary>Its Detail Levels, finest first: one for a loaded mesh or one created without levels.</summary>
     public ReadOnlySpan<MeshDetailLevel> DetailLevels => _levels;
 
+    /// <summary>What its vertices carry, which picks its pipeline: <see cref="VertexKind.Static"/> for a loaded mesh.</summary>
+    public VertexKind VertexKind { get; }
+
+    /// <summary>
+    /// Each Submesh's material: one for a created mesh; for a loaded mesh, one per glTF primitive, <see cref="Material.Default"/>
+    /// until the mesh is resident and its textures are named.
+    /// </summary>
+    public IReadOnlyList<Material> Materials => _materials;
+
+    // Submeshes per Detail Level.
+    internal int SubmeshCount => _materials.Length;
+
+    // Detail Level level's run of Submesh submesh.
+    internal (int First, int Count) Draw(int level, int submesh) => _draws[(level * _materials.Length) + submesh];
+
+    internal Material[] MaterialSlots => _materials;
+
+    // A loaded mesh's glTF materials, until the main thread made Materials of them.
+    internal CookedMaterials? Cooked;
+
+    // The last Frame a View drew an instance of it: its materials want their textures.
+    internal long UsedFrame = -1;
+
     /// <summary>Whether it is in the GPU's mesh buffer, so Views draw it: from the next Frame for a created mesh, while streamed in for a loaded one.</summary>
     /// <remarks>Views draw the loader's fallback, a unit cube, for a mesh that is not resident.</remarks>
     public bool IsResident => Placement.Exists;
@@ -109,7 +251,7 @@ public sealed unsafe class Mesh : IDisposable
     internal int Row = -1;
 
     // The bytes vertices and indices take together.
-    internal long DataBytes => ((long)VertexCount * sizeof(MeshVertex)) + ((long)IndexCount * sizeof(uint));
+    internal long DataBytes => ((long)VertexCount * PackedVertex.Bytes) + ((long)IndexCount * sizeof(uint));
 
     internal bool IsStreamed { get; }
 
@@ -263,11 +405,15 @@ public sealed class MeshInstance
     /// <summary>Its uniform scale.</summary>
     public double Scale { get; set; } = 1;
 
-    /// <summary>Its colour: the fraction of light it reflects per channel, 0 to 1, drawn to 10 bits.</summary>
-    public float3 Albedo { get; set; } = new(0.8f, 0.8f, 0.8f);
+    /// <summary>Its tint: multiplies its materials' base colour per channel, 0 to 1, drawn to 10 bits. White by default.</summary>
+    public float3 Albedo { get; set; } = new(1, 1, 1);
 
     // Its slot in the instance pool while it is drawn, and the record last written there: its own Instance Group of
     // one, at the group's origin, so its transform keeps the precision of a lone draw.
     internal long Slot = -1;
     internal InstanceRecord Written;
 }
+
+// A Cooked Mesh's materials as the file holds them, read on a Streaming worker: per Submesh its material, or -1 for
+// the default, and every texture's Asset name.
+internal sealed record CookedMaterials(MeshFileMaterial[] Materials, int[] SubmeshMaterials, string[] TextureNames);

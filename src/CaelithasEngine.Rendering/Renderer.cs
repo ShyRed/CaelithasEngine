@@ -6,10 +6,12 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Exposures;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Noise;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
@@ -103,6 +105,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly Mesh _fallbackMesh = null!;
     private readonly MeshBuffer _meshBuffer = null!;
     private readonly InstancePool _instances = null!;
+    private readonly MaterialTable _materials = null!;
+    private int _createdTextures;
 
     // AddInstances' count of records per mesh row, reused.
     private readonly Dictionary<int, int> _groupRows = [];
@@ -172,6 +176,8 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(_instances);
             Streaming = new GpuStreaming(Gpu, _ring, _meshBuffer, options.StreamingBudgetBytes, logger);
             cleanup.Add(Streaming);
+            _materials = new MaterialTable(Gpu, Streaming, assets);
+            cleanup.Add(_materials);
             _fallbackMesh = CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices());
             cleanup.Add(_fallbackMesh);
             var checker = TextureLoader.Checker();
@@ -544,7 +550,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(
-            Gpu, _meshShader, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances);
+            Gpu, _meshShader, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -701,13 +707,76 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
     /// <exception cref="ArgumentException">No vertices, the indices are not whole triangles, or more than four levels.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An index names no vertex, a level is not whole triangles within the indices, or switch heights rise.</exception>
-    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels)
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels) =>
+        CreateMesh(vertices, indices, levels, Material.Default);
+
+    /// <summary>Puts triangles on the GPU in Detail Levels, drawn with <paramref name="material"/> by the pipeline of their <paramref name="kind"/>.</summary>
+    /// <param name="vertices">The vertices, in the mesh's own axes, shared by every level.</param>
+    /// <param name="indices">Three per triangle, counter-clockwise seen from the front: every level's runs.</param>
+    /// <param name="levels">One to four runs of <paramref name="indices"/>, finest first, with falling switch heights; none draws all indices in one level at every size.</param>
+    /// <param name="material">The surface every triangle shows.</param>
+    /// <param name="kind">What the vertices' <see cref="MeshVertex.Color"/> holds: a colour or a wind word.</param>
+    /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
+    /// <exception cref="ArgumentException">No vertices, the indices are not whole triangles, or more than four levels.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An index names no vertex, a level is not whole triangles within the indices, switch heights rise, or an unknown kind.</exception>
+    /// <example>
+    /// <code>
+    /// var bark = new Material { BaseColor = new float4(0.3f, 0.25f, 0.2f, 1), Roughness = 0.9f };
+    /// var trunk = renderer.CreateMesh(vertices, indices, levels, bark, VertexKind.Foliage);
+    /// </code>
+    /// </example>
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels, Material material, VertexKind kind = VertexKind.Static)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var mesh = new Mesh(_meshBuffer, vertices, indices, levels);
+        var mesh = new Mesh(_meshBuffer, vertices, indices, levels, material, kind);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
         return mesh;
+    }
+
+    /// <summary>Puts a block-compressed texture made in code on the GPU, such as a material Generator's map.</summary>
+    /// <remarks>It streams through the Staging Ring like a cooked texture: its tail at once, its larger levels while a material in use wants them.</remarks>
+    /// <param name="texture">The blocks, level 0 first.</param>
+    /// <returns>The texture, for a <see cref="Material"/>'s slots.</returns>
+    /// <exception cref="ArgumentException">A level's length does not fit its size and format.</exception>
+    public Texture CreateTexture(CompressedTexture texture)
+    {
+        ArgumentNullException.ThrowIfNull(texture);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var made = TextureLoader.FromLevels(
+            AssetName.Parse($"generated/texture-{++_createdTextures}.ktx2"), texture.Format, texture.Width, texture.Height, texture.Levels);
+        Streaming.Arrive(made);
+        return made;
+    }
+
+    /// <summary>A material showing a material Generator's maps: albedo, normal, occlusion-roughness-metallic and height.</summary>
+    /// <param name="maps">The compressed maps, from <see cref="MaterialTextureGenerator"/>.</param>
+    /// <param name="alphaMode"><see cref="AlphaMode.Mask"/> for a cut-out, such as a leaf, whose albedo alpha is its coverage.</param>
+    /// <param name="textureScale">How many times the maps repeat per unit of texture coordinates.</param>
+    /// <returns>The material; its maps stream in as it is drawn.</returns>
+    /// <example>
+    /// <code>
+    /// var bark = renderer.CreateMaterial(maps, textureScale: new float2(2, 2));
+    /// var trunk = renderer.CreateMesh(vertices, indices, levels, bark, VertexKind.Foliage);
+    /// </code>
+    /// </example>
+    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null)
+    {
+        ArgumentNullException.ThrowIfNull(maps);
+        var orm = CreateTexture(maps.OcclusionRoughnessMetallic);
+        return new Material
+        {
+            BaseColorTexture = CreateTexture(maps.Albedo),
+            NormalTexture = CreateTexture(maps.Normal),
+            MetallicRoughnessTexture = orm,
+            OcclusionTexture = orm,
+            HeightTexture = CreateTexture(maps.Height),
+
+            // The map holds metalness; the factor multiplies it, as glTF's default of 1.
+            Metallic = 1,
+            AlphaMode = alphaMode,
+            TextureScale = textureScale ?? new float2(1, 1),
+        };
     }
 
     /// <summary>Draws <paramref name="mesh"/> at <paramref name="position"/> in every View until it is removed.</summary>
@@ -854,6 +923,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _instances.Dispose();
+        _materials.Dispose();
         _meshBuffer.Dispose();
 
         _targets.Dispose();
@@ -935,6 +1005,7 @@ public sealed unsafe partial class Renderer : IDisposable
         // Then the meshes and instance records that changed, which the cull and the draws read.
         _meshBuffer.Record(frame.Commands);
         _instances.Record(frame.Commands, frame.Slot);
+        _materials.Record(frame.Commands, frame.Slot);
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
         var bloomStrength = settings.Bloom && _bloomPass is not null ? post.BloomStrength : 0f;

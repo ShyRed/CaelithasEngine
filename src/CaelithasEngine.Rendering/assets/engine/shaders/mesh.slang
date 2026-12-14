@@ -1,31 +1,51 @@
 // The Views pass (CaelithasEngine.Rendering.Views.ViewPass): the instances the cull left, drawn camera-relative into the
-// Scene Target with reversed-Z, infinite-far depth, then the sky fill where nothing was drawn. CameraView,
-// CameraRelative and InstanceCull are the CPU mirror of this maths; docs/design/views-and-depth.md gives the reasons.
+// Scene Target with reversed-Z, infinite-far depth and Photoreal's BRDF, then the sky fill where nothing was drawn.
+// CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement, Brdf of the shading;
+// docs/design/views-and-depth.md and docs/design/rendering.md#materials give the reasons.
 
 #include "instances.slang"
+#include "materials.slang"
+#include "brdf.slang"
 
-// One View's draws: vkCmdDrawIndexedIndirectCount over the cull's compact commands. Each instance comes from the visible
-// list by gl_InstanceIndex, which starts at its command's firstInstance; nothing per draw is pushed. The early, late and
-// foliage phases draw the same way from their own compact lists.
+// The pipeline's vertex kind (VertexKind): Static reads the last vertex word as a colour, Foliage as its wind word.
+static const uint KindStatic = 0;
+static const uint KindFoliage = 1;
+[[vk::constant_id(0)]] const uint Kind = KindStatic;
+
+// One View's draws of one pipeline bucket: vkCmdDrawIndexedIndirectCount over the bucket's run of the cull's compact
+// commands. Each instance comes from the visible list by gl_InstanceIndex, which starts at its command's
+// firstInstance, and each command's material from drawMaterials by gl_DrawID; nothing else is pushed per draw. The
+// early, late and foliage phases draw the same way from their own compact lists.
 [[vk::push_constant]] cbuffer Draw
 {
     ViewConstants* view;
     Instance* instances;
-    GroupView* groups;   // this View's
-    Visible* visible;    // this View's
+    GroupView* groups;     // this View's
+    Visible* visible;      // this View's
+    MaterialRecord* materials; // the material table by row; its first rows hold the DFG table
+    float2* dfg;               // the material table's address too: the DFG table (brdf.slang)
+    uint* drawMaterials;       // this bucket's run
 };
 
+// A packed vertex, 32 bytes (PackedVertex).
 struct MeshIn
 {
     [[vk::location(0)]] float3 position : POSITION;
-    [[vk::location(1)]] float3 normal : NORMAL;
+    [[vk::location(1)]] uint normal : NORMAL;     // octahedral, two snorm16
+    [[vk::location(2)]] uint tangent : TANGENT;   // octahedral, two snorm16; bit 0 set: the bitangent is negated
+    [[vk::location(3)]] float2 uv : TEXCOORD0;
+    [[vk::location(4)]] float4 color : COLOR;     // unorm8 x 4: linear colour, or the wind word
 };
 
 struct MeshOut
 {
     float4 position : SV_Position;
+    float3 viewPosition : POSITION;
     float3 normal : NORMAL;
-    nointerpolation float3 albedo : COLOR;
+    float4 tangent : TANGENT;                     // xyz in view axes; w: the bitangent's sign
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR;                         // vertex colour times the instance's tint
+    nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
 };
 
@@ -40,8 +60,18 @@ float3 toView(float3 p)
     return float3(dot(view->view0.xyz, p), dot(view->view1.xyz, p), dot(view->view2.xyz, p));
 }
 
+// PackedVertex's octahedral pair back to a unit vector.
+float3 octahedral(uint packed)
+{
+    float2 e = max(float2(float(int(packed << 16) >> 16), float(int(packed) >> 16)) * (1.0 / 32767.0), -1.0);
+    float3 v = float3(e, 1.0 - abs(e.x) - abs(e.y));
+    float t = saturate(-v.z);
+    v.xy += select(v.xy >= 0.0, -t, t);
+    return normalize(v);
+}
+
 [shader("vertex")]
-MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID)
+MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
@@ -50,17 +80,70 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID)
     float3 placed = turn(group, instance.position);
     float3 turned = turn(group, rotate(q, input.position * instance.scale));
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
+    float3 viewPosition = toView(relative);
 
     MeshOut output;
-    output.position = clipOf(toView(relative));
-    output.normal = toView(turn(group, rotate(q, input.normal)));
-    output.albedo = unpackAlbedo(instance.albedo);
+    output.position = clipOf(viewPosition);
+    output.viewPosition = viewPosition;
+    output.normal = toView(turn(group, rotate(q, octahedral(input.normal))));
+    output.tangent = float4(toView(turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
+    output.uv = input.uv;
+    float4 color = Kind == KindStatic ? input.color : float4(1.0, 1.0, 1.0, 1.0);
+    output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
+    output.material = drawMaterials[draw];
     output.fade = entry.group >> FadeShift;
     return output;
 }
 
+// Base colour and alpha: the factor, the texture, the vertex colour and the instance's tint.
+float4 baseColorOf(MaterialRecord m, MeshOut input, float2 uv)
+{
+    return m.baseColor * sampleSlot(lowSlot(m.baseColorNormal), uv, 1.0) * input.color;
+}
+
+// Everything but the light: the normal map in the tangent frame (flipped on a back face), metalness, roughness after
+// specular anti-aliasing, occlusion and emission.
+SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool front)
+{
+    float side = front ? 1.0 : -1.0;
+    float3 n = normalize(input.normal) * side;
+    float3 shading = n;
+    uint normalSlot = highSlot(m.baseColorNormal);
+    if (normalSlot != NoTexture)
+    {
+        float3 t = input.tangent.xyz - (n * dot(n, input.tangent.xyz));
+        t = t * rsqrt(max(dot(t, t), 1e-12));
+        float3 b = cross(n, t) * (input.tangent.w * side);
+        float2 xy = ((sampleSlot(normalSlot, uv, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0) * m.emissive.w;
+        float z = sqrt(saturate(1.0 - dot(xy, xy)));
+        shading = normalize((t * xy.x) + (b * xy.y) + (n * z));
+    }
+
+    uint mrSlot = lowSlot(m.metallicRoughnessOcclusion);
+    uint occlusionSlot = highSlot(m.metallicRoughnessOcclusion);
+    float4 mr = sampleSlot(mrSlot, uv, 1.0);
+    float occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlot(occlusionSlot, uv, 1.0).r;
+    float metallic = m.metallic * mr.b;
+
+    SurfaceData s;
+    s.normal = shading;
+    s.toEye = normalize(-input.viewPosition);
+    s.diffuseColor = baseColor * (1.0 - metallic);
+    s.f0 = lerp(float3(0.04, 0.04, 0.04), baseColor, metallic);
+    s.perceptualRoughness = filteredPerceptualRoughness(m.roughness * mr.g, n);
+    s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
+    s.emitted = m.emissive.rgb * sampleSlot(lowSlot(m.emissiveHeight), uv, 1.0).rgb * view->sky.w;
+    return s;
+}
+
+float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool front)
+{
+    SurfaceData s = surfaceOf(m, input, uv, baseColor, front);
+    return shadePhotoreal(s, view->toLight.xyz, view->light.rgb, view->light.w, dfg);
+}
+
 [shader("fragment")]
-float4 meshFragment(MeshOut input) : SV_Target
+float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 {
     // Inside a Detail Level fade, this level shows only its side of the dither.
     if (!keeps(uint2(input.position.xy), input.fade))
@@ -68,9 +151,33 @@ float4 meshFragment(MeshOut input) : SV_Target
         discard;
     }
 
-    float3 normal = normalize(input.normal);
-    float lit = max(dot(normal, view->toLight.xyz), 0.0) + view->light.w;
-    return float4(input.albedo * view->light.rgb * lit, 1.0);
+    MaterialRecord m = materials[input.material];
+    float2 uv = input.uv * unpackHalf2(m.textureScale);
+    float4 baseColor = baseColorOf(m, input, uv);
+    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
+}
+
+// Interleaved gradient noise (Jimenez 2014): a threshold per pixel that varies quickly, so a dithered edge reads as
+// partial coverage.
+float ditherAt(float2 pixel)
+{
+    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+}
+
+// A cut-out: coverage from alpha against the cutoff, sharpened to one pixel's width (Castaño 2010), then dithered.
+[shader("fragment")]
+float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    float2 uv = input.uv * unpackHalf2(m.textureScale);
+    float4 baseColor = baseColorOf(m, input, uv);
+    float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
+    if (coverage <= ditherAt(input.position.xy) || !keeps(uint2(input.position.xy), input.fade))
+    {
+        discard;
+    }
+
+    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
 }
 
 // The sky fill: a full-screen triangle at clip z = 0, drawn last with GREATER_OR_EQUAL and depth writes off, so it

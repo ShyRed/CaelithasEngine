@@ -91,6 +91,9 @@ public sealed class Texture
     internal float WantedTexels;
     internal bool Failed;
 
+    // Its slot in the material table's bindless sets once a material used it, for the texture's life; -1 before.
+    internal int BindlessSlot = -1;
+
     internal TextureWork Work { get; }
 
     // No new read before this Frame: set when the GPU had no memory for the last one.
