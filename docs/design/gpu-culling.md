@@ -31,6 +31,8 @@ Per View, inside the Views pass:
 6. `hiz-build` and `cull-foliage`: foliage against pyramid 2, only when the View has foliage.
 7. `draw-foliage`, then the sky.
 
+Every indirect draw in the Views pass is counted: `vkCmdDrawIndexedIndirectCount`, for a single command too, with its own `instanceCount` as the count and a maximum of 1. On Mesa 26.2.4's lavapipe, a plain `vkCmdDrawIndexedIndirect` recorded after a counted draw drew nothing. Its command (`indexCount`, `instanceCount`, firstIndex, vertexOffset and firstInstance 0) and its records read back right, the same records drawn with `vkCmdDrawIndexed` showed, and sync validation was clean. To check it again on a newer Mesa: switch `TerrainDraw.DrawPhase` back to the plain call and run `DawnRunTests` in the nightly. `morning-sunrise` then loses its ground, while `TerrainRenderingTests`, which draws no instances, still matches.
+
 The depth target moves attachment → shader-read → attachment between scopes, so depth targets carry `SAMPLED` usage. The visibility bits are one buffer, one bit per pool slot per View, rebuilt zeroed when the pool or the View count grows. A bit can be wrong for one Frame: zero after a rebuild, or stale when a freed slot is reused or a removed View shifts the indices. A zero bit moves the instance to the late draw, and a stale set bit draws it early without an occlusion test. The late phase retests every instance and rewrites its bit, so either costs one Frame's time, never a wrong pixel.
 
 ## Pyramid
