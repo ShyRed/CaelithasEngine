@@ -198,6 +198,10 @@ _Avoid_: commit, apply
 The rule-driven placement of many instances (trees, rocks, grass, creatures) over a Surface.
 _Avoid_: foliage painting, spawning (spawning creates live entities)
 
+**Scatter Layer**:
+One kind of Scatter, such as trees, bushes or rocks, with its own spacing, density, masks and variants. It keeps its clearance from every earlier layer's instances.
+_Avoid_: pass, channel
+
 **Asset**:
 Content the engine can load by name: imported from a file or produced by a Generator. Either way, the engine can cache and stream it.
 

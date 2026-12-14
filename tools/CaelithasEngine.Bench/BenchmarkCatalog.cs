@@ -34,6 +34,8 @@ internal static class BenchmarkCatalog
         new SurfaceSelectAfterTeleport(),
         new SurfaceBuildChunk(),
         new SurfaceTerrainBounds(),
+        new ScatterForestNode(corner: false),
+        new ScatterForestNode(corner: true),
         .. NoiseSample.All(),
         .. MaterialGenerate.All(),
         .. RockGenerate.All(),

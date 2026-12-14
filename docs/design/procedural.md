@@ -98,7 +98,9 @@ var oak = new TreeRecipe(Seed: 5, Species: TreeSpecies.Oak, Height: 12f,
 Hash128 key = oak.Hash();                                          // Asset Cache key
 
 TreeBundle tree = game.Generate(oak);       // cache hit or Generation scheduler; returns handle that fills in
-var forest = Scatter.Over(surface, density: 0.02f, minSpacing: 3f, seed: Seed.From(7).Derive("oaks"));
+var forest = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), surface.Radius,
+                 [new ScatterLayer("oaks", Spacing: 3) { MaxSlope = 35 }]), context);
+forest.Place(ground, chunk);                // per Node: ground around it in, 16 B instances out
 // tree.Levels[0..3], tree.Impostor (ImpostorRequest), tree.Colliders, tree.WindWeights
 
 var creature = new CreatureRecipe(Seed: 9, Plan: BodyPlan.Quadruped, Size: 1.2f);

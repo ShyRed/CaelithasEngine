@@ -1,0 +1,239 @@
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Tests.Scatter;
+
+/// <summary>CPU Scatter placed per Node: pinned, spaced and cleared everywhere, independent of order, allocation-free.</summary>
+[Collection(SerialTests.Name)]
+public sealed class ScatterTests
+{
+    // A small hilly body, so a Surface Chunk builds quickly: level 12, 77 m Nodes.
+    private static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
+        new TerrainRecipe { Seed = Seed.From(5), Radius = 200_000, BaseHeight = 400, ContinentWavelength = 200_000, DetailWavelength = 3_000, DetailHeight = 200, DetailOctaves = 8 },
+        new GenContext(new GenScratch(0)));
+
+    private static readonly ScatterRecipe Forest = new(Seed.From(7), Ground.Radius,
+    [
+        new ScatterLayer("trees", 3) { MaxSlope = 35, MinAltitude = 0, Weights = [5, 3, 2], MinScale = 0.8f, MaxScale = 1.2f },
+        new ScatterLayer("bushes", 1.5) { Density = 0.4, Clearance = 1, MaxSlope = 40, Weights = [1, 1] },
+        new ScatterLayer("rocks", 2) { Density = 0.1, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
+    ]);
+
+    // Patches of 3 × 3 Nodes: inside a face, across a face edge, and around a cube corner, where three faces meet.
+    public static TheoryData<string> Patches => ["interior", "edge", "corner"];
+
+    [Theory]
+    [MemberData(nameof(Patches))]
+    public void Place_AnyPatch_KeepsSpacingClearanceAndAltitude(string patch)
+    {
+        var scatter = Generate();
+        var placed = PlaceAll(scatter, Patch(patch), new ScatterGround());
+        var layers = Forest.Layers;
+        for (var a = 0; a < layers.Length; a++)
+        {
+            Assert.True(placed[a].Count > 0, $"No {layers[a].Name} in the {patch} patch.");
+            foreach (var point in placed[a])
+            {
+                var altitude = Length(point) - Ground.Radius;
+                Assert.True(altitude >= layers[a].MinAltitude - 1e-3, $"{layers[a].Name} at {altitude} m");
+            }
+
+            for (var b = 0; b <= a; b++)
+            {
+                var least = a == b ? layers[a].Spacing : layers[a].Clearance;
+                var closest = Closest(placed[a], placed[b], a == b);
+                Assert.True(closest >= least - 1e-3, $"{layers[a].Name} within {closest} m of {layers[b].Name}; expected {least} m");
+            }
+        }
+    }
+
+    // A dense layer clearing a sparse one by many of its cells: the squared distance once overflowed 64 bits, and the
+    // clearance grew to a square.
+    [Fact]
+    public void Place_DenseLayerBesideTrees_KeepsInstancesPastTheClearance()
+    {
+        // Moss clears trees by 24 m: past 2^63 when squared in the units Clear compares in.
+        const double Clearance = 24;
+        var trees = new ScatterLayer("trees", 3) { Density = 0.02 };
+        var moss = new ScatterLayer("moss", 0.3) { Clearance = Clearance };
+        var around = PlaceAll(Generate(trees), Patch("interior"), new ScatterGround())[0];
+        var forested = PlaceAll(Generate(trees, moss), [Centre("interior")], new ScatterGround());
+        var bare = PlaceAll(Generate(trees with { Density = 0 }, moss), [Centre("interior")], new ScatterGround())[1];
+        Assert.NotEmpty(forested[0]);
+        Assert.Subset(around.ToHashSet(), forested[0].ToHashSet());
+
+        // Every moss instance well past the clearance of every tree is kept, not only those outside a square.
+        var kept = forested[1].ToHashSet();
+        var dropped = 0;
+        foreach (var instance in bare)
+        {
+            if (!kept.Contains(instance) && around.TrueForAll(tree => Length(instance - tree) > Clearance * 1.3))
+            {
+                dropped++;
+            }
+        }
+
+        Assert.Equal(0, dropped);
+
+        static SurfaceScatter Generate(params ScatterLayer[] layers) =>
+            new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [.. layers]), new GenContext(new GenScratch(0)));
+    }
+
+    [Theory]
+    [InlineData("edge")]
+    [InlineData("corner")]
+    public void Place_ShuffledNodeOrder_GivesTheSameInstances(string patch)
+    {
+        var scatter = Generate();
+        var nodes = Patch(patch);
+        var inOrder = Words(scatter, nodes, new ScatterGround(), new ScatterChunk(scatter));
+        var shuffled = nodes.ToArray();
+        new Random(3).Shuffle(shuffled);
+        var reused = new ScatterGround();
+        var chunk = new ScatterChunk(scatter);
+        var outOfOrder = Words(scatter, shuffled, reused, chunk);
+
+        foreach (var node in nodes)
+        {
+            Assert.Equal(inOrder[node], outOfOrder[node]);
+        }
+    }
+
+    [Fact]
+    public void Generate_FixedRecipe_PlacesPinnedInstances()
+    {
+        GoldenTest.Check(new ScatterGenerator(), Forest, version: 1, "bf353b4fbc2c747e628e6754ef9ced27", (scatter, golden) =>
+        {
+            var ground = new ScatterGround();
+            var chunk = new ScatterChunk(scatter);
+            foreach (var node in new[] { Centre("interior"), Centre("edge"), Centre("corner") })
+            {
+                ground.Build(Ground, node);
+                scatter.Place(ground, chunk);
+                golden.Add(chunk.Origin.X).Add(chunk.Origin.Y).Add(chunk.Origin.Z);
+                for (var layer = 0; layer < Forest.Layers.Length; layer++)
+                {
+                    golden.Add(chunk.Layer(layer).Length).Add<uint>(MemoryMarshal.Cast<ScatterInstance, uint>(chunk.Layer(layer)));
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void Place_BuiltGround_AllocatesNothing()
+    {
+        var scatter = Generate();
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("corner"));
+        var chunk = new ScatterChunk(scatter);
+        var count = 0;
+
+        Allocations.AssertNone(() =>
+        {
+            scatter.Place(ground, chunk);
+            count += chunk.Instances.Length;
+        }, runs: 20);
+
+        Assert.True(count > 0);
+    }
+
+    private static SurfaceScatter Generate() => new ScatterGenerator().Generate(Forest, new GenContext(new GenScratch(0)));
+
+    private static NodeId Centre(string patch)
+    {
+        var last = (1 << 12) - 1;
+        return patch switch
+        {
+            "interior" => new NodeId(2, 12, 3_000, 1_000),
+            "edge" => new NodeId(1, 12, last, 1_500),
+            _ => new NodeId(4, 12, 0, last),
+        };
+    }
+
+    private static List<NodeId> Patch(string patch)
+    {
+        var nodes = new List<NodeId>();
+        for (var dy = -1; dy <= 1; dy++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                if (ScatterGround.TryGetNeighbour(Centre(patch), dx, dy, out var node))
+                {
+                    nodes.Add(node);
+                }
+            }
+        }
+
+        // Around a cube corner, also the third face's Node there.
+        if (patch == "corner")
+        {
+            ScatterGround.TryGetNeighbour(nodes[0], 1, 0, out var across);
+            ScatterGround.TryGetNeighbour(across, 0, 1, out var third);
+            nodes.Add(third);
+            nodes = nodes.Distinct().ToList();
+        }
+
+        return nodes;
+    }
+
+    private static List<double3>[] PlaceAll(SurfaceScatter scatter, List<NodeId> nodes, ScatterGround ground)
+    {
+        var chunk = new ScatterChunk(scatter);
+        var placed = new List<double3>[scatter.Recipe.Layers.Length];
+        for (var layer = 0; layer < placed.Length; layer++)
+        {
+            placed[layer] = [];
+        }
+
+        foreach (var node in nodes)
+        {
+            ground.Build(Ground, node);
+            scatter.Place(ground, chunk);
+            for (var layer = 0; layer < placed.Length; layer++)
+            {
+                foreach (var instance in chunk.Layer(layer))
+                {
+                    placed[layer].Add(chunk.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z));
+                }
+            }
+        }
+
+        return placed;
+    }
+
+    private static Dictionary<NodeId, uint[]> Words(SurfaceScatter scatter, IEnumerable<NodeId> nodes, ScatterGround ground, ScatterChunk chunk)
+    {
+        var words = new Dictionary<NodeId, uint[]>();
+        foreach (var node in nodes)
+        {
+            ground.Build(Ground, node);
+            scatter.Place(ground, chunk);
+            words[node] = MemoryMarshal.Cast<ScatterInstance, uint>(chunk.Instances).ToArray();
+        }
+
+        return words;
+    }
+
+    // The least chord between two sets' directions on the reference sphere, where spacing is measured.
+    private static double Closest(List<double3> a, List<double3> b, bool same)
+    {
+        var closest = double.MaxValue;
+        for (var i = 0; i < a.Count; i++)
+        {
+            var da = a[i] / Length(a[i]);
+            for (var j = same ? i + 1 : 0; j < b.Count; j++)
+            {
+                var difference = da - (b[j] / Length(b[j]));
+                closest = Math.Min(closest, Length(difference) * Ground.Radius);
+            }
+        }
+
+        return closest;
+    }
+
+    private static double Length(double3 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
+}
