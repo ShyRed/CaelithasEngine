@@ -8,7 +8,9 @@ namespace CaelithasEngine.Procedural.Tests.Noise;
 /// <summary>
 /// Gradient noise stays inside its stated value, slope and curvature bounds, and its analytic gradient is the
 /// derivative of its value. fBm's range over a ball contains every value inside the ball, and shrinks with the ball.
-/// These bounds are what terrain's Node bounds rest on.
+/// These bounds are what terrain's Node bounds rest on. Every kind's gradient is its derivative, periodic kinds repeat,
+/// each kind's output is pinned on both OSes, and the float twin stays within the parity probe's tolerance of the
+/// double path, which the probe's grading relies on.
 /// </summary>
 public sealed class NoiseTests
 {
@@ -79,6 +81,206 @@ public sealed class NoiseTests
                     Assert.True(max - min <= (2.01 * reach * steepest) + 1e-9, $"range {max - min} for reach {reach}");
                 }
             });
+    }
+
+    [Theory]
+    [InlineData("periodic gradient")]
+    [InlineData("fbm")]
+    [InlineData("periodic fbm")]
+    [InlineData("ridged")]
+    [InlineData("warp")]
+    public void AnyKind_AnyPoint_ItsGradientIsItsDerivative(string kind)
+    {
+        // Within ±1,000 cells, where a step of 1e-5 is far above a double's: the fBm's finest octave (8 cells a unit)
+        // stays smooth across it, and the ridged sum is only creased exactly where an octave is zero.
+        var point = Gen.Select(Gen.Double[-1000, 1000], Gen.Double[-1000, 1000], Gen.Double[-1000, 1000], (x, y, z) => new double3(x, y, z));
+        Gen.Select(Gen.ULong, point).Sample((seed, p) =>
+        {
+            var sample = Kind(kind, Seed.From(seed));
+            var value = sample(p, out var gradient);
+            const double Step = 1e-5;
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var along = axis == 0 ? double3.UnitX : axis == 1 ? double3.UnitY : double3.UnitZ;
+                var ahead = sample(p + (along * Step), out _);
+                var behind = sample(p - (along * Step), out _);
+                var slope = (ahead - behind) / (2 * Step);
+                var analytic = axis == 0 ? gradient.X : axis == 1 ? gradient.Y : gradient.Z;
+
+                // A ridge crossed between the two samples bends the difference: skip, it is a crease, not an error.
+                if (kind == "ridged" && Math.Abs(ahead - (2 * value) + behind) > 1e-6)
+                {
+                    continue;
+                }
+
+                Assert.True(Math.Abs(slope - analytic) < 2e-5 * (1 + Math.Abs(analytic)), $"{kind} slope {slope} against the gradient's {analytic} along axis {axis}");
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("periodic gradient")]
+    [InlineData("periodic fbm")]
+    [InlineData("periodic worley")]
+    public void PeriodicKind_ShiftedByWholeRepeats_GivesTheSameValue(string kind)
+    {
+        // The repeats are 5, 7 and 3 cells; the fBm's is 6 cells of its first octave at 0.5 cells a unit, 12 units.
+        var period = new uint3(5, 7, 3);
+        var repeat = kind == "periodic fbm" ? new double3(12, 12, 12) : new double3(5, 7, 3);
+        var fbm = new Fbm(Seed.From(3), 5, frequency: 0.5, amplitude: 1, period: 6);
+        var key = NoiseKey.From(Seed.From(4));
+        Gen.Select(Gen.Double[-100, 100], Gen.Double[-100, 100], Gen.Double[-100, 100], Gen.Int[-50, 50], Gen.Int[-50, 50], Gen.Int[-50, 50]).Sample(
+            (x, y, z, i, j, k) =>
+            {
+                var p = new double3(x, y, z);
+                var shifted = p + new double3(i * repeat.X, j * repeat.Y, k * repeat.Z);
+                var (a, b) = kind switch
+                {
+                    "periodic gradient" => (GradientNoise.Sample(key, p, period, out _), GradientNoise.Sample(key, shifted, period, out _)),
+                    "periodic fbm" => (fbm.Sample(p), fbm.Sample(shifted)),
+                    _ => (WorleyNoise.Sample(key, p, period).Y, WorleyNoise.Sample(key, shifted, period).Y),
+                };
+
+                // The shift rounds the point's fraction by a few ulps of 1,000 cells.
+                Assert.Equal(a, b, 1e-9);
+            });
+    }
+
+    // One row per kind: the double path and the float twin over the parity probe's 4,096 points, pinned with the noise
+    // version. Rerun on Windows and Linux in PR CI: that is where the hashes are proven the same.
+    [Theory]
+    [InlineData("hashes", "54d1249120bfd9916f1b9178096eb3da")]
+    [InlineData("gradient", "46e33263892ec261a02c0c1fb8dfc56f")]
+    [InlineData("periodic gradient", "a23b3df4c224621e16647563e61003df")]
+    [InlineData("fbm", "d8ea6d9e2e1123a8391fc8d25d566fd4")]
+    [InlineData("ridged", "4d3ce4efe583101505cfd22af1bea86d")]
+    [InlineData("warp", "63f94e509b57f4364b5ca16113982dc2")]
+    [InlineData("worley", "d3c8877c7797f278380ffecfe810448f")]
+    [InlineData("periodic worley", "fb1f6ca2cdcaeab7dca561dd37dd6940")]
+    [InlineData("float twin", "18e63bb4885b76f98507babf7b442a93")]
+    public void NoiseKind_ProbePoints_GivesPinnedOutput(string kind, string hash)
+    {
+        var points = new float4[NoiseProbe.MaxPoints];
+        NoiseProbe.WritePoints(points);
+        var key = NoiseKey.From(Seed.From(2026));
+        var period = new uint3(5, 7, 3);
+        var fbm = new Fbm(Seed.From(7), 4, frequency: 1, amplitude: 1);
+        var ridged = new Fbm(Seed.From(8), 4, frequency: 0.5, amplitude: 0.5, period: 6);
+        var warp = new DomainWarp(Seed.From(9), 0.75);
+        using var golden = new GoldenHash();
+        golden.Add(NoiseConstants.Version);
+        if (kind == "float twin")
+        {
+            var words = new uint[points.Length * NoiseProbe.WordsPerPoint];
+            NoiseProbe.WriteExpected(points, words);
+            golden.Add<uint>(words);
+        }
+
+        foreach (var point in points)
+        {
+            var p = new double3(point.X, point.Y, point.Z);
+            double3 g;
+            switch (kind)
+            {
+                case "hashes":
+                    var h3 = NoiseHash.Pcg3d(new uint3(BitConverter.SingleToUInt32Bits(point.X), BitConverter.SingleToUInt32Bits(point.Y), BitConverter.SingleToUInt32Bits(point.Z)));
+                    var h4 = NoiseHash.Pcg4d(new uint4(h3.X, h3.Y, h3.Z, BitConverter.SingleToUInt32Bits(point.X)));
+                    golden.Add(h3.X).Add(h3.Y).Add(h3.Z).Add(h4.X).Add(h4.Y).Add(h4.Z).Add(h4.W);
+                    break;
+                case "gradient":
+                    golden.Add(GradientNoise.Sample(key, p, out g)).Add(g.X).Add(g.Y).Add(g.Z);
+                    break;
+                case "periodic gradient":
+                    golden.Add(GradientNoise.Sample(key, p, period, out g)).Add(g.X).Add(g.Y).Add(g.Z);
+                    break;
+                case "fbm":
+                    golden.Add(fbm.Sample(p, out g)).Add(g.X).Add(g.Y).Add(g.Z);
+                    break;
+                case "ridged":
+                    golden.Add(ridged.Ridged(p, out g)).Add(g.X).Add(g.Y).Add(g.Z);
+                    break;
+                case "warp":
+                    golden.Add(warp.Sample(p, out g)).Add(g.X).Add(g.Y).Add(g.Z);
+                    break;
+                case "worley":
+                    var f = WorleyNoise.Sample(key, p);
+                    golden.Add(f.X).Add(f.Y);
+                    break;
+                case "periodic worley":
+                    f = WorleyNoise.Sample(key, p, period);
+                    golden.Add(f.X).Add(f.Y);
+                    break;
+            }
+        }
+
+        Assert.Equal(hash, golden.ToString());
+    }
+
+    [Fact]
+    public void FloatTwin_ProbeAndRandomPoints_GradesExactAgainstItselfWithinTheDoublePathsTolerance()
+    {
+        var points = new float4[NoiseProbe.MaxPoints];
+        NoiseProbe.WritePoints(points);
+        var words = new uint[points.Length * NoiseProbe.WordsPerPoint];
+        NoiseProbe.WriteExpected(points, words);
+        var report = NoiseProbe.Grade(points, words);
+        TestContext.Current.TestOutputHelper?.WriteLine(report.ToString());
+        Assert.True(report.Parity == NoiseParity.Exact, report.ToString());
+
+        // Worley's squared distances are ordered and within the 3 × 3 × 3 scan.
+        for (var i = 0; i < points.Length; i++)
+        {
+            var f1 = BitConverter.UInt32BitsToSingle(words[(i * NoiseProbe.WordsPerPoint) + 27]);
+            var f2 = BitConverter.UInt32BitsToSingle(words[(i * NoiseProbe.WordsPerPoint) + 28]);
+            Assert.InRange(f1, 0, f2);
+            Assert.InRange(f2, f1, 12);
+        }
+
+        // Anywhere within ±2^20 cells, in float.
+        var point = Gen.Select(Gen.Float[-1 << 20, 1 << 20], Gen.Float[-1 << 20, 1 << 20], Gen.Float[-1 << 20, 1 << 20], (x, y, z) => new float4(x, y, z, 0));
+        point.Array[1, 64].Sample(sample =>
+        {
+            var expected = new uint[sample.Length * NoiseProbe.WordsPerPoint];
+            NoiseProbe.WriteExpected(sample, expected);
+            var graded = NoiseProbe.Grade(sample, expected);
+            Assert.True(graded.Parity == NoiseParity.Exact, graded.ToString());
+        });
+    }
+
+    [Theory]
+    [InlineData(0, NoiseParity.Failed)]     // a pcg3d word
+    [InlineData(31, NoiseParity.Failed)]    // the noise version
+    [InlineData(7, NoiseParity.Bounded)]    // gradient noise's value, one ulp off
+    [InlineData(27, NoiseParity.Bounded)]   // Worley's F1², one ulp off
+    public void Grade_OneWordChanged_GradesTheDevice(int word, NoiseParity parity)
+    {
+        var points = new float4[NoiseProbe.StartupPoints];
+        NoiseProbe.WritePoints(points);
+        var words = new uint[points.Length * NoiseProbe.WordsPerPoint];
+        NoiseProbe.WriteExpected(points, words);
+
+        // Point 4 is spread over ±64 cells, so its values are well clear of zero.
+        words[(4 * NoiseProbe.WordsPerPoint) + word]++;
+        var report = NoiseProbe.Grade(points, words);
+        Assert.True(report.Parity == parity, report.ToString());
+    }
+
+    private delegate double Sampler(double3 point, out double3 gradient);
+
+    private static Sampler Kind(string kind, Seed seed)
+    {
+        var key = NoiseKey.From(seed);
+        var fbm = new Fbm(seed, 4, frequency: 1, amplitude: 1);
+        var periodic = new Fbm(seed, 4, frequency: 0.5, amplitude: 1, period: 6);
+        var warp = new DomainWarp(seed, 0.75);
+        return kind switch
+        {
+            "periodic gradient" => (double3 p, out double3 g) => GradientNoise.Sample(key, p, new uint3(5, 7, 3), out g),
+            "fbm" => fbm.Sample,
+            "periodic fbm" => periodic.Sample,
+            "ridged" => fbm.Ridged,
+            _ => warp.Sample,
+        };
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
