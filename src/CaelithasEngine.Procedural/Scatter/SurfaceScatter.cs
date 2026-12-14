@@ -169,7 +169,7 @@ public sealed class SurfaceScatter
                 var cellsEarlier = plan.Clearance / (stretch * Radius * scale / Layers[earlier].Cells);
                 var bound = cellsEarlier * plan.Cells * One;
                 slots.ClearanceBound[(index * layers) + earlier] = (long)Math.Ceiling(bound);
-                slots.ClearanceLimit[(index * layers) + earlier] = (long)Math.Ceiling(bound * bound);
+                slots.ClearanceLimit[(index * layers) + earlier] = (Int128)Math.Ceiling(bound * bound);
             }
         }
     }
@@ -322,7 +322,7 @@ public sealed class SurfaceScatter
     /// Both points are scaled to a common unit, 2^-20 / (cells × earlier cells) of a Node, as exact integers: a Node
     /// at any distance shifts both by the same whole number, and a fold across a face edge turns both alike.
     /// </remarks>
-    private static bool Clear(LayerPlan plan, LayerPlan earlier, ScatterWindow window, long x, long y, long bound, long limit)
+    private static bool Clear(LayerPlan plan, LayerPlan earlier, ScatterWindow window, long x, long y, long bound, Int128 limit)
     {
         var px = x * earlier.Cells;
         var py = y * earlier.Cells;
@@ -342,7 +342,7 @@ public sealed class SurfaceScatter
 
                 var dx = ((((long)cx * One) + window.U[w]) * plan.Cells) - px;
                 var dy = ((((long)cy * One) + window.V[w]) * plan.Cells) - py;
-                if (Math.Abs(dx) < bound && Math.Abs(dy) < bound && (dx * dx) + (dy * dy) < limit)
+                if (Math.Abs(dx) < bound && Math.Abs(dy) < bound && ((Int128)dx * dx) + ((Int128)dy * dy) < limit)
                 {
                     return false;
                 }

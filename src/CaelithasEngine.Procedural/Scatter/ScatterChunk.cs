@@ -137,7 +137,7 @@ internal sealed class ScatterSlots
         SlopeS = new float[Count * layers];
         SlopeT = new float[Count * layers];
         ClearanceBound = new long[Count * layers * layers];
-        ClearanceLimit = new long[Count * layers * layers];
+        ClearanceLimit = new Int128[Count * layers * layers];
     }
 
     public int Layers { get; }
@@ -162,6 +162,6 @@ internal sealed class ScatterSlots
     /// across lattices, rounded up.</summary>
     public long[] ClearanceBound { get; }
 
-    /// <summary>The same, squared.</summary>
-    public long[] ClearanceLimit { get; }
+    /// <summary>The same, squared: past 2^63 once a fine layer clears a coarse one by many of its cells.</summary>
+    public Int128[] ClearanceLimit { get; }
 }

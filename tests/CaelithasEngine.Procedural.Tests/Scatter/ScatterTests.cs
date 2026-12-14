@@ -51,11 +51,45 @@ public sealed class ScatterTests
         }
     }
 
+    // A dense layer clearing a sparse one by many of its cells: the squared distance once overflowed 64 bits, and the
+    // clearance grew to a square.
     [Fact]
-    public void Place_ShuffledNodeOrder_GivesTheSameInstances()
+    public void Place_DenseLayerBesideTrees_KeepsInstancesPastTheClearance()
+    {
+        // Moss clears trees by 24 m: past 2^63 when squared in the units Clear compares in.
+        const double Clearance = 24;
+        var trees = new ScatterLayer("trees", 3) { Density = 0.02 };
+        var moss = new ScatterLayer("moss", 0.3) { Clearance = Clearance };
+        var around = PlaceAll(Generate(trees), Patch("interior"), new ScatterGround())[0];
+        var forested = PlaceAll(Generate(trees, moss), [Centre("interior")], new ScatterGround());
+        var bare = PlaceAll(Generate(trees with { Density = 0 }, moss), [Centre("interior")], new ScatterGround())[1];
+        Assert.NotEmpty(forested[0]);
+        Assert.Subset(around.ToHashSet(), forested[0].ToHashSet());
+
+        // Every moss instance well past the clearance of every tree is kept, not only those outside a square.
+        var kept = forested[1].ToHashSet();
+        var dropped = 0;
+        foreach (var instance in bare)
+        {
+            if (!kept.Contains(instance) && around.TrueForAll(tree => Length(instance - tree) > Clearance * 1.3))
+            {
+                dropped++;
+            }
+        }
+
+        Assert.Equal(0, dropped);
+
+        static SurfaceScatter Generate(params ScatterLayer[] layers) =>
+            new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [.. layers]), new GenContext(new GenScratch(0)));
+    }
+
+    [Theory]
+    [InlineData("edge")]
+    [InlineData("corner")]
+    public void Place_ShuffledNodeOrder_GivesTheSameInstances(string patch)
     {
         var scatter = Generate();
-        var nodes = Patch("edge");
+        var nodes = Patch(patch);
         var inOrder = Words(scatter, nodes, new ScatterGround(), new ScatterChunk(scatter));
         var shuffled = nodes.ToArray();
         new Random(3).Shuffle(shuffled);
@@ -149,7 +183,7 @@ public sealed class ScatterTests
     private static List<double3>[] PlaceAll(SurfaceScatter scatter, List<NodeId> nodes, ScatterGround ground)
     {
         var chunk = new ScatterChunk(scatter);
-        var placed = new List<double3>[Forest.Layers.Length];
+        var placed = new List<double3>[scatter.Recipe.Layers.Length];
         for (var layer = 0; layer < placed.Length; layer++)
         {
             placed[layer] = [];
