@@ -1,6 +1,6 @@
 # Exposure
 
-Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
+Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19); night vision's adapted luminance (M3 slice 22) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
 
 How the camera's **Exposure** is chosen each Frame: fixed, or metered from the scene and adapted over time as an eye does. Pre-exposure itself, the FP16 cap and the final pass are in [hdr-output.md](hdr-output.md#exposure); the physical units the sky is drawn in are in [atmosphere-and-sky.md](atmosphere-and-sky.md#units-and-exposure). Research: [auto-exposure.md](../research/auto-exposure.md).
 
@@ -34,6 +34,10 @@ The metered EV100 is `frameEv + meanLog2 − log2 0.18 − Compensation`, clampe
 
 `ExposureMeter.Adapt` is the closed form of `d' = −s · min(1, d / 1.5)` for the distance `d` to the target, with `s` the speed on that side. So the EV moves at `s` EV per second until 1.5 EV away, then eases in exponentially with time constant `1.5 / s`, and any split of the time lands in the same place (a CsCheck property). An 8-stop step takes 3.5 s towards light and 10.6 s towards dark to come within 0.1 EV.
 
+## Night vision
+
+The final pass fades colour towards a blue night tint as rods take over from cones ([hdr-output.md](hdr-output.md#post-passes)). It needs the luminance the eye is adapted to, and takes it from the exposure: metering aims the scene at Middle Grey, so the adapted luminance is `0.18 / Exposure.Scale` cd/m². Each pixel uses the larger of that and its own luminance, so a lamp stays warm in a dark scene and a shadow at noon never turns blue. Dark adaptation therefore follows the exposure's 1 EV/s towards dark: the eye's minutes to the rod–cone break are compressed into seconds, as the exposure's own adaptation is, with no second adaptation state. That answers the "slow dark adaptation" this page left open. At the Dawn sample's EV100 −4 clamp the adapted luminance is 0.0135 cd/m², so the night scene is 86% rods.
+
 ## Dawn tuning
 
 The Dawn sample's scene, a 5° moon rising before the sun over a generated terrain, is tuned with `AutoExposure { MinEv100 = −4, MaxEv100 = 15 }` and the night golden's `SkyBrightness(0.002, 10, 20)`; twinkle stays a reduced-motion choice. Measured on the goldens below: night and moonrise start on the EV100 −4 clamp and stay there, so the meter asks for −4 or less; those two goldens show the clamp, not a metered value. The stars and the reddened moon stay visible: near new moon its disc is earthshine-lit, with a thin sunlit crescent on the lower limb; sunrise settles at EV100 12.96, where the horizon glow keeps its colour and the only white pixels are the sun's own splat. That is how the tests read "the sun not clipping": all three channels clip only inside a box of at most 17 px around the sun. The far ridges are paler than the near ones, which is the composite's aerial perspective on terrain; only the goldens show that, and no test measures it. In HDR the sun stays below peak by construction: AgX saturates at the headroom; the checklist's dawn scene is where a person checks it on a panel ([hdr-checklist.md](hdr-checklist.md)).
@@ -47,8 +51,7 @@ Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. Th
 
 ## Not done
 
-- Scotopic vision: the blue shift and loss of colour below about 0.03 cd/m² (Purkinje), and slow dark adaptation in minutes.
-- Local exposure, bloom and a glare PSF around the sun.
+- A slower rod adaptation than the exposure's, as a Shading Preset option; and the Purkinje brightening of blues, whose rod matrices are not published ([research](../research/bloom-and-night-vision-sources.md#2-kirk-2011-and-patry-2021)).
 - An exposure per View: splitscreen Views share one histogram.
 - A debug view of the histogram.
 - The percentile default: 75 to 95 stands in for the sky ambient the ground lacks. Revisit it when ambient lands; a band nearer the mean may suit a lit scene better.

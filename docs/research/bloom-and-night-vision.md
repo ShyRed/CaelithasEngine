@@ -1,6 +1,6 @@
 # Bloom and night vision research (CaelithasEngine) - 2026-12
 
-Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
+Date: 2026-12-14. The sources this left open are read in [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md), which also lists what they changed. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
 
 Scope: bloom, glare around the sun, local exposure and scotopic vision, for M3. They run on the pre-exposed FP16 Scene Target before the AgX tonemap. Exposure, metering and adaptation speeds are in [exposure.md](../design/exposure.md) and [auto-exposure.md](auto-exposure.md); paper white, peak and AgX in [hdr-output.md](../design/hdr-output.md); sun and star splats in [sky-objects.md](sky-objects.md). Budget: under 0.4 ms in total at 1440p.
 
@@ -55,7 +55,7 @@ Scope: bloom, glare around the sun, local exposure and scotopic vision, for M3. 
 - [V] Kirk and O'Brien 2011 model the rod response in opponent space. Patry gives a real-time form: LMS plus rod from RGB, `g = rsqrt(1 + lmsr)`, then add the rod term scaled by g. The matrices are not in the talk. https://advances.realtimerendering.com/s2021/jpatry_advances2021/index.html
 - [V] Mesopic below about 3 cd/m2, cones lose sensitivity. https://www.cl.cam.ac.uk/~rkm38/pdfs/wanat14lum_retargeting.pdf [S] CIE 191:2010 (MES2): mesopic between 0.005 and 5 cd/m2 with `m = 0.3334 log10(L) + 0.767`, 0 below and 1 above. It needs an adaptation luminance, which it does not define. https://cie.co.at/eilvterm/17-21-035
 - [calc] `m` is 0 at 0.005 and 1.00 at 5. Full Moon on grey (0.0178 cd/m2, [auto-exposure.md](auto-exposure.md)) gives m = 0.18, so 82% scotopic. Twilight at 0.5 gives 0.67.
-- [M] Scotopic luminance from XYZ, Durand and Dorsey 2000: `V = Y (1.33 (1 + (Y + Z) / X) - 1.68)`. Blue tint (1.05, 0.97, 1.27), which [calc] has luminance 1.009. Re-verify both.
+- [V] Scotopic luminance from XYZ is Larson et al. 1997's `V = Y (1.33 (1 + (Y + Z) / X) - 1.68)`, not Durand and Dorsey's. The blue tint (1.05, 0.97, 1.27) is Durand and Dorsey 2000's, xy (0.3, 0.3) on an NTSC display; in Rec.709 it is (1.039, 0.962, 1.261), luminance 1. Sources in [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md#1-scotopic-luminance-and-the-blue-tint).
 - [V] Dark adaptation takes 5 to 8 min to the rod-cone break and 40 min to level off. https://www.webvision.pitt.edu/book/part-viii-psychophysics-of-vision/light-and-dark-adaptation/
 
 **For us**
@@ -67,7 +67,7 @@ Scope: bloom, glare around the sun, local exposure and scotopic vision, for M3. 
 
 ## 5. Shading Preset hooks
 
-- [A] One `PostStack` record per **Shading Preset**: bloom (strength, threshold, knee, tint), glare strength, local exposure (two contrasts, detail), scotopic strength.
+- [A] One `PostEffects` record per **Shading Preset**: bloom (strength, threshold, knee, tint), glare strength, local exposure (two contrasts, detail), scotopic strength.
 - [A] Photoreal: strength 0.04, threshold off, glare on, local exposure off, scotopic on.
 - [A] Anime: threshold 1.0 (paper white, in Scene Target units) with knee 0.5, strength 0.15, tint allowed, glare off, scotopic 0 (colour stays).
 

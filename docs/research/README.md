@@ -70,6 +70,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 
 | Write-up | Covers |
 | --- | --- |
+| [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md) | Larson's scotopic luminance, Durand and Dorsey's tint, Kirk's and Patry's night models, Jimenez's bloom in his own words, Spencer's PSF, CIE 191's MES2 |
 | [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
 | [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; Detail Levels from one skeleton, wind data, colliders, grass blades |
 | [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |

@@ -1,6 +1,6 @@
 # HDR output
 
-Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; the display facts (M1 slice 4), the swapchain choice (M1 slice 5) and the final pass (M1 slice 7) are built · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
+Status: swapchain choice, paper white and peak answered by the M1 slice 1b spike; the display facts (M1 slice 4), the swapchain choice (M1 slice 5) and the final pass (M1 slice 7) are built; the post passes (M3 slice 22) are built · Package: `CaelithasEngine.Rendering`, with display facts from `CaelithasEngine.Platform`
 
 How a window's swapchain is chosen for HDR or SDR, where paper white and peak come from on each OS, what the final pass writes, and how output falls back. Split out of [rendering.md](rendering.md#hdr-output). Cited sources and measurements: [HDR output research](../research/hdr-output.md) and [UI composite and AgX research](../research/hdr-ui-and-agx.md).
 
@@ -42,11 +42,38 @@ Why this order:
 
 The Scene Target is pre-exposed. Scene passes write light already multiplied by `Exposure.Scale`, `1 / (1.2 · 2^EV100)`, from `Renderer.Exposure`: a fixed `Exposure.Ev100`, `Exposure.Daylight` (15) by default (M2 slice 17), or the adapted one ([exposure.md](exposure.md)). The final pass applies no exposure, only the tonemap. Lights and Atmosphere tables stay in lux and cd/m² on the CPU, and the exposure applies once, in float32, as a pass writes. That is Filament's pre-exposed lights; Unreal does the same with the previous Frame's exposure. Before a store, the Atmosphere scales RGB by `min(1, 32768 / max(r, g, b))`, keeping hue, and zeroes NaN. The cap is half of FP16's 65,504, so one more additive blend cannot reach infinity. An unattenuated sun disc (1.6e9 cd/m²) passes 65,504 below EV100 14.3, so the `sky objects` pass caps the disc, moon and stars the same way, counting the sky already behind them: their sum stays at 32,768 and the limb darkening survives as hue (slice 18). Without an Atmosphere, a `DirectionalLight`'s colour is taken as Scene Target units, unexposed. With `Renderer.AutoExposure` set (slice 19), the EV100 is metered from a histogram of the Scene Target two Frames late and adapted on the CPU; each Frame is still pre-exposed with one EV the CPU knows, so nothing rescales a previous Frame. No pass keeps history yet; one that does (TAA, say) will scale it by the previous Frame's exposure over the current one. Metering, adaptation and the clamps: [exposure.md](exposure.md). Research: [sky-rendering.md](../research/sky-rendering.md#2-pre-exposure-and-fp16-overflow).
 
+## Post passes
+
+Between the scene and the final pass, the **Post Effects** of `Renderer.PostEffects` work on the pre-exposed Scene Target. A Shading Preset picks a record: `PostEffects.Photoreal` (the default), `Anime` or `None`. The player's `RenderingSettings.Bloom`, `SunGlare`, `LocalExposure` and `NightVision` turn each effect off; reduced motion should turn off `SunGlare`. Changing a value costs nothing. Turning local exposure on or off adds or removes its pass and so compiles the graph. Research: [bloom-and-night-vision.md](../research/bloom-and-night-vision.md), with its [sources](../research/bloom-and-night-vision-sources.md).
+
+| Order | Pass | What it does |
+| --- | --- | --- |
+| `PostProcess` | `exposure` | Counts the histogram first, so neither glare nor bloom biases the meter ([exposure.md](exposure.md)) |
+| `PostProcess` + 100 | `glare` | Per View, 16 depth taps over the sun's disc give its visible fraction, eased with a 0.15 s time constant on the GPU. Then one additive quad of the sun's glare PSF, scaled by the sun's light at the camera, the strength (0.05) and that fraction |
+| `PostProcess` + 200 | `bloom` | Call of Duty's chain on private FP16 images, one per level: 13-tap down with Karis weights on level 0, then a 3 × 3 tent up into the half-size **Bloom Target**. There are `clamp(⌊log2(height / 16)⌋, 1, 8)` levels: 6 at 1080p and 1440p |
+| `PostProcess` + 300 | `local exposure` | Only while not the identity: a 64 × 32 × 64 bilateral grid of log2 luminance, filled from one pixel of each 2 × 2 and blurred into the **Grid Atlas** |
+| `Output` | final pass | Bloom, then local exposure, then night vision, then the tonemap, UI and encode, as below |
+
+- **Bloom mix:** `scene · (1 − s) + bloom / N · s`, where `bloom` is the tent-upsampled sum of N levels and `s` is 0.04. The mix keeps energy, so nothing is thresholded in Photoreal. With a threshold (Anime: 1.0, knee 0.5, `s` 0.15) the bloom adds instead. `BloomChain` is the CPU twin.
+- **Glare:** the PSF is `GlareGenerator`'s Spencer scatter at 256² over ±20°, uploaded once ([sources](../research/bloom-and-night-vision-sources.md#4-spencer-et-al-1995-the-glare-psf)). The quad is drawn only on the sun, never over the whole image. It is clamped to the FP16 cap like the sky. The easing keeps gaps in a canopy from strobing.
+- **Local exposure:** after Sucker Punch, `I' = I · 2^((c − 1)(B − M) + (d − 1)(I − B))` in log2. B is the base, 40% bilateral and 60% a 5 × 5 Gaussian; M is Middle Grey; c is the highlight contrast above M and the shadow contrast below; d is the detail. All three are 1 by default, which is the identity, and then the pass does not run. `OutputColor.LocalExposure` is the CPU twin.
+- **Night vision:** `lerp(c, tint · Y, strength · (1 − m))`, with CIE 191's mesopic weight `m = clamp(0.3334 log10 L + 0.767, 0, 1)`. L is the larger of the adapted and the pixel's luminance in cd/m² ([exposure.md](exposure.md#night-vision)). The tint is Durand and Dorsey's scotopic white in Rec.709 at luminance 1, so luminance is kept. `OutputColor.NightVision` is the CPU twin.
+- **Cost** on an RTX 5090 (617.14), Debug, the Dawn sample's sunrise, mean of three runs of 300 Frames (each within 5%), local exposure on at highlights 0.8. The final pass's added cost is against `PostEffects.None` (0.013 and 0.020 ms). Without local exposure, the default, the total at 1440p is about 0.09 ms.
+
+| Pass | 1920 × 1080 | 2560 × 1440 |
+| --- | --- | --- |
+| `glare` | 0.012 ms | 0.015 ms |
+| `bloom` | 0.040 ms | 0.054 ms |
+| `local exposure` (when on) | 0.084 ms | 0.087 ms |
+| final pass, added | 0.017 ms | 0.027 ms |
+| total, against a 0.4 ms budget | 0.15 ms | 0.18 ms |
+
 ## The final pass
 
 The last pass before present (`RenderPhase.Output`, `engine/shaders/output.slang`) draws one full-screen triangle into the swapchain image. `OutputColor` is its CPU twin, with the same maths in the same order; tests pin both.
 
 - **Units in:** the Scene Target is linear Rec. 709, pre-exposed ([above](#exposure)), with 1.0 = paper white and 0.18 = middle grey. The UI target is `R8G8B8A8_UNORM`, sRGB-encoded with premultiplied alpha, and read only when a pass writes it.
+- **Post Effects:** the bloom mix, local exposure and night vision, in that order, before the tonemap ([above](#post-passes)).
 - **Tonemap:** AgX by default (`RenderingSettings.Tonemapper`), or `Clip`. AgX is the Godot 4 structure with Allen Pestaluky's curve: contrast 1.25, 0.18 kept at 0.18, saturating at the headroom M = peak / paper white (1 in SDR), with its white at 16.29 × M. One curve covers 400 to 4000 nits, so the default needs no fallback.
 - **UI:** composited after the tonemap, in linear light at paper white, so UI white is exactly paper white and is never tonemapped. Not before the tonemap, which would need an extra FP16 pass, and not after the encode, since PQ does not blend.
 - **Encode, once:** the sRGB curve for UNORM SDR, linear for an `_SRGB` format, `× paper / 80` for scRGB, and Rec. 709 → Rec. 2020 `× paper` nits through PQ for HDR10.
