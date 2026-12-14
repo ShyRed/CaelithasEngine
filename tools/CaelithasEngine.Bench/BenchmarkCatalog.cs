@@ -36,6 +36,7 @@ internal static class BenchmarkCatalog
         new SurfaceTerrainBounds(),
         .. NoiseSample.All(),
         .. MaterialGenerate.All(),
+        .. TreeGenerate.All(),
         new KeplerSolve(),
         new OrbitPositions(),
         new RiseSearchOnce(),
