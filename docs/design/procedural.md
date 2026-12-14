@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: Generator core built (M2), the Generation Scheduler built (M3 slice 3), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core built (M2), the Generation Scheduler (M3 slice 3) and the Preview tool (slice 6) built, the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 
@@ -82,7 +82,13 @@ Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has 
 `GenerationScheduler` (Core) runs Generators on the `Generation` threads, below normal, best priority first (projected size: size over distance). Requests for one Recipe merge on its key into one run at the highest priority asked; the last requester to withdraw cancels it ([research](../research/generation-scheduler.md)). A run reads the Asset Cache first, on its thread; a hit skips generation. Output is cached only after the Generator returns and only if nobody withdrew it, so a cancelled run leaves no entry. Integration on the owner thread has a per-Frame budget (default 1 ms). Generators under about 0.5 ms may run inline, uncached. Surface Chunks keep `SurfaceChunkScheduler`: owner-held buffers, never cached.
 
 ### Preview tool
-`tools/CaelithasEngine.Preview` is headless: `preview tree --recipe oak.json --seed 5 --out oak.png|oak.glb|oak.wav`, or `--seeds 0..999 --stats` for triangle counts, timings, size, audit failures and output hashes. It writes PNG (textures, software-raster turntables), glTF and WAV. The Editor's preview panel calls the same Generators and exporters. `--check` fails if checked-in outputs are stale.
+`tools/CaelithasEngine.Preview` is headless and NativeAOT-safe ([research](../research/preview-tool.md)): `preview <generator> --recipe oak.json --seed 5 --out oak.png|oak.glb`, `--seeds 0..999 --stats` for a JSON report (per metric min, median, p95, max and MAD; outliers above 5 MAD; budget failures; output hashes; timings for information only), and `--sheet 6x6` for a **Contact Sheet**. The Editor's preview panel calls the same Generators and exporters. WAV comes with the sound Generators (M6).
+
+- **Pictures:** maps as PNG, and meshes as turntables from a CPU rasteriser that is integer after one quantisation, so pixels hash the same on every OS. A sheet has at most 6 x 6 cells of 256 px with the Seed in a built-in 5 x 7 digit font. PNGs come from Core's shared `Png` writer.
+- **GLB:** a node and mesh per Detail Level, maps embedded as stored PNGs, so the file's bytes are its content; Cook's glTF reader reads it back, and Khronos glTF-Validator checks it in the nightly.
+- **`preview.lock.json`** records what made each checked-in preview and its content hash: pixels for a PNG (zlib output varies by runtime), bytes for a GLB. `--check` regenerates and compares, writing nothing; `--update` rewrites. PR CI runs `--check` on the sample's previews.
+- **Exit codes:** 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse.
+- A Generator registers with one adapter file and one line in `PreviewCatalog`.
 
 ## API sketch
 

@@ -495,6 +495,14 @@ _Avoid_: perf test (performance is never asserted in a test)
 How far a Bench measurement typically strays from its median, as a fraction. A difference smaller than a few times the Noise Floor is not reported as a change.
 _Avoid_: margin of error, tolerance
 
+**Preview**:
+The headless Generator tool (`tools/CaelithasEngine.Preview`). It runs a Generator on a Recipe file for one Seed or a range of them, and writes pictures, GLB files, Contact Sheets and statistics. Its `--check` fails when a checked-in preview no longer matches what the Generator makes.
+_Avoid_: viewer, renderer (it draws with its own small CPU rasteriser, not the renderer)
+
+**Contact Sheet**:
+One picture of a Generator's output over many Seeds, a cell per Seed with the Seed's number burnt in and outliers boxed, small enough for a person or an AI agent to review at once.
+_Avoid_: thumbnail grid, atlas (an atlas is a texture)
+
 **Skin**:
 A complete visual theme for engine UI: palette, metrics and font. The engine ships Light and Dark; High Contrast is designed.
 _Avoid_: theme (in code), style

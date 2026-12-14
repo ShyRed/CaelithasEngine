@@ -18,6 +18,7 @@
     <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.XR/CaelithasEngine.XR.csproj" />
+    <ProjectReference Include="../../tools/CaelithasEngine.Preview/CaelithasEngine.Preview.csproj" />
   </ItemGroup>
 
   <!-- The notice tests read the repository's manifests and the NuGet package folders (NoticeTests). -->

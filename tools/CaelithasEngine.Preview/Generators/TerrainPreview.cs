@@ -1,0 +1,116 @@
+using System.Text.Json.Serialization.Metadata;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Terrain;
+
+namespace CaelithasEngine.Preview.Generators;
+
+/// <summary>
+/// A terrain Recipe file: any field of <see cref="TerrainRecipe"/> left out keeps its default. <c>Width</c> is the
+/// map's width in pixels, an even number from 16 to 4096; its height is half that.
+/// </summary>
+internal sealed record TerrainFile(
+    int Width = 256,
+    double? Radius = null,
+    double? BaseHeight = null,
+    double? ContinentWavelength = null,
+    int? ContinentOctaves = null,
+    double? ContinentHeight = null,
+    double? DetailWavelength = null,
+    int? DetailOctaves = null,
+    double? DetailHeight = null);
+
+/// <summary>
+/// <see cref="TerrainGenerator"/>: the whole body's heights as an equirectangular map, sea in blues, land from green
+/// to white, each scaled by the Surface's <see cref="TerrainSurface.Relief"/>.
+/// </summary>
+internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
+{
+    private static readonly TerrainGenerator Generator = new();
+
+    public override string Id => Generator.Id;
+
+    public override int Version => Generator.Version;
+
+    public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any TerrainRecipe field)""";
+
+    protected override JsonTypeInfo<TerrainFile> FileType => PreviewJson.Default.TerrainFile;
+
+    protected override PreviewRecipe Prepare(TerrainFile file) =>
+        file.Width is >= 16 and <= 4096 && file.Width % 2 == 0
+            ? new Recipe(file)
+            : throw new RecipeException($"A terrain map's width is an even number from 16 to 4096, not {file.Width}.");
+
+    private sealed class Recipe(TerrainFile file) : PreviewRecipe
+    {
+        public override UInt128 Key(ulong seed) => Generator.Key(For(seed));
+
+        public override PreviewOutput Generate(ulong seed, GenScratch scratch)
+        {
+            var surface = Generator.Generate(For(seed), new GenContext(scratch));
+            var width = file.Width;
+            var height = width / 2;
+            var image = new RgbaImage(width, height);
+            var below = Math.Max(1e-9, -surface.Relief.Min);
+            var above = Math.Max(1e-9, surface.Relief.Max);
+            var land = 0;
+            for (var y = 0; y < height; y++)
+            {
+                var latitude = (Math.PI / 2) - (Math.PI * (y + 0.5) / height);
+                var cosLatitude = DetMath.Cos(latitude);
+                var sinLatitude = DetMath.Sin(latitude);
+                for (var x = 0; x < width; x++)
+                {
+                    var longitude = (2 * Math.PI * (x + 0.5) / width) - Math.PI;
+                    var direction = new double3(cosLatitude * DetMath.Cos(longitude), sinLatitude, cosLatitude * DetMath.Sin(longitude));
+                    var metres = surface.Sample(direction).Height;
+                    if (metres >= 0)
+                    {
+                        land++;
+                    }
+
+                    image.Set(x, y, metres < 0 ? Sea(-metres / below) : Land(metres / above));
+                }
+            }
+
+            return new PreviewOutput
+            {
+                Image = image,
+                Hash = ContentHash.Of(image),
+                Metrics = [new("landPercent", Math.Round(land * 100.0 / (width * height), 2))],
+            };
+        }
+
+        private TerrainRecipe For(ulong seed)
+        {
+            var recipe = new TerrainRecipe { Seed = Seed.From(seed) };
+            return recipe with
+            {
+                Radius = file.Radius ?? recipe.Radius,
+                BaseHeight = file.BaseHeight ?? recipe.BaseHeight,
+                ContinentWavelength = file.ContinentWavelength ?? recipe.ContinentWavelength,
+                ContinentOctaves = file.ContinentOctaves ?? recipe.ContinentOctaves,
+                ContinentHeight = file.ContinentHeight ?? recipe.ContinentHeight,
+                DetailWavelength = file.DetailWavelength ?? recipe.DetailWavelength,
+                DetailOctaves = file.DetailOctaves ?? recipe.DetailOctaves,
+                DetailHeight = file.DetailHeight ?? recipe.DetailHeight,
+            };
+        }
+
+        private static Rgba Sea(double depth) => Ramp(Math.Min(1, depth * 3), new Rgba(70, 130, 190), new Rgba(10, 30, 80));
+
+        private static Rgba Land(double height) => height < 0.15
+            ? Ramp(height / 0.15, new Rgba(70, 130, 60), new Rgba(150, 140, 80))
+            : Ramp(Math.Min(1, (height - 0.15) / 0.2), new Rgba(150, 140, 80), new Rgba(245, 245, 245));
+
+        private static Rgba Ramp(double t, Rgba from, Rgba to)
+        {
+            var k = (int)Math.Round(t * 256);
+            return new Rgba(
+                (byte)(from.R + (((to.R - from.R) * k) >> 8)),
+                (byte)(from.G + (((to.G - from.G) * k) >> 8)),
+                (byte)(from.B + (((to.B - from.B) * k) >> 8)));
+        }
+    }
+}
