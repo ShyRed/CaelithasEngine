@@ -36,7 +36,7 @@ Split out of [procedural.md](procedural.md), which keeps the Generator contract.
 
 They come from a random search refined by hill climbing, not a proof. A property test checks that the noise stays inside them and that its gradient matches central differences.
 
-**Precision.** The CPU evaluates in double, up to 2^30 cells per radius (`TerrainGenerator.MaxCellsPerRadius`). The GPU copy and its C# float twin (`FloatNoise`) are exact only within ±2^23 cells, so a shader evaluates relative to a local origin. The parity probe (`NoiseProbe`, [procedural.md](procedural.md#building-blocks)) holds a GPU within 1e-5 of the double path for values and 1e-4 for gradients, plus a term for each octave's input rounding at large coordinates; it measured 9 to 19% of that on an RTX 5090. A periodic overload (`period` in cells) wraps the lattice for tileable textures.
+**Precision.** The CPU evaluates in double, up to 2^30 cells per radius (`TerrainGenerator.MaxCellsPerRadius`). The GPU copy and its C# float twin (`FloatNoise`) are exact only within ±2^23 cells, so a shader evaluates relative to a local origin. The Parity Probe (`NoiseProbe`) grades a GPU `Exact`, `Bounded` or `Failed` at start-up (`Renderer.NoiseParity`, 64 points) and nightly (4,096). It holds a GPU within 1e-5 of the double path for values and 1e-4 for gradients, plus a term for each octave's input rounding at large coordinates; it measured 9 to 19% of that on an RTX 5090. A periodic overload (`period` in cells) wraps the lattice for tileable textures.
 
 ## Terrain Surface
 
