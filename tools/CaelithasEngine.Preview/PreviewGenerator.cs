@@ -41,8 +41,24 @@ internal sealed class PreviewOutput
     /// <summary>An image Generator's picture, such as a material's maps.</summary>
     public RgbaImage? Image { get; init; }
 
-    /// <summary>A mesh Generator's Detail Levels.</summary>
-    public MeshBundle? Mesh { get; init; }
+    private readonly MeshBundle? _mesh;
+    private readonly Lazy<MeshBundle>? _painted;
+
+    /// <summary>A mesh Generator's Detail Levels as drawn and written to a GLB: their vertex colours are colours.</summary>
+    public MeshBundle? Mesh
+    {
+        get => _mesh ?? _painted?.Value;
+        init => _mesh = value;
+    }
+
+    /// <summary>
+    /// Makes <see cref="Mesh"/> when it is first drawn, for a Generator whose vertex colours are data, such as the Wind
+    /// Word or a rock's masks (<see cref="Generators.MeshPaint"/>); it is not timed with the Generator.
+    /// </summary>
+    public Func<MeshBundle> Painted
+    {
+        init => _painted = new Lazy<MeshBundle>(value);
+    }
 
     /// <summary>A mesh's material, embedded in its GLB.</summary>
     public MaterialBundle? Material { get; init; }
