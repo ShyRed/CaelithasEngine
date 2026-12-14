@@ -26,6 +26,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime (split out of rendering.md and asset-streaming.md) |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
+| [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs (split out of rendering.md) |
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |
 | [design/device-and-swapchain.md](design/device-and-swapchain.md) | Device check and order, VMA budget, BRUTAL binding coverage, swapchain synchronisation and recreation, validation (split out of rendering.md) |
 | [design/hdr-output.md](design/hdr-output.md) | Swapchain format ranking, paper white and peak per OS, the final pass (AgX, UI composite, encodings), SDR fallback (split out of rendering.md) |

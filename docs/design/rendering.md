@@ -33,7 +33,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 
 Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, shader objects, HDR colour spaces, fragment shading rate, a transfer queue.
 
-Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `shaderDemoteToHelperInvocation` (what `discard` compiles to; every 1.3 device has it), `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
+Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound, non-uniform sampled-image indexing), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `shaderDemoteToHelperInvocation` (what `discard` compiles to; every 1.3 device has it), `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
 
 Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. VMA keeps allocations under 90% of the memory budget. Details, and BRUTAL's bindings (they cover 1.4 and mesh shaders): [device-and-swapchain.md](device-and-swapchain.md).
 
@@ -79,7 +79,7 @@ Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything
 
 ### Materials
 
-A material is **surface data** (glTF 2.0 metallic-roughness plus clearcoat, sheen, transmission, volume, anisotropy, specular, ior, emissive strength, texture transform, height map; in a bindless buffer) kept apart from the **shading model**.
+A material is **surface data** (glTF 2.0 metallic-roughness plus clearcoat, sheen, transmission, volume, anisotropy, specular, ior, emissive strength, texture transform, height map; in a bindless buffer) kept apart from the **shading model**. Slice 14 built metallic-roughness, emission and cut-outs: [materials.md](materials.md).
 
 POM is on by default for ground and rock: 8 to 32 steps by view angle, fading to normal mapping with distance, off on foliage. POM writes no depth, so shadows and decals use the undisplaced surface. Terrain uses triplanar mapping with height-blended splats. Quality presets set render scale, shadow size, POM steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
 
@@ -89,7 +89,7 @@ A preset is a Slang module implementing `IShadingModel`, plus a lighting model, 
 
 | Preset | Shading |
 | --- | --- |
-| Photoreal (default) | GGX, Burley diffuse, clustered lights, GTAO, AgX or PBR Neutral |
+| Photoreal (default) | GGX, Lambert diffuse, clustered lights, GTAO, AgX or PBR Neutral |
 | Anime | Ramp-lit toon, rim, stylised specular, outlines (inverted hull plus screen-space edges), own tone curve, smoothed normals |
 
 Stylized (painterly) and Retro follow on the same interface; a game registers its own on the app builder. Presets have shadow and ambient hooks, because toon wants a hard threshold.
