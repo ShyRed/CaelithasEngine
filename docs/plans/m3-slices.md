@@ -1,6 +1,6 @@
 # M3 slices: spikes and the Generator building blocks
 
-Status: 1a and 1b in progress in their own sessions; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 1b done; 1a in progress in its own session; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: Octahedral Impostor quality versus cost
 
@@ -14,13 +14,15 @@ Slice 18 builds the result.
 
 ### 1b. Spike: GPU Scatter of 1M+ instances
 
-In progress in its own session, in `spikes/m3-scatter/`, with its own research write-up and a result paragraph in [procedural.md](../design/procedural.md#open-questions). Pass bars that later slices rely on:
+Done in `spikes/m3-scatter/` (branch `spike/m3-scatter`), with its research write-up [gpu-scatter.md](../research/gpu-scatter.md) and a result paragraph in [procedural.md](../design/procedural.md#scatter). Pass bars that later slices rely on:
 
 - **Cost.** Placing 1,000,000 visual-only instances per Frame, or once per Surface Chunk and kept, then culling and drawing them, costs at most 1 ms GPU at 1440p on the local GPU, culling alone under 0.5 ms (the [rendering.md](../design/rendering.md#gpu-driven-pipeline) budget).
 - **Parity.** The GPU places the same instances as a CPU mirror of the same integer hash: identical integer cells and priorities, positions within float rounding.
 - **Answers:** place per Frame against once per Surface Chunk; how instance memory grows with density; what lavapipe can run.
 
 Slice 19 builds the result.
+
+**Result:** GPU Scatter fits the forest budget, and placement can match the CPU bit for bit. Placement per Surface Chunk in compute, with the engine's `Seed.At` in 64-bit integers (`shaderInt64`) and only `precise` float adds and multiplies, gave its C# twin's bits on the RTX 5090 and on lavapipe: 0 mismatches over 1M to 2M candidates per run, which beats the parity bar's "within float rounding". `pcg3d` placed 23 % faster on the GPU but ran 1.4 to 1.9x slower on the CPU. On the 5090, placement took 0.05 ms per 1M candidates; the chunk and instance cull into indirect draws per species and Detail Level, drawn by one `vkCmdDrawIndexedIndirectCount`, stayed under 0.03 ms at 10M, and record plus submit took 14 to 60 us at any count. At 1440p, 1M grass instances (4.4M candidates) cost 0.30 to 0.33 ms in all even when placed every Frame (place 0.22, cull 0.019, draw 0.06 to 0.09 ms), under the 1 ms bar, and the cull is far under 0.5 ms. Place once per Surface Chunk and keep the result anyway: per Frame it would cost about 1.5 ms on a mid-range card. Instance memory is 16 B per survivor (15 to 23 % of candidates), relative to the chunk under a hi/lo chunk offset (at most 2e-4 px); the spike sized buffers per candidate. Lavapipe (Mesa 26.2.4) runs everything with zero validation errors. Drawing dominates: the forest walk (0.82M instances, trees to 2.3 km, grass to 100 m) drew 11.3M proxy triangles in 0.78 ms at 1080p and 0.76 ms at 1440p, an estimated 5.5 ms on an RTX 4060 (4.7 ms with Hi-Z). Details: [gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14). Not measured: a real mid-range, AMD or Intel GPU; mesh shaders; occlusion with a moving camera; shadows, leaf cards and wind. The spike code lives on branch `spike/m3-scatter`.
 
 ### 2. GPU noise and the parity probe
 
