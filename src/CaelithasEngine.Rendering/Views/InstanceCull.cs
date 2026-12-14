@@ -5,8 +5,10 @@ using CaelithasEngine.Core.Analysis;
 namespace CaelithasEngine.Rendering.Views;
 
 // The records of the GPU-driven instance path, byte for byte as instances.slang declares them, and the CPU mirror of
-// cull.slang's cullOne and mesh.slang's vertex position, in the same float operations in the same order. Tests run the
-// mirror against double-precision oracles and against the GPU's visible set (docs/design/rendering.md#gpu-driven-pipeline).
+// cull.slang's cullOne and mesh.slang's vertex position: the same float operations in the same order, except that the
+// GPU's rsqrt and division are within a few ulp where the CPU rounds exactly, and the GPU may fuse multiply-adds. Tests
+// run the mirror against double-precision oracles and against the GPU's visible set away from level and frustum
+// boundaries (docs/design/rendering.md#gpu-driven-pipeline).
 
 // instances.slang's Instance: 32 bytes in the instance pool, written only when it changes.
 [StructLayout(LayoutKind.Sequential, Size = 32)]

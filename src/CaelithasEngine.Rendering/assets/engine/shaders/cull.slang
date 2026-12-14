@@ -1,7 +1,8 @@
 // The instance cull (CaelithasEngine.Rendering.Views.ViewPass, its "cull" pass): per View, one thread per instance
 // tests its bounding sphere against the frustum, picks its Detail Level by the sphere's height on screen, and appends
 // it to that level's draw command; then one thread per command copies the non-empty ones into a compact list that
-// vkCmdDrawIndexedIndirectCount draws. InstanceCull is the CPU mirror of cullOne, in the same float operations.
+// vkCmdDrawIndexedIndirectCount draws. InstanceCull is the CPU mirror of cullOne, in the same float operations up to the
+// GPU's rsqrt, division and fused multiply-adds, so the two can differ only at a level or frustum boundary.
 // docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
 
 #include "instances.slang"
@@ -50,7 +51,7 @@ int cullOne(Instance instance, MeshRow mesh, GroupView group)
 {
     float4 q = unpackRotation(instance.rotation);
     float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
-    float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
+    precise float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
     float radius = mesh.sphere.w * instance.scale * group.row0.w;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
 
