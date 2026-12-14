@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Procedural.Textures;
 
 namespace CaelithasEngine.Cook.Gltf;
 

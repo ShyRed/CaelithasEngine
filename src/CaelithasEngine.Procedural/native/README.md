@@ -1,19 +1,21 @@
 # caelithas_texenc
 
-Cook's native block encoders: `texenc.cpp` exposes BC7, BC5 and BC6H encoders (and decoders for tests) over the
-vendored sources below. Cook loads it with `LibraryImport` (`Textures/Texenc.cs`); it is a build tool and never ships
-with a game. Why these encoders and these flags: `docs/research/texture-import.md` and
-`docs/research/asset-import-toolchain.md`.
+The native block encoders of Cook and the material Generators: `texenc.cpp` exposes BC7, BC5 and BC6H encoders (and
+decoders for tests) over the vendored sources below. `CaelithasEngine.Procedural` loads it with `LibraryImport`
+(`../Textures/Texenc.cs`) and ships it beside every game, so its licences are in `../notices/`. Why these encoders and
+these flags: `docs/research/texture-import.md` and `docs/research/asset-import-toolchain.md`; why a shared library and
+not linked into NativeAOT binaries: `docs/research/material-generators.md` section 9.
 
 ## Building
 
 `.github/workflows/texenc.yml` builds it on `windows-latest` (MSVC, `/fp:precise`) and `ubuntu-latest` (GCC,
 `-ffp-contract=off`, `libstdc++` linked statically), with DirectXMath's SIMD paths off (`_XM_NO_INTRINSICS_`), then
-runs Cook's tests on the fresh build. The binaries it uploads are committed in `../runtimes/`, whose README records
-their Provenance. To build locally: `cmake -S . -B ../../../artifacts/texenc && cmake --build ../../../artifacts/texenc --config Release`.
+runs Cook's and Procedural's tests on the fresh build. The binaries it uploads are committed in `../runtimes/`, whose
+README records their Provenance. To build locally: `cmake -S . -B ../../../artifacts/texenc && cmake --build
+../../../artifacts/texenc --config Release`.
 
 Any change here bumps `TexencVersion` in `texenc.cpp` and `Texenc.ExpectedVersion`, and, if the output changes, the
-texture importer's version and goldens.
+texture importer's and the material Generators' versions and goldens.
 
 ## Vendored sources
 

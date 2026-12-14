@@ -43,6 +43,11 @@
         "resolved": "0.10.5",
         "contentHash": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw=="
       },
+      "Ahwoo.BRUTAL.Jolt.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.4",
+        "contentHash": "Gx9bTpCH2JQJ2afa3ZaYXmNodv2gmL07Va1J3I4mBl/fP9VolKR3l4IQtLnjsMF4AY2oDDRXGz8jNT53OGfmsA=="
+      },
       "Ahwoo.BRUTAL.Ktx.Native": {
         "type": "Transitive",
         "resolved": "2026.10.2",
@@ -149,6 +154,26 @@
           "Arch": "[3.2.0, )"
         }
       },
+      "caelithasengine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Jolt": "[2026.10.4, )",
+          "CaelithasEngine.Universe": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.procedural": {
+        "type": "Project",
+        "dependencies": {
+          "Ahwoo.BRUTAL.MeshOptimizer": "[2026.10.2, )",
+          "CaelithasEngine.Physics": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.universe": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Core": "[1.0.0, )"
+        }
+      },
       "Ahwoo.BRUTAL.Collections": {
         "type": "CentralTransitive",
         "requested": "[2026.10.2, )",
@@ -184,6 +209,21 @@
         "contentHash": "zkw974UmzSw35DpsPcqttmE4JsvqFrMfweQ0TiKDchtjAFSK1W1BDUrSJm6Xd73gz7YiqSBW533D5S4EOLH4Hw==",
         "dependencies": {
           "Ahwoo.BRUTAL.Core": "2026.10.4"
+        }
+      },
+      "Ahwoo.BRUTAL.Jolt": {
+        "type": "CentralTransitive",
+        "requested": "[2026.10.4, )",
+        "resolved": "2026.10.4",
+        "contentHash": "YIPTGmiJbJaTDOkbk5nhYTb2tIAcYKfUZJTb+d9jKHP/7L3kDD9UgZ5ET2hvd14sGMTN58Z4ExgLfZYMJQIXnQ==",
+        "dependencies": {
+          "Ahwoo.BRUTAL.Core": "2026.10.4",
+          "Ahwoo.BRUTAL.Interop": "2026.10.2",
+          "Ahwoo.BRUTAL.Jolt.Native": "2026.10.4",
+          "Ahwoo.BRUTAL.Logging": "2026.10.3",
+          "Ahwoo.BRUTAL.Memory": "2026.10.2",
+          "Ahwoo.BRUTAL.Numerics": "2026.10.2",
+          "Ahwoo.BRUTAL.Strings": "2026.10.2"
         }
       },
       "Ahwoo.BRUTAL.Logging": {

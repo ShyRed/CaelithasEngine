@@ -12,4 +12,16 @@
          Generator's output: a bump changes their golden hashes and bumps their Versions. -->
     <PackageReference Include="Ahwoo.BRUTAL.MeshOptimizer" />
   </ItemGroup>
+
+  <!--
+    caelithas_texenc, the native block encoders (Textures/BlockEncoder.cs), built from native/ by
+    .github/workflows/texenc.yml and committed with their Provenance in runtimes/README.md. They ship beside every app:
+    flat in the output and publish folders of projects that reference this one, and in runtimes/<rid>/native/ of the
+    package, which NuGet copies the same way. Not linked into NativeAOT binaries (docs/research/material-generators.md).
+    A build for one RID copies only that RID's library; a build without one (tests, dotnet run, pack) copies both.
+  -->
+  <ItemGroup>
+    <None Include="runtimes/win-x64/native/caelithas_texenc.dll" Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64'" Link="caelithas_texenc.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/win-x64/native/" />
+    <None Include="runtimes/linux-x64/native/libcaelithas_texenc.so" Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'linux-x64'" Link="libcaelithas_texenc.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+  </ItemGroup>
 </Project>

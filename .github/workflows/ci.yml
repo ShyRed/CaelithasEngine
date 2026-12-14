@@ -55,9 +55,9 @@ jobs:
               - '.github/workflows/**'
               # A sample's source Assets: Cook --check runs on them.
               - 'samples/*/assets/**'
-              # Cook's native block encoders and the binaries built from them.
-              - 'tools/CaelithasEngine.Cook/native/**'
-              - 'tools/CaelithasEngine.Cook/runtimes/**'
+              # The native block encoders and the binaries built from them.
+              - 'src/CaelithasEngine.Procedural/native/**'
+              - 'src/CaelithasEngine.Procedural/runtimes/**'
 
   build-test:
     needs: changes

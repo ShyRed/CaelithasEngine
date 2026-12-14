@@ -93,3 +93,28 @@ Scope: M3 texture and material **Generators**: the Texture graph op set, exact t
 - **Execution**: CPU is authoritative; the GPU graph is Editor preview only; the Preview tool shows the CPU hash beside it.
 - **Compression**: v1 CPU bc7enc_rdo on the worker, cached. Spike a Slang BC5 (Betsy, MIT) and BC7 (Compressonator or bc7f, licence checked) encoder only if profiling shows the worker is too slow.
 - **Design change**: [procedural.md](../design/procedural.md) "Materials and textures" says the GPU encoder is "to verify". Replace it with the plan above, add `Splat` and `Map` to "Texture graph", and move the GPU-graph open question to "Editor preview only, CPU authoritative".
+
+## 9. Shipping the encoder, and the leaf atlas (slice 5)
+
+Researched 2026-12-14 for M3 slice 5's "Research first".
+
+**Findings: NativeAOT-linked or beside the game**
+- [V] Linking a native library into a NativeAOT binary takes a `DirectPInvoke` item and a `NativeLibrary` item naming the `.lib` or `.a`. Its own dependencies each need a `NativeLibrary` item, and extra flags go in `LinkerArg`. A directly bound library must be present at start-up, or the binary does not start. https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/interop
+- [V] On Windows, NativeAOT links the release UCRT dynamically (`/NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib`) and the VC runtime statically. https://raw.githubusercontent.com/dotnet/runtime/main/src/coreclr/nativeaot/BuildIntegration/Microsoft.NETCore.Native.Windows.targets . A maintainer gives the reason: the UCRT ships in Windows and vcruntime does not. https://github.com/dotnet/runtime/discussions/96911
+- [V] A static library built with another CRT than the AOT link warns LNK4098 (defaultlib conflict). https://github.com/chrisdill/raylib-cs/issues/258
+- [V] On Linux, NativeAOT links `libstdc++compat.a`, not `-lstdc++`, unless `LinkStandardCPlusPlusLibrary` is set. https://raw.githubusercontent.com/dotnet/runtime/main/src/coreclr/nativeaot/BuildIntegration/Microsoft.NETCore.Native.Unix.targets
+- [V] NuGet copies `runtimes/{rid}/native/` into the output on build and on publish for a RID. https://learn.microsoft.com/en-us/nuget/create-packages/native-files-in-net-packages . Static libraries in packages for NativeAOT consumers have no official guidance. https://github.com/dotnet/runtime/issues/77951
+
+**For us**
+- [A] Keep `caelithas_texenc` a shared library in `runtimes/<rid>/native/` of `CaelithasEngine.Procedural`, as meshoptimizer ships. A static build would differ in three ways. It would need `/MD` on Windows, not the `/MT` the reproducible build uses. It would make every game add libstdc++ to its Linux link. And JIT runs (tests, `dotnet run`, the Editor) would still need the shared build, so we would maintain two binaries per OS with no proof they agree. Revisit only if a single-file game becomes a goal.
+- [A] Verify that the sample's NativeAOT publish places the library beside the executable, and that a missing library gives a clear error.
+
+**Findings: the leaf atlas**
+- [V] Castaño rescales alpha per mip so the share of texels above the reference `A_r` matches level 0. Bisection finds each mip's `a_r`, and alpha is scaled by `A_r / a_r`. The page does not cover atlases or padding. http://the-witness.net/news/2010/09/computing-alpha-mipmaps/
+- [S] NVIDIA's atlas whitepaper (WP-01387-001, 2004; the PDF did not fetch, so this is from search summaries) makes two points. Texels of separate tiles never mix in the mips while the tiles are powers of two aligned to their size. Only the levels below the tile size mix. https://developer.download.nvidia.com/assets/tools/files/Texture_Atlas_Whitepaper.pdf
+- [S] SpeedTree (docs returned 403; search summaries) guards atlases with a margin, streaks opaque colour into transparent texels, and boosts mip alpha for alpha to coverage.
+- [A] Each texel of a 2 × 2 box mip `k` covers an aligned block of `2^k` texels, so no texel mixes cells while the cell is at least `2^k` wide. Bilinear sampling at mip `k` also reads one neighbour texel there, that is `2^k` level-0 texels. A gutter of `2^k` texels keeps mips 0 to `k` clean.
+
+**For us**
+- [A] A leaf material is an atlas of 2 × 2 cells, aligned to the cell size, one leaf per cell, so a 1024 map has four 512 cells. Each leaf lies inside its cell with a gutter of 1/64 of the cell on every side (8 texels at 512), which keeps mips 0 to 3 clean. Alpha is 0 in the gutter, and colour is dilated across it.
+- [A] Coverage alpha goes in the albedo's A channel (BC7). Each mip is rescaled by Castaño with `A_r` = 0.5, the cut-off the shader uses. The full chain is built, and the renderer may clamp a leaf's sampled mip to 4.

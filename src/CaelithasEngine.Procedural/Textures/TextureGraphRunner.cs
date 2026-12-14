@@ -1,0 +1,597 @@
+using System.Buffers;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Noise;
+
+namespace CaelithasEngine.Procedural.Textures;
+
+/// <summary>
+/// Runs a <see cref="TextureGraph"/> at one size: each node into a pooled float tile, returned to the pool once the last
+/// node that reads it has run. Texel (x, y) samples the tile at ((x + origin.x + 0.5) / size, (y + origin.y + 0.5) / size).
+/// </summary>
+/// <remarks>
+/// The origin moves where the tile starts, in whole texels. A graph that tiles gives the same map rolled by the origin,
+/// which is how the tiling test checks every op (<c>MaterialGeneratorTests</c>).
+/// </remarks>
+[Deterministic]
+internal sealed class TextureGraphRunner : IDisposable
+{
+    private const int AODirections = 8;
+    private const int AOSteps = 8;
+
+    private readonly TextureGraph _graph;
+    private readonly int _size;
+    private readonly Seed _seed;
+    private readonly int _originX;
+    private readonly int _originY;
+    private readonly float[]?[] _tiles;
+
+    private TextureGraphRunner(TextureGraph graph, int size, Seed seed, int originX, int originY)
+    {
+        _originX = originX;
+        _originY = originY;
+        _graph = graph;
+        _size = size;
+        _seed = seed;
+        _tiles = new float[]?[graph.NodeCount];
+    }
+
+    /// <summary>Runs every node; the output nodes' tiles stay until <see cref="Dispose"/>.</summary>
+    public static TextureGraphRunner Run(TextureGraph graph, int size, Seed seed, in GenContext context, int originX = 0, int originY = 0)
+    {
+        var runner = new TextureGraphRunner(graph, size, seed, originX, originY);
+        try
+        {
+            runner.RunAll(context);
+            return runner;
+        }
+        catch
+        {
+            runner.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>A node's tile: <c>size²</c> texels of its channel count, interleaved.</summary>
+    public ReadOnlySpan<float> Tile(TextureNode node) => _tiles[node.Index].AsSpan(0, _size * _size * node.Channels);
+
+    public void Dispose()
+    {
+        for (var i = 0; i < _tiles.Length; i++)
+        {
+            if (_tiles[i] is { } tile)
+            {
+                ArrayPool<float>.Shared.Return(tile);
+                _tiles[i] = null;
+            }
+        }
+    }
+
+    private static double Wrap(double t) => t - Math.Floor(t + 0.5); // into [-0.5, 0.5)
+
+    private static double Clamp01(double value) => value < 0 ? 0 : value > 1 ? 1 : value;
+
+    private void RunAll(in GenContext context)
+    {
+        var nodes = _graph.Nodes;
+        var lastUse = new int[nodes.Length];
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            foreach (var input in (ReadOnlySpan<int>)[nodes[i].A, nodes[i].B, nodes[i].C])
+            {
+                if (input >= 0)
+                {
+                    lastUse[input] = i;
+                }
+            }
+        }
+
+        var outputs = _graph.Outputs;
+        foreach (var output in (ReadOnlySpan<int>)[outputs.Albedo.Index, outputs.Normal.Index, outputs.Height.Index, outputs.Roughness.Index,
+            outputs.Occlusion.Index, outputs.Metallic.Index, outputs.Alpha?.Index ?? -1])
+        {
+            if (output >= 0)
+            {
+                lastUse[output] = int.MaxValue;
+            }
+        }
+
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            context.ThrowIfCancelled();
+            var node = nodes[i];
+            var tile = ArrayPool<float>.Shared.Rent(_size * _size * node.Channels);
+            _tiles[i] = tile;
+            var output = tile.AsSpan(0, _size * _size * node.Channels);
+            switch (node.Op)
+            {
+                case TextureOp.Constant:
+                    output.Fill((float)node.P0);
+                    break;
+                case TextureOp.Noise:
+                    Noise(node, output);
+                    break;
+                case TextureOp.Worley:
+                    Worley(node, output);
+                    break;
+                case TextureOp.Gradient:
+                    Gradient(node, output);
+                    break;
+                case TextureOp.Splat:
+                    Splat(node, output);
+                    break;
+                case TextureOp.Blend:
+                    Blend(node, output);
+                    break;
+                case TextureOp.Warp:
+                    Warp(node, output);
+                    break;
+                case TextureOp.Blur:
+                    Blur(node, output);
+                    break;
+                case TextureOp.Levels:
+                    Levels(node, output);
+                    break;
+                case TextureOp.Map:
+                    Map(node, output);
+                    break;
+                case TextureOp.HeightToNormal:
+                    HeightToNormal(node, output);
+                    break;
+                case TextureOp.Curvature:
+                    Curvature(node, output);
+                    break;
+                default:
+                    HeightToAO(node, output);
+                    break;
+            }
+
+            // Free every input this node read last.
+            foreach (var input in (ReadOnlySpan<int>)[node.A, node.B, node.C])
+            {
+                if (input >= 0 && lastUse[input] == i && _tiles[input] is { } done)
+                {
+                    ArrayPool<float>.Shared.Return(done);
+                    _tiles[input] = null;
+                }
+            }
+        }
+    }
+
+    private ReadOnlySpan<float> Input(int index) => _tiles[index].AsSpan(0, _size * _size * _graph.Nodes[index].Channels);
+
+    private double U(int x) => (x + _originX + 0.5) / _size;
+
+    private double V(int y) => (y + _originY + 0.5) / _size;
+
+    private int WrapIndex(int i) => ((i % _size) + _size) % _size;
+
+    // Octave k reads its own field (seed.At(k)) at 2^k times the cells, each axis repeating every 2^k times its cells,
+    // moved by less than a cell (as Fbm does), so the sum repeats once per tile along each axis.
+    private void Noise(in GraphNode node, Span<float> output)
+    {
+        var seed = _seed.At((ulong)node.P0);
+        var ridged = (NoiseKind)node.I0 == NoiseKind.Ridged;
+        var octaves = node.I2;
+        output.Clear();
+        var sum = 0.0;
+        for (var k = 0; k < octaves; k++)
+        {
+            var octave = seed.At((ulong)k);
+            var key = NoiseKey.From(octave);
+            var across = (uint)node.I1 << k;
+            var down = (uint)node.P1 << k;
+            var period = new uint3(across, down, 1);
+            var offset = new double3(octave.At(1).ToUnitDouble(), octave.At(2).ToUnitDouble(), octave.At(3).ToUnitDouble());
+            var amplitude = 1.0 / (1L << k);
+            sum += amplitude;
+            for (var y = 0; y < _size; y++)
+            {
+                var py = (V(y) * down) + offset.Y;
+                for (var x = 0; x < _size; x++)
+                {
+                    var n = GradientNoise.Sample(key, new double3((U(x) * across) + offset.X, py, offset.Z), period, out _);
+                    ref var texel = ref output[(y * _size) + x];
+                    texel = (float)(texel + (amplitude * (ridged ? 1 - Math.Abs(n) : n)));
+                }
+            }
+        }
+
+        for (var i = 0; i < output.Length; i++)
+        {
+            output[i] = (float)(ridged ? output[i] / sum : 0.5 + (0.5 * output[i] / sum));
+        }
+    }
+
+    private void Worley(in GraphNode node, Span<float> output)
+    {
+        var cells = node.I1;
+        var key = NoiseKey.From(_seed.At((ulong)node.P0));
+        var period = new uint3((uint)cells, (uint)cells, (uint)cells);
+        var kind = (WorleyKind)node.I0;
+        for (var y = 0; y < _size; y++)
+        {
+            for (var x = 0; x < _size; x++)
+            {
+                var f = WorleyNoise.Sample(key, new double3(U(x) * cells, V(y) * cells, 0.5), period);
+                var f1 = Math.Sqrt(f.X);
+                var f2 = Math.Sqrt(f.Y);
+                output[(y * _size) + x] = (float)(kind switch
+                {
+                    WorleyKind.F1 => f1,
+                    WorleyKind.F2 => f2,
+                    _ => f2 - f1,
+                });
+            }
+        }
+    }
+
+    private void Gradient(in GraphNode node, Span<float> output)
+    {
+        var kind = (GradientKind)node.I0;
+        for (var y = 0; y < _size; y++)
+        {
+            var dy = Wrap(V(y) - node.P1) / node.P3;
+            for (var x = 0; x < _size; x++)
+            {
+                var dx = Wrap(U(x) - node.P0) / node.P2;
+                var distance = kind switch
+                {
+                    GradientKind.Horizontal => Math.Abs(dx),
+                    GradientKind.Vertical => Math.Abs(dy),
+                    _ => Math.Sqrt((dx * dx) + (dy * dy)),
+                };
+                output[(y * _size) + x] = (float)Math.Max(0, 1 - distance);
+            }
+        }
+    }
+
+    private void Splat(in GraphNode node, Span<float> output)
+    {
+        output.Clear();
+        var shape = (SplatShape)node.I0;
+        var grid = node.I2;
+        var count = grid > 0 ? grid * grid : node.I1;
+        var seed = _seed.At((ulong)node.P0);
+        for (var i = 0; i < count; i++)
+        {
+            var stamp = seed.At((ulong)i);
+            double cx, cy;
+            if (grid > 0)
+            {
+                cx = ((i % grid) + 0.5) / grid;
+                cy = ((i / grid) + 0.5) / grid;
+            }
+            else
+            {
+                cx = stamp.At(0).ToUnitDouble();
+                cy = stamp.At(1).ToUnitDouble();
+            }
+
+            var radius = node.P1 * (1 - (node.P2 * stamp.At(2).ToUnitDouble()));
+            var length = radius * node.P3;
+            var turn = 2 * Math.PI * node.P4 * stamp.At(3).ToUnitDouble();
+            var height = 1 - (node.P5 * stamp.At(4).ToUnitDouble());
+            var cos = DetMath.Cos(turn);
+            var sin = DetMath.Sin(turn);
+            var reach = Math.Max(radius, length);
+            var x0 = (int)Math.Floor(((cx - reach) * _size) - 0.5);
+            var x1 = (int)Math.Ceiling(((cx + reach) * _size) - 0.5);
+            var y0 = (int)Math.Floor(((cy - reach) * _size) - 0.5);
+            var y1 = (int)Math.Ceiling(((cy + reach) * _size) - 0.5);
+            // x and y count texel positions from the tile's corner; the texel stored is the position less the origin.
+            for (var y = y0; y <= y1; y++)
+            {
+                var dy = ((y + 0.5) / _size) - cy;
+                var row = WrapIndex(y - _originY) * _size;
+                for (var x = x0; x <= x1; x++)
+                {
+                    var dx = ((x + 0.5) / _size) - cx;
+                    var across = ((dx * cos) + (dy * sin)) / radius;
+                    var along = ((dy * cos) - (dx * sin)) / length;
+                    var value = height * Stamp(shape, across, along);
+                    ref var texel = ref output[row + WrapIndex(x - _originX)];
+                    if (value > texel)
+                    {
+                        texel = (float)value;
+                    }
+                }
+            }
+        }
+    }
+
+    // A stamp's height at a point in its own frame: across and along its length, each ±1 at its edge.
+    private static double Stamp(SplatShape shape, double across, double along)
+    {
+        switch (shape)
+        {
+            case SplatShape.Disc:
+                var t = 1 - ((across * across) + (along * along));
+                return t > 0 ? t * t * (3 - (2 * t)) : 0;
+            case SplatShape.Leaf:
+                // Widest a little below the middle, pointed at both ends.
+                var half = 0.45 * (1 - (along * along)) * (1 - (0.3 * along));
+                var a = Math.Abs(across);
+                return along > -1 && along < 1 && a < half ? 1 - (a / half) : 0;
+            default:
+                // From a 0.24 half-width base at along = −1 to a point at +1.
+                var blade = 0.12 * (1 - along);
+                var b = Math.Abs(across);
+                return along > -1 && along < 1 && b < blade ? 1 - (b / blade) : 0;
+        }
+    }
+
+    private void Blend(in GraphNode node, Span<float> output)
+    {
+        var a = Input(node.A);
+        var b = Input(node.B);
+        var mask = node.C >= 0 ? Input(node.C) : default;
+        var mode = (BlendMode)node.I0;
+        var channels = node.Channels;
+        var ca = _graph.Nodes[node.A].Channels;
+        var cb = _graph.Nodes[node.B].Channels;
+        var opacity = node.P0;
+        for (var t = 0; t < _size * _size; t++)
+        {
+            for (var c = 0; c < channels; c++)
+            {
+                double va = a[(t * ca) + (ca == 1 ? 0 : c)];
+                double vb = b[(t * cb) + (cb == 1 ? 0 : c)];
+                double result;
+                if (mode == BlendMode.Lerp)
+                {
+                    result = va + (opacity * mask[t] * (vb - va));
+                }
+                else
+                {
+                    var combined = mode switch
+                    {
+                        BlendMode.Add => va + vb,
+                        BlendMode.Subtract => va - vb,
+                        BlendMode.Multiply => va * vb,
+                        BlendMode.Min => Math.Min(va, vb),
+                        _ => Math.Max(va, vb),
+                    };
+                    result = va + (opacity * (combined - va));
+                }
+
+                output[(t * channels) + c] = (float)result;
+            }
+        }
+    }
+
+    private void Warp(in GraphNode node, Span<float> output)
+    {
+        var input = Input(node.A);
+        var by = Input(node.B);
+        var channels = node.Channels;
+        var push = node.P0 * 0.5 * _size * _size; // strength × slope per tile width, in texels
+        for (var y = 0; y < _size; y++)
+        {
+            var up = WrapIndex(y - 1) * _size;
+            var down = WrapIndex(y + 1) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                var left = WrapIndex(x - 1);
+                var right = WrapIndex(x + 1);
+                var sx = x + (push * (by[(y * _size) + right] - by[(y * _size) + left]));
+                var sy = y + (push * (by[down + x] - by[up + x]));
+                var fx = Math.Floor(sx);
+                var fy = Math.Floor(sy);
+                var tx = sx - fx;
+                var ty = sy - fy;
+                var x0 = WrapIndex((int)fx);
+                var x1 = WrapIndex((int)fx + 1);
+                var r0 = WrapIndex((int)fy) * _size;
+                var r1 = WrapIndex((int)fy + 1) * _size;
+                for (var c = 0; c < channels; c++)
+                {
+                    double a = input[((r0 + x0) * channels) + c];
+                    double b = input[((r0 + x1) * channels) + c];
+                    double d = input[((r1 + x0) * channels) + c];
+                    double e = input[((r1 + x1) * channels) + c];
+                    var top = a + (tx * (b - a));
+                    var bottom = d + (tx * (e - d));
+                    output[((((y * _size) + x) * channels) + c)] = (float)(top + (ty * (bottom - top)));
+                }
+            }
+        }
+    }
+
+    private void Blur(in GraphNode node, Span<float> output)
+    {
+        var input = Input(node.A);
+        input.CopyTo(output);
+        var radius = (int)Math.Round(node.P0 * _size);
+        if (radius < 1)
+        {
+            return;
+        }
+
+        radius = Math.Min(radius, (_size - 1) / 2);
+        if (radius < 1)
+        {
+            return;
+        }
+
+        var channels = node.Channels;
+        var line = ArrayPool<double>.Shared.Rent(_size);
+        try
+        {
+            for (var pass = 0; pass < 3; pass++)
+            {
+                for (var c = 0; c < channels; c++)
+                {
+                    for (var i = 0; i < _size; i++)
+                    {
+                        BoxLine(output, (i * _size * channels) + c, channels, radius, line); // a row
+                        BoxLine(output, (i * channels) + c, _size * channels, radius, line); // a column
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<double>.Shared.Return(line);
+        }
+    }
+
+    // A wrapped box of 2r + 1 texels along one row or column, with a running sum in double.
+    private void BoxLine(Span<float> texels, int start, int stride, int radius, double[] line)
+    {
+        for (var i = 0; i < _size; i++)
+        {
+            line[i] = texels[start + (i * stride)];
+        }
+
+        var sum = 0.0;
+        for (var i = -radius; i <= radius; i++)
+        {
+            sum += line[WrapIndex(i)];
+        }
+
+        var scale = 1.0 / ((2 * radius) + 1);
+        for (var i = 0; i < _size; i++)
+        {
+            texels[start + (i * stride)] = (float)(sum * scale);
+            sum += line[WrapIndex(i + radius + 1)] - line[WrapIndex(i - radius)];
+        }
+    }
+
+    private void Levels(in GraphNode node, Span<float> output)
+    {
+        var input = Input(node.A);
+        var smooth = (LevelsCurve)node.I0 == LevelsCurve.Smooth;
+        var width = node.P1 - node.P0;
+        for (var i = 0; i < output.Length; i++)
+        {
+            double t = width > 0 ? Clamp01((input[i] - node.P0) / width) : input[i] >= node.P0 ? 1 : 0;
+            if (smooth)
+            {
+                t = t * t * (3 - (2 * t));
+            }
+
+            output[i] = (float)(node.P2 + (t * (node.P3 - node.P2)));
+        }
+    }
+
+    private void Map(in GraphNode node, Span<float> output)
+    {
+        var input = Input(node.A);
+        var stops = _graph.Stops.Slice(node.I0, node.I1);
+        for (var t = 0; t < _size * _size; t++)
+        {
+            double v = input[t];
+            var hi = 0;
+            while (hi < stops.Length && stops[hi].Position < v)
+            {
+                hi++;
+            }
+
+            ColourStop colour;
+            if (hi == 0)
+            {
+                colour = stops[0];
+            }
+            else if (hi == stops.Length)
+            {
+                colour = stops[^1];
+            }
+            else
+            {
+                var a = stops[hi - 1];
+                var b = stops[hi];
+                var s = (v - a.Position) / (b.Position - a.Position);
+                colour = new ColourStop(v, a.R + (s * (b.R - a.R)), a.G + (s * (b.G - a.G)), a.B + (s * (b.B - a.B)));
+            }
+
+            output[t * 3] = (float)colour.R;
+            output[(t * 3) + 1] = (float)colour.G;
+            output[(t * 3) + 2] = (float)colour.B;
+        }
+    }
+
+    private void HeightToNormal(in GraphNode node, Span<float> output)
+    {
+        var h = Input(node.A);
+        var scale = node.P0 * 0.5 * _size; // central difference → rise per tile width, times strength
+        for (var y = 0; y < _size; y++)
+        {
+            var up = WrapIndex(y - 1) * _size;
+            var down = WrapIndex(y + 1) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                var row = y * _size;
+                var sx = (h[row + WrapIndex(x + 1)] - h[row + WrapIndex(x - 1)]) * scale;
+                var sy = (h[down + x] - h[up + x]) * scale; // rows run down, +Y points up
+                var nx = -sx;
+                var ny = sy;
+                var length = Math.Sqrt((nx * nx) + (ny * ny) + 1);
+                var o = (row + x) * 3;
+                output[o] = (float)(nx / length);
+                output[o + 1] = (float)(ny / length);
+                output[o + 2] = (float)(1 / length);
+            }
+        }
+    }
+
+    private void Curvature(in GraphNode node, Span<float> output)
+    {
+        var h = Input(node.A);
+        var scale = node.P0 * _size * _size;
+        for (var y = 0; y < _size; y++)
+        {
+            var row = y * _size;
+            var up = WrapIndex(y - 1) * _size;
+            var down = WrapIndex(y + 1) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                double centre = h[row + x];
+                var laplacian = (double)h[row + WrapIndex(x - 1)] + h[row + WrapIndex(x + 1)] + h[up + x] + h[down + x] - (4 * centre);
+                output[row + x] = (float)Clamp01(0.5 - (scale * laplacian));
+            }
+        }
+    }
+
+    private void HeightToAO(in GraphNode node, Span<float> output)
+    {
+        var h = Input(node.A);
+        var reach = Math.Max(1.0, node.P0 * _size);
+        var strength = node.P1;
+        Span<int> offsets = stackalloc int[AOSteps];
+        for (var s = 0; s < AOSteps; s++)
+        {
+            offsets[s] = Math.Max(1, (int)Math.Round(reach * (s + 1) / AOSteps));
+        }
+
+        ReadOnlySpan<int> dx = [1, 1, 0, -1, -1, -1, 0, 1];
+        ReadOnlySpan<int> dy = [0, 1, 1, 1, 0, -1, -1, -1];
+        var diagonal = Math.Sqrt(2);
+        for (var y = 0; y < _size; y++)
+        {
+            for (var x = 0; x < _size; x++)
+            {
+                double centre = h[(y * _size) + x];
+                var occlusion = 0.0;
+                for (var d = 0; d < AODirections; d++)
+                {
+                    var step = (dx[d] != 0 && dy[d] != 0 ? diagonal : 1) / _size; // tile widths per offset
+                    var steepest = 0.0;
+                    for (var s = 0; s < AOSteps; s++)
+                    {
+                        var o = offsets[s];
+                        double sample = h[(WrapIndex(y + (dy[d] * o)) * _size) + WrapIndex(x + (dx[d] * o))];
+                        var slope = (sample - centre) * strength / (o * step);
+                        steepest = Math.Max(steepest, slope);
+                    }
+
+                    occlusion += steepest / Math.Sqrt(1 + (steepest * steepest)); // sine of the horizon's elevation
+                }
+
+                output[(y * _size) + x] = (float)(1 - (occlusion / AODirections));
+            }
+        }
+    }
+}
