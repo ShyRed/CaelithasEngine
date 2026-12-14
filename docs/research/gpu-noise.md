@@ -104,5 +104,5 @@ Scope: M3 GPU noise for visual detail and visual-only Scatter, and a parity prob
 
 **For us**
 - `ShaderRequest.Floats` asks for precise floats; `SpirvFloats` then adds `NoContraction` to every float arithmetic result itself, and the audit test checks the SPIR-V. Drop the post-pass once the pin reaches 2026.18.3 and the audit passes without it.
-- Ask for `DenormPreserve` only where the device reports it, which neither target does. `Exact` therefore allows twin differences under 2^-100: a flushed denormal (below 2^-126, scaled by at most a few hundred) stays under it, while a fused multiply-add moves any result above 2^-77 by more. Both devices grade `Exact`; the probe reports the flushed words apart.
+- Ask for `DenormPreserve` only where the device reports it, which neither target does. `Exact` therefore allows twin differences under 2^-124: every flushed word measured moved by under 2^-126 (at most 1.1e-38), while a fused multiply-add moves any result above 2^-101 by more. Only results below that, from the probe's tiniest points, stay unchecked for fusion. Both devices grade `Exact`; the probe reports the flushed words apart.
 - Keep the probe's points away from denormals, and never feed a Scatter hash a coordinate that could be denormal.

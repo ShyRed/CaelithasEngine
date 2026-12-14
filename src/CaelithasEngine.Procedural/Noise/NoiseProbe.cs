@@ -14,7 +14,7 @@ public enum NoiseParity
     Unknown,
 
     /// <summary>Every hash word matches the <see cref="FloatNoise"/> twin, and every float matches it bit for bit or
-    /// differs only as flushing denormals to zero can make it (by under 2^-100; zeros of either sign count as
+    /// differs only as flushing denormals to zero can make it (by under 2^-124; zeros of either sign count as
     /// equal).</summary>
     Exact,
 
@@ -103,10 +103,10 @@ public static class NoiseProbe
     private const double Root3 = 1.7320508075688772;
     private const double FloatStep = 1.0 / (1 << 23);
 
-    // A flushed denormal is below 2^-126, and the noise multiplies it by at most a few hundred before it reaches a
-    // result; a fused multiply-add instead moves a result by at least an ulp, which is above this for any result over
-    // 2^-77.
-    private const float FlushLimit = 7.888609e-31f; // 2^-100
+    // A flushed denormal is below 2^-126. On lavapipe and an RTX 5090 every word it changed moved by under 2^-126
+    // (at most 1.1e-38), including tiny normal results of a flushed intermediate; this allows four times that. A fused
+    // multiply-add instead moves a result by at least an ulp, which is above this for any result over 2^-101.
+    private const float FlushLimit = 4.7019774e-38f; // 2^-124
 
     private static readonly NoiseKey Key = NoiseKey.From(Seed.From(2026));
     private static readonly uint3 Period = new(5, 7, 3);
