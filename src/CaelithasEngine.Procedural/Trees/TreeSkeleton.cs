@@ -1,0 +1,192 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Trees;
+
+/// <summary>A point on a Tree Skeleton's limb: where the limb's axis passes, how thick it is there and how far it sways.</summary>
+/// <param name="Position">On the limb's axis, in metres, with the trunk's foot at the origin and +Y up.</param>
+/// <param name="Radius">The limb's radius here, in metres.</param>
+/// <param name="Limb">The limb it belongs to.</param>
+/// <param name="Lever">
+/// The branch wind weight here, 0 to 1: 0 on the trunk, rising along each limb from its parent's weight where it
+/// grows, so a twig moves with its limb. The renderer squares it.
+/// </param>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct TreeNode(Vector3 Position, float Radius, int Limb, float Lever);
+
+/// <summary>One limb of a Tree Skeleton: a run of nodes from where it grows out of its parent to its tip.</summary>
+/// <param name="FirstNode">Its first node, on its parent's axis; the trunk's is at the origin.</param>
+/// <param name="NodeCount">Its nodes, at least two, in order from base to tip.</param>
+/// <param name="Parent">The limb it grows from, or −1 for the trunk.</param>
+/// <param name="Order">0 for the trunk, 1 for limbs on the trunk, 2 for their twigs, and so on.</param>
+/// <param name="Length">Along its axis, in metres.</param>
+/// <param name="Phase">Its wind phase, 0 to 1; a twig's is near its limb's.</param>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct TreeLimb(int FirstNode, int NodeCount, int Parent, int Order, float Length, float Phase);
+
+/// <summary>
+/// A tree's Tree Skeleton: limbs as runs of nodes with radii and wind weights. Every Detail Level, the wind data and
+/// the colliders are made from it.
+/// </summary>
+/// <remarks>
+/// Limbs are stored parent first: a limb's <see cref="TreeLimb.Parent"/> is always a smaller index, and limb 0 is the
+/// trunk. Each limb's nodes are contiguous.
+/// </remarks>
+public sealed class TreeSkeleton
+{
+    private readonly TreeNode[] _nodes;
+    private readonly TreeLimb[] _limbs;
+
+    internal TreeSkeleton(TreeNode[] nodes, TreeLimb[] limbs)
+    {
+        _nodes = nodes;
+        _limbs = limbs;
+    }
+
+    /// <summary>Every limb's nodes, limb by limb.</summary>
+    public ReadOnlySpan<TreeNode> Nodes => _nodes;
+
+    /// <summary>The limbs, trunk first, each after its parent.</summary>
+    public ReadOnlySpan<TreeLimb> Limbs => _limbs;
+}
+
+/// <summary>A Tree Skeleton being built in a Generator's scratch memory, and the wind weights baked onto it.</summary>
+internal ref struct SkeletonDraft
+{
+    private readonly Span<Node> _nodes;
+    private readonly Span<Limb> _limbs;
+
+    private SkeletonDraft(Span<Node> nodes, Span<Limb> limbs)
+    {
+        _nodes = nodes;
+        _limbs = limbs;
+    }
+
+    public int NodeCount { get; private set; }
+
+    public int LimbCount { get; private set; }
+
+    public readonly Span<Node> Nodes => _nodes[..NodeCount];
+
+    public readonly Span<Limb> Limbs => _limbs[..LimbCount];
+
+    public static SkeletonDraft Take(GenScratch scratch, int maxNodes, int maxLimbs) =>
+        new(scratch.Take<Node>(maxNodes), scratch.Take<Limb>(maxLimbs));
+
+    /// <summary>Starts a limb growing out of node <paramref name="parentNode"/> of limb <paramref name="parent"/>; later nodes join it.</summary>
+    public int StartLimb(int parent, int parentNode)
+    {
+        if (LimbCount == _limbs.Length)
+        {
+            throw new InvalidOperationException($"A Tree Skeleton holds at most {_limbs.Length} limbs; the Recipe grows more.");
+        }
+
+        var order = parent < 0 ? 0 : _limbs[parent].Order + 1;
+        _limbs[LimbCount] = new Limb { First = NodeCount, Parent = parent, ParentNode = parentNode, Order = order };
+        return LimbCount++;
+    }
+
+    /// <summary>Adds a node to the last limb started.</summary>
+    public void AddNode(Vector3 position, float radius)
+    {
+        if (NodeCount == _nodes.Length)
+        {
+            throw new InvalidOperationException($"A Tree Skeleton holds at most {_nodes.Length} nodes; the Recipe grows more.");
+        }
+
+        ref var limb = ref _limbs[LimbCount - 1];
+        _nodes[NodeCount++] = new Node { Position = position, Radius = radius, Limb = LimbCount - 1 };
+        limb.Count++;
+    }
+
+    /// <summary>
+    /// Bakes distances, lengths and the wind weights onto the finished skeleton (docs/research/flora-wind.md): the
+    /// lever rises linearly from the parent's weight where a limb grows to 1 at its tip, the phase is a hash per limb
+    /// near its parent's, and the size is the arm of its order-1 ancestor over the tree's height.
+    /// </summary>
+    public readonly void Finish(Seed seed, float height)
+    {
+        var phases = seed.Derive("wind");
+        for (var l = 0; l < LimbCount; l++)
+        {
+            ref var limb = ref _limbs[l];
+            if (limb.Count < 2)
+            {
+                throw new InvalidOperationException($"Limb {l} has {limb.Count} node; a limb needs at least two.");
+            }
+
+            var distance = 0f;
+            _nodes[limb.First].Distance = 0;
+            for (var k = 1; k < limb.Count; k++)
+            {
+                distance += TreeMaths.Distance(_nodes[limb.First + k].Position, _nodes[limb.First + k - 1].Position);
+                _nodes[limb.First + k].Distance = distance;
+            }
+
+            limb.Length = distance;
+            var hash = phases.At((ulong)l).ToUnitSingle();
+            float baseLever;
+            if (limb.Parent < 0)
+            {
+                (baseLever, limb.Phase, limb.Size) = (0, 0, 1);
+            }
+            else
+            {
+                var parent = _limbs[limb.Parent];
+                baseLever = _nodes[limb.ParentNode].Lever;
+                limb.Phase = limb.Order == 1 ? hash : Fraction(parent.Phase + (0.25f * hash));
+                limb.Size = limb.Order == 1 ? Math.Min(1, distance / height) : parent.Size;
+            }
+
+            for (var k = 0; k < limb.Count; k++)
+            {
+                ref var node = ref _nodes[limb.First + k];
+                node.Lever = limb.Parent < 0 ? 0 : baseLever + ((1 - baseLever) * (node.Distance / Math.Max(distance, 1e-6f)));
+            }
+        }
+    }
+
+    /// <summary>Copies the skeleton out, the only allocation it makes.</summary>
+    public readonly TreeSkeleton ToSkeleton()
+    {
+        var nodes = new TreeNode[NodeCount];
+        for (var n = 0; n < NodeCount; n++)
+        {
+            var node = _nodes[n];
+            nodes[n] = new TreeNode(node.Position, node.Radius, node.Limb, node.Lever);
+        }
+
+        var limbs = new TreeLimb[LimbCount];
+        for (var l = 0; l < LimbCount; l++)
+        {
+            var limb = _limbs[l];
+            limbs[l] = new TreeLimb(limb.First, limb.Count, limb.Parent, limb.Order, limb.Length, limb.Phase);
+        }
+
+        return new TreeSkeleton(nodes, limbs);
+    }
+
+    private static float Fraction(float x) => x - MathF.Floor(x);
+
+    internal struct Node
+    {
+        public Vector3 Position;
+        public float Radius;
+        public int Limb;
+        public float Distance;
+        public float Lever;
+    }
+
+    internal struct Limb
+    {
+        public int First;
+        public int Count;
+        public int Parent;
+        public int ParentNode;
+        public int Order;
+        public float Length;
+        public float Phase;
+        public float Size;
+    }
+}

@@ -1,4 +1,4 @@
-# Procedural content: Scatter, Detail Levels and materials
+# Procedural content: Scatter, Detail Levels, trees and materials
 
 Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
 
@@ -48,6 +48,16 @@ The contract every mesh Generator honours:
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
 
 **Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
+
+## Trees
+A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecipe` and returns a `TreeBundle`: the Mesh Bundle, the skeleton and the tree's wind stiffness. `TreeSpecies` holds named Recipes (broadleaf, conifer, birch).
+
+- **Skeleton:** space colonisation for broadleaves, Weber-Penn for conifers (`TreeGrowth`), with pipe-model radii. Both run in a fixed order on `DetMath`, so they are pure ([flora-generators.md](../research/flora-generators.md)).
+- **Levels by rule from the one skeleton:** limbs thickest first while the tube share of the budget lasts, fewer sides and rings per level, frames by double reflection. Leaf cards fill the rest of the budget: Level 0's cards fix the leaf sites, and each coarser level merges runs of them.
+- **Silhouette, not area:** merging with leaf area kept grew the silhouette by up to 75%, so a merged card keeps its members' shadow along each axis, and each level corrects that shadow until its coverage along x, y and z matches Level 0's. Every level stays within 15% of Level 0 from every axis.
+- **Wind Word:** 4 bytes per vertex in `MeshFileVertex.Color`: branch lever, phase, flutter, size ([flora-wind.md](../research/flora-wind.md)). Trunk bend comes from height and `TreeBundle.WindStiffness`, so it needs no vertex data. The renderer packs it into its foliage vertex.
+- **Colliders** come from the skeleton, not the mesh (`TreeColliders`: none, trunk, or trunk plus up to 8 limbs), so they do not change with the level.
+- **Cost:** 20 to 25 ms per tree on one worker thread, about half of it in `MeshDraft.ToDetailLevel`. It allocates only its output.
 
 ## Rocks
 `RockGenerator` turns a `RockRecipe` into a Mesh Bundle from one signed distance field ([rock-generators.md](../research/rock-generators.md)).

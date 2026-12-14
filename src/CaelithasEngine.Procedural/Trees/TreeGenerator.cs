@@ -1,0 +1,162 @@
+using System.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Meshes;
+
+namespace CaelithasEngine.Procedural.Trees;
+
+/// <summary>
+/// Grows a tree from a <see cref="TreeRecipe"/>: a Tree Skeleton, then four Detail Levels of bark tubes and leaf cards
+/// with the Wind Word in every vertex, an Impostor request and colliders fitted to the skeleton.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Conifers grow by Weber–Penn and broadleaves by space colonisation, both written from the papers
+/// (docs/research/flora-generators.md). The levels are made by rule from the one skeleton, so their silhouettes and
+/// sway agree: each lands just under its budget, and every level keeps the same total leaf area
+/// (docs/design/procedural-content.md, "Trees").
+/// </para>
+/// <para>
+/// Submeshes use material slot <see cref="BarkSlot"/> for the bark and <see cref="LeafSlot"/> for the alpha-tested
+/// leaves; the materials are the Recipe's <see cref="TreeRecipe.Bark"/> and <see cref="TreeRecipe.Leaves"/>. The
+/// scratch memory needs about 450 bytes per triangle of Level 0's budget plus 2 MiB; 16 MiB holds the default
+/// budgets. Apart from its output's own arrays, a run allocates nothing.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var context = new GenContext(new GenScratch(16 &lt;&lt; 20));
+/// TreeBundle birch = new TreeGenerator().Generate(TreeSpecies.Birch(Seed.From(3)), context);
+/// DetailLevel near = birch.Mesh.Levels[0];
+/// </code>
+/// </example>
+[Deterministic]
+public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
+{
+    /// <summary>The material slot of the bark's Submesh.</summary>
+    public const uint BarkSlot = 0;
+
+    /// <summary>The material slot of the leaves' Submesh.</summary>
+    public const uint LeafSlot = 1;
+
+    /// <summary>The fewest triangles a tree's Detail Level may be given: a trunk and a few leaf cards.</summary>
+    public const int MinLevelBudget = 32;
+
+    /// <inheritdoc />
+    public override string Id => "tree";
+
+    /// <inheritdoc />
+    public override int Version => 1;
+
+    /// <inheritdoc />
+    /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
+    public override TreeBundle Generate(in TreeRecipe recipe, in GenContext context)
+    {
+        Validate(recipe);
+        var scratch = context.Scratch;
+        var (nodes, limbs) = recipe.Growth == TreeGrowth.WeberPenn ? WeberPenn.Capacity(recipe) : SpaceColonisation.Capacity;
+        var skeleton = SkeletonDraft.Take(scratch, nodes, limbs);
+        if (recipe.Growth == TreeGrowth.WeberPenn)
+        {
+            WeberPenn.Grow(ref skeleton, recipe);
+        }
+        else
+        {
+            SpaceColonisation.Grow(ref skeleton, recipe, scratch);
+        }
+
+        skeleton.Finish(recipe.Seed, recipe.Height);
+        context.ThrowIfCancelled();
+        var levels = new DetailLevel[MeshBundle.LevelCount];
+        TreeMesher.Build(skeleton, recipe, scratch, levels, context);
+        var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
+        var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero));
+        return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+    }
+
+    private static void Validate(in TreeRecipe recipe)
+    {
+        Positive(recipe.Height, nameof(TreeRecipe.Height));
+        Positive(recipe.TrunkRadius, nameof(TreeRecipe.TrunkRadius));
+        Positive(recipe.CrownRadius, nameof(TreeRecipe.CrownRadius));
+        Positive(recipe.SegmentLength, nameof(TreeRecipe.SegmentLength));
+        Positive(recipe.KillDistance, nameof(TreeRecipe.KillDistance));
+        Positive(recipe.BarkTileMetres, nameof(TreeRecipe.BarkTileMetres));
+        Range(recipe.CrownBase, 0, 0.9f, nameof(TreeRecipe.CrownBase));
+        Range(recipe.LimbAngle, 0, MathF.PI, nameof(TreeRecipe.LimbAngle));
+        Range(recipe.Droop, -MathF.PI, MathF.PI, nameof(TreeRecipe.Droop));
+        Range(recipe.Tropism, -1, 1, nameof(TreeRecipe.Tropism));
+        Range(recipe.PipeExponent, 1.5f, 4, nameof(TreeRecipe.PipeExponent));
+        Range(recipe.LeafAreaIndex, 0, 20, nameof(TreeRecipe.LeafAreaIndex));
+        Range(recipe.WindStiffness, 0, 10, nameof(TreeRecipe.WindStiffness));
+        Range(recipe.InfluenceRadius, recipe.KillDistance, 64, nameof(TreeRecipe.InfluenceRadius));
+        Count(recipe.Limbs, 1, 256, nameof(TreeRecipe.Limbs));
+        Count(recipe.Twigs, 0, 32, nameof(TreeRecipe.Twigs));
+        Count(recipe.AttractionPoints, 1, SpaceColonisation.MaxNodes, nameof(TreeRecipe.AttractionPoints));
+        // The trunk alone takes two rings of 8 sides at Level 0, and the draft is sized for Level 0, so every level
+        // needs room for that and none may ask for more than the level before it.
+        var details = recipe.Details;
+        if (details.Of(0) > 1_000_000 || details.Of(3) < MinLevelBudget
+            || details.Of(1) > details.Of(0) || details.Of(2) > details.Of(1) || details.Of(3) > details.Of(2))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(recipe),
+                details,
+                $"A tree's Detail Levels need budgets of {MinLevelBudget} to 1,000,000 triangles, none over the level before it, such as DetailBudgets.Tree; a low-poly Level 3 gets a quarter of Level3.");
+        }
+
+        if (recipe.Bark.Graph is null || recipe.Leaves.Graph is null)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), "A tree needs its Bark and Leaves material Recipes, such as MaterialRecipe.From(MaterialTemplate.Bark, seed, 1024).");
+        }
+
+        static void Positive(float value, string name)
+        {
+            if (!float.IsFinite(value) || value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(name, value, $"TreeRecipe.{name} must be positive and finite.");
+            }
+        }
+
+        static void Range(float value, float min, float max, string name)
+        {
+            if (!(value >= min && value <= max))
+            {
+                throw new ArgumentOutOfRangeException(name, value, $"TreeRecipe.{name} must be from {min} to {max}.");
+            }
+        }
+
+        static void Count(int value, int min, int max, string name)
+        {
+            if (value < min || value > max)
+            {
+                throw new ArgumentOutOfRangeException(name, value, $"TreeRecipe.{name} must be from {min} to {max}.");
+            }
+        }
+    }
+}
+
+/// <summary>What a <see cref="TreeGenerator"/> returns: the Mesh Bundle, the Tree Skeleton it was made from and the wind's stiffness.</summary>
+/// <remarks>
+/// In this bundle each vertex's <see cref="Core.Assets.MeshFileVertex.Color"/> is the Wind Word, not a colour: RGBA8
+/// unorm with R in the low byte, holding the branch lever weight, the phase, the flutter and the size. The renderer
+/// bends the trunk by height over the bounds, sways limbs by the lever squared and flutters leaves.
+/// </remarks>
+public sealed class TreeBundle
+{
+    internal TreeBundle(MeshBundle mesh, TreeSkeleton skeleton, float windStiffness)
+    {
+        Mesh = mesh;
+        Skeleton = skeleton;
+        WindStiffness = windStiffness;
+    }
+
+    /// <summary>The four Detail Levels, Impostor request and colliders.</summary>
+    public MeshBundle Mesh { get; }
+
+    /// <summary>The limbs every level was made from.</summary>
+    public TreeSkeleton Skeleton { get; }
+
+    /// <summary>How stiff the tree is in the wind, from the Recipe: 1 is the default, 0 does not move.</summary>
+    public float WindStiffness { get; }
+}
