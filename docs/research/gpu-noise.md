@@ -71,7 +71,7 @@ Scope: M3 GPU noise for visual detail and visual-only Scatter, and a parity prob
 ## 6. What Scatter needs from the GPU hash
 
 **Findings**
-- [A] Matern thinning ([procedural.md](../design/procedural.md#scatter)) needs: candidate position per cell, a priority per candidate, and a distance test. All three can be integers.
+- [A] Matern thinning ([procedural.md](../design/procedural-content.md#scatter)) needs: candidate position per cell, a priority per candidate, and a distance test. All three can be integers.
 - [A] Candidate position = cell + a fixed-point fraction taken from hash bits (for example 16.16, or 24 bits per axis). The distance test is squared integer distance against an integer radius. Priority is a 32-bit hash with the candidate's cell as tie-break. Then CPU and GPU agree exactly.
 - [A] Float enters only through masks: slope, height, biome. A threshold near a boundary can flip between CPU and GPU.
 

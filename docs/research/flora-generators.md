@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. [calc] = our arithmetic, [A] = analysis.
 
-Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Levels** from one skeleton, wind weights in vertex data, colliders, cost, and the Recipe and bundle fields. Settled elsewhere: the level table in [procedural.md](../design/procedural.md#detail-levels-and-impostors); vegetation survey in [rendering.md](rendering.md) section 3. **Impostor** baking and GPU **Scatter** are out of scope.
+Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Levels** from one skeleton, wind weights in vertex data, colliders, cost, and the Recipe and bundle fields. Settled elsewhere: the level table in [procedural.md](../design/procedural-content.md#detail-levels-and-impostors); vegetation survey in [rendering.md](rendering.md) section 3. **Impostor** baking and GPU **Scatter** are out of scope.
 
 ## 1. ProcThreeTree (reference)
 

@@ -53,36 +53,16 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 - **Scatter**: see below.
 
 ### Scatter
-Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope and biome masks. It is order-independent and pulled: a tile reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
-
-- **CPU Scatter is authoritative** for anything with collision or gameplay meaning (trees, rocks, bushes that block, harvestables). Rendering draws those instances from the CPU result, uploaded per Surface Chunk ([rendering.md](rendering.md)).
-- **GPU Scatter is for visual-only instances** (grass, flowers, small debris, ground cover). It uses the same integer hash, so it is stable, but never feeds gameplay. Where it must match the CPU (grass suppressed under trees), a parity probe checks.
-
-**Spike result (M3 slice 1b):** placement per Surface Chunk in compute with `Seed.At` in 64-bit integers and only `precise` float adds and multiplies gave its C# twin's bits for every candidate compared (RTX 5090, lavapipe), so the parity probe can demand equality and GPU grass can recompute the CPU's trees. On the 5090 it took 0.05 ms per 1M candidates; culling into indirect draws per species and Detail Level stayed under 0.03 ms at 10M. Instances take 16 B relative to their chunk, under a hi/lo chunk offset. Drawing dominates: a forest walk of 0.82M instances drew 11.3M proxy triangles in 0.78 ms, about 5.5 ms on an RTX 4060, without shadows, leaf cards or wind. Details: [gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14).
+Blue-noise placement by hash-priority thinning; the CPU result is authoritative, the GPU places visual-only instances. Design and spike result: [procedural-content.md](procedural-content.md#scatter).
 
 ### Terrain Generator
 `TerrainSurface` is the rocky `ISurface`, made by `TerrainGenerator` from a `TerrainRecipe`. Its noise, heights, normals, bounds, Surface Chunks, Generation and the later stages (plates, erosion, rivers, biomes, the body map) are in [terrain.md](terrain.md).
 
 ### Detail Levels and Impostors
-The contract every mesh Generator honours:
-
-| Level | Purpose | Tree budget | Rock, 1 m boulder |
-| --- | --- | --- | --- |
-| 0 | Hero, close up, full leaf cards | 20 000 | 8 000 |
-| 1 | Mid | 6 000 | 2 400 |
-| 2 | Far mesh | 1 500 | 600 |
-| 3 | Shadow and last mesh | 300 | 120 |
-| Impostor | Request for the renderer to bake | 0 (two triangles per instance) | Above about 2 m |
-
-- A mesh Generator returns a **Mesh Bundle** (`MeshBundle`): four levels in the Cooked Mesh layout (one GPU path with imported meshes) in one bound, with an `ImpostorRequest` and a `PhysicsDescription`. Levels share a skeleton or SDF so silhouettes agree, and simplify from Level 0, so errors do not add up. Recipe budgets (`DetailBudgets`) beat the error bound.
-- A **low-poly variant** (`DetailBudgets.LowPoly`) moves budgets down one level and flat-shades.
-- Hand-off: `ImpostorRequest.For` holds spike 1a's defaults; Level 3 hands over at about 100 px tall at 1080p. The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
-- Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
-
-**Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
+Every mesh Generator returns a Mesh Bundle with four Detail Levels and an Impostor request. Budgets, hand-off and spike result: [procedural-content.md](procedural-content.md#detail-levels-and-impostors).
 
 ### Materials and textures
-A material Generator emits PBR maps: albedo, normal, roughness, metallic, AO and height (for parallax occlusion mapping), at a resolution Detail Level (default 1024, 512, 256, 64), tileable. Maps are authored linear and block-compressed outside the Generator, so output hashes stay exact: at cook time with BC7/BC5 (BasisU only for cooked Assets), and for textures generated at run time by a GPU compute BC7/BC5 encoder (to verify; quality and licence), its output cached in the Asset Cache. Materials are shading-preset neutral ([rendering.md](rendering.md)). 
+Material Generators emit tileable PBR maps at resolution Detail Levels: [procedural-content.md](procedural-content.md#materials-and-textures).
 
 ### Sounds and music
 Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has no audio device.

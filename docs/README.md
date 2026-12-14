@@ -15,7 +15,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/universe-rails.md](design/universe-rails.md) | Kepler solver, physical and pinned orbits, rotation, tilt and tidal lock, the home sky, the rise search |
 | [design/universe-systems.md](design/universe-systems.md) | The stellar population, the Habitable Zone, Star System generation, Pins and constraint checks |
 | [design/universe-galaxy.md](design/universe-galaxy.md) | The Galaxy's shape, Star Tiers and Sector Blocks, the sky query, glow tiles, star colours |
-| [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks, Detail Levels and Impostors, Scatter |
+| [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks |
+| [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, material Generators |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, streaming as the selector's gate, budget scaling, pool sizes, the Ground Camera |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
