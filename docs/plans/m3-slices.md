@@ -1,0 +1,100 @@
+# M3 slices: spikes and the Generator building blocks
+
+Status: 1a and 1b in progress in their own sessions; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+### 1a. Spike: Octahedral Impostor quality versus cost
+
+In progress in its own session, in `spikes/m3-impostors/`, with its own research write-up and a result paragraph in [procedural.md](../design/procedural.md#open-questions). This plan sets only the pass bars that later slices rely on:
+
+- **Quality.** At the switch distance from Level 3, an Impostor of a broadleaf and of a tall conifer differs from the mesh by no more than the Level 2 to Level 3 switch does, measured as a pixel error over a turntable. Parallax between the three blended views stays under 1 px at the switch distance.
+- **Cost.** Baking one tree's atlas takes at most 50 ms on the local GPU. Drawing 100,000 Impostors at 1440p costs at most 0.5 ms on the local GPU.
+- **Answers:** hemi-octahedral 12 × 12 against a billboard cloud for tall conifers; the atlas size and channels; whether depth-based parallax is worth its cost.
+
+Slice 18 builds the result.
+
+### 1b. Spike: GPU Scatter of 1M+ instances
+
+In progress in its own session, in `spikes/m3-scatter/`, with its own research write-up and a result paragraph in [procedural.md](../design/procedural.md#open-questions). Pass bars that later slices rely on:
+
+- **Cost.** Placing 1,000,000 visual-only instances per Frame, or once per Surface Chunk and kept, then culling and drawing them, costs at most 1 ms GPU at 1440p on the local GPU, culling alone under 0.5 ms (the [rendering.md](../design/rendering.md#gpu-driven-pipeline) budget).
+- **Parity.** The GPU places the same instances as a CPU mirror of the same integer hash: identical integer cells and priorities, positions within float rounding.
+- **Answers:** place per Frame against once per Surface Chunk; how instance memory grows with density; what lavapipe can run.
+
+Slice 19 builds the result.
+
+### 2. GPU noise and the parity probe
+
+- As [gpu-noise.md](../research/gpu-noise.md) recommends:
+  - **Hashes:** `pcg3d` and `pcg4d` on unsigned 32-bit integers only (no `%`, no signed shifts), the same on both sides. Integer results never differ between CPU and GPU.
+  - **Noise kinds,** in this order: gradient noise with derivatives (built), fBm and ridged, domain warp, Worley F1 and F2, and periodic variants for tileable textures. Simplex only once a Recipe needs it.
+  - **A float twin in C#** of each GPU function, in the shader's operation order without FMA, so parity can be checked exactly; the `double` Generator path stays the reference for content.
+  - **Shaders:** Slang copies in `Rendering`, compiled with `-fp-mode precise`, because reports differ on whether the `precise` keyword alone emits `NoContraction`. A test audits the SPIR-V for `NoContraction` on every float operation and for forbidden ones (division, `sqrt`, `mix`, `dot`), and `DenormPreserve` is requested where offered.
+  - **Constants:** C# is the source of truth. A headless test parses a hand-written `noise-constants.slang` and compares every value bit for bit.
+- **Parity probe:** a 4,096-point compute readback in the nightly on lavapipe, against the float twin exactly and the `double` path within 1e-5 for values and 1e-4 for gradients. A 64-point probe at start-up grades the player's GPU `Exact`, `Bounded` or `Failed`; on `Failed`, GPU Scatter falls back to instances uploaded from the CPU. Lavapipe never fuses multiplies and adds, so it proves less than the local GPU does: the slice runs the probe there too.
+- Measured:
+  - golden hashes of each noise kind on Windows and Linux;
+  - the probe's worst error per kind on lavapipe and the local GPU;
+  - noise cost in ns per sample on the CPU (Bench), and per million samples on the local GPU.
+- [procedural.md](../design/procedural.md#building-blocks) and [terrain.md](../design/terrain.md#noise) gain the float twin, the parity grades, the tolerance and the constants file.
+- Research first: whether the Slang we pin decorates `precise` values itself (Slang issue 12198), and whether `DenormPreserve` is offered on lavapipe and the local GPU.
+
+### 3. Generation Scheduler and Generator cache
+
+- In `Core` (`Generation`): the **Generation Scheduler** for any Generator, beside the existing `SurfaceChunkScheduler`. Requests carry a priority from distance and screen size and a cancellation token. Duplicate requests merge. Cheap Generators may run inline.
+- Results are cached in the Asset Cache under `generator.Key(recipe)`, so a cache hit skips generation. A cancelled Generator publishes nothing and leaves no partial cache entry.
+- Integration on the owner thread within a per-Frame budget, default 1 ms.
+- Measured:
+  - a cancelled request never integrates and never writes the cache;
+  - nearest-first order under load;
+  - a cache hit returns the same bytes as generating;
+  - scheduling and Integration allocate nothing per request in steady state.
+- Research first: whether `SurfaceChunkScheduler` should become one client of the new scheduler or stay apart; how Unreal's DDC and Houdini Engine's cooks merge duplicate requests.
+
+### 4. Mesh bundles and mesh ops
+
+- In `Procedural`: the output every mesh Generator returns, a **mesh bundle**: Detail Levels 0 to 3 in a renderer-ready vertex layout per kind, bounds, per-level cost, switch-distance hints, an `ImpostorRequest`, and colliders as a `PhysicsDescription`.
+- `DetailBudgets` in the Recipe, with the defaults from [procedural.md](../design/procedural.md#detail-levels-and-impostors), and a `LowPoly` option.
+- Pure mesh ops: weld, normals, tangents (MikkTSpace order), UVs, merge, bend and twist, and simplify through meshoptimizer in a pure wrapper with an error bound.
+- The bundle's mesh levels share the Cooked Mesh's layout and Meshlets, so a generated mesh and an imported one take the same GPU path.
+- Measured:
+  - golden hashes of every op on Windows and Linux;
+  - simplify stays within its error bound and its triangle budget (a property test);
+  - ops on a 20,000-triangle mesh allocate nothing beyond the bundle.
+- Research first: whether meshoptimizer's simplifier is deterministic across OSes for the same input (its README and issues); MikkTSpace's licence and a pure port.
+
+### 5. Texture graph and material Generators
+
+As [material-generators.md](../research/material-generators.md) recommends:
+
+- In `Procedural`: the **texture graph**, an immutable C# value of 12 tileable, pure ops over float tiles: Noise, Worley, Gradient, Splat (scattered stamps), Blend, Warp, Blur, Levels and curves, Map, Height-to-Normal, Curvature and Height-to-AO, plus channel packing. Its nodes write into the Recipe's canonical bytes in topological order.
+- **Tiling:** every op tiles by an integer period in lattice cells, wrapped before hashing; octaves use whole-number lacunarity; neighbourhood ops wrap their reads. `Procedural.Noise` gains a `period` argument (with slice 2).
+- `MaterialGenerator` from a `MaterialRecipe`, with templates for bark, leaf (with alpha), rock, moss, soil and grass. A `MaterialBundle` holds four maps: albedo, normal (two channels), roughness, AO and metallic packed, and height; at resolution Detail Levels 1024, 512, 256 and 64.
+- **Alpha:** leaf maps keep their coverage down the mips by Castaño's per-mip alpha scale, with colour dilation and atlas padding.
+- **The CPU is authoritative:** golden hashes and cache keys cover the float maps only. A GPU graph, if ever built, is for the Editor's preview.
+- **Compression:** BC7 and BC5 on the Generation worker with our pinned bc7enc_rdo encoder (`caelithas_texenc`), then the BC bytes go into the Asset Cache. No licence-clean GPU BC7 encoder is ready. This moves `caelithas_texenc` from Cook into a package the game ships, with its notice; the slice decides which package and records it in [asset-cook.md](../design/asset-cook.md).
+- [procedural.md](../design/procedural.md#materials-and-textures) changes: compression on the worker replaces "a GPU compute BC7/BC5 encoder (to verify)"; the texture graph adds Splat and Map; the open question on GPU texture graphs is answered as preview only.
+- Measured:
+  - golden hashes per map on Windows and Linux;
+  - every map tiles exactly (its opposite edges continue);
+  - alpha coverage per mip within 1% of the top level's;
+  - CPU time for a 1024² material set including compression (Bench; about 1 to 2.5 s estimated, so it runs in the background).
+- Research first: whether the run-time encoder can ship as NativeAOT-linked or must stay a native library beside the game; the leaf atlas layout.
+
+### 6. Preview tool
+
+- `tools/CaelithasEngine.Preview`, headless and NativeAOT-safe, as [preview-tool.md](../research/preview-tool.md) recommends:
+  - `preview <generator> --recipe <file> --seed <n> --out <file>`, the output kind taken from the extension: PNG (maps, and a turntable from a small integer CPU rasteriser, bit-exact on both OSes so its pixels can be hashed), GLB (one mesh per Detail Level, textures embedded as PNG), and WAV once sound Generators exist (M6);
+  - `--seeds 0..999 --stats` reports per-metric minimum, median, 95th percentile, maximum and outlier Seeds (triangles per Detail Level, bytes, budget and audit failures, output hashes) as JSON with a `schema` field like Bench's; timings are informational;
+  - `--sheet 6x6` writes a contact sheet of 256 px cells with the Seed burnt in and outliers boxed, small enough for people and agents to review;
+  - `--check` compares a `preview.lock.json` of content hashes (pixels, GLB bytes, PCM), not file hashes, because zlib output may vary;
+  - exit codes 0 done, 1 stale or over budget, 2 bad usage, 3 failure (as Bench), 4 a Recipe that does not parse.
+- The internal `Png` writer moves from `Rendering` to `Core`, because Preview is headless and may not reference `Rendering`.
+- Starts with the Generators that exist (terrain heights, the Atmosphere tables, noise) and slice 5's materials; later Generator slices register theirs.
+- [procedural.md](../design/procedural.md#preview-tool) and [editor-and-tools.md](../design/editor-and-tools.md) gain the exit codes, the lock file and sheets.
+- Measured:
+  - a golden turntable pixel hash for a fixed Recipe on both OSes;
+  - an exported GLB passes our own glTF reader (round trip), and Khronos `gltf_validator` in the nightly (Apache-2.0, CI only);
+  - the same report whatever the Seed order and thread count;
+  - the exit codes.
+- Depends on 4 and 5 for its first meshes and maps; its CLI and rasteriser can start at once.
+- Research first: the label font for contact sheets (the UI kit's fonts are OFL, [ADR 0021](../adr/0021-ofl-fonts-allowed.md)), or digits drawn from a built-in bitmap.
