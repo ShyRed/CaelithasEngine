@@ -154,6 +154,14 @@ _Avoid_: shader graph, node graph (alone), substance
 What a material Generator returns: tileable float maps at one size, namely albedo with alpha, a two-channel normal, height, and occlusion, roughness and metallic packed in glTF order. Golden hashes and cache keys cover these maps; their block-compressed form is made from them on the worker.
 _Avoid_: material set, texture set, PBR set
 
+**Tree Skeleton**:
+The limbs and nodes a tree Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length and phase. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
+_Avoid_: rig, armature, bones (nothing skins to it)
+
+**Wind Word**:
+Four unorm8 bytes of wind data per vertex of a tree, in vertex colour: branch lever (0 on the trunk, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
+_Avoid_: wind weights (alone), vertex colour (for this data), pivot data
+
 **Instance Group**:
 Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: their records hold float offsets from that origin, and each View works out one camera-relative transform for the whole group. A `MeshInstance` is a group of one.
 _Avoid_: batch, cluster (a cluster is a group of triangles)
