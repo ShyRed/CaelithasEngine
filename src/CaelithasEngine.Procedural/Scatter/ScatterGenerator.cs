@@ -1,0 +1,189 @@
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Terrain;
+
+namespace CaelithasEngine.Procedural.Scatter;
+
+/// <summary>Makes a <see cref="SurfaceScatter"/> from a <see cref="ScatterRecipe"/>.</summary>
+/// <remarks>
+/// <para>
+/// Generating is cheap: it checks the Recipe and fixes each layer's lattice. The level is the coarsest whose mean Node
+/// side is at most <see cref="SurfaceScatter.MaxNodeSide"/> (level 17, 76 m, on an Earth-sized body). A layer's cells
+/// are as large as they can be while its spacing stays within two of its smallest cells, so a candidate's neighbours
+/// lie within two cells along each axis. A layer whose instances a later layer keeps clear of is also placed in a halo
+/// around the Node, wide enough for that clearance and for the later layer's own halo; the halo and its neighbours must
+/// fit in the Nodes around, which bounds a clearance to about a Node's side.
+/// </para>
+/// <para>
+/// The instances <see cref="SurfaceScatter.Place"/> writes are this Generator's output for its golden tests: a change
+/// to any instance bumps <see cref="Version"/>.
+/// </para>
+/// </remarks>
+[Deterministic]
+public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
+{
+    /// <summary>The most layers in one Recipe.</summary>
+    public const int MaxLayers = 8;
+
+    /// <summary>The most variants in one layer.</summary>
+    public const int MaxVariants = 64;
+
+    /// <summary>The smallest spacing, in metres.</summary>
+    public const double MinSpacing = 0.05;
+
+    /// <inheritdoc/>
+    public override string Id => "scatter";
+
+    /// <inheritdoc/>
+    public override int Version => 1;
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="TerrainGenerator.MinRadius"/> to
+    /// <see cref="TerrainGenerator.MaxRadius"/>; there are no layers or more than <see cref="MaxLayers"/>; a layer's
+    /// name is empty or repeated, or a value is outside its documented range; or a layer's cells, halo or clearance do
+    /// not fit a Node.</exception>
+    public override SurfaceScatter Generate(in ScatterRecipe recipe, in GenContext context)
+    {
+        var radius = recipe.Radius;
+        if (!(radius >= TerrainGenerator.MinRadius && radius <= TerrainGenerator.MaxRadius))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), radius, $"Expected a radius from {TerrainGenerator.MinRadius} to {TerrainGenerator.MaxRadius} m.");
+        }
+
+        var layers = recipe.Layers;
+        if (layers.IsDefaultOrEmpty || layers.Length > MaxLayers)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), layers.IsDefault ? 0 : layers.Length, $"Expected 1 to {MaxLayers} layers.");
+        }
+
+        for (var i = 0; i < layers.Length; i++)
+        {
+            Check(layers[i], i);
+            for (var j = 0; j < i; j++)
+            {
+                if (string.Equals(layers[i].Name, layers[j].Name, StringComparison.Ordinal))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(recipe), layers[i].Name, "Expected unique layer names: a name picks the layer's Seed.");
+                }
+            }
+        }
+
+        var level = 1;
+        while (Math.PI / 2 * radius / (1L << level) > SurfaceScatter.MaxNodeSide)
+        {
+            level++;
+        }
+
+        // Metres per unit of s at the lattice's smallest stretch anywhere around a Node, as SurfaceScatter bounds it.
+        var scale = 1.0 / (1L << level);
+        var metres = (CubeLattice.MinStretch - (CubeLattice.StretchSlope * 1.5 * scale)) * radius * scale;
+        var cells = new int[layers.Length];
+        for (var i = 0; i < layers.Length; i++)
+        {
+            var count = Math.Floor(SurfaceScatter.Reach * metres / layers[i].Spacing);
+            if (count < 1 || ((long)count << level) > 1L << 29)
+            {
+                throw new ArgumentOutOfRangeException(nameof(recipe), layers[i].Spacing, $"Layer '{layers[i].Name}': its spacing gives {count} cells per {metres:0.#} m Node; expected 1 up to 2^29 per face.");
+            }
+
+            cells[i] = (int)count;
+        }
+
+        // Halos, last layer first: an earlier layer's instances are needed within the clearance of every later layer's
+        // window, plus the cell the point falls in and one more for the scan's rounding.
+        var halo = new int[layers.Length];
+        for (var i = layers.Length - 2; i >= 0; i--)
+        {
+            for (var j = i + 1; j < layers.Length; j++)
+            {
+                if (layers[j].Clearance > 0)
+                {
+                    var clearance = Math.Ceiling(layers[j].Clearance / (metres / cells[i]));
+                    var needed = (int)(Math.Ceiling((double)halo[j] * cells[i] / cells[j]) + clearance + 2);
+                    halo[i] = Math.Max(halo[i], needed);
+                }
+            }
+        }
+
+        var plans = new SurfaceScatter.LayerPlan[layers.Length];
+        for (var i = 0; i < layers.Length; i++)
+        {
+            var layer = layers[i];
+            if (halo[i] + SurfaceScatter.Reach > cells[i])
+            {
+                throw new ArgumentOutOfRangeException(nameof(recipe), layer.Name, $"Layer '{layer.Name}': later layers' clearance needs {halo[i]} cells around a Node of {cells[i]}; keep clearances below about a Node's side.");
+            }
+
+            // The corner square covers the spacing and every clearance this layer takes part in.
+            var clearance = layer.Clearance;
+            for (var j = i + 1; j < layers.Length; j++)
+            {
+                clearance = Math.Max(clearance, layers[j].Clearance);
+            }
+
+            var corner = SurfaceScatter.Reach + 1 + (int)Math.Ceiling(clearance / (metres / cells[i]));
+            var slope = layer.MaxSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MaxSlope * (Math.PI / 180));
+            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope);
+        }
+
+        context.ThrowIfCancelled();
+        return new SurfaceScatter(recipe, level, plans);
+    }
+
+    private static double Tan(double angle) => DetMath.Sin(angle) / DetMath.Cos(angle);
+
+    private static void Check(ScatterLayer layer, int index)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (string.IsNullOrEmpty(layer.Name))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), index, "Expected a named layer: the name picks its Seed.");
+        }
+
+        if (!(layer.Spacing >= MinSpacing && double.IsFinite(layer.Spacing)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.Spacing, $"Layer '{layer.Name}': expected a finite spacing from {MinSpacing} m.");
+        }
+
+        if (!(layer.Density >= 0 && layer.Density <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.Density, $"Layer '{layer.Name}': expected a density from 0 to 1.");
+        }
+
+        if (!(layer.MaxSlope >= 0 && layer.MaxSlope <= 90))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.MaxSlope, $"Layer '{layer.Name}': expected a slope from 0 to 90 degrees.");
+        }
+
+        if (!(layer.MinAltitude <= layer.MaxAltitude))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), (layer.MinAltitude, layer.MaxAltitude), $"Layer '{layer.Name}': expected the lowest altitude at or below the highest.");
+        }
+
+        if (!(layer.Clearance >= 0 && double.IsFinite(layer.Clearance)) || (index == 0 && layer.Clearance > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.Clearance, $"Layer '{layer.Name}': expected a finite clearance from 0, and 0 on the first layer, which has no earlier one.");
+        }
+
+        var weights = layer.Weights;
+        var total = 0L;
+        if (!weights.IsDefault)
+        {
+            foreach (var weight in weights)
+            {
+                total += weight < 0 ? int.MinValue : weight;
+            }
+        }
+
+        if (weights.IsDefault || weights.Length is 0 or > MaxVariants || total < 1 || total > 65_536)
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), total, $"Layer '{layer.Name}': expected 1 to {MaxVariants} weights from 0, summing to 1 to 65,536.");
+        }
+
+        if (!(layer.MinScale > 0 && layer.MinScale <= layer.MaxScale && float.IsFinite(layer.MaxScale) && layer.MaxScale <= 65_504))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), (layer.MinScale, layer.MaxScale), $"Layer '{layer.Name}': expected scales from above 0 up to 65,504, the smallest first.");
+        }
+    }
+}

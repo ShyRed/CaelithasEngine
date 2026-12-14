@@ -1,0 +1,538 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Scatter;
+
+/// <summary>
+/// One Surface's Scatter: places a <see cref="ScatterRecipe"/>'s layers one Node at a time, by hash-priority thinning
+/// (Matérn type II), from the ground around the Node alone.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Every layer has a lattice of cells per cube face, <see cref="LayerPlan.Cells"/> to a Node's side at
+/// <see cref="Level"/>, with one candidate per cell. A candidate's offset in its cell, its priority, its density roll
+/// and its attributes come from <c>Seed.At</c> of its cell on its own face, so any Node recomputes any candidate. A
+/// candidate passes its masks (density, altitude, slope) on its own Node's Surface Chunk, then survives unless another
+/// passing candidate of its layer within the spacing has a higher priority, ties going to the larger cell key. A
+/// survivor becomes an instance unless it stands within its layer's clearance of an earlier layer's instance. Nothing
+/// is stored between Nodes, so the result does not depend on the order Nodes are placed in.
+/// </para>
+/// <para>
+/// Distances are compared in fixed point: offsets in 2^-20 of a cell and whole cells between them, as 64-bit integers,
+/// so two Nodes that compare the same pair get the same answer, even across a face edge, where the neighbouring face's
+/// lattice is folded on as an isometry (<see cref="CubeLattice"/>). The spacing in cells is set per Node from the
+/// lattice's smallest stretch around it, so it holds in metres everywhere, and a pair takes the larger of its two
+/// Nodes' radii. Within a few cells of a cube corner only the corner's lowest-numbered face keeps candidates, since a
+/// pair on the two other faces can be closer around the corner than either face's lattice shows.
+/// </para>
+/// <para>
+/// The masks use only float adds and multiplies on the chunk's heights and integer compares, so a GPU twin can match
+/// every decision bit for bit (M3 slice 19). Positions use the chunk's double ground points: on the exact triangles
+/// the renderer draws. Immutable: <see cref="Place"/> may run on many threads at once, each with its own ground and
+/// output buffers, and allocates nothing.
+/// </para>
+/// </remarks>
+[Deterministic]
+public sealed class SurfaceScatter
+{
+    /// <summary>The largest mean Node side in metres at <see cref="Level"/>.</summary>
+    public const double MaxNodeSide = 128;
+
+    /// <summary>Cells a candidate's neighbours may lie away along each axis: the spacing is at most this many cells.</summary>
+    internal const int Reach = 2;
+
+    private const int One = CubeLattice.One;
+    private const float OneOver = 1f / One;
+
+    internal SurfaceScatter(in ScatterRecipe recipe, int level, LayerPlan[] layers)
+    {
+        Recipe = recipe;
+        Radius = recipe.Radius;
+        Level = level;
+        Layers = layers;
+    }
+
+    /// <summary>The Recipe this Scatter was made from.</summary>
+    public ScatterRecipe Recipe { get; }
+
+    /// <summary>The Surface's radius in metres.</summary>
+    public double Radius { get; }
+
+    /// <summary>The Node level placing works at: the coarsest whose mean Node side is at most
+    /// <see cref="MaxNodeSide"/>.</summary>
+    public int Level { get; }
+
+    internal LayerPlan[] Layers { get; }
+
+    /// <summary>Cells along a Node's side in one layer's lattice; one candidate each.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
+    public int CellsPerNode(int layer)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)Layers.Length, nameof(layer));
+        return Layers[layer].Cells;
+    }
+
+    /// <summary>Places every layer on <paramref name="ground"/>'s centre Node into <paramref name="output"/>.</summary>
+    /// <param name="ground">The ground around a Node at <see cref="Level"/>, built from a Surface of
+    /// <see cref="Radius"/>.</param>
+    /// <param name="output">A buffer made for this Scatter.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The ground's Node is not at <see cref="Level"/> or its Surface's radius
+    /// differs, or <paramref name="output"/> was made for another Scatter.</exception>
+    [HotPath]
+    public void Place(ScatterGround ground, ScatterChunk output)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(output);
+        if (ground.Surface is null || ground.Node.Level != Level || ground.Surface.Radius != Radius)
+        {
+            throw new ArgumentException($"Expected ground built around a level-{Level} Node of a Surface of radius {Radius} m.", nameof(ground));
+        }
+
+        if (!ReferenceEquals(output.Scatter, this))
+        {
+            throw new ArgumentException("The output buffer was made for another Scatter.", nameof(output));
+        }
+
+        var node = ground.Node;
+        var centre = ground.Chunk(4)!;
+        output.Node = node;
+        output.Origin = centre.Points[SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2)];
+        var up = CubeSphere.LatticeDirection(node, SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2, SurfaceChunk.Quads);
+        var along = CubeSphere.LatticeDirection(node, (SurfaceChunk.Quads / 2) + 1, SurfaceChunk.Quads / 2, SurfaceChunk.Quads)
+            - CubeSphere.LatticeDirection(node, (SurfaceChunk.Quads / 2) - 1, SurfaceChunk.Quads / 2, SurfaceChunk.Quads);
+        along -= up * Dot(along, up);
+        output.Up = up;
+        output.East = along * (1 / Math.Sqrt(Dot(along, along)));
+
+        var slots = output.Slots;
+        for (var slot = 0; slot < ScatterSlots.Count; slot++)
+        {
+            slots.Present[slot] = ScatterGround.TryGetNeighbour(node, (slot % 3) - 1, (slot / 3) - 1, out slots.Node[slot]);
+            if (slots.Present[slot])
+            {
+                SlotConstants(slots, slot);
+            }
+        }
+
+        for (var layer = 0; layer < Layers.Length; layer++)
+        {
+            var plan = Layers[layer];
+            var window = output.Windows[layer];
+            Candidates(plan, layer, ground, slots, window, node);
+            Survivors(plan, layer, slots, window);
+            Instances(layer, output);
+            output.BeginLayer(layer);
+            Emit(plan, layer, centre, window, output);
+        }
+    }
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    /// <summary>A Node's spacing, density, slope and clearance constants, from the lattice's stretch around it.</summary>
+    private void SlotConstants(ScatterSlots slots, int slot)
+    {
+        var node = slots.Node[slot];
+        var scale = 1.0 / (1L << Level);
+
+        // The smallest stretch within a Node of any corner bounds it over the 3 × 3 Nodes around: every point there is
+        // within 1.5 Nodes of a corner, and the stretch changes by at most StretchSlope.
+        var stretch = double.MaxValue;
+        for (var corner = 0; corner < 4; corner++)
+        {
+            CubeLattice.Stretch((node.X + (corner & 1)) * scale, (node.Y + (corner >> 1)) * scale, out var cornerMin, out _, out _, out _);
+            stretch = Math.Min(stretch, cornerMin);
+        }
+
+        stretch -= CubeLattice.StretchSlope * 1.5 * scale;
+        CubeLattice.Stretch((node.X + 0.5) * scale, (node.Y + 0.5) * scale, out _, out var area, out var alongS, out var alongT);
+        var quadS = alongS * Radius * scale / SurfaceChunk.Quads;
+        var quadT = alongT * Radius * scale / SurfaceChunk.Quads;
+        var layers = Layers.Length;
+        for (var layer = 0; layer < layers; layer++)
+        {
+            var plan = Layers[layer];
+            var index = (slot * layers) + layer;
+
+            // Metres per cell, at their smallest around this Node.
+            var cell = stretch * Radius * scale / plan.Cells;
+            var radius = plan.Spacing / cell;
+            slots.RadiusLimit[index] = (long)Math.Ceiling(radius * radius * ((double)One * One));
+            slots.DensityLimit[index] = (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
+            slots.SlopeS[index] = (float)(1 / (quadS * quadS));
+            slots.SlopeT[index] = (float)(1 / (quadT * quadT));
+            for (var earlier = 0; earlier < layer; earlier++)
+            {
+                // Pairs across two lattices compare in units of 2^-20 / (cells × cells) of a Node: see Clear.
+                var cellsEarlier = plan.Clearance / (stretch * Radius * scale / Layers[earlier].Cells);
+                var bound = cellsEarlier * plan.Cells * One;
+                slots.ClearanceBound[(index * layers) + earlier] = (long)Math.Ceiling(bound);
+                slots.ClearanceLimit[(index * layers) + earlier] = (long)Math.Ceiling(bound * bound);
+            }
+        }
+    }
+
+    /// <summary>Every candidate in a layer's window: where it is, and whether it passes its masks.</summary>
+    private static void Candidates(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, NodeId node)
+    {
+        var cells = plan.Cells;
+        var faceCells = plan.FaceCells;
+        var side = window.Side;
+        var first = -plan.Origin;
+        for (var wy = 0; wy < side; wy++)
+        {
+            var cy = wy + first;
+            for (var wx = 0; wx < side; wx++)
+            {
+                var cx = wx + first;
+                var w = (wy * side) + wx;
+                window.Priority[w] = -1;
+                window.Flags[w] = 0;
+                if (!CubeLattice.Fold(node.Face, ((long)node.X * cells) + cx, ((long)node.Y * cells) + cy, faceCells, out var face, out var x, out var y, out var frame))
+                {
+                    continue;
+                }
+
+                var slot = ((Side(cy, cells) + 1) * 3) + Side(cx, cells) + 1;
+                if (!slots.Present[slot] || plan.Dropped(face, x, y))
+                {
+                    continue;
+                }
+
+                var key = ((ulong)face << 58) | ((ulong)y << 29) | (ulong)x;
+                var hash = plan.Seed.At(key).Value;
+                var u = (int)(hash >> 44);
+                var v = (int)((hash >> 24) & 0xFFFFF);
+                var index = (slot * slots.Layers) + layer;
+                if ((int)(hash & 0xFFF) >= slots.DensityLimit[index])
+                {
+                    continue;
+                }
+
+                var owner = slots.Node[slot];
+                var chunk = ground.Chunk(slot)!;
+                if (!plan.Grows(chunk.Heights, (int)(x - ((long)owner.X * cells)), (int)(y - ((long)owner.Y * cells)), u, v, slots.SlopeS[index], slots.SlopeT[index]))
+                {
+                    continue;
+                }
+
+                (window.U[w], window.V[w]) = CubeLattice.ToCaller(frame, u, v);
+                window.Priority[w] = (int)((hash >> 12) & 0xFFF);
+                window.Key[w] = key;
+                window.Slot[w] = (byte)slot;
+            }
+        }
+    }
+
+    /// <summary>Which of the window's inner candidates no higher-priority neighbour within the spacing beats.</summary>
+    private static void Survivors(LayerPlan plan, int layer, ScatterSlots slots, ScatterWindow window)
+    {
+        var side = window.Side;
+        var lo = plan.Origin - plan.Halo;
+        var hi = plan.Origin + plan.Cells + plan.Halo;
+        for (var wy = lo; wy < hi; wy++)
+        {
+            for (var wx = lo; wx < hi; wx++)
+            {
+                var w = (wy * side) + wx;
+                var priority = window.Priority[w];
+                if (priority < 0)
+                {
+                    continue;
+                }
+
+                var u = window.U[w];
+                var v = window.V[w];
+                var key = window.Key[w];
+                var limit = slots.RadiusLimit[(window.Slot[w] * slots.Layers) + layer];
+                var survives = true;
+                for (var dy = -Reach; dy <= Reach && survives; dy++)
+                {
+                    for (var dx = -Reach; dx <= Reach; dx++)
+                    {
+                        var o = w + (dy * side) + dx;
+                        var other = window.Priority[o];
+                        if (other < priority || o == w || (other == priority && window.Key[o] < key))
+                        {
+                            continue;
+                        }
+
+                        var ddx = ((long)dx * One) + window.U[o] - u;
+                        var ddy = ((long)dy * One) + window.V[o] - v;
+                        var pair = Math.Max(limit, slots.RadiusLimit[(window.Slot[o] * slots.Layers) + layer]);
+                        if ((ddx * ddx) + (ddy * ddy) < pair)
+                        {
+                            survives = false;
+                            break;
+                        }
+                    }
+                }
+
+                window.Flags[w] = survives ? ScatterWindow.Survivor : (byte)0;
+            }
+        }
+    }
+
+    /// <summary>Which survivors keep their clearance from every earlier layer's instances.</summary>
+    private void Instances(int layer, ScatterChunk output)
+    {
+        var plan = Layers[layer];
+        var window = output.Windows[layer];
+        var slots = output.Slots;
+        var side = window.Side;
+        var lo = plan.Origin - plan.Halo;
+        var hi = plan.Origin + plan.Cells + plan.Halo;
+        for (var wy = lo; wy < hi; wy++)
+        {
+            for (var wx = lo; wx < hi; wx++)
+            {
+                var w = (wy * side) + wx;
+                if (window.Flags[w] == 0)
+                {
+                    continue;
+                }
+
+                var clear = true;
+                if (plan.Clearance > 0)
+                {
+                    var x = ((long)(wx - plan.Origin) * One) + window.U[w];
+                    var y = ((long)(wy - plan.Origin) * One) + window.V[w];
+                    var index = ((window.Slot[w] * slots.Layers) + layer) * slots.Layers;
+                    for (var earlier = 0; earlier < layer && clear; earlier++)
+                    {
+                        clear = Clear(plan, Layers[earlier], output.Windows[earlier], x, y, slots.ClearanceBound[index + earlier], slots.ClearanceLimit[index + earlier]);
+                    }
+                }
+
+                if (clear)
+                {
+                    window.Flags[w] |= ScatterWindow.Instance;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a point of one layer, at <c>(x, y)</c> in 2^-20 of its cells from the Node's corner, stands at least
+    /// the clearance from every instance of an earlier layer.
+    /// </summary>
+    /// <remarks>
+    /// Both points are scaled to a common unit, 2^-20 / (cells × earlier cells) of a Node, as exact integers: a Node
+    /// at any distance shifts both by the same whole number, and a fold across a face edge turns both alike.
+    /// </remarks>
+    private static bool Clear(LayerPlan plan, LayerPlan earlier, ScatterWindow window, long x, long y, long bound, long limit)
+    {
+        var px = x * earlier.Cells;
+        var py = y * earlier.Cells;
+        var reach = (int)((bound / ((long)plan.Cells * One)) + 2);
+        var ex = (int)Math.Floor((double)px / ((double)plan.Cells * One));
+        var ey = (int)Math.Floor((double)py / ((double)plan.Cells * One));
+        var side = window.Side;
+        for (var cy = ey - reach; cy <= ey + reach; cy++)
+        {
+            for (var cx = ex - reach; cx <= ex + reach; cx++)
+            {
+                var w = ((cy + earlier.Origin) * side) + cx + earlier.Origin;
+                if ((window.Flags[w] & ScatterWindow.Instance) == 0)
+                {
+                    continue;
+                }
+
+                var dx = ((((long)cx * One) + window.U[w]) * plan.Cells) - px;
+                var dy = ((((long)cy * One) + window.V[w]) * plan.Cells) - py;
+                if (Math.Abs(dx) < bound && Math.Abs(dy) < bound && (dx * dx) + (dy * dy) < limit)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Writes the instances in the Node's own cells, on the chunk's triangles.</summary>
+    private static void Emit(LayerPlan plan, int layer, SurfaceChunk centre, ScatterWindow window, ScatterChunk output)
+    {
+        var points = centre.Points;
+        var origin = output.Origin;
+        var side = window.Side;
+        var cells = plan.Cells;
+        for (var cy = 0; cy < cells; cy++)
+        {
+            for (var cx = 0; cx < cells; cx++)
+            {
+                var w = ((cy + plan.Origin) * side) + cx + plan.Origin;
+                if ((window.Flags[w] & ScatterWindow.Instance) == 0)
+                {
+                    continue;
+                }
+
+                // The ground point on the triangle the renderer draws: every quad's diagonal runs from (i, j) to (i + 1, j + 1).
+                var fx = (cx + (window.U[w] * (1.0 / One))) * SurfaceChunk.Quads / cells;
+                var fy = (cy + (window.V[w] * (1.0 / One))) * SurfaceChunk.Quads / cells;
+                var i = Math.Min((int)fx, SurfaceChunk.Quads - 1);
+                var j = Math.Min((int)fy, SurfaceChunk.Quads - 1);
+                var tx = fx - i;
+                var ty = fy - j;
+                var p00 = points[SurfaceChunk.IndexOf(i, j)];
+                var p11 = points[SurfaceChunk.IndexOf(i + 1, j + 1)];
+                var ground = tx >= ty
+                    ? p00 + ((points[SurfaceChunk.IndexOf(i + 1, j)] - p00) * tx) + ((p11 - points[SurfaceChunk.IndexOf(i + 1, j)]) * ty)
+                    : p00 + ((p11 - points[SurfaceChunk.IndexOf(i, j + 1)]) * tx) + ((points[SurfaceChunk.IndexOf(i, j + 1)] - p00) * ty);
+                var offset = ground - origin;
+
+                var attributes = new Seed(plan.Seed.At(window.Key[w]).Value).At(0).Value;
+                var variant = plan.Variant((int)(attributes >> 48));
+                var turn = (int)((attributes >> 38) & 0x3FF);
+                var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
+                output.Add(layer, new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale));
+            }
+        }
+    }
+
+    /// <summary>Which third of the 3 × 3 Nodes a cell coordinate falls in: −1, 0 or 1.</summary>
+    private static int Side(int cell, int cells) => cell < 0 ? -1 : cell >= cells ? 1 : 0;
+
+    /// <summary>One layer's constants, fixed by the Recipe and the radius.</summary>
+    internal sealed class LayerPlan
+    {
+        private readonly int[] _variantLimits;
+
+        public LayerPlan(ScatterLayer layer, Seed seed, int cells, int level, int halo, int corner, float tanSquared)
+        {
+            Seed = seed;
+            Spacing = layer.Spacing;
+            Density = layer.Density;
+            Clearance = layer.Clearance;
+            Cells = cells;
+            FaceCells = (long)cells << level;
+            Halo = halo;
+            Origin = halo + Reach;
+            Window = cells + (2 * Origin);
+            Corner = corner;
+            MinAltitude = (float)layer.MinAltitude;
+            MaxAltitude = (float)layer.MaxAltitude;
+            SlopeLimit = tanSquared;
+            MinScale = layer.MinScale;
+            ScaleRange = layer.MaxScale - layer.MinScale;
+
+            var weights = layer.Weights;
+            var total = 0L;
+            foreach (var weight in weights)
+            {
+                total += weight;
+            }
+
+            _variantLimits = new int[weights.Length];
+            var sum = 0L;
+            for (var i = 0; i < weights.Length; i++)
+            {
+                sum += weights[i];
+                _variantLimits[i] = (int)(sum * 65536 / total);
+            }
+        }
+
+        public Seed Seed { get; }
+
+        public double Spacing { get; }
+
+        public double Density { get; }
+
+        public double Clearance { get; }
+
+        /// <summary>Cells along a Node's side.</summary>
+        public int Cells { get; }
+
+        /// <summary>Cells along a face's side.</summary>
+        public long FaceCells { get; }
+
+        /// <summary>Cells past the Node's edges whose instances later layers' clearance reads.</summary>
+        public int Halo { get; }
+
+        /// <summary>The window's cell index of the Node's first cell: <see cref="Halo"/> plus <see cref="Reach"/>.</summary>
+        public int Origin { get; }
+
+        /// <summary>Cells along the window's side.</summary>
+        public int Window { get; }
+
+        /// <summary>Cells along each side of a cube corner's square where only the owning face keeps candidates.</summary>
+        public int Corner { get; }
+
+        public float MinAltitude { get; }
+
+        public float MaxAltitude { get; }
+
+        /// <summary>The steepest slope's tangent, squared.</summary>
+        public float SlopeLimit { get; }
+
+        public float MinScale { get; }
+
+        public float ScaleRange { get; }
+
+        /// <summary>Whether cell <c>(x, y)</c> of <paramref name="face"/> lies in a cube corner's square that another face
+        /// owns.</summary>
+        public bool Dropped(int face, long x, long y)
+        {
+            var highX = x >= FaceCells - Corner;
+            var highY = y >= FaceCells - Corner;
+            return (x < Corner || highX) && (y < Corner || highY) && CubeLattice.CornerOwner(face, highX, highY) != face;
+        }
+
+        /// <summary>
+        /// Whether the ground under a candidate passes the altitude and slope masks: its height and gradient on the
+        /// Surface Chunk's triangle, in float adds and multiplies only.
+        /// </summary>
+        /// <param name="heights">The candidate's own Node's heights.</param>
+        /// <param name="cx">The candidate's cell column in its own Node.</param>
+        /// <param name="cy">The cell's row.</param>
+        /// <param name="u">The candidate's offset in its cell along its own face's <c>s</c>, in 2^-20 of a cell.</param>
+        /// <param name="v">The offset along <c>t</c>.</param>
+        /// <param name="slopeS">1 / (metres per quad along <c>s</c>)².</param>
+        /// <param name="slopeT">1 / (metres per quad along <c>t</c>)².</param>
+        public bool Grows(ReadOnlySpan<float> heights, int cx, int cy, int u, int v, float slopeS, float slopeT)
+        {
+            var toQuads = (float)SurfaceChunk.Quads / Cells;
+            var fx = ((float)cx + (u * OneOver)) * toQuads;
+            var fy = ((float)cy + (v * OneOver)) * toQuads;
+            var i = Math.Min((int)fx, SurfaceChunk.Quads - 1);
+            var j = Math.Min((int)fy, SurfaceChunk.Quads - 1);
+            var tx = fx - i;
+            var ty = fy - j;
+            var h00 = heights[SurfaceChunk.IndexOf(i, j)];
+            var h10 = heights[SurfaceChunk.IndexOf(i + 1, j)];
+            var h01 = heights[SurfaceChunk.IndexOf(i, j + 1)];
+            var h11 = heights[SurfaceChunk.IndexOf(i + 1, j + 1)];
+            float gs;
+            float gt;
+            if (tx >= ty)
+            {
+                gs = h10 - h00;
+                gt = h11 - h10;
+            }
+            else
+            {
+                gs = h11 - h01;
+                gt = h01 - h00;
+            }
+
+            var height = h00 + (gs * tx) + (gt * ty);
+            return height >= MinAltitude && height <= MaxAltitude && (gs * gs * slopeS) + (gt * gt * slopeT) <= SlopeLimit;
+        }
+
+        /// <summary>The variant a 16-bit roll picks by the weights.</summary>
+        public int Variant(int roll)
+        {
+            for (var i = 0; i < _variantLimits.Length; i++)
+            {
+                if (roll < _variantLimits[i])
+                {
+                    return i;
+                }
+            }
+
+            return _variantLimits.Length - 1;
+        }
+    }
+}
