@@ -39,6 +39,7 @@ internal static class BenchmarkCatalog
         .. NoiseSample.All(),
         .. MaterialGenerate.All(),
         .. RockGenerate.All(),
+        .. SmallFloraGenerate.All(),
         .. TreeGenerate.All(),
         new KeplerSolve(),
         new OrbitPositions(),

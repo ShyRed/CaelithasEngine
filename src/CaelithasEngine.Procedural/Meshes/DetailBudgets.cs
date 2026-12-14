@@ -28,6 +28,12 @@ public readonly record struct DetailBudgets(int Level0, int Level1, int Level2, 
     /// <summary>A boulder's defaults, about 1 m across: 8,000, 2,400, 600 and 120 triangles.</summary>
     public static DetailBudgets Rock => new(8_000, 2_400, 600, 120);
 
+    /// <summary>A bush's defaults: 2,400 triangles near, then 700 for its one far mesh, which serves Levels 1 to 3.</summary>
+    public static DetailBudgets Bush => new(2_400, 700, 700, 700);
+
+    /// <summary>A grass clump's defaults: 96, 64, 32 and 12 triangles, enough for 16 blades or a few flowers.</summary>
+    public static DetailBudgets Grass => new(96, 64, 32, 12);
+
     /// <summary>Asks for the low-poly variant: budgets one level down, and flat shading.</summary>
     public bool LowPoly { get; init; }
 

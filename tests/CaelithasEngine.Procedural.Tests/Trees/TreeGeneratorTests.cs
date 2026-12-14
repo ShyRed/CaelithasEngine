@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Trees;
 using CsCheck;
@@ -61,26 +62,58 @@ public sealed class TreeGeneratorTests
         }, Scratch);
     }
 
+    // A bush grows on the tree code: its skeleton, near and far levels and wind words are pinned like a tree's.
+    [Theory]
+    [InlineData("skeleton", "ff10027187196020706951d2e8798e60")]
+    [InlineData("level0", "6284019d8614dca73d4a51eb47fec6f1")]
+    [InlineData("level1", "16a81c69103eeedb2f69a3f1e87988ff")]
+    [InlineData("wind", "6d987eae6aef7ed513d0f13c57c919c4")]
+    public void Bush_FixedSeed_EachStageIsPinned(string stage, string hash)
+    {
+        GoldenTest.Check(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), version: 1, hash, (bush, golden) =>
+        {
+            switch (stage)
+            {
+                case "skeleton":
+                    golden.Add<TreeNode>(bush.Skeleton.Nodes).Add<TreeLimb>(bush.Skeleton.Limbs);
+                    golden.Add(bush.Mesh.Physics.Mass).Add<CapsuleCollider>(bush.Mesh.Physics.Capsules);
+                    break;
+                case "wind":
+                    golden.Add<uint>(bush.Mesh.Levels[0].Vertices.ToArray().Select(v => v.Color).ToArray());
+                    golden.Add<uint>(bush.Mesh.Levels[1].Vertices.ToArray().Select(v => v.Color).ToArray());
+                    break;
+                default:
+                    var detail = bush.Mesh.Levels[stage[^1] - '0'];
+                    golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
+                    break;
+            }
+        }, Scratch);
+    }
+
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
-    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species.
+    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A bush's
+    // one far mesh is Levels 1 to 3 and keeps Level 3's budget. A low-poly bush's far mesh, at 175 triangles, covers
+    // 85 to 88% of its Level 0, so it is not held to this (docs/design/procedural-content.md, "Bushes").
     [Theory]
     [Trait("Category", "Slow")]
     [MemberData(nameof(Species))]
     [InlineData("broadleaf-low-poly")]
+    [InlineData("bush")]
     public void Species_AnySeed_LevelsKeepTheirBudgetsAndSilhouette(string species)
     {
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
         {
             scratch.Reset();
-            var recipe = Recipe(species, (ulong)seed);
-            var tree = new TreeGenerator().Generate(recipe, new GenContext(scratch));
+            var (tree, details) = Grow(species, (ulong)seed, scratch);
             var levels = tree.Mesh.Levels;
             var first = levels[0];
+            var bush = species.StartsWith("bush", StringComparison.Ordinal);
             for (var l = 0; l < levels.Length; l++)
             {
-                var budget = recipe.Details.Of(l);
+                var budget = details.Of(bush && l > 0 ? 3 : l);
                 Assert.InRange(levels[l].Triangles, (int)(0.7 * budget) + 1, budget);
-                Assert.True(l == 0 || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
+                var shared = bush && l > 1 && ReferenceEquals(levels[l], levels[1]);
+                Assert.True(l == 0 || shared || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
                 for (var axis = 0; axis < 3; axis++)
                 {
                     var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax);
@@ -96,11 +129,13 @@ public sealed class TreeGeneratorTests
     // tip, so a twig moves with its limb; bark never flutters and every leaf card's tip does.
     [Theory]
     [MemberData(nameof(Species))]
+    [InlineData("bush")]
+    [InlineData("bush-low-poly")]
     public void Species_AnySeed_WindWeightsRiseFromTheTrunk(string species)
     {
         Gen.ULong.Sample(seed =>
         {
-            var tree = new TreeGenerator().Generate(Recipe(species, seed), new GenContext(new GenScratch(Scratch)));
+            var (tree, _) = Grow(species, seed, new GenScratch(Scratch));
             var nodes = tree.Skeleton.Nodes;
             foreach (var limb in tree.Skeleton.Limbs)
             {
@@ -129,8 +164,9 @@ public sealed class TreeGeneratorTests
                     }
                 }
 
-                // The trunk's foot does not sway.
-                var foot = level.Vertices.ToArray().Where(v => v.Position.Y < 0.01f).ToArray();
+                // The trunk's foot does not sway; a bush's lowest leaves may reach the ground, and do.
+                var bark = level.Submeshes[0];
+                var foot = level.Indices.Slice((int)bark.FirstIndex, (int)bark.IndexCount).ToArray().Select(i => level.Vertices[(int)i]).Where(v => v.Position.Y < 0.01f).ToArray();
                 Assert.NotEmpty(foot);
                 Assert.All(foot, v => Assert.Equal(0u, v.Color & 0xFF));
             }
@@ -206,6 +242,21 @@ public sealed class TreeGeneratorTests
         Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
     }
 
+    // A tree or a bush, and its budgets.
+    internal static (TreeBundle Tree, DetailBudgets Details) Grow(string species, ulong seed, GenScratch scratch)
+    {
+        var context = new GenContext(scratch);
+        if (species.StartsWith("bush", StringComparison.Ordinal))
+        {
+            var bush = BushSpecies.Shrub(Seed.From(seed));
+            bush = species == "bush-low-poly" ? bush with { Details = DetailBudgets.Bush with { LowPoly = true } } : bush;
+            return (new BushGenerator().Generate(bush, context), bush.Details);
+        }
+
+        var recipe = Recipe(species, seed);
+        return (new TreeGenerator().Generate(recipe, context), recipe.Details);
+    }
+
     internal static TreeRecipe Recipe(string species, ulong seed) => species switch
     {
         "broadleaf" => TreeSpecies.Broadleaf(Seed.From(seed)),
@@ -242,31 +293,58 @@ public sealed class TreeAllocationTests
     // plus their object headers and the bundle objects (about 1.5 KB). The least of a few runs is taken, because a GC
     // or tiered JIT can land in any one run and count several KB against this thread (once 9.5 KB on Linux CI); an
     // allocation the Generator makes recurs in every run.
-    [Fact]
-    public void Generate_WarmScratch_AllocatesOnlyItsOutput()
+    // Bushes and grass clumps are held to the same rule.
+    [Theory]
+    [InlineData("tree")]
+    [InlineData("bush")]
+    [InlineData("grass")]
+    public void Generate_WarmScratch_AllocatesOnlyItsOutput(string kind)
     {
         var context = new GenContext(new GenScratch(Scratch));
-        var recipe = TreeSpecies.Broadleaf(Seed.From(3));
-        var generator = new TreeGenerator();
-        _ = generator.Generate(recipe, context);
+        Func<long> generate = kind switch
+        {
+            "bush" => Measure(new BushGenerator(), BushSpecies.Shrub(Seed.From(3)), context, bush => Payload(bush.Skeleton, bush.Mesh)),
+            "grass" => Measure(new GrassGenerator(), GrassSpecies.Flowers(Seed.From(3)), context, clump => Payload(null, clump)),
+            _ => Measure(new TreeGenerator(), TreeSpecies.Broadleaf(Seed.From(3)), context, tree => Payload(tree.Skeleton, tree.Mesh)),
+        };
+        _ = generate();
         var (least, payload) = (long.MaxValue, 0L);
         for (var run = 0; run < 3; run++)
         {
             context.Scratch.Reset();
             var before = GC.GetAllocatedBytesForCurrentThread();
-            var tree = generator.Generate(recipe, context);
+            payload = generate();
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
-            payload = Payload(tree);
         }
 
         Assert.InRange(least, payload, payload + 4096);
     }
 
-    private static long Payload(TreeBundle tree)
+    // Runs the Generator and returns its output's payload; the payload is counted after the bytes are read, so the
+    // count allocates nothing that is measured.
+    private static Func<long> Measure<TRecipe, TOutput>(Generator<TRecipe, TOutput> generator, TRecipe recipe, GenContext context, Func<TOutput, long> payload)
+        where TRecipe : IRecipe
     {
-        var payload = (tree.Skeleton.Nodes.Length * 24L) + (tree.Skeleton.Limbs.Length * 24L) + (tree.Mesh.Physics.Capsules.Length * 28L);
-        foreach (var level in tree.Mesh.Levels)
+        TOutput? last = default;
+        return () =>
         {
+            last = generator.Generate(recipe, context);
+            return payload(last);
+        };
+    }
+
+    private static long Payload(TreeSkeleton? skeleton, MeshBundle mesh)
+    {
+        var payload = ((skeleton?.Nodes.Length ?? 0) * 24L) + ((skeleton?.Limbs.Length ?? 0) * 24L) + (mesh.Physics.Capsules.Length * 28L);
+        DetailLevel? previous = null;
+        foreach (var level in mesh.Levels)
+        {
+            if (ReferenceEquals(level, previous))
+            {
+                continue;
+            }
+
+            previous = level;
             payload += (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)
                 + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
         }
