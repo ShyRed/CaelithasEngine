@@ -1,0 +1,59 @@
+# M3 slices: flora, rocks and Scatter
+
+Status: planned · Slices 7 to 10 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+
+All four are headless: they live in `Procedural`, add to `CaelithasEngine.Procedural.Tests`, and register a Preview command (slice 6). Each Generator gets golden hashes per stage on Windows and Linux, a budget test per Detail Level, and a contact sheet of 16 Seeds in its pull request for review.
+
+### 7. Tree Generator
+
+- `TreeGenerator` from a `TreeRecipe`, as [flora-generators.md](../research/flora-generators.md) recommends:
+  - **Skeleton:** two builders behind one Generator: Weber–Penn for conifers, space colonisation for broadleaves (and bushes in slice 8). Both are written from the papers, because Blender's Sapling and Arbaro are GPL. Space colonisation stays deterministic with `DetMath`, a fixed iteration order and sums in index order.
+  - **Mesh:** branch tubes with parallel-transport frames and bark UVs that tile along the branch; leaf cards or clusters with the leaf material's atlas.
+  - **Detail Levels:** all four from the one skeleton, within the tree budgets (20,000, 6,000, 1,500 and 300 triangles by default), so silhouettes and bounds agree; plus the `ImpostorRequest`.
+  - **Wind weights** baked before any reduction, as one 4-byte word in a 32-byte foliage vertex: branch lever weight, phase, flutter and size. Trunk bend needs no per-vertex data. No pivot textures in M3.
+  - **Reduction:** Levels drop thin limbs, use 8, 6, 4 and 3 sides, and merge leaf cards with their area kept, so silhouettes and shadows agree.
+  - **Colliders:** capsules fitted to the skeleton, not the mesh: 4 to 6 on the trunk and up to 8 on limbs, in the bundle's `PhysicsDescription` (used from M4).
+- Species presets for the sample: a broadleaf, a conifer and a birch-like tree, each a Recipe in C#.
+- Measured:
+  - golden hashes for skeleton, each level and the wind data;
+  - every level within its budget and above 70% of it, each smaller than the last, and each level's projected area within 15% of Level 0's from six axes (1,000 Seeds per species, `Slow`);
+  - wind invariants: weight 0 at the root, rising along a limb, no flutter on bark;
+  - a pooled rebuild allocates nothing;
+  - generation time per tree in Release in Preview's report (targets: skeleton under 5 ms, meshing under 3 ms).
+- Depends on 4; uses slice 5's bark and leaf materials by Recipe, not by code.
+- [procedural.md](../design/procedural.md#building-blocks) names the wind word, the skeleton-fitted colliders and the area-kept leaf merge.
+- Research first: SpeedTree's wind and Unreal's Pivot Painter 2, which the write-up read only as summaries, to check the 4-byte word is enough.
+
+### 8. Bush and grass Generators
+
+- `BushGenerator` on the tree skeleton code: many stems from the ground, dense leaf clusters, two Detail Levels and an Impostor request.
+- `GrassGenerator`: a clump of blades with 7, 5 and 4 vertices per blade, then a card, with wind weight `t²` along the blade in the shader; plus flowers and small ground cover as variants. [rendering.md](../design/rendering.md#scatter-rendering) gains the blade levels. Its instances are visual-only and placed by GPU Scatter (slice 19).
+- Measured: golden hashes, budgets per level, generation time.
+- Depends on 7.
+- Research first: Ghost of Tsushima's grass (GDC 2021, read only as a summary); how many blades per clump keeps a meadow dense at 1M instances.
+
+### 9. Rock Generator
+
+- `RockGenerator` from a `RockRecipe`, as [rock-generators.md](../research/rock-generators.md) recommends:
+  - one signed distance field per rock, with shape classes Boulder, Slab, Pebble and Cliff Chunk; strata from a second Seed;
+  - meshed by surface nets, vertices snapped along the field's gradient, normals from the gradient;
+  - Detail Levels simplified from Level 0 by meshoptimizer with an absolute error (rock budgets 8,000, 2,400, 600 and 120 triangles, ours to tune);
+  - triplanar texturing, no UVs by default; vertex-colour masks for up-facing (moss), cavity and strata;
+  - a convex hull per rock as its collider.
+- Measured: golden hashes per shape class; every level closed and manifold (a property test); budgets; the same output on 1 and 8 threads.
+- Depends on 2 and 4.
+- Research first: see [rock-generators.md](../research/rock-generators.md); open is a pure convex hull in C# that is exact under `DetMath` rules.
+
+### 10. CPU Scatter
+
+- In `Procedural`: authoritative Scatter over a Surface, by hash-priority thinning (Matérn type II), with density, slope, altitude and biome masks, as [procedural.md](../design/procedural.md#scatter) designs it.
+- Pulled per Surface Chunk: a Node reads only its neighbourhood's inputs and recomputes the neighbours' candidates; nothing is stored.
+- Layers per kind (trees, bushes, rocks) with a minimum spacing each, and exclusion between layers (no rock inside a trunk).
+- Output per Surface Chunk: instance positions on the exact ground, orientation, scale and variant, ready to upload.
+- Measured:
+  - minimum spacing holds (a property test);
+  - shuffled Node order gives the same instances (order independence);
+  - golden hashes per Surface Chunk on both OSes;
+  - Scatter for one Surface Chunk allocates nothing and costs under 1 ms at forest density (Bench).
+- Depends on 2.
+- Research first: Horizon Zero Dawn's placement (Guerrilla, GDC 2017) and Ghost of Tsushima's; how far the neighbourhood must reach for a 3 m spacing on the finest Nodes.
