@@ -75,7 +75,7 @@ The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; 
 
 ### Scatter rendering
 
-Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) are written by a GPU compute pass per Surface Chunk from the same integer hash and the chunk's height and material tiles, regenerated when the chunk or rule changes; they never feed gameplay. Where the two must agree (grass suppressed under trees), a parity probe checks GPU against CPU. Wind phase is a per-instance position hash.
+Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) are written by a GPU compute pass per Surface Chunk from the same integer hash and the chunk's height and material tiles, regenerated when the chunk or rule changes; they never feed gameplay. Where the two must agree (grass suppressed under trees), a parity probe checks GPU against CPU. Wind phase is a per-instance position hash. Grass instances are Clumps whose levels are blades of 7, 5 and 4 vertices, then an opaque spiked card ([procedural-content.md](procedural-content.md#grass)).
 
 ### Materials
 

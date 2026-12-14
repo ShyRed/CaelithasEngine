@@ -68,7 +68,9 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         skeleton.Finish(recipe.Seed, recipe.Height);
         context.ThrowIfCancelled();
         var levels = new DetailLevel[MeshBundle.LevelCount];
-        TreeMesher.Build(skeleton, recipe, scratch, levels, context);
+        Span<TreeMesher.MeshLevel> plan = stackalloc TreeMesher.MeshLevel[MeshBundle.LevelCount];
+        TreeMesher.TreePlan(recipe.Details, plan);
+        TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context);
         var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
         var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero));
         return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
@@ -136,7 +138,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     }
 }
 
-/// <summary>What a <see cref="TreeGenerator"/> returns: the Mesh Bundle, the Tree Skeleton it was made from and the wind's stiffness.</summary>
+/// <summary>What a <see cref="TreeGenerator"/> or <see cref="BushGenerator"/> returns: the Mesh Bundle, the Tree Skeleton it was made from and the wind's stiffness.</summary>
 /// <remarks>
 /// In this bundle each vertex's <see cref="Core.Assets.MeshFileVertex.Color"/> is the Wind Word, not a colour: RGBA8
 /// unorm with R in the low byte, holding the branch lever weight, the phase, the flutter and the size. The renderer

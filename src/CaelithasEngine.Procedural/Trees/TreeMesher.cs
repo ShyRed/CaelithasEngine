@@ -8,7 +8,7 @@ using CaelithasEngine.Procedural.Meshes;
 namespace CaelithasEngine.Procedural.Trees;
 
 /// <summary>
-/// Meshes a finished Tree Skeleton into four Detail Levels by rule, never by simplifying: limb tubes with rotation-minimising
+/// Meshes a finished Tree Skeleton into Detail Levels by rule (four for a tree, two for a bush), never by simplifying: limb tubes with rotation-minimising
 /// frames and tiling bark, and leaf cards merged so every level casts Level 0's silhouette.
 /// </summary>
 /// <remarks>
@@ -81,44 +81,54 @@ internal ref struct TreeMesher
 
     private static ReadOnlySpan<byte> Strides => [1, 2, 3, 4];
 
-    private static float TubeShare(int level) => level == 3 ? 0.4f : level == 0 ? 0.35f : 0.3f;
-
-    private static float SwitchHeight(int level) => level switch
+    /// <summary>A tree's four levels: each its own budget and style, handing over at half, a quarter and a seventh of the screen's height, then to the Impostor.</summary>
+    public static void TreePlan(in DetailBudgets details, Span<MeshLevel> plan)
     {
-        0 => 0.5f,
-        1 => 0.25f,
-        2 => 0.14f,
-        _ => ImpostorRequest.DefaultSwitchScreenHeight,
-    };
+        for (var level = 0; level < MeshBundle.LevelCount; level++)
+        {
+            var share = level == 3 ? 0.4f : level == 0 ? 0.35f : 0.3f;
+            var switchHeight = level switch
+            {
+                0 => 0.5f,
+                1 => 0.25f,
+                2 => 0.14f,
+                _ => ImpostorRequest.DefaultSwitchScreenHeight,
+            };
+            plan[level] = new MeshLevel(details.Of(level), level, share, switchHeight);
+        }
+    }
 
-    /// <summary>The most vertices and indices a level of <paramref name="details"/> needs in a <see cref="MeshDraft"/>.</summary>
-    public static (int Vertices, int Indices) DraftSize(in DetailBudgets details)
+    /// <summary>The most vertices and indices a first level of <paramref name="budget"/> triangles needs in a <see cref="MeshDraft"/>.</summary>
+    public static (int Vertices, int Indices) DraftSize(int budget, bool lowPoly)
     {
-        var indices = 3 * details.Of(0);
-        return (details.LowPoly ? indices : (2 * details.Of(0)) + 64, indices);
+        var indices = 3 * budget;
+        return (lowPoly ? indices : (2 * budget) + 64, indices);
     }
 
     /// <summary>The wind word, RGBA8 unorm with R in the low byte: branch lever, phase, flutter and size.</summary>
     public static uint WindWord(float lever, float phase, float flutter, float size) =>
         Unorm8(lever) | (Unorm8(phase) << 8) | (Unorm8(flutter) << 16) | (Unorm8(size) << 24);
 
-    /// <summary>Builds the four levels into <paramref name="levels"/>, reusing one draft.</summary>
-    public static void Build(in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, Span<DetailLevel> levels, in GenContext context)
+    /// <summary>
+    /// Builds the levels of <paramref name="plan"/> into the same places of <paramref name="levels"/>, reusing one
+    /// draft; the first is the finest, whose leaf sites the others merge.
+    /// </summary>
+    public static void Build(in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context)
     {
         var mesher = new TreeMesher(skeleton, recipe, scratch);
-        var (vertices, indices) = DraftSize(recipe.Details);
+        var (vertices, indices) = DraftSize(plan[0].Budget, recipe.Details.LowPoly);
         var mesh = MeshDraft.Take(scratch, vertices, indices, maxParts: 2);
         Span<int> target = stackalloc int[3];
         Span<int> covered = stackalloc int[3];
-        for (var level = 0; level < MeshBundle.LevelCount; level++)
+        for (var level = 0; level < plan.Length; level++)
         {
             context.ThrowIfCancelled();
-            var budget = recipe.Details.Of(level);
-            var tubes = mesher.ChooseLimbs(level, budget);
+            var (budget, style) = (plan[level].Budget, plan[level].Style);
+            var tubes = mesher.ChooseLimbs(style, plan[level].TubeShare, budget);
             var cards = Math.Max(0, (budget - tubes) / 2);
             mesh.Clear();
             mesh.StartPart(TreeGenerator.BarkSlot);
-            mesher.AddTubes(ref mesh, level);
+            mesher.AddTubes(ref mesh, style);
             if (level == 0)
             {
                 mesher.PlaceLeaves(cards, scratch);
@@ -172,15 +182,15 @@ internal ref struct TreeMesher
                 mesh.Tangents();
             }
 
-            levels[level] = mesh.ToDetailLevel(error: 0, switchScreenHeight: SwitchHeight(level));
+            levels[level] = mesh.ToDetailLevel(error: 0, switchScreenHeight: plan[level].SwitchHeight);
         }
     }
 
     // Picks the limbs a level draws and their rings; returns their triangles. The trunk always fits: it loses rings
     // until it does.
-    private readonly int ChooseLimbs(int level, int budget)
+    private readonly int ChooseLimbs(int level, float tubeShare, int budget)
     {
-        var share = (int)(TubeShare(level) * budget);
+        var share = (int)(tubeShare * budget);
         var stride = Strides[level];
         _included.Clear();
         var trunk = _limbs[0];
@@ -607,6 +617,13 @@ internal ref struct TreeMesher
         x = (x | (x << 2)) & 0x0924_9249UL;
         return x;
     }
+
+    /// <summary>One Detail Level to build.</summary>
+    /// <param name="Budget">Its most triangles.</param>
+    /// <param name="Style">The tree level whose tube sides and ring stride it takes, 0 to 3.</param>
+    /// <param name="TubeShare">The share of the budget the limb tubes may take; leaf cards fill the rest.</param>
+    /// <param name="SwitchHeight">The share of the screen's height below which it hands over.</param>
+    public readonly record struct MeshLevel(int Budget, int Style, float TubeShare, float SwitchHeight);
 
     private struct Site
     {

@@ -2,6 +2,76 @@
   "schema": 1,
   "previews": [
     {
+      "out": "flora/birch.png",
+      "generator": "tree",
+      "generatorVersion": 1,
+      "recipe": "flora/birch.json",
+      "recipeKey": "bd79fec4548e0fd48a594221bdc5c2bf",
+      "hash": "48306e6cb93016fa0403283dbc246021",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/broadleaf.png",
+      "generator": "tree",
+      "generatorVersion": 1,
+      "recipe": "flora/broadleaf.json",
+      "recipeKey": "8bbb300780332e877cbfaf0559671faa",
+      "hash": "2675afb8d7952fdeed082d43bc6811b4",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/bush.png",
+      "generator": "bush",
+      "generatorVersion": 1,
+      "recipe": "flora/bush.json",
+      "recipeKey": "8f9b61d6d8f29e59c65b1a0af5f00056",
+      "hash": "c5b17adf6005408e8e40902c29197b42",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/conifer.png",
+      "generator": "tree",
+      "generatorVersion": 1,
+      "recipe": "flora/conifer.json",
+      "recipeKey": "63e0d1b8aa96440bc850d2ad512410a1",
+      "hash": "5e051171db5f4de94d1c11298349e06e",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/flowers.png",
+      "generator": "grass",
+      "generatorVersion": 1,
+      "recipe": "flora/flowers.json",
+      "recipeKey": "a54fbbf20c6aba67a4003bf4ef667b83",
+      "hash": "e1e94a3336b325e88274c5d97acabb38",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/ground-cover.png",
+      "generator": "grass",
+      "generatorVersion": 1,
+      "recipe": "flora/ground-cover.json",
+      "recipeKey": "1c7ff607d97aeb9e13f9fb65dabccd0e",
+      "hash": "b6aeee14e42a5925e20e1135e1ce29b2",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "flora/meadow.png",
+      "generator": "grass",
+      "generatorVersion": 1,
+      "recipe": "flora/meadow.json",
+      "recipeKey": "d49ed68cf0ec55dac19f93d3eeaf2e0e",
+      "hash": "124841c0b6da53cc33883c07a7662aae",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
       "out": "materials/bark.png",
       "generator": "material",
       "generatorVersion": 1,
@@ -60,6 +130,46 @@
       "hash": "effeba86c4e18faea053695af1bee59b",
       "seeds": "0..3",
       "sheet": "2x2"
+    },
+    {
+      "out": "rocks/boulder.png",
+      "generator": "rock",
+      "generatorVersion": 1,
+      "recipe": "rocks/boulder.json",
+      "recipeKey": "cc745bbe1bab0bbcb39f85b01b9efb9e",
+      "hash": "5be0548d003d9d37b251a8015ad9e32b",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "rocks/cliff-chunk.png",
+      "generator": "rock",
+      "generatorVersion": 1,
+      "recipe": "rocks/cliff-chunk.json",
+      "recipeKey": "2fba7827164f6f702d562cf6a04e1e33",
+      "hash": "a6a6c510388d7e5585c739f9be1812ff",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "rocks/pebble.png",
+      "generator": "rock",
+      "generatorVersion": 1,
+      "recipe": "rocks/pebble.json",
+      "recipeKey": "206b3551ec39061152b4f914d5db70d9",
+      "hash": "79dba08e6c43076d7a10090f707f3663",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "rocks/slab.png",
+      "generator": "rock",
+      "generatorVersion": 1,
+      "recipe": "rocks/slab.json",
+      "recipeKey": "da88d6d59151d4f5703ab2dfe48a330b",
+      "hash": "1dae72caa0e4493723f8eba28527390f",
+      "seeds": "0..15",
+      "sheet": "4x4"
     },
     {
       "out": "stand-in-rock.glb",

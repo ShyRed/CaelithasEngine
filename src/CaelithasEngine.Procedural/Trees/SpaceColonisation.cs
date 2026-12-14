@@ -15,6 +15,11 @@ namespace CaelithasEngine.Procedural.Trees;
 /// Deterministic by construction: points come from the Seed by index; a point's nearest node is updated only by new
 /// nodes, in index order, so ties keep the older node; pulls are summed in point order and nodes grow in index order.
 /// A point grid of cells at least as wide as the influence radius keeps the search local.
+/// <para>
+/// A bush grows the same way from several stems: they rise from one root, splayed outwards, before the crown pulls them,
+/// and the crown's points may keep out of its core so the leaves form a shell (Runions et al. grow shrubs from points
+/// near the envelope). Its trunk is a stub at the root, so every stem is a limb that sways.
+/// </para>
 /// </remarks>
 [Deterministic]
 internal static class SpaceColonisation
@@ -28,7 +33,13 @@ internal static class SpaceColonisation
     /// <summary>The most nodes and limbs the skeleton gets: a limb's first node repeats its parent's.</summary>
     public static (int Nodes, int Limbs) Capacity => (2 * MaxNodes, MaxNodes);
 
-    public static void Grow(ref SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch)
+    /// <summary>Grows the skeleton: a tree's trunk, or with <paramref name="stems"/> a bush's stems, then the crown.</summary>
+    /// <param name="skeleton">Receives the limbs.</param>
+    /// <param name="recipe">The crown, steps, pipe exponent and Seed.</param>
+    /// <param name="scratch">Working memory.</param>
+    /// <param name="stems">0 for a tree's trunk; otherwise how many stems rise from the root.</param>
+    /// <param name="shell">How far out of the crown's core its points lie, as a share of its radius: 0 fills it.</param>
+    public static void Grow(ref SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, int stems = 0, float shell = 0)
     {
         var height = recipe.Height;
         var step = recipe.SegmentLength;
@@ -47,9 +58,10 @@ internal static class SpaceColonisation
         var points = scratch.Take<Vector3>(recipe.AttractionPoints);
         var count = 0;
         var pointSeeds = seed.Derive("points");
-        for (var k = 0UL; count < points.Length && k < (ulong)points.Length * 4; k++)
+        var tries = (ulong)points.Length * (shell == 0 ? 4UL : 16UL);
+        for (var k = 0UL; count < points.Length && k < tries; k++)
         {
-            if (TreeMaths.InBall(pointSeeds.At(k), out var u))
+            if (TreeMaths.InBall(pointSeeds.At(k), out var u) && (shell == 0 || TreeMaths.Dot(u, u) >= shell * shell))
             {
                 points[count++] = new Vector3(centre.X + (u.X * half.X), centre.Y + (u.Y * half.Y), centre.Z + (u.Z * half.Z));
             }
@@ -60,22 +72,53 @@ internal static class SpaceColonisation
         var graph = new Graph(scratch);
         graph.Add(Vector3.Zero, -1);
 
-        // The trunk grows straight up to the crown, with a slight lean.
-        var lean = seed.Derive("lean");
-        var trunk = TreeMaths.Normalize(new Vector3(0.03f * TreeMaths.Signed(lean, 0), 1, 0.03f * TreeMaths.Signed(lean, 1)), Vector3.UnitY);
-        while (graph.Position[graph.Count - 1].Y < crownBase - (0.5f * step) && graph.Count < MaxNodes)
+        if (stems == 0)
         {
-            graph.Add(TreeMaths.AddScaled(graph.Position[graph.Count - 1], trunk, step), graph.Count - 1);
+            // The trunk grows straight up to the crown, with a slight lean.
+            var lean = seed.Derive("lean");
+            var trunk = TreeMaths.Normalize(new Vector3(0.03f * TreeMaths.Signed(lean, 0), 1, 0.03f * TreeMaths.Signed(lean, 1)), Vector3.UnitY);
+            while (graph.Position[graph.Count - 1].Y < crownBase - (0.5f * step) && graph.Count < MaxNodes)
+            {
+                graph.Add(TreeMaths.AddScaled(graph.Position[graph.Count - 1], trunk, step), graph.Count - 1);
+            }
+        }
+        else
+        {
+            // Each stem rises straight from the root for a quarter of the height, splayed out at its own angle.
+            var stemSeeds = seed.Derive("stems");
+            var run = Math.Max(1, (int)(0.25f * height / step));
+            for (var s = 0; s < stems; s++)
+            {
+                var stem = stemSeeds.At((ulong)s);
+                var turn = 2 * Math.PI * (s + 0.5 + (0.4 * TreeMaths.Signed(stem, 0))) / stems;
+                var splay = 0.45f + (0.25f * TreeMaths.Signed(stem, 1));
+                var outward = new Vector3((float)DetMath.Cos(turn), 0, (float)DetMath.Sin(turn));
+                var direction = TreeMaths.Normalize(TreeMaths.AddScaled(Vector3.UnitY, outward, splay), Vector3.UnitY);
+                var from = 0;
+                for (var k = 0; k < run && graph.Count < MaxNodes - 1; k++)
+                {
+                    graph.Add(TreeMaths.AddScaled(graph.Position[from], direction, step), from);
+                    from = graph.Count - 1;
+                }
+            }
         }
 
-        Colonise(ref graph, grid, points, scratch, recipe.KillDistance * step, influence, step, recipe.Tropism);
+        // A bush keeps one node for its stub.
+        Colonise(ref graph, grid, points, scratch, recipe.KillDistance * step, influence, step, recipe.Tropism, stems == 0 ? MaxNodes : MaxNodes - 1);
+        var stub = -1;
+        if (stems > 0)
+        {
+            stub = graph.Count;
+            graph.Add(new Vector3(0, 0.5f * step, 0), 0);
+        }
+
         var power = scratch.Take<double>(graph.Count);
         var radius = scratch.Take<float>(graph.Count);
         PipeRadii(graph, power, radius, recipe.PipeExponent, recipe.TrunkRadius);
-        ToLimbs(ref skeleton, graph, power, radius, scratch);
+        ToLimbs(ref skeleton, graph, power, radius, scratch, stub);
     }
 
-    private static void Colonise(ref Graph graph, in PointGrid grid, ReadOnlySpan<Vector3> points, GenScratch scratch, float kill, float influence, float step, float tropism)
+    private static void Colonise(ref Graph graph, in PointGrid grid, ReadOnlySpan<Vector3> points, GenScratch scratch, float kill, float influence, float step, float tropism, int limit)
     {
         var count = points.Length;
         var alive = scratch.Take<bool>(count);
@@ -153,7 +196,7 @@ internal static class SpaceColonisation
             // Every pulled node grows one step, in node order; pulls that cancel, or a step it already took, grow nothing.
             var grew = false;
             var existing = graph.Count;
-            for (var n = 0; n < existing && graph.Count < MaxNodes; n++)
+            for (var n = 0; n < existing && graph.Count < limit; n++)
             {
                 if (pulled[n] == 0)
                 {
@@ -217,8 +260,8 @@ internal static class SpaceColonisation
     }
 
     // Limbs: each node continues along its thickest child (the first on a tie); the others start limbs, queued so
-    // parents come first.
-    private static void ToLimbs(ref SkeletonDraft skeleton, in Graph graph, ReadOnlySpan<double> power, ReadOnlySpan<float> radius, GenScratch scratch)
+    // parents come first. A bush's root continues along its stub, so each stem starts a limb.
+    private static void ToLimbs(ref SkeletonDraft skeleton, in Graph graph, ReadOnlySpan<double> power, ReadOnlySpan<float> radius, GenScratch scratch, int stub)
     {
         var queueNode = scratch.Take<int>(graph.Count);
         var queueLimb = scratch.Take<int>(graph.Count);
@@ -240,6 +283,11 @@ internal static class SpaceColonisation
                     {
                         thickest = c;
                     }
+                }
+
+                if (n == 0 && stub >= 0)
+                {
+                    thickest = stub;
                 }
 
                 for (var c = graph.FirstChild[n]; c >= 0; c = graph.NextSibling[c])

@@ -82,7 +82,7 @@ Where research shows a better approach than a design doc, the slice named here u
 | 5 | Texture graph and material Generators | 12 tileable ops, bark, leaf, rock, moss, soil and grass maps, BC on the worker | 2 |
 | 6 | Preview tool | CLI, CPU rasteriser, stats, contact sheets, GLB, `--check` | 4, 5 (CLI starts at once) |
 | 7 | Tree Generator | Skeleton, tubes, leaf cards, four levels, wind weights, capsules | 4 |
-| 8 | Bush and grass Generators | Bushes on the tree code, grass clumps, flowers | 7 |
+| 8 | Bush and grass Generators | Done: bushes on the tree code with two levels and an Impostor, grass Clumps of 7, 5, 4-vertex blades and a card, flowers, ground cover | 7 |
 | 9 | Rock Generator | SDF shape classes, surface nets, simplified levels, hull | 2, 4 |
 | 10 | CPU Scatter | Matérn II thinning, masks, layers, pulled per Surface Chunk | 2 |
 | 11 | Instances and indirect draws | Done: instance buffers, mega-buffer, frustum cull, `drawIndirectCount` | 1b |
