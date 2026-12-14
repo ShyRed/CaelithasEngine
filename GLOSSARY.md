@@ -146,6 +146,10 @@ _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Shape Class**:
+The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
+_Avoid_: rock type, archetype, preset (that is a Shading Preset)
+
 **Texture Graph**:
 An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
 _Avoid_: shader graph, node graph (alone), substance

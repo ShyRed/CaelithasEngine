@@ -47,7 +47,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 
 ### Building blocks
 - **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient, fBm, ridged, domain warp and Worley F1/F2, each also periodic, are built; simplex waits for a Recipe. Counter-based (`pcg3d`/`pcg4d`), exact maths. A Slang copy runs on the GPU, checked by the **Float Twin** and the **Parity Probe** ([terrain.md](terrain.md#noise)); a test compares its constants with `NoiseConstants` bit for bit.
-- **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus `MeshDraft`'s pure ops on meshoptimizer: weld, normals, tangents, UVs, merge, bend, twist, simplify ([mesh-ops.md](../research/mesh-ops.md)).
+- **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus `MeshDraft`'s pure ops on meshoptimizer: weld, normals, tangents, UVs, merge, bend, twist, simplify, drop folds ([mesh-ops.md](../research/mesh-ops.md)). Rocks are built this way ([procedural-content.md](procedural-content.md#rocks)).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO). Graphs are C# values ([procedural-content.md](procedural-content.md#materials-and-textures)).
 - **Scatter**: see below.
