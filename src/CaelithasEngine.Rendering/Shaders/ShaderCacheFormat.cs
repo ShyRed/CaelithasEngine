@@ -15,10 +15,10 @@ namespace CaelithasEngine.Rendering.Shaders;
 //   compiled shader: version u16, SPIR-V (i32 length, bytes), entry point count u16, per entry point: name, stage u8,
 //     group size 3 x i32; binding count u16, per binding: set i32, binding i32, kind u8, count i32; push bytes i32
 //   permutation table: version u16, count i32, per request: module, entry point count u16 and names, define count u16
-//     and per define name and value
+//     and per define name and value, then the float mode u8
 internal static class ShaderCacheFormat
 {
-    private const ushort FormatVersion = 2;
+    private const ushort FormatVersion = 3;
 
     public static byte[] WriteIncludes(ShaderFiles files)
     {
@@ -152,6 +152,8 @@ internal static class ShaderCacheFormat
                 writer.Text(define.Name);
                 writer.Text(define.Value);
             }
+
+            writer.U8((byte)request.Floats);
         }
 
         return writer.ToArray();
@@ -201,9 +203,14 @@ internal static class ShaderCacheFormat
                 defines.Add(new ShaderDefine(name, value));
             }
 
+            if (!reader.U8(out var floats) || floats > (byte)ShaderFloats.PreciseKeepDenormals)
+            {
+                return false;
+            }
+
             try
             {
-                result.Add(new ShaderRequest(module, entryPoints) { Defines = defines.MoveToImmutable() });
+                result.Add(new ShaderRequest(module, entryPoints) { Defines = defines.MoveToImmutable(), Floats = (ShaderFloats)floats });
             }
             catch (ArgumentException)
             {

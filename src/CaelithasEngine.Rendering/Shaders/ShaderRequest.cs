@@ -8,6 +8,23 @@ namespace CaelithasEngine.Rendering.Shaders;
 /// <param name="Value">The macro's text; <c>1</c> for a flag.</param>
 public readonly record struct ShaderDefine(string Name, string Value);
 
+/// <summary>How Slang may treat a shader's float arithmetic.</summary>
+public enum ShaderFloats
+{
+    /// <summary>Slang's default: the driver may fuse a multiply and an add, reassociate and flush denormals.</summary>
+    Default,
+
+    /// <summary>
+    /// <c>-fp-mode precise</c>: every float add, subtract, multiply and negate carries <c>NoContraction</c>, so no
+    /// driver fuses or reorders it. For code that must match a CPU twin bit for bit, such as noise.
+    /// </summary>
+    Precise,
+
+    /// <summary><see cref="Precise"/>, and 32-bit denormals preserved (the <c>DenormPreserve</c> execution mode). Only for a
+    /// device that reports <c>shaderDenormPreserveFloat32</c>.</summary>
+    PreciseKeepDenormals,
+}
+
 /// <summary>One shader permutation to compile: a Slang module, its entry points and its defines.</summary>
 /// <remarks>
 /// Defines are kept sorted by name, so two requests that list the same defines in another order are equal and share a
@@ -57,10 +74,13 @@ public sealed class ShaderRequest : IEquatable<ShaderRequest>
         init => _defines = Sorted(value);
     }
 
+    /// <summary>How Slang may treat float arithmetic; <see cref="ShaderFloats.Default"/> unless set.</summary>
+    public ShaderFloats Floats { get; init; }
+
     /// <inheritdoc/>
     public bool Equals(ShaderRequest? other) =>
         other is not null && Module == other.Module && EntryPoints.AsSpan().SequenceEqual(other.EntryPoints.AsSpan())
-        && _defines.AsSpan().SequenceEqual(other._defines.AsSpan());
+        && _defines.AsSpan().SequenceEqual(other._defines.AsSpan()) && Floats == other.Floats;
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as ShaderRequest);
@@ -70,6 +90,7 @@ public sealed class ShaderRequest : IEquatable<ShaderRequest>
     {
         var hash = new HashCode();
         hash.Add(Module);
+        hash.Add(Floats);
         foreach (var entryPoint in EntryPoints)
         {
             hash.Add(entryPoint);
@@ -83,11 +104,13 @@ public sealed class ShaderRequest : IEquatable<ShaderRequest>
         return hash.ToHashCode();
     }
 
-    /// <summary>Reads as <c>shaders/triangle.slang (vs, fs) ALPHA_TEST=1</c>, for log messages.</summary>
+    /// <summary>Reads as <c>shaders/triangle.slang (vs, fs) ALPHA_TEST=1</c>, for log messages, with the float mode
+    /// after the defines unless it is the default.</summary>
     public override string ToString()
     {
         var defines = string.Join(' ', _defines.Select(define => $"{define.Name}={define.Value}"));
-        return $"{Module} ({string.Join(", ", EntryPoints)}){(defines.Length > 0 ? " " : "")}{defines}";
+        var floats = Floats == ShaderFloats.Default ? "" : $" [{Floats}]";
+        return $"{Module} ({string.Join(", ", EntryPoints)}){(defines.Length > 0 ? " " : "")}{defines}{floats}";
     }
 
     private static ImmutableArray<ShaderDefine> Sorted(ImmutableArray<ShaderDefine> defines)

@@ -23,6 +23,8 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 
 Slang reads every file through our `ISlangFileSystem`, which serves the Asset sources (first match wins) and records each file with its content, line endings normalised to `\n`, and each file it looked for that no source had, such as its probe for a precompiled `.slang-module`. Both lists form the key, so editing a file or adding one that would shadow another compiles again. A source that throws (a locked file, a name that matches only by ignoring case) fails that one shader. The Slang version in the key is the pinned `Ahwoo.BRUTAL.Slang.Native` package version, baked in at build, so a warm start never loads Slang's native library. Entry points need a `[shader("…")]` attribute. A failed shader is not an exception: it returns Slang's diagnostics, logs one warning and is not cached, so a fixed file compiles next time.
 
+A request's `Floats` (`ShaderFloats`) asks for precise floats, for kernels the CPU must match ([gpu-noise.md](../research/gpu-noise.md) section 7). The pinned Slang 2026.7 ignores its precise mode, so `SpirvFloats` then decorates every float arithmetic result with `NoContraction` itself; `PreciseKeepDenormals` also asks for `DenormPreserve`, only for devices that report it.
+
 ## Permutations
 
 Each permutation that compiled is recorded. `SavePermutations` stores the table in the Asset Cache at a clean exit; the next run's `Prewarm` compiles or reads every recorded permutation at load, before the first Frame, so the render graph can build their pipelines up front. The table holds shader requests only; pipeline state (formats, blend, depth) joins it later (open question).

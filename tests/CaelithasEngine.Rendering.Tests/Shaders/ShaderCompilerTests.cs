@@ -72,6 +72,7 @@ public sealed class ShaderCompilerTests : IDisposable
             new(Triangle, "vs", "fs"),
             new(Triangle, "vs", "fs") { Defines = [new("RED", "1")] },
             new(Triangle, "fs"),
+            new(Triangle, "vs", "fs") { Floats = ShaderFloats.Precise },
         ];
         var first = Compiler(workers: 2).CompileAll(requests);
 
@@ -81,8 +82,9 @@ public sealed class ShaderCompilerTests : IDisposable
         Assert.Equal(requests, warm.Select(shader => shader.Request));
         Assert.All(warm, shader => Assert.True(shader.FromCache));
         Assert.Equal(first.Select(shader => shader.Spirv.ToArray()), warm.Select(shader => shader.Spirv.ToArray()));
-        Assert.Equal(new ShaderCompilerStats { CacheHits = 3 }, later.Stats);
+        Assert.Equal(new ShaderCompilerStats { CacheHits = 4 }, later.Stats);
         Assert.NotEqual(warm[0].Spirv.ToArray(), warm[1].Spirv.ToArray());
+        Assert.NotEqual(warm[0].Spirv.ToArray(), warm[3].Spirv.ToArray());
     }
 
     public enum Edit
