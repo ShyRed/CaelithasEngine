@@ -91,9 +91,11 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         // MaxRawShare times Level 0's budget, the cells grow to fit and the grid is sampled again. A handle as thin as
         // a cell can leave an edge on four quads: then the grid moves by a fraction of a cell and meshes again, and
         // from the third grid on the field is calmed, as detail finer than the cells is what makes such handles.
-        Span<Vector3> positions;
-        Span<int> indices;
-        Span<Corner> edges;
+        // A retry reuses the last attempt's buffers and takes larger ones only when it needs them, as the scratch cannot
+        // give memory back.
+        Span<Vector3> positions, positionBuffer = default;
+        Span<int> indices, indexBuffer = default, parent = default, counts = default;
+        Span<Corner> edges = default;
         for (int attempt = 0, coarser = 0; ;)
         {
             if (attempt >= 2)
@@ -114,11 +116,23 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
                 continue;
             }
 
-            positions = scratch.Take<Vector3>(vertexCount);
-            indices = scratch.Take<int>(triangleCount * 3);
-            edges = scratch.Take<Corner>(triangleCount * 3);
+            if (positionBuffer.Length < vertexCount)
+            {
+                positionBuffer = scratch.Take<Vector3>(vertexCount);
+                parent = scratch.Take<int>(vertexCount);
+                counts = scratch.Take<int>(vertexCount);
+            }
+
+            if (indexBuffer.Length < triangleCount * 3)
+            {
+                indexBuffer = scratch.Take<int>(triangleCount * 3);
+                edges = scratch.Take<Corner>(triangleCount * 3);
+            }
+
+            positions = positionBuffer[..vertexCount];
+            indices = indexBuffer[..(triangleCount * 3)];
             SurfaceNets.Mesh(samples, grid.X, grid.Y, grid.Z, table, masks, origin, cell, first, positions, indices);
-            var (kept, keptIndices) = SurfaceNets.KeepLargest(positions, indices, scratch.Take<int>(vertexCount), scratch.Take<int>(vertexCount));
+            var (kept, keptIndices) = SurfaceNets.KeepLargest(positions, indices, parent[..vertexCount], counts[..vertexCount]);
             positions = positions[..kept];
             indices = indices[..keptIndices];
             if (IsClosed(MemoryMarshal.Cast<int, uint>(indices), edges))
@@ -194,8 +208,8 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
     }
 
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed:
-    // otherwise tries 90% and 80% of the budget, then takes the convex hull of the source with at most budget / 2 + 2
-    // vertices, which is closed and within the budget. Returns the error.
+    // otherwise tries 90% and 80% of the budget, then takes the convex hull of at most budget / 2 + 2 of the source's
+    // vertices, which is closed, within the budget and inside the collider. Returns the error.
     private static float Reduce(in MeshDraft source, ref MeshDraft destination, int budget, float maxError, Span<Corner> edges, GenScratch scratch, RockField field, double cell)
     {
         for (var tenths = 10; tenths >= 8; tenths--)
@@ -211,7 +225,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         var points = Positions(source, scratch);
         var hull = scratch.Take<Vector3>(Math.Min(PhysicsDescription.MaxHullPoints, (budget / 2) + 2));
         var triangles = scratch.Take<int>(3 * ((2 * hull.Length) - 4));
-        var (vertices, count) = ConvexHull.Build(points, hull, scratch, triangles);
+        var (vertices, count) = ConvexHull.Build(points, hull, scratch, triangles, hold: false);
         destination.Clear();
         for (var v = 0; v < vertices; v++)
         {
@@ -225,20 +239,24 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
 
         Surface(field, ref destination, cell, snap: false);
 
-        // The hull holds the source, so its error is at most the farthest it reaches past any source vertex.
+        // The hull lies inside the source's own hull, so its error is the farthest a source vertex lies past a face.
         var error = 0f;
-        foreach (var p in hull[..vertices])
+        for (var t = 0; t < count; t += 3)
         {
-            var nearest = float.MaxValue;
-            foreach (var q in points)
+            var (a, b, c) = (hull[triangles[t]], hull[triangles[t + 1]], hull[triangles[t + 2]]);
+            var normal = Vector3.Cross(b - a, c - a);
+            var length = normal.Length();
+            if (length > 0)
             {
-                nearest = Math.Min(nearest, Vector3.DistanceSquared(p, q));
+                normal /= length;
+                foreach (var q in points)
+                {
+                    error = Math.Max(error, Vector3.Dot(normal, q - a));
+                }
             }
-
-            error = Math.Max(error, nearest);
         }
 
-        return MathF.Sqrt(error);
+        return error;
     }
 
     // Whether the mesh is closed and manifold: no triangle repeats a vertex, every directed edge appears once and its

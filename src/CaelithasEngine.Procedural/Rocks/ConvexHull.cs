@@ -6,8 +6,8 @@ using CaelithasEngine.Core.Generation;
 namespace CaelithasEngine.Procedural.Rocks;
 
 /// <summary>
-/// A convex hull of at most a set number of points that holds every input point: an exact incremental hull on
-/// 16-bit integer coordinates, farthest point first, then grown about its centre until nothing lies outside.
+/// A convex hull of at most a set number of points: an exact incremental hull on 16-bit integer coordinates, farthest
+/// point first, then either grown about its centre until it holds every input point or left on the input points.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -15,8 +15,9 @@ namespace CaelithasEngine.Procedural.Rocks;
 /// 64-bit integer determinant: no tolerance, no merged facets, and the same answer on every machine
 /// (docs/research/rock-generators.md, section 6). Coplanar points count as inside. Each step adds the point farthest
 /// outside a face, as Quickhull and Melax's vertex-limited hull do, and stops once the hull has the most vertices
-/// allowed. A stopped hull leaves points outside, so it is then scaled about the mean of its vertices by the least
-/// factor that brings every input point inside, plus 10 ppm for rounding.
+/// allowed. A stopped hull leaves points outside. A hull that must hold them is scaled about the mean of its vertices by
+/// the least factor that brings every input point inside, plus 10 ppm for rounding; one that need not keeps the input
+/// points it chose, so it lies inside the true hull.
 /// </para>
 /// <para>Working memory comes from the scratch; the result is written into the caller's span.</para>
 /// </remarks>
@@ -26,6 +27,9 @@ internal static class ConvexHull
     private const double Steps = 65_535;
     private const double Margin = 1e-5;
 
+    // An owner for a point whose face died while the faces were compacted.
+    private const int Orphan = -2;
+
     /// <summary>Builds the hull.</summary>
     /// <param name="points">The points; at least four not in one plane.</param>
     /// <param name="hull">Receives the hull's vertices; its length is the most it may have, at least 4.</param>
@@ -34,9 +38,12 @@ internal static class ConvexHull
     /// Receives the hull's triangles, counter-clockwise seen from outside, as indices into <paramref name="hull"/>:
     /// three per face, at most <c>3 (2 h − 4)</c> for <c>h</c> vertices. Empty to skip them.
     /// </param>
+    /// <param name="hold">
+    /// Whether to grow the hull until it holds every point, for a collider; otherwise its vertices are input points.
+    /// </param>
     /// <returns>How many vertices and triangle indices were written.</returns>
     /// <exception cref="InvalidOperationException">The points are all in one plane.</exception>
-    public static (int Vertices, int Indices) Build(ReadOnlySpan<Vector3> points, Span<Vector3> hull, GenScratch scratch, Span<int> triangles = default)
+    public static (int Vertices, int Indices) Build(ReadOnlySpan<Vector3> points, Span<Vector3> hull, GenScratch scratch, Span<int> triangles = default, bool hold = true)
     {
         var n = points.Length;
         var min = new Vector3(float.MaxValue);
@@ -60,9 +67,11 @@ internal static class ConvexHull
             q[i] = new Long3(Snap(points[i].X, min.X, scale), Snap(points[i].Y, min.Y, scale), Snap(points[i].Z, min.Z, scale));
         }
 
-        // Faces live in one growing list; a dead face is never reused, so indices stay valid. A step adds one face per
-        // horizon edge, and the horizon is a cycle through at most every hull vertex.
+        // Faces live in one growing list. A step adds one face per horizon edge, and the horizon is a cycle through at
+        // most every hull vertex. A step can swallow earlier vertices, so the steps are bounded by the points, not the
+        // hull: when the list is full, the live faces move to its front in order, which leaves the result unchanged.
         var faces = scratch.Take<Face>(4 + (hull.Length * hull.Length));
+        var remap = scratch.Take<int>(faces.Length);
         var owner = scratch.Take<int>(n);
         var distance = scratch.Take<double>(n);
         var visible = scratch.Take<int>(4 * hull.Length);
@@ -122,6 +131,11 @@ internal static class ConvexHull
                 faces[visible[v]].Alive = false;
             }
 
+            if (faceCount + horizonCount > faces.Length)
+            {
+                faceCount = Compact(faces[..faceCount], owner, remap);
+            }
+
             var firstNew = faceCount;
             for (var h = 0; h < horizonCount; h++)
             {
@@ -131,7 +145,7 @@ internal static class ConvexHull
             owner[far] = -1;
             for (var i = 0; i < n; i++)
             {
-                if (owner[i] >= 0 && !faces[owner[i]].Alive)
+                if (owner[i] == Orphan || (owner[i] >= 0 && !faces[owner[i]].Alive))
                 {
                     owner[i] = -1;
                     Assign(q, faces, firstNew, faceCount, i, owner, distance);
@@ -158,7 +172,7 @@ internal static class ConvexHull
 
         // The least scale about the centre that holds every point, measured on the unsnapped grid coordinates.
         var grow = 1.0;
-        for (var f = 0; f < faceCount; f++)
+        for (var f = 0; hold && f < faceCount; f++)
         {
             ref readonly var face = ref faces[f];
             if (!face.Alive)
@@ -195,6 +209,16 @@ internal static class ConvexHull
                     triangles[indexCount++] = owner[faces[f].C];
                 }
             }
+        }
+
+        if (!hold)
+        {
+            for (var k = 0; k < count; k++)
+            {
+                hull[k] = points[seen[k]];
+            }
+
+            return (count, indexCount);
         }
 
         grow *= 1 + Margin;
@@ -303,6 +327,31 @@ internal static class ConvexHull
         }
 
         return false;
+    }
+
+    // Moves the live faces to the front in order and renumbers the owners; a point whose face died becomes an orphan,
+    // to assign to the new faces. Returns the live faces' count.
+    private static int Compact(Span<Face> faces, Span<int> owner, Span<int> remap)
+    {
+        var live = 0;
+        for (var f = 0; f < faces.Length; f++)
+        {
+            remap[f] = faces[f].Alive ? live : Orphan;
+            if (faces[f].Alive)
+            {
+                faces[live++] = faces[f];
+            }
+        }
+
+        for (var i = 0; i < owner.Length; i++)
+        {
+            if (owner[i] >= 0)
+            {
+                owner[i] = remap[owner[i]];
+            }
+        }
+
+        return live;
     }
 
     // Marks each live face's vertices in seen (1) and counts them.

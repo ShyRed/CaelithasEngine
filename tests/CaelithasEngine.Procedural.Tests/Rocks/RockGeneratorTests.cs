@@ -64,11 +64,16 @@ public sealed class RockGeneratorTests
         }, iter: 24);
     }
 
-    // The collider holds the rock: every vertex of every level lies inside the convex hull of its points.
+    // The collider holds the rock: every vertex of every level lies inside the convex hull of its points. The first
+    // recipe is a low-poly Pebble whose 4-triangle Level 3 falls back to a hull of Level 0's points.
     [Fact]
     public void AnyRecipe_HullHoldsEveryLevel()
     {
-        Recipes.Sample(recipe =>
+        var pebble = RockRecipe.From(RockShape.Pebble, Seed.From(0x32fbdd)) with { Roughness = 0, Strata = 11, StrataSeed = Seed.From(0xf27b278d901af2e3) };
+        Holds(pebble with { Details = pebble.Details with { LowPoly = true } });
+        Recipes.Sample(Holds, iter: 12);
+
+        static void Holds(RockRecipe recipe)
         {
             var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
             var hull = bundle.Physics.Hulls[0].Points;
@@ -87,7 +92,7 @@ public sealed class RockGeneratorTests
 
             // The mass is that of rock filling between a fifth and one and a half times its box.
             Assert.InRange(bundle.Physics.Mass, 0.2f * Box(recipe) * recipe.Density, 1.5f * Box(recipe) * recipe.Density);
-        }, iter: 12);
+        }
     }
 
     // 1,000 Seeds over the four Shape Classes: every level within its budget, closed and manifold, each smaller than the
