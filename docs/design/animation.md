@@ -57,9 +57,9 @@ Foot probes run at most once per foot per frame through a Physics ray query, smo
 
 ### Procedural locomotion for generated creatures
 
-The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
+The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures-vehicles-buildings)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
 
-At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved with two-bone or FABRIK and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-and-mounts)); leg motion is visual only.
+At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved with two-bone or FABRIK and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
 
 ### Vehicles and machines
 
@@ -84,7 +84,7 @@ The level is chosen from the largest screen size across all **Views** (splitscre
 ### Networking
 
 - Not replicated: poses, bones, gait phase, IK. Replicated: explicit Montage ids (e.g. "reload", "mount") with a start time on the shared clock, on `Events`; a late joiner gets the active Montage and its offset.
-- Remote entities animate from the interpolated state at the render clock ([networking.md](networking.md#interpolation)), so feet and Vehicles match drawn positions.
+- Remote entities animate from the interpolated state at the render clock ([networking.md](networking.md#interpolation-and-extrapolation)), so feet and Vehicles match drawn positions.
 - Hitbox poses: the Authority evaluates only entities with bone-bound hit shapes at tick rate from the same replicated inputs, and stores bone transforms in the 500 ms history ([networking.md](networking.md#lag-compensation)). Client poses never decide a hit.
 
 ### Rendering side
