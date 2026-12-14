@@ -22,5 +22,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CaelithasEngine.Fuzz" />
+    <!-- Preview's GLB round trip reads its files back through the glTF reader and importer. -->
+    <InternalsVisibleTo Include="CaelithasEngine.Preview.Tests" />
   </ItemGroup>
 </Project>

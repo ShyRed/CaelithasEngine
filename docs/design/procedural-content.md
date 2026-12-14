@@ -1,14 +1,33 @@
 # Procedural content: Scatter, Detail Levels, trees and materials
 
-Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
+Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
 
-How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce materials.
+How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce rocks and materials.
 
 ## Scatter
-Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope and biome masks. It is order-independent and pulled: a tile reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
+Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope, altitude and, once terrain has biomes, biome masks. It is order-independent and pulled: a Node reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
 
 - **CPU Scatter is authoritative** for anything with collision or gameplay meaning (trees, rocks, bushes that block, harvestables). Rendering draws those instances from the CPU result, uploaded per Surface Chunk ([rendering.md](rendering.md)).
 - **GPU Scatter is for visual-only instances** (grass, flowers, small debris, ground cover). It uses the same integer hash, so it is stable, but never feeds gameplay. Where it must match the CPU (grass suppressed under trees), a parity probe checks.
+
+### CPU Scatter
+
+`ScatterGenerator` turns a `ScatterRecipe` (Seed, the Surface's radius, up to eight `ScatterLayer`s) into a `SurfaceScatter`. Its `Place(ScatterGround, ScatterChunk)` places one Node from the 3 × 3 Surface Chunks around it, into a buffer the caller reuses; it allocates nothing ([research](../research/cpu-scatter.md#8-design-and-results-slice-10)).
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Node | The coarsest level with a mean Node side of at most 128 m: level 17, 76 m, on Earth | A Surface Chunk's own Node; the 3 × 3 around it hold every neighbour |
+| Lattice | One candidate per cell of a lattice per face and layer; cells sized so the spacing is at most 2 of the smallest cells | A neighbour lies within 2 cells along each axis: a 5 × 5 window, as in Wei 2008 |
+| Hash | `Seed.At` of the cell on its own face: offset (2 × 20 bits), priority (12 bits, ties to the larger cell), density roll (12 bits); a second `Seed.At` for variant, turn and scale | Any Node recomputes any candidate; the spike's GPU twin matched it bit for bit |
+| Distances | Fixed point: whole cells plus 2^-20 offsets, as 64-bit integers; a clearance across two layers' lattices squares in 128 bits | Two Nodes comparing one pair get one answer, across face edges too; a fine layer clearing a coarse one by many cells passes 2^63 squared, so a GPU twin of clearance needs 128-bit arithmetic too |
+| Face edges | A cell past an edge folds onto the next face, an isometry of the lattice; the offset turns with it | Exact, and no table per edge |
+| Cube corners | Within the spacing and clearances of a corner, only its lowest-numbered face keeps candidates | Two other faces' lattices can overstate a distance around the corner; no violation was found without the rule, but it is proven |
+| Spacing | Per Node, from the lattice's smallest stretch around it; a pair takes the larger radius of its two Nodes | Holds in metres everywhere, measured on the reference sphere |
+| Masks | Density per Node by cell area; altitude and slope on the candidate's own Node's triangles, in float adds and multiplies | Candidates per m² equal everywhere; a GPU twin can match |
+| Layers | In order; a layer keeps its clearance from earlier layers' instances; an excluded survivor still suppresses its own layer | The reach stays clearance plus one spacing, not a chain |
+| Output | 16 B `ScatterInstance` from the Node's middle ground point, on the triangles the renderer draws: variant (6 bits), turn (10 bits) about the Node's up axis, scale (half) | The spike's 16 B layout |
+
+Spacing caps density at about 1/(π · spacing²): 3 m trees reach 377 a hectare mid-face. The lattice is anisotropic near face edges and corners, so a saturated layer is up to 1.8 times sparser there (250 and 208 a hectare). An anisotropic spacing per Node would even it out.
 
 **Spike result (M3 slice 1b):** placement per Surface Chunk in compute with `Seed.At` in 64-bit integers and only `precise` float adds and multiplies gave its C# twin's bits for every candidate compared (RTX 5090, lavapipe), so the parity probe can demand equality and GPU grass can recompute the CPU's trees. On the 5090 it took 0.05 ms per 1M candidates; culling into indirect draws per species and Detail Level stayed under 0.03 ms at 10M. Instances take 16 B relative to their chunk, under a hi/lo chunk offset. Drawing dominates: a forest walk of 0.82M instances drew 11.3M proxy triangles in 0.78 ms, about 5.5 ms on an RTX 4060, without shadows, leaf cards or wind. Details: [gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14).
 
@@ -39,6 +58,16 @@ A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecip
 - **Wind Word:** 4 bytes per vertex in `MeshFileVertex.Color`: branch lever, phase, flutter, size ([flora-wind.md](../research/flora-wind.md)). Trunk bend comes from height and `TreeBundle.WindStiffness`, so it needs no vertex data. The renderer packs it into its foliage vertex.
 - **Colliders** come from the skeleton, not the mesh (`TreeColliders`: none, trunk, or trunk plus up to 8 limbs), so they do not change with the level.
 - **Cost:** 20 to 25 ms per tree on one worker thread, about half of it in `MeshDraft.ToDetailLevel`. It allocates only its output.
+
+## Rocks
+`RockGenerator` turns a `RockRecipe` into a Mesh Bundle from one signed distance field ([rock-generators.md](../research/rock-generators.md)).
+
+- **Shape Classes** (`RockShape`): Boulder (about 1 m, rounded, a few fractures), Slab (flat, sharp-edged, strata), Pebble (a hand across) and Cliff Chunk (about 4 m, many fractures, tilted strata). Each is a rounded box blended towards an ellipsoid, moved by fBm, chipped by planar cuts and grooved by strata from the Recipe's second Seed.
+- **Mesher:** surface nets with one vertex per surface patch in a cell, so ambiguous cell faces stay manifold, on a grid sized for about 1.3 times Level 0's budget. Level 0's vertices are then moved onto the surface along the field's gradient, and normals come from the gradient.
+- **Levels:** all simplified from Level 0 with an absolute error. Folds the simplifier leaves are dropped, and every level is checked closed and manifold. A raw mesh that fails is meshed again on a shifted grid, calmer from the third try. A level that fails is simplified to a smaller budget, and last replaced by a convex hull within its budget.
+- **Budgets:** Boulder and Slab 8,000, 2,400, 600 and 120 triangles; Pebble 400, 150, 50 and 20; Cliff Chunk 12,000, 3,600, 900 and 180. They take about 1 KiB of scratch per triangle of Level 0's budget, 13 MiB at most for a cliff chunk.
+- **Surface:** no UVs, shaded triplanar. The vertex colour holds masks: up-facing (moss), cavity and strata band.
+- **Physics:** one convex hull of at most 64 points, exact on a 16-bit grid and grown to hold every level, and the mass from Level 0's volume and the Recipe's density. Rocks over 2 m ask for an Impostor.
 
 ## Materials and textures
 A material Generator (`MaterialGenerator`) runs a Texture Graph from its `MaterialRecipe` and returns a Material Bundle of linear float maps: albedo with alpha, a two-channel normal, height (for parallax occlusion mapping), and occlusion, roughness and metallic packed in glTF order. Sizes are powers of two at a resolution Detail Level (default 1024, 512, 256, 64). Templates cover bark, leaf, rock, moss, soil and grass. Materials are shading-preset neutral ([rendering.md](rendering.md)).

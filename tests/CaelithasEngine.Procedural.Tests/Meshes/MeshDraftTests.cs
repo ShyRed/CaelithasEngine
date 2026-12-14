@@ -148,6 +148,27 @@ public sealed class MeshDraftTests
         }, iter: 200);
     }
 
+    // Two triangles on the same vertices that face opposite ways are a fold, and both go; others on those vertices that
+    // face the same way are not, and stay. The rest of the mesh keeps its order.
+    [Fact]
+    public void DropFolds_FoldAndRepeat_DropsOnlyTheFold()
+    {
+        var scratch = new GenScratch(8 << 20);
+        var mesh = NoisySphere.Take(scratch, 4, seed: 3, spare: 12);
+        mesh.Weld();
+        var before = mesh.Indices.ToArray();
+        var (a, b, c) = (0, mesh.VertexCount / 2, mesh.VertexCount - 1);
+        mesh.AddTriangle(a, b, c);
+        mesh.AddTriangle(b, c, a);
+        mesh.AddTriangle(c, a, b);
+        mesh.AddTriangle(b, a, c);
+
+        var dropped = mesh.DropFolds();
+
+        Assert.Equal(2, dropped);
+        Assert.Equal([.. before, (uint)b, (uint)c, (uint)a, (uint)c, (uint)a, (uint)b], mesh.Indices.ToArray());
+    }
+
     [Fact]
     public void Tangents_FixedMesh_AreUnitOrthogonalAndFollowU()
     {

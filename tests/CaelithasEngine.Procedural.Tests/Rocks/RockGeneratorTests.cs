@@ -1,0 +1,273 @@
+using System.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Rocks;
+using CsCheck;
+
+namespace CaelithasEngine.Procedural.Tests.Rocks;
+
+public sealed class RockGeneratorTests
+{
+    private const int Scratch = 16 << 20; // the Generation Scheduler's default
+
+    // Each Shape Class's levels and physics are pinned, so a change in the field, the mesher, meshoptimizer or the hull
+    // is versioned.
+    [Theory]
+    [InlineData(RockShape.Boulder, "level0", "19b18819336583730f19e17f32eb1acd")]
+    [InlineData(RockShape.Boulder, "level1", "9f28a09e8f843e5d4de8c691bae3579e")]
+    [InlineData(RockShape.Boulder, "level2", "e79c8f61432c3ac7831a5d6c5f74cf29")]
+    [InlineData(RockShape.Boulder, "level3", "2b6d6ee4f8c229c840daebda70a80ef4")]
+    [InlineData(RockShape.Boulder, "physics", "0133c62e39c0a1b2d416a8736af7c459")]
+    [InlineData(RockShape.Slab, "level0", "e2d37d5d6417d7abc8a252a719dadf73")]
+    [InlineData(RockShape.Slab, "level1", "b35b2fade287aceaa021f0f84d192656")]
+    [InlineData(RockShape.Slab, "level2", "20d6386880d710bbb60b0cbcc860f83b")]
+    [InlineData(RockShape.Slab, "level3", "b656a264bb4ec226f11ba047ba4655b5")]
+    [InlineData(RockShape.Slab, "physics", "9b0a4f07fd830d9734cd921b23e82a07")]
+    [InlineData(RockShape.Pebble, "level0", "c2bd3e23ed784b4add26693b6493b8c9")]
+    [InlineData(RockShape.Pebble, "level1", "ef1a6b0f0028d4b8bef1862d91bef78d")]
+    [InlineData(RockShape.Pebble, "level2", "f9bb591762c1eef19a22f71d9afe8ba5")]
+    [InlineData(RockShape.Pebble, "level3", "5a30a0063d741e1b4390b9eb10ffcf3b")]
+    [InlineData(RockShape.Pebble, "physics", "18189e4087dc743d3edaa4f9208cc04e")]
+    [InlineData(RockShape.CliffChunk, "level0", "dc754d2eceb0e72bbf515e2615a8d0b2")]
+    [InlineData(RockShape.CliffChunk, "level1", "fea7c81b6375c01f2b2444d9fb1d7750")]
+    [InlineData(RockShape.CliffChunk, "level2", "22629bc1e9d0a01b675d9ee121388484")]
+    [InlineData(RockShape.CliffChunk, "level3", "53afa2465716b3fd5bb78a2735f2af42")]
+    [InlineData(RockShape.CliffChunk, "physics", "159464108cdbc57f2e62e4f15234fbe7")]
+    public void Shape_FixedSeed_EachLevelAndThePhysicsArePinned(RockShape shape, string part, string hash)
+    {
+        GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 1, hash, (bundle, golden) =>
+        {
+            if (part == "physics")
+            {
+                golden.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points);
+            }
+            else
+            {
+                var level = bundle.Levels[part[^1] - '0'];
+                golden.Add(level.Vertices).Add(level.Indices).Add(level.Error).Add(level.SwitchScreenHeight);
+            }
+        }, Scratch);
+    }
+
+    // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
+    // directions, the triangles around each vertex form one fan, and the enclosed volume is positive.
+    [Fact]
+    public void AnyRecipe_EveryLevelIsClosedAndManifold()
+    {
+        Recipes.Sample(recipe =>
+        {
+            var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
+            for (var n = 0; n < MeshBundle.LevelCount; n++)
+            {
+                AssertClosedManifold(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
+            }
+        }, iter: 24);
+    }
+
+    // The collider holds the rock: every vertex of every level lies inside the convex hull of its points. The first
+    // recipe is a low-poly Pebble whose 4-triangle Level 3 falls back to a hull of Level 0's points.
+    [Fact]
+    public void AnyRecipe_HullHoldsEveryLevel()
+    {
+        var pebble = RockRecipe.From(RockShape.Pebble, Seed.From(0x32fbdd)) with { Roughness = 0, Strata = 11, StrataSeed = Seed.From(0xf27b278d901af2e3) };
+        Holds(pebble with { Details = pebble.Details with { LowPoly = true } });
+        Recipes.Sample(Holds, iter: 12);
+
+        static void Holds(RockRecipe recipe)
+        {
+            var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
+            var hull = bundle.Physics.Hulls[0].Points;
+            var size = Vector3.Distance(bundle.BoundsMin, bundle.BoundsMax);
+            foreach (var (normal, offset) in HullPlanes(hull, size))
+            {
+                foreach (var level in bundle.Levels)
+                {
+                    foreach (var vertex in level.Vertices)
+                    {
+                        var outside = Vector3.Dot(normal, vertex.Position) - offset;
+                        Assert.True(outside <= size * 1e-6f, $"{recipe.Shape} seed {recipe.Seed}: a vertex lies {outside} m outside the hull");
+                    }
+                }
+            }
+
+            // The mass is that of rock filling between a fifth and one and a half times its box.
+            Assert.InRange(bundle.Physics.Mass, 0.2f * Box(recipe) * recipe.Density, 1.5f * Box(recipe) * recipe.Density);
+        }
+    }
+
+    // 1,000 Seeds over the four Shape Classes: every level within its budget, closed and manifold, each smaller than the
+    // last, and Level 0 using most of its budget.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void ThousandSeeds_EveryLevelKeepsItsBudgetAndStaysClosed()
+    {
+        var shapes = Enum.GetValues<RockShape>();
+        Parallel.For(0, 1_000, () => new GenScratch(Scratch), (i, _, scratch) =>
+        {
+            scratch.Reset();
+            var recipe = RockRecipe.From(shapes[i % shapes.Length], Seed.From((ulong)i));
+            var bundle = new RockGenerator().Generate(recipe, new GenContext(scratch));
+            for (var n = 0; n < MeshBundle.LevelCount; n++)
+            {
+                var level = bundle.Levels[n];
+                Assert.InRange(level.Triangles, n == 0 ? recipe.Details.Of(0) / 2 : 4, recipe.Details.Of(n));
+                Assert.True(n == 0 || level.Triangles < bundle.Levels[n - 1].Triangles, $"{recipe.Shape} seed {i}: level {n} is not smaller than level {n - 1}");
+                AssertClosedManifold(level, $"{recipe.Shape} seed {i} level {n}");
+            }
+
+            return scratch;
+        }, _ => { });
+    }
+
+    // Generators share nothing: eight rocks made on eight threads at once are the rocks made one by one.
+    [Fact]
+    public void Generate_OnEightThreads_GivesTheBytesOfOneThread()
+    {
+        var recipes = new RockRecipe[8];
+        for (var i = 0; i < recipes.Length; i++)
+        {
+            // Low-poly, so the test stays small: the stages run all the same.
+            var recipe = RockRecipe.From((RockShape)(i % 4), Seed.From((ulong)(100 + i)));
+            recipes[i] = recipe with { Details = recipe.Details with { LowPoly = true } };
+        }
+
+        var scratch = new GenScratch(Scratch);
+        var alone = new string[recipes.Length];
+        for (var i = 0; i < recipes.Length; i++)
+        {
+            scratch.Reset();
+            alone[i] = Hash(new RockGenerator().Generate(recipes[i], new GenContext(scratch)));
+        }
+
+        var together = new string[recipes.Length];
+        var generator = new RockGenerator();
+        Parallel.For(0, recipes.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            together[i] = Hash(generator.Generate(recipes[i], new GenContext(new GenScratch(Scratch)))));
+
+        Assert.Equal(alone, together);
+    }
+
+    private static Gen<RockRecipe> Recipes => Gen.Select(Gen.Enum<RockShape>(), Gen.ULong, Gen.Bool, Gen.Int[0, 12], Gen.Float[0, 1], (shape, seed, lowPoly, strata, roughness) =>
+        {
+            var recipe = RockRecipe.From(shape, Seed.From(seed));
+            return recipe with { Strata = strata, Roughness = roughness, Details = recipe.Details with { LowPoly = lowPoly } };
+        });
+
+    private static float Box(in RockRecipe recipe) => recipe.Size.X * recipe.Size.Y * recipe.Size.Z;
+
+    private static string Hash(MeshBundle bundle)
+    {
+        using var golden = new GoldenHash();
+        foreach (var level in bundle.Levels)
+        {
+            golden.Add(level.Vertices).Add(level.Indices);
+        }
+
+        golden.Add(bundle.Physics.Hulls[0].Points).Add(bundle.Physics.Mass);
+        return golden.ToString();
+    }
+
+    // Welds by position, as flat-shaded levels split vertices, then checks every directed edge has exactly one twin and
+    // every vertex's triangles form one fan.
+    private static void AssertClosedManifold(DetailLevel level, string what)
+    {
+        var ids = new Dictionary<Vector3, int>();
+        var indices = level.Indices;
+        var corners = new int[indices.Length];
+        for (var k = 0; k < indices.Length; k++)
+        {
+            var position = level.Vertices[(int)indices[k]].Position;
+            if (!ids.TryGetValue(position, out var id))
+            {
+                id = ids.Count;
+                ids.Add(position, id);
+            }
+
+            corners[k] = id;
+        }
+
+        var edges = new Dictionary<(int, int), int>();
+        var fans = new Dictionary<int, Dictionary<int, int>>();
+        var volume = 0.0;
+        for (var t = 0; t < corners.Length; t += 3)
+        {
+            var (a, b, c) = (corners[t], corners[t + 1], corners[t + 2]);
+            Assert.True(a != b && b != c && a != c, $"{what}: triangle {t / 3} repeats a vertex");
+            foreach (var (from, to, other) in (ReadOnlySpan<(int, int, int)>)[(a, b, c), (b, c, a), (c, a, b)])
+            {
+                Assert.True(edges.TryAdd((from, to), t), $"{what}: edge {from}-{to} is used twice in one direction");
+
+                // Around vertex `from`, this triangle leads from `to` to `other`.
+                if (!fans.TryGetValue(from, out var fan))
+                {
+                    fans[from] = fan = [];
+                }
+
+                Assert.True(fan.TryAdd(to, other), $"{what}: vertex {from} has a non-manifold fan");
+            }
+
+            var (pa, pb, pc) = (level.Vertices[(int)indices[t]].Position, level.Vertices[(int)indices[t + 1]].Position, level.Vertices[(int)indices[t + 2]].Position);
+            volume += Vector3.Dot(pa, Vector3.Cross(pb, pc));
+        }
+
+        foreach (var (from, to) in edges.Keys)
+        {
+            Assert.True(edges.ContainsKey((to, from)), $"{what}: edge {from}-{to} has no twin, so the surface is open");
+        }
+
+        foreach (var (vertex, fan) in fans)
+        {
+            var start = fan.Keys.First();
+            var next = start;
+            var steps = 0;
+            do
+            {
+                next = fan[next];
+                steps++;
+            }
+            while (next != start && steps <= fan.Count);
+            Assert.True(steps == fan.Count, $"{what}: the triangles around vertex {vertex} form more than one fan");
+        }
+
+        Assert.True(volume > 0, $"{what}: the surface faces inwards");
+    }
+
+    // The supporting planes of the hull of some points, outward normals unit: by brute force over triples, an oracle
+    // independent of the Generator's hull.
+    private static List<(Vector3 Normal, float Offset)> HullPlanes(ReadOnlySpan<Vector3> points, float size)
+    {
+        var planes = new List<(Vector3, float)>();
+        for (var i = 0; i < points.Length; i++)
+        {
+            for (var j = i + 1; j < points.Length; j++)
+            {
+                for (var k = j + 1; k < points.Length; k++)
+                {
+                    var normal = Vector3.Cross(points[j] - points[i], points[k] - points[i]);
+                    if (normal.Length() < size * size * 1e-8f)
+                    {
+                        continue;
+                    }
+
+                    normal = Vector3.Normalize(normal);
+                    var (above, below) = (false, false);
+                    foreach (var p in points)
+                    {
+                        var side = Vector3.Dot(normal, p - points[i]);
+                        above |= side > size * 1e-7f;
+                        below |= side < -size * 1e-7f;
+                    }
+
+                    if (!(above && below))
+                    {
+                        var outward = above ? -normal : normal;
+                        planes.Add((outward, Vector3.Dot(outward, points[i])));
+                    }
+                }
+            }
+        }
+
+        Assert.True(planes.Count >= 4, "the hull's points span no volume");
+        return planes;
+    }
+}

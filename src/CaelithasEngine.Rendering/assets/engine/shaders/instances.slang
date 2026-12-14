@@ -21,7 +21,7 @@ struct Instance
     float3 position;     // its origin from its Instance Group's origin, in the group's axes, metres
     float scale;         // uniform, positive and finite (Renderer.AddInstances checks)
     uint2 rotation;      // a unit quaternion as four snorm16: x | y << 16, then z | w << 16
-    uint mesh;           // low 24 bits: the mesh's row in the mesh table; high 8 bits: flags, none yet
+    uint mesh;           // low 24 bits: the mesh's row in the mesh table; high 8 bits: flags (FlagFoliage)
     uint albedo;         // linear R10G10B10 unorm in bits 0 to 29, until material records replace it
 };
 
@@ -60,11 +60,37 @@ struct DrawCommand
 struct Visible
 {
     uint instance;       // its slot in the instance pool
-    uint group;          // low 24 bits: its group's row in the View's GroupView table; high 8 bits: free
+    uint group;          // low 24 bits: its group's row in the View's GroupView table; high 8 bits: its fade
 };
 
 // The low 24 bits of Instance.mesh and Visible.group.
 static const uint IndexMask = 0xFFFFFF;
+
+// Instance.mesh's flag for alpha-tested or animated instances: drawn last, culled against the finished Hi-Z pyramid,
+// and never written into it, so they cannot hide what they let through.
+static const uint FlagFoliage = 1u << 24;
+
+// Where Visible.group keeps its fade: 0 draws every pixel; otherwise bits 0 to 6 are the threshold q (1 to 127) and
+// bit 7 says which side. Inside a Detail Level's fade band an instance draws in both levels: the finer keeps the pixels
+// whose dither value is below q, the coarser the rest, so every pixel shows exactly one of them.
+static const uint FadeShift = 24;
+static const uint FadeCoarser = 128;
+
+// How far above a switch height the fade band reaches, as a fraction of it (InstanceCull.FadeBand).
+static const float FadeBand = 0.1;
+
+// A pixel's dither value, 0 to 127: Roberts' R2 sequence over the pixel's coordinates in 32-bit fixed point, so the CPU
+// mirror (InstanceCull.Keeps) gets the same bits.
+uint dither(uint2 pixel)
+{
+    return ((pixel.x * 3242174889u) + (pixel.y * 2447445414u)) >> 25;
+}
+
+// Whether a pixel of an instance drawn with fade shows.
+bool keeps(uint2 pixel, uint fade)
+{
+    return fade == 0 || ((dither(pixel) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
+}
 
 // A unit quaternion from four snorm16, normalised: the record rounds each part to 1 / 32767.
 float4 unpackRotation(uint2 packed)

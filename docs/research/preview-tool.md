@@ -1,6 +1,6 @@
 # Preview tool research (CaelithasEngine) - 2026-12
 
-Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
+Date: 2026-12-14 (section 7 added for slice 6). Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
 
 Scope: the headless `tools/CaelithasEngine.Preview` for **Generators** ([procedural.md](../design/procedural.md), "Preview tool"; [editor-and-tools.md](../design/editor-and-tools.md)). Questions: CLI shape of comparable tools, a GPU-free turntable, contact sheets, a minimal glTF writer, statistics over **Seed** ranges, `--check`, report schema, tests. glTF layout and validator codes are settled in [gltf-import.md](gltf-import.md); PNG and goldens in [screenshots.md](screenshots.md). Not repeated here.
 
@@ -76,6 +76,21 @@ Scope: the headless `tools/CaelithasEngine.Preview` for **Generators** ([procedu
 - [A] A checked-in preview is `oak.png` plus a `preview.lock.json` listing `{recipeFile, seed, generatorId, generatorVersion, kind, outputHash}` per output. `--check` regenerates, hashes, writes nothing and compares.
 - [A] Hash the content, not the file: PNG pixels (RGBA8), GLB bytes (ours, deterministic), WAV PCM samples. Never hash a compressed PNG, as `ZLibStream` output may change with the runtime.
 - [A] A stale lock fails with the Generator **Version** and Recipe key (`Generator.Key`) in the message, so the fix is "regenerate and review".
+
+## 7. Contact-sheet label font (slice 6)
+
+Question: label sheet cells with an OFL font ([ADR 0021](../adr/0021-ofl-fonts-allowed.md)) or with digits from a built-in bitmap?
+
+**Findings**
+- [V] The UI kit's font is Noto Sans Regular (OFL 1.1), drawn through Dear ImGui. ADR 0021 allows OFL for fonts that ship inside a package, with Provenance. `src/CaelithasEngine.UI/assets/provenance.json`, ADR 0021.
+- [V] stb_truetype rasterises with `float` transforms and coverage and lets the build swap `STBTT_sqrt`, `STBTT_pow` and `STBTT_ifloor`. https://github.com/nothings/stb/blob/master/stb_truetype.h
+- [A] So its anti-aliased coverage may differ with the compiler and libm; nothing promises bit-exact output on two OSes.
+- [V] .NET has no portable TrueType rasteriser in the box. `System.Drawing.Common` is Windows-only since .NET 6. https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/6.0/system-drawing-common-windows-only
+- [A] A sheet label is a Seed: digits only. Ten 5 x 7 glyphs are 70 bytes, drawn at 2x (10 x 14 px), readable in a 256 px cell and under the vision limit of section 3.
+
+**For us**
+- [A] Draw our own 5 x 7 digits (`DigitFont` in the tool), not copied from any font. They need no file, no Provenance and no native rasteriser, and they are integer, so a sheet's pixel hash holds on Windows and Linux. An OFL font would bring a rasteriser whose output we could not hash, and a font file into a tool that ships nothing.
+- [A] Labels sit on a black box at the cell's top left, inside the outlier border.
 
 ## Choices this drives
 

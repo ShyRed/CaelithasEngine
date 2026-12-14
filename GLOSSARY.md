@@ -146,6 +146,10 @@ _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Shape Class**:
+The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
+_Avoid_: rock type, archetype, preset (that is a Shading Preset)
+
 **Texture Graph**:
 An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
 _Avoid_: shader graph, node graph (alone), substance
@@ -165,6 +169,14 @@ _Avoid_: wind weights (alone), vertex colour (for this data), pivot data
 **Instance Group**:
 Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: their records hold float offsets from that origin, and each View works out one camera-relative transform for the whole group. A `MeshInstance` is a group of one.
 _Avoid_: batch, cluster (a cluster is a group of triangles)
+
+**Fade Band**:
+The range of screen heights just above a Detail Level switch, 10% wide, where an instance draws in both levels with complementary dither, so the switch fades as the camera moves. It keeps no timer or state.
+_Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
+
+**Hi-Z Pyramid**:
+A View's depth reduced to coarser levels, each texel the farthest depth of what it covers, that the cull tests bounding spheres against to skip instances hidden behind what is already drawn.
+_Avoid_: HZB (in prose; fine in code), depth mips, occlusion buffer
 
 **fBm**:
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
@@ -193,6 +205,10 @@ _Avoid_: commit, apply
 **Scatter**:
 The rule-driven placement of many instances (trees, rocks, grass, creatures) over a Surface.
 _Avoid_: foliage painting, spawning (spawning creates live entities)
+
+**Scatter Layer**:
+One kind of Scatter, such as trees, bushes or rocks, with its own spacing, density, masks and variants. It keeps its clearance from every earlier layer's instances.
+_Avoid_: pass, channel
 
 **Asset**:
 Content the engine can load by name: imported from a file or produced by a Generator. Either way, the engine can cache and stream it.
@@ -494,6 +510,14 @@ _Avoid_: perf test (performance is never asserted in a test)
 **Noise Floor**:
 How far a Bench measurement typically strays from its median, as a fraction. A difference smaller than a few times the Noise Floor is not reported as a change.
 _Avoid_: margin of error, tolerance
+
+**Preview**:
+The headless Generator tool (`tools/CaelithasEngine.Preview`). It runs a Generator on a Recipe file for one Seed or a range of them, and writes pictures, GLB files, Contact Sheets and statistics. Its `--check` fails when a checked-in preview no longer matches what the Generator makes.
+_Avoid_: viewer, renderer (it draws with its own small CPU rasteriser, not the renderer)
+
+**Contact Sheet**:
+One picture of a Generator's output over many Seeds, a cell per Seed with the Seed's number burnt in and outliers boxed, small enough for a person or an AI agent to review at once.
+_Avoid_: thumbnail grid, atlas (an atlas is a texture)
 
 **Skin**:
 A complete visual theme for engine UI: palette, metrics and font. The engine ships Light and Dark; High Contrast is designed.

@@ -72,6 +72,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | --- | --- |
 | [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md) | Larson's scotopic luminance, Durand and Dorsey's tint, Kirk's and Patry's night models, Jimenez's bloom in his own words, Spencer's PSF, CIE 191's MES2 |
 | [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
+| [cpu-scatter.md](cpu-scatter.md) | Matérn hard-core processes and their density cap, Horizon Zero Dawn's and Ghost of Tsushima's placement, neighbourhood reach, Scatter across cube-face edges and corners, and slice 10's measurements |
 | [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; frames by double reflection; Detail Levels from one skeleton and the measured leaf-merge silhouette; colliders, cost, grass blades |
 | [flora-wind.md](flora-wind.md) | SpeedTree and Pivot Painter 2 wind data, Crysis and Unity vertex wind, whether a 4-byte Wind Word is enough, the word as built |
 | [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |
@@ -86,3 +87,4 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [preview-tool.md](preview-tool.md) | How SpeedTree, Houdini, Substance and Blender batch-run, a bit-exact CPU rasteriser, contact sheets, GLB export, the report schema |
 | [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |
 | [sky-ambient.md](sky-ambient.md) | Skylight as SH from the Sky-View Table, moonlight, GTAO and canopy occlusion, the meter's band, testing Aerial Perspective on terrain |
+| [two-pass-hi-z.md](two-pass-hi-z.md) | Two-phase occlusion in the RedLynx deck, niagara and Nanite, pyramid builds for odd sizes, Vulkan's MIN reduction, projected sphere bounds, dither fades and the band width |

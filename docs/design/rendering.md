@@ -1,6 +1,6 @@
 # Rendering
 
-Status: designed; shader and pipeline caches, device and swapchain built (M1); instances, frustum cull and indirect draws built (M3 slice 11) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
+Status: designed; shader and pipeline caches, device and swapchain built (M1); instances, cull and indirect draws (M3 slice 11), two-pass Hi-Z and Detail Level fades (slice 12) built · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
 
 The renderer draws a dense forest, a body with a horizon, oceans and a night sky where every star is a real **Star System**. Culling, batching, **Detail Levels**, **Impostors** and streaming are built in. Materials are physically based with parallax occlusion mapping, and a **Shading Preset** changes the art style without touching a material. Output can be HDR, in several windows, splitscreen or VR.
 
@@ -14,7 +14,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 | Frame | Render graph, built rarely, zero-allocation recording | Barriers from declarations, GPU timing |
 | Culling | Compute frustum, two-pass Hi-Z, indirect-count draws; meshlets later | Works on every GPU |
 | Depth | Reverse-Z, D32_SFLOAT, infinite far, near 0.1 m | Range from hand to horizon |
-| Detail Levels | Screen size, dithered cross-fade, hysteresis, Impostors to the horizon | No pop, no tuning |
+| Detail Levels | Screen size, dithered fade band, Impostors to the horizon | No pop, no tuning, no state |
 | Presets | Slang interfaces, one permutation per Shading Preset | No per-pixel branching |
 | Textures | KTX2 BC7 + zstd, mip streaming | All desktop GPUs have BC |
 | Shader cache | SPIR-V by content hash, then validated per-GPU pipeline cache | Cold start skips recompiling |
@@ -33,7 +33,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 
 Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, shader objects, HDR colour spaces, fragment shading rate, a transfer queue.
 
-Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
+Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `shaderDemoteToHelperInvocation` (what `discard` compiles to; every 1.3 device has it), `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
 
 Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. VMA keeps allocations under 90% of the memory budget. Details, and BRUTAL's bindings (they cover 1.4 and mesh shaders): [device-and-swapchain.md](device-and-swapchain.md).
 
@@ -59,17 +59,17 @@ Transforms are worked in double relative to the View's camera and reach the GPU 
 
 1. Persistent instance buffers per Zone and per Surface Chunk, updated only for changes.
 2. Compute frustum cull per View, with Detail Level selection on the GPU.
-3. Two-pass Hi-Z: pass 1 draws last frame's visible set tested against last frame's pyramid; pass 2 tests the rest against the new pyramid.
+3. Two-pass Hi-Z per View: `cull-early` → `draw-early` (solid, terrain) → `hiz-build` → `cull-late` → `draw-late` → `hiz-build` → `cull-foliage` → `draw-foliage`. Foliage never feeds the pyramid ([gpu-culling.md](gpu-culling.md#pass-order)).
 4. Compaction into indirect arguments, `vkCmdDrawIndexedIndirectCount`.
 5. One suballocated vertex/index mega-buffer with per-mesh Detail Level ranges.
 
 Budget: cull under 0.5 ms for 1M instances; about 0.06 ms on an RTX 5090 (M3 slice 11).
 
-Built in M3 slice 11: steps 1, 2 (frustum only), 4 and 5. Instances are 32-byte records in one pool, each in an **Instance Group** whose origin each View turns into hi/lo in double. One cull shader, its mode a specialisation constant, appends visible instances per mesh and Detail Level; compacted commands draw in one `vkCmdDrawIndexedIndirectCount` per View. The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstancePool`, `MeshBuffer`, `InstanceCull`).
+Built in M3 slices 11 and 12; the details moved to [gpu-culling.md](gpu-culling.md). The pyramid is a **MIN** reduction, as reversed Z puts the farthest depth lowest.
 
 ### Detail Levels and Impostors
 
-Selection is by projected screen size of the bounding sphere, with thresholds from the mesh's **Generator** ([procedural.md](procedural.md)). Hysteresis is 10%. A change cross-fades over about 0.25 s with blue-noise dither (alpha-to-coverage under MSAA).
+Selection is by projected screen size of the bounding sphere, with thresholds from the mesh's **Generator** ([procedural.md](procedural.md)). A stateless **Fade Band** 10% above each switch height draws an instance in both levels with complementary dither, so a switch fades as the camera moves, with no timer or hysteresis ([gpu-culling.md](gpu-culling.md#fade-band)). Alpha-to-coverage replaces the dither under MSAA.
 
 The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; two BC7 textures: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it from the Generator's top Detail Level and stores it in the **Asset Cache**, keyed by Recipe plus bake version. It is relit from stored normals and casts shadows through a simplified proxy. Beyond a few kilometres, instances merge into one proxy per Surface Chunk.
 
@@ -167,7 +167,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 
 - Barrier bugs: barriers come only from declarations; CI runs sync validation.
 - Bindless slots reused too early: free after 3 frames.
-- Hi-Z from alpha-tested or animated depth occludes falsely: use opaque static depth only.
+- Hi-Z from alpha-tested or animated depth occludes falsely: foliage is culled and drawn after the pyramid is finished and never feeds it.
 - POM breaks shadows and decals: undisplaced surface for both.
 - Dither fade with TAA or MSAA: one blue-noise source and jitter sequence for all.
 - Foreign pipeline cache crashes some drivers: validate header and SHA first.

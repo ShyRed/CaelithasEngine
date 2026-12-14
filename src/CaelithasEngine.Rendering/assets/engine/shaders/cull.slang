@@ -1,16 +1,24 @@
-// The instance cull (CaelithasEngine.Rendering.Views.ViewPass, its "cull" pass): per View, one thread per instance
-// tests its bounding sphere against the frustum, picks its Detail Level by the sphere's height on screen, and appends
-// it to that level's draw command; then one thread per command copies the non-empty ones into a compact list that
-// vkCmdDrawIndexedIndirectCount draws. InstanceCull is the CPU mirror of cullOne, in the same float operations up to the
-// GPU's rsqrt, division and fused multiply-adds, so the two can differ only at a level or frustum boundary.
+// The instance cull (CaelithasEngine.Rendering.Views.ViewPass): per View, one thread per instance tests its bounding
+// sphere against the frustum, picks its Detail Level by the sphere's height on screen, fading into the next level
+// across a band above each switch height, and appends it to that level's draw command (and to the next level's while
+// it fades); compact.slang then copies each command's new instances into the phase's compact list. Three phases share
+// the commands, each appending after the last: early (what drew last Frame), late (the rest, against the Hi-Z pyramid
+// the early draws built) and foliage (against the pyramid the late draws finished). InstanceCull and HiZ are the CPU
+// mirror of pick and occluded, in the same float operations up to the GPU's rsqrt, sqrt, division and fused
+// multiply-adds, so the two can differ only at a level, band, frustum or texel boundary.
 // docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
 
 #include "instances.slang"
 
-// What the cull tests (CullMode). Frustum culls by the View's frustum and picks Detail Levels. Later modes add tests:
-// early and late passes against the Hi-Z pyramid, foliage, and a shadow cascade's box in place of the frustum.
-static const uint ModeFrustum = 0;
-[[vk::constant_id(0)]] const uint Mode = ModeFrustum;
+// What the cull tests (CullMode). Early: frustum and Detail Level for solid instances that were visible last Frame,
+// with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
+// the early draws; it rewrites each one's visibility bit and draws those visible now that early did not. Foliage:
+// alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. A shadow cascade's
+// mode comes later.
+static const uint ModeEarly = 0;
+static const uint ModeLate = 1;
+static const uint ModeFoliage = 2;
+[[vk::constant_id(0)]] const uint Mode = ModeEarly;
 
 // 64 threads, each taking up to four instances of one slice of a group. Slices past the 65,535 workgroups one row of
 // a dispatch may hold continue in the next row.
@@ -27,7 +35,10 @@ struct Slice
     uint pad;
 };
 
-// One View's cull, and its compaction.
+// The View's Hi-Z pyramid (hiz.slang): every level, MIN of reversed-Z depth; level 0 is the View's area halved.
+[[vk::binding(0, 0)]] Texture2D<float> pyramid;
+
+// One View's cull.
 [[vk::push_constant]] cbuffer Cull
 {
     Instance* instances;
@@ -37,23 +48,37 @@ struct Slice
     DrawCommand* commands; // this View's, one per mesh and Detail Level
     Visible* visible;      // this View's
     ViewConstants* view;
-    DrawCommand* compact;  // this View's commands with instances, in any order
-    uint* drawCount;       // how many compact holds
-    uint commandCount;
+    uint* visibility;      // this View's: one bit per pool slot, set while the instance was visible after the late cull
     uint sliceCount;
+    uint levels;           // the pyramid's levels for this View's area
+    uint2 area;            // the View's size in pixels
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled
 };
 
+// What the cull picks for one instance (InstanceCull.Pick).
+struct Pick
+{
+    int level;           // the Detail Level it draws in, or -1 when it draws in none
+    uint fade;           // 0, or the threshold of its fade into level + 1, which it then also draws in
+    float3 centre;       // its bounding sphere in view axes
+    float radius;
+};
+
 // The Detail Level an instance draws in, or -1 when it draws in none: outside the frustum, or smaller on screen than
-// its mesh's last level's switch height.
-int cullOne(Instance instance, MeshRow mesh, GroupView group)
+// its mesh's last level's switch height. Inside the band above a switch it also draws in the next level, if any.
+Pick pick(Instance instance, MeshRow mesh, GroupView group)
 {
     float4 q = unpackRotation(instance.rotation);
     float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
     precise float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
-    float radius = mesh.sphere.w * instance.scale * group.row0.w;
+    Pick result;
+    result.level = -1;
+    result.fade = 0;
+    result.radius = mesh.sphere.w * instance.scale * group.row0.w;
+    float radius = result.radius;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
+    result.centre = v;
 
     // The camera looks down -z; anything nearer than the near plane is clipped, so a sphere wholly nearer is culled.
     if (v.z - radius >= -view->projection.z
@@ -62,11 +87,11 @@ int cullOne(Instance instance, MeshRow mesh, GroupView group)
         || (v.y * planes.z) + (v.z * planes.w) > radius
         || (-v.y * planes.z) + (v.z * planes.w) > radius)
     {
-        return -1;
+        return result;
     }
 
     // Height on screen h = f r / d, as a fraction of the screen's; level i draws while h >= its switch height, tested
-    // squared so there is no root or division.
+    // squared so there is no root or division outside a fade band.
     float focal = view->projection.y * radius;
     float near2 = focal * focal;
     float distance2 = dot(relative, relative);
@@ -74,13 +99,80 @@ int cullOne(Instance instance, MeshRow mesh, GroupView group)
     for (uint level = 0; level < levels; level++)
     {
         float s = mesh.switchHeight[level];
-        if (near2 >= (s * s) * distance2)
+        float s2d2 = (s * s) * distance2;
+        if (near2 >= s2d2)
         {
-            return int(level);
+            result.level = int(level);
+            float top = s * (1.0 + FadeBand);
+            if (near2 < (top * top) * distance2)
+            {
+                // t runs from 0 at the switch to 1 at the band's top; the finer level keeps that share of the pixels.
+                float t = (sqrt(near2 / s2d2) - 1.0) / FadeBand;
+                result.fade = 1 + min(uint(max(t * 127.0, 0.0)), 126u);
+            }
+
+            return result;
         }
     }
 
-    return -1;
+    return result;
+}
+
+// The slopes c / forward of the two tangents from the eye to a circle at (c, forward), radius r; a tangent past 90
+// degrees from the view axis has none, so that side is open (Mara and McGuire 2013, written from the maths).
+float2 tangents(float c, float forward, float radius, float c2)
+{
+    float length = sqrt((c * c) + c2);
+    float lowDenominator = (forward * length) + (c * radius);
+    float highDenominator = (forward * length) - (c * radius);
+    float low = lowDenominator > 0.0 ? ((c * length) - (radius * forward)) / lowDenominator : -1e30;
+    float high = highDenominator > 0.0 ? ((c * length) + (radius * forward)) / highDenominator : 1e30;
+    return float2(low, high);
+}
+
+int pixel(float clip, uint size)
+{
+    return int(clamp(floor(((clip * 0.5) + 0.5) * float(size)), 0.0, float(size - 1)));
+}
+
+// Whether the sphere lies behind every texel of the pyramid under its projected box (HiZ.Occluded). Under reversed Z
+// the pyramid keeps the farthest depth as the MIN, and the sphere's nearest depth is near / (forward - radius).
+bool occluded(float3 centre, float radius)
+{
+    float forward = -centre.z;
+    float near = view->projection.z;
+    if (forward - radius <= near)
+    {
+        return false;
+    }
+
+    float c2 = (forward * forward) - (radius * radius);
+    float2 x = tangents(centre.x, forward, radius, c2);
+    float2 y = tangents(centre.y, forward, radius, c2);
+    int x0 = pixel(view->projection.x * x.x, area.x);
+    int x1 = pixel(view->projection.x * x.y, area.x);
+    int y0 = pixel(-view->projection.y * y.y, area.y);
+    int y1 = pixel(-view->projection.y * y.x, area.y);
+
+    // The finest level whose texels split the box's pixel span at most once per axis.
+    int differ = (x0 ^ x1) | (y0 ^ y1);
+    int highest = differ == 0 ? 0 : firstbithigh(differ);
+    int level = min(max(highest, 1) - 1, int(levels) - 1);
+    int shift = level + 1;
+    float farthest = min(
+        min(pyramid.Load(int3(x0 >> shift, y0 >> shift, level)), pyramid.Load(int3(x1 >> shift, y0 >> shift, level))),
+        min(pyramid.Load(int3(x0 >> shift, y1 >> shift, level)), pyramid.Load(int3(x1 >> shift, y1 >> shift, level))));
+    return near / (forward - radius) < farthest;
+}
+
+void append(uint command, uint slot, uint group, uint fade)
+{
+    uint at;
+    InterlockedAdd(commands[command].instanceCount, 1u, at);
+    Visible entry;
+    entry.instance = slot;
+    entry.group = group | (fade << FadeShift);
+    visible[commands[command].firstInstance + at] = entry;
 }
 
 [shader("compute")]
@@ -105,37 +197,55 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
 
         uint slot = slice.first + local;
         Instance instance = instances[slot];
-        MeshRow mesh = meshes[instance.mesh & IndexMask];
-        int level = cullOne(instance, mesh, group);
-        if (level >= 0)
+        bool foliage = (instance.mesh & FlagFoliage) != 0;
+        if (foliage != (Mode == ModeFoliage))
         {
-            uint command = mesh.info.x + uint(level);
-            uint at;
-            InterlockedAdd(commands[command].instanceCount, 1u, at);
-            Visible entry;
-            entry.instance = slot;
-            entry.group = slice.group;
-            visible[commands[command].firstInstance + at] = entry;
+            continue;
+        }
+
+        MeshRow mesh = meshes[instance.mesh & IndexMask];
+        Pick picked = pick(instance, mesh, group);
+        bool draws = picked.level >= 0;
+        if (Mode == ModeEarly)
+        {
+            uint word = visibility[slot >> 5];
+            draws = draws && (word & (1u << (slot & 31))) != 0;
+        }
+        else if (Mode == ModeLate)
+        {
+            // Every instance is tested again, the early ones too, so one hidden since last Frame loses its bit. Only this
+            // thread changes its bit; others may change the word's other bits at the same time.
+            uint bit = 1u << (slot & 31);
+            bool wasVisible = (visibility[slot >> 5] & bit) != 0;
+            bool drewEarly = draws && wasVisible;
+            bool visibleNow = draws && !occluded(picked.centre, picked.radius);
+            if (visibleNow != wasVisible)
+            {
+                if (visibleNow)
+                {
+                    InterlockedOr(visibility[slot >> 5], bit);
+                }
+                else
+                {
+                    InterlockedAnd(visibility[slot >> 5], ~bit);
+                }
+            }
+
+            draws = visibleNow && !drewEarly;
+        }
+        else
+        {
+            draws = draws && !occluded(picked.centre, picked.radius);
+        }
+
+        if (draws)
+        {
+            uint command = mesh.info.x + uint(picked.level);
+            append(command, slot, slice.group, picked.fade);
+            if (picked.fade != 0 && uint(picked.level) + 1 < mesh.info.y)
+            {
+                append(command + 1, slot, slice.group, picked.fade | FadeCoarser);
+            }
         }
     }
-}
-
-[shader("compute")]
-[numthreads(GroupSize, 1, 1)]
-void compactCommands(uint3 id : SV_DispatchThreadID)
-{
-    if (id.x >= commandCount)
-    {
-        return;
-    }
-
-    DrawCommand command = commands[id.x];
-    if (command.instanceCount == 0)
-    {
-        return;
-    }
-
-    uint slot;
-    InterlockedAdd(*drawCount, 1u, slot);
-    compact[slot] = command;
 }

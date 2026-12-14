@@ -75,13 +75,14 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
         _ => VkImageAspectFlags.ColorBit,
     };
 
+    // A depth attachment can also be sampled: the Views pass builds its Hi-Z pyramid from it between its own draws.
     private static VkImageUsageFlags Usage(ResourceAccess access) => access switch
     {
         ResourceAccess.ColorWrite or ResourceAccess.ColorBlend => VkImageUsageFlags.ColorAttachmentBit,
         ResourceAccess.Sampled => VkImageUsageFlags.SampledBit,
         ResourceAccess.StorageRead or ResourceAccess.StorageWrite => VkImageUsageFlags.StorageBit,
         ResourceAccess.TransferSource => VkImageUsageFlags.TransferSrcBit,
-        ResourceAccess.DepthWrite or ResourceAccess.DepthTest => VkImageUsageFlags.DepthStencilAttachmentBit,
+        ResourceAccess.DepthWrite or ResourceAccess.DepthTest => VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit,
         _ => VkImageUsageFlags.TransferDstBit,
     };
 

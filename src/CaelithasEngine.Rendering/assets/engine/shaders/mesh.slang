@@ -5,7 +5,8 @@
 #include "instances.slang"
 
 // One View's draws: vkCmdDrawIndexedIndirectCount over the cull's compact commands. Each instance comes from the visible
-// list by gl_InstanceIndex, which starts at its command's firstInstance; nothing per draw is pushed.
+// list by gl_InstanceIndex, which starts at its command's firstInstance; nothing per draw is pushed. The early, late and
+// foliage phases draw the same way from their own compact lists.
 [[vk::push_constant]] cbuffer Draw
 {
     ViewConstants* view;
@@ -25,6 +26,7 @@ struct MeshOut
     float4 position : SV_Position;
     float3 normal : NORMAL;
     nointerpolation float3 albedo : COLOR;
+    nointerpolation uint fade : FADE;
 };
 
 float4 clipOf(float3 p)
@@ -53,12 +55,19 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID)
     output.position = clipOf(toView(relative));
     output.normal = toView(turn(group, rotate(q, input.normal)));
     output.albedo = unpackAlbedo(instance.albedo);
+    output.fade = entry.group >> FadeShift;
     return output;
 }
 
 [shader("fragment")]
 float4 meshFragment(MeshOut input) : SV_Target
 {
+    // Inside a Detail Level fade, this level shows only its side of the dither.
+    if (!keeps(uint2(input.position.xy), input.fade))
+    {
+        discard;
+    }
+
     float3 normal = normalize(input.normal);
     float lit = max(dot(normal, view->toLight.xyz), 0.0) + view->light.w;
     return float4(input.albedo * view->light.rgb * lit, 1.0);

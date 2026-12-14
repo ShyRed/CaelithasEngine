@@ -55,6 +55,8 @@ jobs:
               - '.github/workflows/**'
               # A sample's source Assets: Cook --check runs on them.
               - 'samples/*/assets/**'
+              # A sample's checked-in Generator previews: Preview --check runs on them.
+              - 'samples/*/preview/**'
               # The native block encoders and the binaries built from them.
               - 'src/CaelithasEngine.Procedural/native/**'
               - 'src/CaelithasEngine.Procedural/runtimes/**'
@@ -83,6 +85,8 @@ jobs:
       - run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
       # The sample's sources are Git LFS pointers here; --check reads their oids (docs/design/asset-cook.md).
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
+      # The checked-in Generator previews regenerate to their locked content hashes (docs/design/procedural.md).
+      - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Preview -- --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
