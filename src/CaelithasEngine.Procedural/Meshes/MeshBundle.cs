@@ -185,6 +185,10 @@ public sealed class DetailLevel
     /// </remarks>
     public float SwitchScreenHeight { get; }
 
+    /// <summary>The same level with another switch hint, sharing its arrays: for a Generator that learns the next level's error later.</summary>
+    internal DetailLevel WithSwitchScreenHeight(float switchScreenHeight) => new(
+        _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, switchScreenHeight);
+
     /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>.</summary>
     /// <param name="materials">One material per slot its Submeshes name.</param>
     /// <returns>The content, which borrows this level's arrays.</returns>
