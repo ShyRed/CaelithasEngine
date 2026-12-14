@@ -81,7 +81,23 @@
     {
       "path": "engine/shaders/cull.slang",
       "kind": "shader",
-      "title": "Instance cull and draw-command compaction",
+      "title": "Instance cull: frustum, Detail Level and fade, Hi-Z occlusion",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/compact.slang",
+      "kind": "shader",
+      "title": "Draw-command compaction per cull phase",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/hiz.slang",
+      "kind": "shader",
+      "title": "Hi-Z pyramid MIN reduction",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false

@@ -7,7 +7,9 @@ namespace CaelithasEngine.Rendering.Tests.Views;
 
 // The cull's maths as the GPU runs it (InstanceCull, the CPU mirror of cull.slang) against a double-precision oracle of
 // the same tests: a sphere farther than its radius outside a frustum plane, or wholly nearer than the near plane, is
-// culled; otherwise it draws in the finest Detail Level whose switch height its height on screen reaches.
+// culled; otherwise it draws in the finest Detail Level whose switch height its height on screen reaches, fading into
+// the next across a band above that height. HiZ, the mirror of the pyramid and its occlusion test, is checked against
+// a ray-traced oracle, and the fade's dither against its promise that each pixel shows exactly one level.
 public sealed class InstanceCullTests
 {
     private static readonly FrameId Frame = new ReferenceFrames().Root;
@@ -31,7 +33,7 @@ public sealed class InstanceCullTests
             Math.Pow(10, distance), levels, heights);
 
     [Fact]
-    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_by_height_on_screen_from_1_m_to_1e9_m()
+    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_and_its_fade_by_height_on_screen_from_1_m_to_1e9_m()
     {
         Scenes.Sample(
             scene =>
@@ -61,15 +63,15 @@ public sealed class InstanceCullTests
                     Levels = (uint)scene.Levels,
                 };
 
-                var actual = InstanceCull.Level(cull, group, record, mesh);
-                var (expected, margin) = Oracle(view, groupOrigin, record, mesh);
+                var actual = InstanceCull.Pick(cull, group, record, mesh);
+                var (expected, fade, margin) = Oracle(view, groupOrigin, record, mesh);
 
-                // Within a part in 1e5 of a plane or a switch, float rounding may land either way.
+                // Within a part in 1e5 of a plane, a switch, a band's top or a fade step, float rounding may land either way.
                 if (margin > 1e-5)
                 {
                     Assert.True(
-                        expected == actual,
-                        $"Level {actual}, expected {expected}, for a sphere of {scene.Radius * scene.Scale:F2} m at {scene.Distance:E2} m with the camera {Length(scene.Camera):E2} m from its frame's origin.");
+                        expected == actual.Level && fade == actual.Fade,
+                        $"Level {actual.Level} fade {actual.Fade}, expected {expected} fade {fade}, for a sphere of {scene.Radius * scene.Scale:F2} m at {scene.Distance:E2} m with the camera {Length(scene.Camera):E2} m from its frame's origin.");
                 }
             },
             iter: 20_000);
@@ -77,7 +79,7 @@ public sealed class InstanceCullTests
 
     // The same tests in double, on the instance as the record stores it, with the planes worked exactly; and how far
     // the nearest decision was from going the other way, relative to the sphere's distance.
-    private static (int Level, double Margin) Oracle(in CameraView view, double3 groupOrigin, in InstanceRecord record, in MeshRow mesh)
+    private static (int Level, byte Fade, double Margin) Oracle(in CameraView view, double3 groupOrigin, in InstanceRecord record, in MeshRow mesh)
     {
         var q = record.Rotation();
         var sphere = new double3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
@@ -110,7 +112,7 @@ public sealed class InstanceCullTests
 
         if (culled)
         {
-            return (-1, margin);
+            return (-1, 0, margin);
         }
 
         // Height on screen as a fraction of the screen's: f r / d.
@@ -121,11 +123,146 @@ public sealed class InstanceCullTests
             margin = Math.Min(margin, Math.Abs(height - s) / Math.Max(height, 1e-30));
             if (height >= s)
             {
-                return (level, margin);
+                // Inside the band above the switch, the finer level keeps the share t of the pixels, in 127 steps.
+                var top = s * (1 + (double)InstanceCull.FadeBand);
+                margin = Math.Min(margin, Math.Abs(height - top) / height);
+                if (height >= top)
+                {
+                    return (level, 0, margin);
+                }
+
+                var step = (height / s - 1) / InstanceCull.FadeBand * 127;
+                margin = Math.Min(margin, Math.Abs(step - Math.Round(step)) * 1e-3);
+                return (level, (byte)(1 + Math.Min((int)step, 126)), margin);
             }
         }
 
-        return (-1, margin);
+        return (-1, 0, margin);
+    }
+
+    [Fact]
+    public void Hi_Z_culls_a_sphere_only_when_every_pixel_it_covers_is_nearer_and_culls_every_sphere_behind_a_wall_filling_the_View()
+    {
+        // A View of odd size, a sphere in front of the camera, and up to four walls: rectangles facing the camera around
+        // where the sphere shows, some nearer than it and some farther, so its box often straddles their edges; with
+        // full, one more fills the View. Each pixel's depth and the sphere's depth along its centre ray are worked in double.
+        var scenes =
+            from width in Gen.Int[1, 97]
+            from height in Gen.Int[1, 61]
+            from fov in Gen.Double[0.3, 2.0]
+            from direction in Gen.Double[-1.5, 1.5].Array[2]
+            from distance in Gen.Double[-1, 3]
+            from radius in Gen.Double[0.002, 0.3]
+            from walls in Gen.Double[-0.5, 0.5].Array[4].Array[Gen.Int[0, 4]]
+            from wallDistances in Gen.Double[0.2, 1.6].Array[5]
+            from full in Gen.Bool
+            select (width, height, fov, direction, Math.Pow(10, distance), radius, walls, wallDistances, full);
+        scenes.Sample(
+            scene =>
+            {
+                var (width, height, fov, direction, distance, radiusShare, walls, wallDistances, full) = scene;
+                var area = new int2(width, height);
+                var camera = new Camera { Position = new UniversePosition(Frame, default), VerticalFieldOfView = fov };
+                var view = new CameraView(camera, width / (double)height);
+                var cull = new CullView(view);
+                double px = view.Projection.X, py = view.Projection.Y, near = view.Projection.Z;
+
+                // The sphere: its centre along a random ray, in view axes with the camera looking down -z.
+                var forward = near * distance * 4;
+                var centre = new double3(direction[0] * forward / px, -direction[1] * forward / py, -forward);
+                var radius = radiusShare * forward;
+
+                // A wall is a centre offset and half-size in clip space from where the sphere's centre shows. The full wall
+                // goes first; a wall marked by a distance below 0.5 is instead a hole a pixel or two wide, punched through
+                // everything drawn before it.
+                var depth = new float[width * height];
+                var wallDepth = 0.0;
+                for (var k = 0; k < walls.Length + (full ? 1 : 0); k++)
+                {
+                    var w = full ? k - 1 : k;
+                    var hole = w >= 0 && wallDistances[w] < 0.5;
+                    var size = hole ? 4.0 / Math.Max(width, height) : 1;
+                    var (x0, x1, y0, y1) = w >= 0
+                        ? (direction[0] + walls[w][0] - (Math.Abs(walls[w][2]) * size), direction[0] + walls[w][0] + (Math.Abs(walls[w][2]) * size),
+                            direction[1] + walls[w][1] - (Math.Abs(walls[w][3]) * size), direction[1] + walls[w][1] + (Math.Abs(walls[w][3]) * size))
+                        : (-2, 2, -2, 2);
+                    wallDepth = hole ? 0 : near / Math.Max(forward * wallDistances[Math.Max(w, 0) + (w < 0 ? 4 : 0)], near);
+                    for (var y = 0; y < height; y++)
+                    {
+                        for (var x = 0; x < width; x++)
+                        {
+                            var (cx, cy) = (((x + 0.5) / width * 2) - 1, ((y + 0.5) / height * 2) - 1);
+                            if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1)
+                            {
+                                depth[(y * width) + x] = hole ? 0 : MathF.Max(depth[(y * width) + x], (float)wallDepth);
+                            }
+                        }
+                    }
+                }
+
+                var pyramid = new float[HiZ.Length(area)];
+                HiZ.Build(depth, area, pyramid);
+
+                var occluded = HiZ.Occluded(cull, Narrow(centre), (float)radius, area, pyramid);
+
+                // Wholly behind a wall that fills the View, it is culled; culled, every pixel whose centre ray meets it
+                // has a wall nearer than where the ray meets it.
+                if (full && walls.Length == 0 && forward - radius > (near / wallDepth) * (1 + 1e-5))
+                {
+                    Assert.True(occluded, $"A sphere {forward - radius:G4} m away, behind a wall filling the View at {near / wallDepth:G4} m, is drawn.");
+                }
+
+                if (!occluded)
+                {
+                    return;
+                }
+
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = 0; x < width; x++)
+                    {
+                        var ray = new double3((((x + 0.5) / width * 2) - 1) / px, -((((y + 0.5) / height * 2) - 1) / py), -1);
+                        var along = Dot(ray, centre);
+                        var discriminant = (along * along) - (Dot(ray, ray) * (Dot(centre, centre) - (radius * radius)));
+                        if (discriminant < 0)
+                        {
+                            continue;
+                        }
+
+                        // The ray's direction has z = -1, so its parameter at the hit is the distance along the view axis.
+                        var hit = (along - Math.Sqrt(discriminant)) / Dot(ray, ray);
+                        Assert.True(
+                            depth[(y * width) + x] >= (near / hit) * (1 - 1e-5),
+                            $"A culled sphere shows at pixel ({x}, {y}) of {width} x {height}: its depth {near / hit:G6} is nearer than {depth[(y * width) + x]:G6}.");
+                    }
+                }
+            },
+            iter: 10_000);
+    }
+
+    [Fact]
+    public void In_a_Detail_Level_fade_each_pixel_shows_exactly_one_level_and_each_8_by_8_block_shows_the_finer_in_proportion()
+    {
+        Gen.Select(Gen.UInt[0, 1u << 20], Gen.UInt[0, 1u << 20], Gen.Int[1, 127]).Sample(
+            (left, top, q) =>
+            {
+                var finer = (byte)q;
+                var coarser = (byte)(q | InstanceCull.FadeCoarser);
+                var kept = 0;
+                for (var y = top; y < top + 8; y++)
+                {
+                    for (var x = left; x < left + 8; x++)
+                    {
+                        var showsFiner = InstanceCull.Keeps(x, y, finer);
+                        Assert.True(showsFiner != InstanceCull.Keeps(x, y, coarser), $"Pixel ({x}, {y}) at threshold {q} shows both levels or neither.");
+                        kept += showsFiner ? 1 : 0;
+                    }
+                }
+
+                // R2's dither puts each 8 x 8 block within 3 of 64 pixels of the share.
+                Assert.InRange(kept, (q / 2.0) - 3, (q / 2.0) + 3);
+            },
+            iter: 20_000);
     }
 
     private static float4 Descending(float[] heights)

@@ -17,6 +17,10 @@ internal readonly struct InstanceRecord
     // Bits of Mesh that name the mesh's row; the rest are flags.
     public const uint IndexMask = 0xFFFFFF;
 
+    // Mesh's flag for alpha-tested or animated instances (instances.slang's FlagFoliage): culled and drawn after the
+    // Hi-Z pyramid is finished, and never written into it.
+    public const uint FoliageFlag = 1u << 24;
+
     public readonly float3 Position;
     public readonly float Scale;
     public readonly uint RotationXY;
@@ -30,7 +34,8 @@ internal readonly struct InstanceRecord
     /// <param name="scale">Its uniform scale.</param>
     /// <param name="mesh">Its mesh's row in the mesh table, below 2^24.</param>
     /// <param name="albedo">The fraction of light it reflects per channel, stored to 10 bits.</param>
-    public InstanceRecord(float3 position, doubleQuat rotation, float scale, int mesh, float3 albedo)
+    /// <param name="foliage">Whether it is alpha-tested or animated, so it never feeds the Hi-Z pyramid.</param>
+    public InstanceRecord(float3 position, doubleQuat rotation, float scale, int mesh, float3 albedo, bool foliage = false)
     {
         Position = position;
         Scale = scale;
@@ -38,11 +43,13 @@ internal readonly struct InstanceRecord
         var inverse = length > 0 ? 1 / length : 0;
         RotationXY = Snorm(rotation.X * inverse) | (Snorm(rotation.Y * inverse) << 16);
         RotationZW = Snorm(rotation.Z * inverse) | ((length > 0 ? Snorm(rotation.W * inverse) : 0x7FFFu) << 16);
-        Mesh = (uint)mesh & IndexMask;
+        Mesh = ((uint)mesh & IndexMask) | (foliage ? FoliageFlag : 0);
         Albedo = Unorm10(albedo.X) | (Unorm10(albedo.Y) << 10) | (Unorm10(albedo.Z) << 20);
     }
 
     public int MeshRow => (int)(Mesh & IndexMask);
+
+    public bool IsFoliage => (Mesh & FoliageFlag) != 0;
 
     // Field by field, without boxing.
     public bool Same(in InstanceRecord other) =>
@@ -130,6 +137,17 @@ internal readonly struct CullView
     }
 }
 
+// What the cull picks for one instance (cull.slang's Pick): its Detail Level, or -1 when it draws in none; its fade
+// (0, or the threshold of a fade into the next level, which it then also draws in with the coarser side); and its
+// bounding sphere in view axes, which the Hi-Z test projects.
+internal readonly struct CullPick(int level, byte fade, float3 centre, float radius)
+{
+    public readonly int Level = level;
+    public readonly byte Fade = fade;
+    public readonly float3 Centre = centre;
+    public readonly float Radius = radius;
+}
+
 internal static class InstanceCull
 {
     /// <summary>The most Detail Levels a mesh has: MeshRow holds four switch heights.</summary>
@@ -138,9 +156,17 @@ internal static class InstanceCull
     // Bytes of one entry in a View's visible list (instances.slang's Visible).
     public const int VisibleBytes = 8;
 
-    // cull.slang's cullOne: the Detail Level the instance draws in, or -1 when it draws in none.
+    // How far above a switch height the fade band reaches, as a fraction of it (instances.slang's FadeBand): inside it
+    // an instance draws in both levels with complementary dither (docs/design/rendering.md#detail-levels-and-impostors).
+    public const float FadeBand = 0.1f;
+
+    // instances.slang's Visible.group fade: bits 0 to 6 the threshold, bit 7 the coarser side.
+    public const int FadeShift = 24;
+    public const byte FadeCoarser = 128;
+
+    // cull.slang's pick: the Detail Level the instance draws in, its fade, and its sphere in view axes.
     [HotPath]
-    public static int Level(in CullView view, in GroupView group, in InstanceRecord instance, in MeshRow mesh)
+    public static CullPick Pick(in CullView view, in GroupView group, in InstanceRecord instance, in MeshRow mesh)
     {
         var q = instance.Rotation();
         var sphere = new float3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
@@ -155,7 +181,7 @@ internal static class InstanceCull
             || (v.Y * planes.Z) + (v.Z * planes.W) > radius
             || (-v.Y * planes.Z) + (v.Z * planes.W) > radius)
         {
-            return -1;
+            return new CullPick(-1, 0, v, radius);
         }
 
         var focal = view.Projection.Y * radius;
@@ -164,14 +190,30 @@ internal static class InstanceCull
         for (var level = 0; level < mesh.Levels; level++)
         {
             var s = Component(mesh.SwitchHeight, level);
-            if (near2 >= (s * s) * distance2)
+            var s2d2 = (s * s) * distance2;
+            if (near2 >= s2d2)
             {
-                return level;
+                var top = s * (1 + FadeBand);
+                if (near2 >= (top * top) * distance2)
+                {
+                    return new CullPick(level, 0, v, radius);
+                }
+
+                // Inside the band: t runs from 0 at the switch to 1 at its top, and the finer level keeps that share.
+                var t = (MathF.Sqrt(near2 / s2d2) - 1) / FadeBand;
+                return new CullPick(level, (byte)(1 + Math.Min((uint)Math.Max(t * 127f, 0f), 126u)), v, radius);
             }
         }
 
-        return -1;
+        return new CullPick(-1, 0, v, radius);
     }
+
+    // mesh.slang's keeps: whether a pixel of an instance drawn with this fade shows.
+    public static bool Keeps(uint x, uint y, byte fade) =>
+        fade == 0 || ((Dither(x, y) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
+
+    // instances.slang's dither: Roberts' R2 sequence in 32-bit fixed point, 0 to 127.
+    public static uint Dither(uint x, uint y) => unchecked((x * 3242174889u) + (y * 2447445414u)) >> 25;
 
     // instances.slang's rotate: v + 2w (u x v) + 2 u x (u x v).
     [HotPath]

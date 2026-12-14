@@ -12,8 +12,9 @@ namespace CaelithasEngine.Rendering.Views;
 // added. Owned by the main thread.
 internal sealed class InstanceGroup
 {
-    internal InstanceGroup(UniversePosition origin, long start, int count, int[] meshRows, int[] meshCounts)
+    internal InstanceGroup(UniversePosition origin, long start, int count, int[] meshRows, int[] meshCounts, int foliage)
     {
+        Foliage = foliage;
         Origin = origin;
         Start = start;
         Count = count;
@@ -33,6 +34,9 @@ internal sealed class InstanceGroup
     public int[] MeshRows { get; }
 
     public int[] MeshCounts { get; }
+
+    // How many of its records are foliage, which the cull draws after the Hi-Z pyramid is finished.
+    public int Foliage { get; }
 
     // Whether every record reached the GPU: the cull skips it until then.
     public bool Uploaded { get; internal set; }
@@ -70,6 +74,9 @@ internal sealed unsafe class InstancePool : IDisposable
 
     // The pool's device address, valid after the Frame's Record.
     public ulong Address => _arena.Address;
+
+    // Slots the pool holds once the Frame's Record has run.
+    public long Capacity => _arena.Capacity;
 
     [HotPath]
     public long Allocate(long count)

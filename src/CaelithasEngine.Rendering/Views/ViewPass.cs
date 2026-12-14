@@ -75,7 +75,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "skyVertex", "skyFragment");
 
-    public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull", "compactCommands");
+    public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull");
+
+    public static readonly ShaderRequest CompactShader = new("engine/shaders/compact.slang", "compactCommands");
+
+    public static readonly ShaderRequest HiZShader = new("engine/shaders/hiz.slang", "reduce");
 
     public const VkFormat DepthFormat = VkFormat.D32SFloat;
 
@@ -106,7 +110,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, CompiledShader shader, CompiledShader cullShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, CompiledShader shader, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool)
     {
         if (!shader.Succeeded)
@@ -147,7 +151,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _layout = layout;
         _meshPipeline = CreatePipeline(cache, sky: false);
         _skyPipeline = CreatePipeline(cache, sky: true);
-        (_cullModule, _cullLayout, _cullPipeline, _compactPipeline) = CreateCull(cullShader, cache);
+        CreateCull(cullShader, compactShader, cache);
+        CreateHiZ(hizShader, cache);
     }
 
     public static void Record(in PassContext pass) => ((ViewPass)pass.State!).RecordInto(pass);
@@ -240,6 +245,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _disposed = true;
+        DisposeHiZ();
         DisposeCull();
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _skyPipeline, null);
@@ -251,9 +257,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     [HotPath]
     private void RecordInto(in PassContext pass)
     {
-        ref var table = ref _device.PInvoke;
         var commands = pass.Commands;
-        var size = pass.Images.Size(_scene);
         var color = new VkRenderingAttachmentInfo
         {
             ImageView = pass.Images.View(_scene),
@@ -272,74 +276,123 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         // Outside the rendering scope: the Tile Pools' copies and their barriers.
         _content.Terrain?.Upload(commands, pass.Slot);
-        var rendering = new VkRenderingInfo
-        {
-            RenderArea = new VkRect2D { Extent = new VkExtent2D(size.X, size.Y) },
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            ColorAttachments = &color,
-            DepthAttachment = &depth,
-        };
-        table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        var target = new ViewTarget(pass.Images.Size(_scene), pass.Images.Image(_depth), &color, &depth);
         for (var v = 0; v < _culledViews; v++)
         {
-            RecordView(commands, _content.Views[v], v, size, pass.Slot);
+            RecordView(commands, _content.Views[v], v, target, pass.Slot);
         }
-
-        table.vkCmdEndRendering.Invoke(commands);
     }
 
+    // One View: its early draws and the terrain, then, while there are instances, the pyramid, the late cull and draws,
+    // and for foliage the pyramid again, its cull and draws; the sky last. Each draw step is a rendering scope.
     [HotPath]
-    private void RecordView(VkCommandBuffer commands, View view, int index, int2 target, int slot)
+    private void RecordView(VkCommandBuffer commands, View view, int index, in ViewTarget target, int slot)
     {
         ref var table = ref _device.PInvoke;
-        var (offset, size) = view.Area.Pixels(target);
-        var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MinDepth = 0, MaxDepth = 1 };
-        var scissor = new VkRect2D { Offset = new VkOffset2D { X = offset.X, Y = offset.Y }, Extent = new VkExtent2D(size.X, size.Y) };
-        table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
-        table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+        var (offset, size) = view.Area.Pixels(target.Size);
+        var marks = Marks;
+        marks?.Mark(commands, slot, ViewStep.Start);
+        BeginScope(commands, target, offset, size);
         if (index > 0)
         {
-            // The pass cleared the whole depth target for the first View; a later one may overlap it, so it starts
-            // from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
+            // The first scope cleared the whole depth target for the first View; a later one may overlap it, so it
+            // starts from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
             var clear = new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit };
             clear.ClearValue.DepthStencil.Depth = 0f;
-            var rect = new VkClearRect { Rect = scissor, LayerCount = 1 };
+            var rect = new VkClearRect { Rect = Scissor(offset, size), LayerCount = 1 };
             table.vkCmdClearAttachments.Invoke(commands, 1, &clear, 1, &rect);
         }
 
         var address = ViewAddress(slot, index);
         var draw = new DrawPush { View = address };
-        if (_commandCount > 0)
+        var instances = _commandCount > 0;
+        if (instances)
         {
-            // Every visible instance of every mesh and Detail Level, in one draw: the cull left the non-empty commands
-            // and their count in the View's work.
             draw = DrawPushFor(slot, index);
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipeline);
-            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
-            var buffer = _meshes.Buffer;
-            var zero = default(Brutal.ByteSize64);
-            table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
-            table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
-            var (work, compact, count) = IndirectFor(slot, index);
-            table.vkCmdDrawIndexedIndirectCount.Invoke(
-                commands, work, (Brutal.ByteSize64)compact, work, (Brutal.ByteSize64)count, _commandCount, sizeof(DrawCommand));
+            DrawPhase(commands, slot, index, draw, CullMode.Early);
         }
 
+        // Terrain is solid: it feeds the pyramid with the early draws.
         _content.Terrain?.Draw(commands, index, address, slot);
-
-        // An Atmosphere draws the sky in its own pass, after this one.
-        if (_content.Atmosphere is not null)
+        if (instances)
         {
-            return;
+            table.vkCmdEndRendering.Invoke(commands);
+            marks?.Mark(commands, slot, ViewStep.EarlyDrawn);
+            RecordPyramid(commands, target.Depth, offset, size);
+            marks?.Mark(commands, slot, ViewStep.PyramidBuilt);
+            RecordCullPhase(commands, slot, index, CullMode.Late);
+            marks?.Mark(commands, slot, ViewStep.LateCulled);
+            RecordBackToDrawing(commands, target.Depth);
+            BeginScope(commands, target, offset, size);
+            DrawPhase(commands, slot, index, draw, CullMode.Late);
+            if (_foliage > 0)
+            {
+                table.vkCmdEndRendering.Invoke(commands);
+                marks?.Mark(commands, slot, ViewStep.LateDrawn);
+                RecordPyramid(commands, target.Depth, offset, size);
+                marks?.Mark(commands, slot, ViewStep.FoliagePyramidBuilt);
+                RecordCullPhase(commands, slot, index, CullMode.Foliage);
+                marks?.Mark(commands, slot, ViewStep.FoliageCulled);
+                RecordBackToDrawing(commands, target.Depth);
+                BeginScope(commands, target, offset, size);
+                DrawPhase(commands, slot, index, draw, CullMode.Foliage);
+            }
         }
 
-        // Last, so it fills only what no mesh covered: depth still at the clear value 0. The sky reads only the View
-        // constants' address.
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
-        table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
-        table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
+        // An Atmosphere draws the sky in its own pass, after this one. Otherwise the sky goes last, so it fills only
+        // what nothing covered: depth still at the clear value 0. It reads only the View constants' address.
+        if (_content.Atmosphere is null)
+        {
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
+            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
+            table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
+        }
+
+        table.vkCmdEndRendering.Invoke(commands);
+        marks?.Mark(commands, slot, ViewStep.End);
     }
+
+    // A rendering scope over the whole target with the View's viewport and scissor. The first clears depth; the rest
+    // load what the scopes before left.
+    [HotPath]
+    private void BeginScope(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size)
+    {
+        ref var table = ref _device.PInvoke;
+        var rendering = new VkRenderingInfo
+        {
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.Size.X, target.Size.Y) },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            ColorAttachments = target.Color,
+            DepthAttachment = target.DepthAttachment,
+        };
+        table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        target.DepthAttachment->LoadOp = VkAttachmentLoadOp.Load;
+        var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MinDepth = 0, MaxDepth = 1 };
+        var scissor = Scissor(offset, size);
+        table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
+        table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+    }
+
+    // Every instance a phase culled into the View, of every mesh and Detail Level, in one draw: the cull left the
+    // phase's non-empty commands and their count in the View's work.
+    [HotPath]
+    private void DrawPhase(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase)
+    {
+        ref var table = ref _device.PInvoke;
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipeline);
+        table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
+        var buffer = _meshes.Buffer;
+        var zero = default(Brutal.ByteSize64);
+        table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
+        table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
+        var (work, compact, count) = IndirectFor(slot, view, phase);
+        table.vkCmdDrawIndexedIndirectCount.Invoke(
+            commands, work, (Brutal.ByteSize64)compact, work, (Brutal.ByteSize64)count, _commandCount, sizeof(DrawCommand));
+    }
+
+    private static VkRect2D Scissor(int2 offset, int2 size) =>
+        new() { Offset = new VkOffset2D { X = offset.X, Y = offset.Y }, Extent = new VkExtent2D(size.X, size.Y) };
 
     private void Grow(int views, int groups)
     {
@@ -451,6 +504,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 ToLight;
         public float4 Light;
         public float4 Sky;
+    }
+
+    // What every View of the pass draws into: the target's size, the depth image, and the attachments its scopes begin
+    // with, whose depth load turns from clear to load after the first.
+    private readonly struct ViewTarget(int2 size, VkImage depth, VkRenderingAttachmentInfo* color, VkRenderingAttachmentInfo* depthAttachment)
+    {
+        public readonly int2 Size = size;
+        public readonly VkImage Depth = depth;
+        public readonly VkRenderingAttachmentInfo* Color = color;
+        public readonly VkRenderingAttachmentInfo* DepthAttachment = depthAttachment;
     }
 
     // mesh.slang's push constants, cbuffer Draw: four device addresses.
