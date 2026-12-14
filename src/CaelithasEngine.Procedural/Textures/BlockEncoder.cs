@@ -76,10 +76,19 @@ public static unsafe class BlockEncoder
     }
 
     /// <summary>Decodes BC7 or BC5 blocks back to an RGBA8 level (BC5 gives R, G, 0, 255), for PSNR checks.</summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="format"/> is not BC7 or BC5, or <paramref name="blocks"/> holds fewer than 16 bytes for each 4 × 4
+    /// block of the level.
+    /// </exception>
     public static byte[] Decode(Ktx2Format format, int width, int height, ReadOnlySpan<byte> blocks)
     {
+        if (format is not (Ktx2Format.Bc7Srgb or Ktx2Format.Bc7Unorm or Ktx2Format.Bc5Unorm))
+        {
+            throw new ArgumentException($"{format} is not BC7 or BC5.", nameof(format));
+        }
+
+        var (across, down) = BlockGrid(width, height, blocks);
         Texenc.EnsureReady();
-        var (across, down) = ((width + 3) / 4, (height + 3) / 4);
         var texels = new byte[across * down * 64];
         fixed (byte* input = blocks)
         fixed (byte* output = texels)
@@ -108,10 +117,11 @@ public static unsafe class BlockEncoder
     }
 
     /// <summary>Decodes BC6H blocks back to an RGBA float level, for PSNR checks.</summary>
+    /// <exception cref="ArgumentException"><paramref name="blocks"/> holds fewer than 16 bytes for each 4 × 4 block.</exception>
     public static float[] DecodeHdr(int width, int height, ReadOnlySpan<byte> blocks)
     {
+        var (across, down) = BlockGrid(width, height, blocks);
         Texenc.EnsureReady();
-        var (across, down) = ((width + 3) / 4, (height + 3) / 4);
         var texels = new float[across * down * 64];
         fixed (byte* input = blocks)
         fixed (float* output = texels)
@@ -130,6 +140,21 @@ public static unsafe class BlockEncoder
         }
 
         return rgba;
+    }
+
+    // The native decoders read 16 bytes for every block, so a short span would be read past its end.
+    private static (int Across, int Down) BlockGrid(int width, int height, ReadOnlySpan<byte> blocks)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        var (across, down) = ((width + 3) / 4, (height + 3) / 4);
+        var needed = (long)across * down * 16;
+        if (blocks.Length < needed)
+        {
+            throw new ArgumentException($"A {width} x {height} level needs {needed} bytes of blocks, but {blocks.Length} were given.", nameof(blocks));
+        }
+
+        return (across, down);
     }
 
     private static void EncodeRow(Ktx2Format format, int width, int height, byte[] rgba, int by, int across, byte[] output)
