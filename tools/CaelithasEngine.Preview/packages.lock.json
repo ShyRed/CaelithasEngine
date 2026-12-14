@@ -281,6 +281,32 @@
         }
       }
     },
+    "net11.0/linux-x64": {
+      "Microsoft.DotNet.ILCompiler": {
+        "type": "Direct",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "rIyzZA4XJPjKHNyqiSlPKlXWwPPqIpM0qOON5XhclXLeLZgqGU526xpc+ec3SqaREO/iarU1nig7hO21YdTteA==",
+        "dependencies": {
+          "runtime.linux-x64.Microsoft.DotNet.ILCompiler": "11.0.1"
+        }
+      },
+      "Ahwoo.BRUTAL.Jolt.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.4",
+        "contentHash": "Gx9bTpCH2JQJ2afa3ZaYXmNodv2gmL07Va1J3I4mBl/fP9VolKR3l4IQtLnjsMF4AY2oDDRXGz8jNT53OGfmsA=="
+      },
+      "Ahwoo.BRUTAL.MeshOptimizer.Native": {
+        "type": "Transitive",
+        "resolved": "2026.10.2",
+        "contentHash": "bRpEb5Z/ZKhjWi10dnUVjfQpZTpUFw6jQUxwmJqFQpT4i/HqxTwNfVcfnx9jWbcRD+cW7BQckKSbyKXQr8kMNw=="
+      },
+      "runtime.linux-x64.Microsoft.DotNet.ILCompiler": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "3DUGQRNO2Vmv6l2ojvibtVJAb+DfnOhkFqkCcNwbYBPva8vlEaygwGwpyG98YqLC7qpa5ytVT1RZCWschg1nEQ=="
+      }
+    },
     "net11.0/win-x64": {
       "Microsoft.DotNet.ILCompiler": {
         "type": "Direct",

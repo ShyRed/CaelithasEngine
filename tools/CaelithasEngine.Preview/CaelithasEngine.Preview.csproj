@@ -5,6 +5,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Headless and NativeAOT-safe: the trim and AOT analyzers run on every build, and it publishes as NativeAOT. -->
     <PublishAot>true</PublishAot>
+    <!-- PublishAot restores the ILCompiler pack for a runtime identifier: list both so the lock file holds the same sections on every OS. -->
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <!-- Headless only: never Rendering, Platform or any other client package (PackageLayeringTests). -->
