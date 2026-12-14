@@ -101,6 +101,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly Mesh _fallbackMesh = null!;
     private readonly MeshBuffer _meshBuffer = null!;
     private readonly InstancePool _instances = null!;
+
+    // AddInstances' count of records per mesh row, reused.
+    private readonly Dictionary<int, int> _groupRows = [];
     private UiPass? _ui;
     private ViewPass? _views;
     private GraphPass? _viewsPass;
@@ -764,9 +767,17 @@ public sealed unsafe partial class Renderer : IDisposable
             throw new ArgumentException("An Instance Group needs at least one instance.", nameof(records));
         }
 
-        var rows = new Dictionary<int, int>();
+        // Each group still allocates itself and its two row arrays; slices 10 and 19 pool them for Surface Chunks.
+        var rows = _groupRows;
+        rows.Clear();
         foreach (var record in records)
         {
+            // A negative scale would give a negative bounding radius, and the cull would drop instances inside the frustum.
+            if (!(record.Scale > 0) || !float.IsFinite(record.Scale))
+            {
+                throw new ArgumentOutOfRangeException(nameof(records), record.Scale, "An instance's scale must be positive and finite.");
+            }
+
             var row = record.MeshRow;
             if (row >= _meshBuffer.Rows.Count || _meshBuffer.Rows[row] is null)
             {

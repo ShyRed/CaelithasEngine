@@ -19,7 +19,7 @@ struct ViewConstants
 struct Instance
 {
     float3 position;     // its origin from its Instance Group's origin, in the group's axes, metres
-    float scale;         // uniform
+    float scale;         // uniform, positive and finite (Renderer.AddInstances checks)
     uint2 rotation;      // a unit quaternion as four snorm16: x | y << 16, then z | w << 16
     uint mesh;           // low 24 bits: the mesh's row in the mesh table; high 8 bits: flags, none yet
     uint albedo;         // linear R10G10B10 unorm in bits 0 to 29, until material records replace it
