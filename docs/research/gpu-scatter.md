@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Legend: [V] checked at the source this session; [S] secondary source; [M] from memory or judgement, re-verify; [V spike] measured by the slice 1b spike.
 
-Placing, culling and drawing Scatter on the GPU, for [procedural.md](../design/procedural.md#scatter) and [rendering.md](../design/rendering.md#scatter-rendering). Spike code: branch `spike/m3-scatter` (never merged).
+Placing, culling and drawing Scatter on the GPU, for [procedural.md](../design/procedural-content.md#scatter) and [rendering.md](../design/rendering.md#scatter-rendering). Spike code: branch `spike/m3-scatter` (never merged).
 
 ## 1. Shipped GPU placement
 

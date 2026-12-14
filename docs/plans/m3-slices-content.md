@@ -46,7 +46,7 @@ All four are headless: they live in `Procedural`, add to `CaelithasEngine.Proced
 
 ### 10. CPU Scatter
 
-- In `Procedural`: authoritative Scatter over a Surface, by hash-priority thinning (Matérn type II), with density, slope, altitude and biome masks, as [procedural.md](../design/procedural.md#scatter) designs it.
+- In `Procedural`: authoritative Scatter over a Surface, by hash-priority thinning (Matérn type II), with density, slope, altitude and biome masks, as [procedural.md](../design/procedural-content.md#scatter) designs it.
 - Pulled per Surface Chunk: a Node reads only its neighbourhood's inputs and recomputes the neighbours' candidates; nothing is stored.
 - Layers per kind (trees, bushes, rocks) with a minimum spacing each, and exclusion between layers (no rock inside a trunk).
 - Output per Surface Chunk: instance positions on the exact ground, orientation, scale and variant, ready to upload.

@@ -4,7 +4,7 @@ Status: 1a and 1b done; the rest planned · Slices 1a to 6 of the [M3 plan](m3-p
 
 ### 1a. Spike: Octahedral Impostor quality versus cost
 
-Done in `spikes/m3-impostors/` (branch `spike/m3-impostors`), with its research write-up [impostors.md](../research/impostors.md) and a result paragraph in [procedural.md](../design/procedural.md#detail-levels-and-impostors). This plan sets only the pass bars that later slices rely on:
+Done in `spikes/m3-impostors/` (branch `spike/m3-impostors`), with its research write-up [impostors.md](../research/impostors.md) and a result paragraph in [procedural.md](../design/procedural-content.md#detail-levels-and-impostors). This plan sets only the pass bars that later slices rely on:
 
 - **Quality.** At the switch distance from Level 3, an Impostor of a broadleaf and of a tall conifer differs from the mesh by no more than the Level 2 to Level 3 switch does, measured as a pixel error over a turntable. Parallax between the three blended views stays under 1 px at the switch distance.
 - **Cost.** Baking one tree's atlas takes at most 50 ms on the local GPU. Drawing 100,000 Impostors at 1440p costs at most 0.5 ms on the local GPU.
@@ -25,7 +25,7 @@ The spike code was never merged; it lives on branch `spike/m3-impostors`. Slice 
 
 ### 1b. Spike: GPU Scatter of 1M+ instances
 
-Done in `spikes/m3-scatter/` (branch `spike/m3-scatter`), with its research write-up [gpu-scatter.md](../research/gpu-scatter.md) and a result paragraph in [procedural.md](../design/procedural.md#scatter). Pass bars that later slices rely on:
+Done in `spikes/m3-scatter/` (branch `spike/m3-scatter`), with its research write-up [gpu-scatter.md](../research/gpu-scatter.md) and a result paragraph in [procedural.md](../design/procedural-content.md#scatter). Pass bars that later slices rely on:
 
 - **Cost.** Placing 1,000,000 visual-only instances per Frame, or once per Surface Chunk and kept, then culling and drawing them, costs at most 1 ms GPU at 1440p on the local GPU, culling alone under 0.5 ms (the [rendering.md](../design/rendering.md#gpu-driven-pipeline) budget).
 - **Parity.** The GPU places the same instances as a CPU mirror of the same integer hash: identical integer cells and priorities, positions within float rounding.
@@ -81,7 +81,7 @@ Slice 19 builds the result.
 ### 4. Mesh bundles and mesh ops
 
 - In `Procedural`: the output every mesh Generator returns, a **mesh bundle**: Detail Levels 0 to 3 in a renderer-ready vertex layout per kind, bounds, per-level cost, switch-distance hints, an `ImpostorRequest`, and colliders as a `PhysicsDescription`.
-- `DetailBudgets` in the Recipe, with the defaults from [procedural.md](../design/procedural.md#detail-levels-and-impostors), and a `LowPoly` option.
+- `DetailBudgets` in the Recipe, with the defaults from [procedural.md](../design/procedural-content.md#detail-levels-and-impostors), and a `LowPoly` option.
 - Pure mesh ops: weld, normals, tangents (MikkTSpace order), UVs, merge, bend and twist, and simplify through meshoptimizer in a pure wrapper with an error bound.
 - The bundle's mesh levels share the Cooked Mesh's layout and Meshlets, so a generated mesh and an imported one take the same GPU path.
 - Measured:
@@ -101,7 +101,7 @@ As [material-generators.md](../research/material-generators.md) recommends:
 - **Alpha:** leaf maps keep their coverage down the mips by Castaño's per-mip alpha scale, with colour dilation and atlas padding.
 - **The CPU is authoritative:** golden hashes and cache keys cover the float maps only. A GPU graph, if ever built, is for the Editor's preview.
 - **Compression:** BC7 and BC5 on the Generation worker with our pinned bc7enc_rdo encoder (`caelithas_texenc`), then the BC bytes go into the Asset Cache. No licence-clean GPU BC7 encoder is ready. This moves `caelithas_texenc` from Cook into a package the game ships, with its notice; the slice decides which package and records it in [asset-cook.md](../design/asset-cook.md).
-- [procedural.md](../design/procedural.md#materials-and-textures) changes: compression on the worker replaces "a GPU compute BC7/BC5 encoder (to verify)"; the texture graph adds Splat and Map; the open question on GPU texture graphs is answered as preview only.
+- [procedural.md](../design/procedural-content.md#materials-and-textures) changes: compression on the worker replaces "a GPU compute BC7/BC5 encoder (to verify)"; the texture graph adds Splat and Map; the open question on GPU texture graphs is answered as preview only.
 - Measured:
   - golden hashes per map on Windows and Linux;
   - every map tiles exactly (its opposite edges continue);
