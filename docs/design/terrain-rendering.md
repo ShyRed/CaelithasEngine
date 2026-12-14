@@ -1,8 +1,8 @@
 # Terrain rendering
 
-Status: built in M2 slice 15 (one shared grid mesh, the Tile Pool, the morph, streaming by screen-space error, the Ground Camera, the wireframe Debug View); GPU-driven culling, materials, water and the move onto the shared staging ring come later · Package: `CaelithasEngine.Rendering` (`Renderer.AddTerrain`, `TerrainInstance`, `TerrainOptions`, `TerrainStats`, `GroundCamera`; internal `TerrainStreamer`, `TilePool`, `TerrainDraw`, `TerrainMorph`)
+Status: built in M2 slice 15 (one shared grid mesh, the Tile Pool, the morph, the Ground Camera, the wireframe Debug View) and M3 slice 13 (GPU Node culling with Hi-Z); materials, water and the move onto the shared staging ring come later · Package: `CaelithasEngine.Rendering` (`Renderer.AddTerrain`, `TerrainInstance`, `TerrainOptions`, `TerrainStats`, `GroundCamera`; internal `TerrainStreamer`, `TilePool`, `TerrainDraw`, `TerrainMorph`, `TerrainEye`)
 
-How a terrain Surface reaches the screen: which Nodes each View draws, how their Surface Chunks get to the GPU, and how neighbouring Detail Levels meet without cracks or pops. Heights and Surface Chunk building are in [terrain.md](terrain.md), the cube-sphere and selection in [universe-surfaces.md](universe-surfaces.md), camera-relative transforms and depth in [views-and-depth.md](views-and-depth.md). Research: [terrain-rendering.md](../research/terrain-rendering.md).
+How a terrain Surface reaches the screen: which Nodes each View draws and culls, and how neighbouring Detail Levels meet without cracks or pops. Streaming into the Tile Pool and eviction are in [terrain-streaming.md](terrain-streaming.md), heights and Surface Chunk building in [terrain.md](terrain.md), the cube-sphere and selection in [universe-surfaces.md](universe-surfaces.md), camera-relative transforms and depth in [views-and-depth.md](views-and-depth.md), the instance cull in [gpu-culling.md](gpu-culling.md). Research: [terrain-rendering.md](../research/terrain-rendering.md), [terrain-culling.md](../research/terrain-culling.md).
 
 ## Decisions at a glance
 
@@ -14,12 +14,9 @@ How a terrain Surface reaches the screen: which Nodes each View draws, how their
 | Morph | 3D, towards the midpoint of the two even neighbours, over the last 25 % of the range, ending 1 % early; normals morph with the same factor | CDLOD's scheme on a sphere; the early end makes the coarse grid exact before the switch |
 | Edges | Odd vertices facing a coarser Node snap fully, those facing finer Nodes stay | Shared edges match whatever the two morph factors are |
 | Skirts | Each edge hangs one Node error down | Hides the sub-pixel gaps at T-junctions, where a finer Node's snapped vertex meets a coarser Node's edge |
-| Streaming | The streamer is the selector's `IDetailGate`: a Node splits only once its four children are resident | What is drawn is always resident, balanced and crack-free; no fallback draws |
-| Out of view | A Node splits only within two of its radii of the view, so levels ramp down around it | Balancing needs same-level neighbours; nothing behind the camera refines |
-| Integration | At most 8 Surface Chunks a Frame, none while the pool's uploads wait for a recorded Frame | Bounded upload per Frame; a skipped Frame never loses data |
-| Eviction | Least recently used slot that no View touched this Frame; never a root | Split Nodes stay resident, so merging back never shows a hole |
-| Budget | Above 90 % of the pool in use, the pixel error coarsens 10 % a Frame, up to twice the option; below 60 % it refines back 5 % a Frame | Uniform quality instead of missing detail under the camera |
-| Upload | A per-frame-slot host-visible staging buffer per terrain, copied in the Views pass before its rendering scope | Not the Staging Ring, which uploads into fresh resources through an ownership transfer; the pool is updated in place under Frames reading its other slots. Moving it needs slot retirement two Frames late |
+| Culling | Selection stays on the CPU, which keeps Nodes in the frustum and above the horizon in double; the GPU culls those against the Hi-Z pyramid in two phases and draws them indirectly | The horizon test needs double near the ground; occlusion needs the pyramid; terrain then occludes terrain and instances |
+| Bounds | The box of a Surface Chunk's points, as a sphere, widened by the skirt's depth | Every vertex the shader draws, morphed or on a skirt, lies inside |
+| Streaming | [terrain-streaming.md](terrain-streaming.md): the streamer gates splits on residency, integrates 8 Surface Chunks a Frame, evicts by priority and coarsens under a full pool | |
 
 ## Mesh and Tile Pool
 
@@ -43,31 +40,18 @@ Positions come first. `terrain.slang`'s `relativeOf` (mirrored by `TerrainPositi
 
 The far end of the morph band is the coarser level's switch distance, so the morph alone pops only where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). The gate pops too: a Node whose children arrive after its range was reached, or one held whole out of view that turns into view, splits to full detail in one Frame once its children are resident. Streaming fast enough keeps that rare; it is not morphed. Until [ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md), Chunks stored floats relative to each Node's Origin, and neighbours drew a shared point up to |v| 2^-24 apart per Node (0.5 mm measured at level 8).
 
-## Streaming
+## Culling
 
-`TerrainStreamer` belongs to the main thread. Per Frame, `TerrainDraw.Prepare` (before the image is acquired) runs `BeginFrame`, then `Select` once per View, then `EndFrame`:
+Per View, `TerrainStreamer.Select` keeps the selected Nodes that are resident, in the frustum (`TerrainEye.InFrustum`) and above the horizon (`TerrainEye.BelowHorizon`), all in double. The horizon is one opaque ball per body at the lowest ground any root admits, which is strictly conservative, unlike Cesium's per-tile occluder, which a lower valley in between can break ([research §2](../research/terrain-culling.md#2-terrain-below-the-occluder)). Its test stays on the CPU: 2 m above the ground, `|C|² − 1` is about 5 float ulps.
 
-- **Select** runs `DetailSelector.Select` with the streamer as gate. Each selected Node that is resident and in the frustum and above the horizon is drawn; one that is not resident is wanted.
-- **MaySplit** wants the Node itself and its missing children, at priority distance over the children's error, and touches what is resident. It refuses unless all four children are resident.
-- **EndFrame** cancels what no View wanted this Frame, integrates up to 8 Surface Chunks through `SurfaceChunkScheduler`, then adjusts the budget.
+`TerrainDraw` then writes each kept Node's record and a `NodeCull` beside it: its sphere in the View's axes, widened by 1e-6 of its distance for the float rounding; its visibility bit; and its batch, one per View and terrain. `terrain-cull.slang` runs the instance cull's two phases ([gpu-culling.md](gpu-culling.md#pass-order)) on them:
 
-A request is refused while the pending and touched Nodes would fill the pool. The budget scaling then raises the pixel error until what the Views keep fits. `TerrainStats.PixelError` reports the error in use.
+1. Early, for every View in one dispatch before the first rendering scope: a Node whose bit last Frame's late phase set is copied into its batch's early run and counted in the batch's early command. It is drawn with the View's early instances, so it feeds pyramid 1.
+2. Late, per View after pyramid 1: every Node is tested against the pyramid (`hiz-test.slang`, shared with `cull.slang`), its bit rewritten, and those visible now and not drawn early are drawn after the late instances, so they feed the foliage's pyramid.
 
-## Level of detail and pool size
+Each batch draws with one `vkCmdDrawIndexedIndirect` per phase; the vertex shader reads the visible records by instance, as it read the ring before, and did not change. The bits are one per View, terrain and Tile Pool slot, kept across Frames; a slot reused by another Node, or a buffer grown and cleared, costs one Frame's occlusion test, never a wrong pixel. A View with Nodes builds a pyramid even without instances. After the last View the commands are copied back, so `TerrainStats.Occluded` counts the Nodes the pyramids hid, two Frames late. The wireframe Debug View draws both phases' lines after the late fill, which would otherwise cover the early lines.
 
-The selector's balancing splits a Node only when its four same-level neighbours exist ([universe-surfaces.md](universe-surfaces.md#selection)). Below a projection scale of about 50 per pixel of error, the neighbours' parents fail the error test and selection stops refining at level 9 or shallower, however close the camera is. At 1080p and 60° the projection scale is 935, so up to 18 px reaches the finest level.
-
-Slots needed on the ground at 1.7 m, settled with a pool large enough that the budget never acts (a Surface of 3 continent and 10 detail octaves, 60° field of view):
-
-| View | Pixel error | Drawn | Selected | Resident |
-| --- | --- | --- | --- | --- |
-| 1080p | 4 | 950 | 1,833 | 2,470 |
-| 1080p | 6 | 544 | 1,188 | 1,606 |
-| 1080p | 8 (default) | 394 | 915 | 1,278 |
-| 1440p | 8 | 544 | 1,188 | 1,702 |
-| 2160p | 8 | 950 | 1,833 | 2,618 |
-
-Halving the error about doubles the Nodes near the ground. About a quarter of what is resident is split Nodes kept for merging back, and over half of what is selected lies just outside the view. With the default 1,024 slots, 1080p on the ground settles at 11.7 px (259 Nodes drawn); 4K at 8 px wants `PoolSlots` 3,072.
+Selection itself still covers the whole sphere ([universe-surfaces.md](universe-surfaces.md#selection)); out of view, the gate keeps Nodes whole instead. The drawn surface can dip below its vertices onto the occluder ball: a level-0 facet sags up to 1.5e-4 of the radius, about 1 km on an Earth-sized body, which stays within the pixel error ([research §2](../research/terrain-culling.md#2-terrain-below-the-occluder)).
 
 ## Ground Camera
 
@@ -89,7 +73,8 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 ## Tests
 
-- CPU, a real terrain Surface and real Generation threads, faking only the upload: streaming draws only resident Nodes that never overlap, integrates at most 8 a Frame and settles on the error target and on the depth an ungated selection reaches; a full pool coarsens selection and evicts the least recently used Node, never one in use or a root.
+- Streaming and eviction: [terrain-streaming.md](terrain-streaming.md#tests).
+- CPU, through `TerrainStreamer.BoundsOf` and `TerrainEye`: from random eyes, every vertex of the nearest and of random selected Nodes, unmorphed, morphed and on skirts, lies inside its Node's bounds and the sphere sent to the GPU, and none of a culled Node's vertices is in the frustum with a clear line past the ground; 12 eyes in the PR suite, 200 `Slow` (CsCheck). The GPU's Hi-Z test is the instance cull's ([gpu-culling.md](gpu-culling.md#tests)).
 - CPU, through the shader's mirror: every vertex two Nodes share is drawn with the same bits by both, morphed, and every snapped odd vertex lies within 2e-6 of its distance of the coarser edge; one pinned camera in the PR suite, 200 random ones `Slow` (CsCheck).
 - CPU: where two Nodes of a face meet, along either grid direction or between parent and child, ground texture coordinates differ by whole multiples of the larger sample's repeat, at any level and position (CsCheck).
 - CPU: walking keeps the eye at its height above the sampled ground, looking along the heading, and walking back returns (CsCheck).
@@ -97,13 +82,6 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 ## Gotchas
 
-- `TerrainOptions.PixelError` below the threshold above silently stops refinement; small test windows need 1 to 2 px.
 - A terrain's `Centre` frame's axes are the Surface's body-fixed axes.
 - `RemoveTerrain` waits for the GPU to go idle.
-- The ground golden depends on the Generation threads only through what settles; tests use a pool large enough that budget scaling never acts.
-
-## Open questions
-
-- Force-splitting neighbours in the selector instead of refusing would lift the projection-scale threshold and cut the out-of-view Nodes.
-- Priority-aware eviction, so a full pool trades far detail for near.
-- GPU-driven culling and indirect draws per Node, with Hi-Z, in M3. The Scatter spike's unoptimised Hi-Z build (depth copy, then 11 reductions) took 0.116 ms at 1080p on the RTX 5090 and culled nothing visible ([gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14)).
+- A Node's visibility bit lives in its slot, so `TerrainStats.Occluded` reads back two Frames late and a slot reused by another Node is tested again rather than trusted.

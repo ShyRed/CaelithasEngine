@@ -1,6 +1,6 @@
 # GPU culling
 
-Status: built (M3 slices 11 and 12) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md)
+Status: built (M3 slices 11, 12 and 13) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md)
 
 How the Views pass culls, picks Detail Levels and hides what is behind other geometry, all on the GPU. Research: [gpu-driven-culling.md](../research/gpu-driven-culling.md), [two-pass-hi-z.md](../research/two-pass-hi-z.md).
 
@@ -12,6 +12,7 @@ How the Views pass culls, picks Detail Levels and hides what is behind other geo
 | Pyramid | `R32_SFLOAT`, **MIN** reduction, levels halve rounding up | Reversed Z puts the farthest depth lowest; odd sizes stay exact |
 | Build | 4 clamped integer loads per texel, one dispatch per level | Each View's area is clamped, so a build never reads another View's depth; no min-max sampler feature needed |
 | Foliage | Culled against a second pyramid, never feeds one | Alpha-tested depth occludes falsely |
+| Terrain | Its Nodes take the same two phases in `terrain-cull.slang`, with the same sphere test (`hiz-test.slang`), and feed both pyramids ([terrain-rendering.md](terrain-rendering.md#culling)) | Ground is the largest occluder; one test for both keeps them conservative alike |
 | Detail Levels | Screen size with a stateless **Fade Band** | No pop, no timer, no hysteresis state |
 
 ## Records and phases
@@ -22,11 +23,11 @@ Instances are 32-byte records in one pool (`InstancePool`), each in an **Instanc
 
 Per View, inside the Views pass:
 
-1. `cull-early` (in the `cull` pass, all Views): frustum and Detail Level, drawn if last Frame's bit is set. No occlusion test.
-2. `draw-early`: those instances, then terrain.
-3. `hiz-build`: pyramid 1 from the depth so far.
-4. `cull-late`: every solid instance against pyramid 1; rewrites the bits; draws what is visible and was not drawn early.
-5. `draw-late`.
+1. `cull-early` (in the `cull` pass, all Views): frustum and Detail Level, drawn if last Frame's bit is set. No occlusion test. Terrain Nodes take their early phase just before, in one dispatch.
+2. `draw-early`: those instances, then the early terrain Nodes.
+3. `hiz-build`: pyramid 1 from the depth so far, when the View has solid instances or terrain.
+4. `cull-late`: every solid instance, then every terrain Node, against pyramid 1; rewrites the bits; draws what is visible and was not drawn early.
+5. `draw-late`: instances, then terrain Nodes.
 6. `hiz-build` and `cull-foliage`: foliage against pyramid 2, only when the View has foliage.
 7. `draw-foliage`, then the sky.
 
