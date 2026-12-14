@@ -79,9 +79,7 @@ Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything
 
 ### Materials
 
-A material is **surface data** (glTF 2.0 metallic-roughness plus clearcoat, sheen, transmission, volume, anisotropy, specular, ior, emissive strength, texture transform, height map; in a bindless buffer) kept apart from the **shading model**. Slice 14 built metallic-roughness, emission and cut-outs: [materials.md](materials.md).
-
-POM is on by default for ground and rock: 8 to 32 steps by view angle, fading to normal mapping with distance, off on foliage. POM writes no depth, so shadows and decals use the undisplaced surface. Terrain uses triplanar mapping with height-blended splats. Quality presets set render scale, shadow size, POM steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
+A material is **surface data** (glTF 2.0 metallic-roughness plus clearcoat, sheen, transmission, volume, anisotropy, specular, ior, emissive strength, texture transform, height map; in a bindless buffer) kept apart from the **shading model**. Slice 14 built metallic-roughness, emission and cut-outs: [materials.md](materials.md), which also holds POM, triplanar terrain and the quality presets.
 
 ### Shading Presets
 

@@ -44,6 +44,10 @@ Each Submesh has its own draw command. A fragment shader that may `discard` turn
 
 A masked material compares alpha with its cutoff, sharpened to one pixel by `fwidth` (Castaño 2010), against interleaved gradient noise. glTF `BLEND` draws as `Mask` until there is a transparency pass.
 
+## Decided for later slices
+
+POM is on by default for ground and rock: 8 to 32 steps by view angle, fading to normal mapping with distance, off on foliage. POM writes no depth, so shadows and decals use the undisplaced surface. Terrain uses triplanar mapping with height-blended splats. Quality presets set render scale, shadow size, POM steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
+
 ## Not yet
 
 - Height maps are carried but not sampled: POM is slice 16. Slice 5's height is BC5, not the plan's BC4.
