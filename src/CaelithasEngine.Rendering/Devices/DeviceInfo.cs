@@ -89,6 +89,9 @@ public enum DeviceFeatures : long
     /// <summary><c>drawIndirectFirstInstance</c> (Vulkan 1.0): indirect draws that start past instance 0, as culled instances do.</summary>
     DrawIndirectFirstInstance = 1L << 14,
 
+    /// <summary><c>shaderSampledImageArrayNonUniformIndexing</c> (Vulkan 1.2): one draw's pixels reading different materials' textures from the bindless set.</summary>
+    NonUniformSampledImageIndexing = 1L << 15,
+
     /// <summary><c>VK_EXT_mesh_shader</c>, with task and mesh shaders. Optional.</summary>
     MeshShader = 1L << 32,
 

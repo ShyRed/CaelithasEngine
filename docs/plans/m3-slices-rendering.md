@@ -73,6 +73,8 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 - Depends on 11, and on 5 for generated maps.
 - Research first: the glTF 2.0 channel layout and Slang's `NonUniformResourceIndex` spelling, both marked for re-checking in the write-up.
 
+**Result:** Built ([materials.md](../design/materials.md)). A `Material` is a 64-byte row in `MaterialTable`, keyed per table, beside the DFG table; textures are bindless, slot 0 white. A Submesh names its material, so the cull writes a command per mesh, level and Submesh, filling each run from the front with instances that do not fade and from the back with those that do; compaction sorts both into twelve buckets for six pipelines; only fades and cut-outs `discard`. Tests: `BrdfTests` (furnace: no gain, under 5% loss), the record and push layouts against the Slang source, the cull's buckets and run ends, a second Renderer's default material, and the `materials-spheres` golden. On the RTX 5090, 1080p, draws only, solid against `discard`: one full-screen layer 0.04–0.08 ns per pixel either way, no measurable gain; 20 layers of overdraw 0.06–0.09 against 0.08–0.11 ns. Deviations: roughness floor 0.045, as Filament's; diffuse × (1 − E_spec); dithered cut-outs until MSAA, glTF `BLEND` as `Mask`; only the base colour's texture scale; height carried, not sampled, and BC5; cut-out meshes are not foliage; rows and slots are never freed.
+
 ### 15. Shading Presets
 
 - `IShadingModel` in Slang with `shade`, `ambient` and `shadow`, and one link-time specialised permutation per Shading Preset × vertex kind × alpha mode, chosen per View when recording ([pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md)).

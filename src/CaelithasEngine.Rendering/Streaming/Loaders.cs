@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
@@ -64,6 +63,41 @@ internal sealed class TextureLoader(GpuStreaming streaming, Texture fallback) : 
         return loaded;
     }
 
+    // A texture made in code from its blocks, level 0 first, full chain or not: it streams like a cooked one, its
+    // levels above the tail read from memory.
+    public static Texture FromLevels(AssetName name, Ktx2Format format, int width, int height, IReadOnlyList<byte[]> levels)
+    {
+        if (levels.Count is < 1 or > Ktx2File.MaxLevels)
+        {
+            throw new ArgumentException($"A texture has 1 to {Ktx2File.MaxLevels} levels, not {levels.Count}.", nameof(levels));
+        }
+
+        var header = new Ktx2Header(format, width, height, 1, false, 1, levels.Count, Ktx2Supercompression.None);
+        var index = new Ktx2Level[levels.Count];
+        long offset = 0;
+        for (var level = 0; level < levels.Count; level++)
+        {
+            var length = header.LevelLength(level);
+            if (levels[level].Length != length)
+            {
+                throw new ArgumentException($"Level {level} of a {width} x {height} {format} texture holds {length} bytes, not {levels[level].Length}.", nameof(levels));
+            }
+
+            index[level] = new Ktx2Level(offset, length, length);
+            offset += length;
+        }
+
+        var all = new byte[offset];
+        for (var level = 0; level < levels.Count; level++)
+        {
+            levels[level].CopyTo(all, index[level].Offset);
+        }
+
+        var tailLevel = Texture.TailOf(width, height, levels.Count);
+        var tail = all.AsSpan((int)index[tailLevel].Offset).ToArray();
+        return new Texture(name, header, index, tail, tailLevel > 0 ? AssetReader.FromMemory(all) : null);
+    }
+
     // A magenta and black checker, 8 x 8 texels of BC1 in 2 x 2 blocks, all of it tail.
     public static Texture Checker()
     {
@@ -81,8 +115,9 @@ internal sealed class TextureLoader(GpuStreaming streaming, Texture fallback) : 
     }
 }
 
-// Loads cooked meshes on a Streaming worker into the layout Views draw: MeshVertex positions and normals, then 32-bit
-// indices. Hands each new mesh to GpuStreaming, which uploads it.
+// Loads cooked meshes on a Streaming worker into the layout Views draw: packed vertices, then 32-bit indices, with each
+// Submesh's run and the glTF materials, which the main thread turns into Materials once the mesh arrives. Hands each
+// new mesh to GpuStreaming, which uploads it.
 internal sealed class MeshLoader(GpuStreaming streaming, Mesh fallback) : IAssetLoader<Mesh>
 {
     public Mesh Fallback => fallback;
@@ -99,18 +134,18 @@ internal sealed class MeshLoader(GpuStreaming streaming, Mesh fallback) : IAsset
             throw new InvalidDataException(problem);
         }
 
-        var data = new byte[((long)header.VertexCount * MeshVertexBytes) + ((long)header.IndexCount * sizeof(uint))];
+        var data = new byte[((long)header.VertexCount * PackedVertex.Bytes) + ((long)header.IndexCount * sizeof(uint))];
         Convert(file, header, data);
         // A float step more, so rounding in the cull never leaves a vertex outside.
         var sphere = new float4(header.Sphere.X, header.Sphere.Y, header.Sphere.Z, MathF.BitIncrement(header.Sphere.W));
-        var mesh = new Mesh(name, reader, header.VertexCount, header.IndexCount, sphere, data);
+        var (submeshes, materials) = ReadMaterials(file, header);
+        var mesh = new Mesh(name, reader, header.VertexCount, header.IndexCount, sphere, data, submeshes, materials);
         streaming.Arrive(mesh);
         return mesh;
     }
 
-    private static int MeshVertexBytes => Unsafe.SizeOf<MeshVertex>();
-
-    // The fallback: a cube one unit across, centred on its origin, four vertices per face so each face has its normal.
+    // The fallback: a cube one unit across, centred on its origin, four vertices per face so each face has its normal,
+    // and texture coordinates from 0 to 1 across each face.
     public static MeshVertex[] CubeVertices()
     {
         var vertices = new MeshVertex[24];
@@ -126,7 +161,7 @@ internal sealed class MeshLoader(GpuStreaming streaming, Mesh fallback) : IAsset
             {
                 var a = corner is 1 or 2 ? 0.5f : -0.5f;
                 var b = corner >= 2 ? 0.5f : -0.5f;
-                vertices[(face * 4) + corner] = new MeshVertex((n * 0.5f) + (u * a) + (v * b), n);
+                vertices[(face * 4) + corner] = new MeshVertex((n * 0.5f) + (u * a) + (v * b), n, new float4(u, 1), new float2(a + 0.5f, b + 0.5f));
             }
         }
 
@@ -148,17 +183,49 @@ internal sealed class MeshLoader(GpuStreaming streaming, Mesh fallback) : IAsset
 
     private static float3 Cross(float3 a, float3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 
-    // The vertices' positions and normals, then the indices, into destination.
+    // The vertices packed for the GPU, then the indices, into destination.
     public static void Convert(ReadOnlySpan<byte> file, in MeshFileHeader header, Span<byte> destination)
     {
-        var vertices = MemoryMarshal.Cast<byte, MeshVertex>(destination[..(header.VertexCount * MeshVertexBytes)]);
+        var vertices = MemoryMarshal.Cast<byte, PackedVertex>(destination[..(header.VertexCount * PackedVertex.Bytes)]);
         var source = MeshFile.Vertices(file, header);
         for (var i = 0; i < source.Length; i++)
         {
             var v = source[i];
-            vertices[i] = new MeshVertex(new float3(v.Position.X, v.Position.Y, v.Position.Z), new float3(v.Normal.X, v.Normal.Y, v.Normal.Z));
+            vertices[i] = new PackedVertex(
+                new float3(v.Position.X, v.Position.Y, v.Position.Z), new float3(v.Normal.X, v.Normal.Y, v.Normal.Z),
+                new float4(v.Tangent.X, v.Tangent.Y, v.Tangent.Z, v.Tangent.W), new float2(v.TexCoord0.X, v.TexCoord0.Y), v.Color);
         }
 
-        MemoryMarshal.AsBytes(MeshFile.Indices(file, header)).CopyTo(destination[(header.VertexCount * MeshVertexBytes)..]);
+        MemoryMarshal.AsBytes(MeshFile.Indices(file, header)).CopyTo(destination[(header.VertexCount * PackedVertex.Bytes)..]);
+    }
+
+    // Each Submesh's run of indices, and the materials and texture names they use; none when every Submesh has the
+    // default material.
+    private static ((int First, int Count)[] Submeshes, CookedMaterials? Materials) ReadMaterials(ReadOnlySpan<byte> file, in MeshFileHeader header)
+    {
+        var source = MeshFile.Submeshes(file, header);
+        var submeshes = new (int First, int Count)[source.Length];
+        var used = new int[source.Length];
+        var any = false;
+        for (var i = 0; i < source.Length; i++)
+        {
+            submeshes[i] = ((int)source[i].FirstIndex, (int)source[i].IndexCount);
+            used[i] = source[i].Material == MeshFileSubmesh.NoMaterial || source[i].Material >= header.MaterialCount ? -1 : (int)source[i].Material;
+            any |= used[i] >= 0;
+        }
+
+        if (!any)
+        {
+            return (submeshes, null);
+        }
+
+        var textures = MeshFile.Textures(file, header);
+        var names = new string[textures.Length];
+        for (var i = 0; i < textures.Length; i++)
+        {
+            names[i] = System.Text.Encoding.UTF8.GetString(MeshFile.TextureName(file, header, textures[i]));
+        }
+
+        return (submeshes, new CookedMaterials(MeshFile.Materials(file, header).ToArray(), used, names));
     }
 }

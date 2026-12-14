@@ -4,7 +4,7 @@ The sample's goldens for `DawnRunTests`, one folder per renderer, named by the d
 
 | Renderer | Made on | From |
 | --- | --- | --- |
-| `llvmpipe` | Mesa 26.2.4 lavapipe (LLVM 22.1.2), Ubuntu 26.04 runner, Xvfb | `morning-night`, `morning-moonrise` and `morning-sunrise` from nightly run 49289155690 (Photoreal's Post Effects) |
+| `llvmpipe` | Mesa 26.2.4 lavapipe (LLVM 22.1.2), Ubuntu 26.04 runner, Xvfb | `morning-night`, `morning-moonrise` and `morning-sunrise` from nightly run 49289155690 (Photoreal's Post Effects); `morning-sunrise` from run 49341669203 (Photoreal's BRDF, slice 14) |
 
 What each shows, at 192 × 108:
 

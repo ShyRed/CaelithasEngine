@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Terrain;
@@ -59,12 +60,14 @@ internal sealed class ViewContent
 }
 
 // The cull and Views passes (engine/shaders/cull.slang and mesh.slang). The cull pass, first, writes each View's
-// constants, every Instance Group's camera-relative transform per View, the mesh table and one draw command per mesh
-// and Detail Level into the frame slot's ring; then per View one compute dispatch culls every instance and appends the
-// visible ones to their command's run of the View's visible list, and a second compacts the commands that drew any.
+// constants, every Instance Group's camera-relative transform per View, the mesh table and one draw command per mesh,
+// Detail Level and Submesh into the frame slot's ring; then per View one compute dispatch culls every instance and
+// appends the visible ones to their commands' runs of the View's visible list, and a second compacts the commands that
+// drew any into their pipeline bucket's run (vertex kind, fragment shader, sidedness).
 // The Views pass is one dynamic-rendering scope over the Scene Target, which it keeps, and the depth target, which it
 // clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth over its area so Views
-// may overlap, draws its instances with one vkCmdDrawIndexedIndirectCount, then every terrain (TerrainDraw), and the
+// may overlap, draws its instances with one vkCmdDrawIndexedIndirectCount per bucket that has commands, shading them
+// from the material table (MaterialTable), then every terrain (TerrainDraw), and the
 // sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off, unless an Atmosphere draws the sky after it
 // and lights its meshes. Views share the passes and their targets (docs/design/views-and-depth.md,
 // docs/design/rendering.md#gpu-driven-pipeline).
@@ -73,7 +76,7 @@ internal sealed class ViewContent
 // arrays, the ring and the work buffer have grown.
 internal sealed unsafe partial class ViewPass : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "skyVertex", "skyFragment");
+    public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "skyVertex", "skyFragment");
 
     public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull");
 
@@ -92,13 +95,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GraphResource _depth;
     private readonly VkShaderModule _module;
     private readonly VkPipelineLayout _layout;
-    private readonly VkPipeline _meshPipeline;
+    // Per vertex kind and fragment shader, kind * 3 + shader (MeshShading): a bucket's pipeline is bucket / 2.
+    private readonly VkPipeline[] _meshPipelines = new VkPipeline[Buckets / 2];
     private readonly VkPipeline _skyPipeline;
     private readonly VkFormat _sceneFormat;
     private readonly GpuStreaming _streaming;
     private readonly Mesh _fallback;
     private readonly MeshBuffer _meshes;
     private readonly InstancePool _pool;
+    private readonly MaterialTable _materials;
 
     // What Prepare worked out for this Frame: per View the direction to the light, and per View and group its
     // camera-relative transform, MeshInstances first.
@@ -107,11 +112,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private CullView[] _cullViews = [];
     private int _preparedViews;
     private int _preparedGroups;
+    private long _frame;
     private bool _disposed;
 
     public ViewPass(
         GpuDevice gpu, CompiledShader shader, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
-        GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool)
+        GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
+        MaterialTable materials)
     {
         if (!shader.Succeeded)
         {
@@ -138,6 +145,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _fallback = fallback;
         _meshes = meshes;
         _pool = pool;
+        _materials = materials;
         _scene = scene;
         _sceneFormat = sceneFormat;
         _depth = depth;
@@ -145,12 +153,17 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var handle = _device.Handle;
         _module = CreateModule(shader);
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
+        var setLayout = materials.SetLayout;
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
-        _meshPipeline = CreatePipeline(cache, sky: false);
-        _skyPipeline = CreatePipeline(cache, sky: true);
+        for (var i = 0; i < _meshPipelines.Length; i++)
+        {
+            _meshPipelines[i] = CreatePipeline(cache, sky: false, (VertexKind)(i / 3), (MeshShading)(i % 3));
+        }
+
+        _skyPipeline = CreatePipeline(cache, sky: true, VertexKind.Static, MeshShading.Solid);
         CreateCull(cullShader, compactShader, cache);
         CreateHiZ(hizShader, cache);
     }
@@ -160,13 +173,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
     public static void RecordCull(in PassContext pass) => ((ViewPass)pass.State!).RecordCullInto(pass);
 
     // Before the Frame acquires its image: every View's camera and light, every MeshInstance's record if it changed,
-    // and every group's transform relative to each camera, in double. A missing or unknown frame, a disposed mesh or a
-    // camera in a Sector throws here.
+    // every drawn mesh's materials in the material table, and every group's transform relative to each camera, in
+    // double. A missing or unknown frame, a disposed mesh or a camera in a Sector throws here.
     [HotPath]
     public void Prepare(int2 target)
     {
         _preparedViews = 0;
         _preparedGroups = 0;
+        _frame++;
+        _materials.Use(Material.Default, _frame);
+        UseMaterials(_fallback);
         var views = _content.Views;
         var meshes = _content.Meshes;
         var groups = _content.Groups;
@@ -186,6 +202,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 _streaming.Want(mesh);
             }
 
+            UseMaterials(mesh);
+
             // A loaded mesh gets its row when it arrives on the main thread; until then it draws as the fallback.
             var record = new InstanceRecord(default, doubleQuat.Identity, 1, mesh.Row >= 0 ? mesh.Row : _fallback.Row, instance.Albedo);
             if (!record.Same(instance.Written))
@@ -200,9 +218,14 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             foreach (var row in group.MeshRows)
             {
-                if (rows[row] is { IsStreamed: true } mesh)
+                if (rows[row] is { } mesh)
                 {
-                    _streaming.Want(mesh);
+                    if (mesh.IsStreamed)
+                    {
+                        _streaming.Want(mesh);
+                    }
+
+                    UseMaterials(mesh);
                 }
             }
         }
@@ -237,6 +260,28 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _content.Terrain?.Prepare(target);
     }
 
+    // A mesh drawn this Frame: its glTF materials made Materials once it is resident, and each Material's record and
+    // textures brought up to date, once per Frame. Until it is resident it draws as the fallback, with no textures.
+    [HotPath]
+    private void UseMaterials(Mesh mesh)
+    {
+        if (mesh.UsedFrame == _frame || !mesh.IsResident)
+        {
+            return;
+        }
+
+        mesh.UsedFrame = _frame;
+        if (mesh.Cooked is not null)
+        {
+            _materials.Resolve(mesh);
+        }
+
+        foreach (var material in mesh.MaterialSlots)
+        {
+            _materials.Use(material, _frame);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -249,7 +294,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DisposeCull();
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _skyPipeline, null);
-        table.vkDestroyPipeline.Invoke(_device.Handle, _meshPipeline, null);
+        foreach (var pipeline in _meshPipelines)
+        {
+            table.vkDestroyPipeline.Invoke(_device.Handle, pipeline, null);
+        }
+
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
@@ -374,21 +423,42 @@ internal sealed unsafe partial class ViewPass : IDisposable
         table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
     }
 
-    // Every instance a phase culled into the View, of every mesh and Detail Level, in one draw: the cull left the
-    // phase's non-empty commands and their count in the View's work.
+    // Every instance a phase culled into the View, of every mesh, Detail Level and Submesh, in one draw per bucket: the
+    // cull left each bucket's non-empty commands, their materials and their count in the View's work.
     [HotPath]
     private void DrawPhase(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase)
     {
         ref var table = ref _device.PInvoke;
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipeline);
-        table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
+        var set = _materials.Set(slot);
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
         var buffer = _meshes.Buffer;
         var zero = default(Brutal.ByteSize64);
         table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
         table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
-        var (work, compact, count) = IndirectFor(slot, view, phase);
-        table.vkCmdDrawIndexedIndirectCount.Invoke(
-            commands, work, (Brutal.ByteSize64)compact, work, (Brutal.ByteSize64)count, _commandCount, sizeof(DrawCommand));
+        var (work, compact, count, materials) = IndirectFor(slot, view, phase);
+        var bound = -1;
+        for (var b = 0; b < Buckets; b++)
+        {
+            var bucketCommands = _bucketCommands[b];
+            if (bucketCommands == 0)
+            {
+                continue;
+            }
+
+            if (b / 2 != bound)
+            {
+                bound = b / 2;
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipelines[bound]);
+            }
+
+            var start = _bucketStarts[b];
+            table.vkCmdSetCullMode.Invoke(commands, (b & 1) != 0 ? VkCullModeFlags.None : VkCullModeFlags.BackBit);
+            draw.DrawMaterials = materials + (start * sizeof(uint));
+            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
+            table.vkCmdDrawIndexedIndirectCount.Invoke(
+                commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
+                (Brutal.ByteSize64)(count + (b * sizeof(uint))), (int)bucketCommands, sizeof(DrawCommand));
+        }
     }
 
     private static VkRect2D Scissor(int2 offset, int2 size) =>
@@ -412,34 +482,50 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
     }
 
-    private VkPipeline CreatePipeline(VkPipelineCache cache, bool sky)
+    // The sky's pipeline, or a mesh pipeline for one vertex kind (a specialisation constant) and fragment entry, with
+    // the cull mode dynamic so double-sided materials share it.
+    private VkPipeline CreatePipeline(VkPipelineCache cache, bool sky, VertexKind kind, MeshShading shading)
     {
         var vertexName = sky ? "skyVertex\0"u8 : "meshVertex\0"u8;
-        var fragmentName = sky ? "skyFragment\0"u8 : "meshFragment\0"u8;
+        var fragmentName = sky ? "skyFragment\0"u8 : shading switch
+        {
+            MeshShading.Faded => "meshFragmentFaded\0"u8,
+            MeshShading.Masked => "meshFragmentMasked\0"u8,
+            _ => "meshFragment\0"u8,
+        };
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
+            var kindValue = (uint)kind;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &kindValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
-            var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)sizeof(MeshVertex), InputRate = VkVertexInputRate.Vertex };
-            var attributes = stackalloc VkVertexInputAttributeDescription[2];
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment, SpecializationInfo = &specialization };
+
+            // PackedVertex: position, octahedral normal and tangent, texture coordinates, then colour or wind word.
+            var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
+            var attributes = stackalloc VkVertexInputAttributeDescription[5];
             attributes[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
-            attributes[1] = new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)12 };
+            attributes[1] = new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)12 };
+            attributes[2] = new VkVertexInputAttributeDescription { Location = 2, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)16 };
+            attributes[3] = new VkVertexInputAttributeDescription { Location = 3, Binding = 0, Format = VkFormat.R32G32SFloat, Offset = (Brutal.ByteSize32)20 };
+            attributes[4] = new VkVertexInputAttributeDescription { Location = 4, Binding = 0, Format = VkFormat.R8G8B8A8UNorm, Offset = (Brutal.ByteSize32)28 };
             var vertexInput = sky
                 ? new VkPipelineVertexInputStateCreateInfo()
                 : new VkPipelineVertexInputStateCreateInfo
                 {
                     VertexBindingDescriptionCount = 1,
                     VertexBindingDescriptions = &binding,
-                    VertexAttributeDescriptionCount = 2,
+                    VertexAttributeDescriptionCount = 5,
                     VertexAttributeDescriptions = attributes,
                 };
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
 
             // The projection flips y, so counter-clockwise in view space stays counter-clockwise on screen. Depth clamp
-            // stays off: clamping would draw what lies nearer than the near plane (slice 1a).
+            // stays off: clamping would draw what lies nearer than the near plane (slice 1a). A mesh's cull mode is
+            // set per bucket.
             var raster = new VkPipelineRasterizationStateCreateInfo
             {
                 PolygonMode = VkPolygonMode.Fill,
@@ -461,10 +547,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &blendAttachment };
-            var dynamicStates = stackalloc VkDynamicState[2];
+            var dynamicStates = stackalloc VkDynamicState[3];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
-            var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
+            dynamicStates[2] = VkDynamicState.CullMode;
+            var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = sky ? 2 : 3, DynamicStates = dynamicStates };
             var colorFormat = _sceneFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
@@ -516,7 +603,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public readonly VkRenderingAttachmentInfo* DepthAttachment = depthAttachment;
     }
 
-    // mesh.slang's push constants, cbuffer Draw: four device addresses.
+    // mesh.slang's push constants, cbuffer Draw: device addresses. Materials and Dfg are both the material table's.
     [StructLayout(LayoutKind.Sequential)]
     private struct DrawPush
     {
@@ -524,5 +611,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Instances;
         public ulong Groups;
         public ulong Visible;
+        public ulong Materials;
+        public ulong Dfg;
+        public ulong DrawMaterials;
     }
 }

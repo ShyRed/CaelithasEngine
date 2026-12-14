@@ -1,7 +1,8 @@
 // The instance cull (CaelithasEngine.Rendering.Views.ViewPass): per View, one thread per instance tests its bounding
 // sphere against the frustum, picks its Detail Level by the sphere's height on screen, fading into the next level
-// across a band above each switch height, and appends it to that level's draw command (and to the next level's while
-// it fades); compact.slang then copies each command's new instances into the phase's compact list. Three phases share
+// across a band above each switch height, and appends it to that level's draw command of each of its mesh's Submeshes
+// (and to the next level's while it fades); compact.slang then copies each command's new instances into its pipeline
+// bucket's run of the phase's compact list. Three phases share
 // the commands, each appending after the last: early (what drew last Frame), late (the rest, against the Hi-Z pyramid
 // the early draws built) and foliage (against the pyramid the late draws finished). InstanceCull and HiZ are the CPU
 // mirror of pick and occluded, in the same float operations up to the GPU's rsqrt, sqrt, division and fused
@@ -45,15 +46,16 @@ struct Slice
     MeshRow* meshes;
     GroupView* groups;     // this View's
     Slice* slices;
-    DrawCommand* commands; // this View's, one per mesh and Detail Level
+    DrawCommand* commands; // this View's, one per mesh, Detail Level and Submesh, level by level
     Visible* visible;      // this View's
     ViewConstants* view;
     uint* visibility;      // this View's: one bit per pool slot, set while the instance was visible after the late cull
-    uint sliceCount;
-    uint levels;           // the pyramid's levels for this View's area
+    uint* faded;           // this View's: per command, the fading instances appended from its run's end
     uint2 area;            // the View's size in pixels
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled
+    uint sliceCount;
+    uint levels;           // the pyramid's levels for this View's area
 };
 
 // What the cull picks for one instance (InstanceCull.Pick).
@@ -165,14 +167,28 @@ bool occluded(float3 centre, float radius)
     return near / (forward - radius) < farthest;
 }
 
+// Appends an instance to a command's run of the visible list: from the front while it does not fade, from the back
+// while it does, so the two draw with different fragment shaders. An instance reaches a command at most once a Frame,
+// so the two ends never meet; the next command's first instance is this run's end (the last has an end marker).
 void append(uint command, uint slot, uint group, uint fade)
 {
     uint at;
-    InterlockedAdd(commands[command].instanceCount, 1u, at);
+    uint index;
+    if (fade == 0)
+    {
+        InterlockedAdd(commands[command].instanceCount, 1u, at);
+        index = commands[command].firstInstance + at;
+    }
+    else
+    {
+        InterlockedAdd(faded[command], 1u, at);
+        index = commands[command + 1].firstInstance - 1 - at;
+    }
+
     Visible entry;
     entry.instance = slot;
     entry.group = group | (fade << FadeShift);
-    visible[commands[command].firstInstance + at] = entry;
+    visible[index] = entry;
 }
 
 [shader("compute")]
@@ -240,11 +256,16 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
 
         if (draws)
         {
-            uint command = mesh.info.x + uint(picked.level);
-            append(command, slot, slice.group, picked.fade);
-            if (picked.fade != 0 && uint(picked.level) + 1 < mesh.info.y)
+            uint submeshes = mesh.info.z;
+            uint command = mesh.info.x + (uint(picked.level) * submeshes);
+            bool fades = picked.fade != 0 && uint(picked.level) + 1 < mesh.info.y;
+            for (uint submesh = 0; submesh < submeshes; submesh++)
             {
-                append(command + 1, slot, slice.group, picked.fade | FadeCoarser);
+                append(command + submesh, slot, slice.group, picked.fade);
+                if (fades)
+                {
+                    append(command + submeshes + submesh, slot, slice.group, picked.fade | FadeCoarser);
+                }
             }
         }
     }

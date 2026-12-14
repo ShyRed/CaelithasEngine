@@ -265,6 +265,14 @@ _Avoid_: eye (a VR View's camera is still a Camera), viewpoint
 A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes.
 _Avoid_: style, look, shader set
 
+**Material**:
+A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode and sidedness. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
+_Avoid_: shader, surface (a Surface is a body's ground), material instance
+
+**Vertex Kind**:
+What a mesh's vertices carry beyond position, normal, tangent and texture coordinates, which picks its pipeline: Static (a colour) or Foliage (a wind word).
+_Avoid_: vertex format, vertex layout (both are the bytes, not the choice)
+
 **Extract**:
 The immutable snapshot of simulation state that rendering and audio read for one frame.
 _Avoid_: render state, frame data

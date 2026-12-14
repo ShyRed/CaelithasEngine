@@ -430,6 +430,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             DescriptorBindingStorageImageUpdateAfterBind = true,
             DescriptorBindingStorageBufferUpdateAfterBind = true,
             DrawIndirectCount = true,
+            ShaderSampledImageArrayNonUniformIndexing = true,
         };
         var v11 = new VkPhysicalDeviceVulkan11Features { Next = &v12, Multiview = true, ShaderDrawParameters = true };
         var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };

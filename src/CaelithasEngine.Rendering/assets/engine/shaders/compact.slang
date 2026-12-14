@@ -1,19 +1,49 @@
 // The cull's compaction (CaelithasEngine.Rendering.Views.ViewPass): after each cull phase, one thread per draw command
-// copies the instances the phase appended, those past the command's base, into the phase's compact list, which
-// vkCmdDrawIndexedIndirectCount draws, and moves the base past them. Commands with none are left out.
+// copies the instances the phase appended, those past the command's bases, into the phase's compact list: the front of
+// the command's run (not fading) into its pipeline bucket's run, the back (fading) into its faded bucket's, each with
+// the command's material row beside it, and moves the bases past them. Each bucket's run is drawn by one
+// vkCmdDrawIndexedIndirectCount. Commands with none are left out.
 
 #include "instances.slang"
 
 static const uint GroupSize = 64;
 
+// What the compaction needs of a command beside it (CommandInfo): its material's row and its pipeline bucket.
+struct CommandInfo
+{
+    uint material;
+    uint bucket;
+};
+
+// The buckets go vertex kind, then fragment shader (solid, faded, masked), then sidedness (ViewPass.Buckets); a solid
+// command's fading instances draw in the faded bucket beside it, a masked one's in its own, as it always discards.
+uint fadedBucket(uint bucket)
+{
+    return (bucket % 6) < 2 ? bucket + 2 : bucket;
+}
+
 [[vk::push_constant]] cbuffer Compact
 {
-    DrawCommand* commands; // this View's, one per mesh and Detail Level, with every phase's instances so far
-    uint* base;            // this View's: per command, the instances earlier phases drew
-    DrawCommand* compact;  // this phase's commands with instances, in any order
-    uint* drawCount;       // how many compact holds
+    DrawCommand* commands; // this View's, one per mesh, Detail Level and Submesh, with every phase's instances so far,
+                           // then an end marker whose firstInstance ends the last run
+    uint2* base;           // this View's: per command, the instances earlier phases drew from its run's front and back
+    uint* faded;           // this View's: per command, the fading instances at its run's back so far
+    DrawCommand* compact;  // this phase's commands with instances, each bucket's in its own run, in any order within it
+    uint* drawCount;       // this phase's: per bucket, how many of its run compact holds
+    CommandInfo* infos;    // per command
+    uint* bucketStarts;    // per bucket, its run's first entry in compact and drawMaterials
+    uint* drawMaterials;   // this phase's: the material row of each entry of compact
     uint commandCount;
 };
+
+void emit(DrawCommand command, uint bucket, uint material)
+{
+    uint slot;
+    InterlockedAdd(drawCount[bucket], 1u, slot);
+    uint at = bucketStarts[bucket] + slot;
+    compact[at] = command;
+    drawMaterials[at] = material;
+}
 
 [shader("compute")]
 [numthreads(GroupSize, 1, 1)]
@@ -25,16 +55,29 @@ void compactCommands(uint3 id : SV_DispatchThreadID)
     }
 
     DrawCommand command = commands[id.x];
-    uint drawn = base[id.x];
-    if (command.instanceCount == drawn)
+    uint2 drawn = base[id.x];
+    uint back = faded[id.x];
+    if (command.instanceCount == drawn.x && back == drawn.y)
     {
         return;
     }
 
-    base[id.x] = command.instanceCount;
-    command.firstInstance += drawn;
-    command.instanceCount -= drawn;
-    uint slot;
-    InterlockedAdd(*drawCount, 1u, slot);
-    compact[slot] = command;
+    base[id.x] = uint2(command.instanceCount, back);
+    CommandInfo info = infos[id.x];
+    if (command.instanceCount != drawn.x)
+    {
+        DrawCommand run = command;
+        run.firstInstance += drawn.x;
+        run.instanceCount -= drawn.x;
+        emit(run, info.bucket, info.material);
+    }
+
+    if (back != drawn.y)
+    {
+        // The back fills downwards from the run's end, so this phase's fading instances sit just below earlier ones.
+        DrawCommand run = command;
+        run.firstInstance = commands[id.x + 1].firstInstance - back;
+        run.instanceCount = back - drawn.y;
+        emit(run, fadedBucket(info.bucket), info.material);
+    }
 }

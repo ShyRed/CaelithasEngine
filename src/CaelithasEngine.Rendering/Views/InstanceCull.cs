@@ -107,7 +107,7 @@ internal struct MeshRow
     public float4 SwitchHeight;
     public uint FirstCommand;
     public uint Levels;
-    public uint Pad0;
+    public uint Submeshes;
     public uint Pad1;
 }
 

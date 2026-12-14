@@ -20,8 +20,8 @@ Scope: the shading model to ship first, the material data and its bindless layou
 ## 2. Material data and bindless access
 
 **Findings**
-- [M] glTF 2.0 metallic-roughness: ORM texture has occlusion in R, roughness in G, metallic in B; normal in tangent space; `alphaMode` OPAQUE, MASK (cutoff 0.5) or BLEND; `doubleSided` flips the back-face normal. The page was too long to read past its first 200 KB. https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
-- [M] Vulkan 1.2 descriptor indexing gives a runtime array of sampled images, update-after-bind. A per-draw index that varies within a wave needs a non-uniform wrapper (`NonUniformResourceIndex` in Slang, `nonuniformEXT` in GLSL). Re-verify the Slang spelling.
+- [V] glTF 2.0 metallic-roughness: ORM texture has occlusion in R, roughness in G, metallic in B; normal in tangent space; `alphaMode` OPAQUE, MASK (cutoff 0.5) or BLEND; `doubleSided` flips the back-face normal. Details in section 8. https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+- [M] Vulkan 1.2 descriptor indexing gives a runtime array of sampled images, update-after-bind. A per-draw index that varies within a wave needs a non-uniform wrapper (`NonUniformResourceIndex` in Slang, `nonuniformEXT` in GLSL). The Slang spelling is checked in section 8.
 - [V] BC5 for normals and BC7 for colour and ORM are in [the materials note](rendering-materials-and-streaming.md#4-materials-and-shading-presets).
 
 **For us**
@@ -81,9 +81,29 @@ Scope: the shading model to ship first, the material data and its bindless layou
 - [A] Seam: a CPU property test that the texture position of one body-fixed point, computed from each of the six faces' Nodes at their shared edge, agrees modulo the macro period. One `Gpu` golden on lavapipe of a Node pair across an edge.
 - [A] Goldens on lavapipe for one sphere per preset (Photoreal, Anime) and a POM slab at three angles; tolerance as the existing screenshot tests.
 
+## 8. Slice 14's open items (2026-12)
+
+**Findings**
+- [V] glTF: `metallicRoughnessTexture` has roughness in G and metalness in B (linear). `occlusionTexture` is R, so one ORM texture may serve both. Normal map: RGB maps to XYZ, XY times `scale`, then normalise; the spec fixes no green-channel direction in the text read. Bitangent = cross(N, T.xyz) * T.w. https://raw.githubusercontent.com/KhronosGroup/glTF/main/specification/2.0/Specification.adoc
+- [V] glTF: base colour RGB is sRGB, alpha linear; `COLOR_0` (linear) multiplies base colour. OPAQUE ignores alpha. MASK keeps alpha >= `alphaCutoff` (default 0.5). `doubleSided` off culls back faces; on negates their normals. Defaults: metallic 1.0, roughness 1.0, emissive 0,0,0 (schema at the same repo, `material*.schema.json`). `KHR_materials_emissive_strength` multiplies emission, default 1.0. https://raw.githubusercontent.com/KhronosGroup/glTF/main/extensions/2.0/Khronos/KHR_materials_emissive_strength/README.md
+- [V] Slang: `NonUniformResourceIndex(index)` is the spelling. Direct SPIR-V output decorates `NonUniform` and emits `ShaderNonUniform` and `*ArrayNonUniformIndexing`. Its tests show `RuntimeDescriptorArray` for unsized arrays [S]. https://raw.githubusercontent.com/shader-slang/slang/master/source/slang/hlsl.meta.slang and its tests/spirv/nonuniform-arithmetic-index.slang
+- [V] Filament source (`shaders/src/surface_lighting.fs`): `kernel = min(2 * 0.15 * (|dFdx n|^2 + |dFdy n|^2), 0.2)`; then `a^2 = saturate(a^2 + kernel)`. Defaults 0.15 and 0.2 are in `libs/filamat/include/filamat/MaterialBuilder.h`. https://github.com/google/filament
+- [V] Filament DFG LUT (`libs/ibl/src/CubemapIBL.cpp`, `filament/src/DFG.h`): 128x128 RGB half, built offline with 1024 Hammersley samples. Row is `sqrt(linear roughness)`, column is NoV. `x = sum Fc V NoL VoH/NoH`, `y = sum V NoL VoH/NoH` (both times 4/N, Fc = (1-VoH)^5). Specular term = `mix(x, y, f0)`. `energyCompensation = 1 + f0 (1/y - 1)` (`surface_shading_lit.fs`).
+- [V] Filament roughness floors: `MIN_PERCEPTUAL_ROUGHNESS` is 0.089 on mobile only, 0.045 on desktop (`surface_material.fs`). Diffuse is `baseColor (1 - metallic)` times Lambert, with no (1 - F) factor.
+- [V] Karis 2013: `a = Roughness^2`; `Phi = 2 pi Xi.x`; `CosTheta = sqrt((1-Xi.y)/(1+(a*a-1) Xi.y))`; 1024 samples; `G_Vis = G VoH/(NoH NoV)`; `A += (1-Fc) G_Vis`, `B += Fc G_Vis`. https://cdn2.unrealengine.com/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf
+- [V] Vulkan: a binding with UPDATE_AFTER_BIND or UPDATE_UNUSED_WHILE_PENDING may be updated while a command buffer using it is pending (VUID-vkUpdateDescriptorSets-None-03047). https://raw.githubusercontent.com/KhronosGroup/Vulkan-Docs/main/chapters/descriptorsets.adoc
+- [M] Lavapipe limits and features: not read. GitLab blocked automated fetches.
+
+**For us**
+- [A] Floor: 0.089 in section 1 is Filament's mobile value. We shade in fp32, so slice 14 floors perceptual roughness at 0.045, as Filament's desktop path, after specular AA.
+- [A] Specular AA: Filament's form with 0.15 and 0.2, applied to `a^2` before the floor.
+- [A] DFG table: 64 x 64 nodes of (x, y) as Filament defines them, built on the CPU at start-up by the BRDF mirror with Karis's loop (1024 samples), read bilinearly from a storage buffer. 32 x 32 left a 1.2% gain at n·v = 0.05 and roughness 0.089 in the furnace test; 64 x 64 passes it.
+- [A] Diffuse: Lambert times `(1 - E)`, where `E` is the compensated specular albedo from the table. Filament has no such factor; ours keeps a white dielectric from returning more light than it receives at grazing angles. It is view-dependent, so only the single-scattering lobes are reciprocal.
+- [A] Bindless: `NonUniformResourceIndex` on every material fetch, as one multi-draw mixes materials in a wave. Update-after-bind would let one set change while frames are in flight, but a descriptor a pending frame reads must not change under it; one set per frame slot, rewritten before that slot records, avoids the question. Capacity is clamped to the device's update-after-bind sampled-image limit, since lavapipe's was not read.
+
 ## Choices this drives
 
-- **Model:** GGX, height-correlated Smith, Schlick, Lambert, Kulla-Conty compensation, specular AA (kappa and 0.15 variance), roughness floor 0.089. Amend the Burley mention in [rendering.md](../design/rendering.md#shading-presets) (Photoreal row) to Lambert, with a short ADR note.
+- **Model:** GGX, height-correlated Smith, Schlick, Lambert, Kulla-Conty compensation, specular AA (kappa and 0.15 variance), roughness floor 0.089 (0.045 since slice 14, section 8). Amend the Burley mention in [rendering.md](../design/rendering.md#shading-presets) (Photoreal row) to Lambert, with a short ADR note.
 - **Material:** 64-byte record in a bindless storage buffer; texture indices `uint16`; ORM BC7, normal BC5, height BC4; foliage flag, `doubleSided`, alpha mode, transmission colour inside the record. Wrap indices non-uniformly only on mixed draws.
 - **Preset interface:** `IShadingModel` with `shade`, `ambient`, `shadow`; one linked variant per (preset x vertex kind x alpha mode) through link-time `extern struct`.
 - **POM:** 8 to 32 steps by `N.V`, fade at mip 2 to 3, off beyond about 15 m, dominant triplanar axis only, no depth write.

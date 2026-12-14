@@ -121,7 +121,7 @@ public sealed class GpuStreamingTests : IDisposable
         Assert.True(stats.MeshBytes <= stats.Budget.Meshes + stored.Value.DataBytes, $"{stats}");
         Assert.Equal(0, stats.Failed);
 
-        // The loaded mesh draws as the same triangles created from its file.
+        // The loaded mesh draws as the same triangles created from its file, each Submesh with its glTF material.
         var streamed = folder.Combine("out", "streamed.png");
         Screenshot(host, renderer, streamed);
         renderer.RemoveMesh(drawn);
@@ -129,9 +129,17 @@ public sealed class GpuStreamingTests : IDisposable
         Assert.True(MeshFile.TryRead(file, out var header, out var problem), problem);
         var data = new byte[mesh.Value.DataBytes];
         MeshLoader.Convert(file, header, data);
-        var vertexBytes = header.VertexCount * Marshal.SizeOf<MeshVertex>();
-        var created = renderer.CreateMesh(MemoryMarshal.Cast<byte, MeshVertex>(data.AsSpan(0, vertexBytes)), MemoryMarshal.Cast<byte, uint>(data.AsSpan(vertexBytes)));
-        renderer.AddMesh(created, new UniversePosition(zone, default));
+        var vertexBytes = header.VertexCount * PackedVertex.Bytes;
+        var vertices = MemoryMarshal.Cast<byte, PackedVertex>(data.AsSpan(0, vertexBytes)).ToArray().Select(v => new MeshVertex(
+            v.Position, PackedVertex.Decode(v.Normal), new float4(PackedVertex.Decode(v.Tangent), (v.Tangent & 1) != 0 ? -1 : 1), v.TexCoord, v.Color)).ToArray();
+        var indices = MemoryMarshal.Cast<byte, uint>(data.AsSpan(vertexBytes));
+        for (var submesh = 0; submesh < mesh.Value.SubmeshCount; submesh++)
+        {
+            var (start, count) = mesh.Value.Draw(0, submesh);
+            var part = renderer.CreateMesh(vertices, indices.Slice(start, count), [], mesh.Value.Materials[submesh]);
+            renderer.AddMesh(part, new UniversePosition(zone, default));
+        }
+
         var direct = folder.Combine("out", "created.png");
         Screenshot(host, renderer, direct);
         Goldens.AssertAlike(streamed, direct, "the streamed mesh against the created one");

@@ -12,7 +12,7 @@ struct ViewConstants
     float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z)
     float4 toLight;      // xyz: unit direction towards the directional light, in view axes
     float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
-    float4 sky;          // rgb: the sky fill's colour
+    float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission
 };
 
 // One instance, 32 bytes, in the instance pool (InstanceRecord). Written only when it changes.
@@ -22,7 +22,7 @@ struct Instance
     float scale;         // uniform, positive and finite (Renderer.AddInstances checks)
     uint2 rotation;      // a unit quaternion as four snorm16: x | y << 16, then z | w << 16
     uint mesh;           // low 24 bits: the mesh's row in the mesh table; high 8 bits: flags (FlagFoliage)
-    uint albedo;         // linear R10G10B10 unorm in bits 0 to 29, until material records replace it
+    uint albedo;         // a tint on its materials' base colour: linear R10G10B10 unorm in bits 0 to 29
 };
 
 // An Instance Group seen from one View, per frame slot (GroupView): the turn and scale from the group's axes into
@@ -42,7 +42,8 @@ struct MeshRow
 {
     float4 sphere;       // xyz: centre, w: radius, in the mesh's axes, around every Detail Level
     float4 switchHeight; // level i draws while the sphere's height on screen, as a fraction of the screen's, is at least this
-    uint4 info;          // x: its first draw command, one per Detail Level; y: its Detail Levels, 0 to 4 (0 draws none)
+    uint4 info;          // x: its first draw command, one per Detail Level and Submesh, level by level; y: its Detail
+                         // Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

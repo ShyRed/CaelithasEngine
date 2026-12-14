@@ -9,13 +9,13 @@ namespace CaelithasEngine.Rendering.Views;
 
 // The mesh buffer: one device-local buffer holding every mesh's vertices and indices, created and loaded alike, so
 // one indirect draw covers every mesh of a pipeline (docs/design/rendering.md#gpu-driven-pipeline). A mesh takes one
-// run of 24-byte units, its vertices then its indices. Its data reaches the run by a copy on the graphics queue at the
+// run of 32-byte units, its vertices then its indices. Its data reaches the run by a copy on the graphics queue at the
 // start of a Frame, from a host-visible buffer for a created mesh or from the buffer a loaded mesh streamed into, which
 // is freed once that Frame finished: copies on the transfer queue into a buffer the graphics queue draws from would
 // need it handed over whole. Also gives every mesh its row in the mesh table. Owned by the main thread.
 internal sealed unsafe class MeshBuffer : IDisposable
 {
-    public const int UnitBytes = 24;
+    public const int UnitBytes = 32;
 
     // 4 MiB at first; it doubles when a mesh does not fit.
     private const long InitialUnits = (4L << 20) / UnitBytes;
