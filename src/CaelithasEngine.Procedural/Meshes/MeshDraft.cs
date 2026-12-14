@@ -408,8 +408,9 @@ public ref struct MeshDraft
     /// <summary>Merges another draft into this one, moved by <paramref name="transform"/>; its parts follow this one's.</summary>
     /// <param name="source">The draft to copy; a different one from this.</param>
     /// <param name="transform">Where its copy goes. Normals and tangents turn with it.</param>
+    /// <exception cref="ArgumentException">The source is this draft.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The transform's scale is not positive and finite.</exception>
-    /// <exception cref="InvalidOperationException">This draft has no room for the source.</exception>
+    /// <exception cref="InvalidOperationException">This draft has no room for the source's vertices, indices or parts; it is left as it was.</exception>
     public void Append(scoped in MeshDraft source, in MeshTransform transform)
     {
         if (!float.IsFinite(transform.Scale) || transform.Scale <= 0)
@@ -417,10 +418,31 @@ public ref struct MeshDraft
             throw new ArgumentOutOfRangeException(nameof(transform), transform.Scale, "A merge scales by a positive, finite factor.");
         }
 
+        if (Unsafe.AreSame(ref MemoryMarshal.GetReference(_vertices), ref MemoryMarshal.GetReference(source._vertices)))
+        {
+            throw new ArgumentException("A draft cannot merge into itself; append a copy.", nameof(source));
+        }
+
         EnsureVertices(VertexCount + source.VertexCount);
         if (IndexCount + source.IndexCount > _indices.Length)
         {
             throw new InvalidOperationException($"The draft holds at most {_indices.Length} indices; take a larger one.");
+        }
+
+        // Count the parts StartPart will open, so a draft without room for them is left as it was.
+        var parts = _partCount;
+        var (material, empty) = (_parts[_partCount - 1].Material, _parts[_partCount - 1].FirstIndex == IndexCount);
+        for (var p = 0; p < source._partCount; p++)
+        {
+            var opens = !empty && source._parts[p].Material != material;
+            parts += opens ? 1 : 0;
+            var (begin, end) = source.PartRange(p);
+            (material, empty) = (source._parts[p].Material, (empty || opens) && begin == end);
+        }
+
+        if (parts > _parts.Length)
+        {
+            throw new InvalidOperationException($"The draft holds at most {_parts.Length} parts; take a larger one.");
         }
 
         var q = transform.Rotation;

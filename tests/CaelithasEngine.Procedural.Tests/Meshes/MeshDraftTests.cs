@@ -156,6 +156,39 @@ public sealed class MeshDraftTests
     }
 
     [Fact]
+    public void Append_WithoutRoomOrIntoItself_ThrowsAndLeavesTheDraft()
+    {
+        var scratch = new GenScratch(1 << 20);
+        var mesh = MeshDraft.Take(scratch, NoisySphere.Vertices(2), NoisySphere.Indices(2), maxParts: 2);
+        var other = MeshDraft.Take(scratch, NoisySphere.Vertices(2), NoisySphere.Indices(2));
+        NoisySphere.Fill(ref mesh, 1, seed: 1);
+        other.StartPart(1);
+        NoisySphere.Fill(ref other, 1, seed: 2);
+        other.StartPart(2);
+        NoisySphere.Fill(ref other, 1, seed: 3);
+        var (vertices, indices) = (mesh.VertexCount, mesh.IndexCount);
+
+        Assert.IsType<InvalidOperationException>(Append(ref mesh, other)); // three parts, room for two
+        Assert.IsType<ArgumentException>(Append(ref mesh, mesh));
+
+        Assert.Equal((vertices, indices), (mesh.VertexCount, mesh.IndexCount));
+
+        // A lambda cannot capture a ref struct, so Assert.Throws cannot reach the drafts.
+        static Exception? Append(ref MeshDraft into, in MeshDraft source)
+        {
+            try
+            {
+                into.Append(source, MeshTransform.Identity);
+                return null;
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+            {
+                return e;
+            }
+        }
+    }
+
+    [Fact]
     public void Create_LevelsSimplifiedFromLevel0_AreCookedMeshesInsideOneBoundAndWithinBudget()
     {
         var scratch = new GenScratch(64 << 20);
