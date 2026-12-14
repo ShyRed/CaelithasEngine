@@ -137,6 +137,13 @@ internal sealed unsafe partial class TerrainDraw
     {
         if (_recordCount == 0)
         {
+            // No Node in view, so none hidden: nothing to read back, and no older count left standing.
+            var terrains = _content.Terrains;
+            for (var t = 0; t < terrains.Count; t++)
+            {
+                terrains[t].Streamer.ClearOccluded();
+            }
+
             return;
         }
 

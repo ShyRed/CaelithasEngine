@@ -1,6 +1,6 @@
 // The terrain Node cull (CaelithasEngine.Rendering.Terrain.TerrainDraw): one thread per Node the CPU kept in a View
 // (resident, in the frustum, above the horizon) copies its NodeRecord into its batch's run of the phase's visible
-// records and counts it in the phase's draw command, which the Views pass draws with vkCmdDrawIndexedIndirect. Two
+// records and counts it in the phase's draw command, which the Views pass draws with vkCmdDrawIndexedIndirectCount. Two
 // phases, as cull.slang's: early draws the Nodes whose visibility bit last Frame's late phase set, with no occlusion
 // test; late tests every Node against the Hi-Z pyramid of the early draws, rewrites its bit, and draws those visible
 // now that early did not. So terrain occludes terrain, and the Nodes drawn early occlude every late instance.
