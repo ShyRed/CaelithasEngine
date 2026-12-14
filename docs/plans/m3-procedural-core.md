@@ -1,6 +1,6 @@
 # M3 plan: Procedural core
 
-Status: in progress; spikes 1a and 1b running in their own sessions · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; spike 1b done, 1a running in its own session · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -41,6 +41,7 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 | [rock-generators.md](../research/rock-generators.md) | 4, 9 |
 | [preview-tool.md](../research/preview-tool.md) | 6 |
 | [gpu-driven-culling.md](../research/gpu-driven-culling.md) | 11, 12, 13, 20 |
+| [gpu-scatter.md](../research/gpu-scatter.md) | 1b, 11, 19 |
 | [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) | 14, 15, 16, 17 |
 | [forest-shadows.md](../research/forest-shadows.md) | 20 |
 | [sky-ambient.md](../research/sky-ambient.md) | 21 |
@@ -73,7 +74,7 @@ Where research shows a better approach than a design doc, the slice named here u
 | # | Slice | Delivers | Depends on |
 | --- | --- | --- | --- |
 | 1a | Spike: Octahedral Impostor quality versus cost | In progress in its own session | — |
-| 1b | Spike: GPU Scatter of 1M+ instances | In progress in its own session | — |
+| 1b | Spike: GPU Scatter of 1M+ instances | Done: bit-identical CPU and GPU placement, 16 B instances, cull and draw costs, a mid-range estimate | — |
 | 2 | GPU noise and the parity probe | Noise kinds, Slang copies, float twin, constants test, probe | — |
 | 3 | Generation Scheduler and Generator cache | Priority, merging, cancellation, Asset Cache by Recipe key | — |
 | 4 | Mesh bundles and mesh ops | Detail Level bundle, `ImpostorRequest`, weld, tangents, simplify | — |
