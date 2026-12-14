@@ -126,6 +126,7 @@ public sealed unsafe class Mesh : IDisposable
 {
     private readonly MeshDetailLevel[] _levels;
     private readonly Material[] _materials;
+    private System.Collections.ObjectModel.ReadOnlyCollection<Material>? _readOnlyMaterials;
 
     // Each Detail Level's run of each Submesh, level by level: (first index, index count), a count of 0 for a Submesh
     // a level lacks.
@@ -221,7 +222,7 @@ public sealed unsafe class Mesh : IDisposable
     /// Each Submesh's material: one for a created mesh; for a loaded mesh, one per glTF primitive, <see cref="Material.Default"/>
     /// until the mesh is resident and its textures are named.
     /// </summary>
-    public IReadOnlyList<Material> Materials => _materials;
+    public IReadOnlyList<Material> Materials => _readOnlyMaterials ??= Array.AsReadOnly(_materials);
 
     // Submeshes per Detail Level.
     internal int SubmeshCount => _materials.Length;

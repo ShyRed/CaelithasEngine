@@ -61,78 +61,87 @@ internal sealed unsafe class MaterialTable : IDisposable
         _streaming = streaming;
         _assets = assets;
         _arena = new GpuArena(gpu, MaterialRecord.Bytes, InitialUnits, VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit);
-        _mirror = new byte[InitialUnits * MaterialRecord.Bytes];
+        // A failed step frees what the earlier ones made: the Renderer owns the table only once this returns.
+        try
+        {
+            _mirror = new byte[InitialUnits * MaterialRecord.Bytes];
 
-        // The DFG table takes the first units, so a material's row is its unit and the table's address the arena's.
-        var dfg = _arena.Allocate(DfgUnits);
-        MemoryMarshal.AsBytes(Brdf.BuildDfgTable().AsSpan()).CopyTo(_mirror.AsSpan((int)(dfg * MaterialRecord.Bytes)));
-        for (var unit = dfg; unit < dfg + DfgUnits; unit++)
-        {
-            _changed.Add(unit);
-        }
-
-        Capacity = Math.Min(MaxTextures, DescriptorLimit(gpu));
-        ref var table = ref _device.PInvoke;
-        var handle = _device.Handle;
-        var anisotropic = (gpu.EnabledFeatures & DeviceFeatures.SamplerAnisotropy) != 0;
-        var samplerInfo = new VkSamplerCreateInfo
-        {
-            MagFilter = VkFilter.Linear,
-            MinFilter = VkFilter.Linear,
-            MipmapMode = VkSamplerMipmapMode.Linear,
-            AddressModeU = VkSamplerAddressMode.Repeat,
-            AddressModeV = VkSamplerAddressMode.Repeat,
-            AddressModeW = VkSamplerAddressMode.Repeat,
-            AnisotropyEnable = anisotropic,
-            MaxAnisotropy = anisotropic ? 8f : 1f,
-            MaxLod = 16f,
-        };
-        VkSampler sampler;
-        GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
-        _sampler = sampler;
-
-        var bindingFlags = VkDescriptorBindingFlags.PartiallyBoundBit | VkDescriptorBindingFlags.UpdateAfterBindBit;
-        var flagsInfo = new VkDescriptorSetLayoutBindingFlagsCreateInfo { BindingCount = 1, BindingFlags = &bindingFlags };
-        var binding = new VkDescriptorSetLayoutBinding
-        {
-            Binding = 0,
-            DescriptorType = VkDescriptorType.CombinedImageSampler,
-            DescriptorCount = Capacity,
-            StageFlags = VkShaderStageFlags.FragmentBit,
-        };
-        var setInfo = new VkDescriptorSetLayoutCreateInfo
-        {
-            Next = &flagsInfo,
-            Flags = VkDescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit,
-            BindingCount = 1,
-            Bindings = &binding,
-        };
-        VkDescriptorSetLayout setLayout;
-        GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
-        SetLayout = setLayout;
-
-        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Capacity * _sets.Length };
-        var poolInfo = new VkDescriptorPoolCreateInfo
-        {
-            Flags = VkDescriptorPoolCreateFlags.UpdateAfterBindBit, MaxSets = _sets.Length, PoolSizeCount = 1, PoolSizes = &size,
-        };
-        VkDescriptorPool pool;
-        GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
-        _pool = pool;
-        (_white, _whiteView, _whiteMemory) = CreateWhite();
-        var white = new VkDescriptorImageInfo { Sampler = sampler, ImageView = _whiteView, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
-        for (var i = 0; i < _sets.Length; i++)
-        {
-            var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
-            VkDescriptorSet set;
-            GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
-            _sets[i] = set;
-            _bound[i] = [];
-            var write = new VkWriteDescriptorSet
+            // The DFG table takes the first units, so a material's row is its unit and the table's address the arena's.
+            var dfg = _arena.Allocate(DfgUnits);
+            MemoryMarshal.AsBytes(Brdf.BuildDfgTable().AsSpan()).CopyTo(_mirror.AsSpan((int)(dfg * MaterialRecord.Bytes)));
+            for (var unit = dfg; unit < dfg + DfgUnits; unit++)
             {
-                DstSet = set, DstBinding = 0, DstArrayElement = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &white,
+                _changed.Add(unit);
+            }
+
+            Capacity = Math.Min(MaxTextures, DescriptorLimit(gpu));
+            ref var table = ref _device.PInvoke;
+            var handle = _device.Handle;
+            var anisotropic = (gpu.EnabledFeatures & DeviceFeatures.SamplerAnisotropy) != 0;
+            var samplerInfo = new VkSamplerCreateInfo
+            {
+                MagFilter = VkFilter.Linear,
+                MinFilter = VkFilter.Linear,
+                MipmapMode = VkSamplerMipmapMode.Linear,
+                AddressModeU = VkSamplerAddressMode.Repeat,
+                AddressModeV = VkSamplerAddressMode.Repeat,
+                AddressModeW = VkSamplerAddressMode.Repeat,
+                AnisotropyEnable = anisotropic,
+                MaxAnisotropy = anisotropic ? 8f : 1f,
+                MaxLod = 16f,
             };
-            table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
+            VkSampler sampler;
+            GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
+            _sampler = sampler;
+
+            var bindingFlags = VkDescriptorBindingFlags.PartiallyBoundBit | VkDescriptorBindingFlags.UpdateAfterBindBit;
+            var flagsInfo = new VkDescriptorSetLayoutBindingFlagsCreateInfo { BindingCount = 1, BindingFlags = &bindingFlags };
+            var binding = new VkDescriptorSetLayoutBinding
+            {
+                Binding = 0,
+                DescriptorType = VkDescriptorType.CombinedImageSampler,
+                DescriptorCount = Capacity,
+                StageFlags = VkShaderStageFlags.FragmentBit,
+            };
+            var setInfo = new VkDescriptorSetLayoutCreateInfo
+            {
+                Next = &flagsInfo,
+                Flags = VkDescriptorSetLayoutCreateFlags.UpdateAfterBindPoolBit,
+                BindingCount = 1,
+                Bindings = &binding,
+            };
+            VkDescriptorSetLayout setLayout;
+            GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
+            SetLayout = setLayout;
+
+            var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = Capacity * _sets.Length };
+            var poolInfo = new VkDescriptorPoolCreateInfo
+            {
+                Flags = VkDescriptorPoolCreateFlags.UpdateAfterBindBit, MaxSets = _sets.Length, PoolSizeCount = 1, PoolSizes = &size,
+            };
+            VkDescriptorPool pool;
+            GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
+            _pool = pool;
+            (_white, _whiteView, _whiteMemory) = CreateWhite();
+            var white = new VkDescriptorImageInfo { Sampler = sampler, ImageView = _whiteView, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            for (var i = 0; i < _sets.Length; i++)
+            {
+                var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
+                VkDescriptorSet set;
+                GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
+                _sets[i] = set;
+                _bound[i] = [];
+                var write = new VkWriteDescriptorSet
+                {
+                    DstSet = set, DstBinding = 0, DstArrayElement = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &white,
+                };
+                table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
         }
     }
 
@@ -302,8 +311,15 @@ internal sealed unsafe class MaterialTable : IDisposable
         }
 
         _arena.Dispose();
-        _device.DestroyImageView(_whiteView, null);
-        _gpu.Allocator.DestroyImage(_white, _whiteMemory);
+        if (!_whiteView.IsNull())
+        {
+            _device.DestroyImageView(_whiteView, null);
+        }
+
+        if (!_white.IsNull())
+        {
+            _gpu.Allocator.DestroyImage(_white, _whiteMemory);
+        }
         ref var table = ref _device.PInvoke;
         table.vkDestroyDescriptorPool.Invoke(_device.Handle, _pool, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, SetLayout, null);
