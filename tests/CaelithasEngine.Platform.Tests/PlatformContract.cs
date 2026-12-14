@@ -249,6 +249,7 @@ public abstract class PlatformContract
             driver.MoveStick(pad, PadStick.Left, new float2(down ? 0.5f : 0, 0.25f));
             driver.PullTrigger(pad, PadAxis.LeftTrigger, down ? 1 : 0);
             driver.Type("w");
+            driver.Focus(!down);
             _events.Clear();
             driver.Platform.Poll(_events);
         });

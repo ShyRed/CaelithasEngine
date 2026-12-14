@@ -16,6 +16,10 @@ internal static unsafe partial class WindowsDisplay
     private const int ActiveColorModeHdr = 2;
     private const int ColorSpaceG2084P2020 = 12;
 
+    // Paths and modes that fit on the stack: 16 paths (72 bytes each) and 32 modes (64 bytes each), 3.2 KB in all.
+    private const int MaxStackPaths = 16;
+    private const int MaxStackModes = 32;
+
     public readonly record struct Facts(bool IsHdr, float PaperWhiteNits, float PeakNits);
 
     // False when the window has no monitor or Windows reports neither value.
@@ -46,8 +50,12 @@ internal static unsafe partial class WindowsDisplay
             return (0, null);
         }
 
-        var paths = new PathInfo[pathCount];
-        var modes = new ModeInfo[modeCount];
+        // On the stack for any usual desktop: focus gain reads the display, and a Frame that regains focus must not
+        // allocate. Only a topology too big for the stack falls back to the heap.
+        var paths = pathCount <= MaxStackPaths ? stackalloc PathInfo[MaxStackPaths] : new PathInfo[pathCount];
+        var modes = modeCount <= MaxStackModes ? stackalloc ModeInfo[MaxStackModes] : new ModeInfo[modeCount];
+        paths.Clear();
+        modes.Clear();
         fixed (PathInfo* p = paths)
         fixed (ModeInfo* m = modes)
         {
