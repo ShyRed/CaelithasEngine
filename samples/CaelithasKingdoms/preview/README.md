@@ -6,3 +6,5 @@ Contact sheets, turntables and GLBs of the sample's Generator Recipes, for revie
 dotnet run --project tools/CaelithasEngine.Preview -- --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
 dotnet run --project tools/CaelithasEngine.Preview -- --update --lock samples/CaelithasKingdoms/preview/preview.lock.json   # after a Generator Version bump; review the new files
 ```
+
+**Size budget:** these files are in plain git, so every regenerated file stays in history. Keep the folder under 6 MB (3.4 MB now) and each contact sheet under 500 KB, and regenerate a file only when its Generator's output changes.

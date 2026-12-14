@@ -63,7 +63,7 @@ A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecip
 `BushGenerator` grows a `BushRecipe` on the tree code and returns a `TreeBundle` ([small-flora.md](../research/small-flora.md)). `BushSpecies` holds the sample's shrub.
 
 - **Skeleton:** space colonisation from several stems that rise from one root, splayed out, into a crown that starts near the ground; `ShellBias` keeps the crown's points out of its core, so the leaves form a shell. The trunk is a stub at the root, so every stem is an order-1 limb that sways.
-- **Two levels and an Impostor:** a near mesh (2,400 triangles by default) and one far mesh (700), merged from the near mesh's leaves to cast its silhouette, which is Levels 1 to 3 alike within Level 3's budget. Bushes are small and many; a third mesh would cost memory and little else. A low-poly far mesh (175 triangles) covers only 85 to 88% of its near mesh.
+- **Two levels and an Impostor:** a near mesh (2,400 triangles by default) and one far mesh (700), merged from the near mesh's leaves to cast its silhouette, which is Levels 1 to 3 alike within Level 3's budget. Bushes are small and many; a third mesh would cost memory and little else. A low-poly far mesh (175 triangles) covers only 85 to 88% of its near mesh. Levels that are the same object are one mesh: the renderer uploads it once and treats the levels as one, so it never draws it twice across a fade band.
 - **Colliders:** one upright capsule around the stems when the bush `Blocks`, otherwise mass only. **Cost:** about 4.4 ms per bush.
 
 ## Grass
@@ -78,7 +78,7 @@ A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecip
 
 - **No alpha test:** blades and the card are opaque geometry, drawn two-sided; only flower heads have a second slot. Flowers are stems with petal stars of 5, 4, 3 and 1 petals that keep their area; ground cover is short, wide blades lying low.
 - **Wind Word:** as on trees; the lever rises linearly from root to tip and the shader squares it. Phase varies a little inside a clump; the instance's position hash gives the rest.
-- **Budgets** (`DetailBudgets.Grass`, 96, 64, 32 and 12) hold the sample's clumps; a clump that does not fit, or a low-poly request, is refused. **Cost:** 24 to 35 µs per clump.
+- **Budgets** (`DetailBudgets.Grass`, 96, 64, 32 and 12) hold the sample's clumps. A clump that does not fit, whose budgets rise, or whose card would cost no less than Level 2 (under 7 bare blades) is refused, and so is a low-poly request. **Cost:** 24 to 35 µs per clump.
 
 ## Rocks
 `RockGenerator` turns a `RockRecipe` into a Mesh Bundle from one signed distance field ([rock-generators.md](../research/rock-generators.md)).

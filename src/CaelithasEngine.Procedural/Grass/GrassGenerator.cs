@@ -336,12 +336,28 @@ public sealed class GrassGenerator : Generator<GrassRecipe, MeshBundle>
         for (var level = 0; level < MeshBundle.LevelCount; level++)
         {
             var needs = Triangles(level, recipe.Blades, recipe.Flowers);
+            if (level > 0 && recipe.Details.Of(level) > recipe.Details.Of(level - 1))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(recipe),
+                    recipe.Details,
+                    $"A clump's budgets must not rise from one level to the next, but Level {level}'s {recipe.Details.Of(level)} is over Level {level - 1}'s {recipe.Details.Of(level - 1)}.");
+            }
+
             if (needs > recipe.Details.Of(level))
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(recipe),
                     recipe.Details,
                     $"A clump of {recipe.Blades} blades and {recipe.Flowers} flowers needs {needs} triangles at Level {level}, over its budget of {recipe.Details.Of(level)}: raise the budget or use fewer blades.");
+            }
+
+            // The card is a fixed six triangles, so a clump of a few bare blades would cost more far away than near.
+            if (level > 0 && needs >= Triangles(level - 1, recipe.Blades, recipe.Flowers))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(recipe),
+                    $"A clump of {recipe.Blades} blades and {recipe.Flowers} flowers costs no less at Level {level} ({needs} triangles) than at Level {level - 1}: use more blades (7 bare blades are enough) or add flowers.");
             }
         }
 

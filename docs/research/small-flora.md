@@ -15,7 +15,7 @@ Fetch record: the Ghost of Tsushima slides and the Horizon Zero Dawn 2018 vegeta
 - [S] Short grass folds spare vertices into a second blade. Edge-on blades are widened in view space so they never shrink to a sliver. Wind is 2D noise over time, shared with cloth and particles.
 - [S] The wind weight has no `t^2` term in the talk summaries I found. A hobby write-up says amplitude scales with the square of height fraction (https://csarko.sh/research/grass-and-trail-realism, fetched). This matches our plan but is not evidence from the talk.
 
-**For us** [A]: the plan (7 then 5 then 4 vertices) is below Ghost's 15 and 7. We use a clump mesh, not one blade per lane, so the vertex count per blade can be lower and the clump count carries density. Take two ideas: widen blades with distance, and thin density by distance in Scatter, not in the mesh.
+**For us** [A]: our blades are quadratic Beziers, not cubic like Ghost's, with 7, 5 and 4 vertices against Ghost's 15 and 7. We use a clump mesh, not one blade per lane, so the vertex count per blade can be lower and the clump count carries density. Take two ideas: widen blades with distance, and thin density by distance in Scatter, not in the mesh.
 
 ## 2. Horizon Zero Dawn and Forbidden West
 

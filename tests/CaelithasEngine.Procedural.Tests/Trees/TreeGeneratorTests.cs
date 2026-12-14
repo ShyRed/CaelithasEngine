@@ -93,12 +93,13 @@ public sealed class TreeGeneratorTests
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
     // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A bush's
     // one far mesh is Levels 1 to 3 and keeps Level 3's budget. A low-poly bush's far mesh, at 175 triangles, covers
-    // 85 to 88% of its Level 0, so it is not held to this (docs/design/procedural-content.md, "Bushes").
+    // 85 to 88% of its Level 0, so its silhouette is not held to this (docs/design/procedural-content.md, "Bushes").
     [Theory]
     [Trait("Category", "Slow")]
     [MemberData(nameof(Species))]
     [InlineData("broadleaf-low-poly")]
     [InlineData("bush")]
+    [InlineData("bush-low-poly")]
     public void Species_AnySeed_LevelsKeepTheirBudgetsAndSilhouette(string species)
     {
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
@@ -114,7 +115,7 @@ public sealed class TreeGeneratorTests
                 Assert.InRange(levels[l].Triangles, (int)(0.7 * budget) + 1, budget);
                 var shared = bush && l > 1 && ReferenceEquals(levels[l], levels[1]);
                 Assert.True(l == 0 || shared || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
-                for (var axis = 0; axis < 3; axis++)
+                for (var axis = 0; axis < 3 && species != "bush-low-poly"; axis++)
                 {
                     var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax);
                     Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: Level {l} covers {ratio:P0} of Level 0 along axis {axis}.");
@@ -164,9 +165,11 @@ public sealed class TreeGeneratorTests
                     }
                 }
 
-                // The trunk's foot does not sway; a bush's lowest leaves may reach the ground, and do.
-                var bark = level.Submeshes[0];
-                var foot = level.Indices.Slice((int)bark.FirstIndex, (int)bark.IndexCount).ToArray().Select(i => level.Vertices[(int)i]).Where(v => v.Position.Y < 0.01f).ToArray();
+                // The trunk's foot does not sway; a bush's lowest leaves may reach the ground, so a bush checks its bark only.
+                var ground = species.StartsWith("bush", StringComparison.Ordinal)
+                    ? level.Indices.Slice((int)level.Submeshes[0].FirstIndex, (int)level.Submeshes[0].IndexCount).ToArray().Select(i => level.Vertices[(int)i]).ToArray()
+                    : level.Vertices.ToArray();
+                var foot = ground.Where(v => v.Position.Y < 0.01f).ToArray();
                 Assert.NotEmpty(foot);
                 Assert.All(foot, v => Assert.Equal(0u, v.Color & 0xFF));
             }
@@ -320,8 +323,8 @@ public sealed class TreeAllocationTests
         Assert.InRange(least, payload, payload + 4096);
     }
 
-    // Runs the Generator and returns its output's payload; the payload is counted after the bytes are read, so the
-    // count allocates nothing that is measured.
+    // Runs the Generator and returns its output's payload. Counting the payload runs inside the measured window, so it
+    // only reads array lengths and allocates nothing.
     private static Func<long> Measure<TRecipe, TOutput>(Generator<TRecipe, TOutput> generator, TRecipe recipe, GenContext context, Func<TOutput, long> payload)
         where TRecipe : IRecipe
     {

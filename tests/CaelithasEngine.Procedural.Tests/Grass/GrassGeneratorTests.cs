@@ -83,14 +83,23 @@ public sealed class GrassGeneratorTests
         }, iter: 8);
     }
 
-    // A clump that cannot fit its budgets, or asks for a low-poly variant grass does not have, is refused up front.
+    // A clump that cannot fit its budgets, whose budgets or costs would rise with distance, or that asks for a low-poly
+    // variant grass does not have, is refused up front.
     [Theory]
     [InlineData("too-many-blades", "over its budget")]
+    [InlineData("rising-budgets", "must not rise")]
+    [InlineData("too-few-blades", "costs no less at Level 3")]
     [InlineData("low-poly", "no low-poly variant")]
     public void Recipe_TheGeneratorCannotMeet_IsRefused(string edit, string message)
     {
         var meadow = Recipe("meadow", 1);
-        var recipe = edit == "low-poly" ? meadow with { Details = DetailBudgets.Grass with { LowPoly = true } } : meadow with { Blades = 20 };
+        var recipe = edit switch
+        {
+            "low-poly" => meadow with { Details = DetailBudgets.Grass with { LowPoly = true } },
+            "rising-budgets" => meadow with { Details = DetailBudgets.Grass with { Level2 = 80 } },
+            "too-few-blades" => meadow with { Blades = 3 },
+            _ => meadow with { Blades = 20 },
+        };
 
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new GrassGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 
