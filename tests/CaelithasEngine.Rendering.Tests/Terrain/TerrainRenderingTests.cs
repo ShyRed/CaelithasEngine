@@ -99,7 +99,9 @@ public sealed class TerrainRenderingTests : IDisposable
 
         Assert.True(sky == 0, $"{sky} sky pixels show through the ground.");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-wireframe");
+        // From 300 km the relief hides some farther Nodes behind nearer ones: the GPU's Hi-Z cull leaves them out.
         TestContext.Current.TestOutputHelper?.WriteLine($"{terrain.Stats}");
+        Assert.True(terrain.Stats.Occluded > 0, $"The Hi-Z cull hid no Node: {terrain.Stats}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
