@@ -10,6 +10,7 @@
 // docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
 
 #include "instances.slang"
+#include "hiz-test.slang"
 
 // What the cull tests (CullMode). Early: frustum and Detail Level for solid instances that were visible last Frame,
 // with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
@@ -120,51 +121,10 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group)
     return result;
 }
 
-// The slopes c / forward of the two tangents from the eye to a circle at (c, forward), radius r; a tangent past 90
-// degrees from the view axis has none, so that side is open (Mara and McGuire 2013, written from the maths).
-float2 tangents(float c, float forward, float radius, float c2)
-{
-    float length = sqrt((c * c) + c2);
-    float lowDenominator = (forward * length) + (c * radius);
-    float highDenominator = (forward * length) - (c * radius);
-    float low = lowDenominator > 0.0 ? ((c * length) - (radius * forward)) / lowDenominator : -1e30;
-    float high = highDenominator > 0.0 ? ((c * length) + (radius * forward)) / highDenominator : 1e30;
-    return float2(low, high);
-}
-
-int pixel(float clip, uint size)
-{
-    return int(clamp(floor(((clip * 0.5) + 0.5) * float(size)), 0.0, float(size - 1)));
-}
-
-// Whether the sphere lies behind every texel of the pyramid under its projected box (HiZ.Occluded). Under reversed Z
-// the pyramid keeps the farthest depth as the MIN, and the sphere's nearest depth is near / (forward - radius).
+// Whether the sphere lies behind every texel of the View's pyramid under its projected box (hiz-test.slang).
 bool occluded(float3 centre, float radius)
 {
-    float forward = -centre.z;
-    float near = view->projection.z;
-    if (forward - radius <= near)
-    {
-        return false;
-    }
-
-    float c2 = (forward * forward) - (radius * radius);
-    float2 x = tangents(centre.x, forward, radius, c2);
-    float2 y = tangents(centre.y, forward, radius, c2);
-    int x0 = pixel(view->projection.x * x.x, area.x);
-    int x1 = pixel(view->projection.x * x.y, area.x);
-    int y0 = pixel(-view->projection.y * y.y, area.y);
-    int y1 = pixel(-view->projection.y * y.x, area.y);
-
-    // The finest level whose texels split the box's pixel span at most once per axis.
-    int differ = (x0 ^ x1) | (y0 ^ y1);
-    int highest = differ == 0 ? 0 : firstbithigh(differ);
-    int level = min(max(highest, 1) - 1, int(levels) - 1);
-    int shift = level + 1;
-    float farthest = min(
-        min(pyramid.Load(int3(x0 >> shift, y0 >> shift, level)), pyramid.Load(int3(x1 >> shift, y0 >> shift, level))),
-        min(pyramid.Load(int3(x0 >> shift, y1 >> shift, level)), pyramid.Load(int3(x1 >> shift, y1 >> shift, level))));
-    return near / (forward - radius) < farthest;
+    return occludedBy(pyramid, view->projection, area, levels, centre, radius);
 }
 
 // Appends an instance to a command's run of the visible list: from the front while it does not fade, from the back

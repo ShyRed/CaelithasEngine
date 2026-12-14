@@ -111,6 +111,23 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/hiz-test.slang",
+      "kind": "shader",
+      "title": "Hi-Z occlusion test of a bounding sphere",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "Split out of cull.slang; same sources and notes."
+    },
+    {
+      "path": "engine/shaders/terrain-cull.slang",
+      "kind": "shader",
+      "title": "Terrain Node cull: two-phase Hi-Z occlusion",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/materials.slang",
       "kind": "shader",
       "title": "Material records and bindless textures",

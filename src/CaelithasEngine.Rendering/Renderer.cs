@@ -75,6 +75,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
     private readonly CompiledShader _hizShader = null!;
+    private readonly CompiledShader _terrainCullShader = null!;
     private readonly CompiledShader _atmosphereShader = null!;
     private readonly CompiledShader _skyObjectsShader = null!;
     private readonly CompiledShader _terrainShader = null!;
@@ -132,7 +133,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
@@ -146,6 +147,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _cullShader = shaders[10];
         _compactShader = shaders[11];
         _hizShader = shaders[12];
+        _terrainCullShader = shaders[13];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -659,7 +661,7 @@ public sealed unsafe partial class Renderer : IDisposable
         options ??= new TerrainOptions();
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
-            Gpu, _terrainShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, Streaming);
+            Gpu, _terrainShader, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, Streaming);
         var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius);
         TerrainStreamer streamer;
         try

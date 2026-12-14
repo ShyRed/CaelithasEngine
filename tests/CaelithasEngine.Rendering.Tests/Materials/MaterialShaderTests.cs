@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -61,17 +62,19 @@ public sealed partial class MaterialShaderTests : IDisposable
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
-        var shaders = compiler.CompileAll([ViewPass.Shader, ViewPass.CompactShader, ViewPass.CullShader]);
+        var shaders = compiler.CompileAll([ViewPass.Shader, ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader]);
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
         }
 
         // ViewPass.DrawPush: seven device addresses; CompactPush: eight and the command count; CullPush: nine, the
-        // area, the planes and two counts, padded to 16 bytes.
+        // area, the planes and two counts, padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses,
+        // the area and four counts.
         Assert.Equal(56, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(72, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[2].Layout.PushConstantBytes);
+        Assert.Equal(80, shaders[3].Layout.PushConstantBytes);
     }
 
     private static string Read(string name)

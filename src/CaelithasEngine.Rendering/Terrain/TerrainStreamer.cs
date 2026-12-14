@@ -13,11 +13,11 @@ internal interface ITileUploads
     void Write(int slot, SurfaceChunk chunk);
 }
 
-// One Node to draw: its Tile Pool slot and the edges that face another level.
-internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges);
+// One Node to draw: its Tile Pool slot, the edges that face another level, and the sphere the GPU culls it by.
+internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges CoarserEdges, NodeEdges FinerEdges, NodeBounds Bounds);
 
 // Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
-// (docs/design/terrain-rendering.md).
+// (docs/design/terrain-streaming.md).
 // Each Frame: BeginFrame, Select once per View, EndFrame. Selection runs with this streamer as its gate: a Node that error
 // would split splits only if it is in view and its four children are resident; otherwise the missing children are
 // requested and the Node is drawn whole. So every drawn Node is resident, the drawn set is balanced with the selector's
@@ -69,6 +69,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int _integrated;
     private long _evicted;
     private long _dropped;
+    private int _occluded;
     private double _scale = 1;
     private bool _disposed;
 
@@ -118,10 +119,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public ISurface Surface => _surface;
 
-    public TerrainStats Stats => new(_selected, _drawnTotal, _resident.Count, _scheduler.Requested, _integrated, _evicted, _dropped, PixelError);
+    public TerrainStats Stats => new(_selected, _drawnTotal, _resident.Count, _scheduler.Requested, _integrated, _evicted, _dropped, PixelError, _occluded);
 
     // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
     public double PixelError => _options.PixelError * _scale;
+
+    // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
+    public void ClearOccluded() => _occluded = 0;
+
+    public void AddOccluded(int nodes) => _occluded += nodes;
 
     // Whether a Node is in the Tile Pool, and in which slot.
     public bool IsResident(NodeId node, out int slot) => _resident.TryGetValue(node, out slot);
@@ -164,7 +170,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             var bounds = _slotBounds[slot];
             if (eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
             {
-                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges);
+                _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
             }
         }
 
@@ -276,7 +282,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         _slotUsed[slot] = _frame;
-        _slotBounds[slot] = BoundsOf(chunk);
+        _slotBounds[slot] = BoundsOf(chunk, DetailView.NodeError(_surface.Radius, node.Level));
         _uploads.Write(slot, chunk);
     }
 
@@ -291,8 +297,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _scheduler.Dispose();
     }
 
-    // The tightest sphere around the box of the chunk's own points.
-    private static NodeBounds BoundsOf(SurfaceChunk chunk)
+    // The tightest sphere around the box of the chunk's own points, widened by the skirt's depth. Every vertex
+    // terrain.slang draws lies inside: a morphed vertex moves towards the midpoint of two of the points, inside their
+    // box, and a skirt vertex hangs `skirt` below one of them.
+    internal static NodeBounds BoundsOf(SurfaceChunk chunk, double skirt)
     {
         var points = chunk.Points;
         var min = new double3(double.MaxValue);
@@ -308,7 +316,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var half = (max - min) * 0.5;
-        return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)));
+        return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)) + skirt);
     }
 
     private void Grow(int nodes) => _drawn = new TerrainNode[nodes * 2];

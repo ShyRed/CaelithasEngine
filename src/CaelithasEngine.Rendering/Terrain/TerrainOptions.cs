@@ -55,7 +55,8 @@ public sealed record TerrainOptions
 
 /// <summary>What a terrain streamed and drew in the last Frame, summed over its Views, with running totals.</summary>
 /// <param name="Selected">Nodes the Views' Detail Level selections chose.</param>
-/// <param name="Drawn">Nodes drawn: selected, resident and in view.</param>
+/// <param name="Drawn">Nodes in view: selected, resident, in the frustum and above the horizon. The GPU then culls them
+/// against each View's Hi-Z pyramid: <paramref name="Occluded"/>.</param>
 /// <param name="Resident">Surface Chunks in the Tile Pool.</param>
 /// <param name="Requested">Surface Chunks requested and not yet integrated.</param>
 /// <param name="Integrated">Surface Chunks integrated in the last Frame.</param>
@@ -63,4 +64,6 @@ public sealed record TerrainOptions
 /// <param name="Dropped">Built Surface Chunks thrown away so far because every slot held a Node in use.</param>
 /// <param name="PixelError">The pixel error selection used: <see cref="TerrainOptions.PixelError"/>, or coarser while
 /// the Tile Pool was too small for it.</param>
-public readonly record struct TerrainStats(int Selected, int Drawn, int Resident, int Requested, int Integrated, long Evicted, long Dropped, double PixelError);
+/// <param name="Occluded">Nodes in view that the GPU's Hi-Z cull left out, read back two Frames late.</param>
+public readonly record struct TerrainStats(
+    int Selected, int Drawn, int Resident, int Requested, int Integrated, long Evicted, long Dropped, double PixelError, int Occluded);

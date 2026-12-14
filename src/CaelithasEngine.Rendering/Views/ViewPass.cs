@@ -323,17 +323,21 @@ internal sealed unsafe partial class ViewPass : IDisposable
         };
         depth.ClearValue.DepthStencil.Depth = 0f;
 
-        // Outside the rendering scope: the Tile Pools' copies and their barriers.
-        _content.Terrain?.Upload(commands, pass.Slot);
+        // Outside the rendering scope: the Tile Pools' copies and their barriers, and every View's early terrain cull,
+        // which binds the pyramid's set.
+        RecordFreshPyramid(commands);
+        _content.Terrain?.Upload(commands, pass.Slot, _cullSet);
         var target = new ViewTarget(pass.Images.Size(_scene), pass.Images.Image(_depth), &color, &depth);
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
         }
+
+        _content.Terrain?.Finish(commands, pass.Slot);
     }
 
-    // One View: its early draws and the terrain, then, while there are instances, the pyramid, the late cull and draws,
-    // and for foliage the pyramid again, its cull and draws; the sky last. Each draw step is a rendering scope.
+    // One View: its early instances and terrain Nodes, then, while there are either, the pyramid, the late culls and
+    // draws, and for foliage the pyramid again, its cull and draws; the sky last. Each draw step is a rendering scope.
     [HotPath]
     private void RecordView(VkCommandBuffer commands, View view, int index, in ViewTarget target, int slot)
     {
@@ -355,26 +359,50 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var address = ViewAddress(slot, index);
         var draw = new DrawPush { View = address };
         var instances = _commandCount > 0;
+        var terrain = _content.Terrain;
+        var nodes = terrain is not null && terrain.Draws(index);
         if (instances)
         {
             draw = DrawPushFor(slot, index);
             DrawPhase(commands, slot, index, draw, CullMode.Early);
         }
 
-        // Terrain is solid: it feeds the pyramid with the early draws.
-        _content.Terrain?.Draw(commands, index, address, slot);
-        if (instances)
+        // Terrain is solid: its early Nodes feed the pyramid with the early instances, its late ones the foliage's.
+        if (nodes)
+        {
+            terrain!.Draw(commands, index, address, slot, late: false);
+        }
+
+        if (instances || nodes)
         {
             table.vkCmdEndRendering.Invoke(commands);
             marks?.Mark(commands, slot, ViewStep.EarlyDrawn);
             RecordPyramid(commands, target.Depth, offset, size);
             marks?.Mark(commands, slot, ViewStep.PyramidBuilt);
-            RecordCullPhase(commands, slot, index, CullMode.Late);
+            if (instances)
+            {
+                RecordCullPhase(commands, slot, index, CullMode.Late);
+            }
+
+            if (nodes)
+            {
+                terrain!.CullLate(commands, slot, index, _cullSet);
+            }
+
             marks?.Mark(commands, slot, ViewStep.LateCulled);
             RecordBackToDrawing(commands, target.Depth);
             BeginScope(commands, target, offset, size);
-            DrawPhase(commands, slot, index, draw, CullMode.Late);
-            if (_foliage > 0)
+            if (instances)
+            {
+                DrawPhase(commands, slot, index, draw, CullMode.Late);
+            }
+
+            if (nodes)
+            {
+                terrain!.Draw(commands, index, address, slot, late: true);
+            }
+
+            if (instances && _foliage > 0)
             {
                 table.vkCmdEndRendering.Invoke(commands);
                 marks?.Mark(commands, slot, ViewStep.LateDrawn);
