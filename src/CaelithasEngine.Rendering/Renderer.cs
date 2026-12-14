@@ -5,10 +5,12 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Exposures;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Noise;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
 using CaelithasEngine.Rendering.Screenshots;
@@ -69,6 +71,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _terrainShader = null!;
     private readonly CompiledShader _exposureShader = null!;
     private ExposurePass? _exposure;
+    private GpuNoiseProbe? _noise;
     private GraphPass? _exposurePass;
     private AutoExposure? _autoExposure;
     private readonly ReadOnlyCollection<TerrainInstance> _terrainList;
@@ -101,7 +104,8 @@ public sealed unsafe partial class Renderer : IDisposable
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
-        var shaders = new ShaderCompiler([engineAssets], assets.Cache, logger).CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader]);
+        var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
@@ -123,6 +127,7 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(_pipelineCache);
             Timings = CreateTimings(Gpu);
             cleanup.Add(Timings);
+            NoiseReport = ProbeNoise(compiler);
             _targets = new RenderTargets(Gpu);
             cleanup.Add(_targets);
             _ring = new StagingRing(Gpu, StagingRing.DefaultBudgetBytes, StagingRing.DefaultBudgetTime);
@@ -373,6 +378,18 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>How many Frames were presented so far.</summary>
     public long FramesPresented { get; private set; }
+
+    /// <summary>
+    /// How far this GPU's noise matches the CPU's, from the parity probe run at start-up over 64 points: GPU work that
+    /// must match the CPU, such as GPU Scatter, uses the GPU only when this is <see cref="Procedural.Noise.NoiseParity.Exact"/>
+    /// or <see cref="Procedural.Noise.NoiseParity.Bounded"/> (docs/research/gpu-noise.md).
+    /// </summary>
+    public NoiseParity NoiseParity => NoiseReport.Parity;
+
+    // The start-up probe's report, and the probe itself for tests that run the full set or time a kind.
+    internal NoiseProbeReport NoiseReport { get; } = null!;
+
+    internal GpuNoiseProbe? Noise => _noise;
 
     /// <summary>The wall-clock time from the start of <c>UseRendering()</c> to the first present returning; zero before it.</summary>
     public TimeSpan FirstPresentTime { get; private set; }
@@ -669,6 +686,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _views?.Dispose();
         _atmosphere?.Dispose();
         _exposure?.Dispose();
+        _noise?.Dispose();
         foreach (var terrain in _content.Terrains)
         {
             Dispose(terrain);
@@ -861,6 +879,29 @@ public sealed unsafe partial class Renderer : IDisposable
         table.vkCmdEndRendering.Invoke(pass.Commands);
     }
 
+    // The noise parity probe at start-up, before any Frame: one submit of 64 points. A probe that cannot run grades the
+    // device Failed and never fails the start.
+    private NoiseProbeReport ProbeNoise(ShaderCompiler compiler)
+    {
+        try
+        {
+            var (probe, time) = GpuNoiseProbe.Shaders(Gpu);
+            var shaders = compiler.CompileAll([probe, time]);
+            _noise = new GpuNoiseProbe(Gpu, shaders[0], shaders[1], _pipelineCache.Handle, Timings.TimestampPeriodNanoseconds);
+            var report = _noise.Probe(NoiseProbe.StartupPoints);
+            LogNoiseParity(_logger, Gpu.Info.Name, _noise.Floats, report);
+            return report;
+        }
+#pragma warning disable CA1031 // The probe grades the device; whatever stops it, the grade is Failed, never a failed start.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            var report = new NoiseProbeReport(NoiseParity.Failed, 0, [], exception.Message);
+            LogNoiseParity(_logger, Gpu.Info.Name, ShaderFloats.Precise, report);
+            return report;
+        }
+    }
+
     private static GpuTimings CreateTimings(GpuDevice gpu)
     {
         var count = gpu.Physical.GetQueueFamilyProperties_Count();
@@ -915,6 +956,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _preparedVersion = _plan.Version;
         _preparedGeneration = MainSwapchain.Generation;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Noise parity on {Device} ({Floats}): {Report}")]
+    private static partial void LogNoiseParity(ILogger logger, string device, ShaderFloats floats, NoiseProbeReport report);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "First present {Milliseconds:F0} ms after rendering started")]
     private static partial void LogFirstPresent(ILogger logger, double milliseconds);
