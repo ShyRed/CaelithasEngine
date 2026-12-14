@@ -1,5 +1,6 @@
-// The final pass: tonemaps the scene, composites the UI at paper white and encodes for the swapchain.
-// Same maths, in the same order, as CaelithasEngine.Rendering.Output.OutputColor, which documents the units and sources.
+// The final pass: mixes in the bloom, applies local exposure and night vision, tonemaps the scene, composites the UI at
+// paper white and encodes for the swapchain. Same maths, in the same order, as CaelithasEngine.Rendering.Post.BloomChain.Mix
+// and CaelithasEngine.Rendering.Output.OutputColor, which document the units and sources.
 // AgX: Godot 4's structure (MIT, Copyright (c) 2014-present Godot Engine contributors); matrices from three.js (MIT,
 // Copyright (c) 2010-2025 three.js authors); curve after Allen Pestaluky's description (MIT, Copyright (c) 2025 Allen
 // Pestaluky, https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/). Credits: docs/research/hdr-ui-and-agx.md.
@@ -16,10 +17,28 @@
     float innerNits;
     float4 outer;         // its blocks as (left, top, right, bottom) in uv
     float4 inner;
+    float exposureScale;  // Scene Target units per cd/m², for night vision
+    float nightVision;    // 0 to 1
+    float bloomKeep;      // what the scene keeps of itself: 1 - strength, or 1 with a threshold
+    uint hasBloom;        // 1 when the bloom pass wrote the Bloom Target
+    float4 bloomTint;     // the tint times the strength over the level count
+    float4 localExposure; // highlights' and shadows' contrast, detail; w 1 when the Grid Atlas was drawn
 };
 
 [[vk::binding(0, 0)]] Sampler2D scene;   // linear Rec. 709, 1.0 = paper white
 [[vk::binding(1, 0)]] Sampler2D ui;      // sRGB-encoded, premultiplied alpha
+[[vk::binding(2, 0)]] Sampler2D bloom;   // the Bloom Target: half size, linear
+[[vk::binding(3, 0)]] Sampler2D grid;    // local exposure's Grid Atlas: (sum, weight) pairs, linear
+
+// Local exposure's grid (local-exposure.slang).
+static const float GridY = 32.0;
+static const float GridBins = 64.0;
+static const float GridMinLog2 = -14.0;
+static const float GridMaxLog2 = 6.0;
+
+// Night vision's tint: chromaticity (0.3, 0.3), Durand and Dorsey's scotopic white, in Rec. 709 at luminance 1.
+static const float3 NightTint = float3(1.039, 0.962, 1.261);
+static const float3 Luma = float3(0.2126, 0.7152, 0.0722);
 
 static const float3x3 Rec709To2020 = float3x3(
     0.6274039, 0.3292830, 0.0433131,
@@ -101,6 +120,62 @@ float pqEncode(float nits)
     return pow((c1 + c2 * p) / (1.0 + c3 * p), m2);
 }
 
+float mesopicWeight(float luminance)
+{
+    return saturate(0.3334 * log10(max(luminance, 1e-30)) + 0.767);
+}
+
+float3 applyNightVision(float3 c)
+{
+    float luminance = max(dot(c, Luma), 0.0);
+    float adapted = max(MiddleGrey, luminance) / max(exposureScale, 1e-30);
+    float rods = nightVision * (1.0 - mesopicWeight(adapted));
+    float3 night = NightTint * (luminance / dot(NightTint, Luma));
+    return c + (night - c) * rods;
+}
+
+// The (sum, weight) pair of a slab of the Grid Atlas at uv, bilinear within the slab.
+float2 slab(float2 uv, float z)
+{
+    float2 size;
+    grid.GetDimensions(size.x, size.y);
+    float y = clamp(uv.y * GridY, 0.5, GridY - 0.5) + z * GridY;
+    return grid.SampleLevel(float2(uv.x, y / size.y), 0.0).rg;
+}
+
+float3 applyLocalExposure(float3 c, float2 uv)
+{
+    float l = log2(max(dot(c, Luma), 1e-20));
+    float z = clamp((l - GridMinLog2) / (GridMaxLog2 - GridMinLog2) * GridBins - 0.5, 0.0, GridBins - 1.0);
+    float z0 = floor(z);
+    float2 b = lerp(slab(uv, z0), slab(uv, min(z0 + 1.0, GridBins - 1.0)), z - z0);
+    float2 g = slab(uv, GridBins);
+    float bilateral = b.y > 1e-4 ? GridMinLog2 + b.x / b.y : l;
+    float gaussian = g.y > 1e-4 ? GridMinLog2 + g.x / g.y : l;
+    float base = lerp(gaussian, bilateral, 0.4);
+    float middle = log2(MiddleGrey);
+    float contrast = base > middle ? localExposure.x : localExposure.y;
+    return c * exp2((contrast - 1.0) * (base - middle) + (localExposure.z - 1.0) * (l - base));
+}
+
+// The bloom at uv: a 3 x 3 tent of the Bloom Target, one of its texels apart, as BloomChain's last tent.
+float3 bloomAt(float2 uv)
+{
+    float2 size;
+    bloom.GetDimensions(size.x, size.y);
+    float2 texel = 1.0 / size;
+    float3 sum = float3(0.0);
+    for (int j = -1; j <= 1; j++)
+    {
+        for (int i = -1; i <= 1; i++)
+        {
+            sum += bloom.SampleLevel(uv + float2(i, j) * texel, 0.0).rgb * (float((2 - abs(i)) * (2 - abs(j))) / 16.0);
+        }
+    }
+
+    return sum;
+}
+
 struct VertexOut
 {
     float4 position : SV_Position;
@@ -122,7 +197,23 @@ VertexOut vertexMain(uint id : SV_VertexID)
 float4 fragmentMain(VertexOut input) : SV_Target
 {
     float peak = max(headroom, 1.0);
-    float3 display = tonemap(scene.SampleLevel(input.uv, 0.0).rgb, peak);
+    float3 light = scene.SampleLevel(input.uv, 0.0).rgb;
+    if (hasBloom != 0)
+    {
+        light = light * bloomKeep + bloomAt(input.uv) * bloomTint.rgb;
+    }
+
+    if (localExposure.w > 0.0)
+    {
+        light = applyLocalExposure(light, input.uv);
+    }
+
+    if (nightVision > 0.0)
+    {
+        light = applyNightVision(light);
+    }
+
+    float3 display = tonemap(light, peak);
     if (hasUi != 0)
     {
         float4 layer = ui.SampleLevel(input.uv, 0.0);

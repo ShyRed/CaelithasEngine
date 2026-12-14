@@ -173,6 +173,52 @@ public static class OutputColor
         }
     }
 
+    /// <summary>CIE 191's mesopic weight: the cones' share of vision at an adaptation luminance, 0 at 0.005 cd/m² and below, 1 at 5 and above.</summary>
+    /// <param name="luminance">The adaptation luminance, in cd/m².</param>
+    /// <returns><c>0.3334 log10(L) + 0.767</c>, clamped to [0, 1].</returns>
+    public static float MesopicWeight(float luminance) =>
+        Math.Clamp((0.3334f * MathF.Log10(MathF.Max(luminance, 1e-30f))) + 0.767f, 0f, 1f);
+
+    /// <summary>Night vision: as the eye's cones give way to its rods, colour fades into a blue tint of the same luminance.</summary>
+    /// <remarks>
+    /// The rods' share is <c>strength · (1 − MesopicWeight(L))</c>, where L is the larger of the adapted luminance
+    /// (Middle Grey over <paramref name="exposureScale"/>, which auto exposure's dark adaptation moves) and the pixel's
+    /// own, so a lamp in a dark scene keeps its colour and a shadow at noon never turns blue. The pixel moves that far
+    /// towards <see cref="NightTint"/> at its own luminance, so luminance is kept for every colour.
+    /// </remarks>
+    /// <param name="scene">The pixel: linear Rec. 709, pre-exposed.</param>
+    /// <param name="exposureScale">The Frame's <see cref="Exposure.Scale"/>: Scene Target units per cd/m².</param>
+    /// <param name="strength">The Shading Preset's night vision, 0 (none) to 1.</param>
+    public static float3 NightVision(float3 scene, float exposureScale, float strength)
+    {
+        var luminance = MathF.Max(Luminance(scene), 0f);
+        var adapted = MathF.Max(MiddleGrey, luminance) / MathF.Max(exposureScale, 1e-30f);
+        var rods = strength * (1f - MesopicWeight(adapted));
+        var tint = NightTint;
+        var night = tint * (luminance / Luminance(tint));
+        return scene + ((night - scene) * rods);
+    }
+
+    /// <summary>The colour scotopic vision fades towards, linear Rec. 709: chromaticity (0.3, 0.3), Durand and Dorsey 2000's scotopic white, at luminance 1.</summary>
+    public static float3 NightTint => new(1.039f, 0.962f, 1.261f);
+
+    /// <summary>Local exposure's factor on a pixel's RGB, from its log2 luminance and the bilateral grid's log2 base there.</summary>
+    /// <remarks>
+    /// After Sucker Punch (Patry 2021): the output log luminance is <c>c (B − M) + d (I − B) + M</c>, with I the pixel's,
+    /// B the base, M Middle Grey, d <paramref name="detail"/> and c <paramref name="highlights"/> where the base is above
+    /// Middle Grey, <paramref name="shadows"/> below. Written as a factor, <c>2^((c − 1)(B − M) + (d − 1)(I − B))</c>, so
+    /// contrast 1 and detail 1 are exactly the identity. Applied to RGB alike, so hue is kept.
+    /// </remarks>
+    public static float LocalExposure(float pixelLog2, float baseLog2, float highlights, float shadows, float detail)
+    {
+        var middle = MathF.Log2(MiddleGrey);
+        var contrast = baseLog2 > middle ? highlights : shadows;
+        return MathF.Pow(2f, ((contrast - 1f) * (baseLog2 - middle)) + ((detail - 1f) * (pixelLog2 - baseLog2)));
+    }
+
+    /// <summary>A colour's luminance: Rec. 709's Y.</summary>
+    internal static float Luminance(float3 c) => (0.2126f * c.X) + (0.7152f * c.Y) + (0.0722f * c.Z);
+
     /// <summary>The PQ curve (SMPTE ST 2084): absolute luminance in nits, 0 to 10000, to a signal in [0, 1].</summary>
     public static float PqEncode(float nits)
     {

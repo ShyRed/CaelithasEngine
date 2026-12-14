@@ -8,9 +8,10 @@ using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Output;
 
-// The final pass (engine/shaders/output.slang): samples the scene and UI targets and draws one full-screen triangle into
-// the output image, tonemapping, compositing and encoding as OutputColor does. One pipeline per output format, built
-// when the format first appears. Owned by the main thread.
+// The final pass (engine/shaders/output.slang): samples the scene and UI targets, the Bloom Target and the Grid Atlas
+// when their passes ran, and draws one full-screen triangle into the output image, mixing the bloom, applying local
+// exposure and night vision, tonemapping, compositing and encoding as BloomChain.Mix and OutputColor do. One pipeline
+// per output format, built when the format first appears. Owned by the main thread.
 internal sealed unsafe class OutputPass : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/output.slang", "vertexMain", "fragmentMain");
@@ -19,6 +20,7 @@ internal sealed unsafe class OutputPass : IDisposable
     private readonly VkPipelineCache _cache;
     private readonly VkShaderModule _module;
     private readonly VkSampler _sampler;
+    private readonly VkSampler _linear;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
@@ -28,6 +30,12 @@ internal sealed unsafe class OutputPass : IDisposable
     private bool _disposed;
 
     public OutputPass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, GraphResource ui, GraphResource output)
+        : this(gpu, shader, cache, scene, ui, output, scene, scene)
+    {
+    }
+
+    public OutputPass(
+        GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, GraphResource scene, GraphResource ui, GraphResource output, GraphResource bloom, GraphResource grid)
     {
         if (!shader.Succeeded)
         {
@@ -39,6 +47,8 @@ internal sealed unsafe class OutputPass : IDisposable
         Scene = scene;
         Ui = ui;
         Output = output;
+        Bloom = bloom;
+        Grid = grid;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
 
@@ -62,9 +72,14 @@ internal sealed unsafe class OutputPass : IDisposable
         VkSampler sampler;
         GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
         _sampler = sampler;
+        samplerInfo.MagFilter = VkFilter.Linear;
+        samplerInfo.MinFilter = VkFilter.Linear;
+        GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
+        _linear = sampler;
 
-        var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
-        for (var i = 0; i < 2; i++)
+        // 0: scene; 1: UI; 2: the Bloom Target; 3: the Grid Atlas.
+        var bindings = stackalloc VkDescriptorSetLayoutBinding[4];
+        for (var i = 0; i < 4; i++)
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
@@ -73,7 +88,7 @@ internal sealed unsafe class OutputPass : IDisposable
             };
         }
 
-        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 2, Bindings = bindings };
+        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 4, Bindings = bindings };
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _setLayout = setLayout;
@@ -84,7 +99,7 @@ internal sealed unsafe class OutputPass : IDisposable
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
 
-        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 };
+        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 1, PoolSizeCount = 1, PoolSizes = &size };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -102,6 +117,13 @@ internal sealed unsafe class OutputPass : IDisposable
 
     public GraphResource Output { get; }
 
+    public GraphResource Bloom { get; }
+
+    public GraphResource Grid { get; }
+
+    // The post effects the next Frames apply; the renderer sets them before each Frame.
+    public PostFrame Post { get; set; }
+
     // What the next Frames encode with; the renderer sets it before each Frame.
     public OutputSettings Settings { get; set; }
 
@@ -112,19 +134,23 @@ internal sealed unsafe class OutputPass : IDisposable
     public static void Record(in PassContext pass) => ((OutputPass)pass.State!).RecordInto(pass);
 
     // Points the descriptors at the bound targets and picks the pipeline for the output's format. The GPU is idle.
-    public void Prepare(GraphImages images, VkFormat outputFormat, bool hasUi)
+    public void Prepare(GraphImages images, VkFormat outputFormat, bool hasUi, bool hasBloom = false, bool hasGrid = false)
     {
         var sceneImage = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = images.View(Scene), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
 
-        // Without a UI pass the UI binding points at the scene, which the shader then never samples.
+        // Without a UI, bloom or local exposure pass, its binding points at the scene, which the shader then never samples.
         var uiImage = sceneImage with { ImageView = hasUi ? images.View(Ui) : images.View(Scene) };
-        var writes = stackalloc VkWriteDescriptorSet[2];
+        var bloomImage = sceneImage with { Sampler = _linear, ImageView = hasBloom ? images.View(Bloom) : images.View(Scene) };
+        var gridImage = sceneImage with { Sampler = _linear, ImageView = hasGrid ? images.View(Grid) : images.View(Scene) };
+        var writes = stackalloc VkWriteDescriptorSet[4];
         writes[0] = new VkWriteDescriptorSet
         {
             DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &sceneImage,
         };
         writes[1] = writes[0] with { DstBinding = 1, ImageInfo = &uiImage };
-        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
+        writes[2] = writes[0] with { DstBinding = 2, ImageInfo = &bloomImage };
+        writes[3] = writes[0] with { DstBinding = 3, ImageInfo = &gridImage };
+        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 4, writes, 0, null);
 
         if (!_pipelines.TryGetValue(outputFormat, out _pipeline))
         {
@@ -152,6 +178,7 @@ internal sealed unsafe class OutputPass : IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _sampler, null);
+        table.vkDestroySampler.Invoke(handle, _linear, null);
         table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
@@ -188,6 +215,22 @@ internal sealed unsafe class OutputPass : IDisposable
             Headroom = settings.Headroom,
             PaperWhiteNits = settings.PaperWhiteNits,
         };
+        var post = Post;
+        constants.ExposureScale = post.ExposureScale;
+        constants.NightVision = post.NightVision;
+        constants.BloomKeep = 1f;
+        if (post.BloomStrength > 0f && post.BloomLevels > 0 && Bloom != Scene && pass.Uses(Bloom))
+        {
+            constants.HasBloom = 1u;
+            constants.BloomKeep = post.BloomThresholded ? 1f : 1f - post.BloomStrength;
+            var tint = post.BloomTint * (post.BloomStrength / post.BloomLevels);
+            constants.BloomTint = new float4(tint.X, tint.Y, tint.Z, 0f);
+        }
+
+        if (Grid != Scene && pass.Uses(Grid))
+        {
+            constants.LocalExposure = new float4(post.LocalExposureHighlights, post.LocalExposureShadows, post.LocalExposureDetail, 1f);
+        }
         if (Pattern is { } pattern)
         {
             constants.HasPattern = 1u;
@@ -264,5 +307,24 @@ internal sealed unsafe class OutputPass : IDisposable
         public float InnerNits;
         public float4 Outer;
         public float4 Inner;
+        public float ExposureScale;
+        public float NightVision;
+        public float BloomKeep;
+        public uint HasBloom;
+        public float4 BloomTint;
+        public float4 LocalExposure;
     }
 }
+
+// What the final pass applies before the tonemap in one Frame: the Post Effects after the player's settings, the
+// Frame's exposure and the bloom chain's level count.
+internal readonly record struct PostFrame(
+    float ExposureScale,
+    float NightVision,
+    float BloomStrength,
+    bool BloomThresholded,
+    float3 BloomTint,
+    int BloomLevels,
+    float LocalExposureHighlights,
+    float LocalExposureShadows,
+    float LocalExposureDetail);
