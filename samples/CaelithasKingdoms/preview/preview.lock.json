@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "previews": [
+    {
+      "out": "materials/bark.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/bark.json",
+      "recipeKey": "4ac188a4d96edd405b91681fd5e42c13",
+      "hash": "a95e423e8f136cfa4d2fe3eb74a93c3a",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "materials/grass.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/grass.json",
+      "recipeKey": "ae8107a6dae62706877ab7ddee7091ba",
+      "hash": "df05526b714de404fabe4bce104d20cf",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "materials/leaf.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/leaf.json",
+      "recipeKey": "546b49930fd412fd60c08a5f2d565c2e",
+      "hash": "bf46c1455909db4ce08d3c6c02fd5540",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "materials/moss.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/moss.json",
+      "recipeKey": "45cab3f20630274108c6925c215bf348",
+      "hash": "aedbd58fcc4db4780de8b9c6e0960e26",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "materials/rock.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/rock.json",
+      "recipeKey": "9e23b3d693a740f905c325e43d2486f7",
+      "hash": "28fe0fa97ee961514b2563ad6a5e4bb1",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "materials/soil.png",
+      "generator": "material",
+      "generatorVersion": 1,
+      "recipe": "materials/soil.json",
+      "recipeKey": "afff26c53db912187145efa10ccc18f8",
+      "hash": "effeba86c4e18faea053695af1bee59b",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "stand-in-rock.glb",
+      "generator": "stand-in-rock",
+      "generatorVersion": 1,
+      "recipe": "stand-in-rock.json",
+      "recipeKey": "ceefe3f75aebd796714225ee928f5902",
+      "hash": "8c4a96e1fdd130664bf99fe5373b0827",
+      "seed": 7
+    },
+    {
+      "out": "stand-in-rock.png",
+      "generator": "stand-in-rock",
+      "generatorVersion": 1,
+      "recipe": "stand-in-rock.json",
+      "recipeKey": "c07a6f4ea213d3b8bec5e8ad7b6ed534",
+      "hash": "a98a332e05cb2543a988860f6992b7db",
+      "seeds": "0..15",
+      "sheet": "4x4"
+    },
+    {
+      "out": "stand-in-rock.turntable.png",
+      "generator": "stand-in-rock",
+      "generatorVersion": 1,
+      "recipe": "stand-in-rock.json",
+      "recipeKey": "ceefe3f75aebd796714225ee928f5902",
+      "hash": "e22a287cf1d273d1074adda341acac57",
+      "seed": 7
+    },
+    {
+      "out": "terrain.png",
+      "generator": "terrain",
+      "generatorVersion": 2,
+      "recipe": "terrain.json",
+      "recipeKey": "441cace62a7b72ff4b43ca801eddcca7",
+      "hash": "92b9b3eee03617b991d9fd68e4727ba0",
+      "seed": 1
+    }
+  ]
+}

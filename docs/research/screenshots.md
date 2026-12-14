@@ -69,7 +69,7 @@ Extends [gpu-timing.md](gpu-timing.md) sections 4 and 5, which left open "Mesa's
 
 What slice 12 built, and where it departs from the advice above:
 
-- Own PNG writer (`Png`, internal to Rendering, behind the public `Screenshot`) on `ZLibStream`, filter 0, `CompressionLevel.Fastest`. The CRC is a 256-entry table (about 15 lines) rather than the `System.IO.Hashing` package, so no dependency is added. [A]
+- Own PNG writer (`Png`, in Rendering then, now public in Core and shared with Preview) on `ZLibStream`, filter 0, `CompressionLevel.Fastest`. The CRC is a 256-entry table (about 15 lines) rather than the `System.IO.Hashing` package, so no dependency is added. [A]
 - SDR: 8-bit RGB, `cICP` 1/13/0/1 plus `sRGB`. gAMA and cHRM are left out: every decoder we checked reads `sRGB`. HDR: 16-bit RGB, `cICP` 9/16/0/1, `cLLI` measured, no `mDCV`. 10-bit SDR swapchains give 16-bit sRGB PNGs.
 - Checked against outside decoders: ffprobe 9.0.1 reads our HDR10 output as `rgb48be`, `bt2020`, `smpte2084`, full range; Pillow 12.3 decodes both kinds. The test suite decodes with its own reader, which checks every CRC bit by bit and undoes all five filters.
 - Goldens compare decoded pixels with the 0.1% / 2 / 16 rule, per renderer, `llvmpipe` required in CI. The test log records the count and the worst delta, so the rule can tighten to exact once nightlies show llvmpipe is bit-exact across runners.

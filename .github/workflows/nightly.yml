@@ -156,6 +156,14 @@ jobs:
           for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
             dotnet publish "samples/CaelithasKingdoms/$app" -c Release -r ${{ matrix.rid }} -o "artifacts/aot/$app"
           done
+      # Preview is a headless tool that must stay NativeAOT-safe: publish it and run its --check from the native binary.
+      - name: Publish Preview as NativeAOT and check the sample's previews with it
+        shell: bash
+        run: |
+          dotnet publish tools/CaelithasEngine.Preview -c Release -r ${{ matrix.rid }} -o artifacts/aot/Preview
+          exe=artifacts/aot/Preview/CaelithasEngine.Preview
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
       # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
       # which code names only by computed strings (ADR 0019, ADR 0022).
       - name: Check the published samples hold every notice and engine Asset
@@ -263,6 +271,38 @@ jobs:
           wait "$pid"
           cat dedicated-server-term.log
           grep -q "Received SIGTERM" dedicated-server-term.log
+
+  # Preview's GLBs pass Khronos glTF-Validator (Apache-2.0, run in CI only, never shipped): any error in a checked-in
+  # preview GLB fails the night.
+  gltf-validator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install glTF-Validator
+        run: |
+          # The release publishes no digest: this one was recorded from its first CI download. A changed archive fails.
+          version=2.0.0-dev.3.10
+          sha256=168eba887964125abe17ae97899b38d0b3cfd73c266c78424c194929ddcbc522
+          curl -sSfL -o "$RUNNER_TEMP/validator.tar.xz" \
+            "https://github.com/KhronosGroup/glTF-Validator/releases/download/$version/gltf_validator-$version-linux64.tar.xz"
+          echo "$sha256  $RUNNER_TEMP/validator.tar.xz" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/validator"
+          tar -xJf "$RUNNER_TEMP/validator.tar.xz" -C "$RUNNER_TEMP/validator"
+          echo "$RUNNER_TEMP/validator" >> "$GITHUB_PATH"
+      - name: Validate every preview GLB
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(samples/*/preview/**/*.glb)
+          [ ${#files[@]} -gt 0 ] || { echo "No preview GLBs found."; exit 1; }
+          failed=0
+          for glb in "${files[@]}"; do
+            # Writes a report beside the file and returns non-zero when it found at least one error.
+            gltf_validator "$glb" || failed=1
+            cat "$glb.report.json" "${glb%.glb}.report.json" 2>/dev/null || true
+          done
+          exit $failed
 
   # Parsers of bytes from disk, fuzzed: the Fuzz-trait tests, then AFL++ on SharpFuzz-instrumented Core and Cook for five
   # minutes per target (tools/CaelithasEngine.Fuzz). Any crash fails the night; its inputs are uploaded to become

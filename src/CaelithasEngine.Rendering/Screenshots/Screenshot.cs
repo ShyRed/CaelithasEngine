@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Swapchains;
 
@@ -79,7 +80,7 @@ public sealed class Screenshot
         var deep = Format is not (VkFormat.B8G8R8A8UNorm or VkFormat.B8G8R8A8SRGB or VkFormat.R8G8B8A8UNorm or VkFormat.R8G8B8A8SRGB
             or VkFormat.A8B8G8R8UNormPack32 or VkFormat.A8B8G8R8SRGBPack32);
         var sampleBytes = deep ? 2 : 1;
-        var stride = (width * 3 * sampleBytes) + 1;
+        var stride = width * 3 * sampleBytes;
         var rows = new byte[height * stride];
         var pixels = _pixels.Span;
         var source = BytesPerPixel(Format, Encoding);
@@ -87,7 +88,7 @@ public sealed class Screenshot
         var sumNits = 0.0;
         for (var y = 0; y < height; y++)
         {
-            var row = rows.AsSpan((y * stride) + 1, stride - 1);
+            var row = rows.AsSpan(y * stride, stride);
             for (var x = 0; x < width; x++)
             {
                 var pixel = pixels.Slice(((y * width) + x) * source, source);
@@ -114,16 +115,17 @@ public sealed class Screenshot
             }
         }
 
+        var format = new PngFormat(width, height, PngColour.Rgb, deep ? 16 : 8);
         if (IsHdr)
         {
             var light = new byte[8];
             BinaryPrimitives.WriteUInt32BigEndian(light, (uint)Math.Round(maxNits * 10000.0));
             BinaryPrimitives.WriteUInt32BigEndian(light.AsSpan(4), (uint)Math.Round(sumNits / ((double)width * height) * 10000.0));
-            Png.Write(destination, width, height, deep ? 16 : 8, rows, [("cICP", [9, 16, 0, 1]), ("cLLI", light)]);
+            Png.Write(destination, format, rows, new PngOptions { Chunks = [new("cICP", [9, 16, 0, 1]), new("cLLI", light)] });
         }
         else
         {
-            Png.Write(destination, width, height, deep ? 16 : 8, rows, [("cICP", [1, 13, 0, 1]), ("sRGB", [0])]);
+            Png.Write(destination, format, rows, new PngOptions { Chunks = [new("cICP", [1, 13, 0, 1]), new("sRGB", [0])] });
         }
     }
 

@@ -25,6 +25,7 @@
     <Project Path="tools/CaelithasEngine.Bench/CaelithasEngine.Bench.csproj" />
     <Project Path="tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
     <Project Path="tools/CaelithasEngine.Fuzz/CaelithasEngine.Fuzz.csproj" />
+    <Project Path="tools/CaelithasEngine.Preview/CaelithasEngine.Preview.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CaelithasEngine.Bench.Tests/CaelithasEngine.Bench.Tests.csproj" />
@@ -33,6 +34,7 @@
     <Project Path="tests/CaelithasEngine.Core.Tests/CaelithasEngine.Core.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Generators.Tests/CaelithasEngine.Generators.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Platform.Tests/CaelithasEngine.Platform.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Preview.Tests/CaelithasEngine.Preview.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Procedural.Tests/CaelithasEngine.Procedural.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Rendering.Tests/CaelithasEngine.Rendering.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Testing.Tests/CaelithasEngine.Testing.Tests.csproj" />
