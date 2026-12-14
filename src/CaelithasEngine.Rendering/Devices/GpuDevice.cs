@@ -410,7 +410,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
         // KHR and EXT swapchain_maintenance1 share their structure values; only the extension name differs.
         var maintenance = new VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR { SwapchainMaintenance1 = true };
-        var v13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true, Synchronization2 = true };
+        // Demote to helper invocation is what Slang emits for discard (a Detail Level fade's dither); Vulkan 1.3
+        // requires every device to support it.
+        var v13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true, Synchronization2 = true, ShaderDemoteToHelperInvocation = true };
         if ((optional & DeviceFeatures.SwapchainMaintenance1) != 0 && maintenanceExtension is not null)
         {
             extensions.Add(maintenanceExtension);

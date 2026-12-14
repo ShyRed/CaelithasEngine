@@ -10,20 +10,32 @@ using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The cull pass (engine/shaders/cull.slang): the Frame's tables into the slot's ring, then per View the cull and the
-// compaction into the slot's work buffer, which the Views pass draws from.
+// The cull (engine/shaders/cull.slang and compact.slang): the cull pass writes the Frame's tables into the slot's ring
+// and runs every View's early phase; the Views pass runs each View's late and foliage phases between its draws
+// (ViewPass.HiZ.cs). Each phase appends to the View's draw commands in the slot's work buffer and compacts what it
+// appended into its own list, which the Views pass draws. Each View keeps one visibility bit per pool slot across
+// Frames: the late phase writes it, the next Frame's early phase reads it.
 internal sealed unsafe partial class ViewPass
 {
     private const int GroupSize = 64;
     private const int SliceInstances = 256;
     private const int SliceRow = 65535;
 
-    private readonly VkShaderModule _cullModule;
-    private readonly VkPipelineLayout _cullLayout;
-    private readonly VkPipeline _cullPipeline;
-    private readonly VkPipeline _compactPipeline;
+    // The phases, in CullMode order: early, late, foliage.
+    private const int Phases = 3;
+
+    private VkShaderModule _cullModule;
+    private VkDescriptorSetLayout _cullSetLayout;
+    private VkPipelineLayout _cullLayout;
+    private readonly VkPipeline[] _cullPipelines = new VkPipeline[Phases];
+    private VkShaderModule _compactModule;
+    private VkPipelineLayout _compactLayout;
+    private VkPipeline _compactPipeline;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
     private readonly Work[] _works = new Work[Swapchain.FramesInFlight];
+    private readonly List<(long Frame, VkBuffer Buffer, VmaAllocation Memory)> _retiredVisibility = [];
+    private Visibility _visibility;
+    private long _cullFrames;
 
     // The Frame's tables, grown and never shrunk: per mesh row the instances it draws (a row that is not resident
     // draws its instances with the fallback's commands), its first command, and the mesh table itself; the slices and
@@ -37,18 +49,24 @@ internal sealed unsafe partial class ViewPass
     // What the cull laid out for the Views pass this Frame.
     private int _culledViews;
     private int _commandCount;
+    private int _sliceCount;
+    private int _foliage;
+    private int2 _targetSize;
     private RingLayout _ringLayout;
     private WorkLayout _workLayout;
 
     // For tests that read the cull back: the commands this Frame culled into, a mesh row's first command (-1 when it
     // drew none), and where a View's part of the slot's work buffer starts and how long it is. The part holds the
-    // commands with their instance counts, then the compacted ones, their count, and the visible list.
+    // commands with every phase's instance counts, each phase's compacted commands and their count, and the visible list.
     internal int CommandCount => _commandCount;
 
     internal int FirstCommand(int row) => _rowCommand[row];
 
-    internal (VkBuffer Buffer, long Start, long Bytes, long Compact, long Count, long Visible) CullWork(int slot, int view) =>
-        (_works[slot].Buffer, view * _workLayout.Stride, _workLayout.Stride, _workLayout.Compact, _workLayout.Count, _workLayout.Visible);
+    internal (VkBuffer Buffer, long Start, long Bytes, long Visible) CullWork(int slot, int view) =>
+        (_works[slot].Buffer, view * _workLayout.Stride, _workLayout.Stride, _workLayout.Visible);
+
+    // Where a phase's compacted commands and their count start in a View's part of the work buffer.
+    internal (long Compact, long Count) CullPhase(CullMode phase) => (_workLayout.Compact((int)phase), _workLayout.Count((int)phase));
 
     // The ring's address of a View's constants.
     private ulong ViewAddress(int slot, int view) => _rings[slot].Address + (ulong)(view * sizeof(ViewConstants));
@@ -66,17 +84,20 @@ internal sealed unsafe partial class ViewPass
         };
     }
 
-    // The work buffer, and the offsets of a View's compact commands and their count in it.
-    private (VkBuffer Buffer, long Compact, long Count) IndirectFor(int slot, int view)
+    // The work buffer, and the offsets of a View's compact commands for a phase and their count in it.
+    private (VkBuffer Buffer, long Compact, long Count) IndirectFor(int slot, int view, CullMode phase)
     {
         var start = view * _workLayout.Stride;
-        return (_works[slot].Buffer, start + _workLayout.Compact, start + _workLayout.Count);
+        return (_works[slot].Buffer, start + _workLayout.Compact((int)phase), start + _workLayout.Count((int)phase));
     }
 
+    // The cull pass: the tables, each View's work reset, then every View's early phase.
     [HotPath]
     private void RecordCullInto(in PassContext pass)
     {
         _culledViews = 0;
+        _cullFrames++;
+        RetireVisibility();
         var views = _preparedViews;
         if (views == 0)
         {
@@ -86,6 +107,7 @@ internal sealed unsafe partial class ViewPass
         var (commandCount, sliceCount, visibleCount) = BuildTables();
         var rows = _meshes.Rows.Count;
         _commandCount = commandCount;
+        _sliceCount = sliceCount;
         _ringLayout = new RingLayout(views, views * _preparedGroups, rows, sliceCount, commandCount);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
@@ -97,7 +119,8 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
-        WriteRing(ring, pass.Images.Size(_scene), rows, sliceCount, commandCount);
+        _targetSize = pass.Images.Size(_scene);
+        WriteRing(ring, _targetSize, rows, sliceCount, commandCount);
         _culledViews = views;
         if (commandCount == 0)
         {
@@ -114,8 +137,10 @@ internal sealed unsafe partial class ViewPass
 
         ref var table = ref _device.PInvoke;
         var commands = pass.Commands;
+        EnsureVisibility(commands, views);
+        RecordFreshPyramid(commands);
 
-        // Each View starts from the commands with no instances and a count of 0.
+        // Each View starts from the commands with no instances, every base and count at 0.
         for (var v = 0; v < views; v++)
         {
             var start = v * _workLayout.Stride;
@@ -126,19 +151,21 @@ internal sealed unsafe partial class ViewPass
                 Size = (Brutal.ByteSize64)(commandCount * sizeof(DrawCommand)),
             };
             table.vkCmdCopyBuffer.Invoke(commands, ring.Buffer, work.Buffer, 1, &copy);
-            table.vkCmdFillBuffer.Invoke(commands, work.Buffer, (Brutal.ByteSize64)(start + _workLayout.Count), (Brutal.ByteSize64)sizeof(uint), 0);
+            table.vkCmdFillBuffer.Invoke(commands, work.Buffer, (Brutal.ByteSize64)(start + _workLayout.Base), (Brutal.ByteSize64)(_workLayout.Visible - _workLayout.Base), 0);
         }
 
+        // Also after the previous Frame's late phases, which wrote the visibility bits this one reads, on this queue.
         GpuArena.Barrier(
-            _device, commands, VkPipelineStageFlags2.CopyBit | VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit,
+            _device, commands, VkPipelineStageFlags2.CopyBit | VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.ComputeShaderBit,
+            VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
 
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipeline);
+        var pyramidSet = _cullSet;
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[(int)CullMode.Early]);
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _cullLayout, 0, 1, &pyramidSet, 0, null);
         for (var v = 0; v < views; v++)
         {
-            var push = CullPushFor(ring.Address, work.Address, v, commandCount, sliceCount);
-            table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
-            table.vkCmdDispatch.Invoke(commands, Math.Min(sliceCount, SliceRow), (sliceCount + SliceRow - 1) / SliceRow, 1);
+            DispatchCull(commands, pass.Slot, v);
         }
 
         GpuArena.Barrier(
@@ -148,15 +175,99 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _compactPipeline);
         for (var v = 0; v < views; v++)
         {
-            var push = CullPushFor(ring.Address, work.Address, v, commandCount, sliceCount);
-            table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
-            table.vkCmdDispatch.Invoke(commands, (commandCount + GroupSize - 1) / GroupSize, 1, 1);
+            DispatchCompact(commands, pass.Slot, v, CullMode.Early);
         }
 
         // The compacted commands and their count to the indirect draw, the visible lists to the vertex shader.
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+    }
+
+    // A View's late or foliage phase, inside the Views pass once its pyramid is built: the cull against it, then the
+    // compaction, then barriers to the draws.
+    [HotPath]
+    private void RecordCullPhase(VkCommandBuffer commands, int slot, int view, CullMode phase)
+    {
+        ref var table = ref _device.PInvoke;
+        var pyramidSet = _cullSet;
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[(int)phase]);
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _cullLayout, 0, 1, &pyramidSet, 0, null);
+        DispatchCull(commands, slot, view);
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _compactPipeline);
+        DispatchCompact(commands, slot, view, phase);
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+    }
+
+    private void DispatchCull(VkCommandBuffer commands, int slot, int view)
+    {
+        ref var table = ref _device.PInvoke;
+        var push = CullPushFor(_rings[slot].Address, _works[slot].Address, view);
+        table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
+        table.vkCmdDispatch.Invoke(commands, Math.Min(_sliceCount, SliceRow), (_sliceCount + SliceRow - 1) / SliceRow, 1);
+    }
+
+    private void DispatchCompact(VkCommandBuffer commands, int slot, int view, CullMode phase)
+    {
+        ref var table = ref _device.PInvoke;
+        var start = _works[slot].Address + (ulong)(view * _workLayout.Stride);
+        var push = new CompactPush
+        {
+            Commands = start,
+            Base = start + (ulong)_workLayout.Base,
+            Compact = start + (ulong)_workLayout.Compact((int)phase),
+            DrawCount = start + (ulong)_workLayout.Count((int)phase),
+            CommandCount = (uint)_commandCount,
+        };
+        table.vkCmdPushConstants.Invoke(commands, _compactLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CompactPush), &push);
+        table.vkCmdDispatch.Invoke(commands, (_commandCount + GroupSize - 1) / GroupSize, 1, 1);
+    }
+
+    // The visibility bits: one word per 32 pool slots per View, kept across Frames. When the pool or the Views grow,
+    // a new buffer starts with every bit clear (every instance goes to the late phase once), and the old one waits out
+    // the Frames in flight.
+    private void EnsureVisibility(VkCommandBuffer commands, int views)
+    {
+        var words = (_pool.Capacity + 31) / 32;
+        if (_visibility.Words == words && _visibility.Views >= views)
+        {
+            return;
+        }
+
+        if (!_visibility.Buffer.IsNull())
+        {
+            _retiredVisibility.Add((_cullFrames, _visibility.Buffer, _visibility.Memory));
+        }
+
+        var bytes = Math.Max(views, _visibility.Views) * words * sizeof(uint);
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out _), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        _visibility = new Visibility(buffer, memory, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), words, Math.Max(views, _visibility.Views));
+        _device.PInvoke.vkCmdFillBuffer.Invoke(commands, buffer, default, (Brutal.ByteSize64)bytes, 0);
+    }
+
+    private void RetireVisibility()
+    {
+        for (var i = _retiredVisibility.Count - 1; i >= 0; i--)
+        {
+            if (_cullFrames - _retiredVisibility[i].Frame > Swapchain.FramesInFlight)
+            {
+                _gpu.Allocator.DestroyBuffer(_retiredVisibility[i].Buffer, _retiredVisibility[i].Memory);
+                _retiredVisibility.RemoveAt(i);
+            }
+        }
     }
 
     // Counts each mesh row's instances, gives every row with instances one command per Detail Level and a run of the
@@ -169,11 +280,13 @@ internal sealed unsafe partial class ViewPass
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var slices = meshes.Count;
+        _foliage = 0;
         foreach (var group in groups)
         {
             if (group.Uploaded)
             {
                 slices += (group.Count + SliceInstances - 1) / SliceInstances;
+                _foliage += group.Foliage;
             }
         }
 
@@ -330,9 +443,10 @@ internal sealed unsafe partial class ViewPass
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
     }
 
-    private CullPush CullPushFor(ulong ring, ulong work, int view, int commandCount, int sliceCount)
+    private CullPush CullPushFor(ulong ring, ulong work, int view)
     {
         var start = work + (ulong)(view * _workLayout.Stride);
+        var (_, area) = _content.Views[view].Area.Pixels(_targetSize);
         return new CullPush
         {
             Instances = _pool.Address,
@@ -342,55 +456,84 @@ internal sealed unsafe partial class ViewPass
             Commands = start,
             Visible = start + (ulong)_workLayout.Visible,
             View = ring + (ulong)(view * sizeof(ViewConstants)),
-            Compact = start + (ulong)_workLayout.Compact,
-            DrawCount = start + (ulong)_workLayout.Count,
-            CommandCount = (uint)commandCount,
-            SliceCount = (uint)sliceCount,
+            Visibility = _visibility.Address + (ulong)(view * _visibility.Words * sizeof(uint)),
+            SliceCount = (uint)_sliceCount,
+            Levels = (uint)HiZ.Levels(area),
+            Area = area,
             Planes = _cullViews[view].Planes,
         };
     }
 
-    private (VkShaderModule Module, VkPipelineLayout Layout, VkPipeline Cull, VkPipeline Compact) CreateCull(CompiledShader shader, VkPipelineCache cache)
+    private void CreateCull(CompiledShader shader, CompiledShader compactShader, VkPipelineCache cache)
+    {
+        CheckShader(shader, "cull", sizeof(CullPush), "CullPush");
+        CheckShader(compactShader, "compact", sizeof(CompactPush), "CompactPush");
+        ref var table = ref _device.PInvoke;
+        var handle = _device.Handle;
+
+        // The cull reads the View's pyramid; every phase binds it, though the early one never samples it.
+        var binding = new VkDescriptorSetLayoutBinding
+        {
+            Binding = 0, DescriptorType = VkDescriptorType.SampledImage, DescriptorCount = 1, StageFlags = VkShaderStageFlags.ComputeBit,
+        };
+        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 1, Bindings = &binding };
+        VkDescriptorSetLayout setLayout;
+        GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
+        _cullSetLayout = setLayout;
+        _cullModule = CreateModule(shader);
+        _cullLayout = CreateComputeLayout(&setLayout, 1, sizeof(CullPush));
+        _compactModule = CreateModule(compactShader);
+        _compactLayout = CreateComputeLayout(null, 0, sizeof(CompactPush));
+
+        // The cull's mode is a specialisation constant, so each phase compiles to its own pipeline with no branches on it.
+        for (var phase = 0; phase < Phases; phase++)
+        {
+            var mode = (uint)phase;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &mode };
+            _cullPipelines[phase] = CreateComputePipeline(cache, _cullModule, _cullLayout, "main\0"u8, &specialization);
+        }
+
+        _compactPipeline = CreateComputePipeline(cache, _compactModule, _compactLayout, "main\0"u8, null);
+    }
+
+    private static void CheckShader(CompiledShader shader, string name, int pushBytes, string push)
     {
         if (!shader.Succeeded)
         {
-            throw new InvalidOperationException($"The engine's cull shader failed to compile:\n{shader.Diagnostics}");
+            throw new InvalidOperationException($"The engine's {name} shader failed to compile:\n{shader.Diagnostics}");
         }
 
-        if (shader.Layout.PushConstantBytes != sizeof(CullPush))
+        if (shader.Layout.PushConstantBytes != pushBytes)
         {
             throw new InvalidOperationException(
-                $"cull.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ViewPass.CullPush {sizeof(CullPush)}: make the two layouts match.");
+                $"{name}.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ViewPass.{push} {pushBytes}: make the two layouts match.");
         }
+    }
 
-        ref var table = ref _device.PInvoke;
-        var handle = _device.Handle;
-        var module = CreateModule(shader);
-        var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(CullPush) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
+    private VkPipelineLayout CreateComputeLayout(VkDescriptorSetLayout* sets, int setCount, int pushBytes)
+    {
+        var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)pushBytes };
+        var info = new VkPipelineLayoutCreateInfo { SetLayoutCount = setCount, SetLayouts = sets, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
-        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+        GpuDevice.Check(_device.PInvoke.vkCreatePipelineLayout.Invoke(_device.Handle, &info, null, &layout), "vkCreatePipelineLayout");
+        return layout;
+    }
 
-        // The cull's mode is a specialisation constant, so each mode compiles to its own pipeline with no branches on it.
-        var mode = CullMode.Frustum;
-        var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-        var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &mode };
-        VkPipeline cull;
-        VkPipeline compact;
-        fixed (byte* cullName = "cull\0"u8)
-        fixed (byte* compactName = "compactCommands\0"u8)
+    // A module with one entry point names it "main".
+    private VkPipeline CreateComputePipeline(VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, ReadOnlySpan<byte> entryPoint, VkSpecializationInfo* specialization)
+    {
+        fixed (byte* name = entryPoint)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = cullName, SpecializationInfo = &specialization },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name, SpecializationInfo = specialization },
                 Layout = layout,
             };
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &cull), "vkCreateComputePipelines");
-            info.Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = compactName };
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &compact), "vkCreateComputePipelines");
+            VkPipeline pipeline;
+            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            return pipeline;
         }
-
-        return (module, layout, cull, compact);
     }
 
     private void DisposeCull()
@@ -405,11 +548,26 @@ internal sealed unsafe partial class ViewPass
             DestroyWork(work);
         }
 
+        _cullFrames = long.MaxValue;
+        RetireVisibility();
+        if (!_visibility.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(_visibility.Buffer, _visibility.Memory);
+        }
+
         ref var table = ref _device.PInvoke;
-        table.vkDestroyPipeline.Invoke(_device.Handle, _compactPipeline, null);
-        table.vkDestroyPipeline.Invoke(_device.Handle, _cullPipeline, null);
-        table.vkDestroyPipelineLayout.Invoke(_device.Handle, _cullLayout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _cullModule, null);
+        var handle = _device.Handle;
+        table.vkDestroyPipeline.Invoke(handle, _compactPipeline, null);
+        foreach (var pipeline in _cullPipelines)
+        {
+            table.vkDestroyPipeline.Invoke(handle, pipeline, null);
+        }
+
+        table.vkDestroyPipelineLayout.Invoke(handle, _compactLayout, null);
+        table.vkDestroyPipelineLayout.Invoke(handle, _cullLayout, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(handle, _cullSetLayout, null);
+        table.vkDestroyShaderModule.Invoke(handle, _compactModule, null);
+        table.vkDestroyShaderModule.Invoke(handle, _cullModule, null);
     }
 
     private Ring CreateRing(long bytes)
@@ -476,11 +634,22 @@ internal sealed unsafe partial class ViewPass
         public ulong Commands;
         public ulong Visible;
         public ulong View;
+        public ulong Visibility;
+        public uint SliceCount;
+        public uint Levels;
+        public int2 Area;
+        public float4 Planes;
+    }
+
+    // compact.slang's push constants, cbuffer Compact.
+    [StructLayout(LayoutKind.Sequential, Size = 40)]
+    private struct CompactPush
+    {
+        public ulong Commands;
+        public ulong Base;
         public ulong Compact;
         public ulong DrawCount;
         public uint CommandCount;
-        public uint SliceCount;
-        public float4 Planes;
     }
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's constants, every
@@ -507,25 +676,29 @@ internal sealed unsafe partial class ViewPass
         public long Bytes { get; }
     }
 
-    // One View's part of the slot's work buffer: its commands, the compacted ones, their count and its visible list.
+    // One View's part of the slot's work buffer: its commands, each phase's compacted ones, the instances each command
+    // drew in earlier phases, each phase's count (16 bytes apart) and the visible list. Base to Visible is zeroed.
     private readonly struct WorkLayout
     {
+        private readonly long _commandBytes;
+
         public WorkLayout(int commands, long visible)
         {
-            var commandBytes = Align16(commands * (long)sizeof(DrawCommand));
-            Compact = commandBytes;
-            Count = Compact + commandBytes;
-            Visible = Count + 16;
+            _commandBytes = Align16(commands * (long)sizeof(DrawCommand));
+            Base = _commandBytes * (1 + Phases);
+            Visible = Base + Align16(commands * (long)sizeof(uint)) + (16 * Phases);
             Stride = Visible + Align16(visible * InstanceCull.VisibleBytes);
         }
 
-        public long Compact { get; }
-
-        public long Count { get; }
+        public long Base { get; }
 
         public long Visible { get; }
 
         public long Stride { get; }
+
+        public long Compact(int phase) => _commandBytes * (1 + phase);
+
+        public long Count(int phase) => Visible - (16 * (Phases - phase));
     }
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
@@ -539,6 +712,19 @@ internal sealed unsafe partial class ViewPass
         public ulong Address { get; } = address;
 
         public long Bytes { get; } = bytes;
+    }
+
+    private readonly struct Visibility(VkBuffer buffer, VmaAllocation memory, ulong address, long words, int views)
+    {
+        public VkBuffer Buffer { get; } = buffer;
+
+        public VmaAllocation Memory { get; } = memory;
+
+        public ulong Address { get; } = address;
+
+        public long Words { get; } = words;
+
+        public int Views { get; } = views;
     }
 
     private readonly struct Work(VkBuffer buffer, VmaAllocation memory, ulong address, long bytes)
@@ -573,8 +759,10 @@ internal struct DrawCommand
     public uint FirstInstance;
 }
 
-// cull.slang's specialisation constant Mode.
+// cull.slang's specialisation constant Mode, and the phase each runs in.
 internal enum CullMode : uint
 {
-    Frustum = 0,
+    Early = 0,
+    Late = 1,
+    Foliage = 2,
 }

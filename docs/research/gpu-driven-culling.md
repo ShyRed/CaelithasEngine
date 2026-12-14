@@ -7,9 +7,9 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 ## 1. Two-pass occlusion as shipped
 
 **Findings**
-- [S] Haar and Aaltonen (SIGGRAPH 2015): clusters of 64 triangles, culled against last frame's depth pyramid (reprojected, about 50 us), then a second pass fills the gaps. Aaltonen later wrote that Nanite uses the same algorithm. Search summary (PDF unreadable here) of https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pdf and https://x.com/SebAaltonen/status/1402954450281578501
+- [S] Haar and Aaltonen (SIGGRAPH 2015): clusters of 64 triangles, culled against last frame's depth pyramid (reprojected, about 50 us), then a second pass fills the gaps. The two-phase scheme is Aaltonen's RedLynx half of the deck, not Assassin's Creed Unity's ([two-pass-hi-z.md](two-pass-hi-z.md#1-two-phase-occlusion-as-shipped)). Aaltonen later wrote that Nanite uses the same algorithm. Search summary (PDF unreadable here) of https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pdf and https://x.com/SebAaltonen/status/1402954450281578501
 - [V] Wihlidal (GDC 2016): clusters of 256 triangles, tested against view cone, frustum sphere and Hi-Z box. Empty draws cost about 300 ns each, up to about 1.5 ms in a 60 Hz game, so compact them out. Depth reduction 41 us at 1080p on Xbox One. PC (Fury X) cull 0.06 ms, scene size not stated. https://archive.org/stream/GDC2016Wihlidal/GDC2016-Wihlidal_djvu.txt
-- [S] Nanite (Karis, SIGGRAPH 2021): main pass draws what was visible last frame, tested against last frame's pyramid with last frame's transforms. The pyramid is built, then a post pass retests the occluded rest against it. Slides report 406 us for the main cluster cull and 102 us for the post pass. Search summary of https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf (too big to fetch).
+- [S] Nanite (Karis, SIGGRAPH 2021): main pass tests the current selection against last frame's pyramid with last frame's transforms; it keeps no last-visible set ([two-pass-hi-z.md](two-pass-hi-z.md#1-two-phase-occlusion-as-shipped)). The pyramid is built, then a post pass retests the occluded rest against it. Slides report 406 us for the main cluster cull and 102 us for the post pass. Search summary of https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf (too big to fetch).
 - [V] niagara (MIT, Kapoulkine), `drawcull.comp.glsl`: one thread per draw, local size 64, specialisation constant `LATE`. Early pass: frustum test only, draws what `drawVisibility[]` marks visible. Late pass: frustum plus occlusion for all, writes `drawVisibility[]`, emits only draws not drawn early. Output: `atomicAdd` on a command counter, then a `MeshDrawCommand` carrying `drawId`. https://raw.githubusercontent.com/zeux/niagara/master/src/shaders/drawcull.comp.glsl . Licence MIT: https://github.com/zeux/niagara/blob/master/LICENSE.md
 - [V] niagara's pyramid uses a min-reduction sampler (one fetch gives the min of a 2x2 quad), and a gather-based dilated variant. https://raw.githubusercontent.com/zeux/niagara/master/src/shaders/depthreduce.comp.glsl
 
@@ -26,7 +26,7 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 - [V] lavapipe reports `multiDrawIndirect`, `drawIndirectCount`, `samplerFilterMinmax` true (llvmpipe, LLVM 15 report, Sascha Willems' database). https://vulkan.gpuinfo.org/displayreport.php?id=30352 . Still true on Mesa 26.2.4 (section 9).
 
 **For us**
-- [A] Mip 0 is the depth target rounded down to a power of two, built with the MIN sampler. Check the format feature bit on `D32_SFLOAT` at device creation; if absent, use `textureGather` min as niagara's dilate path does.
+- [A] Superseded: rounding down is not strictly conservative. Mip 0 is ceil(depth/2), levels halve rounding up, built from clamped integer loads ([two-pass-hi-z.md](two-pass-hi-z.md#3-odd-sizes)).
 - [A] Pick the mip so the projected box covers at most 2x2 texels, then sample its four corners (a box need not align to texels).
 
 ## 3. Projection and cost
@@ -68,7 +68,7 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 
 **For us**
 - [A] Draw solid geometry (terrain, rocks, trunks) first, build the pyramid, then draw alpha-tested and animated foliage, culled once against the current pyramid. Foliage never enters it.
-- [A] Sequence per View, as render-graph passes: `cull-early` (frustum, Detail Level, last-frame bit) -> `draw-early` (solid) -> `hiz-build-1` -> `cull-late` (frustum + pyramid 1 for the rest, rewrites visibility bits) -> `draw-late` (solid) -> `hiz-build-2` (kept for next Frame) -> `cull-foliage` (against pyramid 2) -> `draw-foliage`.
+- [A] Sequence per View, as render-graph passes: `cull-early` (frustum, Detail Level, last-frame bit) -> `draw-early` (solid) -> `hiz-build-1` -> `cull-late` (frustum + pyramid 1 for the rest, rewrites visibility bits) -> `draw-late` (solid) -> `hiz-build-2` -> `cull-foliage` (against pyramid 2) -> `draw-foliage`.
 - [A] VR eyes share one cull on the combined frustum; how the pyramid then works is for the XR slice.
 
 ## 7. Shadow cascades
