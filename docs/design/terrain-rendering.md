@@ -69,7 +69,7 @@ Coordinates come from the Node, never from the body position, which floats canno
 
 ## Costs
 
-The terrain's GPU time is the Views pass with it less without it, over 60 settled Frames on the ground, on an RTX 5090: 0.067 ms at 1080p with the defaults (259 Nodes at 11.7 px), 0.24 ms at 2160p and 8 px (950 Nodes, 3,072 slots), both measured with 16-byte samples. The 24-byte encoding costs about 25 % more: the GPU ground test (374 Nodes, 3,072 slots) took 0.098 to 0.112 ms against 0.083 ms, three alternating runs each. Lavapipe's numbers come from the nightly. A steady Frame allocates nothing. Integration encodes each Surface Chunk on the main thread in `TilePool.Write`: 14.7 µs per chunk at best in Release, so 8 chunks take about 0.12 ms of the 1 ms integration budget. Generation is the bottleneck on the way down: two below-normal threads build about 580 Surface Chunks a second in Release ([terrain.md](terrain.md#costs)), so settling a thousand Nodes after a teleport takes about 2 s.
+The terrain's GPU time is the Views pass with it less without it, over 60 settled Frames on the ground, on an RTX 5090: 0.067 ms at 1080p with the defaults (259 Nodes at 11.7 px), 0.24 ms at 2160p and 8 px (950 Nodes, 3,072 slots), both measured with 16-byte samples. The 24-byte encoding costs about 25 % more: the GPU ground test (374 Nodes, 3,072 slots) took 0.098 to 0.112 ms against 0.083 ms, three alternating runs each. Lavapipe's numbers come from the nightly. The GPU Node cull (slice 13) adds one dispatch a Frame and one per View with terrain. At the dawn start, three alternating runs against the code before it showed no change beyond the noise of an idle-clocked GPU, and nothing there is occluded. A steady Frame allocates nothing. Integration encodes each Surface Chunk on the main thread in `TilePool.Write`: 14.7 µs per chunk at best in Release, so 8 chunks take about 0.12 ms of the 1 ms integration budget. Generation is the bottleneck on the way down: two below-normal threads build about 580 Surface Chunks a second in Release ([terrain.md](terrain.md#costs)), so settling a thousand Nodes after a teleport takes about 2 s.
 
 ## Tests
 
@@ -84,4 +84,5 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 - A terrain's `Centre` frame's axes are the Surface's body-fixed axes.
 - `RemoveTerrain` waits for the GPU to go idle.
+- Terrain's indirect draws use `vkCmdDrawIndexedIndirectCount`, counted by the command's own instance count. A plain `vkCmdDrawIndexedIndirect` after the instances' counted draws drew nothing on Mesa 26.2.4's lavapipe.
 - A Node's visibility bit lives in its slot, so `TerrainStats.Occluded` reads back two Frames late and a slot reused by another Node is tested again rather than trusted.
