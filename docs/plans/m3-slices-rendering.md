@@ -35,6 +35,15 @@ As [gpu-driven-culling.md](../research/gpu-driven-culling.md) recommends:
 - Depends on 11.
 - Research first: Nanite's two-pass occlusion and Haar and Aaltonen's (SIGGRAPH 2015), which the write-up read only as summaries; how wide the fade band must be to hide a switch at walking speed.
 
+**Result:** Built ([gpu-culling.md](../design/gpu-culling.md), research in [two-pass-hi-z.md](../research/two-pass-hi-z.md)). The `cull` pass runs the early phase for every View. Inside the Views pass each View draws early instances and terrain, builds a MIN pyramid, runs the late cull, draws the late instances, and, when it has foliage, builds a second pyramid and culls and draws foliage against it. One visibility bit per instance and View carries the early phase to the next Frame. The **Fade Band** is 10% wide above each switch height, from the research's walking and running times; instances in it draw in both levels with complementary R2 dither. Properties on the CPU mirrors cover the level and fade pick from 1 m to 1e9 m, the Hi-Z test against a ray-traced oracle with odd sizes, walls and pinholes, and the dither: each pixel shows exactly one level, and each 8×8 block shows the finer within 3/64 of its share. The nightly GPU tests check the cull against the mirror and against the Frame's depth, and check that solid walls hide instances while foliage walls do not; the llvmpipe goldens match unchanged. Measured on the RTX 5090 with 1M instances, five runs of 60 Frames: the early cull took 0.02–0.03 ms, the pyramids 0.024 and 0.019 ms at 1080p and 0.030 and 0.024 ms at 1440p, the late and foliage culls 0.012–0.015 ms each, so cull plus pyramids came to about 0.1 ms at 1440p. Deviations:
+- The pyramid is built from four clamped integer loads, not `samplerFilterMinmax` with a gather fallback. The loads clamp each View's area and keep odd sizes exact.
+- The pyramid image's base is rounded up to powers of two (about 8 MB at 1440p).
+- R2 dither in fixed point replaces blue noise, so the CPU and GPU agree bit for bit.
+- Pyramid 2 is not kept for the next Frame.
+- Depth targets gain `SAMPLED` usage, and the device requires `shaderDemoteToHelperInvocation`.
+- Foliage is a record flag set only through internal `AddInstances`.
+- GPU culling moved out of `rendering.md` into its own doc.
+
 ### 13. Terrain culling
 
 The carried-over row from M2 slices 13 and 15 ([terrain-rendering.md](../design/terrain-rendering.md#open-questions)):
