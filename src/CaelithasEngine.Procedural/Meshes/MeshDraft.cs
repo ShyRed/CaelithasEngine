@@ -1,0 +1,857 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Brutal.MeshOptimizer;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
+
+namespace CaelithasEngine.Procedural.Meshes;
+
+/// <summary>Which vertices share a smooth normal in <see cref="MeshDraft.Normals"/>.</summary>
+public enum NormalSmoothing
+{
+    /// <summary>Every vertex at the same position, so UV seams stay smooth.</summary>
+    AcrossSeams,
+
+    /// <summary>Each vertex on its own: after <see cref="MeshDraft.Unweld"/>, each triangle is flat.</summary>
+    PerVertex,
+}
+
+/// <summary>How <see cref="MeshDraft.ProjectUvs"/> maps positions to texture coordinates.</summary>
+public enum UvProjection
+{
+    /// <summary>Along the axis the vertex's normal points most along, so each side of a box gets its own square.</summary>
+    Box,
+
+    /// <summary>Along X, as seen from +X.</summary>
+    AlongX,
+
+    /// <summary>Along Y, as seen from above.</summary>
+    AlongY,
+
+    /// <summary>Along Z, as seen from +Z.</summary>
+    AlongZ,
+}
+
+/// <summary>A rigid move with a uniform scale: scale, then rotate, then translate.</summary>
+/// <param name="Translation">Added last.</param>
+/// <param name="Rotation">A unit quaternion.</param>
+/// <param name="Scale">A positive factor applied first.</param>
+public readonly record struct MeshTransform(Vector3 Translation, Quaternion Rotation, float Scale)
+{
+    /// <summary>No change.</summary>
+    public static MeshTransform Identity => new(Vector3.Zero, Quaternion.Identity, 1);
+}
+
+/// <summary>What <see cref="MeshDraft.Simplify"/> achieved.</summary>
+/// <param name="Triangles">The triangles left, never over the target.</param>
+/// <param name="Error">
+/// How far, in metres, the result strays from the source, by meshoptimizer's quadric estimate: an estimate, not a
+/// bound. In the property test the farthest source vertex lay up to 1.8 times as far from the result.
+/// </param>
+/// <param name="WithinError">Whether <paramref name="Error"/> stayed within the bound asked for; when the bound stops short of the target, the target wins.</param>
+public readonly record struct SimplifyResult(int Triangles, float Error, bool WithinError);
+
+/// <summary>
+/// A mesh being built in a Generator's scratch memory, and the pure mesh ops: weld, normals, tangents, UVs, merge,
+/// bend and twist, and simplify. <see cref="ToDetailLevel"/> turns it into one Detail Level of a <see cref="MeshBundle"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Vertices are in the Cooked Mesh layout (<see cref="MeshFileVertex"/>). Triangles belong to parts, one per material
+/// slot of the Generator, in the order they were started; <see cref="StartPart"/> starts one. A part keeps its own
+/// vertices: weld never joins two parts' vertices, and <see cref="Simplify"/> refuses a vertex two parts share.
+/// </para>
+/// <para>
+/// Everything an op needs is taken from the <see cref="GenScratch"/> once, in <see cref="Take"/>, so the ops allocate
+/// nothing; only <see cref="ToDetailLevel"/> allocates, the level's own arrays. Each op is deterministic: the same
+/// draft gives the same bytes on every OS. Weld, tangents, simplify and Meshlets run meshoptimizer
+/// (BRUTAL.MeshOptimizer), whose version is part of every mesh Generator's output: a bump changes their golden
+/// hashes, so it bumps their Versions.
+/// </para>
+/// <para>
+/// A draft is a <c>ref struct</c> over scratch memory: it is valid until the scratch is reset, and is passed by
+/// <c>ref</c> or <c>in</c>.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var mesh = MeshDraft.Take(context.Scratch, maxVertices: 4_000, maxIndices: 12_000);
+/// var a = mesh.AddVertex(new MeshFileVertex { Position = new Vector3(0, 0, 0) });
+/// // ... more vertices and triangles ...
+/// mesh.Weld();
+/// mesh.Normals();
+/// mesh.ProjectUvs(UvProjection.Box, metresPerTile: 2);
+/// mesh.Tangents();
+/// DetailLevel level0 = mesh.ToDetailLevel(switchScreenHeight: 0.4f);
+/// </code>
+/// </example>
+[Deterministic]
+public ref struct MeshDraft
+{
+    // meshoptimizer's option bits, from meshoptimizer.h of the pinned build.
+    private const int SimplifyLockBorder = 1 << 0;
+    private const int SimplifyErrorAbsolute = 1 << 2;
+    private const int TangentCompatible = 1 << 0;
+
+    // As Cook's glTF importer, so a generated mesh's Meshlets are built as an imported one's.
+    private const float ConeWeight = 0.25f;
+
+    // How much a change of unit normal counts against a change of position, with positions scaled to the mesh's
+    // extent: keeps creases and silhouettes without stopping simplification on curved surfaces.
+    private const float NormalWeight = 0.25f;
+
+    private const int Alignment = 16;
+
+    private readonly Span<MeshFileVertex> _vertices;
+    private readonly Span<uint> _indices;
+    private readonly Span<Part> _parts;
+    private readonly Span<byte> _work;
+    private int _partCount;
+
+    private MeshDraft(Span<MeshFileVertex> vertices, Span<uint> indices, Span<Part> parts, Span<byte> work)
+    {
+        _vertices = vertices;
+        _indices = indices;
+        _parts = parts;
+        _work = work;
+        _partCount = 1;
+    }
+
+    /// <summary>The vertices so far; a Generator may change them in place.</summary>
+    public readonly Span<MeshFileVertex> Vertices => _vertices[..VertexCount];
+
+    /// <summary>The triangles so far, three indices each, part by part.</summary>
+    public readonly ReadOnlySpan<uint> Indices => _indices[..IndexCount];
+
+    /// <summary>The vertex count.</summary>
+    public int VertexCount { get; private set; }
+
+    /// <summary>The index count, three per triangle.</summary>
+    public int IndexCount { get; private set; }
+
+    /// <summary>The triangle count.</summary>
+    public readonly int Triangles => IndexCount / 3;
+
+    /// <summary>The most vertices it can hold.</summary>
+    public readonly int MaxVertices => _vertices.Length;
+
+    /// <summary>The most indices it can hold.</summary>
+    public readonly int MaxIndices => _indices.Length;
+
+    /// <summary>Takes an empty draft and the working memory of its ops from <paramref name="scratch"/>.</summary>
+    /// <param name="scratch">The Generator call's scratch memory; the draft lives until it is reset.</param>
+    /// <param name="maxVertices">The most vertices. <see cref="Unweld"/> and <see cref="Tangents"/> may need as many as indices.</param>
+    /// <param name="maxIndices">The most indices, three per triangle.</param>
+    /// <param name="maxParts">The most parts (material slots).</param>
+    /// <returns>The draft, with one part for material slot 0 started.</returns>
+    /// <exception cref="InvalidOperationException">The scratch budget is too small: a draft takes about 100 bytes per index and 75 per vertex.</exception>
+    public static MeshDraft Take(GenScratch scratch, int maxVertices, int maxIndices, int maxParts = 8)
+    {
+        ArgumentNullException.ThrowIfNull(scratch);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxVertices);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxIndices);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxParts);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxVertices, MeshFile.MaxElements);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxIndices, MeshFile.MaxElements);
+        var work = WorkBytes(maxVertices, maxIndices, maxParts);
+        if (work > int.MaxValue)
+        {
+            throw new InvalidOperationException($"A draft of {maxVertices} vertices and {maxIndices} indices needs {work} bytes of working memory, more than one span holds.");
+        }
+
+        return new MeshDraft(scratch.Take<MeshFileVertex>(maxVertices), scratch.Take<uint>(maxIndices), scratch.Take<Part>(maxParts), scratch.Take<byte>((int)work));
+    }
+
+    /// <summary>Empties the draft, keeping its memory.</summary>
+    public void Clear()
+    {
+        VertexCount = 0;
+        IndexCount = 0;
+        _parts[0] = new Part(0, 0);
+        _partCount = 1;
+    }
+
+    /// <summary>Adds a vertex.</summary>
+    /// <param name="vertex">The vertex; its reserved word is cleared.</param>
+    /// <returns>Its index.</returns>
+    /// <exception cref="InvalidOperationException">The draft is full.</exception>
+    public int AddVertex(in MeshFileVertex vertex)
+    {
+        if (VertexCount == _vertices.Length)
+        {
+            throw new InvalidOperationException($"The draft holds at most {_vertices.Length} vertices; take a larger one.");
+        }
+
+        _vertices[VertexCount] = vertex with { Reserved = 0 };
+        return VertexCount++;
+    }
+
+    /// <summary>Adds a triangle to the current part, counter-clockwise seen from its front.</summary>
+    /// <param name="a">A vertex index.</param>
+    /// <param name="b">The next one.</param>
+    /// <param name="c">The last one.</param>
+    /// <exception cref="ArgumentOutOfRangeException">An index names no vertex.</exception>
+    /// <exception cref="InvalidOperationException">The draft is full.</exception>
+    public void AddTriangle(int a, int b, int c)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)a, (uint)VertexCount, nameof(a));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)b, (uint)VertexCount, nameof(b));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)c, (uint)VertexCount, nameof(c));
+        if (IndexCount + 3 > _indices.Length)
+        {
+            throw new InvalidOperationException($"The draft holds at most {_indices.Length} indices; take a larger one.");
+        }
+
+        _indices[IndexCount++] = (uint)a;
+        _indices[IndexCount++] = (uint)b;
+        _indices[IndexCount++] = (uint)c;
+    }
+
+    /// <summary>Sends the triangles added from now on to material slot <paramref name="material"/>.</summary>
+    /// <param name="material">The Generator's material slot, which becomes the Submesh's <see cref="MeshFileSubmesh.Material"/>.</param>
+    /// <exception cref="InvalidOperationException">The draft has no room for another part.</exception>
+    public void StartPart(uint material)
+    {
+        ref var last = ref _parts[_partCount - 1];
+        if (last.FirstIndex == IndexCount)
+        {
+            last = new Part(IndexCount, material);
+        }
+        else if (last.Material != material)
+        {
+            if (_partCount == _parts.Length)
+            {
+                throw new InvalidOperationException($"The draft holds at most {_parts.Length} parts; take a larger one.");
+            }
+
+            _parts[_partCount++] = new Part(IndexCount, material);
+        }
+    }
+
+    /// <summary>
+    /// Joins vertices whose every byte is equal within a part, drops vertices no triangle uses, and drops triangles that
+    /// then repeat a vertex. Keeps the order of first use.
+    /// </summary>
+    public unsafe void Weld()
+    {
+        var offset = 0;
+        var remap = Work<int>(ref offset, VertexCount);
+        var source = Work<MeshFileVertex>(ref offset, VertexCount);
+        MarkParts();
+        Vertices.CopyTo(source);
+        int unique;
+        fixed (int* map = remap)
+        fixed (uint* i = _indices)
+        fixed (MeshFileVertex* from = source)
+        fixed (MeshFileVertex* to = _vertices)
+        {
+            var size = (Brutal.ByteSize64)sizeof(MeshFileVertex);
+            unique = (int)(long)MeshOptimizer.GenerateVertexRemap(map, (int*)i, IndexCount, from, VertexCount, size);
+            MeshOptimizer.RemapVertexBuffer(to, from, VertexCount, size, map);
+            MeshOptimizer.RemapIndexBuffer((int*)i, (int*)i, IndexCount, map);
+        }
+
+        VertexCount = unique;
+        ClearReserved();
+        DropDegenerate();
+    }
+
+    /// <summary>Gives every corner of every triangle its own vertex, for flat shading with <see cref="NormalSmoothing.PerVertex"/>.</summary>
+    /// <exception cref="InvalidOperationException">The draft holds fewer vertices than indices.</exception>
+    public void Unweld()
+    {
+        EnsureVertices(IndexCount);
+        var offset = 0;
+        var source = Work<MeshFileVertex>(ref offset, VertexCount);
+        Vertices.CopyTo(source);
+        for (var k = 0; k < IndexCount; k++)
+        {
+            _vertices[k] = source[(int)_indices[k]];
+            _indices[k] = (uint)k;
+        }
+
+        VertexCount = IndexCount;
+    }
+
+    /// <summary>Sets every vertex's normal to the area-weighted mean of the faces around it.</summary>
+    /// <param name="smoothing">Which vertices share one normal.</param>
+    public unsafe void Normals(NormalSmoothing smoothing = NormalSmoothing.AcrossSeams)
+    {
+        var offset = 0;
+        var owner = Work<int>(ref offset, VertexCount);
+        var sums = Work<Vector3>(ref offset, VertexCount);
+        sums.Clear();
+        if (smoothing == NormalSmoothing.AcrossSeams)
+        {
+            fixed (int* map = owner)
+            fixed (MeshFileVertex* v = _vertices)
+            {
+                MeshOptimizer.GeneratePositionRemap(map, (float*)v, VertexCount, (Brutal.ByteSize64)sizeof(MeshFileVertex));
+            }
+        }
+        else
+        {
+            for (var v = 0; v < VertexCount; v++)
+            {
+                owner[v] = v;
+            }
+        }
+
+        for (var t = 0; t < IndexCount; t += 3)
+        {
+            var (a, b, c) = ((int)_indices[t], (int)_indices[t + 1], (int)_indices[t + 2]);
+            var face = Cross(Sub(_vertices[b].Position, _vertices[a].Position), Sub(_vertices[c].Position, _vertices[a].Position));
+            sums[owner[a]] = Add(sums[owner[a]], face);
+            sums[owner[b]] = Add(sums[owner[b]], face);
+            sums[owner[c]] = Add(sums[owner[c]], face);
+        }
+
+        for (var v = 0; v < VertexCount; v++)
+        {
+            var sum = sums[owner[v]];
+            var length = MathF.Sqrt(Dot(sum, sum));
+            _vertices[v] = _vertices[v] with { Normal = length > 0 ? new Vector3(sum.X / length, sum.Y / length, sum.Z / length) : Vector3.UnitY };
+        }
+    }
+
+    /// <summary>
+    /// Sets tangents from positions, normals and the first UV set, with MikkTSpace's weighting and fallbacks, so normal
+    /// maps made for MikkTSpace read right. Splits a vertex where its corners need different tangents, as at mirrored UVs.
+    /// </summary>
+    /// <remarks>Normals must be set first. The tangent is in xyz and the bitangent's sign in w: bitangent = cross(normal, tangent) · w.</remarks>
+    /// <exception cref="InvalidOperationException">The split needs more vertices than the draft holds.</exception>
+    public unsafe void Tangents()
+    {
+        var offset = 0;
+        var tangents = Work<Vector4>(ref offset, IndexCount);
+        var corners = Work<MeshFileVertex>(ref offset, IndexCount);
+        var remap = Work<int>(ref offset, IndexCount);
+        fixed (Vector4* t = tangents)
+        fixed (uint* i = _indices)
+        fixed (MeshFileVertex* v = _vertices)
+        {
+            var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
+            MeshOptimizer.GenerateTangents((float*)t, (int*)i, IndexCount, (float*)v, VertexCount, stride, (float*)v + 3, stride, (float*)v + 10, stride, TangentCompatible);
+        }
+
+        for (var p = 0; p < _partCount; p++)
+        {
+            var (first, end) = PartRange(p);
+            for (var k = first; k < end; k++)
+            {
+                corners[k] = _vertices[(int)_indices[k]] with { Tangent = tangents[k], Reserved = (uint)p };
+            }
+        }
+
+        int unique;
+        fixed (int* map = remap)
+        fixed (MeshFileVertex* from = corners)
+        {
+            unique = (int)(long)MeshOptimizer.GenerateVertexRemap(map, null, IndexCount, from, IndexCount, (Brutal.ByteSize64)sizeof(MeshFileVertex));
+        }
+
+        EnsureVertices(unique);
+        for (var k = 0; k < IndexCount; k++)
+        {
+            _vertices[remap[k]] = corners[k] with { Reserved = 0 };
+            _indices[k] = (uint)remap[k];
+        }
+
+        VertexCount = unique;
+    }
+
+    /// <summary>Sets the first UV set by projecting positions, one texture tile per <paramref name="metresPerTile"/>.</summary>
+    /// <remarks>
+    /// With <see cref="UvProjection.Box"/>, a vertex shared by faces that point along different axes gets one side's
+    /// projection: give each side its own vertices, or shade with triplanar mapping.
+    /// </remarks>
+    /// <param name="projection">How positions map to UVs.</param>
+    /// <param name="metresPerTile">The size of one tile, in metres.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="metresPerTile"/> is not positive and finite.</exception>
+    public readonly void ProjectUvs(UvProjection projection, float metresPerTile)
+    {
+        if (!float.IsFinite(metresPerTile) || metresPerTile <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(metresPerTile), metresPerTile, "A tile must be a positive, finite size.");
+        }
+
+        for (var v = 0; v < VertexCount; v++)
+        {
+            var vertex = _vertices[v];
+            var (p, n) = (vertex.Position, vertex.Normal);
+            var axis = projection switch
+            {
+                UvProjection.AlongX => 0,
+                UvProjection.AlongY => 1,
+                UvProjection.AlongZ => 2,
+                _ => Math.Abs(n.X) >= Math.Abs(n.Y) && Math.Abs(n.X) >= Math.Abs(n.Z) ? 0 : Math.Abs(n.Y) >= Math.Abs(n.Z) ? 1 : 2,
+            };
+
+            // Seen from outside each side, u runs right and v down, as images do: no side is mirrored.
+            var negative = projection == UvProjection.Box && axis switch { 0 => n.X < 0, 1 => n.Y < 0, _ => n.Z < 0 };
+            var (u, w) = (axis, negative) switch
+            {
+                (0, false) => (-p.Z, -p.Y),
+                (0, true) => (p.Z, -p.Y),
+                (1, false) => (p.X, p.Z),
+                (1, true) => (p.X, -p.Z),
+                (_, false) => (p.X, -p.Y),
+                (_, true) => (-p.X, -p.Y),
+            };
+            _vertices[v] = vertex with { TexCoord0 = new Vector2(u / metresPerTile, w / metresPerTile) };
+        }
+    }
+
+    /// <summary>Merges another draft into this one, moved by <paramref name="transform"/>; its parts follow this one's.</summary>
+    /// <param name="source">The draft to copy; a different one from this.</param>
+    /// <param name="transform">Where its copy goes. Normals and tangents turn with it.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The transform's scale is not positive and finite.</exception>
+    /// <exception cref="InvalidOperationException">This draft has no room for the source.</exception>
+    public void Append(scoped in MeshDraft source, in MeshTransform transform)
+    {
+        if (!float.IsFinite(transform.Scale) || transform.Scale <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(transform), transform.Scale, "A merge scales by a positive, finite factor.");
+        }
+
+        EnsureVertices(VertexCount + source.VertexCount);
+        if (IndexCount + source.IndexCount > _indices.Length)
+        {
+            throw new InvalidOperationException($"The draft holds at most {_indices.Length} indices; take a larger one.");
+        }
+
+        var q = transform.Rotation;
+        var s = transform.Scale;
+        var t = transform.Translation;
+        var first = (uint)VertexCount;
+        for (var v = 0; v < source.VertexCount; v++)
+        {
+            var vertex = source._vertices[v];
+            var position = Rotate(q, vertex.Position);
+            var tangent = Rotate(q, new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z));
+            _vertices[VertexCount++] = vertex with
+            {
+                Position = new Vector3((position.X * s) + t.X, (position.Y * s) + t.Y, (position.Z * s) + t.Z),
+                Normal = Rotate(q, vertex.Normal),
+                Tangent = new Vector4(tangent.X, tangent.Y, tangent.Z, vertex.Tangent.W),
+            };
+        }
+
+        for (var p = 0; p < source._partCount; p++)
+        {
+            StartPart(source._parts[p].Material);
+            var (begin, end) = source.PartRange(p);
+            for (var k = begin; k < end; k++)
+            {
+                _indices[IndexCount++] = source._indices[k] + first;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Bends the mesh's +Y axis into an arc of radius 1 / <paramref name="curvature"/> towards +X (towards −X when
+    /// negative), so a vertex at height y turns by y · curvature radians. Normals and tangents turn with it.
+    /// </summary>
+    /// <param name="curvature">Radians per metre of height; zero leaves the mesh as it is.</param>
+    public readonly void Bend(float curvature)
+    {
+        if (curvature == 0)
+        {
+            return;
+        }
+
+        // x' = R − (R − x) cos θ and y' = (R − x) sin θ, with R = 1 / curvature, rewritten so a gentle bend (a large R)
+        // cancels nothing: R (1 − cos θ) = 2 sin²(θ / 2) / curvature. In double, then rounded once.
+        for (var v = 0; v < VertexCount; v++)
+        {
+            var vertex = _vertices[v];
+            var angle = vertex.Position.Y * (double)curvature;
+            var (sin, cos, half) = (DetMath.Sin(angle), DetMath.Cos(angle), DetMath.Sin(angle * 0.5));
+            var x = (double)vertex.Position.X;
+            var (s, c) = ((float)sin, (float)cos);
+            _vertices[v] = vertex with
+            {
+                Position = new Vector3((float)((x * cos) + (2 * half * half / curvature)), (float)((sin / curvature) - (x * sin)), vertex.Position.Z),
+                Normal = TurnZ(vertex.Normal, s, c),
+                Tangent = TurnZ4(vertex.Tangent, s, c),
+            };
+        }
+
+        static Vector3 TurnZ(Vector3 n, float sin, float cos) => new((n.X * cos) + (n.Y * sin), (n.Y * cos) - (n.X * sin), n.Z);
+
+        static Vector4 TurnZ4(Vector4 n, float sin, float cos) => new((n.X * cos) + (n.Y * sin), (n.Y * cos) - (n.X * sin), n.Z, n.W);
+    }
+
+    /// <summary>Twists the mesh about its Y axis: a vertex at height y turns by y · <paramref name="radiansPerMetre"/>. Normals and tangents turn with it.</summary>
+    /// <param name="radiansPerMetre">The turn per metre of height, counter-clockwise seen from above; zero leaves the mesh as it is.</param>
+    public readonly void Twist(float radiansPerMetre)
+    {
+        if (radiansPerMetre == 0)
+        {
+            return;
+        }
+
+        for (var v = 0; v < VertexCount; v++)
+        {
+            var vertex = _vertices[v];
+            var angle = vertex.Position.Y * (double)radiansPerMetre;
+            var (sin, cos) = ((float)DetMath.Sin(angle), (float)DetMath.Cos(angle));
+            _vertices[v] = vertex with
+            {
+                Position = TurnY(vertex.Position, sin, cos),
+                Normal = TurnY(vertex.Normal, sin, cos),
+                Tangent = new Vector4(TurnY(new Vector3(vertex.Tangent.X, vertex.Tangent.Y, vertex.Tangent.Z), sin, cos), vertex.Tangent.W),
+            };
+        }
+
+        static Vector3 TurnY(Vector3 p, float sin, float cos) => new((p.X * cos) + (p.Z * sin), p.Y, (p.Z * cos) - (p.X * sin));
+    }
+
+    /// <summary>
+    /// Writes a simplified copy into <paramref name="destination"/>: at most <paramref name="maxTriangles"/> triangles,
+    /// collapsing edges while the error stays within <paramref name="maxError"/> metres. When the error bound stops
+    /// short of the target, the target wins and the result says so. This draft is left as it is.
+    /// </summary>
+    /// <remarks>
+    /// Simplify each coarser level from Level 0, not from the level before, so errors do not add up. Parts keep their
+    /// materials; a part whose share of the target rounds to nothing may vanish.
+    /// </remarks>
+    /// <param name="destination">Another draft, emptied first, large enough for this one's vertices and indices.</param>
+    /// <param name="maxTriangles">The budget; the result never has more.</param>
+    /// <param name="maxError">The error bound in metres.</param>
+    /// <param name="lockBorder">Keeps vertices on open edges in place, so pieces that meet along a border stay joined.</param>
+    /// <returns>What was achieved.</returns>
+    /// <exception cref="ArgumentException">A vertex is shared by two parts.</exception>
+    /// <exception cref="InvalidOperationException">The destination is too small.</exception>
+    public readonly unsafe SimplifyResult Simplify(ref MeshDraft destination, int maxTriangles, float maxError, bool lockBorder = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTriangles);
+        if (!float.IsFinite(maxError) || maxError < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxError), maxError, "The error bound must be finite and not negative.");
+        }
+
+        var offset = 0;
+        var vertexPart = Work<int>(ref offset, VertexCount);
+        var result = Work<uint>(ref offset, IndexCount);
+        var remap = Work<int>(ref offset, VertexCount);
+        vertexPart.Fill(-1);
+        for (var p = 0; p < _partCount; p++)
+        {
+            var (first, end) = PartRange(p);
+            for (var k = first; k < end; k++)
+            {
+                ref var owner = ref vertexPart[(int)_indices[k]];
+                if (owner >= 0 && owner != p)
+                {
+                    throw new ArgumentException($"Vertex {_indices[k]} is used by parts {owner} and {p}; give each part its own vertices before simplifying.");
+                }
+
+                owner = p;
+            }
+        }
+
+        var target = Math.Min(maxTriangles, Triangles) * 3L;
+        int count;
+        float error;
+        fixed (uint* to = result)
+        fixed (uint* from = _indices)
+        fixed (MeshFileVertex* v = _vertices)
+        {
+            var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
+            var weights = stackalloc float[3];
+            weights[0] = weights[1] = weights[2] = NormalWeight;
+            var options = SimplifyErrorAbsolute | (lockBorder ? SimplifyLockBorder : 0);
+            float achieved;
+            count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, (float*)v + 3, stride, weights, 3, null, target, maxError, options, &achieved);
+            if (count > target)
+            {
+                count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, (float*)v + 3, stride, weights, 3, null, target, float.MaxValue, options, &achieved);
+            }
+
+            if (count > target)
+            {
+                // Topology (or a locked border) stops the collapses: the sloppy simplifier ignores it to meet the budget.
+                count = (int)(long)MeshOptimizer.SimplifySloppy((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, null, target, float.MaxValue, &achieved);
+                achieved *= MeshOptimizer.SimplifyScale((float*)v, VertexCount, stride);
+            }
+
+            if (count > target)
+            {
+                throw new InvalidOperationException($"meshoptimizer could not bring {Triangles} triangles down to {maxTriangles}.");
+            }
+
+            error = achieved;
+        }
+
+        // Copy into the destination part by part, vertices in order of first use.
+        destination.Clear();
+        destination.EnsureVertices(VertexCount);
+        if (count > destination._indices.Length)
+        {
+            throw new InvalidOperationException($"The destination holds at most {destination._indices.Length} indices; {count} are needed.");
+        }
+
+        remap.Fill(-1);
+        for (var p = 0; p < _partCount; p++)
+        {
+            destination.StartPart(_parts[p].Material);
+            for (var t = 0; t < count; t += 3)
+            {
+                if (vertexPart[(int)result[t]] != p)
+                {
+                    continue;
+                }
+
+                for (var corner = 0; corner < 3; corner++)
+                {
+                    var source = (int)result[t + corner];
+                    if (remap[source] < 0)
+                    {
+                        remap[source] = destination.VertexCount;
+                        destination._vertices[destination.VertexCount++] = _vertices[source];
+                    }
+
+                    destination._indices[destination.IndexCount++] = (uint)remap[source];
+                }
+            }
+        }
+
+        return new SimplifyResult(count / 3, error, error <= maxError);
+    }
+
+    /// <summary>
+    /// Makes a Detail Level of the draft in the Cooked Mesh layout: vertex cache and fetch order, a Submesh per part
+    /// and Meshlets per Submesh, as Cook's glTF importer makes them. Allocates only the level's own arrays.
+    /// </summary>
+    /// <param name="error">How far it strays from Level 0, in metres, such as <see cref="SimplifyResult.Error"/>.</param>
+    /// <param name="switchScreenHeight">The switch-distance hint; see <see cref="DetailLevel.SwitchScreenHeight"/>.</param>
+    /// <returns>The level. The draft is left as it is.</returns>
+    /// <exception cref="InvalidOperationException">The draft has no triangles.</exception>
+    public readonly unsafe DetailLevel ToDetailLevel(float error = 0, float switchScreenHeight = 0)
+    {
+        if (IndexCount == 0)
+        {
+            throw new InvalidOperationException("A Detail Level needs at least one triangle.");
+        }
+
+        var offset = 0;
+        var vertices = Work<MeshFileVertex>(ref offset, VertexCount);
+        var indices = Work<uint>(ref offset, IndexCount);
+        Vertices.CopyTo(vertices);
+        Indices.CopyTo(indices);
+        var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
+        int unique;
+        fixed (uint* i = indices)
+        fixed (MeshFileVertex* v = vertices)
+        {
+            for (var p = 0; p < _partCount; p++)
+            {
+                var (first, end) = PartRange(p);
+                MeshOptimizer.OptimizeVertexCache((int*)(i + first), (int*)(i + first), end - first, VertexCount);
+            }
+
+            unique = (int)(long)MeshOptimizer.OptimizeVertexFetch(v, (int*)i, IndexCount, v, VertexCount, stride);
+        }
+
+        vertices = vertices[..unique];
+        for (var k = 0; k < vertices.Length; k++)
+        {
+            vertices[k] = vertices[k] with { Reserved = 0 };
+        }
+
+        // Meshlets, part by part, staged in working memory so the level's arrays are allocated at their final sizes.
+        const int MaxVertices = MeshFile.MaxMeshletVertices;
+        const int MaxTriangles = MeshFile.MaxMeshletTriangles;
+        var largest = 0;
+        var total = 0;
+        for (var p = 0; p < _partCount; p++)
+        {
+            var (first, end) = PartRange(p);
+            var bound = (int)(long)MeshOptimizer.BuildMeshletsBound(end - first, (Brutal.ByteSize64)MaxVertices, (Brutal.ByteSize64)MaxTriangles);
+            largest = Math.Max(largest, bound);
+            total += bound;
+        }
+
+        var built = Work<MeshOptMeshlet>(ref offset, largest);
+        var builtVertices = Work<int>(ref offset, largest * MaxVertices);
+        var builtTriangles = Work<byte>(ref offset, largest * MaxTriangles * 3);
+        var meshlets = Work<MeshFileMeshlet>(ref offset, total);
+        var meshletVertices = Work<uint>(ref offset, total * MaxVertices);
+        var meshletTriangles = Work<byte>(ref offset, total * ((MaxTriangles * 3) + 3));
+        var submeshes = Work<MeshFileSubmesh>(ref offset, _partCount);
+        var (meshletCount, vertexCount, triangleBytes, submeshCount) = (0, 0, 0, 0);
+        fixed (MeshOptMeshlet* m = built)
+        fixed (int* mv = builtVertices)
+        fixed (byte* mt = builtTriangles)
+        fixed (uint* i = indices)
+        fixed (MeshFileVertex* v = vertices)
+        {
+            for (var p = 0; p < _partCount; p++)
+            {
+                var (first, end) = PartRange(p);
+                if (end == first)
+                {
+                    continue;
+                }
+
+                var count = (int)(long)MeshOptimizer.BuildMeshlets(m, mv, mt, (int*)(i + first), end - first, (float*)v, unique, stride, (Brutal.ByteSize64)MaxVertices, (Brutal.ByteSize64)MaxTriangles, ConeWeight);
+                submeshes[submeshCount++] = new MeshFileSubmesh((uint)first, (uint)(end - first), (uint)meshletCount, (uint)count, _parts[p].Material, 0, 0, 0);
+                for (var k = 0; k < count; k++)
+                {
+                    var meshlet = built[k];
+                    MeshOptimizer.OptimizeMeshlet(mv + meshlet.VertexOffset, mt + meshlet.TriangleOffset, meshlet.TriangleCount, meshlet.VertexCount);
+                    var bounds = MeshOptimizer.ComputeMeshletBounds(mv + meshlet.VertexOffset, mt + meshlet.TriangleOffset, meshlet.TriangleCount, (float*)v, unique, stride);
+                    meshlets[meshletCount++] = new MeshFileMeshlet(
+                        (uint)vertexCount,
+                        (uint)triangleBytes,
+                        (uint)meshlet.VertexCount,
+                        (uint)meshlet.TriangleCount,
+                        new Vector4(bounds.Center.X, bounds.Center.Y, bounds.Center.Z, bounds.Radius),
+                        new Vector4(bounds.ConeApex.X, bounds.ConeApex.Y, bounds.ConeApex.Z, 0),
+                        new Vector4(bounds.ConeAxis.X, bounds.ConeAxis.Y, bounds.ConeAxis.Z, bounds.ConeCutoff));
+                    for (var j = 0; j < meshlet.VertexCount; j++)
+                    {
+                        meshletVertices[vertexCount++] = (uint)builtVertices[meshlet.VertexOffset + j];
+                    }
+
+                    var bytes = meshlet.TriangleCount * 3;
+                    builtTriangles.Slice(meshlet.TriangleOffset, bytes).CopyTo(meshletTriangles[triangleBytes..]);
+                    triangleBytes += bytes;
+                    while (triangleBytes % 4 != 0)
+                    {
+                        meshletTriangles[triangleBytes++] = 0;
+                    }
+                }
+            }
+        }
+
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (var vertex in vertices)
+        {
+            var p = vertex.Position;
+            min = new Vector3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
+            max = new Vector3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
+        }
+
+        var centre = new Vector3((min.X + max.X) * 0.5f, (min.Y + max.Y) * 0.5f, (min.Z + max.Z) * 0.5f);
+        var radiusSquared = 0f;
+        foreach (var vertex in vertices)
+        {
+            var d = Sub(vertex.Position, centre);
+            radiusSquared = Math.Max(radiusSquared, Dot(d, d));
+        }
+
+        return new DetailLevel(
+            vertices.ToArray(),
+            indices.ToArray(),
+            submeshes[..submeshCount].ToArray(),
+            meshlets[..meshletCount].ToArray(),
+            meshletVertices[..vertexCount].ToArray(),
+            meshletTriangles[..triangleBytes].ToArray(),
+            min,
+            max,
+            new Vector4(centre, MathF.Sqrt(radiusSquared)),
+            error,
+            switchScreenHeight);
+    }
+
+    // The working memory the ops share, the most any of them takes: Tangents' corners and their tangents, or Weld's
+    // copy, or ToDetailLevel's copies and staged Meshlets (about 22 bytes an index), plus alignment.
+    private static long WorkBytes(int maxVertices, int maxIndices, int maxParts) =>
+        Math.Max((88L * maxIndices) + (8L * maxVertices), (68L * maxVertices) + (28L * maxIndices) + (1400L * maxParts)) + (16L * Alignment) + 4096;
+
+    private readonly Span<T> Work<T>(ref int offset, int count)
+        where T : unmanaged
+    {
+        offset = (offset + (Alignment - 1)) & ~(Alignment - 1);
+        var bytes = (long)count * Unsafe.SizeOf<T>();
+        if (bytes > _work.Length - offset)
+        {
+            throw new InvalidOperationException($"A mesh op needs {bytes} more bytes of working memory than the draft took; this is a bug in MeshDraft.WorkBytes.");
+        }
+
+        var span = MemoryMarshal.Cast<byte, T>(_work.Slice(offset, (int)bytes));
+        offset += (int)bytes;
+        return span;
+    }
+
+    private readonly void EnsureVertices(int count)
+    {
+        if (count > _vertices.Length)
+        {
+            throw new InvalidOperationException($"The draft holds at most {_vertices.Length} vertices; {count} are needed. Take a larger one.");
+        }
+    }
+
+    private readonly (int First, int End) PartRange(int part) =>
+        (_parts[part].FirstIndex, part + 1 < _partCount ? _parts[part + 1].FirstIndex : IndexCount);
+
+    // Writes each used vertex's part into its reserved word, so a weld never joins two parts' vertices.
+    private readonly void MarkParts()
+    {
+        for (var p = 0; p < _partCount; p++)
+        {
+            var (first, end) = PartRange(p);
+            for (var k = first; k < end; k++)
+            {
+                ref var vertex = ref _vertices[(int)_indices[k]];
+                vertex = vertex with { Reserved = (uint)p };
+            }
+        }
+    }
+
+    private readonly void ClearReserved()
+    {
+        for (var v = 0; v < VertexCount; v++)
+        {
+            _vertices[v] = _vertices[v] with { Reserved = 0 };
+        }
+    }
+
+    // Drops triangles that repeat a vertex, keeping the rest in order and every part's start in step.
+    private void DropDegenerate()
+    {
+        var kept = 0;
+        for (var p = 0; p < _partCount; p++)
+        {
+            var (first, end) = PartRange(p);
+            _parts[p] = _parts[p] with { FirstIndex = kept };
+            for (var t = first; t < end; t += 3)
+            {
+                var (a, b, c) = (_indices[t], _indices[t + 1], _indices[t + 2]);
+                if (a != b && b != c && a != c)
+                {
+                    (_indices[kept], _indices[kept + 1], _indices[kept + 2]) = (a, b, c);
+                    kept += 3;
+                }
+            }
+        }
+
+        IndexCount = kept;
+    }
+
+    private static Vector3 Rotate(Quaternion q, Vector3 v)
+    {
+        // v + 2w (u × v) + 2 u × (u × v), with u the quaternion's vector part: scalar arithmetic only.
+        var u = new Vector3(q.X, q.Y, q.Z);
+        var c = Cross(u, v);
+        var cc = Cross(u, c);
+        return new Vector3(v.X + (2 * ((q.W * c.X) + cc.X)), v.Y + (2 * ((q.W * c.Y) + cc.Y)), v.Z + (2 * ((q.W * c.Z) + cc.Z)));
+    }
+
+    private static Vector3 Sub(Vector3 a, Vector3 b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+
+    private static Vector3 Add(Vector3 a, Vector3 b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+
+    private static float Dot(Vector3 a, Vector3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static Vector3 Cross(Vector3 a, Vector3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Part(int FirstIndex, uint Material);
+}

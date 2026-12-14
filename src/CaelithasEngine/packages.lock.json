@@ -244,6 +244,7 @@
       "caelithasengine.procedural": {
         "type": "Project",
         "dependencies": {
+          "Ahwoo.BRUTAL.MeshOptimizer": "[2026.10.2, )",
           "CaelithasEngine.Physics": "[1.0.0, )"
         }
       },
