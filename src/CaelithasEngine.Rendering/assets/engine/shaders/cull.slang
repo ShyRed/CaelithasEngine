@@ -50,11 +50,12 @@ struct Slice
     Visible* visible;      // this View's
     ViewConstants* view;
     uint* visibility;      // this View's: one bit per pool slot, set while the instance was visible after the late cull
-    uint sliceCount;
-    uint levels;           // the pyramid's levels for this View's area
+    uint* faded;           // this View's: per command, the fading instances appended from its run's end
     uint2 area;            // the View's size in pixels
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled
+    uint sliceCount;
+    uint levels;           // the pyramid's levels for this View's area
 };
 
 // What the cull picks for one instance (InstanceCull.Pick).
@@ -166,14 +167,28 @@ bool occluded(float3 centre, float radius)
     return near / (forward - radius) < farthest;
 }
 
+// Appends an instance to a command's run of the visible list: from the front while it does not fade, from the back
+// while it does, so the two draw with different fragment shaders. An instance reaches a command at most once a Frame,
+// so the two ends never meet; the next command's first instance is this run's end (the last has an end marker).
 void append(uint command, uint slot, uint group, uint fade)
 {
     uint at;
-    InterlockedAdd(commands[command].instanceCount, 1u, at);
+    uint index;
+    if (fade == 0)
+    {
+        InterlockedAdd(commands[command].instanceCount, 1u, at);
+        index = commands[command].firstInstance + at;
+    }
+    else
+    {
+        InterlockedAdd(faded[command], 1u, at);
+        index = commands[command + 1].firstInstance - 1 - at;
+    }
+
     Visible entry;
     entry.instance = slot;
     entry.group = group | (fade << FadeShift);
-    visible[commands[command].firstInstance + at] = entry;
+    visible[index] = entry;
 }
 
 [shader("compute")]

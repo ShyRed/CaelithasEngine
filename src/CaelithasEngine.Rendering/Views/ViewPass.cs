@@ -63,7 +63,7 @@ internal sealed class ViewContent
 // constants, every Instance Group's camera-relative transform per View, the mesh table and one draw command per mesh,
 // Detail Level and Submesh into the frame slot's ring; then per View one compute dispatch culls every instance and
 // appends the visible ones to their commands' runs of the View's visible list, and a second compacts the commands that
-// drew any into their pipeline bucket's run (vertex kind, alpha mode, sidedness).
+// drew any into their pipeline bucket's run (vertex kind, fragment shader, sidedness).
 // The Views pass is one dynamic-rendering scope over the Scene Target, which it keeps, and the depth target, which it
 // clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth over its area so Views
 // may overlap, draws its instances with one vkCmdDrawIndexedIndirectCount per bucket that has commands, shading them
@@ -76,7 +76,7 @@ internal sealed class ViewContent
 // arrays, the ring and the work buffer have grown.
 internal sealed unsafe partial class ViewPass : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentMasked", "skyVertex", "skyFragment");
+    public static readonly ShaderRequest Shader = new("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "skyVertex", "skyFragment");
 
     public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull");
 
@@ -95,7 +95,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GraphResource _depth;
     private readonly VkShaderModule _module;
     private readonly VkPipelineLayout _layout;
-    // Per vertex kind and alpha mode, kind * 2 + mode: a bucket's pipeline is bucket / 2.
+    // Per vertex kind and fragment shader, kind * 3 + shader (MeshShading): a bucket's pipeline is bucket / 2.
     private readonly VkPipeline[] _meshPipelines = new VkPipeline[Buckets / 2];
     private readonly VkPipeline _skyPipeline;
     private readonly VkFormat _sceneFormat;
@@ -160,10 +160,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _layout = layout;
         for (var i = 0; i < _meshPipelines.Length; i++)
         {
-            _meshPipelines[i] = CreatePipeline(cache, sky: false, (VertexKind)(i / 2), (AlphaMode)(i % 2));
+            _meshPipelines[i] = CreatePipeline(cache, sky: false, (VertexKind)(i / 3), (MeshShading)(i % 3));
         }
 
-        _skyPipeline = CreatePipeline(cache, sky: true, VertexKind.Static, AlphaMode.Opaque);
+        _skyPipeline = CreatePipeline(cache, sky: true, VertexKind.Static, MeshShading.Solid);
         CreateCull(cullShader, compactShader, cache);
         CreateHiZ(hizShader, cache);
     }
@@ -482,12 +482,17 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
     }
 
-    // The sky's pipeline, or a mesh pipeline for one vertex kind (a specialisation constant) and alpha mode (its
-    // fragment entry), with the cull mode dynamic so double-sided materials share it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, bool sky, VertexKind kind, AlphaMode alphaMode)
+    // The sky's pipeline, or a mesh pipeline for one vertex kind (a specialisation constant) and fragment entry, with
+    // the cull mode dynamic so double-sided materials share it.
+    private VkPipeline CreatePipeline(VkPipelineCache cache, bool sky, VertexKind kind, MeshShading shading)
     {
         var vertexName = sky ? "skyVertex\0"u8 : "meshVertex\0"u8;
-        var fragmentName = sky ? "skyFragment\0"u8 : alphaMode == AlphaMode.Mask ? "meshFragmentMasked\0"u8 : "meshFragment\0"u8;
+        var fragmentName = sky ? "skyFragment\0"u8 : shading switch
+        {
+            MeshShading.Faded => "meshFragmentFaded\0"u8,
+            MeshShading.Masked => "meshFragmentMasked\0"u8,
+            _ => "meshFragment\0"u8,
+        };
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {

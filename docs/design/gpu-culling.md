@@ -16,7 +16,7 @@ How the Views pass culls, picks Detail Levels and hides what is behind other geo
 
 ## Records and phases
 
-Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last, and `compact.slang` emits only the new run of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
+Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last (instances that do not fade from the front of the command's run, those that fade from its back), and `compact.slang` emits only the new runs of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
 
 ## Pass order
 

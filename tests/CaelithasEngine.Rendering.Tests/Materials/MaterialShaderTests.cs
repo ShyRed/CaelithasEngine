@@ -61,13 +61,17 @@ public sealed partial class MaterialShaderTests : IDisposable
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
-        var shaders = compiler.CompileAll([ViewPass.Shader, ViewPass.CompactShader]);
-        Assert.True(shaders[0].Succeeded, shaders[0].Diagnostics);
-        Assert.True(shaders[1].Succeeded, shaders[1].Diagnostics);
+        var shaders = compiler.CompileAll([ViewPass.Shader, ViewPass.CompactShader, ViewPass.CullShader]);
+        foreach (var shader in shaders)
+        {
+            Assert.True(shader.Succeeded, shader.Diagnostics);
+        }
 
-        // ViewPass.DrawPush: seven device addresses; ViewPass.CompactPush: seven and the command count.
+        // ViewPass.DrawPush: seven device addresses; CompactPush: eight and the command count; CullPush: nine, the
+        // area, the planes and two counts, padded to 16 bytes.
         Assert.Equal(56, shaders[0].Layout.PushConstantBytes);
-        Assert.Equal(64, shaders[1].Layout.PushConstantBytes);
+        Assert.Equal(72, shaders[1].Layout.PushConstantBytes);
+        Assert.Equal(112, shaders[2].Layout.PushConstantBytes);
     }
 
     private static string Read(string name)

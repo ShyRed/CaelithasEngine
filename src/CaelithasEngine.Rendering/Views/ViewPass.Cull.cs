@@ -26,9 +26,10 @@ internal sealed unsafe partial class ViewPass
     // The phases, in CullMode order: early, late, foliage.
     private const int Phases = 3;
 
-    // Pipeline buckets: vertex kind, alpha mode and sidedness, bucket = kind * 4 + mode * 2 + doubleSided. Each pair of
-    // buckets that differ only in sidedness shares a pipeline, which sets its cull mode per bucket.
-    internal const int Buckets = 8;
+    // Pipeline buckets: vertex kind, fragment shader and sidedness, bucket = kind * 6 + shading * 2 + doubleSided. Each
+    // pair of buckets that differ only in sidedness shares a pipeline, which sets its cull mode per bucket. A command's
+    // bucket is Solid or Masked by its material; its fading instances draw in FadedBucket.
+    internal const int Buckets = 12;
 
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
@@ -53,7 +54,8 @@ internal sealed unsafe partial class ViewPass
     private DrawCommand[] _commandTemplate = [];
     private CommandInfo[] _commandInfo = [];
 
-    // Per bucket the commands that may draw in it and its run's first entry in each phase's compact list.
+    // Per bucket the compacted commands it may hold (each command may emit one run from each end of its visible run) and
+    // its run's first entry in each phase's compact list.
     private readonly uint[] _bucketCommands = new uint[Buckets];
     private readonly uint[] _bucketStarts = new uint[Buckets];
 
@@ -78,8 +80,8 @@ internal sealed unsafe partial class ViewPass
 
     internal (int Start, int Commands) Bucket(int bucket) => ((int)_bucketStarts[bucket], (int)_bucketCommands[bucket]);
 
-    internal (VkBuffer Buffer, long Start, long Bytes, long Visible) CullWork(int slot, int view) =>
-        (_works[slot].Buffer, view * _workLayout.Stride, _workLayout.Stride, _workLayout.Visible);
+    internal (VkBuffer Buffer, long Start, long Bytes, long Visible, long Faded) CullWork(int slot, int view) =>
+        (_works[slot].Buffer, view * _workLayout.Stride, _workLayout.Stride, _workLayout.Visible, _workLayout.Faded);
 
     // Where a phase's compacted commands, their per-bucket counts and their material rows start in a View's part of the
     // work buffer.
@@ -170,7 +172,7 @@ internal sealed unsafe partial class ViewPass
             {
                 SrcOffset = (Brutal.ByteSize64)_ringLayout.Commands,
                 DstOffset = (Brutal.ByteSize64)start,
-                Size = (Brutal.ByteSize64)(commandCount * sizeof(DrawCommand)),
+                Size = (Brutal.ByteSize64)((commandCount + 1) * sizeof(DrawCommand)),
             };
             table.vkCmdCopyBuffer.Invoke(commands, ring.Buffer, work.Buffer, 1, &copy);
             table.vkCmdFillBuffer.Invoke(commands, work.Buffer, (Brutal.ByteSize64)(start + _workLayout.Base), (Brutal.ByteSize64)(_workLayout.Visible - _workLayout.Base), 0);
@@ -242,6 +244,7 @@ internal sealed unsafe partial class ViewPass
         {
             Commands = start,
             Base = start + (ulong)_workLayout.Base,
+            Faded = start + (ulong)_workLayout.Faded,
             Compact = start + (ulong)_workLayout.Compact((int)phase),
             DrawCount = start + (ulong)_workLayout.Count((int)phase),
             Infos = _rings[slot].Address + (ulong)_ringLayout.Infos,
@@ -362,7 +365,7 @@ internal sealed unsafe partial class ViewPass
             }
 
             var submeshes = mesh.SubmeshCount;
-            var needed = commands + (mesh.DetailLevels.Length * submeshes);
+            var needed = commands + (mesh.DetailLevels.Length * submeshes) + 1;
             if (_commandTemplate.Length < needed)
             {
                 Array.Resize(ref _commandTemplate, needed * 2);
@@ -372,7 +375,7 @@ internal sealed unsafe partial class ViewPass
             _rowCommand[r] = commands;
             var placement = mesh.Placement;
             var firstIndex = (placement.Start + mesh.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
-            var kind = (int)mesh.VertexKind * 4;
+            var kind = (int)mesh.VertexKind * 6;
             var materials = mesh.MaterialSlots;
             for (var level = 0; level < mesh.DetailLevels.Length; level++)
             {
@@ -384,8 +387,10 @@ internal sealed unsafe partial class ViewPass
                     // Prepare gave every material of a mesh with instances its row; one that arrived since draws as
                     // the default until the next Frame.
                     var row = material.Row >= 0 ? material.Row : fallbackMaterial;
-                    var bucket = kind + (material.AlphaMode == AlphaMode.Mask ? 2 : 0) + (material.DoubleSided ? 1 : 0);
+                    var shading = material.AlphaMode == AlphaMode.Mask ? MeshShading.Masked : MeshShading.Solid;
+                    var bucket = kind + ((int)shading * 2) + (material.DoubleSided ? 1 : 0);
                     _bucketCommands[bucket]++;
+                    _bucketCommands[FadedBucket(bucket)]++;
                     _commandInfo[commands] = new CommandInfo((uint)row, (uint)bucket);
                     _commandTemplate[commands++] = new DrawCommand
                     {
@@ -397,6 +402,12 @@ internal sealed unsafe partial class ViewPass
                     visible += _rowInstances[r];
                 }
             }
+        }
+
+        if (commands > 0)
+        {
+            // The end marker: the cull fills a run's fading instances down from the next command's first instance.
+            _commandTemplate[commands] = new DrawCommand { FirstInstance = (uint)visible };
         }
 
         var start = 0u;
@@ -500,7 +511,7 @@ internal sealed unsafe partial class ViewPass
         _groupViews.AsSpan(0, _preparedViews * _preparedGroups).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, _preparedViews * _preparedGroups));
         _meshRows.AsSpan(0, rows).CopyTo(new Span<MeshRow>(ring.Mapped + layout.Rows, rows));
         _slices.AsSpan(0, slices).CopyTo(new Span<CullSlice>(ring.Mapped + layout.Slices, slices));
-        _commandTemplate.AsSpan(0, commands).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands));
+        _commandTemplate.AsSpan(0, commands + 1).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands + 1));
         _commandInfo.AsSpan(0, commands).CopyTo(new Span<CommandInfo>(ring.Mapped + layout.Infos, commands));
         _bucketStarts.AsSpan().CopyTo(new Span<uint>(ring.Mapped + layout.BucketStarts, Buckets));
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
@@ -518,6 +529,7 @@ internal sealed unsafe partial class ViewPass
             Slices = ring + (ulong)_ringLayout.Slices,
             Commands = start,
             Visible = start + (ulong)_workLayout.Visible,
+            Faded = start + (ulong)_workLayout.Faded,
             View = ring + (ulong)(view * sizeof(ViewConstants)),
             Visibility = _visibility.Address + (ulong)(view * _visibility.Words * sizeof(uint)),
             SliceCount = (uint)_sliceCount,
@@ -686,8 +698,12 @@ internal sealed unsafe partial class ViewPass
 
     private static long Align16(long bytes) => (bytes + 15) & ~15L;
 
+    // compact.slang's fadedBucket: a solid command's fading instances draw with the faded shader beside it; a masked
+    // command's stay in its bucket, as its shader always discards.
+    internal static int FadedBucket(int bucket) => bucket % 6 < 2 ? bucket + 2 : bucket;
+
     // cull.slang's push constants, cbuffer Cull.
-    [StructLayout(LayoutKind.Sequential, Size = 96)]
+    [StructLayout(LayoutKind.Sequential, Size = 112)]
     private struct CullPush
     {
         public ulong Instances;
@@ -698,18 +714,20 @@ internal sealed unsafe partial class ViewPass
         public ulong Visible;
         public ulong View;
         public ulong Visibility;
-        public uint SliceCount;
-        public uint Levels;
+        public ulong Faded;
         public int2 Area;
         public float4 Planes;
+        public uint SliceCount;
+        public uint Levels;
     }
 
     // compact.slang's push constants, cbuffer Compact.
-    [StructLayout(LayoutKind.Sequential, Size = 64)]
+    [StructLayout(LayoutKind.Sequential, Size = 72)]
     private struct CompactPush
     {
         public ulong Commands;
         public ulong Base;
+        public ulong Faded;
         public ulong Compact;
         public ulong DrawCount;
         public ulong Infos;
@@ -729,7 +747,7 @@ internal sealed unsafe partial class ViewPass
             Rows = Groups + Align16(groupViews * (long)sizeof(GroupView));
             Slices = Rows + Align16(rows * (long)sizeof(MeshRow));
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
-            Infos = Commands + Align16(commands * (long)sizeof(DrawCommand));
+            Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
             BucketStarts = Infos + Align16(commands * (long)sizeof(CommandInfo));
             Bytes = BucketStarts + Align16(Buckets * sizeof(uint));
         }
@@ -749,33 +767,39 @@ internal sealed unsafe partial class ViewPass
         public long Bytes { get; }
     }
 
-    // One View's part of the slot's work buffer: its commands, each phase's compacted ones, each phase's material rows
-    // of those, the instances each command drew in earlier phases, each phase's counts per bucket (32 bytes apart) and
-    // the visible list. Base to Visible is zeroed.
+    // One View's part of the slot's work buffer: its commands and their end marker, each phase's compacted ones (up to
+    // two per command), each phase's material rows of those, per command the instances earlier phases drew from each
+    // end of its run, per command the fading instances at its run's back, each phase's counts per bucket, and the
+    // visible list. Base to Visible is zeroed.
     private readonly struct WorkLayout
     {
         private const int CountBytes = Buckets * sizeof(uint);
         private readonly long _commandBytes;
+        private readonly long _compactBytes;
         private readonly long _materialBytes;
 
         public WorkLayout(int commands, long visible)
         {
-            _commandBytes = Align16(commands * (long)sizeof(DrawCommand));
-            _materialBytes = Align16(commands * (long)sizeof(uint));
-            Base = (_commandBytes * (1 + Phases)) + (_materialBytes * Phases);
-            Visible = Base + _materialBytes + (CountBytes * Phases);
+            _commandBytes = Align16((commands + 1) * (long)sizeof(DrawCommand));
+            _compactBytes = Align16(commands * 2L * sizeof(DrawCommand));
+            _materialBytes = Align16(commands * 2L * sizeof(uint));
+            Base = _commandBytes + ((_compactBytes + _materialBytes) * Phases);
+            Faded = Base + Align16(commands * 2L * sizeof(uint));
+            Visible = Faded + Align16(commands * (long)sizeof(uint)) + (CountBytes * Phases);
             Stride = Visible + Align16(visible * InstanceCull.VisibleBytes);
         }
 
         public long Base { get; }
 
+        public long Faded { get; }
+
         public long Visible { get; }
 
         public long Stride { get; }
 
-        public long Compact(int phase) => _commandBytes * (1 + phase);
+        public long Compact(int phase) => _commandBytes + (_compactBytes * phase);
 
-        public long DrawMaterials(int phase) => (_commandBytes * (1 + Phases)) + (_materialBytes * phase);
+        public long DrawMaterials(int phase) => _commandBytes + (_compactBytes * Phases) + (_materialBytes * phase);
 
         public long Count(int phase) => Visible - (CountBytes * (Phases - phase));
     }
@@ -825,6 +849,15 @@ internal readonly struct CullSlice(uint group, uint first, uint count)
     public readonly uint Group = group;
     public readonly uint First = first;
     public readonly uint Count = count;
+}
+
+// A mesh pipeline's fragment shader (mesh.slang): Solid never discards, so the GPU keeps its early depth test; Faded
+// discards the other Detail Level's side of a fade's dither; Masked also discards a cut-out's coverage.
+internal enum MeshShading
+{
+    Solid,
+    Faded,
+    Masked,
 }
 
 // compact.slang's CommandInfo: a command's material row and pipeline bucket.

@@ -142,19 +142,26 @@ float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool 
     return shadePhotoreal(s, view->toLight.xyz, view->light.rgb, view->light.w, dfg);
 }
 
+// A solid surface outside any fade: no discard, so the GPU keeps its early depth test.
 [shader("fragment")]
 float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 {
-    // Inside a Detail Level fade, this level shows only its side of the dither.
+    MaterialRecord m = materials[input.material];
+    float2 uv = input.uv * unpackHalf2(m.textureScale);
+    float4 baseColor = baseColorOf(m, input, uv);
+    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
+}
+
+// A solid surface inside a Detail Level fade: this level shows only its side of the dither.
+[shader("fragment")]
+float4 meshFragmentFaded(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
+{
     if (!keeps(uint2(input.position.xy), input.fade))
     {
         discard;
     }
 
-    MaterialRecord m = materials[input.material];
-    float2 uv = input.uv * unpackHalf2(m.textureScale);
-    float4 baseColor = baseColorOf(m, input, uv);
-    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
+    return meshFragment(input, front);
 }
 
 // Interleaved gradient noise (Jimenez 2014): a threshold per pixel that varies quickly, so a dithered edge reads as

@@ -317,19 +317,26 @@ public sealed unsafe class ViewTests : IDisposable
             expected[instance.Slot] = Pick(cull, new GroupView(relative, (float)instance.Scale), instance.Written, row, (uint)i);
         }
 
-        // Each mesh's level's command: its instance count over every phase, and that many entries from its first instance on.
-        var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, views.CommandCount * sizeof(DrawCommand)));
+        // Each mesh's level's command: its run of the visible list holds the instances that do not fade from the front
+        // and those that do from the back.
+        var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, (views.CommandCount + 1) * sizeof(DrawCommand)));
+        var faded = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Faded, views.CommandCount * sizeof(uint)));
         var visible = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Visible));
         var seen = new Dictionary<long, List<(int Level, byte Fade)>>();
         var problems = new List<string>();
         for (var c = 0; c < meshes.Length * levels.Length; c++)
         {
             var level = c % levels.Length;
-            var command = commands[views.FirstCommand(meshes[c / levels.Length].Row) + level];
-            for (var k = 0; k < command.InstanceCount; k++)
+            var index = views.FirstCommand(meshes[c / levels.Length].Row) + level;
+            foreach (var at in Entries(commands, faded, index))
             {
-                var slot = visible[(int)(command.FirstInstance + k) * 2];
-                var packed = visible[((int)(command.FirstInstance + k) * 2) + 1];
+                var slot = visible[(int)at * 2];
+                var packed = visible[((int)at * 2) + 1];
+                if (((packed >> InstanceCull.FadeShift) == 0) != (at < commands[index].FirstInstance + commands[index].InstanceCount))
+                {
+                    problems.Add($"Slot {slot} sits at the wrong end of its command's run for its fade.");
+                }
+
                 var drawnGroup = packed & InstanceRecord.IndexMask;
                 if (!expected.TryGetValue(slot, out var pick) || pick.Group != drawnGroup)
                 {
@@ -375,12 +382,12 @@ public sealed unsafe class ViewTests : IDisposable
             }
         }
 
-        // The phases' compacted commands split each command's instances into consecutive runs, each in its command's
-        // bucket with its material's row, and say how many per bucket.
-        var info = new Dictionary<uint, CommandInfo>();
+        // The phases' compacted commands split each end of each command's run into consecutive runs, the front's in its
+        // command's bucket and the back's in its faded bucket, each with its material's row, and say how many per bucket.
+        var info = new Dictionary<uint, (CommandInfo Info, int Index)>();
         for (var c = 0; c < views.CommandCount; c++)
         {
-            info[commands[c].FirstIndex] = views.Info(c);
+            info[commands[c].FirstIndex] = (views.Info(c), c);
         }
 
         var runs = new List<(uint FirstIndex, uint FirstInstance, uint Count)>();
@@ -388,8 +395,8 @@ public sealed unsafe class ViewTests : IDisposable
         foreach (var phase in (ReadOnlySpan<CullMode>)[CullMode.Early, CullMode.Late, CullMode.Foliage])
         {
             var (at, countAt, materialsAt) = views.CullPhase(phase);
-            var compact = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan((int)at, views.CommandCount * sizeof(DrawCommand))).ToArray();
-            var drawMaterials = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)materialsAt, views.CommandCount * sizeof(uint))).ToArray();
+            var compact = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan((int)at, views.CommandCount * 2 * sizeof(DrawCommand))).ToArray();
+            var drawMaterials = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)materialsAt, views.CommandCount * 2 * sizeof(uint))).ToArray();
             for (var b = 0; b < ViewPass.Buckets; b++)
             {
                 var (start, length) = views.Bucket(b);
@@ -402,10 +409,12 @@ public sealed unsafe class ViewTests : IDisposable
 
                 for (var k = start; k < start + drawCount; k++)
                 {
-                    var command = info[compact[k].FirstIndex];
-                    if (command.Bucket != b || command.Material != drawMaterials[k])
+                    var (command, index) = info[compact[k].FirstIndex];
+                    var back = compact[k].FirstInstance >= commands[index].FirstInstance + commands[index].InstanceCount;
+                    var bucket = back ? ViewPass.FadedBucket((int)command.Bucket) : (int)command.Bucket;
+                    if (bucket != b || command.Material != drawMaterials[k])
                     {
-                        problems.Add($"Command {compact[k].FirstIndex} compacted into bucket {b} with material {drawMaterials[k]}, not {command.Bucket} and {command.Material}.");
+                        problems.Add($"Command {compact[k].FirstIndex} compacted into bucket {b} with material {drawMaterials[k]}, not {bucket} and {command.Material}.");
                     }
 
                     buckets.Add((uint)b);
@@ -414,11 +423,19 @@ public sealed unsafe class ViewTests : IDisposable
             }
         }
 
-        foreach (var command in commands)
+        for (var c = 0; c < views.CommandCount; c++)
         {
+            var command = commands[c];
+            var front = command.FirstInstance + command.InstanceCount;
             var next = command.FirstInstance;
             foreach (var run in runs.Where(r => r.FirstIndex == command.FirstIndex).OrderBy(r => r.FirstInstance))
             {
+                if (next == front)
+                {
+                    // The back's runs start where the fading instances do.
+                    next = commands[c + 1].FirstInstance - faded[c];
+                }
+
                 if (run.FirstInstance != next)
                 {
                     problems.Add($"A compacted run of command {command.FirstIndex} starts at {run.FirstInstance}, not {next}.");
@@ -427,16 +444,17 @@ public sealed unsafe class ViewTests : IDisposable
                 next += run.Count;
             }
 
-            if (next != command.FirstInstance + command.InstanceCount)
+            var end = faded[c] == 0 ? front : commands[c + 1].FirstInstance;
+            if (next != end)
             {
-                problems.Add($"The compacted runs of command {command.FirstIndex} hold {next - command.FirstInstance} instances, not {command.InstanceCount}.");
+                problems.Add($"The compacted runs of command {command.FirstIndex} end at {next}, not {end}.");
             }
         }
 
         Assert.Empty(problems.Take(20));
-        Assert.Equal([0u, 3u], buckets.Order());
+        Assert.Equal([0u, 2u, 5u], buckets.Order());
         Assert.True(boundary < count / 200, $"{boundary} of {count + single} instances sit on a boundary.");
-        Assert.True(drawn > 1000 && hidden > 10 && commands.ToArray().Count(c => c.InstanceCount > 0) == meshes.Length * levels.Length, $"Only {drawn} instances in all levels are drawn and {hidden} hidden: the scene tests too little.");
+        Assert.True(drawn > 1000 && hidden > 10 && commands[..views.CommandCount].ToArray().Count(c => c.InstanceCount > 0) == meshes.Length * levels.Length, $"Only {drawn} instances in all levels are drawn and {hidden} hidden: the scene tests too little.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
         static Expected Pick(in CullView cull, in GroupView group, in InstanceRecord record, in MeshRow row, uint index)
@@ -514,12 +532,13 @@ public sealed unsafe class ViewTests : IDisposable
         renderer.Gpu.Device.WaitIdle();
         var bytes = readback.Read();
         var work = views.CullWork(0, 0);
-        var command = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, views.CommandCount * sizeof(DrawCommand)))[views.FirstCommand(cube.Row)];
+        var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, (views.CommandCount + 1) * sizeof(DrawCommand))).ToArray();
+        var faded = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Faded, views.CommandCount * sizeof(uint))).ToArray();
         var visible = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Visible));
         var drawn = new HashSet<long>();
-        for (var k = 0; k < command.InstanceCount; k++)
+        foreach (var at in Entries(commands, faded, views.FirstCommand(cube.Row)))
         {
-            drawn.Add(visible[(int)(command.FirstInstance + k) * 2]);
+            drawn.Add(visible[(int)at * 2]);
         }
 
         // Trees in the middle column straddle both walls and are not counted.
@@ -542,6 +561,14 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(right == 0, $"{right} trees behind the foliage wall are not drawn.");
         Assert.True(total > 100, $"Only {total} trees sit wholly behind a wall: the scene tests too little.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A command's entries in the visible list: those that do not fade from its run's front, those that do from the back,
+    // which ends where the next command's run (or the end marker) starts.
+    private static IEnumerable<uint> Entries(ReadOnlySpan<DrawCommand> commands, ReadOnlySpan<uint> faded, int command)
+    {
+        var (first, count, end, back) = (commands[command].FirstInstance, commands[command].InstanceCount, commands[command + 1].FirstInstance, faded[command]);
+        return Enumerable.Range(0, (int)count).Select(k => first + (uint)k).Concat(Enumerable.Range(0, (int)back).Select(k => end - back + (uint)k));
     }
 
     private readonly record struct Expected(int Level, byte Fade, uint Group, bool Boundary, float3 Centre, float Radius);
