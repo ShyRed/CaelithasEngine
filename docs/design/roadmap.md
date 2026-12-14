@@ -17,6 +17,25 @@ The milestones below are in build order. Each starts with **spikes**: short thro
 | M8 | **Tools and AI** | ComfyUI workflow templates; structured output across local model servers | `Editor` with Debug Views, inspectors, Recipe editor, gizmos; `AI` with language model and ComfyUI clients; model kit | Open the Editor in a running co-op game and retexture a wall via ComfyUI |
 | M9 | **The sky is real** | Gas giant shell rendering; voxel Surface as a plug-in proof | Galaxy travel, Sky Object to body transitions, gas and voxel Surface adapters, streaming at scale, `XR` | Fly the airship off-world to a star picked from the night sky; explore in VR |
 
+## Carried over
+
+Work a milestone left for a later one, filed where it fits. Planning a milestone starts from its rows: each becomes part of a slice, or moves on with a reason. Delete a row once its work is done.
+
+| For | Work | From |
+| --- | --- | --- |
+| M3 | Sky ambient: moonlight and skylight on the terrain and on meshes, so the ground is not black before sunrise. Then revisit auto exposure's metering band (75th to 95th percentile), which stands in for it ([exposure.md](exposure.md#not-done)) | M2 slices 17 to 20 |
+| M3 | A test that measures aerial perspective on the terrain; today only the dawn goldens show it | M2 slice 19 |
+| M3 | The ground textures' seam along cube-face edges ([terrain-rendering.md](terrain-rendering.md#ground-textures)) | M2 slice 20 |
+| M3 | Terrain culling with GPU-driven culling and Hi-Z: frustum or horizon demotion in Detail Level selection, force-splitting neighbours, eviction from the Tile Pool by priority ([terrain-rendering.md](terrain-rendering.md#open-questions)) | M2 slices 13 and 15 |
+| M3 | Bloom, glare around the sun, local exposure, and scotopic vision (colour loss and blue shift at night, slow dark adaptation) | M2 slice 19 |
+| M4 | The sample's walking camera, with the character on spherical gravity: mouse look, settings for turn sensitivity and field of view, a critically damped follow of the ground's height | M2 slice 20 |
+| M4 | The sample's Time Warp: an on-screen readout, hold-to-warp as a setting, Scripted Runs that set the rate directly | M2 slice 20 |
+| M5 | An exposure per View, for splitscreen | M2 slice 19 |
+| M5 | Universe Time owned by the Authority; the dawn sample advances it on the Frame thread for now | M2 slice 20 |
+| M8 | A Debug View of the exposure histogram | M2 slice 19 |
+| M9 | Sky Objects without an Atmosphere, the moon's own Surface, planets in the sky, the moon's opposition surge, haze past 124 km | M2 slices 18 and 19 |
+| Any | The HDR checklist on a real HDR panel: M1's screens and M2's dawn scene, when a person has one at hand | M1, M2 slice 20 |
+
 ## Resources to study
 
 Outside projects a milestone looks at alongside its own research, for ideas and comparison. Code or data taken from one keeps its licence notice and is recorded in Credits and Provenance.
