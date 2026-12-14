@@ -31,6 +31,6 @@ Answers slice 4's "Research first" line: is meshoptimizer's simplifier determini
 
 ## Choices this drives
 
-- **Simplify:** `meshopt_simplifyWithAttributes` with `ErrorAbsolute`, normals weighted 0.25, each level from Level 0. When the error bound stops short of the budget the budget wins, then the sloppy simplifier if topology blocks it. The result reports meshoptimizer's error estimate.
+- **Simplify:** `meshopt_simplifyWithAttributes` with `ErrorAbsolute`, normals weighted 0.25, each level from Level 0. When the error bound stops short of the budget the budget wins, then the sloppy simplifier if topology blocks it. Each part runs alone on a compact copy of its vertices with its share of the budget: the sloppy pass keeps one vertex per grid cell across whatever it is given, so one call over all parts moved triangles onto another material's vertices. The result reports meshoptimizer's error estimate.
 - **Tangents:** `meshopt_generateTangents` with `meshopt_TangentCompatible`, so maps baked for MikkTSpace read right, then a weld that splits vertices whose corners differ. No C# port of MikkTSpace and no zlib notice: none of its code is used.
 - **Weld, Meshlets, vertex cache and fetch order:** meshoptimizer, as Cook's glTF importer does. Normals, UVs, merge, bend and twist are C# with `DetMath`, no fused multiply-add.

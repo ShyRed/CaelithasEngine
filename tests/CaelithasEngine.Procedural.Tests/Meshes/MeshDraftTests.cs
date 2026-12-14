@@ -91,13 +91,26 @@ public sealed class MeshDraftTests
     }
 
     [Fact]
-    public void Simplify_AnyMeshBudgetAndBound_KeepsTheBudgetAndRoughlyItsErrorEstimate()
+    public void Simplify_AnyMeshBudgetAndBound_KeepsTheBudgetPartsAndRoughlyItsErrorEstimate()
     {
-        Gen.Select(Gen.Int[3, 9], Gen.ULong, Gen.Double[0.02, 1], Gen.Float[0.001f, 0.1f], Gen.Bool).Sample((n, seed, share, bound, lockBorder) =>
+        Gen.Select(Gen.Int[3, 9], Gen.ULong, Gen.Double[0.005, 1], Gen.Float[0.001f, 0.1f], Gen.Bool, Gen.Bool).Sample((n, seed, share, bound, lockBorder, twoParts) =>
         {
-            var scratch = new GenScratch(4 << 20); // one each: CsCheck samples on several threads
-            var mesh = NoisySphere.Take(scratch, n, seed);
-            var simple = MeshDraft.Take(scratch, NoisySphere.Vertices(n), NoisySphere.Indices(n));
+            // Two parts are two overlapping spheres, coloured by their material slot; tiny budgets force the sloppy pass.
+            var scratch = new GenScratch(8 << 20); // one each: CsCheck samples on several threads
+            var mesh = NoisySphere.Take(scratch, n, seed, spare: NoisySphere.Vertices(n));
+            var simple = MeshDraft.Take(scratch, 2 * NoisySphere.Vertices(n), 2 * NoisySphere.Indices(n));
+            var firstSphere = mesh.VertexCount;
+            if (twoParts)
+            {
+                mesh.StartPart(1);
+                NoisySphere.Fill(ref mesh, n, seed + 1);
+            }
+
+            for (var v = 0; v < mesh.VertexCount; v++)
+            {
+                mesh.Vertices[v] = mesh.Vertices[v] with { Color = v < firstSphere ? 0u : 1u };
+            }
+
             mesh.Weld();
             mesh.Normals();
             var budget = (int)(mesh.Triangles * share);
@@ -107,6 +120,18 @@ public sealed class MeshDraftTests
             Assert.InRange(result.Triangles, 0, budget);
             Assert.Equal(result.Triangles, simple.Triangles);
             Assert.Equal(result.Error <= bound, result.WithinError);
+            if (simple.Triangles > 0)
+            {
+                // Every triangle stays in its own part, on its own part's vertices.
+                var level = simple.ToDetailLevel();
+                foreach (var submesh in level.Submeshes)
+                {
+                    for (var k = submesh.FirstIndex; k < submesh.FirstIndex + submesh.IndexCount; k++)
+                    {
+                        Assert.Equal(submesh.Material, level.Vertices[(int)level.Indices[(int)k]].Color);
+                    }
+                }
+            }
 
             // The reported error is meshoptimizer's quadric estimate, not a bound: over 12,000 samples the farthest source
             // vertex lay up to 1.8 times as far from the simplified surface. Within 2.5 times, it still ranks levels.

@@ -538,8 +538,9 @@ public ref struct MeshDraft
     /// short of the target, the target wins and the result says so. This draft is left as it is.
     /// </summary>
     /// <remarks>
-    /// Simplify each coarser level from Level 0, not from the level before, so errors do not add up. Parts keep their
-    /// materials; a part whose share of the target rounds to nothing may vanish.
+    /// Simplify each coarser level from Level 0, not from the level before, so errors do not add up. Each part is
+    /// simplified on its own, with a share of the budget by its triangles, and keeps its material and vertices; a part
+    /// whose share rounds to nothing vanishes.
     /// </remarks>
     /// <param name="destination">Another draft, emptied first, large enough for this one's vertices and indices.</param>
     /// <param name="maxTriangles">The budget; the result never has more.</param>
@@ -548,7 +549,7 @@ public ref struct MeshDraft
     /// <returns>What was achieved.</returns>
     /// <exception cref="ArgumentException">A vertex is shared by two parts.</exception>
     /// <exception cref="InvalidOperationException">The destination is too small.</exception>
-    public readonly unsafe SimplifyResult Simplify(ref MeshDraft destination, int maxTriangles, float maxError, bool lockBorder = false)
+    public readonly SimplifyResult Simplify(ref MeshDraft destination, int maxTriangles, float maxError, bool lockBorder = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxTriangles);
         if (!float.IsFinite(maxError) || maxError < 0)
@@ -556,17 +557,22 @@ public ref struct MeshDraft
             throw new ArgumentOutOfRangeException(nameof(maxError), maxError, "The error bound must be finite and not negative.");
         }
 
+        // Each part is simplified alone, from a compact copy of its vertices in their original order: the sloppy pass
+        // keeps one vertex per grid cell out of every vertex it is given, so one call over every part filed triangles
+        // under another part's material and vertices. The original order keeps a one-part result as it was.
         var offset = 0;
-        var vertexPart = Work<int>(ref offset, VertexCount);
+        var map = Work<int>(ref offset, VertexCount);
+        var placed = Work<int>(ref offset, VertexCount);
+        var local = Work<MeshFileVertex>(ref offset, VertexCount);
+        var localIndices = Work<uint>(ref offset, IndexCount);
         var result = Work<uint>(ref offset, IndexCount);
-        var remap = Work<int>(ref offset, VertexCount);
-        vertexPart.Fill(-1);
+        map.Fill(-1);
         for (var p = 0; p < _partCount; p++)
         {
             var (first, end) = PartRange(p);
             for (var k = first; k < end; k++)
             {
-                ref var owner = ref vertexPart[(int)_indices[k]];
+                ref var owner = ref map[(int)_indices[k]];
                 if (owner >= 0 && owner != p)
                 {
                     throw new ArgumentException($"Vertex {_indices[k]} is used by parts {owner} and {p}; give each part its own vertices before simplifying.");
@@ -576,73 +582,93 @@ public ref struct MeshDraft
             }
         }
 
-        var target = Math.Min(maxTriangles, Triangles) * 3L;
-        int count;
-        float error;
+        destination.Clear();
+        destination.EnsureVertices(VertexCount);
+        var target = (long)Math.Min(maxTriangles, Triangles);
+        var error = 0f;
+        for (var p = 0; p < _partCount; p++)
+        {
+            destination.StartPart(_parts[p].Material);
+            var (first, end) = PartRange(p);
+            var partTarget = target * ((end - first) / 3) / Math.Max(Triangles, 1) * 3;
+            if (partTarget == 0)
+            {
+                continue;
+            }
+
+            var vertexCount = 0;
+            for (var v = 0; v < VertexCount; v++)
+            {
+                if (map[v] == p)
+                {
+                    placed[v] = vertexCount;
+                    local[vertexCount++] = _vertices[v];
+                }
+            }
+
+            for (var k = first; k < end; k++)
+            {
+                localIndices[k - first] = (uint)placed[(int)_indices[k]];
+            }
+
+            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, out var achieved);
+            error = Math.Max(error, achieved);
+            if (destination.IndexCount + count > destination._indices.Length)
+            {
+                throw new InvalidOperationException($"The destination holds at most {destination._indices.Length} indices; more are needed.");
+            }
+
+            // Copy the part's triangles into the destination, its vertices in order of first use.
+            placed[..vertexCount].Fill(-1);
+            for (var k = 0; k < count; k++)
+            {
+                var source = (int)result[k];
+                if (placed[source] < 0)
+                {
+                    placed[source] = destination.VertexCount;
+                    destination._vertices[destination.VertexCount++] = local[source];
+                }
+
+                destination._indices[destination.IndexCount++] = (uint)placed[source];
+            }
+        }
+
+        return new SimplifyResult(destination.Triangles, error, error <= maxError);
+    }
+
+    // Simplifies one part's compact copy into result, at most target indices; returns the index count.
+    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, out float error)
+    {
         fixed (uint* to = result)
-        fixed (uint* from = _indices)
-        fixed (MeshFileVertex* v = _vertices)
+        fixed (uint* from = indices)
+        fixed (MeshFileVertex* v = vertices)
         {
             var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
             var weights = stackalloc float[3];
             weights[0] = weights[1] = weights[2] = NormalWeight;
             var options = SimplifyErrorAbsolute | (lockBorder ? SimplifyLockBorder : 0);
             float achieved;
-            count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, (float*)v + 3, stride, weights, 3, null, target, maxError, options, &achieved);
+            var count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, 3, null, target, maxError, options, &achieved);
             if (count > target)
             {
-                count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, (float*)v + 3, stride, weights, 3, null, target, float.MaxValue, options, &achieved);
+                count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, 3, null, target, float.MaxValue, options, &achieved);
             }
 
             if (count > target)
             {
                 // Topology (or a locked border) stops the collapses: the sloppy simplifier ignores it to meet the budget.
-                count = (int)(long)MeshOptimizer.SimplifySloppy((int*)to, (int*)from, IndexCount, (float*)v, VertexCount, stride, null, target, float.MaxValue, &achieved);
-                achieved *= MeshOptimizer.SimplifyScale((float*)v, VertexCount, stride);
+                count = (int)(long)MeshOptimizer.SimplifySloppy((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, null, target, float.MaxValue, &achieved);
+                achieved *= MeshOptimizer.SimplifyScale((float*)v, vertices.Length, stride);
             }
 
             if (count > target)
             {
-                throw new InvalidOperationException($"meshoptimizer could not bring {Triangles} triangles down to {maxTriangles}.");
+                throw new InvalidOperationException($"meshoptimizer could not bring {indices.Length / 3} triangles down to {target / 3}.");
             }
 
             error = achieved;
+            return count;
         }
-
-        // Copy into the destination part by part, vertices in order of first use.
-        destination.Clear();
-        destination.EnsureVertices(VertexCount);
-        if (count > destination._indices.Length)
-        {
-            throw new InvalidOperationException($"The destination holds at most {destination._indices.Length} indices; {count} are needed.");
-        }
-
-        remap.Fill(-1);
-        for (var p = 0; p < _partCount; p++)
-        {
-            destination.StartPart(_parts[p].Material);
-            for (var t = 0; t < count; t += 3)
-            {
-                if (vertexPart[(int)result[t]] != p)
-                {
-                    continue;
-                }
-
-                for (var corner = 0; corner < 3; corner++)
-                {
-                    var source = (int)result[t + corner];
-                    if (remap[source] < 0)
-                    {
-                        remap[source] = destination.VertexCount;
-                        destination._vertices[destination.VertexCount++] = _vertices[source];
-                    }
-
-                    destination._indices[destination.IndexCount++] = (uint)remap[source];
-                }
-            }
-        }
-
-        return new SimplifyResult(count / 3, error, error <= maxError);
     }
 
     /// <summary>
@@ -783,9 +809,12 @@ public ref struct MeshDraft
     }
 
     // The working memory the ops share, the most any of them takes: Tangents' corners and their tangents, or Weld's
-    // copy, or ToDetailLevel's copies and staged Meshlets (about 22 bytes an index), plus alignment.
+    // copy, or ToDetailLevel's copies and staged Meshlets (about 22 bytes an index), or Simplify's copy of a part,
+    // plus alignment.
     private static long WorkBytes(int maxVertices, int maxIndices, int maxParts) =>
-        Math.Max((88L * maxIndices) + (8L * maxVertices), (68L * maxVertices) + (28L * maxIndices) + (1400L * maxParts)) + (16L * Alignment) + 4096;
+        Math.Max(
+            Math.Max((88L * maxIndices) + (8L * maxVertices), (68L * maxVertices) + (28L * maxIndices) + (1400L * maxParts)),
+            (72L * maxVertices) + (8L * maxIndices)) + (16L * Alignment) + 4096;
 
     private readonly Span<T> Work<T>(ref int offset, int count)
         where T : unmanaged
