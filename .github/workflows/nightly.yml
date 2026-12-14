@@ -281,10 +281,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install glTF-Validator
         run: |
+          # The release publishes no digest: this one was recorded from its first CI download. A changed archive fails.
           version=2.0.0-dev.3.10
+          sha256=168eba887964125abe17ae97899b38d0b3cfd73c266c78424c194929ddcbc522
           curl -sSfL -o "$RUNNER_TEMP/validator.tar.xz" \
             "https://github.com/KhronosGroup/glTF-Validator/releases/download/$version/gltf_validator-$version-linux64.tar.xz"
-          sha256sum "$RUNNER_TEMP/validator.tar.xz"
+          echo "$sha256  $RUNNER_TEMP/validator.tar.xz" | sha256sum --check --strict
           mkdir -p "$RUNNER_TEMP/validator"
           tar -xJf "$RUNNER_TEMP/validator.tar.xz" -C "$RUNNER_TEMP/validator"
           echo "$RUNNER_TEMP/validator" >> "$GITHUB_PATH"
