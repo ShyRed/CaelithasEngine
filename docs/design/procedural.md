@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: Generator core built (M2), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core built (M2), the Generation Scheduler built (M3 slice 3), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 
@@ -17,7 +17,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Impostors | Generator describes, Renderer bakes on GPU (octahedral), result cached | Baking needs a GPU; Procedural stays headless |
 | Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
 | Caching | Asset Cache, content-addressed by Recipe hash ([assets.md](assets.md)) | Same key means same bytes |
-| Execution | `Generation` scheduler, nearest-first, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
+| Execution | `GenerationScheduler`, best priority first, merged by Recipe key, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
 | Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code | What you preview is what ships |
 
 ## Goals and non-goals
@@ -97,7 +97,7 @@ Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has 
 - Physics and gameplay values (collider shapes, gait, handling) are bit-exact on every machine so Replication can send a Recipe instead of the result.
 
 ### Execution
-Generator calls run on the `Generation` scheduler (below normal, nearest-first). Jobs carry a priority from distance and screen size, a cancellation token, and a per-frame result-integration budget (default 1 ms, applied on the owner thread). A request no longer needed is cancelled; a cancelled Generator returns at stage boundaries and publishes nothing. Duplicate requests merge. Cheap Generators run inline; anything over about 0.5 ms goes to a worker. Asset Cache hits skip generation.
+`GenerationScheduler` (Core) runs Generator calls on the `Generation` threads, below normal and best priority first; a priority comes from projected size, size over distance. Requests for one Recipe merge on its key: they share one run at the highest priority asked, and the last requester to withdraw cancels it, at the next stage edge or `ThrowIfCancelled` ([research](../research/generation-scheduler.md)). A run reads the Asset Cache first, on its thread, and a hit skips generation. Otherwise output is cached only after the Generator returns and only if nobody withdrew it, so a cancelled run publishes nothing and leaves no entry. The owner thread integrates output within a per-Frame budget (default 1 ms). Generators under about 0.5 ms may run inline at request, uncached. Surface Chunks keep `SurfaceChunkScheduler`: they reuse owner-held buffers and are never cached.
 
 ### Preview tool
 `tools/CaelithasEngine.Preview` is headless: `preview tree --recipe oak.json --seed 5 --out oak.png|oak.glb|oak.wav`, or `--seeds 0..999 --stats` for triangle counts, timings, size, audit failures and output hashes. It writes PNG (textures, software-raster turntables), glTF and WAV. The Editor's preview panel calls the same Generators and exporters. `--check` fails if checked-in outputs are stale.
