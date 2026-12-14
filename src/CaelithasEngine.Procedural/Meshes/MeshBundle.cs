@@ -1,0 +1,193 @@
+using System.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Physics;
+
+namespace CaelithasEngine.Procedural.Meshes;
+
+/// <summary>
+/// What every mesh Generator returns: four Detail Levels, bounds that hold all of them, an optional
+/// <see cref="ImpostorRequest"/> and the colliders (docs/design/procedural.md, "Detail Levels and Impostors").
+/// </summary>
+/// <remarks>
+/// Each level is in the Cooked Mesh layout, with Meshlets, so a generated mesh and an imported one take the same GPU
+/// path. The bounds are one box and sphere around every level, so a renderer fading between two levels culls both
+/// alike. Build the levels with <see cref="MeshDraft"/>.
+/// </remarks>
+/// <example>
+/// <code>
+/// var levels = new DetailLevel[4];
+/// var mesh = MeshDraft.Take(context.Scratch, maxVertices: 30_000, maxIndices: 60_000);
+/// // ... add triangles, then Weld, Normals and Tangents ...
+/// levels[0] = mesh.ToDetailLevel(switchScreenHeight: 0.5f);
+/// // ... Levels 1 to 3, such as mesh.Simplify(ref coarser, budgets.Of(1), maxError: 0.01f) ...
+/// return MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero));
+/// </code>
+/// </example>
+public sealed class MeshBundle
+{
+    /// <summary>How many Detail Levels a bundle has.</summary>
+    public const int LevelCount = 4;
+
+    private readonly DetailLevel[] _levels;
+
+    private MeshBundle(DetailLevel[] levels, Vector3 boundsMin, Vector3 boundsMax, Vector4 sphere, ImpostorRequest? impostor, PhysicsDescription physics)
+    {
+        _levels = levels;
+        BoundsMin = boundsMin;
+        BoundsMax = boundsMax;
+        Sphere = sphere;
+        Impostor = impostor;
+        Physics = physics;
+    }
+
+    /// <summary>Levels 0 to 3, finest first.</summary>
+    public ReadOnlySpan<DetailLevel> Levels => _levels;
+
+    /// <summary>The least corner of a box around every level.</summary>
+    public Vector3 BoundsMin { get; }
+
+    /// <summary>The greatest corner of a box around every level.</summary>
+    public Vector3 BoundsMax { get; }
+
+    /// <summary>A sphere around every level: centre in xyz, radius in w.</summary>
+    public Vector4 Sphere { get; }
+
+    /// <summary>The Impostor to bake after Level 3, or none: then Level 3 is the last.</summary>
+    public ImpostorRequest? Impostor { get; }
+
+    /// <summary>Mass and colliders.</summary>
+    public PhysicsDescription Physics { get; }
+
+    /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
+    /// <param name="levels">Four levels, finest first, with <see cref="DetailLevel.SwitchScreenHeight"/> falling from level to level.</param>
+    /// <param name="budgets">The Recipe's budgets; every level must keep to its own.</param>
+    /// <param name="physics">Mass and colliders.</param>
+    /// <param name="impostor">The Impostor to bake after Level 3, or none.</param>
+    /// <returns>The bundle.</returns>
+    /// <exception cref="ArgumentException">Not four levels, a level over its budget, or switch heights that rise.</exception>
+    public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null)
+    {
+        ArgumentNullException.ThrowIfNull(physics);
+        if (levels.Length != LevelCount)
+        {
+            throw new ArgumentException($"A mesh bundle has {LevelCount} Detail Levels, not {levels.Length}.", nameof(levels));
+        }
+
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (var i = 0; i < levels.Length; i++)
+        {
+            var level = levels[i] ?? throw new ArgumentException($"Detail Level {i} is missing.", nameof(levels));
+            if (level.Triangles > budgets.Of(i))
+            {
+                throw new ArgumentException($"Detail Level {i} has {level.Triangles} triangles, over its budget of {budgets.Of(i)}.", nameof(levels));
+            }
+
+            if (i > 0 && level.SwitchScreenHeight > levels[i - 1].SwitchScreenHeight)
+            {
+                throw new ArgumentException(
+                    $"Detail Level {i} switches at {level.SwitchScreenHeight} of the screen's height, above Level {i - 1}'s {levels[i - 1].SwitchScreenHeight}: each level must hand over at a smaller size than the one before.",
+                    nameof(levels));
+            }
+
+            min = new Vector3(Math.Min(min.X, level.BoundsMin.X), Math.Min(min.Y, level.BoundsMin.Y), Math.Min(min.Z, level.BoundsMin.Z));
+            max = new Vector3(Math.Max(max.X, level.BoundsMax.X), Math.Max(max.Y, level.BoundsMax.Y), Math.Max(max.Z, level.BoundsMax.Z));
+        }
+
+        // The sphere around the box: looser than the tightest, but it holds every level and costs nothing to fade.
+        var half = new Vector3((max.X - min.X) * 0.5f, (max.Y - min.Y) * 0.5f, (max.Z - min.Z) * 0.5f);
+        var radius = MathF.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z));
+        var sphere = new Vector4(min.X + half.X, min.Y + half.Y, min.Z + half.Z, radius);
+        return new MeshBundle(levels.ToArray(), min, max, sphere, impostor, physics);
+    }
+}
+
+/// <summary>
+/// One Detail Level of a <see cref="MeshBundle"/>: a mesh in the Cooked Mesh layout, with Submeshes and Meshlets, its
+/// cost, its error and when to switch to the next level. Made by <see cref="MeshDraft.ToDetailLevel"/>.
+/// </summary>
+public sealed class DetailLevel
+{
+    private readonly MeshFileVertex[] _vertices;
+    private readonly uint[] _indices;
+    private readonly MeshFileSubmesh[] _submeshes;
+    private readonly MeshFileMeshlet[] _meshlets;
+    private readonly uint[] _meshletVertices;
+    private readonly byte[] _meshletTriangles;
+
+    internal DetailLevel(
+        MeshFileVertex[] vertices,
+        uint[] indices,
+        MeshFileSubmesh[] submeshes,
+        MeshFileMeshlet[] meshlets,
+        uint[] meshletVertices,
+        byte[] meshletTriangles,
+        Vector3 boundsMin,
+        Vector3 boundsMax,
+        Vector4 sphere,
+        float error,
+        float switchScreenHeight)
+    {
+        _vertices = vertices;
+        _indices = indices;
+        _submeshes = submeshes;
+        _meshlets = meshlets;
+        _meshletVertices = meshletVertices;
+        _meshletTriangles = meshletTriangles;
+        BoundsMin = boundsMin;
+        BoundsMax = boundsMax;
+        Sphere = sphere;
+        Error = error;
+        SwitchScreenHeight = switchScreenHeight;
+    }
+
+    /// <summary>The vertices, in the Cooked Mesh layout.</summary>
+    public ReadOnlySpan<MeshFileVertex> Vertices => _vertices;
+
+    /// <summary>Three per triangle.</summary>
+    public ReadOnlySpan<uint> Indices => _indices;
+
+    /// <summary>The draws, one per material slot; <see cref="MeshFileSubmesh.Material"/> is the Generator's slot.</summary>
+    public ReadOnlySpan<MeshFileSubmesh> Submeshes => _submeshes;
+
+    /// <summary>The Meshlets.</summary>
+    public ReadOnlySpan<MeshFileMeshlet> Meshlets => _meshlets;
+
+    /// <summary>The Meshlets' vertex numbers.</summary>
+    public ReadOnlySpan<uint> MeshletVertices => _meshletVertices;
+
+    /// <summary>The Meshlets' triangles, three local vertex numbers each, padded to four bytes per Meshlet.</summary>
+    public ReadOnlySpan<byte> MeshletTriangles => _meshletTriangles;
+
+    /// <summary>The least corner of its box.</summary>
+    public Vector3 BoundsMin { get; }
+
+    /// <summary>The greatest corner of its box.</summary>
+    public Vector3 BoundsMax { get; }
+
+    /// <summary>Its bounding sphere: centre in xyz, radius in w.</summary>
+    public Vector4 Sphere { get; }
+
+    /// <summary>Its cost: the triangles it draws.</summary>
+    public int Triangles => _indices.Length / 3;
+
+    /// <summary>How far, in metres, it strays from Level 0, as the simplifier measured it; zero for Level 0 and for levels built by rule.</summary>
+    public float Error { get; }
+
+    /// <summary>
+    /// The switch-distance hint: this level is drawn while the bundle's sphere spans at least this share of the
+    /// viewport's height, and the next level (or the Impostor, after Level 3) below it. Zero: never switch away.
+    /// </summary>
+    /// <remarks>
+    /// A share rather than a distance, so it holds for any field of view and resolution. For a next level that strays
+    /// by <c>e</c> metres from a bundle <c>d</c> metres across to stay under <c>p</c> pixels on a screen <c>h</c>
+    /// pixels tall, switch at <c>p · d / (e · h)</c>.
+    /// </remarks>
+    public float SwitchScreenHeight { get; }
+
+    /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>.</summary>
+    /// <param name="materials">One material per slot its Submeshes name.</param>
+    /// <returns>The content, which borrows this level's arrays.</returns>
+    public MeshFileContent ToMeshFileContent(ReadOnlySpan<MeshFileMaterial> materials) => new(
+        _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, materials, [], [], BoundsMin, BoundsMax, Sphere);
+}

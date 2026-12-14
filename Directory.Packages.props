@@ -34,7 +34,8 @@
     <PackageVersion Include="Ahwoo.BRUTAL.Ktx" Version="2026.10.2" />
     <PackageVersion Include="Ahwoo.BRUTAL.Stb" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.Gltf" Version="2026.10.3" />
-    <!-- Cooked meshes depend on this native build: a bump bumps GltfImporter.Version (docs/design/asset-cook.md). -->
+    <!-- Cooked meshes and mesh bundles depend on this native build: a bump bumps GltfImporter.Version (docs/design/asset-cook.md)
+         and every mesh Generator's Version, with new golden hashes (docs/research/mesh-ops.md). -->
     <PackageVersion Include="Ahwoo.BRUTAL.MeshOptimizer" Version="2026.10.2" />
     <PackageVersion Include="Ahwoo.BRUTAL.OpenAl" Version="2026.10.3" />
     <PackageVersion Include="Ahwoo.BRUTAL.RakNet" Version="2026.10.3" />

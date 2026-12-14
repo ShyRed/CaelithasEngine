@@ -142,6 +142,10 @@ _Avoid_: quality level, LOD (in prose; fine in code)
 A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
 _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 
+**Mesh Bundle**:
+What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
+_Avoid_: LOD set, model, prefab
+
 **fBm**:
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
 _Avoid_: fractal noise, octave noise
@@ -159,7 +163,7 @@ The low-frequency noise layer of a terrain Surface that decides where land and s
 _Avoid_: landmass map, macro noise
 
 **Generation Scheduler**:
-The engine-owned threads that run Generator work below normal priority, nearest first and cancellable, and return results for Integration. Surface Chunks have their own (`SurfaceChunkScheduler`).
+The engine-owned threads that run Generator work below normal priority, best priority first and cancellable, merge requests for one Recipe into one run, serve output an earlier run stored in the Asset Cache, and return results for Integration (`GenerationScheduler`). Surface Chunks have their own (`SurfaceChunkScheduler`).
 _Avoid_: job system, worker pool
 
 **Integration**:

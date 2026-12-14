@@ -23,6 +23,17 @@
       "source": "https://github.com/markjarzynski/PCG3D",
       "packages": {},
       "files": ["CaelithasEngine.Procedural/PCG3D-LICENSE.txt"]
+    },
+    {
+      "title": "meshoptimizer",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2016-2026 Arseny Kapoulkine",
+      "source": "https://github.com/zeux/meshoptimizer",
+      "packages": { "Ahwoo.BRUTAL.MeshOptimizer": "2026.10.2", "Ahwoo.BRUTAL.MeshOptimizer.Native": "2026.10.2" },
+      "files": [
+        "Ahwoo.BRUTAL.MeshOptimizer.Native/LICENSES/BRUTAL-MESHOPTIMIZER-THIRD-PARTY-NOTICES.txt",
+        "Ahwoo.BRUTAL.MeshOptimizer/LICENSES/BRUTAL-MESHOPTIMIZER-THIRD-PARTY-NOTICES.txt"
+      ]
     }
   ]
 }

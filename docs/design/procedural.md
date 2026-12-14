@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: Generator core built (M2), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core built (M2), the Generation Scheduler built (M3 slice 3), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 
@@ -17,7 +17,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Impostors | Generator describes, Renderer bakes on GPU (octahedral), result cached | Baking needs a GPU; Procedural stays headless |
 | Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
 | Caching | Asset Cache, content-addressed by Recipe hash ([assets.md](assets.md)) | Same key means same bytes |
-| Execution | `Generation` scheduler, nearest-first, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
+| Execution | `GenerationScheduler`, best priority first, merged by Recipe key, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
 | Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code | What you preview is what ships |
 
 ## Goals and non-goals
@@ -47,40 +47,22 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 
 ### Building blocks
 - **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient, fBm, ridged, domain warp and Worley F1/F2, each also periodic, are built; simplex waits for a Recipe. Counter-based (`pcg3d`/`pcg4d`), exact maths. A Slang copy runs on the GPU, checked by the **Float Twin** and the **Parity Probe** ([terrain.md](terrain.md#noise)); a test compares its constants with `NoiseConstants` bit for bit.
-- **SDF and mesh ops**: primitives, smooth union/subtract, marching or dual contouring to mesh, plus weld, normals, tangents, UVs, bend and twist, merge, simplify (BRUTAL's MeshOptimizer, run in a pure wrapper).
+- **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus `MeshDraft`'s pure ops on meshoptimizer: weld, normals, tangents, UVs, merge, bend, twist, simplify ([mesh-ops.md](../research/mesh-ops.md)).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
 - **Scatter**: see below.
 
 ### Scatter
-Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope and biome masks. It is order-independent and pulled: a tile reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
-
-- **CPU Scatter is authoritative** for anything with collision or gameplay meaning (trees, rocks, bushes that block, harvestables). Rendering draws those instances from the CPU result, uploaded per Surface Chunk ([rendering.md](rendering.md)).
-- **GPU Scatter is for visual-only instances** (grass, flowers, small debris, ground cover). It uses the same integer hash, so it is stable, but never feeds gameplay. Where it must match the CPU (grass suppressed under trees), a parity probe checks.
-
-**Spike result (M3 slice 1b):** placement per Surface Chunk in compute with `Seed.At` in 64-bit integers and only `precise` float adds and multiplies gave its C# twin's bits for every candidate compared (RTX 5090, lavapipe), so the parity probe can demand equality and GPU grass can recompute the CPU's trees. On the 5090 it took 0.05 ms per 1M candidates; culling into indirect draws per species and Detail Level stayed under 0.03 ms at 10M. Instances take 16 B relative to their chunk, under a hi/lo chunk offset. Drawing dominates: a forest walk of 0.82M instances drew 11.3M proxy triangles in 0.78 ms, about 5.5 ms on an RTX 4060, without shadows, leaf cards or wind. Details: [gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14).
+Blue-noise placement by hash-priority thinning; the CPU result is authoritative, the GPU places visual-only instances. Design and spike result: [procedural-content.md](procedural-content.md#scatter).
 
 ### Terrain Generator
 `TerrainSurface` is the rocky `ISurface`, made by `TerrainGenerator` from a `TerrainRecipe`. Its noise, heights, normals, bounds, Surface Chunks, Generation and the later stages (plates, erosion, rivers, biomes, the body map) are in [terrain.md](terrain.md).
 
 ### Detail Levels and Impostors
-The contract every mesh Generator honours:
-
-| Level | Purpose | Default triangle budget (tree) |
-| --- | --- | --- |
-| 0 | Hero, close up, full leaf cards | 20 000 |
-| 1 | Mid | 6 000 |
-| 2 | Far mesh | 1 500 |
-| 3 | Shadow and last mesh | 300 |
-| Impostor | Request for the renderer to bake | 0 (two triangles per instance) |
-
-- Levels are produced together from one skeleton or SDF, so silhouettes and bounds agree; bounding volumes, per-level cost and a switch-distance hint (from projected size) ship with the bundle. The budgets are defaults per Generator kind and part of the Recipe (`DetailBudgets`).
-- A **low-poly variant** is a Recipe option (`LowPoly`) that shifts budgets down and flat-shades.
-- Hand-off: the bundle includes an `ImpostorRequest` (octahedral grid size, default 12x12 views, hemi-octahedral for ground-bound content, channels albedo, normal, depth, AO, bounds and pivot). The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
-- Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
+Every mesh Generator returns a Mesh Bundle with four Detail Levels and an Impostor request. Budgets, hand-off and spike result: [procedural-content.md](procedural-content.md#detail-levels-and-impostors).
 
 ### Materials and textures
-A material Generator emits PBR maps: albedo, normal, roughness, metallic, AO and height (for parallax occlusion mapping), at a resolution Detail Level (default 1024, 512, 256, 64), tileable. Maps are authored linear and block-compressed outside the Generator, so output hashes stay exact: at cook time with BC7/BC5 (BasisU only for cooked Assets), and for textures generated at run time by a GPU compute BC7/BC5 encoder (to verify; quality and licence), its output cached in the Asset Cache. Materials are shading-preset neutral ([rendering.md](rendering.md)). 
+Material Generators emit tileable PBR maps at resolution Detail Levels: [procedural-content.md](procedural-content.md#materials-and-textures).
 
 ### Sounds and music
 Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has no audio device.
@@ -97,7 +79,7 @@ Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has 
 - Physics and gameplay values (collider shapes, gait, handling) are bit-exact on every machine so Replication can send a Recipe instead of the result.
 
 ### Execution
-Generator calls run on the `Generation` scheduler (below normal, nearest-first). Jobs carry a priority from distance and screen size, a cancellation token, and a per-frame result-integration budget (default 1 ms, applied on the owner thread). A request no longer needed is cancelled; a cancelled Generator returns at stage boundaries and publishes nothing. Duplicate requests merge. Cheap Generators run inline; anything over about 0.5 ms goes to a worker. Asset Cache hits skip generation.
+`GenerationScheduler` (Core) runs Generators on the `Generation` threads, below normal, best priority first (projected size: size over distance). Requests for one Recipe merge on its key into one run at the highest priority asked; the last requester to withdraw cancels it ([research](../research/generation-scheduler.md)). A run reads the Asset Cache first, on its thread; a hit skips generation. Output is cached only after the Generator returns and only if nobody withdrew it, so a cancelled run leaves no entry. Integration on the owner thread has a per-Frame budget (default 1 ms). Generators under about 0.5 ms may run inline, uncached. Surface Chunks keep `SurfaceChunkScheduler`: owner-held buffers, never cached.
 
 ### Preview tool
 `tools/CaelithasEngine.Preview` is headless: `preview tree --recipe oak.json --seed 5 --out oak.png|oak.glb|oak.wav`, or `--seeds 0..999 --stats` for triangle counts, timings, size, audit failures and output hashes. It writes PNG (textures, software-raster turntables), glTF and WAV. The Editor's preview panel calls the same Generators and exporters. `--check` fails if checked-in outputs are stale.
@@ -131,7 +113,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Open questions
 
-- Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range? (spike)
+- ~~Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range?~~ It holds, so no billboard cloud: mesh Levels cover mid range (M3 slice 1a).
 - Should texture graphs run on GPU compute for editor speed while CPU stays the reference? (parity cost)
 - Body map resolution versus erosion cost per body, and how far GPU erosion detail can go before it disagrees visibly with collision.
 

@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. [calc] = our arithmetic, [A] = analysis.
 
-Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Levels** from one skeleton, wind weights in vertex data, colliders, cost, and the Recipe and bundle fields. Settled elsewhere: the level table in [procedural.md](../design/procedural.md#detail-levels-and-impostors); vegetation survey in [rendering.md](rendering.md) section 3. **Impostor** baking and GPU **Scatter** are out of scope.
+Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Levels** from one skeleton, wind weights in vertex data, colliders, cost, and the Recipe and bundle fields. Settled elsewhere: the level table in [procedural.md](../design/procedural-content.md#detail-levels-and-impostors); vegetation survey in [rendering.md](rendering.md) section 3. **Impostor** baking and GPU **Scatter** are out of scope.
 
 ## 1. ProcThreeTree (reference)
 
@@ -42,6 +42,7 @@ Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Leve
 - [A] Per limb: rings at a spacing set by curvature and radius, `sides` per level, frames by parallel transport from the parent's frame. Children start inside the parent tube with a collar ring, no boolean join.
 - [A] Bark UVs: `u` = angle times an integer repeat count chosen once per limb from its base radius (no shear along the limb); `v` = metres along the limb divided by the tile height; a duplicated seam vertex. 
 - [A] Leaves: cards (two triangles) grouped in clusters on twigs, size and count from the leaf-area target, not per-level hand tuning. Leaves are a separate submesh because they are alpha-tested and the bark is not.
+- [A] Tangents: `MeshDraft.Tangents` (slice 4) uses meshoptimizer's MikkTSpace-compatible generator and splits the seam vertex itself; see [mesh-ops.md](mesh-ops.md) section 3.
 
 ## 4. Detail Levels from one skeleton
 
