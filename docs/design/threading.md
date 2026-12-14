@@ -1,6 +1,6 @@
 # Threading
 
-Status: `JobGraph`, the `Simulation` and `Frame` schedulers, and the Authority thread with its Tick loop are built (M0 slices 4 to 7); the `Streaming` scheduler is built (M1, priorities in M2 slice 7) · Package: `CaelithasEngine.Core`
+Status: `JobGraph`, the `Simulation` and `Frame` schedulers, and the Authority thread with its Tick loop are built (M0 slices 4 to 7); the `Streaming` scheduler is built (M1, priorities in M2 slice 7); the `Generation` schedulers are built (Surface Chunks in M2, Generators in M3 slice 3) · Package: `CaelithasEngine.Core`
 
 Which thread owns what, which schedulers run jobs, and what happens in each Frame and Tick. Split out of [architecture.md](architecture.md). The host that creates the schedulers is in [app-host.md](app-host.md).
 
@@ -18,7 +18,7 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 | --- | --- | --- |
 | `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
 | `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
-| `Generation` | Generators and Surface chunks | Below normal, nearest-first, pauses when the Authority falls behind |
+| `Generation` | Generators (`GenerationScheduler`) and Surface Chunks (`SurfaceChunkScheduler`), each on its own threads | Below normal, best priority first, pauses when the Authority falls behind (not yet built) |
 | `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes | Below normal, I/O-bound, best priority first within a byte budget |
 | `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
 | `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |

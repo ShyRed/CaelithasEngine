@@ -73,6 +73,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
 | [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; Detail Levels from one skeleton, wind data, colliders, grass blades |
 | [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |
+| [generation-scheduler.md](generation-scheduler.md) | How Unreal's DDC, Houdini and PDG, Godot and Unity merge duplicate requests, cancel them and avoid partial cache entries; one scheduler or two |
 | [gpu-driven-culling.md](gpu-driven-culling.md) | Two-pass Hi-Z as shipped, MIN reduction under reversed Z, indirect draw layout, Detail Level fades, culling terrain Nodes |
 | [gpu-noise.md](gpu-noise.md) | Integer hashes on both sides, float parity on GPUs, `NoContraction` in Slang, the parity probe and its tolerance |
 | [gpu-scatter.md](gpu-scatter.md) | GPU placement in shipped games, GPU-driven culling and compaction, indirect count draws, and the slice 1b spike's measurements |

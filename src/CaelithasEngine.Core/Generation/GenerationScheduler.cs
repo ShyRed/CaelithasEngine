@@ -1,0 +1,309 @@
+using System.Buffers;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace CaelithasEngine.Core.Generation;
+
+/// <summary>Takes a Generator's finished output on the owner thread, such as a renderer that uploads a mesh.</summary>
+/// <typeparam name="TRecipe">The Generator's Recipe.</typeparam>
+/// <typeparam name="TOutput">The Generator's output.</typeparam>
+public interface IGenerationSink<TRecipe, TOutput>
+    where TRecipe : IRecipe
+{
+    /// <summary>Takes in the output of one requested Recipe, once, however many requesters shared it.</summary>
+    /// <param name="key">The Recipe's key, as in the requests' <see cref="GenerationRequest.Key"/>.</param>
+    /// <param name="recipe">The Recipe.</param>
+    /// <param name="output">What the Generator produced, or what an earlier run stored in the Asset Cache.</param>
+    void Integrate(UInt128 key, in TRecipe recipe, TOutput output);
+}
+
+/// <summary>Turns a Generator's output into bytes for the Asset Cache and back.</summary>
+/// <remarks>
+/// <see cref="Read"/> of what <see cref="Write"/> wrote must give output equal to the original. Change the byte layout
+/// only with a Generator <see cref="Generator{TRecipe,TOutput}.Version"/> bump, which changes every key. Both run on
+/// Generation threads.
+/// </remarks>
+/// <typeparam name="TOutput">The Generator's output.</typeparam>
+public interface IOutputCodec<TOutput>
+{
+    /// <summary>Writes <paramref name="output"/> as bytes.</summary>
+    void Write(TOutput output, IBufferWriter<byte> writer);
+
+    /// <summary>Reads output back from what <see cref="Write"/> wrote.</summary>
+    TOutput Read(ReadOnlySpan<byte> bytes);
+}
+
+/// <summary>How a <see cref="GenerationScheduler"/> runs.</summary>
+public sealed record GenerationOptions
+{
+    /// <summary>Generation threads, each running one Generator at a time.</summary>
+    public int Threads { get; init; } = 2;
+
+    /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
+    public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>Scratch memory per Generation thread (<see cref="GenScratch"/>): one call's memory budget. Default 16 MiB.</summary>
+    public int ScratchBytes { get; init; } = 16 << 20;
+
+    /// <summary>Owner-thread time one <see cref="GenerationScheduler.Integrate"/> may spend; above zero. The first
+    /// output of a call always fits.</summary>
+    public TimeSpan IntegrationBudget { get; init; } = TimeSpan.FromMilliseconds(1);
+}
+
+/// <summary>
+/// The Generation Scheduler: runs Generators on below-normal threads, best priority first, merges requests for one
+/// Recipe, serves output from the Asset Cache when an earlier run stored it, and hands output to the owner thread within
+/// a per-Frame budget. A withdrawn request is never integrated and never cached.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="Add{TRecipe,TOutput}"/> gives a <see cref="GeneratorRequests{TRecipe,TOutput}"/> per Generator; all of
+/// them share the scheduler's threads and one priority order. Each request runs as two stages on a Generation thread:
+/// read the Asset Cache, then generate and write the cache, and a withdrawn request stops at the edge between them or at
+/// the Generator's next <see cref="GenContext.ThrowIfCancelled"/>. The cache entry is written only after the Generator
+/// returns and only if nobody withdrew the request, through the cache's temporary file and rename, so a cancelled run
+/// leaves no entry, partial or whole. A withdrawal that lands after that check leaves a complete, valid entry.
+/// </para>
+/// <para>
+/// Owner thread: <see cref="Integrate"/>, <see cref="Add{TRecipe,TOutput}"/> and every <c>GeneratorRequests</c> member belong to one
+/// thread, typically the render thread. Requesting, raising, withdrawing and integrating allocate nothing once the
+/// requests in flight have been as many before. Surface Chunks run on their own scheduler (<c>SurfaceChunkScheduler</c>
+/// in Universe), because they reuse buffers the owner hands back and are never cached.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// using var generation = new GenerationScheduler(cache: game.Assets.Cache);
+/// var trees = generation.Add(new TreeGenerator(), treeUploader, TreeBundleCodec.Instance);
+///
+/// trees.Request(oak, priority: (float)(oak.Height / distance), out var request); // nearer and larger first
+/// trees.Withdraw(request);                                                   // the chunk that wanted it unloaded
+/// generation.Integrate();                                                    // once a Frame, at most 1 ms
+/// </code>
+/// </example>
+public sealed partial class GenerationScheduler : IDisposable
+{
+    private readonly StreamingScheduler _threads;
+    private readonly TimeProvider _time;
+    private readonly long _budgetTicks;
+    private readonly int _scratchBytes;
+    private readonly Lock _scratchGate = new();
+    private readonly Stack<GenWorkspace> _workspaces = new();
+    private readonly List<GenerationJob> _inline = [];
+    private readonly List<GenerationJob.IRequests> _generators = [];
+    private GenScratch? _ownerScratch;
+    private bool _disposed;
+
+    /// <summary>Starts the Generation threads.</summary>
+    /// <param name="options">Threads, scratch memory and the integration budget; the defaults when null.</param>
+    /// <param name="cache">Stores the output of Generators added with a codec; nothing is cached when null.</param>
+    /// <param name="time">Measures the integration budget; the system clock when null.</param>
+    /// <param name="logger">Hears of Generators that throw; nobody when null.</param>
+    /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, or a budget of zero or less.</exception>
+    public GenerationScheduler(GenerationOptions? options = null, AssetCache? cache = null, TimeProvider? time = null, ILogger? logger = null)
+    {
+        options ??= new GenerationOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.ScratchBytes);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.IntegrationBudget, TimeSpan.Zero);
+        Cache = cache;
+        Logger = logger ?? NullLogger.Instance;
+        _time = time ?? TimeProvider.System;
+        _budgetTicks = (long)(options.IntegrationBudget.TotalSeconds * _time.TimestampFrequency);
+        _scratchBytes = options.ScratchBytes;
+        _threads = new StreamingScheduler(
+            new StreamingOptions { Threads = options.Threads, Priority = options.Priority, ThreadName = "Generation" });
+    }
+
+    /// <summary>What the Generation threads hold now: queued, running, and finished but not yet integrated.</summary>
+    public StreamingStats Stats => _threads.Stats;
+
+    internal AssetCache? Cache { get; }
+
+    internal ILogger Logger { get; }
+
+    internal StreamingScheduler Threads => _threads;
+
+    /// <summary>The Asset Cache key a Generator's output for the Recipe with <paramref name="key"/> is stored under.</summary>
+    /// <remarks>Section <see cref="AssetCacheSection.Generated"/>, the Generator's id and version as producer, and
+    /// <paramref name="key"/> as the hash.</remarks>
+    public static AssetCacheKey CacheKey<TRecipe, TOutput>(Generator<TRecipe, TOutput> generator, UInt128 key)
+        where TRecipe : IRecipe
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        return new AssetCacheKey(AssetCacheSection.Generated, generator.Id, generator.Version, key);
+    }
+
+    /// <summary>Takes requests for <paramref name="generator"/>, whose output goes to <paramref name="sink"/>.</summary>
+    /// <param name="generator">The Generator.</param>
+    /// <param name="sink">Takes the output on the owner thread.</param>
+    /// <param name="codec">Stores the output in the Asset Cache; not cached when null.</param>
+    /// <param name="inline">Runs the Generator inside <see cref="GeneratorRequests{TRecipe,TOutput}.Request"/> on the
+    /// owner thread, for Generators cheaper than about 0.5 ms; the output still waits for <see cref="Integrate"/>.</param>
+    /// <exception cref="ArgumentException">Inline with a codec: the owner thread never reads or writes the
+    /// cache.</exception>
+    /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
+    public GeneratorRequests<TRecipe, TOutput> Add<TRecipe, TOutput>(
+        Generator<TRecipe, TOutput> generator, IGenerationSink<TRecipe, TOutput> sink, IOutputCodec<TOutput>? codec = null, bool inline = false)
+        where TRecipe : IRecipe
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        ArgumentNullException.ThrowIfNull(sink);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (inline && codec is not null)
+        {
+            throw new ArgumentException(
+                "An inline Generator runs on the owner thread, which never touches the disk: give it no codec, or run it on the Generation threads.",
+                nameof(codec));
+        }
+
+        if (inline)
+        {
+            _ownerScratch ??= new GenScratch(_scratchBytes);
+        }
+
+        var requests = new GeneratorRequests<TRecipe, TOutput>(this, generator, sink, codec, inline);
+        _generators.Add(requests);
+        return requests;
+    }
+
+    /// <summary>Hands finished output to the sinks, until the integration budget is spent: inline output first, in the
+    /// order requested, then the Generation threads' output in the order it finished.</summary>
+    /// <returns>How many outputs the sinks took. A failed Generator is logged and not counted.</returns>
+    /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
+    [HotPath]
+    public int Integrate()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var start = _time.GetTimestamp();
+        var integrated = 0;
+        var taken = 0;
+
+        // Failures count against the budget too: logging one is not free.
+        while ((taken == 0 || _time.GetTimestamp() - start < _budgetTicks) && TryTake(out var request, out var job, out var threaded))
+        {
+            taken++;
+            try
+            {
+                if (job.Deliver())
+                {
+                    integrated++;
+                }
+            }
+            finally
+            {
+                if (threaded)
+                {
+                    _threads.Release(request);
+                }
+
+                job.Recycle();
+            }
+        }
+
+        return integrated;
+    }
+
+    /// <summary>Withdraws every request, then stops the Generation threads once their runs end.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (var requests in _generators)
+        {
+            requests.WithdrawAll();
+        }
+
+        _inline.Clear();
+        _threads.Dispose();
+    }
+
+    internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    internal GenScratch OwnerScratch => _ownerScratch!;
+
+    internal void AddInline(GenerationJob job) => _inline.Add(job);
+
+    internal void RemoveInline(GenerationJob job) => _inline.Remove(job);
+
+    // At most one per Generation thread is taken at once, so there are never more workspaces than threads, and each
+    // keeps only its own largest cache entry's bytes.
+    internal GenWorkspace RentWorkspace()
+    {
+        lock (_scratchGate)
+        {
+            if (_workspaces.TryPop(out var workspace))
+            {
+                return workspace;
+            }
+        }
+
+        return new GenWorkspace(new GenScratch(_scratchBytes), new ArrayBufferWriter<byte>());
+    }
+
+    internal void ReturnWorkspace(GenWorkspace workspace)
+    {
+        lock (_scratchGate)
+        {
+            _workspaces.Push(workspace);
+        }
+    }
+
+    [LoggerMessage(1, LogLevel.Error, "The Generator {Generator} failed for the Recipe {Key}; it is not run again until withdrawn")]
+    internal static partial void LogFailed(ILogger logger, Exception exception, string generator, string key);
+
+    private bool TryTake(out StreamingRequest request, out GenerationJob job, out bool threaded)
+    {
+        // Inline output is ready first, in the order requested: it was generated when it was requested.
+        if (_inline.Count > 0)
+        {
+            job = _inline[0];
+            _inline.RemoveAt(0);
+            request = default;
+            threaded = false;
+            return true;
+        }
+
+        threaded = true;
+        if (_threads.TryTakeFinished(out request, out var work))
+        {
+            job = (GenerationJob)work;
+            return true;
+        }
+
+        job = null!;
+        return false;
+    }
+}
+
+/// <summary>What one Generation thread uses for a run: scratch memory and the buffer a cache entry is encoded into.</summary>
+internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes);
+
+/// <summary>One request's run, owned by its Generator's requests and reused once it ends.</summary>
+internal abstract class GenerationJob : IStreamingWork
+{
+    /// <summary>What the scheduler needs of a Generator's requests it does not know the types of.</summary>
+    internal interface IRequests
+    {
+        void WithdrawAll();
+    }
+
+    public abstract void Read();
+
+    public abstract void Decode();
+
+    public abstract void Cancelled();
+
+    /// <summary>Gives the output to the sink, or records the failure, on the owner thread.</summary>
+    /// <returns>Whether the sink took output.</returns>
+    public abstract bool Deliver();
+
+    /// <summary>Returns the job to its free list, on the owner thread.</summary>
+    public abstract void Recycle();
+}
