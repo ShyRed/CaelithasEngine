@@ -1,7 +1,10 @@
+using System.Numerics;
 using CaelithasEngine.Cook;
 using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Meshes;
 
 namespace CaelithasEngine.Preview.Tests;
 
@@ -51,5 +54,23 @@ public sealed class PreviewOutputTests
         Assert.True(MeshFile.TryRead(mesh, out var header, out var problem), problem);
         Assert.Equal(levels.ToArray().Sum(l => l.Indices.Length), header.IndexCount);
         Assert.Equal(3, imported.Assets.Count(a => a.Name.Value.EndsWith(".ktx2", StringComparison.Ordinal)));
+    }
+
+    // Colour 0 (alpha 0) means "no colour". glTF multiplies COLOR_0 into the base colour, so a GLB of an uncoloured
+    // mesh leaves it out: written as zeros, the mesh would show black, or be cut away under alpha MASK.
+    [Fact]
+    public void Glb_OfAnUncolouredMesh_HasNoVertexColours()
+    {
+        var draft = MeshDraft.Take(new GenScratch(1 << 16), 3, 3);
+        draft.AddVertex(new MeshFileVertex(Vector3.Zero, Vector3.UnitY, Vector4.Zero, Vector2.Zero, Vector2.Zero, 0, 0));
+        draft.AddVertex(new MeshFileVertex(Vector3.UnitX, Vector3.UnitY, Vector4.Zero, Vector2.Zero, Vector2.Zero, 0, 0));
+        draft.AddVertex(new MeshFileVertex(Vector3.UnitZ, Vector3.UnitY, Vector4.Zero, Vector2.Zero, Vector2.Zero, 0, 0));
+        draft.AddTriangle(0, 2, 1);
+        var level = draft.ToDetailLevel();
+        var mesh = MeshBundle.Create([level, level, level, level], DetailBudgets.Rock, PhysicsDescription.None);
+
+        var document = GltfDocument.Read(GlbWriter.Write(mesh, null), _ => throw new InvalidOperationException("A GLB has no external buffers."));
+
+        Assert.All(document.Root.Meshes!, m => Assert.DoesNotContain("COLOR_0", m.Primitives!.Single().Attributes!.Keys));
     }
 }

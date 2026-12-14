@@ -141,6 +141,7 @@ internal static class GlbWriter
         var normals = new float[count * 3];
         var uvs = new float[count * 2];
         var colours = new uint[count];
+        var coloured = false;
         float[] min = [float.MaxValue, float.MaxValue, float.MaxValue], max = [float.MinValue, float.MinValue, float.MinValue];
         for (var i = 0; i < count; i++)
         {
@@ -153,7 +154,9 @@ internal static class GlbWriter
             normals[(i * 3) + 2] = v.Normal.Z;
             uvs[i * 2] = v.TexCoord0.X;
             uvs[(i * 2) + 1] = v.TexCoord0.Y;
-            colours[i] = v.Color;
+            // A vertex with alpha 0 has no colour: opaque white leaves the base colour as it is (MeshFileVertex.Color).
+            colours[i] = (v.Color >> 24) == 0 ? uint.MaxValue : v.Color;
+            coloured |= (v.Color >> 24) != 0;
             for (var c = 0; c < 3; c++)
             {
                 min[c] = Math.Min(min[c], positions[(i * 3) + c]);
@@ -164,7 +167,9 @@ internal static class GlbWriter
         var position = Accessor(accessors, View(bin, views, MemoryMarshal.AsBytes<float>(positions), ArrayBuffer), Float, count, "VEC3", false, min, max);
         var normal = Accessor(accessors, View(bin, views, MemoryMarshal.AsBytes<float>(normals), ArrayBuffer), Float, count, "VEC3", false);
         var uv = Accessor(accessors, View(bin, views, MemoryMarshal.AsBytes<float>(uvs), ArrayBuffer), Float, count, "VEC2", false);
-        var colour = Accessor(accessors, View(bin, views, MemoryMarshal.AsBytes<uint>(colours), ArrayBuffer), UnsignedByte, count, "VEC4", true);
+        // Alpha 0 on every vertex means "no colour", as in Turntable: glTF multiplies COLOR_0 into the base colour,
+        // so writing it would turn the mesh black, or cut it away under MASK.
+        var colour = coloured ? Accessor(accessors, View(bin, views, MemoryMarshal.AsBytes<uint>(colours), ArrayBuffer), UnsignedByte, count, "VEC4", true) : -1;
 
         writer.WriteStartObject();
         writer.WriteStartArray("primitives"u8);
@@ -195,7 +200,11 @@ internal static class GlbWriter
             writer.WriteNumber("POSITION"u8, position);
             writer.WriteNumber("NORMAL"u8, normal);
             writer.WriteNumber("TEXCOORD_0"u8, uv);
-            writer.WriteNumber("COLOR_0"u8, colour);
+            if (colour >= 0)
+            {
+                writer.WriteNumber("COLOR_0"u8, colour);
+            }
+
             writer.WriteEndObject();
             writer.WriteNumber("indices"u8, index);
             if (hasMaterial)
