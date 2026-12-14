@@ -114,8 +114,10 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseCol
         float3 t = input.tangent.xyz - (n * dot(n, input.tangent.xyz));
         t = t * rsqrt(max(dot(t, t), 1e-12));
         float3 b = cross(n, t) * (input.tangent.w * side);
-        float2 xy = ((sampleSlot(normalSlot, uv, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0) * m.emissive.w;
+        // glTF's normal scale multiplies x and y of the unit normal, then the result is normalised.
+        float2 xy = (sampleSlot(normalSlot, uv, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
         float z = sqrt(saturate(1.0 - dot(xy, xy)));
+        xy *= m.emissive.w;
         shading = normalize((t * xy.x) + (b * xy.y) + (n * z));
     }
 
@@ -142,6 +144,20 @@ float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool 
     return shadePhotoreal(s, view->toLight.xyz, view->light.rgb, view->light.w, dfg);
 }
 
+// The largest channel a pass writes into the FP16 Scene Target, as the Atmosphere's (docs/design/hdr-output.md): half
+// of 65504, so one more additive blend stays finite.
+static const float SceneLargest = 32768.0;
+
+// Light safe to store: NaN becomes 0, then the colour is scaled down to SceneLargest, keeping its hue. A smooth
+// surface's specular peak at grazing light can reach millions times the light's colour.
+float4 stored(float3 light)
+{
+    float3 v = float3(isnan(light.x) ? 0.0 : light.x, isnan(light.y) ? 0.0 : light.y, isnan(light.z) ? 0.0 : light.z);
+    v = clamp(v, float3(0.0), float3(3.0e38));
+    float brightest = max(v.x, max(v.y, v.z));
+    return float4(v * min(1.0, SceneLargest / max(brightest, 1e-30)), 1.0);
+}
+
 // A solid surface outside any fade: no discard, so the GPU keeps its early depth test.
 [shader("fragment")]
 float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
@@ -149,7 +165,7 @@ float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
     MaterialRecord m = materials[input.material];
     float2 uv = input.uv * unpackHalf2(m.textureScale);
     float4 baseColor = baseColorOf(m, input, uv);
-    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
+    return stored(shade(m, input, uv, baseColor.rgb, front));
 }
 
 // A solid surface inside a Detail Level fade: this level shows only its side of the dither.
@@ -184,7 +200,7 @@ float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Targe
         discard;
     }
 
-    return float4(shade(m, input, uv, baseColor.rgb, front), 1.0);
+    return stored(shade(m, input, uv, baseColor.rgb, front));
 }
 
 // The sky fill: a full-screen triangle at clip z = 0, drawn last with GREATER_OR_EQUAL and depth writes off, so it

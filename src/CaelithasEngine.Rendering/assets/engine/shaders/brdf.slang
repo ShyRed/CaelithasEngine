@@ -90,7 +90,9 @@ float3 shadePhotoreal(SurfaceData s, float3 toLight, float3 lightColor, float am
     float noL = dot(s.normal, toLight);
     if (noL > 0.0)
     {
-        float3 h = normalize(s.toEye + toLight);
+        // The half vector, guarded: toward the eye and toward the light can be opposite, with no half vector.
+        float3 halfway = s.toEye + toLight;
+        float3 h = halfway * rsqrt(max(dot(halfway, halfway), 1e-12));
         float noH = saturate(dot(s.normal, h));
         float loH = saturate(dot(toLight, h));
         float roughness = s.perceptualRoughness * s.perceptualRoughness;
