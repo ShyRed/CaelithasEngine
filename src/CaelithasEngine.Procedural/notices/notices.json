@@ -25,6 +25,30 @@
       "files": ["CaelithasEngine.Procedural/PCG3D-LICENSE.txt"]
     },
     {
+      "title": "bc7enc_rdo (BC7 and BC5 encoders in caelithas_texenc)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2020-2021 Richard Geldreich, Jr.",
+      "source": "https://github.com/richgel999/bc7enc_rdo",
+      "packages": {},
+      "files": ["CaelithasEngine.Procedural/bc7enc_rdo-LICENSE.txt"]
+    },
+    {
+      "title": "DirectXTex (BC6H encoder in caelithas_texenc)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "source": "https://github.com/microsoft/DirectXTex",
+      "packages": {},
+      "files": ["CaelithasEngine.Procedural/DirectXTex-LICENSE.txt"]
+    },
+    {
+      "title": "DirectXMath (used by DirectXTex in caelithas_texenc)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) Microsoft Corporation.",
+      "source": "https://github.com/microsoft/DirectXMath",
+      "packages": {},
+      "files": ["CaelithasEngine.Procedural/DirectXMath-LICENSE.txt"]
+    },
+    {
       "title": "meshoptimizer",
       "licence": "MIT",
       "copyright": "Copyright (c) 2016-2026 Arseny Kapoulkine",

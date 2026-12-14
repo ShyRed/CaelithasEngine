@@ -1,15 +1,16 @@
-# Builds caelithas_texenc, Cook's native block encoders (tools/CaelithasEngine.Cook/native), for win-x64 with MSVC and
-# linux-x64 with GCC, then runs Cook's tests on the fresh build and fails unless the fresh build is byte for byte the
-# committed binary: both builds are reproducible. The binaries it uploads are the ones to commit in
-# tools/CaelithasEngine.Cook/runtimes (Provenance in its README).
+# Builds caelithas_texenc, the native block encoders Cook and the material Generators share
+# (src/CaelithasEngine.Procedural/native), for win-x64 with MSVC and linux-x64 with GCC, then runs Cook's and Procedural's
+# tests on the fresh build and fails unless the fresh build is byte for byte the committed binary: both builds are
+# reproducible. The binaries it uploads are the ones to commit in
+# src/CaelithasEngine.Procedural/runtimes (Provenance in its README).
 name: texenc
 
 on:
   workflow_dispatch:
   push:
-    paths: ['tools/CaelithasEngine.Cook/native/**', 'tools/CaelithasEngine.Cook/runtimes/**', '.github/workflows/texenc.yml']
+    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', '.github/workflows/texenc.yml']
   pull_request:
-    paths: ['tools/CaelithasEngine.Cook/native/**', 'tools/CaelithasEngine.Cook/runtimes/**', '.github/workflows/texenc.yml']
+    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', '.github/workflows/texenc.yml']
 
 permissions:
   contents: read
@@ -42,18 +43,18 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          cmake -S tools/CaelithasEngine.Cook/native -B artifacts/texenc -DCMAKE_BUILD_TYPE=Release
+          cmake -S src/CaelithasEngine.Procedural/native -B artifacts/texenc -DCMAKE_BUILD_TYPE=Release
           cmake --build artifacts/texenc --config Release
           cmake --version | head -1
           if [ "$RUNNER_OS" = Linux ]; then g++ --version | head -1; fi
-          committed="tools/CaelithasEngine.Cook/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}"
+          committed="src/CaelithasEngine.Procedural/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}"
           fresh=$(sha256sum "${{ matrix.built }}" | cut -d' ' -f1)
           echo "Fresh: $fresh"
           echo "Committed: $( [ -f "$committed" ] && sha256sum "$committed" | cut -d' ' -f1 || echo none)"
           echo "FRESH_SHA256=$fresh" >> "$GITHUB_ENV"
           echo "COMMITTED_SHA256=$( [ -f "$committed" ] && sha256sum "$committed" | cut -d' ' -f1 || echo none)" >> "$GITHUB_ENV"
-          mkdir -p "tools/CaelithasEngine.Cook/runtimes/${{ matrix.rid }}/native"
-          cp "${{ matrix.built }}" "tools/CaelithasEngine.Cook/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}"
+          mkdir -p "src/CaelithasEngine.Procedural/runtimes/${{ matrix.rid }}/native"
+          cp "${{ matrix.built }}" "src/CaelithasEngine.Procedural/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: texenc-${{ matrix.rid }}
@@ -62,8 +63,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Cook's tests on the fresh build
-        run: dotnet test tests/CaelithasEngine.Cook.Tests -c Release
+      - name: Cook's and Procedural's tests on the fresh build
+        run: |
+          dotnet test --project tests/CaelithasEngine.Cook.Tests -c Release
+          dotnet test --project tests/CaelithasEngine.Procedural.Tests -c Release
       - name: Fresh build is the committed binary
         shell: bash
         run: |

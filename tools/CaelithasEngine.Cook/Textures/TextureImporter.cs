@@ -2,6 +2,7 @@ using System.Globalization;
 using Brutal.KtxApi;
 using Brutal.StbApi;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Procedural.Textures;
 
 namespace CaelithasEngine.Cook.Textures;
 
@@ -163,7 +164,7 @@ public sealed class TextureImporter : IImporter
             using var hdr = new StbFloats(Stb.LoadFFromMemory(image, 3));
             CheckSize(hdr.Image.Width, hdr.Image.Height);
             var chain = TextureMips.Chain(kind, TextureMips.FromFloats(hdr.Image.Width, hdr.Image.Height, hdr.Image.AsSpan()));
-            return Ktx2Writer.Write(format, chain[0].Width, chain[0].Height, chain.ConvertAll(l => TextureBlocks.EncodeHdr(l.Width, l.Height, l.Texels)));
+            return Ktx2Writer.Write(format, chain[0].Width, chain[0].Height, chain.ConvertAll(l => BlockEncoder.EncodeHdr(l.Width, l.Height, l.Texels)));
         }
 
         using var ldr = new StbBytes(Stb.LoadFromMemory(image, 4));
@@ -173,7 +174,7 @@ public sealed class TextureImporter : IImporter
         for (var i = 0; i < levels.Count; i++)
         {
             var rgba = i == 0 && kind is TextureKind.Colour or TextureKind.Data ? ldr.Image.AsSpan().ToArray() : TextureMips.ToBytes(kind, levels[i]);
-            blocks.Add(TextureBlocks.Encode(format, levels[i].Width, levels[i].Height, rgba));
+            blocks.Add(BlockEncoder.Encode(format, levels[i].Width, levels[i].Height, rgba));
         }
 
         return Ktx2Writer.Write(format, levels[0].Width, levels[0].Height, blocks);

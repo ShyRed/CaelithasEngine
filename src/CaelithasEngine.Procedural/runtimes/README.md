@@ -1,8 +1,9 @@
 # caelithas_texenc binaries
 
-Cook's native block encoders, built from `../native/` (its README lists the vendored sources and their licences:
-MIT for all three). Cook copies the one for its OS beside itself. Never shipped with a game, so they add nothing to
-the Credits.
+The native block encoders of Cook and the material Generators, built from `../native/` (its README lists the vendored
+sources and their licences: MIT for all three). Every app that uses `CaelithasEngine.Procedural` gets the one for its
+OS beside itself, so the three licences are in `../notices/` and the Credits. Moved here from
+`tools/CaelithasEngine.Cook/runtimes/` unchanged.
 
 Provenance: built on 2026-12-13 by `.github/workflows/texenc.yml` from `../native/` as this commit holds it,
 `caelithas_texenc` version 1: the DLL in run 49102617965, the first with MSVC's `/Brepro`, and the shared object in

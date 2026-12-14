@@ -1,12 +1,15 @@
-namespace CaelithasEngine.Cook.Textures;
+namespace CaelithasEngine.Procedural.Textures;
 
-// The sRGB transfer function as constant tables, so mips are the same bytes on every OS: MathF.Pow calls the C runtime,
-// whose last bit differs between Windows and Linux. Generated in double precision from the sRGB definition (IEC
-// 61966-2-1: c / 12.92 up to 0.04045, else ((c + 0.055) / 1.055)^2.4) and rounded to float; the values are float bits.
-internal static class SrgbTables
+/// <summary>The sRGB transfer function between bytes and linear light, the same bits on every OS.</summary>
+/// <remarks>
+/// Constant tables, because <see cref="MathF.Pow"/> calls the C runtime, whose last bit differs between Windows and
+/// Linux. Generated in double precision from the sRGB definition (IEC 61966-2-1: c / 12.92 up to 0.04045, else
+/// ((c + 0.055) / 1.055)^2.4) and rounded to float; the values are float bits.
+/// </remarks>
+public static class Srgb
 {
-    /// <summary>Linear light for each sRGB byte.</summary>
-    public static ReadOnlySpan<uint> ToLinearBits =>
+    // Linear light for each sRGB byte.
+    private static ReadOnlySpan<uint> ToLinearBits =>
     [
         0x00000000, 0x399F22B4, 0x3A1F22B4, 0x3A6EB40E, 0x3A9F22B4, 0x3AC6EB61, 0x3AEEB40E, 0x3B0B3E5D,
         0x3B1F22B4, 0x3B33070A, 0x3B46EB61, 0x3B5B518E, 0x3B70F18F, 0x3B83E1C6, 0x3B8FE616, 0x3B9C87FD,
@@ -42,8 +45,8 @@ internal static class SrgbTables
         0x3F704DB5, 0x3F7282AE, 0x3F74BAAB, 0x3F76F5AE, 0x3F7933B6, 0x3F7B74C6, 0x3F7DB8DE, 0x3F800000,
     ];
 
-    /// <summary>The linear value at which each byte k rounds up to k + 1: the decoded value of (k + 0.5) / 255.</summary>
-    public static ReadOnlySpan<uint> RoundUpBits =>
+    // The linear value at which each byte k rounds up to k + 1: the decoded value of (k + 0.5) / 255.
+    private static ReadOnlySpan<uint> RoundUpBits =>
     [
         0x391F22B4, 0x39EEB40E, 0x3A46EB61, 0x3A8B3E5D, 0x3AB3070A, 0x3ADACFB7, 0x3B014C32, 0x3B153089,
         0x3B2914DF, 0x3B3CF935, 0x3B50F2D0, 0x3B65FB9A, 0x3B7C3403, 0x3B89D05F, 0x3B962333, 0x3BA314BD,

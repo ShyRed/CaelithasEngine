@@ -1,4 +1,4 @@
-namespace CaelithasEngine.Cook.Textures;
+namespace CaelithasEngine.Procedural.Textures;
 
 /// <summary>What a texture holds, which decides its mips, block format and colour space.</summary>
 public enum TextureKind
@@ -30,7 +30,7 @@ public enum TextureKind
 /// <param name="Height">Its height in texels.</param>
 /// <param name="Texels">RGBA per texel, in the working form of its kind.</param>
 /// <param name="Straight">For colour only: the linear RGB not weighted by alpha, for texels whose alpha averaged to 0.</param>
-internal sealed record MipLevel(int Width, int Height, float[] Texels, float[]? Straight = null);
+public sealed record MipLevel(int Width, int Height, float[] Texels, float[]? Straight = null);
 
 /// <summary>
 /// Builds a full mip chain down to 1 × 1 with a box filter, the same bytes on every OS: float arithmetic in a fixed
@@ -40,8 +40,20 @@ internal sealed record MipLevel(int Width, int Height, float[] Texels, float[]? 
 /// Each level halves each side, rounding down. An even side averages texel pairs; an odd side of 2n + 1 texels takes
 /// three texels per output with weights (n − x, n, x + 1) / (2n + 1), so every source texel counts equally. Colour is
 /// filtered premultiplied in linear light; normals are renormalised after each level.
+/// <para>
+/// With a coverage reference, colour keeps its alpha-tested coverage down the chain (Castaño 2010): each level's alpha
+/// is scaled so the share of texels above the reference equals level 0's. Levels are halved from the unscaled level
+/// above, so the scales do not compound.
+/// </para>
 /// </remarks>
-internal static class TextureMips
+/// <example>
+/// <code>
+/// var level0 = TextureMips.FromBytes(TextureKind.Colour, 256, 256, rgba);
+/// var chain = TextureMips.Chain(TextureKind.Colour, level0, coverageReference: 0.5f);
+/// var bytes = TextureMips.ToBytes(TextureKind.Colour, chain[3]);
+/// </code>
+/// </example>
+public static class TextureMips
 {
     // The largest finite half float: BC6H can hold nothing larger.
     private const float MaxHalf = 65504f;
@@ -59,7 +71,7 @@ internal static class TextureMips
                     var alpha = rgba[i + 3] / 255f;
                     for (var c = 0; c < 3; c++)
                     {
-                        straight![i + c] = SrgbTables.ToLinear(rgba[i + c]);
+                        straight![i + c] = Srgb.ToLinear(rgba[i + c]);
                         texels[i + c] = straight[i + c] * alpha;
                     }
 
@@ -109,9 +121,21 @@ internal static class TextureMips
     }
 
     /// <summary>The full chain from level 0 down to 1 × 1, level 0 first.</summary>
-    public static List<MipLevel> Chain(TextureKind kind, MipLevel level0)
+    /// <param name="kind">What the texels hold.</param>
+    /// <param name="level0">The first level, in the working form of <paramref name="kind"/>.</param>
+    /// <param name="coverageReference">For colour only: the alpha-test cut-off whose coverage every level keeps, such
+    /// as 0.5; <c>null</c> to filter alpha plainly.</param>
+    /// <exception cref="ArgumentException">A coverage reference for another kind than colour, or outside (0, 1).</exception>
+    public static List<MipLevel> Chain(TextureKind kind, MipLevel level0, float? coverageReference = null)
     {
+        if (coverageReference is { } check && (kind != TextureKind.Colour || !(check > 0f && check < 1f)))
+        {
+            throw new ArgumentException(
+                $"A coverage reference ({check}) needs colour texels and a cut-off between 0 and 1, such as 0.5.", nameof(coverageReference));
+        }
+
         var chain = new List<MipLevel> { level0 };
+        var coverage = coverageReference is { } reference ? Coverage(level0.Texels, reference) : 0f;
         var level = level0;
         while (level.Width > 1 || level.Height > 1)
         {
@@ -121,10 +145,27 @@ internal static class TextureMips
                 Normalise(level);
             }
 
-            chain.Add(level);
+            chain.Add(coverageReference is { } cutOff ? KeepCoverage(level, cutOff, coverage) : level);
         }
 
         return chain;
+    }
+
+    /// <summary>The share of texels whose alpha is above <paramref name="reference"/>.</summary>
+    /// <param name="texels">RGBA texels.</param>
+    /// <param name="reference">The alpha-test cut-off.</param>
+    public static float Coverage(ReadOnlySpan<float> texels, float reference)
+    {
+        var above = 0;
+        for (var i = 3; i < texels.Length; i += 4)
+        {
+            if (texels[i] > reference)
+            {
+                above++;
+            }
+        }
+
+        return above / (float)(texels.Length / 4);
     }
 
     /// <summary>Turns a level back into RGBA8 for an 8-bit block format.</summary>
@@ -140,7 +181,7 @@ internal static class TextureMips
                     var alpha = texels[i + 3];
                     for (var c = 0; c < 3; c++)
                     {
-                        bytes[i + c] = SrgbTables.FromLinear(alpha > 0f ? texels[i + c] / alpha : level.Straight![i + c]);
+                        bytes[i + c] = Srgb.FromLinear(alpha > 0f ? texels[i + c] / alpha : level.Straight![i + c]);
                     }
 
                     bytes[i + 3] = Unorm(alpha);
@@ -164,6 +205,44 @@ internal static class TextureMips
         }
 
         return bytes;
+    }
+
+    // A copy of a colour level with its alpha scaled by reference / a, where a is the cut-off at which the level's
+    // coverage matches `coverage`, found by 24 bisection steps. Premultiplied colour is scaled alike.
+    private static MipLevel KeepCoverage(MipLevel level, float reference, float coverage)
+    {
+        var (low, high) = (0f, 1f);
+        for (var step = 0; step < 24; step++)
+        {
+            var middle = (low + high) * 0.5f;
+            if (Coverage(level.Texels, middle) > coverage)
+            {
+                low = middle;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        var scale = reference / Math.Max(high, 1f / 4096f);
+        var texels = (float[])level.Texels.Clone();
+        for (var i = 0; i < texels.Length; i += 4)
+        {
+            var alpha = texels[i + 3];
+            var scaled = Math.Min(alpha * scale, 1f);
+            if (alpha > 0f)
+            {
+                var factor = scaled / alpha;
+                texels[i] *= factor;
+                texels[i + 1] *= factor;
+                texels[i + 2] *= factor;
+            }
+
+            texels[i + 3] = scaled;
+        }
+
+        return level with { Texels = texels };
     }
 
     private static bool IsNormal(TextureKind kind) => kind is TextureKind.Normal or TextureKind.NormalDirectX;

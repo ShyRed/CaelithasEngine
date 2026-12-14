@@ -3,6 +3,7 @@ using Brutal.KtxApi;
 using Brutal.StbApi;
 using CaelithasEngine.Cook.Textures;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Procedural.Textures;
 using CsCheck;
 
 namespace CaelithasEngine.Cook.Tests;
@@ -110,7 +111,7 @@ public sealed class TextureImporterTests
             var (width, height) = (8 >> level, 8 >> level);
             var blocks = new byte[levels[level].UncompressedLength];
             Assert.True(Ktx2File.TryDecodeLevel(header, levels[level], ktx2.AsSpan((int)levels[level].Offset, (int)levels[level].Length), blocks, out problem), problem);
-            var texels = TextureBlocks.Decode(Ktx2Format.Bc7Srgb, width, height, blocks);
+            var texels = BlockEncoder.Decode(Ktx2Format.Bc7Srgb, width, height, blocks);
             for (var y = 0; y < height; y++)
             {
                 var (left, right) = (y * width * 4, ((y * width) + width - 1) * 4);
@@ -186,7 +187,7 @@ public sealed class TextureImporterTests
         var channels = format == Ktx2Format.Bc5Unorm ? 2 : format == Ktx2Format.Bc6HUfloat ? 3 : 4;
         if (format == Ktx2Format.Bc6HUfloat)
         {
-            var decoded = TextureBlocks.DecodeHdr(width, height, blocks);
+            var decoded = BlockEncoder.DecodeHdr(width, height, blocks);
             var image = Stb.LoadFFromMemory(source, 3);
             try
             {
@@ -209,7 +210,7 @@ public sealed class TextureImporterTests
         }
         else
         {
-            var decoded = TextureBlocks.Decode(format, width, height, blocks);
+            var decoded = BlockEncoder.Decode(format, width, height, blocks);
             var image = Stb.LoadFromMemory(source, 4);
             try
             {

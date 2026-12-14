@@ -1,50 +1,54 @@
 using CaelithasEngine.Core.Assets;
 
-namespace CaelithasEngine.Cook.Textures;
+namespace CaelithasEngine.Procedural.Textures;
 
-/// <summary>Cuts a level into 4 × 4 blocks and encodes them with caelithas_texenc, one block row per task.</summary>
+/// <summary>Encodes texture levels into BC7, BC5 and BC6H blocks with caelithas_texenc, the same bytes on every OS.</summary>
 /// <remarks>
+/// <para>
+/// The encoder is our native library over bc7enc_rdo (BC7 at uber level 4, all 64 partitions, linear weights, no RDO;
+/// BC5 with rgbcx's high-quality BC4) and DirectXTex (BC6H), built without fused multiply-adds or SIMD maths
+/// (<c>docs/design/asset-cook.md</c>). It ships in <c>runtimes/&lt;rid&gt;/native/</c> of this package.
+/// </para>
+/// <para>
 /// A level whose side is not a multiple of 4 repeats its last column and row into the missing texels, as a sampler
 /// clamping to the edge would read them. Each block's bytes depend only on its texels, so threading does not change the
-/// output.
+/// output. The first call loads the library; a missing one throws <see cref="InvalidOperationException"/>.
+/// </para>
 /// </remarks>
-internal static unsafe class TextureBlocks
+/// <example>
+/// <code>
+/// var blocks = BlockEncoder.Encode(Ktx2Format.Bc7Srgb, 256, 256, rgba);
+/// </code>
+/// </example>
+public static unsafe class BlockEncoder
 {
-    /// <summary>Encodes an RGBA8 level as BC7 or BC5.</summary>
-    public static byte[] Encode(Ktx2Format format, int width, int height, byte[] rgba)
+    /// <summary>Encodes an RGBA8 level as BC7 or BC5 (from R and G).</summary>
+    /// <param name="format">BC7 (sRGB or unorm: the same blocks) or BC5 unorm.</param>
+    /// <param name="width">Texels across.</param>
+    /// <param name="height">Texels down.</param>
+    /// <param name="rgba">RGBA8 texels, row by row.</param>
+    /// <param name="parallel">Encode block rows on the thread pool, as Cook does; <c>false</c> on a Generation thread.</param>
+    public static byte[] Encode(Ktx2Format format, int width, int height, byte[] rgba, bool parallel = true)
     {
         Texenc.EnsureReady();
         var (across, down) = ((width + 3) / 4, (height + 3) / 4);
         var output = new byte[across * down * 16];
-        Parallel.For(0, down, by =>
+        if (parallel)
         {
-            var texels = new byte[across * 64];
-            for (var bx = 0; bx < across; bx++)
+            Parallel.For(0, down, by => EncodeRow(format, width, height, rgba, by, across, output));
+        }
+        else
+        {
+            for (var by = 0; by < down; by++)
             {
-                for (var t = 0; t < 16; t++)
-                {
-                    var source = ((Math.Min((by * 4) + (t / 4), height - 1) * width) + Math.Min((bx * 4) + (t % 4), width - 1)) * 4;
-                    Array.Copy(rgba, source, texels, (bx * 64) + (t * 4), 4);
-                }
+                EncodeRow(format, width, height, rgba, by, across, output);
             }
+        }
 
-            fixed (byte* input = texels)
-            fixed (byte* blocks = &output[by * across * 16])
-            {
-                if (format is Ktx2Format.Bc5Unorm)
-                {
-                    Texenc.Bc5(input, across, blocks);
-                }
-                else
-                {
-                    Texenc.Bc7(input, across, blocks);
-                }
-            }
-        });
         return output;
     }
 
-    /// <summary>Encodes an RGBA float level as BC6H unsigned float.</summary>
+    /// <summary>Encodes an RGBA float level (linear, at most the largest half float) as BC6H unsigned float.</summary>
     public static byte[] EncodeHdr(int width, int height, float[] rgba)
     {
         Texenc.EnsureReady();
@@ -126,5 +130,31 @@ internal static unsafe class TextureBlocks
         }
 
         return rgba;
+    }
+
+    private static void EncodeRow(Ktx2Format format, int width, int height, byte[] rgba, int by, int across, byte[] output)
+    {
+        var texels = new byte[across * 64];
+        for (var bx = 0; bx < across; bx++)
+        {
+            for (var t = 0; t < 16; t++)
+            {
+                var source = ((Math.Min((by * 4) + (t / 4), height - 1) * width) + Math.Min((bx * 4) + (t % 4), width - 1)) * 4;
+                Array.Copy(rgba, source, texels, (bx * 64) + (t * 4), 4);
+            }
+        }
+
+        fixed (byte* input = texels)
+        fixed (byte* blocks = &output[by * across * 16])
+        {
+            if (format is Ktx2Format.Bc5Unorm)
+            {
+                Texenc.Bc5(input, across, blocks);
+            }
+            else
+            {
+                Texenc.Bc7(input, across, blocks);
+            }
+        }
     }
 }
