@@ -70,6 +70,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader _meshShader = null!;
+    private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _atmosphereShader = null!;
     private readonly CompiledShader _skyObjectsShader = null!;
     private readonly CompiledShader _terrainShader = null!;
@@ -98,9 +99,12 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly List<Mesh> _meshes = [];
     private readonly StagingRing _ring = null!;
     private readonly Mesh _fallbackMesh = null!;
+    private readonly MeshBuffer _meshBuffer = null!;
+    private readonly InstancePool _instances = null!;
     private UiPass? _ui;
     private ViewPass? _views;
     private GraphPass? _viewsPass;
+    private GraphPass? _cullPass;
     private readonly ReadOnlyCollection<View> _viewList;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
@@ -119,7 +123,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
@@ -130,6 +134,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _bloomShader = shaders[7];
         _glareShader = shaders[8];
         _localExposureShader = shaders[9];
+        _cullShader = shaders[10];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -154,7 +159,11 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(_targets);
             _ring = new StagingRing(Gpu, StagingRing.DefaultBudgetBytes, StagingRing.DefaultBudgetTime);
             cleanup.Add(_ring);
-            Streaming = new GpuStreaming(Gpu, _ring, options.StreamingBudgetBytes, logger);
+            _meshBuffer = new MeshBuffer(Gpu);
+            cleanup.Add(_meshBuffer);
+            _instances = new InstancePool(Gpu);
+            cleanup.Add(_instances);
+            Streaming = new GpuStreaming(Gpu, _ring, _meshBuffer, options.StreamingBudgetBytes, logger);
             cleanup.Add(Streaming);
             _fallbackMesh = CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices());
             cleanup.Add(_fallbackMesh);
@@ -203,6 +212,9 @@ public sealed unsafe partial class Renderer : IDisposable
     // The Staging Ring, for other Rendering uploads (terrain tiles). Copy only between its BeginFrame and EndFrame, which
     // RenderFrame calls around GpuStreaming.Update: add the call there.
     internal StagingRing Staging => _ring;
+
+    // The cull and Views passes' state once a View was added, for tests that read the cull back.
+    internal ViewPass? ViewPass => _views;
 
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
@@ -524,7 +536,8 @@ public sealed unsafe partial class Renderer : IDisposable
         ArgumentNullException.ThrowIfNull(camera);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
-        _views ??= new ViewPass(Gpu, _meshShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh);
+        _views ??= new ViewPass(
+            Gpu, _meshShader, _cullShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -672,10 +685,19 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
     /// <exception cref="ArgumentException">No vertices, or the indices are not whole triangles.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An index names no vertex.</exception>
-    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices)
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices) => CreateMesh(vertices, indices, []);
+
+    /// <summary>Puts triangles on the GPU in Detail Levels, finest first: each View draws an instance in the level its height on screen picks.</summary>
+    /// <param name="vertices">The vertices, in the mesh's own axes, shared by every level.</param>
+    /// <param name="indices">Three per triangle, counter-clockwise seen from the front: every level's runs.</param>
+    /// <param name="levels">One to four runs of <paramref name="indices"/>, finest first, with falling switch heights; none draws all indices in one level at every size.</param>
+    /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
+    /// <exception cref="ArgumentException">No vertices, the indices are not whole triangles, or more than four levels.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An index names no vertex, a level is not whole triangles within the indices, or switch heights rise.</exception>
+    public Mesh CreateMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshDetailLevel> levels)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var mesh = new Mesh(Gpu, vertices, indices);
+        var mesh = new Mesh(_meshBuffer, vertices, indices, levels);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
         return mesh;
@@ -693,9 +715,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(mesh);
         mesh.ThrowIfDisposed();
-        var instance = new MeshInstance(mesh, position);
-        _content.Meshes.Add(instance);
-        return instance;
+        return Add(new MeshInstance(mesh, position));
     }
 
     /// <summary>Draws the mesh <paramref name="mesh"/> loads at <paramref name="position"/> in every View until it is removed.</summary>
@@ -715,9 +735,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _ = mesh.Value; // a default handle throws here, not in the Frame
-        var instance = new MeshInstance(mesh, position);
-        _content.Meshes.Add(instance);
-        return instance;
+        return Add(new MeshInstance(mesh, position));
     }
 
     /// <summary>Stops drawing <paramref name="instance"/>.</summary>
@@ -725,7 +743,63 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool RemoveMesh(MeshInstance instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return _content.Meshes.Remove(instance);
+        if (!_content.Meshes.Remove(instance))
+        {
+            return false;
+        }
+
+        _instances.Free(instance.Slot, 1);
+        instance.Slot = -1;
+        instance.Written = default;
+        return true;
+    }
+
+    // Adds an Instance Group: records with positions from origin, in its frame's axes, each naming its mesh by row. The
+    // records reach the GPU over the next Frames, and Views draw the group once all have.
+    internal InstanceGroup AddInstances(UniversePosition origin, ReadOnlySpan<InstanceRecord> records)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (records.IsEmpty)
+        {
+            throw new ArgumentException("An Instance Group needs at least one instance.", nameof(records));
+        }
+
+        var rows = new Dictionary<int, int>();
+        foreach (var record in records)
+        {
+            var row = record.MeshRow;
+            if (row >= _meshBuffer.Rows.Count || _meshBuffer.Rows[row] is null)
+            {
+                throw new ArgumentOutOfRangeException(nameof(records), row, "An instance names a mesh row that holds no mesh.");
+            }
+
+            rows[row] = rows.GetValueOrDefault(row) + 1;
+        }
+
+        var group = new InstanceGroup(origin, _instances.Allocate(records.Length), records.Length, [.. rows.Keys], [.. rows.Values]);
+        _instances.Write(group, records);
+        _content.Groups.Add(group);
+        return group;
+    }
+
+    // Stops drawing group; its run of the pool is free once the Frames that may cull it finished.
+    internal bool RemoveInstances(InstanceGroup group)
+    {
+        if (!_content.Groups.Remove(group))
+        {
+            return false;
+        }
+
+        group.Removed = true;
+        _instances.Free(group.Start, group.Count);
+        return true;
+    }
+
+    private MeshInstance Add(MeshInstance instance)
+    {
+        instance.Slot = _instances.Allocate(1);
+        _content.Meshes.Add(instance);
+        return instance;
     }
 
     /// <summary>Waits for the GPU, stores the pipeline cache, then closes the graph's targets, the swapchain, the device and the window.</summary>
@@ -761,6 +835,9 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             mesh.Dispose();
         }
+
+        _instances.Dispose();
+        _meshBuffer.Dispose();
 
         _targets.Dispose();
         Timings.Dispose();
@@ -837,6 +914,10 @@ public sealed unsafe partial class Renderer : IDisposable
         _ring.BeginFrame(frame.Slot, frame.Commands);
         Streaming.Update();
         var uploaded = _ring.EndFrame();
+
+        // Then the meshes and instance records that changed, which the cull and the draws read.
+        _meshBuffer.Record(frame.Commands);
+        _instances.Record(frame.Commands, frame.Slot);
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
         var bloomStrength = settings.Bloom && _bloomPass is not null ? post.BloomStrength : 0f;
@@ -867,7 +948,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
     }
 
-    // The Scene passes in their order: the Atmosphere's tables, the Views, then the sky over them. The Atmosphere's
+    // The Scene passes in their order: the Atmosphere's tables, the cull, the Views, then the sky over them. The Atmosphere's
     // passes run only while there is an Atmosphere and a View; re-adding keeps that order whichever came first.
     // Adds or removes the Scene passes only when the set changes: a rebuild compiles the graph, idles the GPU and resets the
     // timings, which a splitscreen player joining or leaving must not cost.
@@ -880,7 +961,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cullPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -888,7 +969,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cullPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -905,6 +986,8 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(sky.Aerial, ResourceAccess.StorageWrite);
         }
 
+        // The cull tracks no image: its buffers carry their own barriers.
+        _cullPass = Graph.AddPass("cull", RenderPhase.Scene, ViewPass.RecordCull, _views).KeepAlive();
         _viewsPass = Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
             .Use(SceneTarget, ResourceAccess.ColorBlend)
             .Use(DepthTarget, ResourceAccess.DepthWrite);

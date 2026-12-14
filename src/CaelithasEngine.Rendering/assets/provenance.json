@@ -65,7 +65,23 @@
     {
       "path": "engine/shaders/mesh.slang",
       "kind": "shader",
-      "title": "Mesh and sky fill shader",
+      "title": "Mesh and sky fill shader: instanced indirect draws",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/instances.slang",
+      "kind": "shader",
+      "title": "Instance records shared by the cull and the mesh draw",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/cull.slang",
+      "kind": "shader",
+      "title": "Instance cull and draw-command compaction",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false
