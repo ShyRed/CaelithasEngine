@@ -16,7 +16,7 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 
 ## Material table
 
-`MaterialTable` holds one device-local buffer of 64-byte units: the DFG table first (512 units of `float2`), then one record per `Material` in use, its row its unit. A record changes only when its `Material`'s fields or texture residency do, and only changed rows are copied, at the start of a Frame. `Material` is immutable, so a game makes a new one to change a surface.
+`MaterialTable` holds one device-local buffer of 64-byte units: the DFG table first (512 units of `float2`), then one record per `Material` in use, its row its unit. A record changes only when its `Material`'s fields or texture residency do, and only changed rows are copied, at the start of a Frame. `Material` is immutable, so a game makes a new one to change a surface. The table keeps the rows, keyed by reference, not the `Material`: `Material.Default` and a game's materials outlive any one Renderer.
 
 A Submesh names its material, so each draw command carries one. The cull writes one command per mesh, Detail Level and Submesh, and its compaction writes each command's material row beside it. The vertex shader reads that row by `SV_DrawIndex` and passes it flat to the fragment shader. A `MeshInstance`'s `Albedo` multiplies the base colour, so its default is white.
 
@@ -34,7 +34,7 @@ Filament's model: GGX D, height-correlated Smith V, Schlick F with f90 = 1, Lamb
 
 `Brdf` is the CPU mirror. Property tests on it check that D is normalised, that a white furnace gains no energy at any roughness and loses under 5% with compensation, that each lobe is reciprocal, and that specular anti-aliasing only widens a lobe within its threshold.
 
-Light units: `light.rgb` is a white Lambertian's response, so direct light is `(diffuse + π · specular) · light · n·l`. The flat ambient term lights `diffuse + E_spec`. Emission is in cd/m², scaled by the View's exposure (`ViewConstants.sky.w`).
+Light units: `light.rgb` is a white Lambertian's response, so direct light is `(diffuse + π · specular) · light · n·l`. The flat ambient term lights `diffuse + E_spec`. Emission is in cd/m², scaled by the View's exposure (`ViewConstants.sky.w`). GGX at the roughness floor peaks at millions times the light's colour at grazing angles, so a fragment scales its light down to 32,768, keeping hue, and zeroes NaN, as every Scene Target writer does ([hdr-output.md](hdr-output.md)).
 
 ## Vertices and pipelines
 
@@ -47,6 +47,10 @@ A masked material compares alpha with its cutoff, sharpened to one pixel by `fwi
 ## Not yet
 
 - Height maps are carried but not sampled: POM is slice 16. Slice 5's height is BC5, not the plan's BC4.
-- Per-instance material overrides, freeing rows and slots.
+- Per-instance material overrides, freeing rows and slots. Past the set's capacity a texture draws as its fallback, silently.
+- Every texture is wanted at full detail, whatever its size on screen.
+- glTF emission has no unit; a cooked emissive factor times its strength is read as cd/m², so imported emission is dim at daylight exposure.
+- A cooked mesh without tangents gets an arbitrary one, so its normal map is wrong; derivative tangents or a flag would fix it.
+- The DFG table is built on the main thread at start-up; it could be baked into the engine's assets.
 - Of `KHR_texture_transform`, only the base colour's scale; glTF per-texture samplers are ignored.
 - Clearcoat, sheen, transmission and the other extensions listed in [rendering.md](rendering.md#materials).
