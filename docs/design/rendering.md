@@ -184,6 +184,6 @@ Tests: a hazard simulator replays random render graphs; a shared-layout test rea
 
 ## Sources
 
-- [rendering research](../research/rendering.md) sections 1 to 8; [large-worlds research](../research/large-worlds.md) sections 2 to 5; [atmosphere research](../research/atmosphere.md).
+- [rendering research](../research/rendering.md) sections 1 to 3, [4 to 6](../research/rendering-materials-and-streaming.md) and [7 and 8](../research/rendering-hdr-and-lighting.md); [large-worlds research](../research/large-worlds.md) sections 2 to 5; [atmosphere research](../research/atmosphere.md).
 - [views-and-depth.md](views-and-depth.md) for Views, cameras and depth.
 - ADRs [0002](../adr/0002-hierarchical-coordinates-and-zones.md), [0003](../adr/0003-vulkan-gpu-driven-renderer.md), [0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [0013](../adr/0013-no-real-star-catalog-in-the-repository.md).

@@ -135,7 +135,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Sources
 
-- [rendering.md](../research/rendering.md) sections 3 (vegetation, impostors, trees), 5 (streaming), 6 (caching)
+- [rendering.md](../research/rendering.md) section 3 (vegetation, impostors, trees); [rendering-materials-and-streaming.md](../research/rendering-materials-and-streaming.md) sections 5 (streaming) and 6 (caching)
 - [audio-ai-tools.md](../research/audio-ai-tools.md) section 1 (procedural audio, adaptive music, licences)
 - [large-worlds.md](../research/large-worlds.md) section 3 (Surface Generator interface)
 - [ADR 0006](../adr/0006-pure-deterministic-generators.md), [ADR 0009](../adr/0009-aot-and-trimming-first.md), [ADR 0013](../adr/0013-no-real-star-catalog-in-the-repository.md)

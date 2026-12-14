@@ -143,4 +143,4 @@ Editor panels: Input (live devices, bound Actions, values), UI (focus path, draw
 
 ## Sources
 
-[ADR 0010](../adr/0010-editor-is-optional-and-trimmable.md), [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [ADR 0020](../adr/0020-sdl3-for-platform.md), [rendering research, section 7 (HDR and VR)](../research/rendering.md), [editor-and-tools.md](editor-and-tools.md), [networking.md](networking.md), [audio.md](audio.md).
+[ADR 0010](../adr/0010-editor-is-optional-and-trimmable.md), [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md), [ADR 0020](../adr/0020-sdl3-for-platform.md), [rendering research, section 7 (HDR and VR)](../research/rendering-hdr-and-lighting.md#7-hdr-and-vr), [editor-and-tools.md](editor-and-tools.md), [networking.md](networking.md), [audio.md](audio.md).

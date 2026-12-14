@@ -32,7 +32,7 @@ Already in place before M0: the solution skeleton, CI on Linux for every pull re
 
 Slices 8 and 9 touch no shared files with slices 4 to 7, so they can run in parallel with them.
 
-The detail of each slice, its refined plan and what it measured, is in [m0-slices.md](m0-slices.md).
+The detail of each slice, its refined plan and what it measured, is in [m0-slices.md](m0-slices.md) (slices 1 to 6) and [m0-slices-tick-loop-and-tools.md](m0-slices-tick-loop-and-tools.md) (slices 7 to 10).
 
 ## Not in M0
 

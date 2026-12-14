@@ -110,7 +110,7 @@ assets.Cache.Stats;          // hits, misses, writes, discarded, evicted
 
 ## Sources
 
-- [rendering.md](../research/rendering.md) section 5 (streaming) and 6 (caching); [asset-import.md](../research/asset-import.md) and [asset-import-toolchain.md](../research/asset-import-toolchain.md) (encoders, decoders, sample Assets); [asset-cache.md](../research/asset-cache.md) (file replace, flush, access times, cache folders, shipping engine Assets); [shader-cache.md](../research/shader-cache.md)
+- [rendering-materials-and-streaming.md](../research/rendering-materials-and-streaming.md) section 5 (streaming) and 6 (caching); [asset-import.md](../research/asset-import.md), [asset-import-streaming.md](../research/asset-import-streaming.md) and [asset-import-toolchain.md](../research/asset-import-toolchain.md) (encoders, decoders, sample Assets); [asset-cache.md](../research/asset-cache.md) (file replace, flush, access times, cache folders, shipping engine Assets); [shader-cache.md](../research/shader-cache.md)
 - [procedural.md](procedural.md), [rendering.md](rendering.md), [audio.md](audio.md)
 - [ADR 0001](../adr/0001-build-on-brutal.md), [ADR 0009](../adr/0009-aot-and-trimming-first.md)
 - Khronos KTX 2.0 spec; glTF 2.0 spec and extension registry; Vulkan pipeline cache chapter
