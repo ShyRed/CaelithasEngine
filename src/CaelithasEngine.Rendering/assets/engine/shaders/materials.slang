@@ -24,8 +24,8 @@ static const uint AlphaModeBits = 0x3;
 static const uint DoubleSidedBit = 0x4;
 static const uint CutoffShift = 16;
 
-// Every texture a material in use names, one combined image sampler each, linear and repeating; one set per frame
-// slot, rewritten before the slot records.
+// Every texture a material in use names, one combined image sampler each, linear and repeating, from slot 1; slot 0
+// is a 1 x 1 white image. One set per frame slot, rewritten before the slot records.
 [[vk::binding(0, 0)]] Sampler2D textures[];
 
 uint lowSlot(uint packed)
@@ -38,16 +38,14 @@ uint highSlot(uint packed)
     return packed >> 16;
 }
 
-// A slot's texel, or fallback when the slot is empty. One draw's pixels share a material, so a quad never splits
-// between the branches and implicit derivatives hold; draws in one multi-draw do not, hence the non-uniform index.
+// A slot's texel, or fallback when the slot is empty. An empty slot samples slot 0, the white image, and the select
+// comes after: a GPU that runs both sides of a branch under a lane mask (llvmpipe) would still form the descriptor
+// address of 0xFFFF, past the set. Draws in one multi-draw differ in material, hence the non-uniform index.
 float4 sampleSlot(uint slot, float2 uv, float4 fallback)
 {
-    if (slot == NoTexture)
-    {
-        return fallback;
-    }
-
-    return textures[NonUniformResourceIndex(slot)].Sample(uv);
+    bool empty = slot == NoTexture;
+    float4 texel = textures[NonUniformResourceIndex(empty ? 0u : slot)].Sample(uv);
+    return empty ? fallback : texel;
 }
 
 // A finite half's value, decoded in 32-bit integers: f16tof32 would need the Float16 and Int16 capabilities.

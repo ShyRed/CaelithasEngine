@@ -16,7 +16,9 @@ namespace CaelithasEngine.Rendering.Materials;
 // MaterialRecord per Material in use; and one update-after-bind set of combined image samplers per frame slot, which
 // every material's textures share by 16-bit slot. Records reach the GPU only when they change, by copies at the start
 // of a Frame; a slot's set is brought up to date before that slot records, so no descriptor changes under a Frame in
-// flight. A record names a texture only once it is resident, so the set never samples an unwritten descriptor.
+// flight. A record names a texture only once it is resident, and slot 0 is a 1 x 1 white image every set holds from
+// the start, which the shader samples in place of a missing texture: so no lane, even a masked one on a GPU that runs
+// both sides of a branch (llvmpipe), reads an unwritten descriptor or one past the set.
 // Owned by the main thread; nothing allocates once the lists have grown and every texture in use has its slot.
 internal sealed unsafe class MaterialTable : IDisposable
 {
@@ -38,6 +40,10 @@ internal sealed unsafe class MaterialTable : IDisposable
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
     private readonly List<Texture> _textures = [];
     private readonly List<long> _changed = [];
+    private readonly VkImage _white;
+    private readonly VkImageView _whiteView;
+    private readonly VmaAllocation _whiteMemory;
+    private bool _whiteCleared;
     private byte[] _mirror;
     private VkBufferCopy[] _regions = new VkBufferCopy[16];
     private VkWriteDescriptorSet[] _writes = new VkWriteDescriptorSet[16];
@@ -109,6 +115,8 @@ internal sealed unsafe class MaterialTable : IDisposable
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
         _pool = pool;
+        (_white, _whiteView, _whiteMemory) = CreateWhite();
+        var white = new VkDescriptorImageInfo { Sampler = sampler, ImageView = _whiteView, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
         for (var i = 0; i < _sets.Length; i++)
         {
             var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
@@ -116,13 +124,18 @@ internal sealed unsafe class MaterialTable : IDisposable
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
             _sets[i] = set;
             _bound[i] = [];
+            var write = new VkWriteDescriptorSet
+            {
+                DstSet = set, DstBinding = 0, DstArrayElement = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &white,
+            };
+            table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
         }
     }
 
     // The set layout of the Views pass's set 0.
     public VkDescriptorSetLayout SetLayout { get; }
 
-    // Texture slots each set holds.
+    // Texture slots each set holds, slot 0 the white image's.
     public int Capacity { get; }
 
     // The table's device address: the DFG table, then materials by row. Valid after the Frame's Record.
@@ -194,6 +207,11 @@ internal sealed unsafe class MaterialTable : IDisposable
     [HotPath]
     public void Record(VkCommandBuffer commands, int slot)
     {
+        if (!_whiteCleared)
+        {
+            ClearWhite(commands);
+        }
+
         _arena.Record(commands);
         UpdateSet(slot);
         if (_changed.Count == 0)
@@ -269,6 +287,8 @@ internal sealed unsafe class MaterialTable : IDisposable
         }
 
         _arena.Dispose();
+        _device.DestroyImageView(_whiteView, null);
+        _gpu.Allocator.DestroyImage(_white, _whiteMemory);
         ref var table = ref _device.PInvoke;
         table.vkDestroyDescriptorPool.Invoke(_device.Handle, _pool, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, SetLayout, null);
@@ -292,13 +312,13 @@ internal sealed unsafe class MaterialTable : IDisposable
 
         if (texture.BindlessSlot < 0)
         {
-            if (_textures.Count == Capacity)
+            if (_textures.Count + 1 == Capacity)
             {
                 return MaterialRecord.NoTexture;
             }
 
-            texture.BindlessSlot = _textures.Count;
             _textures.Add(texture);
+            texture.BindlessSlot = _textures.Count;
         }
 
         return texture.IsResident ? (uint)texture.BindlessSlot : MaterialRecord.NoTexture;
@@ -335,7 +355,7 @@ internal sealed unsafe class MaterialTable : IDisposable
             {
                 DstSet = _sets[slot],
                 DstBinding = 0,
-                DstArrayElement = i,
+                DstArrayElement = i + 1,
                 DescriptorCount = 1,
                 DescriptorType = VkDescriptorType.CombinedImageSampler,
             };
@@ -356,6 +376,73 @@ internal sealed unsafe class MaterialTable : IDisposable
 
             _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, count, writes, 0, null);
         }
+    }
+
+    // The white image: 1 x 1 RGBA8, cleared by the first Record before any draw reads it.
+    private (VkImage Image, VkImageView View, VmaAllocation Memory) CreateWhite()
+    {
+        var info = new VkImageCreateInfo
+        {
+            ImageType = VkImageType._2D,
+            Format = VkFormat.R8G8B8A8UNorm,
+            Extent = new VkExtent3D(1, 1, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Samples = VkSampleCountFlags._1Bit,
+            Tiling = VkImageTiling.Optimal,
+            Usage = VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferDstBit,
+            SharingMode = VkSharingMode.Exclusive,
+            InitialLayout = VkImageLayout.Undefined,
+        };
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
+        GpuDevice.Check(_gpu.Allocator.CreateImage(info, allocation, out var image, out var memory, out _), "vmaCreateImage");
+        var view = _device.CreateImageView(
+            new VkImageViewCreateInfo
+            {
+                Image = image,
+                ViewType = VkImageViewType._2D,
+                Format = VkFormat.R8G8B8A8UNorm,
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+            },
+            null);
+        return (image, view, memory);
+    }
+
+    private void ClearWhite(VkCommandBuffer commands)
+    {
+        _whiteCleared = true;
+        ref var table = ref _device.PInvoke;
+        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 };
+        var barrier = new VkImageMemoryBarrier2
+        {
+            DstStageMask = VkPipelineStageFlags2.ClearBit,
+            DstAccessMask = VkAccessFlags2.TransferWriteBit,
+            OldLayout = VkImageLayout.Undefined,
+            NewLayout = VkImageLayout.TransferDstOptimal,
+            SrcQueueFamilyIndex = -1,
+            DstQueueFamilyIndex = -1,
+            Image = _white,
+            SubresourceRange = range,
+        };
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+        var white = default(VkClearColorValue);
+        white.Float32[0] = 1;
+        white.Float32[1] = 1;
+        white.Float32[2] = 1;
+        white.Float32[3] = 1;
+        table.vkCmdClearColorImage.Invoke(commands, _white, VkImageLayout.TransferDstOptimal, &white, 1, &range);
+        barrier = barrier with
+        {
+            SrcStageMask = VkPipelineStageFlags2.ClearBit,
+            SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+            OldLayout = VkImageLayout.TransferDstOptimal,
+            NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
+        };
+        dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &barrier };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
     private static bool Same(VkImageView a, VkImageView b) =>

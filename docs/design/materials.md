@@ -24,7 +24,7 @@ The record mirrors `materials.slang` byte for byte; a test reads both, with `brd
 
 ## Bindless textures
 
-One set per frame slot, one binding of `min(16384, the device's update-after-bind limits)` combined image samplers, partially bound and update-after-bind. A slot's set is rewritten before the slot records, so no descriptor changes under a Frame in flight. Lavapipe's limits were not read from its source ([research](../research/pbr-pom-and-presets.md#8-slice-14s-open-items-2026-12)), so they are read at run time.
+One set per frame slot, one binding of `min(16384, the device's update-after-bind limits)` combined image samplers, partially bound and update-after-bind. A slot's set is rewritten before the slot records, so no descriptor changes under a Frame in flight. Lavapipe's limits were not read from its source ([research](../research/pbr-pom-and-presets.md#8-slice-14s-open-items-2026-12)), so they are read at run time. Slot 0 holds a 1 × 1 white image and textures take slots from 1. A missing texture samples slot 0 and the shader then picks the record's fallback. The sample itself is never skipped, because llvmpipe runs both sides of a branch and would still form the address of a slot past the set.
 
 A texture gets its slot the first time a material in use names it, and a record names the slot only while the texture is resident; before that the shader uses the factor alone. One sampler serves all: linear, repeat, 8× anisotropic. Slots and rows are never freed yet; a game that makes many materials over time must reuse them.
 
