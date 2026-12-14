@@ -23,7 +23,10 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
 // requested and the Node is drawn whole. So every drawn Node is resident, the drawn set is balanced with the selector's
 // edge flags, and a Node merging back is still resident: it was touched every Frame its children were drawn. EndFrame
 // cancels requests no View wanted, then integrates at most MaxIntegrations Surface Chunks into free slots or, once the
-// pool is full, into the least recently used one that no View touched this Frame. The six roots are never evicted.
+// pool is full, evicts by priority: among the Nodes no View touched this Frame or held, the one whose screen-space
+// error is lowest in every View, then the least recently used. A Node selected but culled, or held back out of view,
+// is held one Frame more, so turning round does not thrash. The six roots are never evicted, and a selected Node's
+// ancestors are touched by the selection that split them.
 internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposable
 {
     private const int NoSlot = -1;
@@ -51,6 +54,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
     private readonly long[] _slotUsed;
+    private readonly long[] _slotHeld;
     private readonly NodeBounds[] _slotBounds;
     private readonly int[] _free;
     private int _freeCount;
@@ -60,6 +64,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int _pendingCount;
 
     private TerrainNode[] _drawn = new TerrainNode[256];
+    private TerrainEye[] _eyes = new TerrainEye[4];
+    private int _eyeCount;
     private TerrainEye _eye;
     private long _frame;
     private int _touched;
@@ -82,6 +88,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident = new Dictionary<NodeId, int>(slots);
         _slotNode = new NodeId[slots];
         _slotUsed = new long[slots];
+        _slotHeld = new long[slots];
         _slotBounds = new NodeBounds[slots];
         _free = new int[slots];
         for (var i = slots - 1; i >= 0; i--)
@@ -129,6 +136,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public void AddOccluded(int nodes) => _occluded += nodes;
 
+    // Whether a resident Node is safe from eviction this Frame: a View touched it, or holds it from the Frame before.
+    public bool InUse(NodeId node) => _resident.TryGetValue(node, out var slot) && (_slotUsed[slot] >= _frame || _slotHeld[slot] >= _frame);
+
     // Whether a Node is in the Tile Pool, and in which slot.
     public bool IsResident(NodeId node, out int slot) => _resident.TryGetValue(node, out slot);
 
@@ -142,6 +152,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _selected = 0;
         _drawnTotal = 0;
         _integrated = 0;
+        _eyeCount = 0;
     }
 
     // Selects one View's Nodes and returns those to draw: resident and in view. Valid until the next call.
@@ -149,6 +160,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye)
     {
         _eye = eye;
+        if (_eyeCount == _eyes.Length)
+        {
+            GrowEyes();
+        }
+
+        _eyes[_eyeCount++] = eye;
         var detail = eye.Detail(PixelError, _options.MaxLevel);
         var selected = _selector.Select(_surface, detail, this);
         if (_drawn.Length < selected.Length)
@@ -171,6 +188,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             if (eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
             {
                 _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
+            }
+            else
+            {
+                Hold(slot);
             }
         }
 
@@ -222,6 +243,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var margin = bounds.Radius * NearRadii;
         if (!_eye.InFrustum(bounds.Centre, margin) || _eye.BelowHorizon(bounds.Centre, margin, _ground))
         {
+            // Children in view last Frame are held one more, in case the View turns back.
+            for (var c = 0; c < 4; c++)
+            {
+                if (_resident.TryGetValue(node.Child(c), out var held))
+                {
+                    Hold(held);
+                }
+            }
+
             return false;
         }
 
@@ -258,7 +288,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return all;
     }
 
-    // Integration: a built Surface Chunk into a free slot, else the least recently used one no View touched this Frame.
+    // Integration: a built Surface Chunk into a free slot, else into the slot of the evictable Node with the lowest
+    // priority.
     [HotPath]
     public void Integrate(SurfaceChunk chunk)
     {
@@ -320,6 +351,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     }
 
     private void Grow(int nodes) => _drawn = new TerrainNode[nodes * 2];
+
+    private void GrowEyes() => Array.Resize(ref _eyes, _eyeCount * 2);
+
+    // Counts as touched for the next Frame too, though not towards the budget.
+    private void Hold(int slot) => _slotHeld[slot] = _frame + 1;
 
     private void Touch(int slot)
     {
@@ -383,11 +419,19 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var victim = NoSlot;
+        var lowest = double.PositiveInfinity;
         var oldest = _frame;
         for (var slot = 0; slot < _slotNode.Length; slot++)
         {
-            if (_slotUsed[slot] < oldest && _slotNode[slot].Level > 0)
+            if (_slotUsed[slot] >= _frame || _slotHeld[slot] >= _frame || _slotNode[slot].Level == 0)
             {
+                continue;
+            }
+
+            var priority = Priority(slot);
+            if (priority < lowest || (priority == lowest && _slotUsed[slot] < oldest))
+            {
+                lowest = priority;
                 oldest = _slotUsed[slot];
                 victim = slot;
             }
@@ -400,5 +444,22 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         return victim;
+    }
+
+    // A resident Node's screen-space error in pixels, the most any of this Frame's Views shows it with: the error
+    // selection compares with the pixel error. With no View this Frame, all are equal and eviction is by age alone.
+    private double Priority(int slot) => Priority(_surface.Radius, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
+
+    internal static double Priority(double radius, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
+    {
+        var error = DetailView.NodeError(radius, level);
+        var most = 0.0;
+        foreach (ref readonly var eye in eyes)
+        {
+            var scale = eye.ViewportHeight / (2 * eye.TanHalfHeight);
+            most = Math.Max(most, error * scale / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
+        }
+
+        return most;
     }
 }

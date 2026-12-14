@@ -60,7 +60,8 @@ public sealed record TerrainOptions
 /// <param name="Resident">Surface Chunks in the Tile Pool.</param>
 /// <param name="Requested">Surface Chunks requested and not yet integrated.</param>
 /// <param name="Integrated">Surface Chunks integrated in the last Frame.</param>
-/// <param name="Evicted">Surface Chunks evicted from the Tile Pool so far, least recently used first.</param>
+/// <param name="Evicted">Surface Chunks evicted from the Tile Pool so far, those whose screen-space error is lowest
+/// first.</param>
 /// <param name="Dropped">Built Surface Chunks thrown away so far because every slot held a Node in use.</param>
 /// <param name="PixelError">The pixel error selection used: <see cref="TerrainOptions.PixelError"/>, or coarser while
 /// the Tile Pool was too small for it.</param>
