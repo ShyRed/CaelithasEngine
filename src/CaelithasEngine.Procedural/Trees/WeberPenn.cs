@@ -83,7 +83,7 @@ internal static class WeberPenn
         {
             var limb = skeleton.Limbs[l];
             var limbLength = TreeMaths.Distance(skeleton.Nodes[limb.First + limb.Count - 1].Position, skeleton.Nodes[limb.First].Position);
-            var count = Math.Max(1, (int)((recipe.Twigs * limbLength / maxLength) + 0.5f));
+            var count = recipe.Twigs == 0 ? 0 : Math.Max(1, (int)((recipe.Twigs * limbLength / maxLength) + 0.5f));
             for (var m = 0; m < count; m++)
             {
                 var s = twigSeeds.At(((ulong)l << 16) | (uint)m);
