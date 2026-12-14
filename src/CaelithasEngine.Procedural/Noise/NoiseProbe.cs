@@ -13,12 +13,14 @@ public enum NoiseParity
     /// <summary>Not graded yet, or no probe ran.</summary>
     Unknown,
 
-    /// <summary>Every hash word and every float bit matches the <see cref="FloatNoise"/> twin (zeros of either sign
-    /// count as equal).</summary>
+    /// <summary>Every hash word matches the <see cref="FloatNoise"/> twin, and every float matches it bit for bit or
+    /// differs only as flushing denormals to zero can make it (by under 2^-100; zeros of either sign count as
+    /// equal).</summary>
     Exact,
 
     /// <summary>Every hash word matches, and every float value is within the tolerance of the <c>double</c> path, but
-    /// some differ from the twin: the device rounds differently, such as by flushing denormals.</summary>
+    /// some differ from the twin by more than flushed denormals explain: the device rounds differently, such as by fusing
+    /// a multiply and an add.</summary>
     Bounded,
 
     /// <summary>A hash word differs, a value is outside the tolerance, or the shader is another noise version. GPU work
@@ -28,11 +30,13 @@ public enum NoiseParity
 
 /// <summary>One noise kind's result in a <see cref="NoiseProbeReport"/>.</summary>
 /// <param name="Name">The kind, such as <c>gradient</c> or <c>pcg3d</c>.</param>
-/// <param name="TwinMismatches">Points whose GPU words differ from the twin's.</param>
+/// <param name="TwinMismatches">Points whose GPU words differ from the twin's by more than flushed denormals explain.</param>
+/// <param name="Flushed">Points whose GPU words differ from the twin's only as flushing denormals to zero can make
+/// them, which <see cref="NoiseParity.Exact"/> allows.</param>
 /// <param name="WorstError">The largest absolute difference from the <c>double</c> path over the kind's values and
 /// gradients; 0 for hashes.</param>
 /// <param name="WorstRatio">The largest such difference as a fraction of its tolerance: above 1 fails.</param>
-public readonly record struct NoiseProbeKind(string Name, int TwinMismatches, double WorstError, double WorstRatio);
+public readonly record struct NoiseProbeKind(string Name, int TwinMismatches, int Flushed, double WorstError, double WorstRatio);
 
 /// <summary>What the parity probe found: the grade, and per kind the twin mismatches and the worst error.</summary>
 /// <param name="Parity">The grade.</param>
@@ -47,7 +51,7 @@ public sealed record NoiseProbeReport(NoiseParity Parity, int Points, ImmutableA
         var text = new StringBuilder().Append(CultureInfo.InvariantCulture, $"{Parity} over {Points} points{(Problem.Length > 0 ? ": " + Problem : "")}");
         foreach (var kind in Kinds)
         {
-            text.Append(CultureInfo.InvariantCulture, $"\n  {kind.Name}: {kind.TwinMismatches} twin mismatches, worst error {kind.WorstError:E2} ({kind.WorstRatio:P1} of tolerance)");
+            text.Append(CultureInfo.InvariantCulture, $"\n  {kind.Name}: {kind.TwinMismatches} twin mismatches ({kind.Flushed} flushed), worst error {kind.WorstError:E2} ({kind.WorstRatio:P1} of tolerance)");
         }
 
         return text.ToString();
@@ -98,6 +102,11 @@ public static class NoiseProbe
     private const double GradientTolerance = 1e-4;
     private const double Root3 = 1.7320508075688772;
     private const double FloatStep = 1.0 / (1 << 23);
+
+    // A flushed denormal is below 2^-126, and the noise multiplies it by at most a few hundred before it reaches a
+    // result; a fused multiply-add instead moves a result by at least an ulp, which is above this for any result over
+    // 2^-77.
+    private const float FlushLimit = 7.888609e-31f; // 2^-100
 
     private static readonly NoiseKey Key = NoiseKey.From(Seed.From(2026));
     private static readonly uint3 Period = new(5, 7, 3);
@@ -269,7 +278,7 @@ public static class NoiseProbe
         var exact = true;
         for (var kind = 0; kind < KindNames.Length; kind++)
         {
-            kinds.Add(new NoiseProbeKind(KindNames[kind], tally.Mismatches[kind], tally.Worst[kind], tally.Ratios[kind]));
+            kinds.Add(new NoiseProbeKind(KindNames[kind], tally.Mismatches[kind], tally.Flushed[kind], tally.Worst[kind], tally.Ratios[kind]));
             exact &= tally.Mismatches[kind] == 0;
         }
 
@@ -277,18 +286,28 @@ public static class NoiseProbe
         return new NoiseProbeReport(parity, points.Length, kinds.MoveToImmutable(), tally.Problem);
     }
 
-    // Bit for bit, but a zero of either sign equals a zero.
-    private static bool Same(ReadOnlySpan<uint> gpu, ReadOnlySpan<uint> twin)
+    // Bit for bit, but a zero of either sign equals a zero; Flushed if the only differences are what flushing
+    // denormals to zero explains.
+    private static Match Against(ReadOnlySpan<uint> gpu, ReadOnlySpan<uint> twin)
     {
+        var match = Match.Same;
         for (var i = 0; i < gpu.Length; i++)
         {
-            if (gpu[i] != twin[i] && ((gpu[i] | twin[i]) & 0x7FFFFFFFu) != 0)
+            if (gpu[i] == twin[i] || ((gpu[i] | twin[i]) & 0x7FFFFFFFu) == 0)
             {
-                return false;
+                continue;
             }
+
+            var difference = MathF.Abs(BitConverter.UInt32BitsToSingle(gpu[i]) - BitConverter.UInt32BitsToSingle(twin[i]));
+            if (!(difference < FlushLimit))
+            {
+                return Match.Differs;
+            }
+
+            match = Match.Flushed;
         }
 
-        return true;
+        return match;
     }
 
     // What rounding an octave's input in float can change: p·f and the offset's add each round by half a step of
@@ -325,6 +344,8 @@ public static class NoiseProbe
     {
         public int[] Mismatches { get; } = new int[KindNames.Length];
 
+        public int[] Flushed { get; } = new int[KindNames.Length];
+
         public double[] Worst { get; } = new double[KindNames.Length];
 
         public double[] Ratios { get; } = new double[KindNames.Length];
@@ -352,10 +373,7 @@ public static class NoiseProbe
 
         public void Compare(int kind, ReadOnlySpan<uint> gpu, ReadOnlySpan<uint> twin, double value, double3 gradient, double valueTolerance, double gradientTolerance)
         {
-            if (!Same(gpu, twin))
-            {
-                Mismatches[kind]++;
-            }
+            Count(kind, gpu, twin);
 
             Score(kind, gpu[0], value, valueTolerance);
             Score(kind, gpu[1], gradient.X, gradientTolerance);
@@ -365,13 +383,23 @@ public static class NoiseProbe
 
         public void Compare(int kind, ReadOnlySpan<uint> gpu, ReadOnlySpan<uint> twin, double2 squared)
         {
-            if (!Same(gpu, twin))
-            {
-                Mismatches[kind]++;
-            }
+            Count(kind, gpu, twin);
 
             Score(kind, gpu[0], squared.X, ValueTolerance);
             Score(kind, gpu[1], squared.Y, ValueTolerance);
+        }
+
+        private void Count(int kind, ReadOnlySpan<uint> gpu, ReadOnlySpan<uint> twin)
+        {
+            switch (Against(gpu, twin))
+            {
+                case Match.Differs:
+                    Mismatches[kind]++;
+                    break;
+                case Match.Flushed:
+                    Flushed[kind]++;
+                    break;
+            }
         }
 
         private void Score(int kind, uint bits, double reference, double tolerance)
@@ -385,5 +413,12 @@ public static class NoiseProbe
                 Fail($"{KindNames[kind]} is {got} at point {Point}, the double path {reference}, beyond {tolerance:E2}");
             }
         }
+    }
+
+    private enum Match
+    {
+        Same,
+        Flushed,
+        Differs,
     }
 }

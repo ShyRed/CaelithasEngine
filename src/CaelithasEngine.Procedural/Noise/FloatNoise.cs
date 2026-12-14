@@ -27,8 +27,8 @@ public readonly record struct NoiseOctave(NoiseKey Key, float3 Offset, float Fre
 /// <para>
 /// Two things can still differ: a GPU without <c>DenormPreserve</c> may flush denormals to zero where C# keeps them,
 /// results and inputs alike (a denormal negative coordinate then floors to cell 0, not −1), and may not keep the sign
-/// of a zero. The parity probe treats +0 and −0 as equal and grades a device whose values differ only slightly as
-/// <see cref="NoiseParity.Bounded"/>. Points must lie within ±2^23 for the cell's local coordinates to be exact.
+/// of a zero. The parity probe treats +0 and −0 as equal, and differences under 2^-100, which only flushing explains,
+/// as matching; it keeps denormals out of its input points. Points must lie within ±2^23 for the cell's local coordinates to be exact.
 /// </para>
 /// </remarks>
 [Deterministic]

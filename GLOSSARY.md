@@ -151,7 +151,7 @@ The C# `float` copy of a GPU noise function, in the shader's order of operations
 _Avoid_: CPU mirror, shadow implementation
 
 **Parity Probe**:
-A compute readback of noise at fixed points, graded against the Float Twin and the `double` path. It grades a GPU **Exact** (bit-equal to the Float Twin), **Bounded** (within tolerance of `double`) or **Failed** (a hash differs, or out of tolerance). 64 points run at start-up, 4,096 in the nightly.
+A compute readback of noise at fixed points, graded against the Float Twin and the `double` path. It grades a GPU **Exact** (bit-equal to the Float Twin, but for flushed denormals), **Bounded** (within tolerance of `double`) or **Failed** (a hash differs, or out of tolerance). 64 points run at start-up, 4,096 in the nightly.
 _Avoid_: noise check, GPU validation
 
 **Continents**:

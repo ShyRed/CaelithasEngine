@@ -252,6 +252,7 @@ public sealed class NoiseTests
     [InlineData(31, NoiseParity.Failed)]    // the noise version
     [InlineData(7, NoiseParity.Bounded)]    // gradient noise's value, one ulp off
     [InlineData(27, NoiseParity.Bounded)]   // Worley's F1², one ulp off
+    [InlineData(-1, NoiseParity.Exact)]     // the first denormal float word flushed to zero, as most GPUs do
     public void Grade_OneWordChanged_GradesTheDevice(int word, NoiseParity parity)
     {
         var points = new float4[NoiseProbe.StartupPoints];
@@ -259,8 +260,21 @@ public sealed class NoiseTests
         var words = new uint[points.Length * NoiseProbe.WordsPerPoint];
         NoiseProbe.WriteExpected(points, words);
 
-        // Point 4 is spread over ±64 cells, so its values are well clear of zero.
-        words[(4 * NoiseProbe.WordsPerPoint) + word]++;
+        if (word < 0)
+        {
+            var at = 0;
+            while (at % NoiseProbe.WordsPerPoint is < 7 or > 30 || (words[at] & 0x7F800000u) != 0 || (words[at] & 0x007FFFFFu) == 0)
+            {
+                at++;
+            }
+            words[at] = 0;
+        }
+        else
+        {
+            // Point 4 is spread over ±64 cells, so its values are well clear of zero.
+            words[(4 * NoiseProbe.WordsPerPoint) + word]++;
+        }
+
         var report = NoiseProbe.Grade(points, words);
         Assert.True(report.Parity == parity, report.ToString());
     }
