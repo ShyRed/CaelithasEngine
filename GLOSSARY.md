@@ -158,6 +158,14 @@ _Avoid_: material set, texture set, PBR set
 Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: their records hold float offsets from that origin, and each View works out one camera-relative transform for the whole group. A `MeshInstance` is a group of one.
 _Avoid_: batch, cluster (a cluster is a group of triangles)
 
+**Fade Band**:
+The range of screen heights just above a Detail Level switch, 10% wide, where an instance draws in both levels with complementary dither, so the switch fades as the camera moves. It keeps no timer or state.
+_Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
+
+**Hi-Z Pyramid**:
+A View's depth reduced to coarser levels, each texel the farthest depth of what it covers, that the cull tests bounding spheres against to skip instances hidden behind what is already drawn.
+_Avoid_: HZB (in prose; fine in code), depth mips, occlusion buffer
+
 **fBm**:
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
 _Avoid_: fractal noise, octave noise

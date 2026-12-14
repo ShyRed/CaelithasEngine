@@ -1,0 +1,62 @@
+# GPU culling
+
+Status: built (M3 slices 11 and 12) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md)
+
+How the Views pass culls, picks Detail Levels and hides what is behind other geometry, all on the GPU. Research: [gpu-driven-culling.md](../research/gpu-driven-culling.md), [two-pass-hi-z.md](../research/two-pass-hi-z.md).
+
+## Decisions
+
+| Area | Decision | Why |
+| --- | --- | --- |
+| Occlusion | Two-pass Hi-Z, last Frame's visibility bit per instance and View | No previous transforms or pyramid kept; a newly visible instance draws in the same Frame |
+| Pyramid | `R32_SFLOAT`, **MIN** reduction, levels halve rounding up | Reversed Z puts the farthest depth lowest; odd sizes stay exact |
+| Build | 4 clamped integer loads per texel, one dispatch per level | Each View's area is clamped, so a build never reads another View's depth; no min-max sampler feature needed |
+| Foliage | Culled against a second pyramid, never feeds one | Alpha-tested depth occludes falsely |
+| Detail Levels | Screen size with a stateless **Fade Band** | No pop, no timer, no hysteresis state |
+
+## Records and phases
+
+Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage), appends visible instances per mesh and Detail Level. One draw command per mesh and level is shared by all phases: each phase appends after the last, and `compact.slang` emits only the new run of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount`. The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
+
+## Pass order
+
+Per View, inside the Views pass:
+
+1. `cull-early` (in the `cull` pass, all Views): frustum and Detail Level, drawn if last Frame's bit is set. No occlusion test.
+2. `draw-early`: those instances, then terrain.
+3. `hiz-build`: pyramid 1 from the depth so far.
+4. `cull-late`: every solid instance against pyramid 1; rewrites the bits; draws what is visible and was not drawn early.
+5. `draw-late`.
+6. `hiz-build` and `cull-foliage`: foliage against pyramid 2, only when the View has foliage.
+7. `draw-foliage`, then the sky.
+
+The depth target moves attachment → shader-read → attachment between scopes, so depth targets carry `SAMPLED` usage. The visibility bits are one buffer, one bit per pool slot per View, rebuilt zeroed when the pool or the View count grows; a zero bit costs one late draw, never a wrong pixel.
+
+## Pyramid
+
+Level 0 is ceil(area/2) of the View's depth, and each level is ceil(parent/2); a texel takes the min of its 2×2 parents, the second row and column clamped to the parent's last. A pixel maps to level m by `p >> (m+1)`. The image is shared by all Views, its base rounded up to powers of two per axis so Vulkan's round-down mips hold every level: about 8 MB at 1440p. `HiZ` is the CPU mirror.
+
+The occlusion test projects the bounding sphere's 2D tangents (Mara and McGuire 2013), picks the level where the box spans at most 2×2 texels, and calls it hidden when the sphere's nearest point lies behind all 4: `near/(forward − r) < min`. A sphere reaching the near plane is never hidden.
+
+## Fade band
+
+An instance whose height on screen h lies in `[s, s(1 + 0.1))` above a switch height s draws in both levels. Its fade byte is `1 + min(⌊127t⌋, 126)` with t the position in the band; the coarser copy gets the byte with bit 7 set, and 0 means whole. The fragment shader keeps a pixel when an R2 dither of its position, in 32-bit fixed point and 0..127, is below the threshold, with the coarser copy inverted, so each pixel shows exactly one level. CPU and GPU agree bit for bit (`InstanceCull.Keeps`); every 8×8 block shows the finer level within 3/64 of its share.
+
+## Tests
+
+CPU properties: the Detail Level and fade pick from 1 m to 1e9 m, the Hi-Z test against a ray-traced oracle, and the dither's per-pixel exclusivity and block coverage (`InstanceCullTests`). GPU (nightly): the cull matches the mirror and leaves out only what the final depth hides; solid walls hide instances and foliage walls do not (`ViewTests`).
+
+## Measured
+
+RTX 5090, 1M cubes in three Detail Levels over 2 km × 2 km and 4 m high, 10% of them foliage, the camera inside at 2 m; five runs of 60 Frames, medians per run, on a GPU shared with other work (outliers to 1 ms were other work). Per View, in ms at 1080p / 1440p:
+
+| Step | 1080p | 1440p |
+| --- | --- | --- |
+| `cull-early` (the `cull` pass) | 0.02–0.03 | 0.02–0.03 |
+| Pyramid 1 | 0.024–0.028 | 0.030–0.034 |
+| `cull-late` and compaction | 0.015 | 0.015 |
+| Pyramid 2 | 0.019–0.020 | 0.024–0.025 |
+| `cull-foliage` and compaction | 0.013 | 0.012 |
+
+Cull plus both pyramids: about 0.1 ms at 1440p, against the 0.5 ms budget. A pyramid costs mostly its one dispatch and barrier per level, not its texels.
+
