@@ -9,10 +9,13 @@ public sealed class BloomChainTests
     // An impulse in the middle of a 512 x 512 image: every level of the chain keeps its energy, so the bloom it spreads
     // sums to the impulse's 1, however many levels add up. Karis averaging is off: it is meant to lose a lone hot pixel.
     // A flat image, odd-sized so the edges clamp and the mips round up, stays flat with Karis on and a soft threshold off.
+    // So does a sky at the Scene Target's 32,768 cap stored in FP16 as the pass stores it: an undivided sum of levels
+    // would overflow 65,504 to infinity, and the final pass would then turn it into NaN.
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
     [InlineData(5)]
+    [InlineData(6)]
     public void Bloom_AnyLevelCount_KeepsAnImpulsesEnergyAndAFlatImageFlat(int levels)
     {
         const int Size = 512;
@@ -38,5 +41,9 @@ public sealed class BloomChainTests
             Assert.Equal(2f, pixel.Y, 1e-5f);
             Assert.Equal(7f, pixel.Z, 2e-5f);
         });
+
+        Array.Fill(flat, new float3(32768f, 32768f, 32768f));
+        var sky = BloomChain.Bloom(flat, new int2(37, 23), levels, BloomChain.Prefilter.None, karis: true, halfStorage: true);
+        Assert.All(sky, pixel => Assert.Equal(32768f, pixel.Y, 32768f / 256f));
     }
 }

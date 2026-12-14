@@ -9,11 +9,12 @@ namespace CaelithasEngine.Rendering.Post;
 //     the four corner boxes 0.125 each, so the weights sum to 1. On level 0 only, each box is first weighted by
 //     1 / (1 + luminance) (Karis's average), so a lone hot pixel cannot flicker; its taps lose NaN, infinity and
 //     negative channels and may pass a soft threshold;
-//   - up: the last level as it is; level k is its down texel plus a 3 x 3 tent (1 2 1 / 2 4 2 / 1 2 1 over 16) of
-//     bilinear taps of level k + 1, one of its texels apart;
-//   - the bloom is a tent of level 0 at the scene's pixels, divided by the level count, so a flat image stays flat
-//     and an impulse's energy is kept: both the 13 taps and the tent are symmetric, so each parity of texels gets the
-//     same share.
+//   - up: each level enters divided by the level count N, so no stored sum is brighter than the brightest level and an
+//     FP16 sky at the 32,768 cap cannot overflow: the last level is its down texel over N, level k its down texel over
+//     N plus a 3 x 3 tent (1 2 1 / 2 4 2 / 1 2 1 over 16) of bilinear taps of level k + 1, one of its texels apart;
+//   - the bloom is a tent of level 0 at the scene's pixels, so a flat image stays flat and an impulse's energy is
+//     kept: both the 13 taps and the tent are symmetric, so each parity of texels gets the same share.
+// With halfStorage, every level is rounded to FP16 as the pass's rgba16f images store it.
 // Not a hot path: tests and tools only.
 internal static class BloomChain
 {
@@ -31,7 +32,7 @@ internal static class BloomChain
     public static int2 Half(int2 size) => new((size.X + 1) / 2, (size.Y + 1) / 2);
 
     // The bloom, before the mix: the chain's sum over levels, divided by their count, at the scene's size.
-    public static float3[] Bloom(ReadOnlySpan<float3> scene, int2 size, int levels, Prefilter prefilter, bool karis)
+    public static float3[] Bloom(ReadOnlySpan<float3> scene, int2 size, int levels, Prefilter prefilter, bool karis, bool halfStorage = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(levels, 1);
         var sizes = new int2[levels];
@@ -41,30 +42,42 @@ internal static class BloomChain
         for (var k = 0; k < levels; k++)
         {
             sizes[k] = Half(sourceSize);
-            chain[k] = Down(source, sourceSize, sizes[k], prefilter, first: k == 0, karis: karis && k == 0);
+            chain[k] = Store(Down(source, sourceSize, sizes[k], prefilter, first: k == 0, karis: karis && k == 0), halfStorage);
             source = chain[k];
             sourceSize = sizes[k];
         }
 
-        for (var k = levels - 2; k >= 0; k--)
+        var share = 1f / levels;
+        for (var k = levels - 1; k >= 0; k--)
         {
-            var up = Tent(chain[k + 1], sizes[k + 1], sizes[k]);
-            for (var i = 0; i < up.Length; i++)
+            var up = k + 1 < levels ? Tent(chain[k + 1], sizes[k + 1], sizes[k]) : null;
+            for (var i = 0; i < chain[k].Length; i++)
             {
-                chain[k][i] += up[i];
+                chain[k][i] = (chain[k][i] * share) + (up is null ? default : up[i]);
+            }
+
+            Store(chain[k], halfStorage);
+        }
+
+        return Tent(chain[0], sizes[0], size);
+    }
+
+    // Rounds a level to FP16, as an rgba16f image stores it, when asked: past 65,504 that is infinity.
+    private static float3[] Store(float3[] level, bool halfStorage)
+    {
+        if (halfStorage)
+        {
+            for (var i = 0; i < level.Length; i++)
+            {
+                var c = level[i];
+                level[i] = new float3((float)(Half)c.X, (float)(Half)c.Y, (float)(Half)c.Z);
             }
         }
 
-        var bloom = Tent(chain[0], sizes[0], size);
-        for (var i = 0; i < bloom.Length; i++)
-        {
-            bloom[i] *= 1f / levels;
-        }
-
-        return bloom;
+        return level;
     }
 
-    // The final pass's mix: energy kept without a threshold, scene · (1 − s) + bloom · s; added with one, as only the
+    // The final pass's mix: energy kept without a threshold (Karis's average on level 0 aside), scene · (1 − s) + bloom · s; added with one, as only the
     // light past it blooms.
     public static float3 Mix(float3 scene, float3 bloom, float strength, bool thresholded) =>
         (scene * (thresholded ? 1f : 1f - strength)) + (bloom * strength);

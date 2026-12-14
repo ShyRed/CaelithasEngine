@@ -235,7 +235,7 @@ internal sealed unsafe class BloomPass : IDisposable
             Barrier(commands, VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.ShaderStorageReadBit, VkAccessFlags2.ShaderStorageWriteBit);
         }
 
-        var push = new Push { Threshold = Threshold, Knee = Knee };
+        var push = new Push { Threshold = Threshold, Knee = Knee, Share = 1f / _count };
         var readSize = _sceneSize;
         var size = BloomChain.Half(_sceneSize);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _down);
@@ -253,12 +253,6 @@ internal sealed unsafe class BloomPass : IDisposable
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _up);
         for (var k = _count - 1; k >= 0; k--)
         {
-            // The last level is already its own sum; only level 0 must still reach the target when it is the only one.
-            if (k == _count - 1 && k > 0)
-            {
-                continue;
-            }
-
             var levelSize = _levels[k].Size;
             var coarser = k + 1 < _count ? _levels[k + 1].Size : levelSize;
             push.Size = levelSize;
@@ -380,6 +374,6 @@ internal sealed unsafe class BloomPass : IDisposable
         public uint First;
         public float Threshold;
         public float Knee;
-        public uint Unused;
+        public float Share;
     }
 }

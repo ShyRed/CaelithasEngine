@@ -21,7 +21,7 @@
     float nightVision;    // 0 to 1
     float bloomKeep;      // what the scene keeps of itself: 1 - strength, or 1 with a threshold
     uint hasBloom;        // 1 when the bloom pass wrote the Bloom Target
-    float4 bloomTint;     // the tint times the strength over the level count
+    float4 bloomTint;     // the tint times the strength
     float4 localExposure; // highlights' and shadows' contrast, detail; w 1 when the Grid Atlas was drawn
 };
 

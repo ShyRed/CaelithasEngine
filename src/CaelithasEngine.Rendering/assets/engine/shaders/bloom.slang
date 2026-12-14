@@ -9,7 +9,7 @@
     uint first;        // down: 1 on level 0 (Karis averaging, the threshold, broken pixels zeroed); up: 1 when there is a coarser level
     float threshold;   // 0 for none
     float knee;
-    uint unused;
+    float share;       // up: each level's share of the bloom, 1 / the level count
 };
 
 [[vk::binding(0, 0)]] Sampler2D<float4> source;                         // the level read: linear, clamped to the edge
@@ -93,7 +93,9 @@ void upMain(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float3 sum = down[id.xy].rgb;
+    // Each level enters the sum already divided by the level count, so a stored sum never exceeds the brightest level:
+    // the undivided sum of six levels of a sky at the 32,768 cap would overflow FP16's 65,504 to infinity.
+    float3 sum = down[id.xy].rgb * share;
     if (first != 0)
     {
         float2 uv = (float2(id.xy) + 0.5) / float2(size);

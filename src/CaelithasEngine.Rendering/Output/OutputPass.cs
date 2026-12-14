@@ -223,7 +223,7 @@ internal sealed unsafe class OutputPass : IDisposable
         {
             constants.HasBloom = 1u;
             constants.BloomKeep = post.BloomThresholded ? 1f : 1f - post.BloomStrength;
-            var tint = post.BloomTint * (post.BloomStrength / post.BloomLevels);
+            var tint = post.BloomTint * post.BloomStrength;
             constants.BloomTint = new float4(tint.X, tint.Y, tint.Z, 0f);
         }
 

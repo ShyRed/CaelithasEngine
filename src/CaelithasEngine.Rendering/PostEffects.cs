@@ -11,8 +11,9 @@ namespace CaelithasEngine.Rendering;
 /// tonemaps. Each has a player setting in <see cref="RenderingSettings"/> that turns it off.
 /// </para>
 /// <para>
-/// <see cref="Photoreal"/> keeps energy: the bloom is mixed as <c>scene · (1 − s) + bloom · s</c> with no threshold, so
-/// only light far above the rest shows a glow. <see cref="Anime"/> blooms only what passes a threshold, and adds it.
+/// <see cref="Photoreal"/> keeps energy, apart from the Karis average on the chain's first level, which dims a lone hot
+/// pixel so it cannot flicker: the bloom is mixed as <c>scene · (1 − s) + bloom · s</c> with no threshold, so only light
+/// far above the rest shows a glow. <see cref="Anime"/> blooms only what passes a threshold, and adds it.
 /// </para>
 /// </remarks>
 /// <example>

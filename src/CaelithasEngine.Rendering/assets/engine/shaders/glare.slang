@@ -22,8 +22,9 @@
 
 groupshared uint seen;
 
-// Largest pre-exposed value the glare adds: half of FP16's range, as the sky's cap.
-static const float Largest = 32768.0;
+// Largest pre-exposed value the glare adds: what FP16's 65,504 leaves above the sky's 32,768 cap, so the blend onto a
+// capped sun disc stays finite (32,768 more would round 65,536 to infinity).
+static const float Largest = 65504.0 - 32768.0;
 
 [shader("compute")]
 [numthreads(16, 1, 1)]
