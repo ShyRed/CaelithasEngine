@@ -1,0 +1,177 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Textures;
+
+/// <summary>One block-compressed texture: its format, size and full mip chain, level 0 first.</summary>
+/// <param name="Format">BC7 (sRGB or unorm) or BC5 unorm.</param>
+/// <param name="Width">Texels across level 0.</param>
+/// <param name="Height">Texels down level 0.</param>
+/// <param name="Levels">Each level's blocks, row by row, down to 1 × 1.</param>
+public sealed record CompressedTexture(Ktx2Format Format, int Width, int Height, byte[][] Levels);
+
+/// <summary>A material's maps block-compressed with their mips, ready to upload, as the Asset Cache stores them.</summary>
+/// <param name="Size">Texels along each side of level 0.</param>
+/// <param name="Albedo">BC7 sRGB: colour and coverage alpha.</param>
+/// <param name="Normal">BC5 unorm: the normal's X and Y.</param>
+/// <param name="Height">BC5 unorm: height in R, G zero.</param>
+/// <param name="OcclusionRoughnessMetallic">BC7 unorm: occlusion, roughness and metalness in R, G and B.</param>
+public sealed record MaterialTextures(int Size, CompressedTexture Albedo, CompressedTexture Normal, CompressedTexture Height, CompressedTexture OcclusionRoughnessMetallic)
+{
+    /// <summary>Stores these in the Asset Cache, for <see cref="GenerationScheduler.Add{TRecipe, TOutput}"/>.</summary>
+    public static IOutputCodec<MaterialTextures> Codec { get; } = new MaterialTexturesCodec();
+}
+
+/// <summary>
+/// Makes a material's maps with <see cref="MaterialGenerator"/>, then builds their mips and block-compresses them on the
+/// calling thread, the Generation worker: a background job of about a second for a 1024 set.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Mips follow Cook's rules (<see cref="TextureMips"/>): colour box-filtered premultiplied in linear light, normals
+/// renormalised, data as stored. A cut-out keeps its coverage at the 0.5 cut-off in every level (Castaño 2010). Blocks
+/// come from <see cref="BlockEncoder"/>, single-threaded, so a request never takes more than its Generation thread.
+/// </para>
+/// <para>
+/// The output depends on the float maps and the encoder's version, both fixed by <see cref="Version"/>, so the same
+/// Recipe gives the same blocks on every OS; its golden hashes live with the float maps' (<see cref="MaterialGenerator"/>).
+/// Register it with <see cref="MaterialTextures.Codec"/>, so a later run reads the blocks from the Asset Cache.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var materials = scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec);
+/// materials.Request(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(42), 1024), priority: 1, out var request);
+/// </code>
+/// </example>
+[Deterministic]
+public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, MaterialTextures>
+{
+    /// <summary>The coverage cut-off every level of a cut-out keeps.</summary>
+    public const float CoverageReference = 0.5f;
+
+    private readonly MaterialGenerator _maps = new();
+
+    /// <inheritdoc/>
+    public override string Id => "material-textures";
+
+    /// <inheritdoc/>
+    public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override MaterialTextures Generate(in MaterialRecipe recipe, in GenContext context)
+    {
+        var maps = _maps.Generate(recipe, context);
+        var size = maps.Size;
+        var texels = size * size;
+
+        var colour = new float[texels * 4];
+        var straight = new float[texels * 4];
+        var normal = new float[texels * 4];
+        var height = new float[texels * 4];
+        var orm = new float[texels * 4];
+        for (var t = 0; t < texels; t++)
+        {
+            var o = t * 4;
+            var alpha = maps.Albedo[o + 3];
+            for (var c = 0; c < 3; c++)
+            {
+                straight[o + c] = maps.Albedo[o + c];
+                colour[o + c] = maps.Albedo[o + c] * alpha;
+                orm[o + c] = maps.OcclusionRoughnessMetallic[(t * 3) + c];
+            }
+
+            colour[o + 3] = alpha;
+            orm[o + 3] = 1f;
+            var x = maps.Normal[t * 2];
+            var y = maps.Normal[(t * 2) + 1];
+            normal[o] = x;
+            normal[o + 1] = y;
+            normal[o + 2] = MathF.Sqrt(Math.Max(0f, 1f - (x * x) - (y * y)));
+            normal[o + 3] = 1f;
+            height[o] = maps.Height[t];
+            height[o + 3] = 1f;
+        }
+
+        context.ThrowIfCancelled();
+        var albedo = Encode(TextureKind.Colour, Ktx2Format.Bc7Srgb, new MipLevel(size, size, colour, straight), maps.HasAlpha ? CoverageReference : null, context);
+        var normals = Encode(TextureKind.Normal, Ktx2Format.Bc5Unorm, new MipLevel(size, size, normal), null, context);
+        var heights = Encode(TextureKind.Data, Ktx2Format.Bc5Unorm, new MipLevel(size, size, height), null, context);
+        var surface = Encode(TextureKind.Data, Ktx2Format.Bc7Unorm, new MipLevel(size, size, orm), null, context);
+        return new MaterialTextures(size, albedo, normals, heights, surface);
+    }
+
+    private static CompressedTexture Encode(TextureKind kind, Ktx2Format format, MipLevel level0, float? coverage, in GenContext context)
+    {
+        var chain = TextureMips.Chain(kind, level0, coverage);
+        var levels = new byte[chain.Count][];
+        for (var i = 0; i < chain.Count; i++)
+        {
+            context.ThrowIfCancelled();
+            var level = chain[i];
+            levels[i] = BlockEncoder.Encode(format, level.Width, level.Height, TextureMips.ToBytes(kind, level), parallel: false);
+        }
+
+        return new CompressedTexture(format, level0.Width, level0.Height, levels);
+    }
+}
+
+/// <summary>A <see cref="MaterialTextures"/> as bytes: its size, then each texture's format, size, level count and levels.</summary>
+internal sealed class MaterialTexturesCodec : IOutputCodec<MaterialTextures>
+{
+    public void Write(MaterialTextures output, IBufferWriter<byte> writer)
+    {
+        WriteInt(writer, output.Size);
+        foreach (var texture in (ReadOnlySpan<CompressedTexture>)[output.Albedo, output.Normal, output.Height, output.OcclusionRoughnessMetallic])
+        {
+            WriteInt(writer, (int)texture.Format);
+            WriteInt(writer, texture.Width);
+            WriteInt(writer, texture.Height);
+            WriteInt(writer, texture.Levels.Length);
+            foreach (var level in texture.Levels)
+            {
+                WriteInt(writer, level.Length);
+                writer.Write(level);
+            }
+        }
+    }
+
+    public MaterialTextures Read(ReadOnlySpan<byte> bytes)
+    {
+        var size = ReadInt(ref bytes);
+        var textures = new CompressedTexture[4];
+        for (var i = 0; i < textures.Length; i++)
+        {
+            var format = (Ktx2Format)ReadInt(ref bytes);
+            var width = ReadInt(ref bytes);
+            var height = ReadInt(ref bytes);
+            var levels = new byte[ReadInt(ref bytes)][];
+            for (var l = 0; l < levels.Length; l++)
+            {
+                var length = ReadInt(ref bytes);
+                levels[l] = bytes[..length].ToArray();
+                bytes = bytes[length..];
+            }
+
+            textures[i] = new CompressedTexture(format, width, height, levels);
+        }
+
+        return new MaterialTextures(size, textures[0], textures[1], textures[2], textures[3]);
+    }
+
+    private static void WriteInt(IBufferWriter<byte> writer, int value)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(writer.GetSpan(4), value);
+        writer.Advance(4);
+    }
+
+    private static int ReadInt(ref ReadOnlySpan<byte> bytes)
+    {
+        var value = BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        bytes = bytes[4..];
+        return value;
+    }
+}

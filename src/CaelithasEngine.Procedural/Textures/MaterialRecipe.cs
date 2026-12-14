@@ -1,0 +1,50 @@
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Textures;
+
+/// <summary>The built-in material templates, each a <see cref="TextureGraph"/> that <see cref="MaterialRecipe.From"/> builds.</summary>
+public enum MaterialTemplate
+{
+    /// <summary>Tree bark: ridged fibres along the trunk, warped, broken by plates.</summary>
+    Bark,
+
+    /// <summary>Leaves with coverage alpha: a 2 × 2 atlas of leaves with veins, for cut-out leaf cards.</summary>
+    Leaf,
+
+    /// <summary>Rock: fBm cracked by Worley edges, with lighter worn edges.</summary>
+    Rock,
+
+    /// <summary>Moss: fine fBm in clumps.</summary>
+    Moss,
+
+    /// <summary>Soil: fBm with scattered pebbles.</summary>
+    Soil,
+
+    /// <summary>Ground grass: dense blades over dark soil.</summary>
+    Grass,
+}
+
+/// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>
+/// <param name="Seed">Picks every noise field and stamp in the graph, through its children.</param>
+/// <param name="Graph">The ops and which of them become the maps.</param>
+/// <param name="Size">Texels along each side: a resolution Detail Level, a power of two from 4 to 4096, such as 1024,
+/// 512, 256 or 64. The graph's pattern is the same at every size.</param>
+/// <example>
+/// <code>
+/// var bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(42), 1024);
+/// MaterialBundle maps = new MaterialGenerator().Generate(bark, context);
+/// </code>
+/// </example>
+public readonly record struct MaterialRecipe(Seed Seed, TextureGraph Graph, int Size) : IRecipe
+{
+    /// <summary>A built-in template's Recipe.</summary>
+    public static MaterialRecipe From(MaterialTemplate template, Seed seed, int size) => new(seed, MaterialTemplates.Graph(template), size);
+
+    /// <inheritdoc/>
+    public void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Seed);
+        writer.Write(Size);
+        Graph.Write(ref writer);
+    }
+}

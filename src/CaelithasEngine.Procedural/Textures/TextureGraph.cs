@@ -1,0 +1,253 @@
+using CaelithasEngine.Core.Generation;
+
+namespace CaelithasEngine.Procedural.Textures;
+
+/// <summary>A node of a <see cref="TextureGraph"/>: an op's output tile, one channel or three (RGB, or a normal).</summary>
+/// <param name="Index">Its place in the graph; inputs always come before the nodes that read them.</param>
+/// <param name="Channels">1 for a grey tile, 3 for colour or a normal.</param>
+public readonly record struct TextureNode(int Index, int Channels);
+
+/// <summary>Which fractal sum a Noise op takes of periodic gradient noise.</summary>
+public enum NoiseKind
+{
+    /// <summary>fBm, mapped to about [0, 1] around 0.5.</summary>
+    Fbm,
+
+    /// <summary>Ridged fBm: creases along the noise's zeros, about [0, 1].</summary>
+    Ridged,
+}
+
+/// <summary>Which distance a Worley op returns, in lattice cells.</summary>
+public enum WorleyKind
+{
+    /// <summary>To the nearest feature point: cells with dark centres.</summary>
+    F1,
+
+    /// <summary>To the second nearest.</summary>
+    F2,
+
+    /// <summary>F2 − F1: zero along the cell edges, for cracks and veins.</summary>
+    Edge,
+}
+
+/// <summary>The shape of a Gradient op, wrapped so it tiles.</summary>
+public enum GradientKind
+{
+    /// <summary>1 at the centre's column, falling to 0 at its scale's distance across.</summary>
+    Horizontal,
+
+    /// <summary>1 at the centre's row, falling to 0 at its scale's distance down.</summary>
+    Vertical,
+
+    /// <summary>1 at the centre, falling to 0 at an ellipse of its scale's radii.</summary>
+    Radial,
+}
+
+/// <summary>The stamp a Splat op scatters.</summary>
+public enum SplatShape
+{
+    /// <summary>A smooth dome, for pebbles and lumps.</summary>
+    Disc,
+
+    /// <summary>A pointed leaf along its length, 1 on the midrib falling to 0 at the edge and 0 outside it.</summary>
+    Leaf,
+
+    /// <summary>A grass blade tapering to its tip, 1 along its middle.</summary>
+    Blade,
+}
+
+/// <summary>How a Blend op combines its inputs.</summary>
+public enum BlendMode
+{
+    /// <summary>a + b.</summary>
+    Add,
+
+    /// <summary>a − b.</summary>
+    Subtract,
+
+    /// <summary>a · b.</summary>
+    Multiply,
+
+    /// <summary>The smaller.</summary>
+    Min,
+
+    /// <summary>The larger.</summary>
+    Max,
+
+    /// <summary>From a towards b by the mask.</summary>
+    Lerp,
+}
+
+/// <summary>The curve a Levels op applies between its input range and output range.</summary>
+public enum LevelsCurve
+{
+    /// <summary>Straight.</summary>
+    Linear,
+
+    /// <summary>Smoothstep: flat at both ends.</summary>
+    Smooth,
+}
+
+/// <summary>One stop of a Map op's colour ramp: a position and a linear RGB colour.</summary>
+/// <param name="Position">Where on the input, usually 0 to 1.</param>
+/// <param name="R">Linear red.</param>
+/// <param name="G">Linear green.</param>
+/// <param name="B">Linear blue.</param>
+public readonly record struct ColourStop(double Position, double R, double G, double B)
+{
+    /// <summary>A stop from an sRGB colour as an artist picks it, converted to linear light.</summary>
+    public static ColourStop FromSrgb(double position, byte r, byte g, byte b) =>
+        new(position, Srgb.ToLinear(r), Srgb.ToLinear(g), Srgb.ToLinear(b));
+}
+
+/// <summary>How a Splat op scatters its stamps over the tile. Sizes are in tile widths.</summary>
+public sealed record SplatOptions
+{
+    /// <summary>The stamp.</summary>
+    public SplatShape Shape { get; init; } = SplatShape.Disc;
+
+    /// <summary>Stamps per tile, placed by hash; ignored when <see cref="Grid"/> is set.</summary>
+    public int Count { get; init; } = 64;
+
+    /// <summary>When above 0, one stamp at the centre of each cell of a <c>Grid × Grid</c> layout, as for a leaf atlas.</summary>
+    public int Grid { get; init; }
+
+    /// <summary>The stamp's radius across, in tile widths.</summary>
+    public double Size { get; init; } = 0.05;
+
+    /// <summary>The share of <see cref="Size"/> each stamp may shrink by, at random, from 0 to 1.</summary>
+    public double SizeJitter { get; init; } = 0.5;
+
+    /// <summary>The stamp's length over its width: 1 round, more for long stamps.</summary>
+    public double Stretch { get; init; } = 1;
+
+    /// <summary>The share of a full turn each stamp may turn by, at random, from 0 to 1.</summary>
+    public double RotationJitter { get; init; } = 1;
+
+    /// <summary>The share of its height each stamp may lose, at random, from 0 to 1.</summary>
+    public double HeightJitter { get; init; } = 0.5;
+
+    /// <summary>Which child of the Recipe's Seed places the stamps.</summary>
+    public uint Seed { get; init; }
+}
+
+/// <summary>Which nodes of a <see cref="TextureGraph"/> become a material's maps.</summary>
+/// <param name="Albedo">Linear RGB colour, 3 channels.</param>
+/// <param name="Normal">A tangent-space normal, 3 channels, OpenGL style (+Y up), usually from <c>HeightToNormal</c>.</param>
+/// <param name="Height">Height for parallax, 1 channel, 0 to 1.</param>
+/// <param name="Roughness">Perceptual roughness, 1 channel, 0 to 1.</param>
+/// <param name="Occlusion">Ambient occlusion, 1 channel: 1 open, 0 hidden.</param>
+/// <param name="Metallic">Metalness, 1 channel, 0 to 1.</param>
+/// <param name="Alpha">Coverage for alpha-tested cut-outs such as leaves, 1 channel; <c>null</c> for opaque.</param>
+public readonly record struct MaterialChannels(
+    TextureNode Albedo, TextureNode Normal, TextureNode Height, TextureNode Roughness, TextureNode Occlusion, TextureNode Metallic, TextureNode? Alpha = null);
+
+/// <summary>
+/// A texture graph: tileable, pure ops over float tiles, from noise to a material's maps. An immutable value, written
+/// into its Recipe's canonical bytes, so changing any node changes the Recipe's key.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Build one with <see cref="TextureGraphBuilder"/>. Every op tiles: noise and Worley repeat every whole number of
+/// lattice cells per tile and wrap their cells before hashing; Splat wraps its stamps; Warp, Blur, Curvature,
+/// Height-to-Normal and Height-to-AO read across the edges. Distances and radii are in tile widths, so one graph makes
+/// the same pattern at every size, more finely sampled. Nodes run in the order they were added, which is topological
+/// because an op reads only nodes made before it.
+/// </para>
+/// <para>
+/// <see cref="MaterialGenerator"/> runs it (CPU, exact arithmetic: <c>+ − × ÷</c>, square roots and <c>DetMath</c>).
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var graph = new TextureGraphBuilder();
+/// var height = graph.Noise(NoiseKind.Fbm, cells: 4, octaves: 5);
+/// var colour = graph.Map(height, [ColourStop.FromSrgb(0, 60, 50, 40), ColourStop.FromSrgb(1, 150, 140, 120)]);
+/// var maps = new MaterialChannels(colour, graph.HeightToNormal(height, 0.02), height,
+///     graph.Constant(0.8), graph.HeightToAO(height, 0.03, 0.02), graph.Constant(0));
+/// var recipe = new MaterialRecipe(Seed.From(1), graph.Build(maps), 512);
+/// </code>
+/// </example>
+public sealed class TextureGraph
+{
+    private readonly GraphNode[] _nodes;
+    private readonly ColourStop[] _stops;
+
+    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, MaterialChannels outputs)
+    {
+        _nodes = nodes;
+        _stops = stops;
+        Outputs = outputs;
+    }
+
+    /// <summary>The nodes that become the material's maps.</summary>
+    public MaterialChannels Outputs { get; }
+
+    /// <summary>How many nodes the graph runs.</summary>
+    public int NodeCount => _nodes.Length;
+
+    internal ReadOnlySpan<GraphNode> Nodes => _nodes;
+
+    internal ReadOnlySpan<ColourStop> Stops => _stops;
+
+    /// <summary>Writes every node, its inputs and parameters, then the outputs, in node order.</summary>
+    public void Write(ref RecipeWriter writer)
+    {
+        writer.Write(_nodes.Length);
+        foreach (var node in _nodes)
+        {
+            writer.Write((byte)node.Op);
+            writer.Write(node.A);
+            writer.Write(node.B);
+            writer.Write(node.C);
+            writer.Write(node.I0);
+            writer.Write(node.I1);
+            writer.Write(node.I2);
+            writer.Write(node.P0);
+            writer.Write(node.P1);
+            writer.Write(node.P2);
+            writer.Write(node.P3);
+            writer.Write(node.P4);
+            writer.Write(node.P5);
+        }
+
+        writer.Write(_stops.Length);
+        foreach (var stop in _stops)
+        {
+            writer.Write(stop.Position);
+            writer.Write(stop.R);
+            writer.Write(stop.G);
+            writer.Write(stop.B);
+        }
+
+        writer.Write(Outputs.Albedo.Index);
+        writer.Write(Outputs.Normal.Index);
+        writer.Write(Outputs.Height.Index);
+        writer.Write(Outputs.Roughness.Index);
+        writer.Write(Outputs.Occlusion.Index);
+        writer.Write(Outputs.Metallic.Index);
+        writer.Write(Outputs.Alpha?.Index ?? -1);
+    }
+}
+
+/// <summary>The ops of a texture graph.</summary>
+internal enum TextureOp : byte
+{
+    Constant,
+    Noise,
+    Worley,
+    Gradient,
+    Splat,
+    Blend,
+    Warp,
+    Blur,
+    Levels,
+    Map,
+    HeightToNormal,
+    Curvature,
+    HeightToAO,
+}
+
+/// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>
+internal readonly record struct GraphNode(
+    TextureOp Op, int Channels, int A, int B, int C, int I0, int I1, int I2, double P0, double P1, double P2, double P3, double P4, double P5);

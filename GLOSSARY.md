@@ -146,6 +146,14 @@ _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Texture Graph**:
+An immutable C# value of tileable, pure ops over float tiles (noise, Worley, gradient, splat, blend, warp, blur, levels, map, height-to-normal, curvature, height-to-AO) that a material Recipe carries. Every op tiles by a whole period, so the maps it makes repeat without seams.
+_Avoid_: shader graph, node graph (alone), substance
+
+**Material Bundle**:
+What a material Generator returns: tileable float maps at one size, namely albedo with alpha, a two-channel normal, height, and occlusion, roughness and metallic packed in glTF order. Golden hashes and cache keys cover these maps; their block-compressed form is made from them on the worker.
+_Avoid_: material set, texture set, PBR set
+
 **Instance Group**:
 Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: their records hold float offsets from that origin, and each View works out one camera-relative transform for the whole group. A `MeshInstance` is a group of one.
 _Avoid_: batch, cluster (a cluster is a group of triangles)
