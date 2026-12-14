@@ -54,7 +54,7 @@ dotnet restore --force-evaluate       # after changing Directory.Packages.props;
 
 - Docs record decisions, constraints, reasons and budgets. Mechanics go in XML doc comments, and the doc names the type.
 - Update the design doc or ADR in the same change as the code that changes a decision.
-- Aim for docs under 12 KB, and split one that grows past 16 KB. `GLOSSARY.md` is exempt: it is one list and is never split or trimmed for size. Add any new file to `docs/README.md`.
+- Aim for docs under 12 KB, and split one that grows past 16 KB. `GLOSSARY.md` is exempt: it is one list and is never split or trimmed for size. Add any new file to `docs/README.md`, or a research write-up as one row in `docs/research/README.md`.
 
 ## Git
 

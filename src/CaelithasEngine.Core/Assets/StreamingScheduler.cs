@@ -40,6 +40,9 @@ public sealed record StreamingOptions
 
     /// <summary>The threads' priority: below normal in a game, normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    // The threads' name, numbered: the Generation Scheduler runs on its own StreamingScheduler.
+    internal string ThreadName { get; init; } = "Streaming";
 }
 
 /// <summary>What a <see cref="StreamingScheduler"/> holds now, for a Debug View and tests.</summary>
@@ -125,7 +128,7 @@ public sealed class StreamingScheduler : IDisposable
         _threads = new Thread[options.Threads];
         for (var i = 0; i < _threads.Length; i++)
         {
-            _threads[i] = new Thread(Work) { IsBackground = true, Name = $"Streaming {i}", Priority = options.Priority };
+            _threads[i] = new Thread(Work) { IsBackground = true, Name = $"{options.ThreadName} {i}", Priority = options.Priority };
             _threads[i].Start();
         }
     }

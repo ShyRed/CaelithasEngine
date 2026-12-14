@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: Generator core built (M2), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core built (M2), the Generation Scheduler built (M3 slice 3), the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 
@@ -17,7 +17,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Impostors | Generator describes, Renderer bakes on GPU (octahedral), result cached | Baking needs a GPU; Procedural stays headless |
 | Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
 | Caching | Asset Cache, content-addressed by Recipe hash ([assets.md](assets.md)) | Same key means same bytes |
-| Execution | `Generation` scheduler, nearest-first, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
+| Execution | `GenerationScheduler`, best priority first, merged by Recipe key, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
 | Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code | What you preview is what ships |
 
 ## Goals and non-goals
@@ -79,6 +79,8 @@ The contract every mesh Generator honours:
 - Hand-off: `ImpostorRequest.For` holds spike 1a's defaults; Level 3 hands over at about 100 px tall at 1080p. The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
 
+**Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
+
 ### Materials and textures
 A material Generator emits PBR maps: albedo, normal, roughness, metallic, AO and height (for parallax occlusion mapping), at a resolution Detail Level (default 1024, 512, 256, 64), tileable. Maps are authored linear and block-compressed outside the Generator, so output hashes stay exact: at cook time with BC7/BC5 (BasisU only for cooked Assets), and for textures generated at run time by a GPU compute BC7/BC5 encoder (to verify; quality and licence), its output cached in the Asset Cache. Materials are shading-preset neutral ([rendering.md](rendering.md)). 
 
@@ -97,7 +99,7 @@ Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has 
 - Physics and gameplay values (collider shapes, gait, handling) are bit-exact on every machine so Replication can send a Recipe instead of the result.
 
 ### Execution
-Generator calls run on the `Generation` scheduler (below normal, nearest-first). Jobs carry a priority from distance and screen size, a cancellation token, and a per-frame result-integration budget (default 1 ms, applied on the owner thread). A request no longer needed is cancelled; a cancelled Generator returns at stage boundaries and publishes nothing. Duplicate requests merge. Cheap Generators run inline; anything over about 0.5 ms goes to a worker. Asset Cache hits skip generation.
+`GenerationScheduler` (Core) runs Generators on the `Generation` threads, below normal, best priority first (projected size: size over distance). Requests for one Recipe merge on its key into one run at the highest priority asked; the last requester to withdraw cancels it ([research](../research/generation-scheduler.md)). A run reads the Asset Cache first, on its thread; a hit skips generation. Output is cached only after the Generator returns and only if nobody withdrew it, so a cancelled run leaves no entry. Integration on the owner thread has a per-Frame budget (default 1 ms). Generators under about 0.5 ms may run inline, uncached. Surface Chunks keep `SurfaceChunkScheduler`: owner-held buffers, never cached.
 
 ### Preview tool
 `tools/CaelithasEngine.Preview` is headless: `preview tree --recipe oak.json --seed 5 --out oak.png|oak.glb|oak.wav`, or `--seeds 0..999 --stats` for triangle counts, timings, size, audit failures and output hashes. It writes PNG (textures, software-raster turntables), glTF and WAV. The Editor's preview panel calls the same Generators and exporters. `--check` fails if checked-in outputs are stale.
@@ -131,7 +133,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Open questions
 
-- Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range? (spike)
+- ~~Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range?~~ It holds, so no billboard cloud: mesh Levels cover mid range (M3 slice 1a).
 - Should texture graphs run on GPU compute for editor speed while CPU stays the reference? (parity cost)
 - Body map resolution versus erosion cost per body, and how far GPU erosion detail can go before it disagrees visibly with collision.
 

@@ -155,7 +155,7 @@ The low-frequency noise layer of a terrain Surface that decides where land and s
 _Avoid_: landmass map, macro noise
 
 **Generation Scheduler**:
-The engine-owned threads that run Generator work below normal priority, nearest first and cancellable, and return results for Integration. Surface Chunks have their own (`SurfaceChunkScheduler`).
+The engine-owned threads that run Generator work below normal priority, best priority first and cancellable, merge requests for one Recipe into one run, serve output an earlier run stored in the Asset Cache, and return results for Integration (`GenerationScheduler`). Surface Chunks have their own (`SurfaceChunkScheduler`).
 _Avoid_: job system, worker pool
 
 **Integration**:

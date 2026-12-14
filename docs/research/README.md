@@ -1,0 +1,86 @@
+# Research
+
+Cited research behind the decisions, one write-up per topic. Claims tagged [M] still need checking against their source. Add a new write-up as one row in its milestone's table, in alphabetical order, so parallel changes do not collide.
+
+## Foundations, rendering and M1
+
+| Write-up | Covers |
+| --- | --- |
+| [asset-cache.md](asset-cache.md) | Asset Cache files and the Assets the engine ships |
+| [audio-ai-tools.md](audio-ai-tools.md) | Audio, language models and ComfyUI |
+| [brutal-splash.md](brutal-splash.md) | The BRUTAL splash and its notices |
+| [ci-cd.md](ci-cd.md) | A fast, cheap, trustworthy CI pipeline |
+| [glyphs.md](glyphs.md) | Drawing face-button Glyphs in code: trademark risk, SDL face-button labels |
+| [gpu-timing.md](gpu-timing.md) | GPU timing, screenshots and image comparison |
+| [hdr-calibration.md](hdr-calibration.md) | HDR calibration screens: step order, ranges, test patterns |
+| [hdr-output.md](hdr-output.md) | HDR output and the swapchain |
+| [hdr-ui-and-agx.md](hdr-ui-and-agx.md) | The UI composite and AgX for HDR peaks |
+| [imgui-backends.md](imgui-backends.md) | Dear ImGui backends: our renderer, an SDL3 platform backend, navigation, colour, tests, fonts |
+| [imgui-navigation.md](imgui-navigation.md) | Dear ImGui navigation for the UI kit: scoring, overrides, custom controls, tests, mouse |
+| [input-and-actions.md](input-and-actions.md) | Input, Actions, rebinding and Glyphs |
+| [large-worlds.md](large-worlds.md) | Large worlds: float precision, origins and frames |
+| [networking-and-architecture.md](networking-and-architecture.md) | Networking and engine architecture |
+| [render-graph.md](render-graph.md) | Render graphs: phases, barriers, resource lifetimes |
+| [rendering-hdr-and-lighting.md](rendering-hdr-and-lighting.md) | HDR, VR, lighting and GI |
+| [rendering-materials-and-streaming.md](rendering-materials-and-streaming.md) | Materials, streaming, caching |
+| [rendering.md](rendering.md) | Vulkan baseline, GPU-driven rendering, vegetation |
+| [roslyn-analyzers.md](roslyn-analyzers.md) | Roslyn analyzers that match calls into a third-party static class |
+| [screenshots.md](screenshots.md) | Screenshots, image comparison and PNG encoding |
+| [sdl3-platform.md](sdl3-platform.md) | SDL3 as the platform layer |
+| [settings-menus.md](settings-menus.md) | Accessible settings: reduced motion, UI scale, confirm swap, rebinding |
+| [shader-cache.md](shader-cache.md) | Shader compilation and caching |
+| [testing.md](testing.md) | A small, fast, behaviour-focused test strategy for humans and AI agents |
+| [third-party-notices.md](third-party-notices.md) | Laying out third-party licence notices in a shipped game |
+| [ui-accessibility.md](ui-accessibility.md) | UI accessibility and usability: pad, mouse, keyboard, splash and credits |
+| [ui-fonts.md](ui-fonts.md) | The default UI body font and its licence |
+
+## M2
+
+| Write-up | Covers |
+| --- | --- |
+| [asset-import-streaming.md](asset-import-streaming.md) | Streaming, testability, consequences for M2, the toolchain spike |
+| [asset-import-toolchain.md](asset-import-toolchain.md) | BC7 and BC5 encoders measured, NVorbis and zstd under NativeAOT, CC0 sources |
+| [asset-import.md](asset-import.md) | GlTF, KTX2, PNG and Ogg import, licences |
+| [atmosphere.md](atmosphere.md) | Hillaire tables, absolute units, exposure, the moon and stars |
+| [auto-exposure.md](auto-exposure.md) | Unreal's histogram eye adaptation, MiniEngine's histogram, FidelityFX SPD, Filament's EV100, dark and light adaptation of the eye, EV100 for day, twilight and night |
+| [cook-keys.md](cook-keys.md) | How Unreal's DDC, Godot's `.import` files, Unity and Bevy key and invalidate imports; content hashes and Git LFS oids |
+| [cube-sphere-lod.md](cube-sphere-lod.md) | CDLOD's ranges, morph and safe condition at the source; S2's faces, projection, cell numbering and neighbours |
+| [cube-sphere-terrain.md](cube-sphere-terrain.md) | Cube-sphere mappings, CDLOD, chunk budgets |
+| [dawn-sample.md](dawn-sample.md) | Day length and time warp in shipped games, where a morning should start, walking speed, turning, head bob and field of view for motion comfort |
+| [deterministic-maths.md](deterministic-maths.md) | Fdlibm's Cody–Waite and Payne–Hanek reduction, what the .NET JIT may fuse or reorder, DetMath's accuracy |
+| [galaxy-and-sky.md](galaxy-and-sky.md) | Milky Way discs, bulge and arms, local star density, dust, bolometric corrections, magnitude to lux, CIE colour data licences, bright-star counts |
+| [gltf-import.md](gltf-import.md) | GLB layout, accessor and alignment rules, the extensions, CC0 and CC BY sample models, glTF-Validator checks worth porting |
+| [gpu-upload.md](gpu-upload.md) | `minImageTransferGranularity`, queue family ownership transfers, mip choice in Unreal and id Tech, `VK_EXT_memory_budget` on lavapipe, the Asset Cache budget |
+| [jolt-rebasing.md](jolt-rebasing.md) | Rebasing a single-precision Jolt scene: options, broadphase, BRUTAL's build |
+| [orbits-and-star-systems.md](orbits-and-star-systems.md) | Kepler solving, exact maths, Star System and Galaxy generation, star colours |
+| [packs-and-ktx2.md](packs-and-ktx2.md) | Memory-mapped files under NativeAOT, KTX2 level layout, zip against `.cpack` measured, SharpFuzz under .NET 11 |
+| [precision-and-rebasing.md](precision-and-rebasing.md) | Float, double and fixed-point error to 100 kly, reversed-Z |
+| [rails.md](rails.md) | Danby's solver and starters, refraction and semi-diameter at the horizon, JPL's approximate elements as golden data |
+| [reference-frames.md](reference-frames.md) | How Kerbal Space Program and Kitten Space Agency chain frames, ICRF, the IAU pole and prime meridian convention |
+| [sky-objects.md](sky-objects.md) | The Moon's albedo, phase law and earthshine, twinkling and reduced motion, solar limb darkening, star splats and the eye's contrast threshold |
+| [sky-rendering.md](sky-rendering.md) | Froxel depths for ground views, pre-exposure and FP16 overflow, storage images on lavapipe |
+| [star-systems.md](star-systems.md) | Kopparapu's erratum coefficients, Gladman's despin time, Eker, Kroupa, moon stability, planet spacing, and how SpaceEngine and Universe Sandbox let authors set derived values |
+| [terrain-noise.md](terrain-noise.md) | OpenSimplex2 against gradient noise with derivatives, the simplex patent's expiry, `pcg3d` and counter-based hashing |
+| [terrain-rendering.md](terrain-rendering.md) | The Tile Pool as a storage buffer against an array texture or bindless, hiding CDLOD's far morph, float precision of Node-relative vertices on a planet |
+| [texture-import.md](texture-import.md) | SRGB-correct mips, box against Kaiser, normal-map mips that keep length, BC6H encoders and licences, building a native encoder for CI |
+| [views-and-depth.md](views-and-depth.md) | What Views share in Unreal and Godot, push constants against a ring for per-draw data, the reversed-Z infinite projection |
+| [watertight-terrain-edges.md](watertight-terrain-edges.md) | Why per-Node float offsets crack, GPU RTE's hi/lo encoding in Cesium and Unreal, snapped origins, SPIR-V contraction and identical results |
+
+## M3
+
+| Write-up | Covers |
+| --- | --- |
+| [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
+| [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; Detail Levels from one skeleton, wind data, colliders, grass blades |
+| [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |
+| [generation-scheduler.md](generation-scheduler.md) | How Unreal's DDC, Houdini and PDG, Godot and Unity merge duplicate requests, cancel them and avoid partial cache entries; one scheduler or two |
+| [gpu-driven-culling.md](gpu-driven-culling.md) | Two-pass Hi-Z as shipped, MIN reduction under reversed Z, indirect draw layout, Detail Level fades, culling terrain Nodes |
+| [gpu-noise.md](gpu-noise.md) | Integer hashes on both sides, float parity on GPUs, `NoContraction` in Slang, the parity probe and its tolerance |
+| [gpu-scatter.md](gpu-scatter.md) | GPU placement in shipped games, GPU-driven culling and compaction, indirect count draws, and the slice 1b spike's measurements |
+| [impostors.md](impostors.md) | Octahedral Impostors in Fortnite, SpeedTree and ProcThreeTree, Castaño's alpha mips, and the slice 1a spike's quality, ghosting, fade and cost measurements |
+| [material-generators.md](material-generators.md) | Texture graph ops, exact tiling, CPU against GPU graphs, run-time BC7 encoders and their licences, alpha coverage in mips |
+| [mesh-ops.md](mesh-ops.md) | Meshoptimizer across OSes, its tangents against MikkTSpace |
+| [pbr-pom-and-presets.md](pbr-pom-and-presets.md) | Filament's BRDF, bindless material records, foliage shading, POM, body-fixed triplanar terrain, Slang Shading Presets, an Anime preset |
+| [preview-tool.md](preview-tool.md) | How SpeedTree, Houdini, Substance and Blender batch-run, a bit-exact CPU rasteriser, contact sheets, GLB export, the report schema |
+| [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |
+| [sky-ambient.md](sky-ambient.md) | Skylight as SH from the Sky-View Table, moonlight, GTAO and canopy occlusion, the meter's band, testing Aerial Perspective on terrain |

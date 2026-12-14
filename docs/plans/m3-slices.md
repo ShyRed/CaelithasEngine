@@ -1,16 +1,27 @@
 # M3 slices: spikes and the Generator building blocks
 
-Status: 1b done; 1a in progress in its own session; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 1a and 1b done; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: Octahedral Impostor quality versus cost
 
-In progress in its own session, in `spikes/m3-impostors/`, with its own research write-up and a result paragraph in [procedural.md](../design/procedural.md#open-questions). This plan sets only the pass bars that later slices rely on:
+Done in `spikes/m3-impostors/` (branch `spike/m3-impostors`), with its research write-up [impostors.md](../research/impostors.md) and a result paragraph in [procedural.md](../design/procedural.md#detail-levels-and-impostors). This plan sets only the pass bars that later slices rely on:
 
 - **Quality.** At the switch distance from Level 3, an Impostor of a broadleaf and of a tall conifer differs from the mesh by no more than the Level 2 to Level 3 switch does, measured as a pixel error over a turntable. Parallax between the three blended views stays under 1 px at the switch distance.
 - **Cost.** Baking one tree's atlas takes at most 50 ms on the local GPU. Drawing 100,000 Impostors at 1440p costs at most 0.5 ms on the local GPU.
 - **Answers:** hemi-octahedral 12 × 12 against a billboard cloud for tall conifers; the atlas size and channels; whether depth-based parallax is worth its cost.
 
-Slice 18 builds the result.
+**Result:** keep hemi-octahedral 12 × 12 views at 2048 px in two BC7 textures (sRGB albedo with coverage; object-space normal with depth; 10.67 MiB per species with mips; AO dropped until measured). The bake dilates empty texels and keeps leaf coverage in the mips (Castaño). The renderer blends the 3 nearest views, each with one parallax step from its depth, and writes no `gl_FragDepth` (it tripled the cost). Level 3 hands over at about 100 px of tree height at 1080p, with a 0.25 s dithered fade. Measured on the RTX 5090 (driver 617.14), with an 8 m broadleaf and an 18 m conifer as procedural meshes; Levels 2 and 3 were stand-ins that drop and enlarge leaf cards.
+
+- **Quality: passes.** At 100 px the Impostor's median SSIM against Level 0 was 0.81 (broadleaf) and 0.94 (conifer), above the Level 2 stand-ins' 0.68 and 0.90. The Level 3 to Impostor swap (0.61, 0.73) was no larger than the Level 2 to 3 swap (0.62, 0.75). The Impostor stayed closer to Level 0 than Level 2 did up to 200 px.
+- **Parallax: passes, and is worth its cost.** The three blended views lay 0.66 and 0.30 px apart (median; 95th percentile 0.79 and 0.56). Without parallax they were 0.95 and 0.93 px apart (95th percentile 1.18 and 2.33), and the 5th-percentile SSIM fell from 0.76 to 0.60 and from 0.91 to 0.78. One view scores as well when still but, when orbiting, snaps by 3.5 to 4 times the mesh's own frame-to-frame change.
+- **Draw cost: passes.** 100k Impostors at 1440p took 0.305 to 0.310 ms over three runs, against 3.6 to 4.0 ms for Level 3 meshes.
+- **Bake cost: half passes.** The GPU drew 144 views at 2x supersampling in 2.7 to 3.3 ms, but the spike's CPU resolve, dilation and mips took 0.3 to 0.6 s. Slice 18 moves them to compute and measures the 50 ms bar there.
+- **Transition.** The 0.25 s fade's largest frame-to-frame step was a twelfth of an instant swap's.
+- **Answers.** Hemi-octahedral 12 × 12 holds for the tall conifer: a 5th-percentile SSIM of 0.91 at 100 px, where even the mesh at 1 sample per pixel scores 0.76 against its supersampled reference. So no billboard cloud is needed; mesh Levels draw it above about 200 px. 2048 px is the knee: 1024 lost 0.07 SSIM and 4096 gained 0.01 at 100 px.
+- **Lavapipe** (Mesa 26.2.4) ran the quick modes under validation with zero errors and agreed within 0.01 SSIM.
+- **Not measured:** BC7 error on the normal and depth texture, AO, shadow proxies, wind, TAA and alpha to coverage, real Generator Levels, a billboard cloud, the compute bake, and AMD or Intel GPUs. Other sessions shared the GPU; at 1080p and 4K the draw times varied up to 2x between runs, while at 1440p they agreed within 2 %.
+
+The spike code was never merged; it lives on branch `spike/m3-impostors`. Slice 18 builds the result.
 
 ### 1b. Spike: GPU Scatter of 1M+ instances
 
@@ -51,6 +62,21 @@ Slice 19 builds the result.
   - a cache hit returns the same bytes as generating;
   - scheduling and Integration allocate nothing per request in steady state.
 - Research first: whether `SurfaceChunkScheduler` should become one client of the new scheduler or stay apart; how Unreal's DDC and Houdini Engine's cooks merge duplicate requests.
+- **Result:** `GenerationScheduler` in Core, with one `GeneratorRequests<TRecipe, TOutput>` per Generator, an `IGenerationSink` that takes output on the owner thread and an optional `IOutputCodec` that stores it in the Asset Cache (section `Generated`, the Generator's id and version, `generator.Key(recipe)`). Requests for one Recipe merge on its key: one run at the highest priority asked, one Integration, and the last `Withdraw` cancels it. Each requester holds its own `GenerationRequest` (slot and generation), so withdrawing one twice, or after its run integrated, touches no other requester's run. A run reads the cache first on its Generation thread, and a hit skips the Generator. Otherwise the entry is written only after `Generate` returns and only if nobody withdrew the run. A Generator that throws is logged once and refused until every requester of the failed run withdraws. Inline Generators run at `Request` on the owner thread, uncached, and integrate first in request order. Each Generation thread rents one scratch and encode buffer, so encode buffers stay bounded by the thread count. Research in [generation-scheduler.md](../research/generation-scheduler.md): Godot and Unity merge by key with a reference count but never cancel at zero, and PDG trusts any file that exists. Unreal's DDC could be checked only through search summaries: priority and cancel belong to the request owner, and no in-process merge is documented. Measured by tests in `GenerationSchedulerTests`:
+  - a request withdrawn while queued, generating or generated never integrates and leaves no cache entry;
+  - with one thread busy, the rest run best first, including a merge and a `SetPriority` that raised two of them;
+  - a requester whose run already integrated cannot withdraw a later requester's run (review regression);
+  - a later run's cache hit returns the same bytes without calling the Generator;
+  - `Request` (twice, merged), `SetPriority`, `Withdraw` and `Integrate` allocate 0 B on the owner thread over 20 Frames;
+  - Integration stops at its budget on a fake clock; failures count against it.
+
+  Bench `Generation.Request64` (64 Recipes, each requested twice, two threads, a trivial Generator, no cache): 2.7 µs a Recipe for the key, merge, hand-off and Integration, with 0 B allocated per operation. The noise was 52%, from spinning while waiting on the threads. Deviations:
+  - `SurfaceChunkScheduler` stays apart on its own threads. The research favours one pool, but `StreamingScheduler` has one finished queue for one consumer, so sharing threads waits for the host's background-worker budget.
+  - Priority is the caller's float (size over distance) with no helper.
+  - "Pauses when the Authority falls behind" is not built.
+  - A withdrawal that lands after the run's last check can still leave a complete, valid entry.
+
+  Not done: no Generator or host Feature uses the scheduler yet (`game.Generation`). Real Generators' costs and the cold- and warm-cache start-up are left to the content slices.
 
 ### 4. Mesh bundles and mesh ops
 

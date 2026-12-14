@@ -69,7 +69,7 @@ Budget (to measure): cull under 0.5 ms for 1M instances.
 
 Selection is by projected screen size of the bounding sphere, with thresholds from the mesh's **Generator** ([procedural.md](procedural.md)). Hysteresis is 10%. A change cross-fades over about 0.25 s with blue-noise dither (alpha-to-coverage under MSAA).
 
-The last level is an octahedral Impostor (albedo, normal, depth, AO; default 12x12 views, 2048 px atlas, BC7), blending the 3 nearest views with parallax correction. The renderer bakes it from the Generator's top Detail Level and stores it in the **Asset Cache**, keyed by Recipe plus bake version. It is relit from stored normals and casts shadows through a simplified proxy. Beyond a few kilometres, instances merge into one proxy per Surface Chunk.
+The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; two BC7 textures: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it from the Generator's top Detail Level and stores it in the **Asset Cache**, keyed by Recipe plus bake version. It is relit from stored normals and casts shadows through a simplified proxy. Beyond a few kilometres, instances merge into one proxy per Surface Chunk.
 
 ### Scatter rendering
 

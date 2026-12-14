@@ -14,6 +14,7 @@ internal static class BenchmarkCatalog
         new EmptyTick(),
         new AssetCacheHit(),
         new StreamingRead1GiB(),
+        new GenerationRequest64(),
         new PacksOpenCpack(),
         new PacksOpenZip(),
         new PacksReadCpack(),
