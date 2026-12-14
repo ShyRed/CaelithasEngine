@@ -9,7 +9,7 @@ namespace CaelithasEngine.Core.Tests.Generation;
 
 /// <summary>
 /// The Generation Scheduler runs the best requested Recipe first, runs a Recipe asked for twice once, never integrates
-/// or caches a withdrawn one, serves an earlier run's output from the Asset Cache, builds a failing Recipe once, stops
+/// or caches a withdrawn one, ignores a requester whose run already integrated, serves an earlier run's output from the Asset Cache, builds a failing Recipe once, stops
 /// integrating at its per-Frame budget, and allocates nothing per request once warm.
 /// </summary>
 // Serial: holds an allocation test (docs/design/testing-and-ci.md). The cache folder is a real temporary one.
@@ -66,10 +66,11 @@ public sealed class GenerationSchedulerTests : IDisposable
 
         Assert.True(queue.Request(Recipe(7), 1f, out var first));
         Assert.True(queue.Request(Recipe(7), 2f, out var second));
-        Assert.Equal(first, second);
-        Assert.Equal(generator.Key(Recipe(7)), first);
+        Assert.Equal(first.Key, second.Key);
+        Assert.Equal(generator.Key(Recipe(7)), first.Key);
         Assert.True(queue.Withdraw(first), "one requester is left");
-        Assert.True(queue.IsRequested(first));
+        Assert.False(queue.Withdraw(first), "the same requester twice");
+        Assert.True(queue.IsRequested(first.Key));
 
         Eventually.Until(() => Drain(scheduler, sink) == 1, "the Recipe integrates once");
         Assert.Equal(1, generator.Finished);
@@ -78,14 +79,42 @@ public sealed class GenerationSchedulerTests : IDisposable
 
         // Both requesters gone before it integrates: it never does.
         queue.Request(Recipe(8), 1f, out var dropped);
-        queue.Request(Recipe(8), 1f, out _);
+        queue.Request(Recipe(8), 1f, out var alsoDropped);
         Assert.True(queue.Withdraw(dropped));
-        Assert.True(queue.Withdraw(dropped));
-        Assert.False(queue.Withdraw(dropped));
-        Assert.False(queue.IsRequested(dropped));
+        Assert.True(queue.Withdraw(alsoDropped));
+        Assert.False(queue.Withdraw(alsoDropped));
+        Assert.False(queue.IsRequested(dropped.Key));
         queue.Request(Recipe(9), 1f, out _);
         Eventually.Until(() => Drain(scheduler, sink) == 2, "the next Recipe integrates");
         Assert.Equal([7, 9], sink.Seeds);
+    }
+
+    // Regression: a requester whose run already integrated withdrew a later requester's new run of the same Recipe.
+    [Fact]
+    public void Withdraw_AfterItsRunIntegrated_LeavesALaterRequestersRunAlone()
+    {
+        var generator = new GatedGenerator();
+        generator.Gate.Set();
+        using var scheduler = new GenerationScheduler(OneThread);
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        queue.Request(Recipe(4), 1f, out var earlier);
+        Eventually.Until(() => Drain(scheduler, sink) == 1, "the earlier requester's run integrates");
+
+        generator.Gate.Reset();
+        try
+        {
+            queue.Request(Recipe(4), 1f, out var later);
+            Assert.False(queue.Withdraw(earlier), "its run was integrated");
+            Assert.True(queue.IsRequested(later.Key));
+        }
+        finally
+        {
+            generator.Gate.Set();
+        }
+
+        Eventually.Until(() => Drain(scheduler, sink) == 2, "the later requester's run integrates");
+        Assert.Equal([4, 4], sink.Seeds);
     }
 
     [Fact]
@@ -96,7 +125,7 @@ public sealed class GenerationSchedulerTests : IDisposable
         using var scheduler = new GenerationScheduler(OneThread, cache);
         var sink = new RecordingSink();
         var queue = scheduler.Add(generator, sink, BytesCodec.Instance);
-        UInt128 generating, queued, generated;
+        GenerationRequest generating, queued, generated;
         try
         {
             queue.Request(Recipe(0), 4f, out generating);
@@ -160,15 +189,21 @@ public sealed class GenerationSchedulerTests : IDisposable
         var queue = scheduler.Add(generator, sink);
 
         queue.Request(Recipe(9), 1f, out var broken);
+        queue.Request(Recipe(9), 1f, out var alsoBroken);
         Eventually.Until(() => scheduler.Stats.Finished == 1, "the Recipe ends");
 
         Assert.Equal(0, scheduler.Integrate());
         Assert.Empty(sink.Seeds);
         Assert.Equal(LogLevel.Error, Assert.Single(logs.Entries).Level);
-        Assert.True(queue.HasFailed(broken));
+        Assert.True(queue.HasFailed(broken.Key));
         Assert.False(queue.Request(Recipe(9), 1f, out _));
 
-        Assert.True(queue.Withdraw(broken), "forgets the failure");
+        // The failure lasts until both requesters of the failed run withdraw.
+        Assert.True(queue.Withdraw(broken));
+        Assert.False(queue.Withdraw(broken), "the same requester twice");
+        Assert.True(queue.HasFailed(broken.Key));
+        Assert.True(queue.Withdraw(alsoBroken), "forgets the failure");
+        Assert.False(queue.HasFailed(broken.Key));
         Assert.True(queue.Request(Recipe(9), 1f, out _));
         Eventually.Until(() => generator.Failed == 2, "the Recipe runs again");
     }
@@ -210,14 +245,19 @@ public sealed class GenerationSchedulerTests : IDisposable
             var kept = Recipe(1_000 + round);
             var dropped = Recipe(-1_000 - round);
             round++;
-            queue.Request(kept, 0.1f, out var key);
-            queue.Request(dropped, 0.2f, out var droppedKey);
+            queue.Request(kept, 0.1f, out var request);
+            queue.Request(dropped, 0.2f, out var droppedRequest);
             queue.Request(kept, 0.3f, out _);
-            queue.SetPriority(key, 0.4f);
-            queue.Withdraw(droppedKey);
+            queue.SetPriority(request, 0.4f);
+            queue.Withdraw(droppedRequest);
             var spinner = default(SpinWait);
-            while (sink.Count < round)
+            for (var spins = 0; sink.Count < round; spins++)
             {
+                if (spins == 1_000_000)
+                {
+                    throw new TimeoutException("The kept Recipe never integrated.");
+                }
+
                 scheduler.Integrate();
                 spinner.SpinOnce();
             }
@@ -288,7 +328,7 @@ public sealed class GenerationSchedulerTests : IDisposable
         public override byte[] Generate(in BytesRecipe recipe, in GenContext context)
         {
             Interlocked.Increment(ref _started);
-            Gate.Wait();
+            Eventually.Until(() => Gate.IsSet, "the test opens the gate");
             if (context.Cancellation.IsCancellationRequested)
             {
                 Interlocked.Increment(ref _cancelled);

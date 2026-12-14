@@ -13,7 +13,7 @@ public interface IGenerationSink<TRecipe, TOutput>
     where TRecipe : IRecipe
 {
     /// <summary>Takes in the output of one requested Recipe, once, however many requesters shared it.</summary>
-    /// <param name="key">The Recipe's key, as <see cref="GeneratorRequests{TRecipe,TOutput}.Request"/> returned it.</param>
+    /// <param name="key">The Recipe's key, as in the requests' <see cref="GenerationRequest.Key"/>.</param>
     /// <param name="recipe">The Recipe.</param>
     /// <param name="output">What the Generator produced, or what an earlier run stored in the Asset Cache.</param>
     void Integrate(UInt128 key, in TRecipe recipe, TOutput output);
@@ -78,9 +78,9 @@ public sealed record GenerationOptions
 /// using var generation = new GenerationScheduler(cache: game.Assets.Cache);
 /// var trees = generation.Add(new TreeGenerator(), treeUploader, TreeBundleCodec.Instance);
 ///
-/// trees.Request(oak, priority: (float)(oak.Height / distance), out var key); // nearer and larger first
-/// trees.Withdraw(key);                                                   // the chunk that wanted it unloaded
-/// generation.Integrate();                                                // once a Frame, at most 1 ms
+/// trees.Request(oak, priority: (float)(oak.Height / distance), out var request); // nearer and larger first
+/// trees.Withdraw(request);                                                   // the chunk that wanted it unloaded
+/// generation.Integrate();                                                    // once a Frame, at most 1 ms
 /// </code>
 /// </example>
 public sealed partial class GenerationScheduler : IDisposable
@@ -90,7 +90,7 @@ public sealed partial class GenerationScheduler : IDisposable
     private readonly long _budgetTicks;
     private readonly int _scratchBytes;
     private readonly Lock _scratchGate = new();
-    private readonly Stack<GenScratch> _scratches = new();
+    private readonly Stack<GenWorkspace> _workspaces = new();
     private readonly List<GenerationJob> _inline = [];
     private readonly List<GenerationJob.IRequests> _generators = [];
     private GenScratch? _ownerScratch;
@@ -169,7 +169,8 @@ public sealed partial class GenerationScheduler : IDisposable
         return requests;
     }
 
-    /// <summary>Hands finished output to the sinks, until the integration budget is spent.</summary>
+    /// <summary>Hands finished output to the sinks, until the integration budget is spent: inline output first, in the
+    /// order requested, then the Generation threads' output in the order it finished.</summary>
     /// <returns>How many outputs the sinks took. A failed Generator is logged and not counted.</returns>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
     [HotPath]
@@ -178,8 +179,12 @@ public sealed partial class GenerationScheduler : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var start = _time.GetTimestamp();
         var integrated = 0;
-        while ((integrated == 0 || _time.GetTimestamp() - start < _budgetTicks) && TryTake(out var request, out var job, out var threaded))
+        var taken = 0;
+
+        // Failures count against the budget too: logging one is not free.
+        while ((taken == 0 || _time.GetTimestamp() - start < _budgetTicks) && TryTake(out var request, out var job, out var threaded))
         {
+            taken++;
             try
             {
                 if (job.Deliver())
@@ -227,25 +232,26 @@ public sealed partial class GenerationScheduler : IDisposable
 
     internal void RemoveInline(GenerationJob job) => _inline.Remove(job);
 
-    // At most one per Generation thread is ever taken at once, so the stack stops growing at the thread count.
-    internal GenScratch RentScratch()
+    // At most one per Generation thread is taken at once, so there are never more workspaces than threads, and each
+    // keeps only its own largest cache entry's bytes.
+    internal GenWorkspace RentWorkspace()
     {
         lock (_scratchGate)
         {
-            if (_scratches.TryPop(out var scratch))
+            if (_workspaces.TryPop(out var workspace))
             {
-                return scratch;
+                return workspace;
             }
         }
 
-        return new GenScratch(_scratchBytes);
+        return new GenWorkspace(new GenScratch(_scratchBytes), new ArrayBufferWriter<byte>());
     }
 
-    internal void ReturnScratch(GenScratch scratch)
+    internal void ReturnWorkspace(GenWorkspace workspace)
     {
         lock (_scratchGate)
         {
-            _scratches.Push(scratch);
+            _workspaces.Push(workspace);
         }
     }
 
@@ -254,11 +260,11 @@ public sealed partial class GenerationScheduler : IDisposable
 
     private bool TryTake(out StreamingRequest request, out GenerationJob job, out bool threaded)
     {
-        // Inline output is ready first: it was generated when it was requested.
+        // Inline output is ready first, in the order requested: it was generated when it was requested.
         if (_inline.Count > 0)
         {
-            job = _inline[^1];
-            _inline.RemoveAt(_inline.Count - 1);
+            job = _inline[0];
+            _inline.RemoveAt(0);
             request = default;
             threaded = false;
             return true;
@@ -275,6 +281,9 @@ public sealed partial class GenerationScheduler : IDisposable
         return false;
     }
 }
+
+/// <summary>What one Generation thread uses for a run: scratch memory and the buffer a cache entry is encoded into.</summary>
+internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes);
 
 /// <summary>One request's run, owned by its Generator's requests and reused once it ends.</summary>
 internal abstract class GenerationJob : IStreamingWork

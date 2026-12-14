@@ -78,6 +78,8 @@ How other engines merge duplicate requests for one key, cancel them, and keep a 
 
 What the slice built, in `GenerationScheduler` and `GeneratorRequests<TRecipe, TOutput>` (Core):
 - (b), (c) and (d) as recommended. A Recipe's requesters share one run and one Integration; `SetPriority` sets it outright for all of them.
+- Each requester gets its own `GenerationRequest` (a slot and a generation, as `StreamingRequest` has), not a bare key. Withdrawing one twice, or after its run integrated, touches no later requester's run, and a failure lasts until every requester of the failed run withdraws.
+- Each Generation thread rents one workspace, its scratch memory plus the buffer a cache entry is encoded into, so only as many encode buffers stay alive as there are threads.
 - Cancellation reaches a running Generator through a `CancellationTokenSource` per reused run. A source cancelled mid-run is replaced on the Generation thread, so withdrawing allocates nothing on the owner.
 - A withdrawal that lands after the run's last check, while the entry is written, leaves a complete, valid entry. No partial one is possible.
 - An entry that no longer decodes is regenerated, not failed.

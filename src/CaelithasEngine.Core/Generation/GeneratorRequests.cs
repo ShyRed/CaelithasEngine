@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CaelithasEngine.Core.Analysis;
@@ -6,17 +5,27 @@ using CaelithasEngine.Core.Assets;
 
 namespace CaelithasEngine.Core.Generation;
 
+/// <summary>One requester's hold on a Recipe's run: a small value, safe to keep after the run ends.</summary>
+/// <remarks>Each <see cref="GeneratorRequests{TRecipe,TOutput}.Request"/> gives its own, so withdrawing it twice, or
+/// after its run was integrated, touches nobody else's request.</remarks>
+/// <param name="Key">The Recipe's key (<see cref="Generator{TRecipe,TOutput}.Key"/>), as the sink receives it.</param>
+/// <param name="Slot">The requester's slot.</param>
+/// <param name="Generation">Tells this requester from later ones in the same slot.</param>
+public readonly record struct GenerationRequest(UInt128 Key, int Slot, int Generation);
+
 /// <summary>The requests for one Generator on a <see cref="GenerationScheduler"/>, merged by Recipe key.</summary>
 /// <remarks>
 /// <para>
-/// Each <see cref="Request"/> adds one requester to its Recipe's run; each <see cref="Withdraw"/> takes one away, and
-/// the last one cancels the run. Requesters of one Recipe share its run and its one <see cref="IGenerationSink{TRecipe,TOutput}.Integrate"/>,
-/// at the highest priority any of them asked for, until <see cref="SetPriority"/> sets it outright. Once integrated,
-/// the Recipe is no longer requested: asking again runs it again, or reads the Asset Cache.
+/// Each <see cref="Request"/> adds a requester to its Recipe's run and gives it a <see cref="GenerationRequest"/>;
+/// <see cref="Withdraw"/> takes that requester away, and the last one cancels the run. Requesters of one Recipe share
+/// its run and its one <see cref="IGenerationSink{TRecipe,TOutput}.Integrate"/>, at the highest priority any of them
+/// asked for, until <see cref="SetPriority"/> sets it outright. Integration ends every requester of the run: a later
+/// <see cref="Withdraw"/> of theirs returns false and touches nothing, and asking again starts a new run or reads the
+/// Asset Cache.
 /// </para>
 /// <para>
 /// A Generator that throws is logged once and never integrated, and <see cref="Request"/> refuses its Recipe until
-/// <see cref="Withdraw"/> forgets the failure, so a broken Recipe costs one run, not one per Frame. Every member
+/// every requester of the failed run has withdrawn, so a broken Recipe costs one run, not one per Frame. Every member
 /// belongs to the scheduler's owner thread.
 /// </para>
 /// </remarks>
@@ -25,14 +34,19 @@ namespace CaelithasEngine.Core.Generation;
 public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequests
     where TRecipe : IRecipe
 {
+    private const int InitialRequesters = 64;
+
     private readonly GenerationScheduler _scheduler;
     private readonly IGenerationSink<TRecipe, TOutput> _sink;
     private readonly IOutputCodec<TOutput>? _codec;
     private readonly bool _inline;
     private readonly Dictionary<UInt128, Job> _requested = [];
-    private readonly HashSet<UInt128> _failed = [];
+    private readonly Dictionary<UInt128, Job> _failed = [];
     private readonly List<Job> _free = [];
     private readonly List<Job> _ending = [];
+    private Requester[] _requesters = new Requester[InitialRequesters];
+    private int[] _freeRequesters = new int[InitialRequesters];
+    private int _freeRequesterCount;
 
     internal GeneratorRequests(
         GenerationScheduler scheduler, Generator<TRecipe, TOutput> generator, IGenerationSink<TRecipe, TOutput> sink, IOutputCodec<TOutput>? codec, bool inline)
@@ -42,6 +56,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         _sink = sink;
         _codec = codec;
         _inline = inline;
+        AddFreeRequesters(0, InitialRequesters);
     }
 
     /// <summary>The Generator these requests run.</summary>
@@ -54,26 +69,26 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
     public bool IsRequested(UInt128 key) => _requested.ContainsKey(key);
 
     /// <summary>Whether the Generator threw for the Recipe with <paramref name="key"/>: <see cref="Request"/> refuses it
-    /// until <see cref="Withdraw"/>.</summary>
-    public bool HasFailed(UInt128 key) => _failed.Contains(key);
+    /// until every requester of the failed run has withdrawn.</summary>
+    public bool HasFailed(UInt128 key) => _failed.ContainsKey(key);
 
     /// <summary>Asks for a Recipe's output, or joins the run already asked for, raising its priority if this one is higher.</summary>
     /// <param name="recipe">The Recipe.</param>
     /// <param name="priority">Higher runs sooner, such as the projected size: the content's size over its distance.</param>
-    /// <param name="key">The Recipe's key (<see cref="Generator{TRecipe,TOutput}.Key"/>), for <see cref="Withdraw"/>,
-    /// <see cref="SetPriority"/> and the sink.</param>
+    /// <param name="request">This requester's hold on the run, for <see cref="Withdraw"/> and <see cref="SetPriority"/>;
+    /// its <see cref="GenerationRequest.Key"/> is what the sink receives.</param>
     /// <returns>False when the Generator failed for this Recipe; nothing was requested.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
     /// <exception cref="ObjectDisposedException">The scheduler is disposed.</exception>
     [HotPath]
-    public bool Request(in TRecipe recipe, float priority, out UInt128 key)
+    public bool Request(in TRecipe recipe, float priority, out GenerationRequest request)
     {
         _scheduler.ThrowIfDisposed();
         ThrowIfNotFinite(priority);
-        key = Generator.Key(recipe);
+        var key = Generator.Key(recipe);
         if (_requested.TryGetValue(key, out var job))
         {
-            job.Requesters++;
+            request = Hold(job);
             if (priority > job.Priority)
             {
                 Move(job, priority);
@@ -82,8 +97,9 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             return true;
         }
 
-        if (_failed.Contains(key))
+        if (_failed.ContainsKey(key))
         {
+            request = default;
             return false;
         }
 
@@ -91,6 +107,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         job = Rent();
         job.Start(key, recipe, priority);
         _requested.Add(key, job);
+        request = Hold(job);
         if (_inline)
         {
             job.RunInline(_scheduler.OwnerScratch);
@@ -104,14 +121,14 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         return true;
     }
 
-    /// <summary>Sets a requested Recipe's priority, raising or lowering it, for every requester.</summary>
-    /// <returns>False when the Recipe is not requested.</returns>
+    /// <summary>Sets the priority of a request's run, raising or lowering it, for every requester.</summary>
+    /// <returns>False when the request was withdrawn, its run integrated, or the run failed.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
     [HotPath]
-    public bool SetPriority(UInt128 key, float priority)
+    public bool SetPriority(GenerationRequest request, float priority)
     {
         ThrowIfNotFinite(priority);
-        if (!_requested.TryGetValue(key, out var job))
+        if (!TryGetJob(request, out var job) || job.HasFailed)
         {
             return false;
         }
@@ -120,23 +137,32 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         return true;
     }
 
-    /// <summary>Takes one requester away from a Recipe; the last one cancels its run, so it is never integrated or
-    /// cached. For a failed Recipe, forgets the failure.</summary>
-    /// <returns>False when the Recipe was neither requested nor failed, or was already integrated.</returns>
+    /// <summary>Takes a requester away from its Recipe's run; the last one cancels the run, so it is never integrated
+    /// or cached, or, for a failed run, forgets the failure.</summary>
+    /// <returns>False when the request was already withdrawn, or its run was integrated.</returns>
     [HotPath]
-    public bool Withdraw(UInt128 key)
+    public bool Withdraw(GenerationRequest request)
     {
-        if (!_requested.TryGetValue(key, out var job))
+        if (!TryGetJob(request, out var job))
         {
-            return _failed.Remove(key);
+            return false;
         }
 
-        if (--job.Requesters > 0)
+        Release(request.Slot);
+        job.Holders.Remove(request.Slot);
+        if (job.Holders.Count > 0)
         {
             return true;
         }
 
-        _requested.Remove(key);
+        if (job.HasFailed)
+        {
+            _failed.Remove(job.Key);
+            Return(job);
+            return true;
+        }
+
+        _requested.Remove(job.Key);
         Cancel(job);
         return true;
     }
@@ -222,12 +248,80 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         }
     }
 
+    private GenerationRequest Hold(Job job)
+    {
+        if (_freeRequesterCount == 0)
+        {
+            GrowRequesters();
+        }
+
+        var slot = _freeRequesters[--_freeRequesterCount];
+        _requesters[slot].Job = job;
+        job.Holders.Add(slot);
+        return new GenerationRequest(job.Key, slot, _requesters[slot].Generation);
+    }
+
+    private void Release(int slot)
+    {
+        ref var requester = ref _requesters[slot];
+        requester.Job = null;
+        requester.Generation++;
+        _freeRequesters[_freeRequesterCount++] = slot;
+    }
+
+    private bool TryGetJob(GenerationRequest request, [NotNullWhen(true)] out Job? job)
+    {
+        if ((uint)request.Slot < (uint)_requesters.Length && _requesters[request.Slot].Generation == request.Generation
+            && _requesters[request.Slot].Job is { } held && held.Key == request.Key)
+        {
+            job = held;
+            return true;
+        }
+
+        job = null;
+        return false;
+    }
+
+    // Allocates only when more requesters are alive than ever before.
+    private void GrowRequesters()
+    {
+        var old = _requesters.Length;
+        Array.Resize(ref _requesters, old * 2);
+        Array.Resize(ref _freeRequesters, old * 2);
+        AddFreeRequesters(old, old * 2);
+    }
+
+    private void AddFreeRequesters(int from, int to)
+    {
+        for (var i = to - 1; i >= from; i--)
+        {
+            _freeRequesters[_freeRequesterCount++] = i;
+        }
+    }
+
+    /// <summary>Integration ends every requester of the run.</summary>
+    private void ReleaseAll(Job job)
+    {
+        foreach (var slot in job.Holders)
+        {
+            Release(slot);
+        }
+
+        job.Holders.Clear();
+    }
+
+    /// <summary>One requester's slot: the run it holds, and how many requesters had the slot before.</summary>
+    private struct Requester
+    {
+        public Job? Job;
+        public int Generation;
+    }
+
     /// <summary>One Recipe's run: owner-thread fields until enqueued, then the worker's until it finishes or ends.</summary>
     [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "A CancellationTokenSource with no timer or registration holds nothing to release, and a Generation thread may still read it.")]
     private sealed class Job(GeneratorRequests<TRecipe, TOutput> owner) : GenerationJob
     {
         private CancellationTokenSource _cancellation = new();
-        private ArrayBufferWriter<byte>? _bytes;
         private byte[]? _cached;
         private int _ended;
 
@@ -237,7 +331,11 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
 
         public float Priority { get; set; }
 
-        public int Requesters { get; set; }
+        /// <summary>The requester slots holding this run.</summary>
+        public List<int> Holders { get; } = [];
+
+        /// <summary>The run failed and waits for its requesters to withdraw.</summary>
+        public bool HasFailed { get; private set; }
 
         public StreamingRequest Request { get; set; }
 
@@ -262,7 +360,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             Key = key;
             Recipe = recipe;
             Priority = priority;
-            Requesters = 1;
+            HasFailed = false;
             Volatile.Write(ref _ended, 0);
         }
 
@@ -301,24 +399,23 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                     return;
                 }
 
-                var scratch = owner._scheduler.RentScratch();
+                var workspace = owner._scheduler.RentWorkspace();
                 try
                 {
-                    scratch.Reset();
-                    Output = owner.Generator.Generate(Recipe, new GenContext(scratch, _cancellation.Token));
+                    workspace.Scratch.Reset();
+                    Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, _cancellation.Token));
+
+                    // Only finished output of a run nobody withdrew; the cache's rename means no reader sees half of it.
+                    if (Cache is { IsEnabled: true } cache && !_cancellation.IsCancellationRequested)
+                    {
+                        workspace.Bytes.ResetWrittenCount();
+                        owner._codec!.Write(Output, workspace.Bytes);
+                        cache.Write(GenerationScheduler.CacheKey(owner.Generator, Key), workspace.Bytes.WrittenSpan);
+                    }
                 }
                 finally
                 {
-                    owner._scheduler.ReturnScratch(scratch);
-                }
-
-                // Only finished output of a run nobody withdrew; the cache's rename means no reader sees half of it.
-                if (Cache is { IsEnabled: true } cache && !_cancellation.IsCancellationRequested)
-                {
-                    _bytes ??= new ArrayBufferWriter<byte>();
-                    _bytes.ResetWrittenCount();
-                    owner._codec!.Write(Output, _bytes);
-                    cache.Write(GenerationScheduler.CacheKey(owner.Generator, Key), _bytes.WrittenSpan);
+                    owner._scheduler.ReturnWorkspace(workspace);
                 }
             }
             catch (Exception exception)
@@ -348,21 +445,31 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
             owner._requested.Remove(Key);
             if (Failure is null)
             {
+                owner.ReleaseAll(this);
                 owner._sink.Integrate(Key, Recipe, Output!);
                 return true;
             }
 
-            // Off the hot path: a failure allocates its log entry and its place in the failed set.
-            owner._failed.Add(Key);
+            // Off the hot path: a failure allocates its log entry and its place in the failed set. Its requesters keep
+            // holding the job until each withdraws.
+            HasFailed = true;
+            owner._failed.Add(Key, this);
             GenerationScheduler.LogFailed(
                 owner._scheduler.Logger, Failure, owner.Generator.Id, Key.ToString("x32", CultureInfo.InvariantCulture));
             return false;
         }
 
-        public override void Recycle() => owner.Return(this);
+        public override void Recycle()
+        {
+            if (!HasFailed)
+            {
+                owner.Return(this);
+            }
+        }
 
         public void Clear()
         {
+            Holders.Clear();
             Recipe = default!;
             Output = default;
             Failure = null;
