@@ -1,6 +1,6 @@
 # Asset import toolchain (M2 slice 1c)
 
-2026-12-12. Legend: [V] = read at the source or measured this session; [S] = secondary; [M] = memory or judgement, re-verify. Not legal advice. Extends [asset-import.md](asset-import.md); decisions in [assets.md](../design/assets.md). Spike code: branch `spike/m2-import` (never merged).
+2026-12-12. Legend: [V] = read at the source or measured this session; [S] = secondary; [M] = memory or judgement, re-verify. Not legal advice. Extends [asset-import.md](asset-import.md) and [asset-import-streaming.md](asset-import-streaming.md#7-toolchain-spike-slice-1c); decisions in [assets.md](../design/assets.md). Spike code: branch `spike/m2-import` (never merged).
 
 ## 1. libktx
 

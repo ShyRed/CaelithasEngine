@@ -2,7 +2,7 @@
 
 Date: 2026-12-11. Legend: [V] = fetched and checked this session; [S] = measured by the slice 1b spike; [M] = from memory, or seen only in a search snippet, re-verify.
 
-Extends `docs/research/rendering.md` section 7. Sections 2 and 3 were redone for slice 1b against primary sources.
+Extends `docs/research/rendering-hdr-and-lighting.md` section 7. Sections 2 and 3 were redone for slice 1b against primary sources.
 
 ## 1. HDR10 versus scRGB on Windows
 

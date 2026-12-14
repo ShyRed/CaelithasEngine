@@ -2,7 +2,7 @@
 
 Status: the `Streaming` scheduler built (M2 slice 7); Packs and the KTX2 reader built (M2 slice 8a); GPU upload and residency designed · Package: `CaelithasEngine.Core` (the scheduler); loaders and residency live in the owning packages (`Rendering` meshes and textures, `Audio` streams, `Universe` Surfaces)
 
-How streamed data (mesh Detail Levels, texture mips, audio streams, Surface Chunks) gets from disk or a Generator to the GPU without a hitch. Split out of [assets.md](assets.md), which covers names, handles, sources, formats and the Asset Cache. Research: [asset-import.md](../research/asset-import.md) sections 5 and 5a, [packs-and-ktx2.md](../research/packs-and-ktx2.md).
+How streamed data (mesh Detail Levels, texture mips, audio streams, Surface Chunks) gets from disk or a Generator to the GPU without a hitch. Split out of [assets.md](assets.md), which covers names, handles, sources, formats and the Asset Cache. Research: [asset-import-streaming.md](../research/asset-import-streaming.md) sections 5 and 5a, [packs-and-ktx2.md](../research/packs-and-ktx2.md).
 
 ## Design
 

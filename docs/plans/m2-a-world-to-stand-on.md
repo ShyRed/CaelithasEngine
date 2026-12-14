@@ -58,7 +58,7 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 | [orbits-and-star-systems.md](../research/orbits-and-star-systems.md) | 2, 3, 4, 5, 6, 19 |
 | [cube-sphere-terrain.md](../research/cube-sphere-terrain.md) | 13, 14, 15 |
 | [atmosphere.md](../research/atmosphere.md) | 16, 17, 18, 19 |
-| [asset-import.md](../research/asset-import.md) | 1c, 7, 8a, 8b, 9, 10, 11 |
+| [asset-import.md](../research/asset-import.md) and [asset-import-streaming.md](../research/asset-import-streaming.md) | 1c, 7, 8a, 8b, 9, 10, 11 |
 | [large-worlds.md](../research/large-worlds.md) | 3, 6, 13 |
 
 Where research shows a better approach than a design doc, the slice named here updates that doc in its pull request:

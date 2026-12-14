@@ -1,0 +1,33 @@
+# Rendering research: HDR, VR and lighting
+
+Sections 7 and 8 of the rendering research; the verification note and sections 1 to 3 are in [rendering.md](rendering.md), sections 4 to 6 in [rendering-materials-and-streaming.md](rendering-materials-and-streaming.md).
+
+## 7. HDR and VR
+**Findings**
+- Swapchain colour spaces: VK_EXT_swapchain_colorspace (`HDR10_ST2084_EXT` with A2B10G10R10 / `EXTENDED_SRGB_LINEAR_EXT` with R16G16B16A16_SFLOAT = scRGB) https://registry.khronos.org/vulkan/specs/latest/man/html/VK_EXT_swapchain_colorspace.html ; VK_EXT_hdr_metadata (`vkSetHdrMetadataEXT`) https://registry.khronos.org/vulkan/specs/latest/man/html/VK_EXT_hdr_metadata.html ; Khronos HDR sample https://github.com/KhronosGroup/Vulkan-Samples/tree/main/samples/api/hdr . Linux HDR needs Wayland colour-management (Mesa/compositor; Vulkan layer `VK_COLOR_MANAGEMENT` WSI e.g., gamescope / Mesa 25) - state is still evolving; treat as optional on Linux.
+- Tonemapping: ACES (Hill fit / Narkowicz https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/ ), AgX (Troy Sobotka; https://github.com/sobotka/AgX , Blender 4.x), Khronos PBR Neutral https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral , Gran Turismo tonemapper (Uchimura, CEDEC 2017; no stable primary link found); HDR-aware ACES: Hable "Filmic Tonemapping" http://filmicworlds.com/blog/filmic-tonemapping-operators/ ; AMD "Optimized HDR tonemapping" (Lottes GDC 2016 "Advanced Techniques and Optimization of HDR Color Pipelines") https://gpuopen.com/wp-content/uploads/2016/03/GdcVulkan.pdf
+- OpenXR + Vulkan: `XR_KHR_vulkan_enable2` (instance/device creation by runtime), multiview via `VK_KHR_multiview` (core 1.1) with array swapchain images, foveated rendering via `XR_FB_foveation` / `XR_META_foveation_eye_tracked` and Vulkan `VK_KHR_fragment_shading_rate` / `VK_EXT_fragment_density_map` ; spec https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html ; Vulkan multiview https://docs.vulkan.org/guide/latest/extensions/VK_KHR_multiview.html ; NV VRS https://docs.vulkan.org/spec/latest/chapters/primsrast.html#primsrast-fragment-shading-rate . 
+- [V] C# bindings: Silk.NET.OpenXR 2.23.0 (Jan 2026), netstandard2.0/2.1, net5+; 2.x continues with contributor support while 3.0 is in progress; NativeAOT marshalling issue fixed in 2.23 ("DelegateToPtr"). https://www.nuget.org/packages/Silk.NET.OpenXR ; repo https://github.com/dotnet/Silk.NET . Other C# options not evaluated (Stride has OpenXR support https://github.com/stride3d/stride); Or generate own thin bindings from `xr.xml` (https://github.com/KhronosGroup/OpenXR-Docs, registry/xr.xml) with function-pointer (`delegate* unmanaged`) style - AOT-friendly like BRUTAL's Vulkan.
+
+**Recommendation**
+- HDR: render in linear scene-referred FP16; final pass does tonemap + OETF to: sRGB (SDR), HDR10 (Rec.2020 + PQ) or scRGB FP16 (Windows). Provide paper-white and peak-nit sliders (Windows reports SDR white level via DXGI/WinRT; query it), use hdr_metadata when available. Default tonemapper: Khronos PBR Neutral or AgX for photoreal; ACES/GT option; toon preset uses its own curve (usually no filmic desaturation). Run UI in SDR-composited at paper-white.
+- VR: ship after flat path is stable. Design from day one for multiview (single-pass stereo, array targets, two view/proj in a UBO) and for 90+ Hz budget; cull once against combined frustum; fixed foveated rendering via VK_KHR_fragment_shading_rate. Choose generating own `xr.xml` bindings OR Silk.NET.OpenXR (using 2.23, accept 3.0 migration); verify with a NativeAOT smoke test since the engine may publish AOT.
+
+**Gotchas**: HDR10 vs scRGB behaviour varies by compositor/driver; windowed-mode HDR on Windows is composited; Linux HDR may fall back to SDR. OpenXR runtime picks the VkPhysicalDevice (do not choose yourself). Multiview disallows some passes (geometry shader, certain per-view cull in compute needs custom handling); post-FX must be array-aware. Temporal AA in VR needs per-eye history.
+
+## 8. Lighting and GI
+**Findings**
+- Clustered forward: Olsson/Billeter/Assarsson "Clustered Deferred and Forward Shading" (HPG 2012) http://www.cse.chalmers.se/~uffe/clustered_shading_preprint.pdf ; Doom 2016 clustered forward https://advances.realtimerendering.com/s2016/Siggraph2016_idtech6.pdf . Forward keeps MSAA, supports toon/PBR per-material shading models, transparency, VR-friendly.
+- Deferred/visibility-buffer: more bandwidth, one shading model per G-buffer layout, awkward with per-preset shading (toon). 
+- Shadows: CSM (Dimitrov NVIDIA https://developer.download.nvidia.com/SDK/10.5/opengl/src/cascaded_shadow_maps/doc/cascaded_shadow_maps.pdf ), stable cascades, PCF/PCSS; virtual shadow maps (UE5 VSM docs https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine ) are costly to build; alpha-tested forests dominate shadow cost.
+- AO: GTAO (Jimenez et al. 2016) https://www.activision.com/cdn/research/Practical_Real_Time_Strategies_for_Accurate_Indirect_Occlusion_NEW%20VERSION_COLOR.pdf ; XeGTAO reference implementation https://github.com/GameTechDev/XeGTAO (MIT).
+- Probe GI: DDGI (Majercik et al. JCGT 2019) https://jcgt.org/published/0008/02/01/ - needs RT (hardware or SDF/ voxel software trace) to update probes; NVIDIA RTXGI SDK https://github.com/NVIDIAGameWorks/RTXGI-DDGI (not required to use). Cheaper alternatives for open worlds: precomputed/streamed irradiance probes + SH/ambient cubes, sky-visibility ambient from terrain heightfield, reflection probes (+ SSR), Light-probe grids; Radiance cascades (Sannikov) https://github.com/Raikiri/RadianceCascadesPaper
+- Atmosphere: Hillaire, "A Scalable and Production Ready Sky and Atmosphere" (EGSR 2020) https://sebh.github.io/publications/egsr2020.pdf ; Bruneton precomputed scattering https://ebruneton.github.io/precomputed_atmospheric_scattering/
+
+**Recommendation**
+- Clustered forward (3D froxel light lists in compute) with depth pre-pass; toon and PBR both fit. 4 stable CSMs for sun (texture-array, GPU-culled caster draws reuse the culling pipeline), depth-bias tuned, with distant forest shadows from impostor/lowest LOD; cached/static cascade for far range.
+- GTAO (XeGTAO, MIT) at half-res + bilateral/temporal; contact shadows optional.
+- GI v1: sky/ambient SH from atmosphere + reflection probes + GTAO; v2: DDGI-lite using software or optional HW RT if the device exposes VK_KHR_ray_query; do not require RT.
+
+**Gotchas**: Forest shadow and overdraw dominate GPU cost; budget caster LOD. CSM shimmer needs texel snapping. TAA + dithered LOD + alpha-to-coverage needs consistent jitter/blue noise. DDGI leaks indoors unless visibility-weighted; update cost scales with probe count.
+
