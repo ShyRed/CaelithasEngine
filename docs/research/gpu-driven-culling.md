@@ -23,7 +23,7 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 - [V] `VK_EXT_sampler_filter_minmax` adds sampler reduction modes WEIGHTED_AVERAGE, MIN and MAX, promoted to Vulkan 1.2 core, gated by a format feature bit. https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_sampler_filter_minmax.html . The page says nothing on depth formats.
 - [V] niagara tests `depthSphere > depth` with `depthSphere = znear / (centre.z - radius)` and a MIN pyramid, which is the reversed, infinite-far convention. Same shader URL as above.
 - [A] The conservative value is the farthest depth in the region. Under reversed Z, far is the smallest value, so the pyramid keeps the MIN, not the max. Non-reversed Z uses MAX. [rendering.md](../design/rendering.md) Gotchas and [views-and-depth.md](views-and-depth.md) only say "flip it"; this is the flip. A sphere is visible if its nearest depth `n / (z - r)` is greater than the pyramid value (larger = nearer).
-- [V] lavapipe reports `multiDrawIndirect`, `drawIndirectCount`, `samplerFilterMinmax` true (llvmpipe, LLVM 15 report, Sascha Willems' database). https://vulkan.gpuinfo.org/displayreport.php?id=30352 . Re-check on the Mesa we pin.
+- [V] lavapipe reports `multiDrawIndirect`, `drawIndirectCount`, `samplerFilterMinmax` true (llvmpipe, LLVM 15 report, Sascha Willems' database). https://vulkan.gpuinfo.org/displayreport.php?id=30352 . Still true on Mesa 26.2.4 (section 9).
 
 **For us**
 - [A] Mip 0 is the depth target rounded down to a power of two, built with the MIN sampler. Check the format feature bit on `D32_SFLOAT` at device creation; if absent, use `textureGather` min as niagara's dilate path does.
@@ -90,6 +90,20 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 - [A] Horizon: a unit sphere (radius 1, body radius scaled) makes Cesium's test exact for our bodies. Per Node, cache a conservative horizon point (Cesium's caveat) with its `Bounds`.
 - [A] Force-splitting neighbours: the selector then never refuses a split, so the `PixelError` floor that stops refinement ([terrain-rendering.md](../design/terrain-rendering.md) Open questions) goes, and the extra Nodes it adds are outside the view, which the GPU cull now drops from drawing but not from the pool. Cost is pool slots: measure before adopting.
 - [A] Priority-aware eviction: order victims by (not touched this Frame, then lowest screen error priority, then LRU), never a root or an ancestor of a selected Node. Cull-rejected Nodes stay "touched" for one Frame so a turn does not thrash.
+
+## 9. Slice 11's open items (2026-12)
+
+**Findings**
+- [V] The nightly's lavapipe is Ubuntu 26.04's Mesa 26.2.4 (driver info "Mesa 26.2.4-1ubuntu1~26.04.1 (LLVM 22.1.2)" in the 2026-12-13 run). At tag `mesa-26.2.4` it reports `drawIndirectCount`, `drawIndirectFirstInstance`, `shaderDrawParameters` and `samplerFilterMinmax` as true and `multiDrawIndirect` from the gallium cap, with `filterMinmaxSingleComponentFormats` and `filterMinmaxImageComponentMapping` true: https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/gallium/frontends/lavapipe/lvp_device.c . `D32_SFLOAT` and `R32_SFLOAT` get `SAMPLED_IMAGE_FILTER_MINMAX` (`lvp_is_filter_minmax_format_supported`): https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/gallium/frontends/lavapipe/lvp_formats.c . This confirms section 2's older LLVM 15 report on the Mesa the nightly runs. The job installs Mesa unpinned, so a newer Ubuntu package could change this; the device check names a missing feature.
+- [V] A non-zero `firstInstance` in an indirect command needs the `drawIndirectFirstInstance` feature: https://registry.khronos.org/vulkan/specs/latest/man/html/VkDrawIndexedIndirectCommand.html
+- [V] Slang maps `SV_VulkanInstanceID` to `gl_InstanceIndex`, which counts from `firstInstance`; `SV_InstanceID` is `InstanceIndex - BaseInstance`, which restarts at 0 in every command: https://github.com/shader-slang/slang/blob/master/docs/user-guide/a2-01-spirv-target-specific.md
+- [V] Slice 1b's spike tried three record shapes ([gpu-scatter.md](gpu-scatter.md)): 32 B with absolute hi/lo, 16 B chunk-relative float, 8 B quantised. Its visible entry is `{index, chunk}` (8 B), appended by `atomicAdd` on the bucket's `instanceCount`, per thread or once per wave.
+
+**For us**
+- [A] Built: the 32 B record holds a float position from its **Instance Group**'s origin, scale, the rotation as four snorm16 and a 24-bit mesh row; the group's hi/lo offset is worked per View in double, as M2's precision path does, so a record needs no hi/lo of its own. Albedo takes the last 4 B (R10G10B10) until materials have records.
+- [A] Mesh bounds are a 48 B row (sphere, four switch heights, first command, level count) rather than 16 B: the cull reads the levels from the same row.
+- [A] Per-thread `InterlockedAdd`, not wave-aggregated: simpler, and 1M instances culled in about 0.06 ms on an RTX 5090 (slice 11's result). Wave aggregation stays an option if the late pass or foliage needs it.
+- [A] A command's visible run is sized by its mesh's instance count, once per Detail Level, so a View's visible list is up to four times the instances. A count-then-prefix pass would halve it at the cost of a dispatch; not needed at 8 B an entry.
 
 ## Choices this drives
 

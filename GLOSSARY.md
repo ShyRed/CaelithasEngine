@@ -146,6 +146,10 @@ _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
+**Instance Group**:
+Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: their records hold float offsets from that origin, and each View works out one camera-relative transform for the whole group. A `MeshInstance` is a group of one.
+_Avoid_: batch, cluster (a cluster is a group of triangles)
+
 **fBm**:
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
 _Avoid_: fractal noise, octave noise
