@@ -42,6 +42,7 @@ Scope: tree, bush and grass **Generators**: skeleton method, mesh, **Detail Leve
 - [A] Per limb: rings at a spacing set by curvature and radius, `sides` per level, frames by parallel transport from the parent's frame. Children start inside the parent tube with a collar ring, no boolean join.
 - [A] Bark UVs: `u` = angle times an integer repeat count chosen once per limb from its base radius (no shear along the limb); `v` = metres along the limb divided by the tile height; a duplicated seam vertex. 
 - [A] Leaves: cards (two triangles) grouped in clusters on twigs, size and count from the leaf-area target, not per-level hand tuning. Leaves are a separate submesh because they are alpha-tested and the bark is not.
+- [A] Tangents: `MeshDraft.Tangents` (slice 4) uses meshoptimizer's MikkTSpace-compatible generator and splits the seam vertex itself; see [mesh-ops.md](mesh-ops.md) section 3.
 
 ## 4. Detail Levels from one skeleton
 

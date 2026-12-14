@@ -79,6 +79,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [gpu-scatter.md](gpu-scatter.md) | GPU placement in shipped games, GPU-driven culling and compaction, indirect count draws, and the slice 1b spike's measurements |
 | [impostors.md](impostors.md) | Octahedral Impostors in Fortnite, SpeedTree and ProcThreeTree, Castaño's alpha mips, and the slice 1a spike's quality, ghosting, fade and cost measurements |
 | [material-generators.md](material-generators.md) | Texture graph ops, exact tiling, CPU against GPU graphs, run-time BC7 encoders and their licences, alpha coverage in mips |
+| [mesh-ops.md](mesh-ops.md) | Meshoptimizer across OSes, its tangents against MikkTSpace |
 | [pbr-pom-and-presets.md](pbr-pom-and-presets.md) | Filament's BRDF, bindless material records, foliage shading, POM, body-fixed triplanar terrain, Slang Shading Presets, an Anime preset |
 | [preview-tool.md](preview-tool.md) | How SpeedTree, Houdini, Substance and Blender batch-run, a bit-exact CPU rasteriser, contact sheets, GLB export, the report schema |
 | [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |

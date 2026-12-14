@@ -142,6 +142,10 @@ _Avoid_: quality level, LOD (in prose; fine in code)
 A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
 _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 
+**Mesh Bundle**:
+What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
+_Avoid_: LOD set, model, prefab
+
 **fBm**:
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
 _Avoid_: fractal noise, octave noise
