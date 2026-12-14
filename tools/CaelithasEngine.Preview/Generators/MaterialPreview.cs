@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Textures;
@@ -23,7 +25,12 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
     public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}""";
 
-    protected override JsonTypeInfo<MaterialFile> FileType => PreviewJson.Default.MaterialFile;
+    private static readonly JsonTypeInfo<MaterialFile> File = new MaterialFileJson(PreviewJson.RecipeOptions()).MaterialFile;
+
+    protected override JsonTypeInfo<MaterialFile> FileType => File;
+
+    /// <summary>A material Recipe file's bytes, for a mesh Recipe that embeds one.</summary>
+    public static byte[] Bytes(MaterialFile file) => JsonSerializer.SerializeToUtf8Bytes(file, File);
 
     protected override PreviewRecipe Prepare(MaterialFile file)
     {
@@ -118,4 +125,10 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
         private MaterialRecipe For(ulong seed) => MaterialRecipe.From(file.Template, Seed.From(seed), file.Size);
     }
+}
+
+// The adapter's own source-generated context, with the shared Recipe-file options: a new Generator adds nothing to PreviewJson.
+[JsonSerializable(typeof(MaterialFile))]
+internal sealed partial class MaterialFileJson : JsonSerializerContext
+{
 }

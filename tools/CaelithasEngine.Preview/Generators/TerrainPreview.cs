@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
@@ -35,7 +36,9 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
 
     public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any TerrainRecipe field)""";
 
-    protected override JsonTypeInfo<TerrainFile> FileType => PreviewJson.Default.TerrainFile;
+    private static readonly JsonTypeInfo<TerrainFile> File = new TerrainFileJson(PreviewJson.RecipeOptions()).TerrainFile;
+
+    protected override JsonTypeInfo<TerrainFile> FileType => File;
 
     protected override PreviewRecipe Prepare(TerrainFile file) =>
         file.Width is >= 16 and <= 4096 && file.Width % 2 == 0
@@ -113,4 +116,10 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
                 (byte)(from.B + (((to.B - from.B) * k) >> 8)));
         }
     }
+}
+
+// The adapter's own source-generated context, with the shared Recipe-file options: a new Generator adds nothing to PreviewJson.
+[JsonSerializable(typeof(TerrainFile))]
+internal sealed partial class TerrainFileJson : JsonSerializerContext
+{
 }

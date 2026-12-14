@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
@@ -150,7 +151,11 @@ internal sealed class StandInRockPreview : PreviewGenerator<StandInRockFile>
 
     public override string Summary => """a stand-in mesh until the rock and tree Generators land: {"subdivisions": 4, "roughness": 0.25, "material": {"template": "rock", "size": 64}}""";
 
-    protected override JsonTypeInfo<StandInRockFile> FileType => PreviewJson.Default.StandInRockFile;
+    private static readonly JsonTypeInfo<StandInRockFile> File = new StandInRockFileJson(PreviewJson.RecipeOptions()).StandInRockFile;
+
+    private static readonly MaterialPreview MaterialFiles = new();
+
+    protected override JsonTypeInfo<StandInRockFile> FileType => File;
 
     protected override PreviewRecipe Prepare(StandInRockFile file)
     {
@@ -162,7 +167,7 @@ internal sealed class StandInRockPreview : PreviewGenerator<StandInRockFile>
 
         if (file.Material is { } material)
         {
-            new MaterialPreview().Parse(PreviewJson.Bytes(material));
+            MaterialFiles.Parse(MaterialPreview.Bytes(material));
         }
 
         return new Recipe(file);
@@ -223,4 +228,10 @@ internal sealed class StandInRockPreview : PreviewGenerator<StandInRockFile>
             ? MaterialRecipe.From(material.Template, Seed.From(seed).Derive("material"), material.Size)
             : null;
     }
+}
+
+// The adapter's own source-generated context, with the shared Recipe-file options: a new Generator adds nothing to PreviewJson.
+[JsonSerializable(typeof(StandInRockFile))]
+internal sealed partial class StandInRockFileJson : JsonSerializerContext
+{
 }

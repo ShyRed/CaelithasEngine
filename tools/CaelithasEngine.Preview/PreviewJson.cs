@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CaelithasEngine.Preview.Generators;
 using CaelithasEngine.Procedural.Textures;
 
 namespace CaelithasEngine.Preview;
@@ -80,10 +79,11 @@ internal sealed record LockEntry(
     Converters = [typeof(JsonStringEnumConverter<MaterialTemplate>)])]
 [JsonSerializable(typeof(PreviewReport))]
 [JsonSerializable(typeof(PreviewLock))]
-[JsonSerializable(typeof(MaterialFile))]
-[JsonSerializable(typeof(TerrainFile))]
-[JsonSerializable(typeof(StandInRockFile))]
 internal sealed partial class PreviewJson : JsonSerializerContext
 {
-    public static byte[] Bytes(MaterialFile file) => JsonSerializer.SerializeToUtf8Bytes(file, Default.MaterialFile);
+    /// <summary>
+    /// A fresh copy of these options for an adapter's own context, such as <c>MaterialFileJson</c>, so every Recipe
+    /// file reads the same way: camelCase, unknown fields rejected, comments and trailing commas allowed.
+    /// </summary>
+    public static JsonSerializerOptions RecipeOptions() => new(Default.Options);
 }
