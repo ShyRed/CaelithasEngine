@@ -1,3 +1,4 @@
+using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
@@ -47,7 +48,7 @@ public sealed class NoiseProbeTests : IDisposable
             }
 
             Array.Sort(runs);
-            output?.WriteLine($"{kinds[kind]}: median {runs[TimedRuns / 2] / 1e6:F3} ms per 2^20 samples (min {runs[0] / 1e6:F3}, max {runs[^1] / 1e6:F3})");
+            output?.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{kinds[kind]}: median {runs[TimedRuns / 2] / 1e6:F3} ms per 2^20 samples (min {runs[0] / 1e6:F3}, max {runs[^1] / 1e6:F3})"));
         }
 
         Assert.True(renderer.NoiseParity != NoiseParity.Failed, renderer.NoiseReport.ToString());
