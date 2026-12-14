@@ -56,7 +56,7 @@ Scope: the M3 rock and boulder **Generator**: shape method, mesher, strata, UVs 
 
 **Findings**
 - [V] `meshopt_simplify`: target error is relative (1e-2 is about 1% of the extents), `ErrorAbsolute` switches it to absolute, `LockBorder` keeps borders, `simplifyWithAttributes` takes attribute weights (normals about 1.0). MIT licence. The page says future versions may change output. https://github.com/zeux/meshoptimizer
-- [V] The page documents no determinism guarantee, and says output may differ between versions. Same URL.
+- [V] The page documents no determinism guarantee, and says output may differ between versions. Same URL. Slice 4 read the source: [mesh-ops.md](mesh-ops.md) section 2 finds nothing OS-dependent, and the Golden Tests prove it on both OSes.
 
 **For us**
 - [A] Pin the meshoptimizer version in the hash of the Generator version, so a library update bumps the version and the goldens (ADR 0006).

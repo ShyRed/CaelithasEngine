@@ -63,6 +63,7 @@ Slice 19 builds the result.
   - simplify stays within its error bound and its triangle budget (a property test);
   - ops on a 20,000-triangle mesh allocate nothing beyond the bundle.
 - Research first: whether meshoptimizer's simplifier is deterministic across OSes for the same input (its README and issues); MikkTSpace's licence and a pure port.
+- **Result:** `MeshDraft` (a mesh in Generator scratch memory with every op), `DetailLevel`, `MeshBundle`, `DetailBudgets` with `LowPoly`, `ImpostorRequest` with spike 1a's defaults, and a first `PhysicsDescription` in `Physics`. Research in [mesh-ops.md](../research/mesh-ops.md): the simplifier's source has nothing OS-dependent, and the pinned meshoptimizer already has a MikkTSpace-compatible tangent generator, so there is no MikkTSpace port. Measured on a 19,200-triangle noisy sphere (Release, local CPU): weld 1.0 ms, normals 0.3 ms, tangents 3.1 ms, bend and twist 0.7 ms, a Detail Level with 216 Meshlets 10 ms, simplify to 6,000 triangles 6 ms and to 300 13 ms; the ops allocate nothing, and a Detail Level allocates only its arrays. Ten golden hashes pass on Windows and Linux in PR CI. Deviations: every kind uses the Cooked Mesh's 64-byte vertex for now (foliage's wind word comes with slices 7 and 14); simplify's error is meshoptimizer's estimate, not a bound, and the farthest vertex lay up to 1.8 times as far, so the property test allows 2.5 times and the budget wins when the bound stops short; Cook keeps its own copy of the Meshlet code.
 
 ### 5. Texture graph and material Generators
 
