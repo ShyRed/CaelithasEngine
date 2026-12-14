@@ -92,13 +92,20 @@ public sealed class NoiseTests
     public void AnyKind_AnyPoint_ItsGradientIsItsDerivative(string kind)
     {
         // Within ±1,000 cells, where a step of 1e-5 is far above a double's: the fBm's finest octave (8 cells a unit)
-        // stays smooth across it, and the ridged sum is only creased exactly where an octave is zero.
+        // stays smooth across it, and the ridged sum is only creased exactly where an octave is zero. A ridged sample
+        // whose octave could reach zero within the step is skipped: no threshold on the difference tells a crease from
+        // curvature at this step.
         var point = Gen.Select(Gen.Double[-1000, 1000], Gen.Double[-1000, 1000], Gen.Double[-1000, 1000], (x, y, z) => new double3(x, y, z));
         Gen.Select(Gen.ULong, point).Sample((seed, p) =>
         {
             var sample = Kind(kind, Seed.From(seed));
-            var value = sample(p, out var gradient);
+            sample(p, out var gradient);
             const double Step = 1e-5;
+            if (kind == "ridged" && NearCrease(new Fbm(Seed.From(seed), 4, frequency: 1, amplitude: 1), p, Step))
+            {
+                return;
+            }
+
             for (var axis = 0; axis < 3; axis++)
             {
                 var along = axis == 0 ? double3.UnitX : axis == 1 ? double3.UnitY : double3.UnitZ;
@@ -106,12 +113,6 @@ public sealed class NoiseTests
                 var behind = sample(p - (along * Step), out _);
                 var slope = (ahead - behind) / (2 * Step);
                 var analytic = axis == 0 ? gradient.X : axis == 1 ? gradient.Y : gradient.Z;
-
-                // A ridge crossed between the two samples bends the difference: skip, it is a crease, not an error.
-                if (kind == "ridged" && Math.Abs(ahead - (2 * value) + behind) > 1e-6)
-                {
-                    continue;
-                }
 
                 Assert.True(Math.Abs(slope - analytic) < 2e-5 * (1 + Math.Abs(analytic)), $"{kind} slope {slope} against the gradient's {analytic} along axis {axis}");
             }
@@ -280,6 +281,24 @@ public sealed class NoiseTests
     }
 
     private delegate double Sampler(double3 point, out double3 gradient);
+
+    // Whether an octave of the ridged sum may cross zero within `step` of the point: its noise moves by at most
+    // MaxSlope per cell, and the float offsets WriteOctaves gives move it by under 1e-6.
+    private static bool NearCrease(Fbm fbm, double3 point, double step)
+    {
+        Span<NoiseOctave> octaves = stackalloc NoiseOctave[fbm.Octaves];
+        fbm.WriteOctaves(octaves);
+        foreach (var octave in octaves)
+        {
+            var at = (point * octave.Frequency) + new double3(octave.Offset.X, octave.Offset.Y, octave.Offset.Z);
+            if (Math.Abs(GradientNoise.Sample(octave.Key, at)) <= (step * octave.Frequency * GradientNoise.MaxSlope) + 1e-6)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static Sampler Kind(string kind, Seed seed)
     {
