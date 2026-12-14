@@ -101,7 +101,9 @@ internal sealed class MeshLoader(GpuStreaming streaming, Mesh fallback) : IAsset
 
         var data = new byte[((long)header.VertexCount * MeshVertexBytes) + ((long)header.IndexCount * sizeof(uint))];
         Convert(file, header, data);
-        var mesh = new Mesh(name, reader, header.VertexCount, header.IndexCount, data);
+        // A float step more, so rounding in the cull never leaves a vertex outside.
+        var sphere = new float4(header.Sphere.X, header.Sphere.Y, header.Sphere.Z, MathF.BitIncrement(header.Sphere.W));
+        var mesh = new Mesh(name, reader, header.VertexCount, header.IndexCount, sphere, data);
         streaming.Arrive(mesh);
         return mesh;
     }

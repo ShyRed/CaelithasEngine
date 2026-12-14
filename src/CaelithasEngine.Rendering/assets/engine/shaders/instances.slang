@@ -1,0 +1,95 @@
+// Shared by cull.slang and mesh.slang (CaelithasEngine.Rendering.Views.ViewPass): the records of the GPU-driven
+// instance path. InstanceCull is the CPU mirror of this maths, and its records mirror these structs byte for byte;
+// docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
+
+// One View's constants for one Frame, in a per-frame-slot buffer reached by its device address. terrain.slang reads
+// the same block.
+struct ViewConstants
+{
+    float4 view0;        // rows of the rotation-only view matrix: frame axes to view axes (xyz)
+    float4 view1;
+    float4 view2;
+    float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z)
+    float4 toLight;      // xyz: unit direction towards the directional light, in view axes
+    float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
+    float4 sky;          // rgb: the sky fill's colour
+};
+
+// One instance, 32 bytes, in the instance pool (InstanceRecord). Written only when it changes.
+struct Instance
+{
+    float3 position;     // its origin from its Instance Group's origin, in the group's axes, metres
+    float scale;         // uniform, positive and finite (Renderer.AddInstances checks)
+    uint2 rotation;      // a unit quaternion as four snorm16: x | y << 16, then z | w << 16
+    uint mesh;           // low 24 bits: the mesh's row in the mesh table; high 8 bits: flags, none yet
+    uint albedo;         // linear R10G10B10 unorm in bits 0 to 29, until material records replace it
+};
+
+// An Instance Group seen from one View, per frame slot (GroupView): the turn and scale from the group's axes into
+// the camera frame's axes, and the camera-to-origin offset as a hi/lo pair. A vertex is
+// ((high + M * position) + M * (R * (scale * local))) + low, so near the camera the first sum cancels exactly.
+struct GroupView
+{
+    float4 row0;         // xyz: row 0 of M; w: M's largest scale, which a bounding radius grows by
+    float4 row1;
+    float4 row2;
+    float4 high;
+    float4 low;
+};
+
+// One mesh's row in the mesh table, per frame slot (MeshRow): its bounds and its Detail Levels' draw commands.
+struct MeshRow
+{
+    float4 sphere;       // xyz: centre, w: radius, in the mesh's axes, around every Detail Level
+    float4 switchHeight; // level i draws while the sphere's height on screen, as a fraction of the screen's, is at least this
+    uint4 info;          // x: its first draw command, one per Detail Level; y: its Detail Levels, 0 to 4 (0 draws none)
+};
+
+// VkDrawIndexedIndirectCommand: 20 bytes.
+struct DrawCommand
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int vertexOffset;
+    uint firstInstance;
+};
+
+// One visible instance, 8 bytes: the cull appends it at its command's firstInstance, the vertex shader reads it by
+// gl_InstanceIndex.
+struct Visible
+{
+    uint instance;       // its slot in the instance pool
+    uint group;          // low 24 bits: its group's row in the View's GroupView table; high 8 bits: free
+};
+
+// The low 24 bits of Instance.mesh and Visible.group.
+static const uint IndexMask = 0xFFFFFF;
+
+// A unit quaternion from four snorm16, normalised: the record rounds each part to 1 / 32767.
+float4 unpackRotation(uint2 packed)
+{
+    float4 q = float4(
+        float(int(packed.x << 16) >> 16),
+        float(int(packed.x) >> 16),
+        float(int(packed.y << 16) >> 16),
+        float(int(packed.y) >> 16)) * (1.0 / 32767.0);
+    return q * rsqrt(dot(q, q));
+}
+
+// v turned by a unit Hamilton quaternion: v + 2w (u x v) + 2 u x (u x v), as CameraView.Rotate does in double.
+float3 rotate(float4 q, float3 v)
+{
+    float3 t = cross(q.xyz, v) * 2.0;
+    return (v + (t * q.w)) + cross(q.xyz, t);
+}
+
+float3 unpackAlbedo(uint packed)
+{
+    return float3(float(packed & 1023u), float((packed >> 10) & 1023u), float((packed >> 20) & 1023u)) * (1.0 / 1023.0);
+}
+
+float3 turn(GroupView g, float3 v)
+{
+    return float3(dot(g.row0.xyz, v), dot(g.row1.xyz, v), dot(g.row2.xyz, v));
+}

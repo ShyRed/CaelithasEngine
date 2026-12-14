@@ -86,6 +86,9 @@ public enum DeviceFeatures : long
     /// <summary><c>VK_KHR_swapchain</c>.</summary>
     Swapchain = 1L << 13,
 
+    /// <summary><c>drawIndirectFirstInstance</c> (Vulkan 1.0): indirect draws that start past instance 0, as culled instances do.</summary>
+    DrawIndirectFirstInstance = 1L << 14,
+
     /// <summary><c>VK_EXT_mesh_shader</c>, with task and mesh shaders. Optional.</summary>
     MeshShader = 1L << 32,
 

@@ -57,6 +57,38 @@ public sealed class CameraViewTests
             iter: 20_000);
     }
 
+    // An instance in an Instance Group stores its origin as floats from the group's, which is the hi/lo pair (the 1b
+    // spike's layout). Near the camera the instance's origin then rounds to a float of its distance, about 1.9e-6 m
+    // 32 m away: 3.6e-3 px at 4K seen from 1 m, the bar below, where a lone mesh keeps 2.5e-3 px from 10 cm.
+    [Fact]
+    public void An_instance_vertex_512_m_from_its_group_origin_and_32_m_from_its_own_errs_under_5e_3_px_at_1_m_from_10_cm_to_1_AU()
+    {
+        Cases.Sample(
+            sample =>
+            {
+                var camera = new Camera { Position = new UniversePosition(Frame, OnGrid(sample.Camera)), Orientation = sample.Turn };
+                var view = new CameraView(camera, aspect: 1);
+                var direction = Normalize(Rotate(sample.Turn, sample.Direction));
+
+                // The shared cases' offsets of up to 4 km per axis, scaled to 32 m from the instance's origin and about
+                // 512 m from the group's, the second with its axes swapped round so the two are not parallel.
+                var local = new float3((float)(sample.Local.X / 125), (float)(sample.Local.Y / 125), (float)(sample.Local.Z / 125));
+                var position = new float3((float)(sample.Local.Z / 7.8), (float)(sample.Local.X / 7.8), (float)(sample.Local.Y / 7.8));
+                var vertex = sample.Camera + (direction * sample.Distance);
+                var origin = OnGrid(vertex - new double3(local.X + (double)position.X, local.Y + (double)position.Y, local.Z + (double)position.Z));
+
+                var group = new GroupView(view.Relative(FrameTransform.Identity, origin, doubleQuat.Identity, 1), 1);
+                var record = new InstanceRecord(position, doubleQuat.Identity, 1, 0, default);
+                var clip = view.Clip(view.ToView(group.Place(record, local)));
+                var actual = (X: (double)clip.X / clip.W * HalfHeight, Y: (double)clip.Y / clip.W * HalfHeight);
+                var expected = Oracle(view, camera.Position.Offset, OnGrid(origin + new double3(position.X, position.Y, position.Z)), local);
+                var error = Math.Max(Math.Abs(actual.X - expected.X), Math.Abs(actual.Y - expected.Y));
+                var bar = (5e-3 / sample.Distance) + 5e-4;
+                Assert.True(error <= bar, $"{error:E2} px off at {sample.Distance:E2} m, over the bar of {bar:E2} px.");
+            },
+            iter: 20_000);
+    }
+
     [Theory]
     [InlineData(0.1, 1.0)]          // the near plane maps to 1
     [InlineData(1.0, 0.1)]

@@ -115,6 +115,7 @@ internal static unsafe class DeviceQuery
             v12.DescriptorBindingSampledImageUpdateAfterBind && v12.DescriptorBindingStorageImageUpdateAfterBind &&
             v12.DescriptorBindingStorageBufferUpdateAfterBind);
         Set(ref result, DeviceFeatures.DrawIndirectCount, v12.DrawIndirectCount);
+        Set(ref result, DeviceFeatures.DrawIndirectFirstInstance, all.Features.DrawIndirectFirstInstance);
         Set(ref result, DeviceFeatures.MultiDrawIndirect, all.Features.MultiDrawIndirect);
         Set(ref result, DeviceFeatures.ShaderDrawParameters, v11.ShaderDrawParameters);
         Set(ref result, DeviceFeatures.SamplerAnisotropy, all.Features.SamplerAnisotropy);

@@ -1,0 +1,190 @@
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+
+namespace CaelithasEngine.Rendering.Views;
+
+// The records of the GPU-driven instance path, byte for byte as instances.slang declares them, and the CPU mirror of
+// cull.slang's cullOne and mesh.slang's vertex position: the same float operations in the same order, except that the
+// GPU's rsqrt and division are within a few ulp where the CPU rounds exactly, and the GPU may fuse multiply-adds. Tests
+// run the mirror against double-precision oracles and against the GPU's visible set away from level and frustum
+// boundaries (docs/design/rendering.md#gpu-driven-pipeline).
+
+// instances.slang's Instance: 32 bytes in the instance pool, written only when it changes.
+[StructLayout(LayoutKind.Sequential, Size = 32)]
+internal readonly struct InstanceRecord
+{
+    // Bits of Mesh that name the mesh's row; the rest are flags.
+    public const uint IndexMask = 0xFFFFFF;
+
+    public readonly float3 Position;
+    public readonly float Scale;
+    public readonly uint RotationXY;
+    public readonly uint RotationZW;
+    public readonly uint Mesh;
+    public readonly uint Albedo;
+
+    /// <summary>An instance at <paramref name="position"/> from its group's origin, turned, scaled and coloured.</summary>
+    /// <param name="position">Its origin from its group's origin, in the group's axes, metres.</param>
+    /// <param name="rotation">The turn from the mesh's axes into the group's; normalised here, then rounded to 1 / 32767.</param>
+    /// <param name="scale">Its uniform scale.</param>
+    /// <param name="mesh">Its mesh's row in the mesh table, below 2^24.</param>
+    /// <param name="albedo">The fraction of light it reflects per channel, stored to 10 bits.</param>
+    public InstanceRecord(float3 position, doubleQuat rotation, float scale, int mesh, float3 albedo)
+    {
+        Position = position;
+        Scale = scale;
+        var length = Math.Sqrt((rotation.X * rotation.X) + (rotation.Y * rotation.Y) + (rotation.Z * rotation.Z) + (rotation.W * rotation.W));
+        var inverse = length > 0 ? 1 / length : 0;
+        RotationXY = Snorm(rotation.X * inverse) | (Snorm(rotation.Y * inverse) << 16);
+        RotationZW = Snorm(rotation.Z * inverse) | ((length > 0 ? Snorm(rotation.W * inverse) : 0x7FFFu) << 16);
+        Mesh = (uint)mesh & IndexMask;
+        Albedo = Unorm10(albedo.X) | (Unorm10(albedo.Y) << 10) | (Unorm10(albedo.Z) << 20);
+    }
+
+    public int MeshRow => (int)(Mesh & IndexMask);
+
+    // Field by field, without boxing.
+    public bool Same(in InstanceRecord other) =>
+        Position.X.Equals(other.Position.X) && Position.Y.Equals(other.Position.Y) && Position.Z.Equals(other.Position.Z) && Scale.Equals(other.Scale)
+        && RotationXY == other.RotationXY && RotationZW == other.RotationZW && Mesh == other.Mesh && Albedo == other.Albedo;
+
+    // The quaternion as mesh.slang unpacks it: each snorm16 over 32767, then normalised.
+    [HotPath]
+    public float4 Rotation()
+    {
+        var q = new float4(Signed(RotationXY), Signed(RotationXY >> 16), Signed(RotationZW), Signed(RotationZW >> 16)) * (1f / 32767f);
+        var lengthSquared = (q.X * q.X) + (q.Y * q.Y) + (q.Z * q.Z) + (q.W * q.W);
+        return q * (1f / MathF.Sqrt(lengthSquared));
+    }
+
+    private static uint Snorm(double value) => (uint)(ushort)(short)Math.Round(Math.Clamp(value, -1, 1) * 32767);
+
+    private static uint Unorm10(float value) => (uint)MathF.Round(Math.Clamp(value, 0f, 1f) * 1023f);
+
+    private static float Signed(uint bits) => (short)(ushort)bits;
+}
+
+// instances.slang's GroupView: an Instance Group seen from one View. M turns and scales group axes into the camera
+// frame's axes; Row0.W is its largest scale. The offset is the hi/lo pair CameraView.Relative narrows.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GroupView(in CameraRelative relative, float scale)
+{
+    public readonly float4 Row0 = new(relative.Row0, scale);
+    public readonly float4 Row1 = new(relative.Row1, 0);
+    public readonly float4 Row2 = new(relative.Row2, 0);
+    public readonly float4 High = new(relative.OffsetHigh, 0);
+    public readonly float4 Low = new(relative.OffsetLow, 0);
+
+    [HotPath]
+    public float3 Turn(float3 v) => new(Dot(Row0, v), Dot(Row1, v), Dot(Row2, v));
+
+    // A mesh-local point of an instance relative to the camera, in the camera frame's axes, as mesh.slang sums it.
+    [HotPath]
+    public float3 Place(in InstanceRecord instance, float3 local)
+    {
+        var q = instance.Rotation();
+        var placed = Turn(instance.Position);
+        var turned = Turn(InstanceCull.Rotate(q, local * instance.Scale));
+        return ((new float3(High.X, High.Y, High.Z) + placed) + turned) + new float3(Low.X, Low.Y, Low.Z);
+    }
+
+    private static float Dot(float4 row, float3 v) => (row.X * v.X) + (row.Y * v.Y) + (row.Z * v.Z);
+}
+
+// instances.slang's MeshRow: a mesh's bounds and Detail Levels.
+[StructLayout(LayoutKind.Sequential)]
+internal struct MeshRow
+{
+    public float4 Sphere;
+    public float4 SwitchHeight;
+    public uint FirstCommand;
+    public uint Levels;
+    public uint Pad0;
+    public uint Pad1;
+}
+
+// One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.
+internal readonly struct CullView
+{
+    public readonly float3 ViewRow0;
+    public readonly float3 ViewRow1;
+    public readonly float3 ViewRow2;
+    public readonly float4 Projection;
+
+    // Right and left planes (+-x, z) . (Planes.X, Planes.Y); top and bottom (+-y, z) . (Planes.Z, Planes.W).
+    public readonly float4 Planes;
+
+    [HotPath]
+    public CullView(in CameraView camera)
+    {
+        ViewRow0 = camera.ViewRow0;
+        ViewRow1 = camera.ViewRow1;
+        ViewRow2 = camera.ViewRow2;
+        Projection = camera.Projection;
+        double x = camera.Projection.X;
+        double y = camera.Projection.Y;
+        var lengthX = Math.Sqrt((x * x) + 1);
+        var lengthY = Math.Sqrt((y * y) + 1);
+        Planes = new float4((float)(x / lengthX), (float)(1 / lengthX), (float)(y / lengthY), (float)(1 / lengthY));
+    }
+}
+
+internal static class InstanceCull
+{
+    /// <summary>The most Detail Levels a mesh has: MeshRow holds four switch heights.</summary>
+    public const int MaxLevels = 4;
+
+    // Bytes of one entry in a View's visible list (instances.slang's Visible).
+    public const int VisibleBytes = 8;
+
+    // cull.slang's cullOne: the Detail Level the instance draws in, or -1 when it draws in none.
+    [HotPath]
+    public static int Level(in CullView view, in GroupView group, in InstanceRecord instance, in MeshRow mesh)
+    {
+        var q = instance.Rotation();
+        var sphere = new float3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
+        var centre = instance.Position + Rotate(q, sphere * instance.Scale);
+        var relative = (new float3(group.High.X, group.High.Y, group.High.Z) + group.Turn(centre)) + new float3(group.Low.X, group.Low.Y, group.Low.Z);
+        var radius = mesh.Sphere.W * instance.Scale * group.Row0.W;
+        var v = new float3(Dot(view.ViewRow0, relative), Dot(view.ViewRow1, relative), Dot(view.ViewRow2, relative));
+        var planes = view.Planes;
+        if (v.Z - radius >= -view.Projection.Z
+            || (v.X * planes.X) + (v.Z * planes.Y) > radius
+            || (-v.X * planes.X) + (v.Z * planes.Y) > radius
+            || (v.Y * planes.Z) + (v.Z * planes.W) > radius
+            || (-v.Y * planes.Z) + (v.Z * planes.W) > radius)
+        {
+            return -1;
+        }
+
+        var focal = view.Projection.Y * radius;
+        var near2 = focal * focal;
+        var distance2 = Dot(relative, relative);
+        for (var level = 0; level < mesh.Levels; level++)
+        {
+            var s = Component(mesh.SwitchHeight, level);
+            if (near2 >= (s * s) * distance2)
+            {
+                return level;
+            }
+        }
+
+        return -1;
+    }
+
+    // instances.slang's rotate: v + 2w (u x v) + 2 u x (u x v).
+    [HotPath]
+    public static float3 Rotate(float4 q, float3 v)
+    {
+        var u = new float3(q.X, q.Y, q.Z);
+        var t = Cross(u, v) * 2f;
+        return (v + (t * q.W)) + Cross(u, t);
+    }
+
+    private static float Component(float4 v, int i) => i switch { 0 => v.X, 1 => v.Y, 2 => v.Z, _ => v.W };
+
+    private static float3 Cross(float3 a, float3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
+    private static float Dot(float3 a, float3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+}

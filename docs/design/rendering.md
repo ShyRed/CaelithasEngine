@@ -1,6 +1,6 @@
 # Rendering
 
-Status: designed; shader and pipeline caches, device and swapchain built (M1) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
+Status: designed; shader and pipeline caches, device and swapchain built (M1); instances, frustum cull and indirect draws built (M3 slice 11) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
 
 The renderer draws a dense forest, a body with a horizon, oceans and a night sky where every star is a real **Star System**. Culling, batching, **Detail Levels**, **Impostors** and streaming are built in. Materials are physically based with parallax occlusion mapping, and a **Shading Preset** changes the art style without touching a material. Output can be HDR, in several windows, splitscreen or VR.
 
@@ -33,7 +33,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 
 Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, shader objects, HDR colour spaces, fragment shading rate, a transfer queue.
 
-Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `multiDrawIndirect`, `shaderDrawParameters`, `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
+Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
 
 Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. VMA keeps allocations under 90% of the memory budget. Details, and BRUTAL's bindings (they cover 1.4 and mesh shaders): [device-and-swapchain.md](device-and-swapchain.md).
 
@@ -63,7 +63,9 @@ Transforms are worked in double relative to the View's camera and reach the GPU 
 4. Compaction into indirect arguments, `vkCmdDrawIndexedIndirectCount`.
 5. One suballocated vertex/index mega-buffer with per-mesh Detail Level ranges.
 
-Budget (to measure): cull under 0.5 ms for 1M instances.
+Budget: cull under 0.5 ms for 1M instances; about 0.06 ms on an RTX 5090 (M3 slice 11).
+
+Built in M3 slice 11: steps 1, 2 (frustum only), 4 and 5. Instances are 32-byte records in one pool, each in an **Instance Group** whose origin each View turns into hi/lo in double. One cull shader, its mode a specialisation constant, appends visible instances per mesh and Detail Level; compacted commands draw in one `vkCmdDrawIndexedIndirectCount` per View. The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstancePool`, `MeshBuffer`, `InstanceCull`).
 
 ### Detail Levels and Impostors
 

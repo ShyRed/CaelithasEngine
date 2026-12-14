@@ -51,7 +51,7 @@ public sealed class ExposureTests : IDisposable
         renderer.AutoExposure = new AutoExposure();
 
         var day = Settle(host);
-        Assert.Equal(["scene clear", "atmosphere", "views", "sky", "sky objects", "exposure", "glare", "bloom", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "atmosphere", "cull", "views", "sky", "sky objects", "exposure", "glare", "bloom", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
         sun.SunIlluminance /= 256;
         var darker = FramesUntilWithin(host, day - 8);
         var night = Settle(host);

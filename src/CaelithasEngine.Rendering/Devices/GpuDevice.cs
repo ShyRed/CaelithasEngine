@@ -432,6 +432,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         var v11 = new VkPhysicalDeviceVulkan11Features { Next = &v12, Multiview = true, ShaderDrawParameters = true };
         var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };
         features.Features.MultiDrawIndirect = true;
+        features.Features.DrawIndirectFirstInstance = true;
         features.Features.SamplerAnisotropy = true;
         features.Features.TextureCompressionBC = (optional & DeviceFeatures.TextureCompressionBc) != 0;
         features.Features.ImageCubeArray = (optional & DeviceFeatures.ImageCubeArray) != 0;

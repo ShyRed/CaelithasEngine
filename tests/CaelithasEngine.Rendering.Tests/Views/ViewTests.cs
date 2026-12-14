@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
@@ -69,7 +70,7 @@ public sealed unsafe class ViewTests : IDisposable
         Goldens.AssertMatches(shots[0], Goldens.RendererOf(renderer.Timings.Report().Driver), "views-depth");
         Goldens.AssertAlike(shots[1], shots[0], "6,400 km against 1 m");
         Goldens.AssertAlike(shots[2], shots[0], "1 AU against 1 m");
-        Assert.Equal(["scene clear", "views", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "cull", "views", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
@@ -214,6 +215,153 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // The GPU cull against its CPU mirror: a 3-level cube drawn by 20,000 instances in one Instance Group and by 64
+    // MeshInstances, 100 km from the frame origin. Every instance must be in exactly the visible run of the Detail
+    // Level InstanceCull.Level picks, and only the commands that drew any compacted. An instance whose level changes
+    // when its scale moves by 1e-4 is on a boundary, where the GPU's rounding may differ, and is not compared.
+    [Fact]
+    public void The_GPU_cull_draws_each_instance_in_the_Detail_Level_the_CPU_mirror_picks_and_compacts_only_commands_that_drew()
+    {
+        const int count = 20_000;
+        const int single = 64;
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " cull", folder, new int2(160, 96));
+        var renderer = host.Game.Rendering;
+        host.Client.RunFrame();
+        var size = renderer.MainSwapchain.Extent;
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera
+        {
+            Position = new UniversePosition(frame, new double3(1e5, 0, 0)),
+            Orientation = Rotation.About(Normalize(new double3(0.3, 1, 0.1)), 0.4),
+            VerticalFieldOfView = 0.9,
+        };
+        renderer.AddView(camera);
+
+        var (vertices, indices) = Cube();
+        uint[] tripled = [.. indices, .. indices, .. indices];
+        MeshDetailLevel[] levels = [new(0, 36, 0.3f), new(36, 36, 0.1f), new(72, 36, 0.03f)];
+        var cube = renderer.CreateMesh(vertices, tripled, levels);
+
+        var random = new Random(11);
+        var origin = new UniversePosition(frame, camera.Position.Offset + new double3(20, -10, -60));
+        var records = new InstanceRecord[count];
+        for (var i = 0; i < count; i++)
+        {
+            var position = new float3((float)((random.NextDouble() * 400) - 200), (float)((random.NextDouble() * 300) - 150), (float)((random.NextDouble() * 700) - 450));
+            var turn = Normalize(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            var scale = (float)Math.Exp((random.NextDouble() * 6) - 3);
+            records[i] = new InstanceRecord(position, Rotation.About(turn, random.NextDouble() * 6.3), scale, cube.Row, new float3(0.5f, 0.5f, 0.5f));
+        }
+
+        var group = renderer.AddInstances(origin, records);
+        var instances = new MeshInstance[single];
+        for (var i = 0; i < single; i++)
+        {
+            instances[i] = renderer.AddMesh(cube, new UniversePosition(frame, camera.Position.Offset + new double3((random.NextDouble() * 80) - 40, (random.NextDouble() * 60) - 30, -random.NextDouble() * 120)));
+            instances[i].Scale = Math.Exp((random.NextDouble() * 5) - 3);
+            instances[i].Rotation = Rotation.About(double3.UnitY, random.NextDouble() * 6.3);
+        }
+
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return group.Uploaded;
+            },
+            "the Instance Group's upload");
+
+        var views = renderer.ViewPass!;
+        var work = views.CullWork(0, 0);
+        using var readback = new CullReadback(renderer.Gpu, work.Bytes, views);
+        renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var bytes = readback.Read();
+
+        // What the mirror picks for each pool slot, and which slots sit on a boundary.
+        var view = new CameraView(camera, size.X / (double)size.Y);
+        var cull = new CullView(view);
+        var row = new MeshRow { Sphere = cube.Sphere, SwitchHeight = new float4(0.3f, 0.1f, 0.03f, 0), Levels = 3 };
+        var expected = new Dictionary<long, (int Level, uint Group, bool Boundary)>();
+        var groupView = new GroupView(view.Relative(FrameTransform.Identity, origin.Offset, doubleQuat.Identity, 1), 1);
+        for (var i = 0; i < count; i++)
+        {
+            expected[group.Start + i] = Pick(cull, groupView, records[i], row, (uint)single);
+        }
+
+        for (var i = 0; i < single; i++)
+        {
+            var instance = instances[i];
+            var relative = view.Relative(FrameTransform.Identity, instance.Position.Offset, instance.Rotation, instance.Scale);
+            expected[instance.Slot] = Pick(cull, new GroupView(relative, (float)instance.Scale), instance.Written, row, (uint)i);
+        }
+
+        // Each level's command: its instance count, and that many entries from its first instance on.
+        var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, views.CommandCount * sizeof(DrawCommand)));
+        var visible = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Visible));
+        var seen = new Dictionary<long, int>();
+        var problems = new List<string>();
+        for (var level = 0; level < levels.Length; level++)
+        {
+            var command = commands[views.FirstCommand(cube.Row) + level];
+            for (var k = 0; k < command.InstanceCount; k++)
+            {
+                var slot = visible[(int)(command.FirstInstance + k) * 2];
+                var drawnGroup = visible[((int)(command.FirstInstance + k) * 2) + 1] & InstanceRecord.IndexMask;
+                if (!seen.TryAdd(slot, level))
+                {
+                    problems.Add($"Slot {slot} is drawn twice, in levels {seen[slot]} and {level}.");
+                }
+                else if (!expected.TryGetValue(slot, out var pick) || pick.Group != drawnGroup)
+                {
+                    problems.Add($"Slot {slot} is drawn with group {drawnGroup}, which is not its own.");
+                }
+            }
+        }
+
+        var boundary = 0;
+        var drawn = 0;
+        foreach (var (slot, pick) in expected)
+        {
+            var level = seen.TryGetValue(slot, out var l) ? l : -1;
+            drawn += level >= 0 ? 1 : 0;
+            if (pick.Boundary)
+            {
+                boundary++;
+            }
+            else if (level != pick.Level)
+            {
+                problems.Add($"Slot {slot}: the GPU drew level {level}, the mirror picks {pick.Level}.");
+            }
+        }
+
+        // The compacted commands are those that drew, and their count says so.
+        var compact = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan((int)work.Compact, views.CommandCount * sizeof(DrawCommand)));
+        var drawCount = (int)MemoryMarshal.Read<uint>(bytes.AsSpan((int)work.Count));
+        var drew = commands.ToArray().Where(c => c.InstanceCount > 0).Select(c => (c.FirstIndex, c.FirstInstance, c.InstanceCount)).Order().ToArray();
+        var compacted = compact[..drawCount].ToArray().Select(c => (c.FirstIndex, c.FirstInstance, c.InstanceCount)).Order().ToArray();
+
+        Assert.Empty(problems.Take(20));
+        Assert.Equal(drew, compacted);
+        Assert.True(boundary < count / 1000, $"{boundary} of {count + single} instances sit on a boundary.");
+        Assert.True(drawn > 1000 && drew.Length == levels.Length, $"Only {drawn} instances in {drew.Length} levels are drawn: the scene tests too little.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        static (int, uint, bool) Pick(in CullView cull, in GroupView group, in InstanceRecord record, in MeshRow row, uint index)
+        {
+            var level = InstanceCull.Level(cull, group, record, row);
+            var smaller = InstanceCull.Level(cull, group, Scaled(record, 1 - 1e-4f), row);
+            var larger = InstanceCull.Level(cull, group, Scaled(record, 1 + 1e-4f), row);
+            return (level, index, smaller != level || larger != level);
+        }
+
+        static InstanceRecord Scaled(in InstanceRecord record, float factor) =>
+            new(record.Position, Quat(record.Rotation()), record.Scale * factor, record.MeshRow, default);
+
+        static doubleQuat Quat(float4 q) => new(q.X, q.Y, q.Z, q.W);
+    }
+
     private static readonly MeshVertex[] QuadVertices =
     [
         new(new float3(-3, -0.5f, 0), float3.UnitZ),
@@ -291,6 +439,63 @@ public sealed unsafe class ViewTests : IDisposable
             MainWindow = new WindowOptions { Title = title, Size = size },
             Validation = true,
         }));
+
+    // Copies the first View's part of the frame slot's cull work into a host-visible buffer each Frame.
+    private sealed class CullReadback : IDisposable
+    {
+        private readonly GpuDevice _gpu;
+        private readonly long _bytes;
+        private readonly VkBuffer _buffer;
+        private readonly VmaAllocation _memory;
+        private readonly byte* _mapped;
+        private readonly ViewPass _views;
+
+        public CullReadback(GpuDevice gpu, long bytes, ViewPass views)
+        {
+            _gpu = gpu;
+            _bytes = bytes;
+            _views = views;
+            var info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)bytes, Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive };
+            var allocation = new VmaAllocationCreateInfo
+            {
+                Usage = VmaMemoryUsage.Auto,
+                Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
+            };
+            GpuDevice.Check(gpu.Allocator.CreateBuffer(info, allocation, out _buffer, out _memory, out var allocated), "vmaCreateBuffer");
+            _mapped = (byte*)allocated.PMappedData;
+        }
+
+        public static void Record(in PassContext pass)
+        {
+            var readback = (CullReadback)pass.State!;
+            var work = readback._views.CullWork(pass.Slot, 0);
+            ref var table = ref pass.Device!.PInvoke;
+            var before = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit, SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+                DstStageMask = VkPipelineStageFlags2.CopyBit, DstAccessMask = VkAccessFlags2.TransferReadBit,
+            };
+            var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &before };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+            var region = new VkBufferCopy { SrcOffset = (Brutal.ByteSize64)work.Start, Size = (Brutal.ByteSize64)Math.Min(work.Bytes, readback._bytes) };
+            table.vkCmdCopyBuffer.Invoke(pass.Commands, work.Buffer, readback._buffer, 1, &region);
+            var after = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+                DstStageMask = VkPipelineStageFlags2.HostBit, DstAccessMask = VkAccessFlags2.HostReadBit,
+            };
+            dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &after };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+        }
+
+        public byte[] Read()
+        {
+            GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)_bytes), "vmaInvalidateAllocation");
+            return new ReadOnlySpan<byte>(_mapped, (int)_bytes).ToArray();
+        }
+
+        public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);
+    }
 
     // Copies the whole depth target into a host-visible buffer each Frame, made visible to the host after the copy.
     private sealed class DepthReadback : IDisposable

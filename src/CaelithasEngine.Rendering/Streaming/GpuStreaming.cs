@@ -96,6 +96,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
 
     private readonly GpuDevice _gpu;
     private readonly StagingRing _ring;
+    private readonly MeshBuffer _meshBuffer;
     private readonly ILogger _logger;
     private readonly long _cap;
     private readonly StreamingScheduler _scheduler;
@@ -117,10 +118,11 @@ public sealed unsafe partial class GpuStreaming : IDisposable
     private int _failed;
     private bool _disposed;
 
-    internal GpuStreaming(GpuDevice gpu, StagingRing ring, long cap, ILogger logger)
+    internal GpuStreaming(GpuDevice gpu, StagingRing ring, MeshBuffer meshes, long cap, ILogger logger)
     {
         _gpu = gpu;
         _ring = ring;
+        _meshBuffer = meshes;
         _cap = cap;
         _logger = logger;
         _budget = ResidencyBudget.From(gpu.MemoryBudget(), cap);
@@ -203,9 +205,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             texture.Work.End();
         }
 
+        // The mesh buffer owns every upload that finished.
         foreach (var mesh in _meshes)
         {
-            Free(mesh.Buffer);
             if (mesh.Upload!.Active)
             {
                 Free(mesh.Upload.Buffer);
@@ -274,6 +276,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             else if (loaded is Mesh mesh)
             {
                 _meshes.Add(mesh);
+                _meshBuffer.Register(mesh);
                 var data = mesh.Pending!;
                 mesh.Pending = null;
                 if (!TryCreateBuffer(mesh, out var buffer))
@@ -480,7 +483,8 @@ public sealed unsafe partial class GpuStreaming : IDisposable
                     continue;
                 }
 
-                mesh.Buffer = mesh.Upload.Buffer;
+                // Copied into the mesh buffer at the start of this Frame's commands, after the transfer's acquire.
+                _meshBuffer.Place(mesh, mesh.Upload.Buffer);
                 if (mesh.Work!.Busy)
                 {
                     End(mesh.Work);
@@ -556,7 +560,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         Mesh? victim = null;
         foreach (var mesh in _meshes)
         {
-            if (mesh.Buffer.Exists && mesh.WantedFrame != _frame && (victim is null || mesh.WantedFrame < victim.WantedFrame))
+            if (mesh.IsResident && mesh.WantedFrame != _frame && (victim is null || mesh.WantedFrame < victim.WantedFrame))
             {
                 victim = mesh;
             }
@@ -567,9 +571,9 @@ public sealed unsafe partial class GpuStreaming : IDisposable
             return false;
         }
 
-        Retire(victim.Buffer);
-        _meshBytes -= victim.Buffer.Bytes;
-        victim.Buffer = default;
+        _meshBuffer.Evict(victim);
+        _meshBytes -= victim.ResidentBytes;
+        victim.ResidentBytes = 0;
         _evicted++;
         return true;
     }
@@ -693,7 +697,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)mesh.DataBytes,
-            Usage = VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.TransferDstBit,
+            Usage = VkBufferUsageFlags.TransferSrcBit | VkBufferUsageFlags.TransferDstBit,
             SharingMode = VkSharingMode.Exclusive,
         };
         var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice, Flags = VmaAllocationCreateFlags.WithinBudgetBit };
@@ -704,6 +708,7 @@ public sealed unsafe partial class GpuStreaming : IDisposable
 
         var bytes = (long)allocated.Size.Value;
         _meshBytes += bytes;
+        mesh.ResidentBytes = bytes;
         created = new GpuBuffer(buffer, memory, bytes);
         return true;
     }
