@@ -78,4 +78,50 @@ public sealed class OutputColorTests
             Assert.Equal(grey.X, grey.Z, 1e-4f * MathF.Max(1f, grey.X));
         });
     }
+
+    // CIE 191's mesopic weight is 0 (all rods) at 0.005 cd/m² and below, 1 (all cones) at 5 and above, and never falls in
+    // between. Night vision keeps every colour's luminance at any exposure and strength, and changes nothing once the
+    // eye or the pixel is photopic.
+    [Fact]
+    public void NightVision_AnyColourAndExposure_KeepsLuminanceAndFadesOutAboveFiveCandelas()
+    {
+        Assert.Equal(0f, OutputColor.MesopicWeight(0.005f));
+        Assert.Equal(0f, OutputColor.MesopicWeight(1e-6f));
+        Assert.Equal(1f, OutputColor.MesopicWeight(5f));
+        Assert.Equal(1f, OutputColor.MesopicWeight(1e5f));
+        var colour = Gen.Select(Gen.Float[0f, 50f], Gen.Float[0f, 50f], Gen.Float[0f, 50f]);
+        Gen.Select(colour, Gen.Float[-6f, 17f], Gen.Float[0f, 1f], Gen.Float[0f, 2f]).Sample((rgb, ev100, strength, step) =>
+        {
+            var luminance = MathF.Exp((ev100 - 6f) * 0.5f);
+            Assert.True(OutputColor.MesopicWeight(luminance * (1f + step)) >= OutputColor.MesopicWeight(luminance), "the weight never falls");
+
+            var scene = new float3(rgb.Item1, rgb.Item2, rgb.Item3);
+            var scale = (float)new Exposure(ev100).Scale;
+            var night = OutputColor.NightVision(scene, scale, strength);
+            Assert.Equal(Luminance(scene), Luminance(night), 2e-5f * MathF.Max(1f, Luminance(scene)));
+            if (OutputColor.MesopicWeight(0.18f / scale) >= 1f)
+            {
+                Assert.Equal(scene, night);
+            }
+        });
+    }
+
+    // Local exposure at contrast 1 and detail 1 is the identity whatever the grid says. Otherwise it moves the base
+    // towards Middle Grey by the contrast, its highlights' above it and its shadows' below, and scales the detail.
+    [Fact]
+    public void LocalExposure_AnyPixelAndBase_IsTheIdentityAtContrastOneAndDetailOneAndScalesBaseAndDetailOtherwise()
+    {
+        Gen.Select(Gen.Float[-14f, 6f], Gen.Float[-14f, 6f], Gen.Float[0.2f, 1.5f], Gen.Float[0.2f, 1.5f], Gen.Float[0.2f, 2f])
+            .Sample((pixel, baseLog, highlights, shadows, detail) =>
+            {
+                Assert.Equal(1f, OutputColor.LocalExposure(pixel, baseLog, 1f, 1f, 1f));
+
+                var shifted = pixel + MathF.Log2(OutputColor.LocalExposure(pixel, baseLog, highlights, shadows, detail));
+                var middle = MathF.Log2(OutputColor.MiddleGrey);
+                var contrast = baseLog > middle ? highlights : shadows;
+                Assert.Equal(middle + (contrast * (baseLog - middle)) + (detail * (pixel - baseLog)), shifted, 2e-3f);
+            });
+    }
+
+    private static float Luminance(float3 c) => (0.2126f * c.X) + (0.7152f * c.Y) + (0.0722f * c.Z);
 }

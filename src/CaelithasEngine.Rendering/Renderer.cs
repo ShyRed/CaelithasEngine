@@ -13,6 +13,7 @@ using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Noise;
 using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Pipelines;
+using CaelithasEngine.Rendering.Post;
 using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
@@ -73,6 +74,16 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _skyObjectsShader = null!;
     private readonly CompiledShader _terrainShader = null!;
     private readonly CompiledShader _exposureShader = null!;
+    private readonly CompiledShader _bloomShader = null!;
+    private readonly CompiledShader _glareShader = null!;
+    private readonly CompiledShader _localExposureShader = null!;
+    private BloomPass? _bloom;
+    private GraphPass? _bloomPass;
+    private GlarePass? _glare;
+    private GraphPass? _glarePass;
+    private LocalExposurePass? _localExposure;
+    private GraphPass? _localExposurePass;
+    private PostEffects _postEffects = PostEffects.Photoreal;
     private ExposurePass? _exposure;
     private GpuNoiseProbe? _noise;
     private GraphPass? _exposurePass;
@@ -108,7 +119,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
@@ -116,6 +127,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _terrainShader = shaders[4];
         _skyObjectsShader = shaders[5];
         _exposureShader = shaders[6];
+        _bloomShader = shaders[7];
+        _glareShader = shaders[8];
+        _localExposureShader = shaders[9];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -153,7 +167,9 @@ public sealed unsafe partial class Renderer : IDisposable
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
             DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat);
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
-            _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage);
+            BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
+            GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
+            _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage, BloomTarget, GridAtlas);
             cleanup.Add(_output);
             _screenshots = new ScreenshotReadback(Gpu, OutputImage, assets);
             cleanup.Add(_screenshots);
@@ -161,6 +177,8 @@ public sealed unsafe partial class Renderer : IDisposable
             _outputPass = Graph.AddPass("output", RenderPhase.Output, OutputPass.Record, _output)
                 .Use(SceneTarget, ResourceAccess.Sampled)
                 .UseIfWritten(UiTarget, ResourceAccess.Sampled)
+                .UseIfWritten(BloomTarget, ResourceAccess.Sampled)
+                .UseIfWritten(GridAtlas, ResourceAccess.Sampled)
                 .Use(OutputImage, ResourceAccess.ColorWrite);
             Compile();
         }
@@ -315,6 +333,38 @@ public sealed unsafe partial class Renderer : IDisposable
         }
     }
 
+    /// <summary>The Bloom Target: <c>R16G16B16A16_SFLOAT</c> at half size, the bloom chain's sum, which the final pass mixes into the scene.</summary>
+    /// <remarks>Allocated only while the <c>bloom</c> pass runs, which it does while there is a View.</remarks>
+    public GraphResource BloomTarget { get; }
+
+    // Local exposure's Grid Atlas, allocated only while the "local exposure" pass runs.
+    internal GraphResource GridAtlas { get; }
+
+    /// <summary>What the Shading Preset does to the scene before the tonemap: bloom, the sun's glare, local exposure and night vision.</summary>
+    /// <remarks>
+    /// <see cref="PostEffects.Photoreal"/> by default. Each Frame takes it as it is, after the player's
+    /// <see cref="RenderingSettings"/> turn effects off, so changing it costs nothing, except that turning local exposure
+    /// on or off adds or removes its pass and so compiles the graph, which idles the GPU (docs/design/hdr-output.md).
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range: see <see cref="PostEffects.Validate"/>.</exception>
+    /// <example>
+    /// <code>
+    /// renderer.PostEffects = PostEffects.Anime;
+    /// </code>
+    /// </example>
+    public PostEffects PostEffects
+    {
+        get => _postEffects;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            value.Validate();
+            _postEffects = value;
+            UpdatePostPasses();
+        }
+    }
+
     /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
     public GraphResource OutputImage { get; }
 
@@ -351,6 +401,7 @@ public sealed unsafe partial class Renderer : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             _settings.Value = value;
             MainSwapchain.Mode = value.Hdr;
+            UpdatePostPasses();
         }
     }
 
@@ -694,6 +745,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _views?.Dispose();
         _atmosphere?.Dispose();
         _exposure?.Dispose();
+        _bloom?.Dispose();
+        _glare?.Dispose();
+        _localExposure?.Dispose();
         _noise?.Dispose();
         foreach (var terrain in _content.Terrains)
         {
@@ -752,6 +806,14 @@ public sealed unsafe partial class Renderer : IDisposable
             _views!.Prepare(MainSwapchain.Extent);
         }
 
+        var post = _postEffects;
+        var settings = _settings.Value;
+        if (_glarePass is not null)
+        {
+            _glare!.Strength = settings.SunGlare ? post.GlareStrength : 0f;
+            _glare.Prepare(_atmosphere!, MainSwapchain.Extent);
+        }
+
         if (!MainSwapchain.TryBeginFrame(out var frame))
         {
             return;
@@ -777,6 +839,22 @@ public sealed unsafe partial class Renderer : IDisposable
         var uploaded = _ring.EndFrame();
         Timings.BeginFrame(frame.Commands, frame.Slot);
         _output.Settings = Output;
+        var bloomStrength = settings.Bloom && _bloomPass is not null ? post.BloomStrength : 0f;
+        if (_bloom is not null)
+        {
+            (_bloom.Strength, _bloom.Threshold, _bloom.Knee) = (bloomStrength, post.BloomThreshold, post.BloomKnee);
+        }
+
+        _output.Post = new PostFrame(
+            (float)_content.Exposure.Scale,
+            settings.NightVision ? post.NightVision : 0f,
+            bloomStrength,
+            post.BloomThreshold > 0f,
+            post.BloomTint,
+            _bloom?.Levels ?? 0,
+            post.LocalExposureHighlights,
+            post.LocalExposureShadows,
+            post.LocalExposureDetail);
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
@@ -802,7 +880,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _viewsPass, _skyPass, _skyObjectsPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -810,11 +888,12 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _viewsPass = _skyPass = _skyObjectsPass = null;
+        _atmospherePass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
         {
+            UpdatePostPasses();
             return;
         }
 
@@ -841,7 +920,39 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(sky.SkyView, ResourceAccess.Sampled);
             _content.Atmosphere = sky;
+            _glare ??= new GlarePass(Gpu, _glareShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, SceneTarget, DepthTarget, _content);
+            _glarePass = Graph.AddPass("glare", PostPhases.Glare, GlarePass.Record, _glare)
+                .Use(DepthTarget, ResourceAccess.Sampled)
+                .Use(SceneTarget, ResourceAccess.ColorBlend);
         }
+
+        _bloom ??= new BloomPass(Gpu, _bloomShader, _pipelineCache.Handle, SceneTarget, BloomTarget);
+        _bloomPass = Graph.AddPass("bloom", PostPhases.Bloom, BloomPass.Record, _bloom)
+            .Use(SceneTarget, ResourceAccess.Sampled)
+            .Use(BloomTarget, ResourceAccess.StorageWrite);
+        UpdatePostPasses();
+    }
+
+    // Adds the local exposure pass while there is a View and the Post Effects and settings ask for it, or removes it.
+    private void UpdatePostPasses()
+    {
+        var wants = _viewsPass is not null && _postEffects.HasLocalExposure && _settings.Value.LocalExposure;
+        if (wants == (_localExposurePass is not null))
+        {
+            return;
+        }
+
+        if (!wants)
+        {
+            Graph.Remove(_localExposurePass!);
+            _localExposurePass = null;
+            return;
+        }
+
+        _localExposure ??= new LocalExposurePass(Gpu, _localExposureShader, _pipelineCache.Handle, SceneTarget, GridAtlas);
+        _localExposurePass = Graph.AddPass("local exposure", PostPhases.LocalExposure, LocalExposurePass.Record, _localExposure)
+            .Use(SceneTarget, ResourceAccess.Sampled)
+            .Use(GridAtlas, ResourceAccess.StorageWrite);
     }
 
     // Adds the screenshot pass once, if the swapchain can be copied from. Scripted Runs call it at Build, so the plan and
@@ -936,7 +1047,7 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         Gpu.Device.WaitIdle();
         _targets.Resolve(_plan, frame.Extent, _images);
-        var hasUi = false;
+        var (hasUi, hasBloom, hasGrid) = (false, false, false);
         foreach (var planned in _plan.Passes)
         {
             if (planned.Pass == _outputPass)
@@ -944,11 +1055,27 @@ public sealed unsafe partial class Renderer : IDisposable
                 foreach (var use in planned.Uses)
                 {
                     hasUi |= use.Resource == UiTarget;
+                    hasBloom |= use.Resource == BloomTarget;
+                    hasGrid |= use.Resource == GridAtlas;
                 }
             }
         }
 
-        _output.Prepare(_images, frame.Format.Format, hasUi);
+        _output.Prepare(_images, frame.Format.Format, hasUi, hasBloom, hasGrid);
+        if (_bloomPass is not null)
+        {
+            _bloom!.Bind(_images);
+        }
+
+        if (_glarePass is not null)
+        {
+            _glare!.Bind(_images);
+        }
+
+        if (_localExposurePass is not null)
+        {
+            _localExposure!.Bind(_images);
+        }
         if (_atmospherePass is not null)
         {
             _atmosphere!.Bind(_images);

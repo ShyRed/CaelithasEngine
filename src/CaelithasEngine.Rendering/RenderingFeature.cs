@@ -29,6 +29,18 @@ public sealed record RenderingSettings
 
     /// <summary>The display's peak in HDR, in nits; 0 to use the display's, or 1000 where the OS has none.</summary>
     public float PeakNits { get; init; }
+
+    /// <summary>Whether bright light blooms, as <see cref="Renderer.PostEffects"/> asks. True by default.</summary>
+    public bool Bloom { get; init; } = true;
+
+    /// <summary>Whether the sun glares, as <see cref="Renderer.PostEffects"/> asks. True by default; turn it off when the player asks for reduced motion, since leaves passing the sun flicker it.</summary>
+    public bool SunGlare { get; init; } = true;
+
+    /// <summary>Whether local exposure applies, as <see cref="Renderer.PostEffects"/> asks. True by default.</summary>
+    public bool LocalExposure { get; init; } = true;
+
+    /// <summary>Whether colour fades into scotopic blue in the dark, as <see cref="Renderer.PostEffects"/> asks. True by default.</summary>
+    public bool NightVision { get; init; } = true;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

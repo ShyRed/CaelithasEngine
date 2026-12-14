@@ -66,6 +66,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private readonly int[] _bodyOf = new int[MaxViews];
     private readonly Record[] _views = new Record[MaxViews];
     private readonly float3[] _sunColor = new float3[MaxViews];
+    private readonly SunAtCamera[] _sunAtCamera = new SunAtCamera[MaxViews];
     private GraphImages? _images;
     private int _preparedViews;
     private bool _disposed;
@@ -167,6 +168,10 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     // What a white surface facing the sun shows in View v's meshes, in Scene Target units: the sun after the
     // Atmosphere's transmittance at the camera, over pi (Lambert), pre-exposed.
     public float3 SunColor(int view) => _sunColor[view];
+
+    // The sun as View v's camera sees it, for the glare: its unit direction in the camera frame's axes and its
+    // illuminance after the Atmosphere's transmittance, pre-exposed and not capped.
+    public SunAtCamera Sun(int view) => _sunAtCamera[view];
 
     // Creates the body's tables. They are built by the first Frame that draws them.
     public void Add(AtmosphereInstance instance)
@@ -282,6 +287,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             var brightest = Math.Max(lit.X, Math.Max(lit.Y, lit.Z));
             var scale = brightest > Largest ? Largest / brightest : 1;
             _sunColor[v] = new float3((float)(lit.X * scale), (float)(lit.Y * scale), (float)(lit.Z * scale));
+            _sunAtCamera[v] = new SunAtCamera(sun, transmittance * illuminance);
         }
 
         _preparedViews = views.Count;
@@ -784,6 +790,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             _pass.Destroy(MultiScattering);
         }
     }
+
+    internal readonly record struct SunAtCamera(double3 Direction, double3 Illuminance);
 
     internal readonly record struct OwnedImage(VkImage Image, VkImageView View, VmaAllocation Memory);
 
