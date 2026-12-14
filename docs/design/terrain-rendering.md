@@ -106,4 +106,4 @@ The terrain's GPU time is the Views pass with it less without it, over 60 settle
 
 - Force-splitting neighbours in the selector instead of refusing would lift the projection-scale threshold and cut the out-of-view Nodes.
 - Priority-aware eviction, so a full pool trades far detail for near.
-- GPU-driven culling and indirect draws per Node, with Hi-Z, in M3.
+- GPU-driven culling and indirect draws per Node, with Hi-Z, in M3. The Scatter spike's unoptimised Hi-Z build (depth copy, then 11 reductions) took 0.116 ms at 1080p on the RTX 5090 and culled nothing visible ([gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14)).
