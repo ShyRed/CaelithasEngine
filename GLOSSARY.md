@@ -159,11 +159,15 @@ What a material Generator returns: tileable float maps at one size, namely albed
 _Avoid_: material set, texture set, PBR set
 
 **Tree Skeleton**:
-The limbs and nodes a tree Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length and phase. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
+The limbs and nodes a tree or bush Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length and phase. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
 _Avoid_: rig, armature, bones (nothing skins to it)
 
+**Clump**:
+What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump.
+_Avoid_: tuft, patch, grass instance (alone)
+
 **Wind Word**:
-Four unorm8 bytes of wind data per vertex of a tree, in vertex colour: branch lever (0 on the trunk, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
+Four unorm8 bytes of wind data per vertex of a tree, bush or grass Clump, in vertex colour: branch lever (0 on the trunk, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
 _Avoid_: wind weights (alone), vertex colour (for this data), pivot data
 
 **Instance Group**:
