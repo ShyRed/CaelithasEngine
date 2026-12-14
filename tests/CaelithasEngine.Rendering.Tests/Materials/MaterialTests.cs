@@ -110,6 +110,54 @@ public sealed class MaterialTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Regression: material rows lived on the Material, so a second Renderer in the process reused Material.Default's
+    // stale row, which its own table then gave to another material.
+    [Fact]
+    public void Each_Renderer_in_a_process_shades_the_default_material_as_itself()
+    {
+        for (var run = 0; run < 2; run++)
+        {
+            using var folder = new TemporaryFolder();
+            using var host = TestHost.Start(builder => builder
+                .ConfigureLogging(logging => logging.AddProvider(_log))
+                .UseClient()
+                .UsePlatform()
+                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                .UseRendering(new RenderingOptions
+                {
+                    NoBrutalSplash = "Engine test, not distributed",
+                    MainWindow = new WindowOptions { Title = nameof(MaterialTests), Size = new int2(96, 48) },
+                    Validation = true,
+                }));
+            var renderer = host.Game.Rendering;
+            renderer.Hdr = HdrMode.Sdr;
+            var frame = new ReferenceFrames().Root;
+            renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), new float3(1, 1, 1), 0.2f);
+            renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 4)), VerticalFieldOfView = 0.8 });
+            var (vertices, indices) = Sphere(16, 12);
+            renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(frame, new double3(-0.8, 0, 0)));
+            var red = new Material { BaseColor = new float4(0.9f, 0.05f, 0.05f, 1) };
+            renderer.AddMesh(renderer.CreateMesh(vertices, indices, [], red), new UniversePosition(frame, new double3(0.8, 0, 0)));
+
+            var path = folder.Combine("out", "default.png");
+            var shot = renderer.TakeScreenshot(path);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "the screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            var image = PngImage.Read(path);
+            // The default sphere's centre: 0.8 left of the axis, 4 away, the half-width tan(0.4) * 4 * aspect.
+            var (x, y) = ((int)(image.Width / 2.0 * (1 - (0.8 / (Math.Tan(0.4) * 4 * 2)))), image.Height / 2);
+            var (r, g, b) = (image.Sample(x, y, 0), image.Sample(x, y, 1), image.Sample(x, y, 2));
+            Assert.True(r > image.Max / 8 && Math.Abs(r - g) < image.Max / 16 && Math.Abs(r - b) < image.Max / 16, $"Renderer {run + 1} shaded the default material ({r}, {g}, {b}).");
+            Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        }
+    }
+
     private static readonly MeshVertex[] QuadVertices =
     [
         new(new float3(-0.5f, -0.5f, 0), new float3(0, 0, 1), new float4(1, 0, 0, 1), new float2(0, 1)),

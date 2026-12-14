@@ -148,8 +148,4 @@ public sealed class Material
 
     /// <summary>Multiplies the texture coordinates of every texture, so a tileable map repeats this many times per unit. (1, 1) by default.</summary>
     public float2 TextureScale { get; init; } = new(1, 1);
-
-    // Its row in the material table while in use, and the record last written there; owned by the main thread.
-    internal int Row = -1;
-    internal MaterialRecord Written;
 }

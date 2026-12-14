@@ -181,7 +181,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = 0;
         _preparedGroups = 0;
         _frame++;
-        _materials.Use(Material.Default);
+        _materials.Use(Material.Default, _frame);
         UseMaterials(_fallback);
         var views = _content.Views;
         var meshes = _content.Meshes;
@@ -278,7 +278,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         foreach (var material in mesh.MaterialSlots)
         {
-            _materials.Use(material);
+            _materials.Use(material, _frame);
         }
     }
 

@@ -40,6 +40,10 @@ internal sealed unsafe class MaterialTable : IDisposable
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
     private readonly List<Texture> _textures = [];
     private readonly List<long> _changed = [];
+
+    // Each material's row in this table, the record last written there and the Frame it was last used. Per table, not
+    // on the Material, because Material.Default and a game's materials outlive any one Renderer.
+    private readonly Dictionary<Material, Entry> _rows = new(ReferenceEqualityComparer.Instance);
     private readonly VkImage _white;
     private readonly VkImageView _whiteView;
     private readonly VmaAllocation _whiteMemory;
@@ -147,31 +151,42 @@ internal sealed unsafe class MaterialTable : IDisposable
     // A frame slot's set, current once Record ran for it this Frame.
     public VkDescriptorSet Set(int slot) => _sets[slot];
 
-    // A material drawn this Frame: its row, with its record brought up to date and its textures wanted at full detail.
+    // A material's row in this table, or -1 before its first Use.
+    public int RowOf(Material material) => _rows.TryGetValue(material, out var entry) ? entry.Row : -1;
+
+    // A material drawn in this Frame: its row, with its record brought up to date and its textures wanted at full
+    // detail, once per Frame however many meshes use it.
     [HotPath]
-    public int Use(Material material)
+    public int Use(Material material, long frame)
     {
+        ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_rows, material, out var known);
+        if (known && entry.Frame == frame)
+        {
+            return entry.Row;
+        }
+
+        entry.Frame = frame;
         var record = new MaterialRecord(
             material, Slot(material.BaseColorTexture, want: true), Slot(material.NormalTexture, want: true),
             Slot(material.MetallicRoughnessTexture, want: true), Slot(material.OcclusionTexture, want: true),
             Slot(material.EmissiveTexture, want: true), Slot(material.HeightTexture, want: false));
-        if (material.Row < 0)
+        if (!known)
         {
-            material.Row = (int)_arena.Allocate(1);
+            entry.Row = (int)_arena.Allocate(1);
             if (_mirror.Length < _arena.Capacity * MaterialRecord.Bytes)
             {
                 Array.Resize(ref _mirror, (int)(_arena.Capacity * MaterialRecord.Bytes));
             }
         }
-        else if (record.Same(material.Written))
+        else if (record.Same(entry.Written))
         {
-            return material.Row;
+            return entry.Row;
         }
 
-        MemoryMarshal.Write(_mirror.AsSpan(material.Row * MaterialRecord.Bytes), in record);
-        material.Written = record;
-        _changed.Add(material.Row);
-        return material.Row;
+        MemoryMarshal.Write(_mirror.AsSpan(entry.Row * MaterialRecord.Bytes), in record);
+        entry.Written = record;
+        _changed.Add(entry.Row);
+        return entry.Row;
     }
 
     // A loaded mesh's glTF materials as Materials, once, on the main thread once it arrived: textures load by name.
@@ -515,5 +530,12 @@ internal sealed unsafe class MaterialTable : IDisposable
         public byte* Mapped { get; } = mapped;
 
         public long Bytes { get; } = bytes;
+    }
+
+    private struct Entry
+    {
+        public int Row;
+        public long Frame;
+        public MaterialRecord Written;
     }
 }

@@ -354,7 +354,7 @@ internal sealed unsafe partial class ViewPass
         var commands = 0;
         var visible = 0L;
         Array.Clear(_bucketCommands);
-        var fallbackMaterial = Material.Default.Row;
+        var fallbackMaterial = _materials.RowOf(Material.Default);
         for (var r = 0; r < rowCount; r++)
         {
             var mesh = rows[r];
@@ -386,7 +386,7 @@ internal sealed unsafe partial class ViewPass
 
                     // Prepare gave every material of a mesh with instances its row; one that arrived since draws as
                     // the default until the next Frame.
-                    var row = material.Row >= 0 ? material.Row : fallbackMaterial;
+                    var row = _materials.RowOf(material) is var known and >= 0 ? known : fallbackMaterial;
                     var shading = material.AlphaMode == AlphaMode.Mask ? MeshShading.Masked : MeshShading.Solid;
                     var bucket = kind + ((int)shading * 2) + (material.DoubleSided ? 1 : 0);
                     _bucketCommands[bucket]++;
