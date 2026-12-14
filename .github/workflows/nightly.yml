@@ -108,6 +108,10 @@ jobs:
       - name: Report the dawn Scripted Run's duration
         if: always()
         run: grep -ho "[^>]*dawn Scripted Run took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the noise parity probe and its timings
+        if: always()
+        run: |
+          grep -hoE "[^>]*(start-up probe: |over [0-9]+ points|twin mismatches|per 2\^20 samples)[^<]*" artifacts/TestResults/*.trx || true
       # The sample's screenshots in each Skin and of the morning, for a person to look at, pass or fail.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

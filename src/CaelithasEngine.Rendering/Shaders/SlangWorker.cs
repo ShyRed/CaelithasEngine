@@ -31,6 +31,9 @@ internal sealed unsafe class SlangWorker : IDisposable
 {
     private const string Profile = "spirv_1_6";
 
+    // SLANG_FP_DENORM_MODE_PRESERVE in slang.h's SlangFpDenormalMode (ANY = 0, PRESERVE = 1, FTZ = 2).
+    private const int PreserveDenormals = 1;
+
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private IGlobalSession? _global;
 
@@ -104,6 +107,11 @@ internal sealed unsafe class SlangWorker : IDisposable
 
             // The blob's memory dies with the blob, so copy it out before the release below.
             var spirv = code.AsSpan().ToArray();
+            if (request.Floats != ShaderFloats.Default)
+            {
+                spirv = SpirvFloats.Decorate(spirv);
+            }
+
             var programLayout = linked.GetLayout(0, out var layoutDiagnostics);
             Collect(layoutDiagnostics, diagnostics);
             if (programLayout.IsNull())
@@ -151,11 +159,28 @@ internal sealed unsafe class SlangWorker : IDisposable
         var strings = new List<nint>();
         try
         {
+            // Precise floats: Slang's -fp-mode precise, and NoContraction on every float operation added after the compile,
+            // since the Slang we pin emits none (SpirvFloats). Denormals kept only when asked, as only some devices offer
+            // DenormPreserve.
+            var options = stackalloc CompilerOptionEntry[2];
+            options[0] = new CompilerOptionEntry
+            {
+                Name = CompilerOptionName.FloatingPointMode,
+                Value = new CompilerOptionValue { Kind = CompilerOptionValueKind.Int, IntValue0 = (int)FloatingPointMode.Precise },
+            };
+            options[1] = new CompilerOptionEntry
+            {
+                Name = CompilerOptionName.DenormalModeFp32,
+                Value = new CompilerOptionValue { Kind = CompilerOptionValueKind.Int, IntValue0 = PreserveDenormals },
+            };
             var target = new TargetDesc
             {
                 StructureSize = ByteSize.Of<TargetDesc>(),
                 Format = CompileTarget.Spirv,
                 Profile = global.FindProfile(Utf8(Profile, strings)),
+                FloatingPointMode = request.Floats == ShaderFloats.Default ? FloatingPointMode.Default : FloatingPointMode.Precise,
+                CompilerOptionEntries = options,
+                CompilerOptionEntryCount = request.Floats switch { ShaderFloats.Precise => 1u, ShaderFloats.PreciseKeepDenormals => 2u, _ => 0u },
             };
             var macros = stackalloc PreprocessorMacroDesc[Math.Max(request.Defines.Length, 1)];
             for (var i = 0; i < request.Defines.Length; i++)

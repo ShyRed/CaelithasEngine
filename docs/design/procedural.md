@@ -46,7 +46,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 - A cross-platform CI job runs every golden test on Windows and Linux.
 
 ### Building blocks
-- **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient and fBm are built ([terrain.md](terrain.md#noise)); value, simplex, cellular (Worley, F1/F2), ridged and domain warp are planned. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
+- **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient, fBm, ridged, domain warp and Worley F1/F2, each also periodic, are built; simplex waits for a Recipe. Counter-based (`pcg3d`/`pcg4d`), exact maths. A Slang copy runs on the GPU, checked by the **Float Twin** and the **Parity Probe** ([terrain.md](terrain.md#noise)); a test compares its constants with `NoiseConstants` bit for bit.
 - **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus `MeshDraft`'s pure ops on meshoptimizer: weld, normals, tangents, UVs, merge, bend, twist, simplify ([mesh-ops.md](../research/mesh-ops.md)).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
@@ -109,7 +109,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 ## Debug Views and tests
 
 - Editor: Detail Level colouring and forced level, impostor atlas viewer, wireframe, collider and rig overlays, per-Generator cost (ms, bytes), cache hit rate, scheduler queue depth.
-- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity; cancellation leaves no partial cache entry.
+- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity and the SPIR-V audit; cancellation leaves no partial cache entry.
 
 ## Open questions
 

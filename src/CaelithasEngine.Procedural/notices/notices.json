@@ -17,7 +17,7 @@
       "files": ["CaelithasEngine.Procedural/precomputed_atmospheric_scattering-LICENSE.txt"]
     },
     {
-      "title": "PCG3D (the pcg3d lattice hash in gradient noise)",
+      "title": "PCG3D (the pcg3d and pcg4d hashes in noise and its shader copy)",
       "licence": "MIT",
       "copyright": "Copyright 2020 Mark Jarzynski & Marc Olano",
       "source": "https://github.com/markjarzynski/PCG3D",

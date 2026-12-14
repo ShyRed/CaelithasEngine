@@ -48,15 +48,6 @@ public static class GradientNoise
     /// <summary>No second directional derivative, per unit of the noise's input squared, is larger in magnitude.</summary>
     public const double MaxCurvature = 14.6;
 
-    /// <summary>The 12 edge gradients, the first four repeated to fill 16 slots, as x, y and z.</summary>
-    private static ReadOnlySpan<sbyte> Gradients =>
-    [
-        1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
-        1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, -1,
-        0, 1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1,
-        1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
-    ];
-
     /// <summary>The noise at a point.</summary>
     public static double Sample(in NoiseKey key, double3 point)
     {
@@ -94,16 +85,39 @@ public static class GradientNoise
         var cx = Math.Floor(point.X);
         var cy = Math.Floor(point.Y);
         var cz = Math.Floor(point.Z);
-        var dx = point.X - cx;
-        var dy = point.Y - cy;
-        var dz = point.Z - cz;
-        var x0 = Lcg(Cell(cx) ^ key.X);
-        var x1 = Lcg((Cell(cx) + 1) ^ key.X);
-        var y0 = Lcg(Cell(cy) ^ key.Y);
-        var y1 = Lcg((Cell(cy) + 1) ^ key.Y);
-        var z0 = Lcg(Cell(cz) ^ key.Z);
-        var z1 = Lcg((Cell(cz) + 1) ^ key.Z);
+        return Sample(
+            Lcg(Cell(cx) ^ key.X), Lcg((Cell(cx) + 1) ^ key.X),
+            Lcg(Cell(cy) ^ key.Y), Lcg((Cell(cy) + 1) ^ key.Y),
+            Lcg(Cell(cz) ^ key.Z), Lcg((Cell(cz) + 1) ^ key.Z),
+            point.X - cx, point.Y - cy, point.Z - cz, out gradient);
+    }
 
+    /// <summary>
+    /// Periodic noise at a point, and its gradient there: the lattice repeats every <paramref name="period"/> cells
+    /// along each axis, so a tile of that many cells continues across its opposite edges.
+    /// </summary>
+    /// <param name="key">Which field.</param>
+    /// <param name="point">Where, in lattice cells, within ±2^31.</param>
+    /// <param name="period">Cells per repeat along x, y and z, each at least 1. Cells are wrapped before hashing.</param>
+    /// <param name="gradient">The gradient at the point.</param>
+    public static double Sample(in NoiseKey key, double3 point, uint3 period, out double3 gradient)
+    {
+        var cx = Math.Floor(point.X);
+        var cy = Math.Floor(point.Y);
+        var cz = Math.Floor(point.Z);
+        var wx = NoiseHash.Wrap((int)cx, period.X);
+        var wy = NoiseHash.Wrap((int)cy, period.Y);
+        var wz = NoiseHash.Wrap((int)cz, period.Z);
+        return Sample(
+            Lcg(wx ^ key.X), Lcg(NoiseHash.Next(wx, period.X) ^ key.X),
+            Lcg(wy ^ key.Y), Lcg(NoiseHash.Next(wy, period.Y) ^ key.Y),
+            Lcg(wz ^ key.Z), Lcg(NoiseHash.Next(wz, period.Z) ^ key.Z),
+            point.X - cx, point.Y - cy, point.Z - cz, out gradient);
+    }
+
+    // The cell's six hashed axis words, its corners' ramps and their blend.
+    private static double Sample(uint x0, uint x1, uint y0, uint y1, uint z0, uint z1, double dx, double dy, double dz, out double3 gradient)
+    {
         var a000 = Ramp(x0, y0, z0, dx, dy, dz, out var g000);
         var a100 = Ramp(x1, y0, z0, dx - 1, dy, dz, out var g100);
         var a010 = Ramp(x0, y1, z0, dx, dy - 1, dz, out var g010);
@@ -143,7 +157,7 @@ public static class GradientNoise
     private static uint Cell(double floor) => (uint)(long)floor;
 
     /// <summary><c>pcg3d</c>'s first step, one axis at a time, so a cell's two corners per axis share it.</summary>
-    private static uint Lcg(uint value) => (value * 1664525u) + 1013904223u;
+    private static uint Lcg(uint value) => (value * NoiseConstants.PcgMultiplier) + NoiseConstants.PcgIncrement;
 
     /// <summary>The rest of <c>pcg3d</c>: the gradient slot from the top four bits of its first output.</summary>
     private static int Slot(uint x, uint y, uint z)
@@ -151,24 +165,24 @@ public static class GradientNoise
         x += y * z;
         y += z * x;
         z += x * y;
-        x ^= x >> 16;
-        y ^= y >> 16;
-        z ^= z >> 16;
+        x ^= x >> NoiseConstants.PcgShift;
+        y ^= y >> NoiseConstants.PcgShift;
+        z ^= z >> NoiseConstants.PcgShift;
         x += y * z;
-        return (int)(x >> 28) * 3;
+        return (int)(x >> NoiseConstants.GradientSlotShift) * 3;
     }
 
     private static double Ramp(uint x, uint y, uint z, double dx, double dy, double dz)
     {
         var slot = Slot(x, y, z);
-        var g = Gradients;
+        var g = NoiseConstants.Gradients;
         return (g[slot] * dx) + (g[slot + 1] * dy) + (g[slot + 2] * dz);
     }
 
     private static double Ramp(uint x, uint y, uint z, double dx, double dy, double dz, out double3 gradient)
     {
         var slot = Slot(x, y, z);
-        var g = Gradients;
+        var g = NoiseConstants.Gradients;
         gradient = new double3(g[slot], g[slot + 1], g[slot + 2]);
         return (gradient.X * dx) + (gradient.Y * dy) + (gradient.Z * dz);
     }

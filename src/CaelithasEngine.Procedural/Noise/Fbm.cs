@@ -21,6 +21,12 @@ namespace CaelithasEngine.Procedural.Noise;
 /// <see cref="GradientNoise.MaxCurvature"/>; any other octave by <see cref="GradientNoise.MaxValue"/>. So the range
 /// shrinks with the ball, at the cost of one sample of the octaves coarser than it.
 /// </para>
+/// <para>
+/// With a <see cref="Period"/>, octave <c>k</c> repeats every <c>Period · 2^k</c> of its cells, so the sum repeats every
+/// <c>Period / Frequency</c> units of input along each axis: a tile of that size continues across its opposite edges.
+/// The offsets shift each octave by less than a cell, which keeps the repeat. <see cref="Ridged(double3, out double3)"/>
+/// sums <c>1 − |noise|</c> per octave instead, for creases along the noise's zeros.
+/// </para>
 /// </remarks>
 [Deterministic]
 public sealed class Fbm
@@ -29,17 +35,24 @@ public sealed class Fbm
     private readonly double3[] _offsets;
     private readonly double[] _frequencies;
     private readonly double[] _amplitudes;
+    private readonly uint[] _periods;
 
     /// <summary>fBm of <paramref name="octaves"/> octaves from a Seed.</summary>
     /// <param name="seed">Picks the fields and offsets.</param>
     /// <param name="octaves">Octaves, from 0 to 32.</param>
     /// <param name="frequency">The first octave's lattice cells per unit of input.</param>
     /// <param name="amplitude">The first octave's amplitude: a noise value of 1 gives this much.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Octaves outside 0 to 32, or a frequency or amplitude that is not
-    /// a positive finite number.</exception>
-    public Fbm(Seed seed, int octaves, double frequency, double amplitude)
+    /// <param name="period">The first octave's repeat in its lattice cells, doubling per octave; 0 for none.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Octaves outside 0 to 32, a frequency or amplitude that is not
+    /// a positive finite number, or a period whose finest octave's repeat passes 2^31 cells.</exception>
+    public Fbm(Seed seed, int octaves, double frequency, double amplitude, uint period = 0)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)octaves, 32u, nameof(octaves));
+        if (period != 0 && octaves > 0 && ((ulong)period << (octaves - 1)) > (1UL << 31))
+        {
+            throw new ArgumentOutOfRangeException(nameof(period), period, "The finest octave's period passes 2^31 cells: use fewer octaves or a smaller period.");
+        }
+
         if (!(double.IsFinite(frequency) && frequency > 0))
         {
             throw new ArgumentOutOfRangeException(nameof(frequency), frequency, "Expected a positive finite frequency.");
@@ -53,7 +66,9 @@ public sealed class Fbm
         Octaves = octaves;
         Frequency = frequency;
         Amplitude = amplitude;
+        Period = period;
         _keys = new NoiseKey[octaves];
+        _periods = new uint[octaves];
         _offsets = new double3[octaves];
         _frequencies = new double[octaves];
         _amplitudes = new double[octaves];
@@ -65,6 +80,7 @@ public sealed class Fbm
             _offsets[k] = new double3(octave.At(1).ToUnitDouble(), octave.At(2).ToUnitDouble(), octave.At(3).ToUnitDouble());
             _frequencies[k] = frequency * (1L << k);
             _amplitudes[k] = amplitude / (1L << k);
+            _periods[k] = period << k;
             bound += _amplitudes[k] * GradientNoise.MaxValue;
         }
 
@@ -80,8 +96,29 @@ public sealed class Fbm
     /// <summary>The first octave's amplitude.</summary>
     public double Amplitude { get; }
 
+    /// <summary>The first octave's repeat in its lattice cells, or 0 for none.</summary>
+    public uint Period { get; }
+
     /// <summary>No value is larger in magnitude.</summary>
     public double Bound { get; }
+
+    /// <summary>The octaves as a shader takes them, in float: the first <see cref="Octaves"/> entries of
+    /// <paramref name="octaves"/>.</summary>
+    /// <exception cref="ArgumentException">The span is shorter than <see cref="Octaves"/>.</exception>
+    public void WriteOctaves(Span<NoiseOctave> octaves)
+    {
+        if (octaves.Length < _keys.Length)
+        {
+            throw new ArgumentException($"Expected room for {_keys.Length} octaves, got {octaves.Length}.", nameof(octaves));
+        }
+
+        for (var k = 0; k < _keys.Length; k++)
+        {
+            var offset = _offsets[k];
+            octaves[k] = new NoiseOctave(
+                _keys[k], new float3((float)offset.X, (float)offset.Y, (float)offset.Z), (float)_frequencies[k], (float)_amplitudes[k], _periods[k]);
+        }
+    }
 
     /// <summary>The value at a point.</summary>
     public double Sample(double3 point)
@@ -89,7 +126,9 @@ public sealed class Fbm
         var sum = 0.0;
         for (var k = 0; k < _keys.Length; k++)
         {
-            sum += _amplitudes[k] * GradientNoise.Sample(_keys[k], (point * _frequencies[k]) + _offsets[k]);
+            sum += _amplitudes[k] * (_periods[k] == 0
+                ? GradientNoise.Sample(_keys[k], (point * _frequencies[k]) + _offsets[k])
+                : GradientNoise.Sample(_keys[k], (point * _frequencies[k]) + _offsets[k], Repeat(k), out _));
         }
 
         return sum;
@@ -102,8 +141,25 @@ public sealed class Fbm
         gradient = default;
         for (var k = 0; k < _keys.Length; k++)
         {
-            sum += _amplitudes[k] * GradientNoise.Sample(_keys[k], (point * _frequencies[k]) + _offsets[k], out var g);
+            sum += _amplitudes[k] * Octave(k, (point * _frequencies[k]) + _offsets[k], out var g);
             gradient += g * (_amplitudes[k] * _frequencies[k]);
+        }
+
+        return sum;
+    }
+
+    /// <summary>Ridged fBm at a point: the sum of <c>amplitude · 2^-k · (1 − |noise|)</c>, and its gradient there.</summary>
+    /// <remarks>Where an octave's noise is exactly zero, its gradient's sign is taken as for a positive value.</remarks>
+    public double Ridged(double3 point, out double3 gradient)
+    {
+        var sum = 0.0;
+        gradient = default;
+        for (var k = 0; k < _keys.Length; k++)
+        {
+            var n = Octave(k, (point * _frequencies[k]) + _offsets[k], out var g);
+            var negative = n < 0;
+            sum += _amplitudes[k] * (1 - (negative ? -n : n));
+            gradient -= g * ((negative ? -1.0 : 1.0) * (_amplitudes[k] * _frequencies[k]));
         }
 
         return sum;
@@ -123,7 +179,7 @@ public sealed class Fbm
             var curvature = 0.5 * GradientNoise.MaxCurvature * r * r;
             if ((GradientNoise.MaxSlope * r) + curvature < GradientNoise.MaxValue)
             {
-                value += _amplitudes[k] * GradientNoise.Sample(_keys[k], (centre * _frequencies[k]) + _offsets[k], out var g);
+                value += _amplitudes[k] * Octave(k, (centre * _frequencies[k]) + _offsets[k], out var g);
                 gradient += g * (_amplitudes[k] * _frequencies[k]);
                 slack += _amplitudes[k] * curvature;
             }
@@ -138,4 +194,13 @@ public sealed class Fbm
             + slack + ((Math.Abs(value) + Bound) * 1e-14);
         return (Math.Max(value - width, -Bound), Math.Min(value + width, Bound));
     }
+
+    /// <summary>Octave <paramref name="k"/>'s own noise at an unscaled point, before its amplitude.</summary>
+    internal double OctaveNoise(int k, double3 point) => Octave(k, (point * _frequencies[k]) + _offsets[k], out _);
+
+    private double Octave(int k, double3 point, out double3 gradient) => _periods[k] == 0
+        ? GradientNoise.Sample(_keys[k], point, out gradient)
+        : GradientNoise.Sample(_keys[k], point, Repeat(k), out gradient);
+
+    private uint3 Repeat(int k) => new(_periods[k], _periods[k], _periods[k]);
 }

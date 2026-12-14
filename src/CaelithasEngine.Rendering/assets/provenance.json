@@ -71,6 +71,31 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/noise-constants.slang",
+      "kind": "shader",
+      "title": "Noise constants shared with CaelithasEngine.Procedural.Noise.NoiseConstants",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/noise.slang",
+      "kind": "shader",
+      "title": "GPU noise: pcg3d and pcg4d hashes, gradient, fBm, ridged, domain warp and Worley noise",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Restates Jarzynski and Olano's pcg3d and pcg4d (MIT, Copyright 2020 Mark Jarzynski & Marc Olano); the notice ships as notices/CaelithasEngine.Procedural/PCG3D-LICENSE.txt.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/noise-probe.slang",
+      "kind": "shader",
+      "title": "Noise parity probe and noise timing compute shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/bloom.slang",
       "kind": "shader",
       "title": "Bloom down and up chain shader",
