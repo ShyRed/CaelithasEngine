@@ -76,8 +76,10 @@ The contract every mesh Generator honours:
 
 - Levels are produced together from one skeleton or SDF, so silhouettes and bounds agree; bounding volumes, per-level cost and a switch-distance hint (from projected size) ship with the bundle. The budgets are defaults per Generator kind and part of the Recipe (`DetailBudgets`).
 - A **low-poly variant** is a Recipe option (`LowPoly`) that shifts budgets down and flat-shades.
-- Hand-off: the bundle includes an `ImpostorRequest` (octahedral grid size, default 12x12 views, hemi-octahedral for ground-bound content, channels albedo, normal, depth, AO, bounds and pivot). The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
+- Hand-off: the bundle includes an `ImpostorRequest` (octahedral grid size, default 12x12 views, hemi-octahedral for ground-bound content, channels albedo with coverage and normal with depth, bounds and pivot). The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
+
+**Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
 
 ### Materials and textures
 A material Generator emits PBR maps: albedo, normal, roughness, metallic, AO and height (for parallax occlusion mapping), at a resolution Detail Level (default 1024, 512, 256, 64), tileable. Maps are authored linear and block-compressed outside the Generator, so output hashes stay exact: at cook time with BC7/BC5 (BasisU only for cooked Assets), and for textures generated at run time by a GPU compute BC7/BC5 encoder (to verify; quality and licence), its output cached in the Asset Cache. Materials are shading-preset neutral ([rendering.md](rendering.md)). 
@@ -131,7 +133,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Open questions
 
-- Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range? (spike)
+- ~~Does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range?~~ It holds, so no billboard cloud: mesh Levels cover mid range (M3 slice 1a).
 - Should texture graphs run on GPU compute for editor speed while CPU stays the reference? (parity cost)
 - Body map resolution versus erosion cost per body, and how far GPU erosion detail can go before it disagrees visibly with collision.
 
