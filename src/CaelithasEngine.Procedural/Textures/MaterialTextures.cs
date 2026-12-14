@@ -36,8 +36,8 @@ public sealed record MaterialTextures(int Size, CompressedTexture Albedo, Compre
 /// come from <see cref="BlockEncoder"/>, single-threaded, so a request never takes more than its Generation thread.
 /// </para>
 /// <para>
-/// The output depends on the float maps and the encoder's version, both fixed by <see cref="Version"/>, so the same
-/// Recipe gives the same blocks on every OS; its golden hashes live with the float maps' (<see cref="MaterialGenerator"/>).
+/// The output depends on the float maps, the mips and the encoder, so <see cref="Version"/> is built from all three and a
+/// change in any of them gives new cache keys. The same Recipe gives the same blocks on every OS.
 /// Register it with <see cref="MaterialTextures.Codec"/>, so a later run reads the blocks from the Asset Cache.
 /// </para>
 /// </remarks>
@@ -53,13 +53,20 @@ public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, Materia
     /// <summary>The coverage cut-off every level of a cut-out keeps.</summary>
     public const float CoverageReference = 0.5f;
 
+    // Bump for a change here or in TextureMips; MaterialGenerator and caelithas_texenc bump their own.
+    private const int OwnVersion = 1;
+
     private readonly MaterialGenerator _maps = new();
 
     /// <inheritdoc/>
     public override string Id => "material-textures";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    /// <remarks>
+    /// Its own version × 1,000,000 + <see cref="MaterialGenerator"/>'s × 1,000 + caelithas_texenc's, so the Asset Cache
+    /// never serves blocks made from older maps or by an older encoder.
+    /// </remarks>
+    public override int Version => (OwnVersion * 1_000_000) + (MaterialGenerator.CurrentVersion * 1_000) + Texenc.ExpectedVersion;
 
     /// <inheritdoc/>
     public override MaterialTextures Generate(in MaterialRecipe recipe, in GenContext context)

@@ -42,6 +42,23 @@ public sealed class MaterialGeneratorTests
             golden.Add<float>(Map(bundle, map).Texels));
     }
 
+    // The blocks of a small leaf, every level of all four textures, are pinned too, so the encoder's output is checked
+    // for equality across OSes here, and the Version that keys the Asset Cache moves with the maps and the encoder.
+    [Fact]
+    public void Leaf_Compressed_FixedSeed_BlocksArePinned()
+    {
+        GoldenTest.Check(new MaterialTextureGenerator(), MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(7), 16), version: 1_001_001, "f8df0212ee53925518e3904e51cc60e5", (textures, golden) =>
+        {
+            foreach (var texture in (ReadOnlySpan<CompressedTexture>)[textures.Albedo, textures.Normal, textures.Height, textures.OcclusionRoughnessMetallic])
+            {
+                foreach (var level in texture.Levels)
+                {
+                    golden.Add<byte>(level);
+                }
+            }
+        });
+    }
+
     // Every map of every template tiles: the tile started k texels across and j down is the tile rolled by (k, j), so
     // its opposite edges continue, for any Seed. Every op is in a template, so this covers each op's wrapping. Only
     // rounding differs where noise is read a whole tile further on.

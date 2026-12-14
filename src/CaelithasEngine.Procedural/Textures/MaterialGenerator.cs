@@ -38,11 +38,14 @@ public sealed record MaterialBundle(int Size, float[] Albedo, float[] Normal, fl
 [Deterministic]
 public sealed class MaterialGenerator : Generator<MaterialRecipe, MaterialBundle>
 {
+    /// <summary><see cref="Version"/> as a constant, which <see cref="MaterialTextureGenerator.Version"/> is built from.</summary>
+    internal const int CurrentVersion = 1;
+
     /// <inheritdoc/>
     public override string Id => "material";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => CurrentVersion;
 
     /// <inheritdoc/>
     public override MaterialBundle Generate(in MaterialRecipe recipe, in GenContext context) => Generate(recipe, context, 0, 0);
