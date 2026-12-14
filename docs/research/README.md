@@ -72,7 +72,8 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | --- | --- |
 | [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md) | Larson's scotopic luminance, Durand and Dorsey's tint, Kirk's and Patry's night models, Jimenez's bloom in his own words, Spencer's PSF, CIE 191's MES2 |
 | [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
-| [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; Detail Levels from one skeleton, wind data, colliders, grass blades |
+| [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; frames by double reflection; Detail Levels from one skeleton and the measured leaf-merge silhouette; colliders, cost, grass blades |
+| [flora-wind.md](flora-wind.md) | SpeedTree and Pivot Painter 2 wind data, Crysis and Unity vertex wind, whether a 4-byte Wind Word is enough, the word as built |
 | [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |
 | [generation-scheduler.md](generation-scheduler.md) | How Unreal's DDC, Houdini and PDG, Godot and Unity merge duplicate requests, cancel them and avoid partial cache entries; one scheduler or two |
 | [gpu-driven-culling.md](gpu-driven-culling.md) | Two-pass Hi-Z as shipped, MIN reduction under reversed Z, indirect draw layout, Detail Level fades, culling terrain Nodes |
