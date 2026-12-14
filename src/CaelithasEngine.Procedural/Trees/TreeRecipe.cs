@@ -72,7 +72,7 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Weber–Penn: how far a limb bends down over its length, in radians.</summary>
     public float Droop { get; init; } = 0.3f;
 
-    /// <summary>Weber–Penn: twigs on the longest limb; shorter limbs get fewer.</summary>
+    /// <summary>Weber–Penn: twigs on the longest limb; shorter limbs get fewer, but at least one unless this is 0.</summary>
     public int Twigs { get; init; } = 6;
 
     /// <summary>Space colonisation: attraction points in the crown; more give finer branching.</summary>
@@ -105,7 +105,10 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Which colliders to fit.</summary>
     public TreeColliders Colliders { get; init; } = TreeColliders.Limbs;
 
-    /// <summary>The triangle budget of each Detail Level.</summary>
+    /// <summary>
+    /// The triangle budget of each Detail Level: at least <see cref="TreeGenerator.MinLevelBudget"/> each, and none over
+    /// the level before it.
+    /// </summary>
     public DetailBudgets Details { get; init; } = DetailBudgets.Tree;
 
     /// <summary>The bark material, drawn on material slot <see cref="TreeGenerator.BarkSlot"/>.</summary>

@@ -39,6 +39,9 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     /// <summary>The material slot of the leaves' Submesh.</summary>
     public const uint LeafSlot = 1;
 
+    /// <summary>The fewest triangles a tree's Detail Level may be given: a trunk and a few leaf cards.</summary>
+    public const int MinLevelBudget = 32;
+
     /// <inheritdoc />
     public override string Id => "tree";
 
@@ -90,9 +93,16 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Count(recipe.Limbs, 1, 256, nameof(TreeRecipe.Limbs));
         Count(recipe.Twigs, 0, 32, nameof(TreeRecipe.Twigs));
         Count(recipe.AttractionPoints, 1, SpaceColonisation.MaxNodes, nameof(TreeRecipe.AttractionPoints));
-        if (recipe.Details.Of(3) < 1 || recipe.Details.Of(0) > 1_000_000)
+        // The trunk alone takes two rings of 8 sides at Level 0, and the draft is sized for Level 0, so every level
+        // needs room for that and none may ask for more than the level before it.
+        var details = recipe.Details;
+        if (details.Of(0) > 1_000_000 || details.Of(3) < MinLevelBudget
+            || details.Of(1) > details.Of(0) || details.Of(2) > details.Of(1) || details.Of(3) > details.Of(2))
         {
-            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Details, "A tree's Detail Levels need budgets of 1 to 1,000,000 triangles, such as DetailBudgets.Tree.");
+            throw new ArgumentOutOfRangeException(
+                nameof(recipe),
+                details,
+                $"A tree's Detail Levels need budgets of {MinLevelBudget} to 1,000,000 triangles, none over the level before it, such as DetailBudgets.Tree; a low-poly Level 3 gets a quarter of Level3.");
         }
 
         if (recipe.Bark.Graph is null || recipe.Leaves.Graph is null)
