@@ -47,7 +47,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 
 ### Building blocks
 - **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient and fBm are built ([terrain.md](terrain.md#noise)); value, simplex, cellular (Worley, F1/F2), ridged and domain warp are planned. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
-- **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus the pure ops of `MeshDraft` in Generator scratch memory: weld, normals, tangents (meshoptimizer's MikkTSpace-compatible generator), UVs, merge, bend and twist, simplify (meshoptimizer, absolute error). They allocate nothing and give the same bytes on Windows and Linux ([mesh-ops.md](../research/mesh-ops.md)).
+- **SDF and mesh ops**: primitives, smooth union/subtract, surface nets to mesh, plus `MeshDraft`'s pure ops on meshoptimizer: weld, normals, tangents, UVs, merge, bend, twist, simplify ([mesh-ops.md](../research/mesh-ops.md)).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
 - **Scatter**: see below.
@@ -66,18 +66,17 @@ Blue-noise placement by hash-priority thinning (Matern type II: each candidate h
 ### Detail Levels and Impostors
 The contract every mesh Generator honours:
 
-| Level | Purpose | Default budget, tree | Rock (1 m boulder) |
+| Level | Purpose | Tree budget | Rock, 1 m boulder |
 | --- | --- | --- | --- |
 | 0 | Hero, close up, full leaf cards | 20 000 | 8 000 |
 | 1 | Mid | 6 000 | 2 400 |
 | 2 | Far mesh | 1 500 | 600 |
 | 3 | Shadow and last mesh | 300 | 120 |
-| Impostor | Request for the renderer to bake | 0 (two triangles per instance) | Only above about 2 m |
+| Impostor | Request for the renderer to bake | 0 (two triangles per instance) | Above about 2 m |
 
-- A mesh Generator returns a **Mesh Bundle** (`MeshBundle`): four levels in the Cooked Mesh layout with Submeshes and Meshlets, so generated and imported meshes share the GPU path; one box and sphere around all levels; per level its triangles, its error and a switch hint as a share of screen height; an `ImpostorRequest`; and a `PhysicsDescription`. Levels come from one skeleton or SDF, so silhouettes agree. The budgets are defaults per kind, in the Recipe as `DetailBudgets`, and `MeshBundle.Create` refuses a level over its budget.
-- Simplified levels each come from Level 0 with an absolute error in metres, never from the level before, so errors do not add up. When the error stops short of the budget, the budget wins.
-- A **low-poly variant** (`DetailBudgets.LowPoly`) moves each budget down one level, Level 3 to a quarter, and the Generator flat-shades.
-- Hand-off: the `ImpostorRequest` defaults to spike 1a's choice (`impostors.md` in research): hemi-octahedral 12x12 views in a 2048 atlas, albedo with coverage and normal with depth (AO optional), and a pivot; it frames the bundle's bounds, and Level 3 hands over at about 100 px of height at 1080p. The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
+- A mesh Generator returns a **Mesh Bundle** (`MeshBundle`): four levels in the Cooked Mesh layout (one GPU path with imported meshes) in one bound, with an `ImpostorRequest` and a `PhysicsDescription`. Levels share a skeleton or SDF so silhouettes agree, and simplify from Level 0, so errors do not add up. Recipe budgets (`DetailBudgets`) beat the error bound.
+- A **low-poly variant** (`DetailBudgets.LowPoly`) moves budgets down one level and flat-shades.
+- Hand-off: `ImpostorRequest.For` holds spike 1a's defaults; Level 3 hands over at about 100 px tall at 1080p. The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
 
 ### Materials and textures
