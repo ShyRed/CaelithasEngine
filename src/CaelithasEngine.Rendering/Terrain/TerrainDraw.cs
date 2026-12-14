@@ -12,14 +12,16 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
-// Draws terrains inside the Views pass (engine/shaders/terrain.slang): per View and terrain, one instanced draw of the
-// shared grid mesh, an instance per drawn Node, after the View's meshes and before its sky fill, so terrain shares the
-// View's viewport, depth clear and order with everything else. Prepare runs before the Frame acquires its image: it
-// streams each terrain (TerrainStreamer), records every drawn Node and encodes each View's eye (TerrainPosition). Upload runs
-// in the pass before its rendering scope: the Tile Pools' copies and the records into the frame slot's ring. Neither
-// allocates once the arrays and rings have grown. A terrain with a TerrainMaterial whose textures are on the GPU draws with
-// the textured fragment, through a descriptor set per frame slot written in Upload.
-internal sealed unsafe class TerrainDraw : IDisposable
+// Draws terrains inside the Views pass (engine/shaders/terrain.slang): per View, terrain and cull phase, one indirect
+// instanced draw of the shared grid mesh, an instance per Node the GPU cull kept (TerrainDraw.Cull.cs). The early phase
+// draws with the View's early instances, before its first pyramid; the late phase after the late instances, before
+// foliage, so terrain occludes both. Prepare runs before the Frame acquires its image: it streams each terrain
+// (TerrainStreamer), records every Node in view with its culling sphere, and encodes each View's eye (TerrainPosition).
+// Upload runs in the pass before its first rendering scope: the Tile Pools' copies, the records into the frame slot's
+// ring, and every View's early cull. Neither allocates once the arrays and rings have grown. A terrain with a
+// TerrainMaterial whose textures are on the GPU draws with the textured fragment, through a descriptor set per frame
+// slot written in Upload.
+internal sealed unsafe partial class TerrainDraw : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "texturedVertex", "terrainFragment", "wireFragment", "texturedFragment");
 
@@ -55,7 +57,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
     private int _terrains;
     private bool _disposed;
 
-    public TerrainDraw(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, GpuStreaming streaming)
+    public TerrainDraw(GpuDevice gpu, CompiledShader shader, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, GpuStreaming streaming)
     {
         if (!shader.Succeeded)
         {
@@ -150,6 +152,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
         GpuDevice.Check(gpu.Allocator.CreateBuffer(bufferInfo, allocation, out _indices, out _indexMemory, out var mapped), "vmaCreateBuffer");
         MemoryMarshal.AsBytes(indices.AsSpan()).CopyTo(new Span<byte>(mapped.PMappedData, indices.Length * sizeof(ushort)));
         GpuDevice.Check(gpu.Allocator.FlushAllocation(_indexMemory, default, (Brutal.ByteSize)(indices.Length * sizeof(ushort))), "vmaFlushAllocation");
+        CreateCull(cullShader, cache);
     }
 
     // Indices in the shared grid mesh: the 64 x 64 quads and the four skirts.
@@ -211,10 +214,13 @@ internal sealed unsafe class TerrainDraw : IDisposable
         var views = _content.Views;
         _terrains = terrains.Count;
         _recordCount = 0;
-        if (_batches.Length < views.Count * terrains.Count)
+        _batchCount = views.Count * terrains.Count;
+        if (_batches.Length < _batchCount)
         {
-            GrowBatches(views.Count * terrains.Count);
+            GrowBatches(_batchCount);
         }
+
+        LayOutBits();
 
         for (var t = 0; t < terrains.Count; t++)
         {
@@ -234,11 +240,12 @@ internal sealed unsafe class TerrainDraw : IDisposable
 
             for (var v = 0; v < views.Count; v++)
             {
-                ref var batch = ref _batches[(v * terrains.Count) + t];
+                var index = (v * terrains.Count) + t;
+                ref var batch = ref _batches[index];
                 batch = default;
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target, textured ? t : -1);
+                    batch = Prepare(terrain, views[v], target, textured ? t : -1, index, (uint)(((v * _words) + _wordBase[t]) * 32));
                 }
             }
 
@@ -250,10 +257,12 @@ internal sealed unsafe class TerrainDraw : IDisposable
         }
     }
 
-    // In the Views pass, before its rendering scope: the Tile Pools' uploads and the frame slot's Node records.
+    // In the Views pass, before its first rendering scope: the Tile Pools' uploads, the frame slot's Node records and
+    // every View's early cull. pyramid is the instance cull's descriptor set (ViewPass), which the cull binds.
     [HotPath]
-    public void Upload(VkCommandBuffer commands, int slot)
+    public void Upload(VkCommandBuffer commands, int slot, VkDescriptorSet pyramid)
     {
+        ReadOccluded(slot);
         var terrains = _content.Terrains;
         for (var t = 0; t < terrains.Count; t++)
         {
@@ -269,39 +278,52 @@ internal sealed unsafe class TerrainDraw : IDisposable
             }
         }
 
+        if (_recordCount == 0)
+        {
+            return;
+        }
+
+        var layout = new RingLayout(_recordCount, _batchCount);
         ref var ring = ref _rings[slot];
-        if (ring.Records < _recordCount)
+        if (ring.Bytes < layout.Bytes)
         {
             // The slot's previous Frame has finished (its fence was waited on before acquire), so its ring is free.
             Destroy(ring);
-            ring = CreateRing(Math.Max(256, _recordCount * 2));
+            ring = CreateRing(Math.Max(layout.Bytes, ring.Bytes * 2));
         }
 
-        if (_recordCount > 0)
+        // Each batch's two commands draw the grid; the cull counts their instances.
+        if (_commandTemplate.Length < _batchCount * 2)
         {
-            var bytes = _recordCount * sizeof(NodeRecord);
-            _records.AsSpan(0, _recordCount).CopyTo(new Span<NodeRecord>(ring.Mapped, _recordCount));
-            GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)bytes), "vmaFlushAllocation");
+            _commandTemplate = GrowCommands(_batchCount);
         }
+
+        _commandTemplate.AsSpan(0, _batchCount * 2).Fill(new DrawCommand { IndexCount = (uint)IndexCount });
+        _records.AsSpan(0, _recordCount).CopyTo(new Span<NodeRecord>(ring.Mapped, _recordCount));
+        _culls.AsSpan(0, _recordCount).CopyTo(new Span<NodeCull>(ring.Mapped + layout.Culls, _recordCount));
+        _commandTemplate.AsSpan(0, _batchCount * 2).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, _batchCount * 2));
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
+        RecordEarly(commands, slot, ring, pyramid);
     }
 
-    // Inside the rendering scope, after a View's meshes: each terrain's Nodes in one instanced draw.
+    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw. The
+    // wireframe Debug View draws both phases' lines after the late fill, which would otherwise cover early lines.
     [HotPath]
-    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot)
+    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, bool late)
     {
         ref var table = ref _device.PInvoke;
-        var ring = _rings[slot];
+        var work = _works[slot];
+        var visible = new WorkLayout(_batchCount, _recordCount).Visible;
+        var wire = false;
         for (var t = 0; t < _terrains; t++)
         {
-            var batch = _batches[(view * _terrains) + t];
+            var b = (view * _terrains) + t;
+            var batch = _batches[b];
             if (batch.Count == 0)
             {
                 continue;
             }
 
-            var constants = batch.Constants;
-            constants.Nodes = ring.Address + (ulong)(batch.First * sizeof(NodeRecord));
-            constants.View = viewConstants;
             if (batch.Material >= 0)
             {
                 var set = _sets[(slot * MaxTexturedTerrains) + batch.Material];
@@ -314,14 +336,43 @@ internal sealed unsafe class TerrainDraw : IDisposable
             }
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
-            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
-            table.vkCmdDrawIndexed.Invoke(commands, IndexCount, batch.Count, 0, 0, 0);
-            if (batch.Wireframe && !_wire.IsNull())
+            DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
+            wire |= late && batch.Wireframe && !_wire.IsNull();
+        }
+
+        if (!wire)
+        {
+            return;
+        }
+
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _wire);
+        for (var t = 0; t < _terrains; t++)
+        {
+            var b = (view * _terrains) + t;
+            var batch = _batches[b];
+            if (batch.Count > 0 && batch.Wireframe)
             {
-                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _wire);
-                table.vkCmdDrawIndexed.Invoke(commands, IndexCount, batch.Count, 0, 0, 0);
+                DrawPhase(commands, batch, b, 0, viewConstants, work, visible);
+                DrawPhase(commands, batch, b, 1, viewConstants, work, visible);
             }
         }
+    }
+
+    // One batch's draw in one phase: its run of the phase's visible records, as many as the cull counted. The count
+    // is the command's own instance count, at most one draw: an empty phase draws nothing. A plain
+    // vkCmdDrawIndexedIndirect right after the instances' vkCmdDrawIndexedIndirectCount drew nothing on Mesa 26.2.4's
+    // lavapipe, though its command and records read back right; the counted form draws there and everywhere.
+    [HotPath]
+    private void DrawPhase(VkCommandBuffer commands, in Batch batch, int b, int phase, ulong viewConstants, in Work work, long visible)
+    {
+        ref var table = ref _device.PInvoke;
+        var constants = batch.Constants;
+        constants.Nodes = work.Address + (ulong)(visible + (((phase * (long)_recordCount) + batch.First) * sizeof(NodeRecord)));
+        constants.View = viewConstants;
+        table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
+        var at = ((2 * b) + phase) * CommandBytes;
+        table.vkCmdDrawIndexedIndirectCount.Invoke(
+            commands, work.Buffer, (Brutal.ByteSize64)at, work.Buffer, (Brutal.ByteSize64)(at + sizeof(uint)), 1, CommandBytes);
     }
 
     public void Dispose()
@@ -332,6 +383,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
         }
 
         _disposed = true;
+        DisposeCull();
         foreach (var ring in _rings)
         {
             Destroy(ring);
@@ -353,9 +405,10 @@ internal sealed unsafe class TerrainDraw : IDisposable
         table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
 
-    // One View's selection of one terrain, as records in double relative to its camera.
+    // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
+    // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target, int material)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, int material, int batch, uint firstBit)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -380,6 +433,11 @@ internal sealed unsafe class TerrainDraw : IDisposable
             GrowRecords(_recordCount + drawn.Length);
         }
 
+        if (_culls.Length < _records.Length)
+        {
+            _culls = GrowCulls(_culls, _records.Length, _recordCount);
+        }
+
         var options = terrain.Options;
         var detail = eye.Detail(streamer.PixelError, options.MaxLevel);
         var radius = terrain.Surface.Radius;
@@ -389,6 +447,13 @@ internal sealed unsafe class TerrainDraw : IDisposable
         {
             var level = node.Node.Level;
             var range = TerrainMorph.Range(detail, radius, level);
+            _culls[_recordCount] = new NodeCull
+            {
+                Sphere = eye.Cull(node.Bounds),
+                Command = (uint)(2 * batch),
+                Bit = firstBit + (uint)node.Slot,
+                Run = (uint)first,
+            };
             _records[_recordCount++] = new NodeRecord
             {
                 Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
@@ -415,7 +480,11 @@ internal sealed unsafe class TerrainDraw : IDisposable
             first,
             _recordCount - first,
             terrain.Wireframe,
-            material);
+            material,
+            camera.Projection,
+            size,
+            HiZ.Levels(size),
+            terrain);
     }
 
     // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
@@ -493,12 +562,12 @@ internal sealed unsafe class TerrainDraw : IDisposable
         _records = grown;
     }
 
-    private Ring CreateRing(int records)
+    private Ring CreateRing(long bytes)
     {
         var info = new VkBufferCreateInfo
         {
-            Size = (Brutal.ByteSize64)(records * sizeof(NodeRecord)),
-            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit | VkBufferUsageFlags.TransferSrcBit,
             SharingMode = VkSharingMode.Exclusive,
         };
         var allocation = new VmaAllocationCreateInfo
@@ -508,7 +577,7 @@ internal sealed unsafe class TerrainDraw : IDisposable
         };
         GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
         var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
-        return new Ring(buffer, memory, (byte*)allocated.PMappedData, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), records);
+        return new Ring(buffer, memory, (byte*)allocated.PMappedData, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), bytes);
     }
 
     private void Destroy(in Ring ring)
@@ -611,10 +680,12 @@ internal sealed unsafe class TerrainDraw : IDisposable
         public ulong View;
     }
 
-    // Material: the terrain's index for its textured set, or -1 for the stand-in colours.
-    private readonly record struct Batch(DrawConstants Constants, int First, int Count, bool Wireframe, int Material);
+    // Material: the terrain's index for its textured set, or -1 for the stand-in colours. Projection, Area and Levels:
+    // the View's, for the late cull's Hi-Z test.
+    private readonly record struct Batch(
+        DrawConstants Constants, int First, int Count, bool Wireframe, int Material, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain);
 
-    private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, int records)
+    private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
     {
         public VkBuffer Buffer { get; } = buffer;
 
@@ -624,6 +695,6 @@ internal sealed unsafe class TerrainDraw : IDisposable
 
         public ulong Address { get; } = address;
 
-        public int Records { get; } = records;
+        public long Bytes { get; } = bytes;
     }
 }

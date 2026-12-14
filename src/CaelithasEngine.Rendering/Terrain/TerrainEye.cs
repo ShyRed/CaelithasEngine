@@ -99,5 +99,18 @@ internal readonly struct TerrainEye
         return off + spread <= Math.Asin(ground / distance);
     }
 
+    // A sphere in the View's axes, metres from the eye, as the GPU's Hi-Z test reads it, its radius widened past the
+    // rounding to floats so the test stays conservative.
+    [HotPath]
+    public float4 Cull(in NodeBounds bounds)
+    {
+        var d = bounds.Centre - Position;
+        var x = Dot(d, Right);
+        var y = Dot(d, Up);
+        var z = Dot(d, Back);
+        var reach = Math.Sqrt((x * x) + (y * y) + (z * z));
+        return new float4((float)x, (float)y, (float)z, (float)(bounds.Radius + (reach * 1e-6)));
+    }
+
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 }

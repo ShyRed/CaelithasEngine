@@ -1,0 +1,133 @@
+using Brutal.Numerics;
+using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+using CsCheck;
+
+namespace CaelithasEngine.Rendering.Tests.Terrain;
+
+// Node culling on real Surface Chunks, for any camera: the CPU drops a Node by frustum or horizon only when none of its
+// vertices is both in the frustum and in sight past the ground, and every vertex terrain.slang can draw, at any morph
+// factor and on its skirts, lies inside the sphere the GPU's Hi-Z test reads. The Hi-Z test is conservative for any
+// sphere (InstanceCullTests), so culling never drops a Node that shows a pixel.
+public sealed class TerrainCullTests
+{
+    private const double Radius = 6_371_000;
+
+    // The PR suite checks 12 cameras, about 0.5 s; the Slow variant sweeps 200 nightly.
+    [Fact]
+    public void Culling_keeps_every_Node_with_a_vertex_in_sight() => KeepEveryNodeInSight(seed: null, iter: 12);
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Culling_keeps_every_Node_with_a_vertex_in_sight_for_many_cameras() => KeepEveryNodeInSight(seed: null, iter: 200);
+
+    private static void KeepEveryNodeInSight(string? seed, long iter)
+    {
+        var surface = TerrainStreamingTests.Surface();
+
+        // The streamer's occluder: a ball as low as the lowest ground any root admits.
+        var ground = Enumerable.Range(0, 6).Min(face => Radius + surface.Bounds(new NodeId(face, 0, 0, 0)).Min);
+        var direction = Gen.Select(Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-1, 1], (x, y, z) => new double3(x, y, z));
+        Gen.Select(direction, direction, Gen.Double[0.2, 5], Gen.Double[-1.4, 0.4], Gen.Int[0, 1_000_000]).Sample(
+            (place, look, altitudeLog, pitch, pick) =>
+            {
+                if (Length(place) < 1e-3 || Length(Cross(look, place)) < 1e-3)
+                {
+                    return;
+                }
+
+                var eye = Eye(surface.Sample(Normalize(place)).Height, Normalize(place), look, Math.Pow(10, altitudeLog), pitch);
+                var selected = new DetailSelector(8192).Select(surface, eye.Detail(4, 20)).ToArray();
+
+                // The nearest Nodes, where the frustum's edges and the eye's own hill matter, and a few from anywhere,
+                // most of them behind the horizon.
+                var nodes = selected.OrderBy(n => CubeSphere.Bounds(n.Node, Radius, surface.Bounds(n.Node)).DistanceTo(eye.Position)).Take(3)
+                    .Concat(Enumerable.Range(0, 3).Select(k => selected[(pick + (k * 7919)) % selected.Length]))
+                    .Select(n => n.Node)
+                    .Distinct();
+                var chunk = new SurfaceChunk();
+                foreach (var node in nodes)
+                {
+                    surface.Build(node, chunk);
+                    var skirt = DetailView.NodeError(Radius, node.Level);
+                    var bounds = TerrainStreamer.BoundsOf(chunk, skirt);
+                    var sphere = eye.Cull(bounds);
+                    var kept = eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, ground);
+                    foreach (var vertex in Vertices(chunk, skirt))
+                    {
+                        Assert.True(
+                            Length(vertex - bounds.Centre) <= bounds.Radius * (1 + 1e-12),
+                            $"{node} draws a vertex {Length(vertex - bounds.Centre) - bounds.Radius:G3} m outside its bounds.");
+                        var d = vertex - eye.Position;
+                        var axes = new double3(Dot(d, eye.Right), Dot(d, eye.Up), Dot(d, eye.Back));
+                        var off = Length(axes - new double3(sphere.X, sphere.Y, sphere.Z));
+                        Assert.True(off <= sphere.W, $"{node} draws a vertex {off - sphere.W:G3} m outside the sphere the GPU tests.");
+                        Assert.True(kept || !InSight(eye, vertex, ground), $"{node} was culled, yet its vertex {Length(d):F0} m away is in sight.");
+                    }
+                }
+            },
+            seed: seed,
+            iter: iter);
+    }
+
+    // Every point a Node's vertices can take: the grid unmorphed and fully morphed (a morph moves along the line between),
+    // and each edge vertex of both on its skirt, `skirt` below along the way up.
+    private static IEnumerable<double3> Vertices(SurfaceChunk chunk, double skirt)
+    {
+        var points = chunk.Points.ToArray();
+        for (var j = 0; j <= SurfaceChunk.Quads; j++)
+        {
+            for (var i = 0; i <= SurfaceChunk.Quads; i++)
+            {
+                var own = points[SurfaceChunk.IndexOf(i, j)];
+                var (a, b) = TerrainMorph.Targets(i, j);
+                var morphed = (points[SurfaceChunk.IndexOf(a.X, a.Y)] + points[SurfaceChunk.IndexOf(b.X, b.Y)]) * 0.5;
+                yield return own;
+                yield return morphed;
+                if (i == 0 || j == 0 || i == SurfaceChunk.Quads || j == SurfaceChunk.Quads)
+                {
+                    var up = Normalize(own);
+                    yield return own - (up * skirt);
+                    yield return morphed - (up * skirt);
+                }
+            }
+        }
+    }
+
+    // Whether a point lies in the frustum and the line to it from the eye clears the ground ball.
+    private static bool InSight(TerrainEye eye, double3 point, double ground)
+    {
+        var d = point - eye.Position;
+        var z = -Dot(d, eye.Back);
+        if (z <= 0 || Math.Abs(Dot(d, eye.Right)) > z * eye.TanHalfWidth || Math.Abs(Dot(d, eye.Up)) > z * eye.TanHalfHeight)
+        {
+            return false;
+        }
+
+        // The segment's nearest point to the body's centre lies outside the ball, which is solid: a skirt that hangs
+        // into it is hidden.
+        var t = Math.Clamp(-Dot(eye.Position, d) / Dot(d, d), 0, 1);
+        return Length(eye.Position + (d * t)) >= ground;
+    }
+
+    // A 60 degree, 16:9 camera at 180 px high, `altitude` above the ground at `up`, looking along the ground towards
+    // `look` and pitched by `pitch` radians.
+    private static TerrainEye Eye(double height, double3 up, double3 look, double altitude, double pitch)
+    {
+        var east = Normalize(Cross(look, up));
+        var north = Cross(up, east);
+        var forward = (north * Math.Cos(pitch)) + (up * Math.Sin(pitch));
+        var cameraUp = (up * Math.Cos(pitch)) - (north * Math.Sin(pitch));
+        var tanHalfHeight = Math.Tan(Math.PI / 6);
+        return new TerrainEye(up * (Radius + height + altitude), east, cameraUp, forward * -1, tanHalfHeight * 16 / 9, tanHalfHeight, 180);
+    }
+
+    private static double3 Cross(double3 a, double3 b) =>
+        new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
+    private static double3 Normalize(double3 v) => v * (1 / Length(v));
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static double Length(double3 v) => Math.Sqrt(Dot(v, v));
+}

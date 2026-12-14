@@ -18,7 +18,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks |
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, tree Generators, material Generators |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
-| [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, streaming as the selector's gate, budget scaling, pool sizes, the Ground Camera |
+| [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, culling Nodes on the CPU and against Hi-Z, the Ground Camera |
+| [design/terrain-streaming.md](design/terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
 | [design/asset-cook.md](design/asset-cook.md) | `Cook`: importers, import keys, `cook.lock.json`, `--check`, source formats |
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
@@ -59,5 +60,5 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 - [plans/m2-a-world-to-stand-on.md](plans/m2-a-world-to-stand-on.md): the plan for milestone M2, its exit criterion and the slice table, and what research changed.
 - [plans/m2-slices.md](plans/m2-slices.md), [plans/m2-slices-universe.md](plans/m2-slices-universe.md), [plans/m2-slices-assets.md](plans/m2-slices-assets.md), [plans/m2-slices-import.md](plans/m2-slices-import.md), [plans/m2-slices-rendering.md](plans/m2-slices-rendering.md) and [plans/m2-slices-sky.md](plans/m2-slices-sky.md): each M2 slice in detail, with what it must research first.
 - [plans/m3-procedural-core.md](plans/m3-procedural-core.md): the plan for milestone M3, its exit criterion and the slice table, and what research changed.
-- [plans/m3-slices.md](plans/m3-slices.md), [plans/m3-slices-content.md](plans/m3-slices-content.md), [plans/m3-slices-rendering.md](plans/m3-slices-rendering.md) and [plans/m3-slices-forest.md](plans/m3-slices-forest.md): each M3 slice in detail, with what it must research first.
+- [plans/m3-slices.md](plans/m3-slices.md), [plans/m3-slices-content.md](plans/m3-slices-content.md), [plans/m3-slices-rendering.md](plans/m3-slices-rendering.md) (its results in [plans/m3-results-rendering.md](plans/m3-results-rendering.md)) and [plans/m3-slices-forest.md](plans/m3-slices-forest.md): each M3 slice in detail, with what it must research first.
 - [research/README.md](research/README.md): cited research behind the decisions, one table per milestone.

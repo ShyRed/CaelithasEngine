@@ -88,4 +88,5 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |
 | [sky-ambient.md](sky-ambient.md) | Skylight as SH from the Sky-View Table, moonlight, GTAO and canopy occlusion, the meter's band, testing Aerial Perspective on terrain |
 | [small-flora.md](small-flora.md) | Ghost of Tsushima and Horizon grass LODs, cards against blades and the quad-overshading catch, blades per clump and a density budget for 1M instances, bush triangle budgets, flowers and ground cover as grass variants |
+| [terrain-culling.md](terrain-culling.md) | Cesium's horizon point with relief and below the ellipsoid, Proland's horizon plane, CDLOD's culling, forced splits against error saturation, eviction order in Cesium, cesium-native, id Tech and Unreal |
 | [two-pass-hi-z.md](two-pass-hi-z.md) | Two-phase occlusion in the RedLynx deck, niagara and Nanite, pyramid builds for odd sizes, Vulkan's MIN reduction, projected sphere bounds, dither fades and the band width |

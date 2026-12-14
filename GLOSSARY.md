@@ -179,7 +179,7 @@ The range of screen heights just above a Detail Level switch, 10% wide, where an
 _Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
 
 **Hi-Z Pyramid**:
-A View's depth reduced to coarser levels, each texel the farthest depth of what it covers, that the cull tests bounding spheres against to skip instances hidden behind what is already drawn.
+A View's depth reduced to coarser levels, each texel the farthest depth of what it covers, that the cull tests bounding spheres against to skip instances and terrain Nodes hidden behind what is already drawn.
 _Avoid_: HZB (in prose; fine in code), depth mips, occlusion buffer
 
 **fBm**:
@@ -372,7 +372,7 @@ A texture's levels at most 64 texels across. They load with the texture and stay
 _Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
 
 **Tile Pool**:
-The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the least recently used slot.
+The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the slot of the Node that no View uses and that shows the least screen-space error, the least recently used among equals.
 _Avoid_: tile cache, heightmap atlas, texture pool
 
 **Morph**:

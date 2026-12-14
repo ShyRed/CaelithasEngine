@@ -10,7 +10,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// error; a Node splits only once its four children are resident, so what is drawn is always resident, balanced and
 /// crack-free, and refines over a few Frames as Generation threads build the Surface Chunks it asks for. Out of view a
 /// Node stays whole. At most <see cref="TerrainOptions.MaxIntegrations"/> Surface Chunks are integrated per Frame, and a
-/// full Tile Pool evicts the least recently used Node that no View touched this Frame (docs/design/terrain-rendering.md).
+/// full Tile Pool evicts the Node no View needs that shows the least error, then the least recently used
+/// (docs/design/terrain-streaming.md). Each View culls the selected Nodes by frustum and horizon on the CPU, then by
+/// last Frame's depth on the GPU (docs/design/terrain-rendering.md).
 /// </para>
 /// <para>
 /// Owned by the main thread. <see cref="Centre"/>'s frame needs a path to each camera's frame through

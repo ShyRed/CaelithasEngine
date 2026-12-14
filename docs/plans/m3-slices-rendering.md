@@ -20,7 +20,7 @@ As [gpu-driven-culling.md](../research/gpu-driven-culling.md) recommends:
 - Depends on 1b's answers for instance layout.
 - Research first: whether lavapipe on the Mesa the nightly pins still offers `drawIndirectCount` and min and max sampler reduction (the write-up found an older report); the shape of 1b's instance records.
 
-**Result:** Built. Every mesh lives in one mesh buffer and every instance is a 32-byte record in one instance pool, copied only when it changes; an **Instance Group** keeps float offsets from its origin, whose hi/lo each View works out in double, and a `MeshInstance` is a group of one. A `cull` pass runs `cull.slang` per View (frustum and Detail Level by projected size; the mode is a specialisation constant), compacts the commands that drew, and the Views pass draws them with one `vkCmdDrawIndexedIndirectCount` per View. `AddMesh` and `MeshInstance` kept their API; `CreateMesh` gained Detail Levels; bulk groups are internal until Scatter needs them. The device now requires `drawIndirectFirstInstance`; Mesa 26.2.4's lavapipe has it, `drawIndirectCount` and min/max reduction ([research](../research/gpu-driven-culling.md#9-slice-11s-open-items-2026-12)). Measured on the RTX 5090, 1M instances, five runs of 60 Frames: the cull pass took 0.056 to 0.064 ms (median per run, 0.052 to 0.069 ms extremes) at 1080p and 0.058 to 0.070 ms at 1440p, the views pass about 0.23 ms, and main-thread CPU per Frame stayed 0.3 to 1.3 ms with or without the instances (timer resolution 0.26 ms). The GPU's visible list, read back on lavapipe and the 5090, puts each of 20,000 grouped and 64 single instances in the level the CPU mirror picks; the lit-cubes and Dawn Run goldens match unchanged. Deviations: the mesh row is 48 B, not 16 B (it holds the switch heights and first command); appends are per thread, not per wave; a command's visible run is sized by its mesh's instance count for each level; a grouped vertex's bar is 5e-3 px at 1 m from 10 cm to 1 AU, where a lone mesh keeps 2.5e-3 px; the 1M timing came from a local harness, as Bench has no GPU host yet. Known gap: `Renderer.AddInstances` still allocates the group and its two mesh-row arrays, so slices 10 and 19, which add a group per Surface Chunk, must pool them to keep chunks allocation-free.
+**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#11-instances-and-indirect-draws).
 
 ### 12. Two-pass Hi-Z and Detail Level fades
 
@@ -35,14 +35,7 @@ As [gpu-driven-culling.md](../research/gpu-driven-culling.md) recommends:
 - Depends on 11.
 - Research first: Nanite's two-pass occlusion and Haar and Aaltonen's (SIGGRAPH 2015), which the write-up read only as summaries; how wide the fade band must be to hide a switch at walking speed.
 
-**Result:** Built ([gpu-culling.md](../design/gpu-culling.md), research in [two-pass-hi-z.md](../research/two-pass-hi-z.md)). The `cull` pass runs the early phase for every View. Inside the Views pass each View draws early instances and terrain, builds a MIN pyramid, runs the late cull, draws the late instances, and, when it has foliage, builds a second pyramid and culls and draws foliage against it. One visibility bit per instance and View carries the early phase to the next Frame. The **Fade Band** is 10% wide above each switch height, from the research's walking and running times; instances in it draw in both levels with complementary R2 dither. Properties on the CPU mirrors cover the level and fade pick from 1 m to 1e9 m, the Hi-Z test against a ray-traced oracle with odd sizes, walls and pinholes, and the dither: each pixel shows exactly one level, and each 8×8 block shows the finer within 3/64 of its share. The nightly GPU tests check the cull against the mirror and against the Frame's depth, and check that solid walls hide instances while foliage walls do not; the llvmpipe goldens match unchanged. Measured on the RTX 5090 with 1M instances, five runs of 60 Frames: the early cull took 0.02–0.03 ms, the pyramids 0.024 and 0.019 ms at 1080p and 0.030 and 0.024 ms at 1440p, the late and foliage culls 0.012–0.015 ms each, so cull plus pyramids came to about 0.1 ms at 1440p. Deviations:
-- The pyramid is built from four clamped integer loads, not `samplerFilterMinmax` with a gather fallback. The loads clamp each View's area and keep odd sizes exact.
-- The pyramid image's base is rounded up to powers of two (about 8 MB at 1440p).
-- R2 dither in fixed point replaces blue noise, so the CPU and GPU agree bit for bit.
-- Pyramid 2 is not kept for the next Frame.
-- Depth targets gain `SAMPLED` usage, and the device requires `shaderDemoteToHelperInvocation`.
-- Foliage is a record flag set only through internal `AddInstances`.
-- GPU culling moved out of `rendering.md` into its own doc.
+**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#12-two-pass-hi-z-and-detail-level-fades).
 
 ### 13. Terrain culling
 
@@ -56,6 +49,8 @@ The carried-over row from M2 slices 13 and 15 ([terrain-rendering.md](../design/
 - Measured: Nodes drawn and resident on the ground at 1080p and 4K against the M2 table in [terrain-rendering.md](../design/terrain-rendering.md#level-of-detail-and-pool-size); the crack property still holds; terrain GPU time at most M2's.
 - Depends on 12. Touches only the terrain files and `Universe`'s selector, so it runs beside 14 to 17.
 - Research first: how Cesium and Outerra bound a Node for horizon culling on a sphere with relief (a conservative height range per Node).
+
+**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#13-terrain-culling).
 
 ### 14. PBR materials
 
@@ -73,7 +68,7 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 - Depends on 11, and on 5 for generated maps.
 - Research first: the glTF 2.0 channel layout and Slang's `NonUniformResourceIndex` spelling, both marked for re-checking in the write-up.
 
-**Result:** Built ([materials.md](../design/materials.md)). A `Material` is a 64-byte row in `MaterialTable`, keyed per table, beside the DFG table; textures are bindless, slot 0 white. A Submesh names its material, so the cull writes a command per mesh, level and Submesh, filling each run from the front with instances that do not fade and from the back with those that do; compaction sorts both into twelve buckets for six pipelines; only fades and cut-outs `discard`. Tests: `BrdfTests` (furnace: no gain, under 5% loss), the record and push layouts against the Slang source, the cull's buckets and run ends, a second Renderer's default material, and the `materials-spheres` golden. On the RTX 5090, 1080p, draws only, solid against `discard`: one full-screen layer 0.04–0.08 ns per pixel either way, no measurable gain; 20 layers of overdraw 0.06–0.09 against 0.08–0.11 ns. Deviations: roughness floor 0.045, as Filament's; diffuse × (1 − E_spec); dithered cut-outs until MSAA, glTF `BLEND` as `Mask`; only the base colour's texture scale; height carried, not sampled, and BC5; cut-out meshes are not foliage; rows and slots are never freed.
+**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#14-pbr-materials).
 
 ### 15. Shading Presets
 

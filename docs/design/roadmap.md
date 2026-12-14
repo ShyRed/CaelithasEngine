@@ -26,7 +26,6 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M3 | Sky ambient: moonlight and skylight on the terrain and on meshes, so the ground is not black before sunrise. Then revisit auto exposure's metering band (75th to 95th percentile), which stands in for it ([exposure.md](exposure.md#not-done)) | M2 slices 17 to 20 |
 | M3 | A test that measures aerial perspective on the terrain; today only the dawn goldens show it | M2 slice 19 |
 | M3 | The ground textures' seam along cube-face edges ([terrain-rendering.md](terrain-rendering.md#ground-textures)) | M2 slice 20 |
-| M3 | Terrain culling with GPU-driven culling and Hi-Z: frustum or horizon demotion in Detail Level selection, force-splitting neighbours, eviction from the Tile Pool by priority ([terrain-rendering.md](terrain-rendering.md#open-questions)) | M2 slices 13 and 15 |
 | M3 | Bloom, glare around the sun, local exposure, and scotopic vision (colour loss and blue shift at night, slow dark adaptation) | M2 slice 19 |
 | M4 | The sample's walking camera, with the character on spherical gravity: mouse look, settings for turn sensitivity and field of view, a critically damped follow of the ground's height | M2 slice 20 |
 | M4 | The sample's Time Warp: an on-screen readout, hold-to-warp as a setting, Scripted Runs that set the rate directly | M2 slice 20 |
