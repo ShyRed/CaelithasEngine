@@ -13,6 +13,9 @@ public sealed class PackageLayeringTests
         "CaelithasEngine.Core", "CaelithasEngine.Universe", "CaelithasEngine.Animation", "CaelithasEngine.Procedural", "CaelithasEngine.Physics",
         "CaelithasEngine.Networking", "CaelithasEngine.Networking.RakNet", "CaelithasEngine.Gameplay",
         "CaelithasEngine.AI", "CaelithasEngine.Testing", "CaelithasEngine.Generators", "CaelithasEngine.Generators.CodeFixes",
+
+        // Not a package, but a headless tool: Preview draws with its own CPU rasteriser, never Rendering.
+        "CaelithasEngine.Preview",
     ];
 
     private static readonly string[] ClientOnlyAssemblies =

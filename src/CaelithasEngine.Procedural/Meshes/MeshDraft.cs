@@ -636,6 +636,84 @@ public ref struct MeshDraft
         return new SimplifyResult(destination.Triangles, error, error <= maxError);
     }
 
+    /// <summary>
+    /// Drops pairs of triangles on the same three vertices that face opposite ways: the folds a simplifier leaves
+    /// where it flattens a thin part. Their edges keep the triangles around them, so a closed mesh stays closed.
+    /// </summary>
+    /// <returns>How many triangles were dropped.</returns>
+    public int DropFolds()
+    {
+        var offset = 0;
+        var keys = Work<Fold>(ref offset, Triangles);
+        for (var t = 0; t < Triangles; t++)
+        {
+            var (a, b, c) = (_indices[3 * t], _indices[(3 * t) + 1], _indices[(3 * t) + 2]);
+
+            // Sort the corners, counting swaps: an odd count is the opposite turn.
+            var odd = false;
+            if (a > b)
+            {
+                (a, b, odd) = (b, a, !odd);
+            }
+
+            if (b > c)
+            {
+                (b, c, odd) = (c, b, !odd);
+            }
+
+            if (a > b)
+            {
+                (a, b, odd) = (b, a, !odd);
+            }
+
+            keys[t] = new Fold(((ulong)a << 32) | b, c, t, odd);
+        }
+
+        keys.Sort(static (x, y) => x.Corners != y.Corners ? x.Corners.CompareTo(y.Corners) : x.Last != y.Last ? x.Last.CompareTo(y.Last) : x.Triangle.CompareTo(y.Triangle));
+
+        // Within each run of equal corners, pair each triangle with the next unpaired one of the other turn.
+        var dropped = 0;
+        for (var start = 0; start < keys.Length;)
+        {
+            var end = start + 1;
+            while (end < keys.Length && keys[end].Corners == keys[start].Corners && keys[end].Last == keys[start].Last)
+            {
+                end++;
+            }
+
+            for (var i = start; i < end; i++)
+            {
+                for (var j = i + 1; j < end && !keys[i].Dropped; j++)
+                {
+                    if (!keys[j].Dropped && keys[j].Odd != keys[i].Odd)
+                    {
+                        keys[i] = keys[i] with { Dropped = true };
+                        keys[j] = keys[j] with { Dropped = true };
+                        dropped += 2;
+                    }
+                }
+            }
+
+            start = end;
+        }
+
+        if (dropped > 0)
+        {
+            // A dropped triangle's first index becomes the second, so DropDegenerate removes it with the rest.
+            foreach (var key in keys)
+            {
+                if (key.Dropped)
+                {
+                    _indices[3 * key.Triangle] = _indices[(3 * key.Triangle) + 1];
+                }
+            }
+
+            DropDegenerate();
+        }
+
+        return dropped;
+    }
+
     // Simplifies one part's compact copy into result, at most target indices; returns the index count.
     private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, out float error)
     {
@@ -905,4 +983,8 @@ public ref struct MeshDraft
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Part(int FirstIndex, uint Material);
+
+    // A triangle's sorted corners, its number, which way it turns and whether DropFolds pairs it away.
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Fold(ulong Corners, uint Last, int Triangle, bool Odd, bool Dropped = false);
 }

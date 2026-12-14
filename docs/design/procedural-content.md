@@ -1,8 +1,8 @@
 # Procedural content: Scatter, Detail Levels and materials
 
-Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
+Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
 
-How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce materials.
+How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce rocks and materials.
 
 ## Scatter
 Blue-noise placement by hash-priority thinning (Matern type II: each candidate has a hash priority and loses to any higher-priority neighbour within the radius), with density, slope, altitude and, once terrain has biomes, biome masks. It is order-independent and pulled: a Node reads only its neighbourhood's inputs and recomputes the neighbours' candidates, so nothing is persisted.
@@ -48,6 +48,16 @@ The contract every mesh Generator honours:
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
 
 **Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
+
+## Rocks
+`RockGenerator` turns a `RockRecipe` into a Mesh Bundle from one signed distance field ([rock-generators.md](../research/rock-generators.md)).
+
+- **Shape Classes** (`RockShape`): Boulder (about 1 m, rounded, a few fractures), Slab (flat, sharp-edged, strata), Pebble (a hand across) and Cliff Chunk (about 4 m, many fractures, tilted strata). Each is a rounded box blended towards an ellipsoid, moved by fBm, chipped by planar cuts and grooved by strata from the Recipe's second Seed.
+- **Mesher:** surface nets with one vertex per surface patch in a cell, so ambiguous cell faces stay manifold, on a grid sized for about 1.3 times Level 0's budget. Level 0's vertices are then moved onto the surface along the field's gradient, and normals come from the gradient.
+- **Levels:** all simplified from Level 0 with an absolute error. Folds the simplifier leaves are dropped, and every level is checked closed and manifold. A raw mesh that fails is meshed again on a shifted grid, calmer from the third try. A level that fails is simplified to a smaller budget, and last replaced by a convex hull within its budget.
+- **Budgets:** Boulder and Slab 8,000, 2,400, 600 and 120 triangles; Pebble 400, 150, 50 and 20; Cliff Chunk 12,000, 3,600, 900 and 180. They take about 1 KiB of scratch per triangle of Level 0's budget, 13 MiB at most for a cliff chunk.
+- **Surface:** no UVs, shaded triplanar. The vertex colour holds masks: up-facing (moss), cavity and strata band.
+- **Physics:** one convex hull of at most 64 points, exact on a 16-bit grid and grown to hold every level, and the mass from Level 0's volume and the Recipe's density. Rocks over 2 m ask for an Impostor.
 
 ## Materials and textures
 A material Generator (`MaterialGenerator`) runs a Texture Graph from its `MaterialRecipe` and returns a Material Bundle of linear float maps: albedo with alpha, a two-channel normal, height (for parallax occlusion mapping), and occlusion, roughness and metallic packed in glTF order. Sizes are powers of two at a resolution Detail Level (default 1024, 512, 256, 64). Templates cover bark, leaf, rock, moss, soil and grass. Materials are shading-preset neutral ([rendering.md](rendering.md)).

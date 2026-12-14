@@ -71,6 +71,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader _meshShader = null!;
     private readonly CompiledShader _cullShader = null!;
+    private readonly CompiledShader _compactShader = null!;
+    private readonly CompiledShader _hizShader = null!;
     private readonly CompiledShader _atmosphereShader = null!;
     private readonly CompiledShader _skyObjectsShader = null!;
     private readonly CompiledShader _terrainShader = null!;
@@ -126,7 +128,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _meshShader = shaders[2];
@@ -138,6 +140,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _glareShader = shaders[8];
         _localExposureShader = shaders[9];
         _cullShader = shaders[10];
+        _compactShader = shaders[11];
+        _hizShader = shaders[12];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -540,7 +544,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(
-            Gpu, _meshShader, _cullShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances);
+            Gpu, _meshShader, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -770,8 +774,10 @@ public sealed unsafe partial class Renderer : IDisposable
         // Each group still allocates itself and its two row arrays; slices 10 and 19 pool them for Surface Chunks.
         var rows = _groupRows;
         rows.Clear();
+        var foliage = 0;
         foreach (var record in records)
         {
+            foliage += record.IsFoliage ? 1 : 0;
             // A negative scale would give a negative bounding radius, and the cull would drop instances inside the frustum.
             if (!(record.Scale > 0) || !float.IsFinite(record.Scale))
             {
@@ -787,7 +793,7 @@ public sealed unsafe partial class Renderer : IDisposable
             rows[row] = rows.GetValueOrDefault(row) + 1;
         }
 
-        var group = new InstanceGroup(origin, _instances.Allocate(records.Length), records.Length, [.. rows.Keys], [.. rows.Values]);
+        var group = new InstanceGroup(origin, _instances.Allocate(records.Length), records.Length, [.. rows.Keys], [.. rows.Values], foliage);
         _instances.Write(group, records);
         _content.Groups.Add(group);
         return group;
@@ -1178,6 +1184,11 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_exposurePass is not null)
         {
             _exposure!.Bind(_images);
+        }
+
+        if (_viewsPass is not null)
+        {
+            _views!.Bind(_images);
         }
 
         _preparedVersion = _plan.Version;

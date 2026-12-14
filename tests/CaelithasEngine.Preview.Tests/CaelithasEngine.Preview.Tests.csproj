@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../tools/CaelithasEngine.Preview/CaelithasEngine.Preview.csproj" />
+    <!-- The engine's glTF reader and importer, which Preview's GLB must pass. -->
+    <ProjectReference Include="../../tools/CaelithasEngine.Cook/CaelithasEngine.Cook.csproj" />
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+</Project>

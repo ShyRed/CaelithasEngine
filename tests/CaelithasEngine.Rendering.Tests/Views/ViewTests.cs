@@ -216,11 +216,14 @@ public sealed unsafe class ViewTests : IDisposable
     }
 
     // The GPU cull against its CPU mirror: a 3-level cube drawn by 20,000 instances in one Instance Group and by 64
-    // MeshInstances, 100 km from the frame origin. Every instance must be in exactly the visible run of the Detail
-    // Level InstanceCull.Level picks, and only the commands that drew any compacted. An instance whose level changes
-    // when its scale moves by 1e-4 is on a boundary, where the GPU's rounding may differ, and is not compared.
+    // MeshInstances, 100 km from the frame origin, which hide some of each other. Every drawn instance must be in the
+    // visible run of the Detail Level InstanceCull.Pick picks, with its fade, and in the next level's while it fades;
+    // every instance the mirror keeps but the GPU left out must be hidden by the Frame's final depth, which is nearer
+    // everywhere than the pyramid the late phase tested against; and the phases' compacted commands must split each
+    // command's instances among them. An instance whose pick changes when its scale moves by 1e-4 is on a boundary,
+    // where the GPU's rounding may differ, and is not compared.
     [Fact]
-    public void The_GPU_cull_draws_each_instance_in_the_Detail_Level_the_CPU_mirror_picks_and_compacts_only_commands_that_drew()
+    public void The_GPU_cull_draws_each_instance_in_the_Detail_Level_and_fade_the_CPU_mirror_picks_unless_the_depth_hides_it()
     {
         const int count = 20_000;
         const int single = 64;
@@ -271,19 +274,32 @@ public sealed unsafe class ViewTests : IDisposable
             },
             "the Instance Group's upload");
 
+        // A few Frames, so the visibility bits settle, then the one read back.
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
         var views = renderer.ViewPass!;
         var work = views.CullWork(0, 0);
         using var readback = new CullReadback(renderer.Gpu, work.Bytes, views);
         renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
+        using var depthReadback = new DepthReadback(renderer.Gpu, size);
+        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, DepthReadback.Record, depthReadback)
+            .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
         host.Client.RunFrame();
         renderer.Gpu.Device.WaitIdle();
         var bytes = readback.Read();
+        var depth = depthReadback.Read();
+        var pyramid = new float[HiZ.Length(size)];
+        HiZ.Build(depth, size, pyramid);
 
         // What the mirror picks for each pool slot, and which slots sit on a boundary.
         var view = new CameraView(camera, size.X / (double)size.Y);
         var cull = new CullView(view);
         var row = new MeshRow { Sphere = cube.Sphere, SwitchHeight = new float4(0.3f, 0.1f, 0.03f, 0), Levels = 3 };
-        var expected = new Dictionary<long, (int Level, uint Group, bool Boundary)>();
+        var expected = new Dictionary<long, Expected>();
         var groupView = new GroupView(view.Relative(FrameTransform.Identity, origin.Offset, doubleQuat.Identity, 1), 1);
         for (var i = 0; i < count; i++)
         {
@@ -297,10 +313,10 @@ public sealed unsafe class ViewTests : IDisposable
             expected[instance.Slot] = Pick(cull, new GroupView(relative, (float)instance.Scale), instance.Written, row, (uint)i);
         }
 
-        // Each level's command: its instance count, and that many entries from its first instance on.
+        // Each level's command: its instance count over every phase, and that many entries from its first instance on.
         var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, views.CommandCount * sizeof(DrawCommand)));
         var visible = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Visible));
-        var seen = new Dictionary<long, int>();
+        var seen = new Dictionary<long, List<(int Level, byte Fade)>>();
         var problems = new List<string>();
         for (var level = 0; level < levels.Length; level++)
         {
@@ -308,52 +324,94 @@ public sealed unsafe class ViewTests : IDisposable
             for (var k = 0; k < command.InstanceCount; k++)
             {
                 var slot = visible[(int)(command.FirstInstance + k) * 2];
-                var drawnGroup = visible[((int)(command.FirstInstance + k) * 2) + 1] & InstanceRecord.IndexMask;
-                if (!seen.TryAdd(slot, level))
-                {
-                    problems.Add($"Slot {slot} is drawn twice, in levels {seen[slot]} and {level}.");
-                }
-                else if (!expected.TryGetValue(slot, out var pick) || pick.Group != drawnGroup)
+                var packed = visible[((int)(command.FirstInstance + k) * 2) + 1];
+                var drawnGroup = packed & InstanceRecord.IndexMask;
+                if (!expected.TryGetValue(slot, out var pick) || pick.Group != drawnGroup)
                 {
                     problems.Add($"Slot {slot} is drawn with group {drawnGroup}, which is not its own.");
+                    continue;
                 }
+
+                if (!seen.TryGetValue(slot, out var draws))
+                {
+                    seen[slot] = draws = [];
+                }
+
+                draws.Add((level, (byte)(packed >> InstanceCull.FadeShift)));
             }
         }
 
         var boundary = 0;
         var drawn = 0;
+        var hidden = 0;
         foreach (var (slot, pick) in expected)
         {
-            var level = seen.TryGetValue(slot, out var l) ? l : -1;
-            drawn += level >= 0 ? 1 : 0;
+            var draws = seen.TryGetValue(slot, out var d) ? d.Order().ToArray() : [];
+            drawn += draws.Length > 0 ? 1 : 0;
+            (int, byte)[] wanted = pick.Level < 0 ? []
+                : pick.Fade == 0 || pick.Level + 1 >= levels.Length ? [(pick.Level, pick.Fade)]
+                : [(pick.Level, pick.Fade), (pick.Level + 1, (byte)(pick.Fade | InstanceCull.FadeCoarser))];
             if (pick.Boundary)
             {
                 boundary++;
             }
-            else if (level != pick.Level)
+            else if (draws.Length == 0 && wanted.Length > 0)
             {
-                problems.Add($"Slot {slot}: the GPU drew level {level}, the mirror picks {pick.Level}.");
+                // Left out: hidden behind the final depth, tested a hair smaller so the mirror's rounding cannot save it.
+                hidden++;
+                if (!HiZ.Occluded(cull, pick.Centre, pick.Radius * (1 - 1e-3f), size, pyramid))
+                {
+                    problems.Add($"Slot {slot}: the GPU left out an instance that the final depth does not hide.");
+                }
+            }
+            else if (!draws.SequenceEqual(wanted))
+            {
+                problems.Add($"Slot {slot}: the GPU drew {string.Join(", ", draws)}, the mirror picks {string.Join(", ", wanted)}.");
             }
         }
 
-        // The compacted commands are those that drew, and their count says so.
-        var compact = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan((int)work.Compact, views.CommandCount * sizeof(DrawCommand)));
-        var drawCount = (int)MemoryMarshal.Read<uint>(bytes.AsSpan((int)work.Count));
-        var drew = commands.ToArray().Where(c => c.InstanceCount > 0).Select(c => (c.FirstIndex, c.FirstInstance, c.InstanceCount)).Order().ToArray();
-        var compacted = compact[..drawCount].ToArray().Select(c => (c.FirstIndex, c.FirstInstance, c.InstanceCount)).Order().ToArray();
+        // The phases' compacted commands split each command's instances into consecutive runs, and say how many.
+        var runs = new List<(uint FirstIndex, uint FirstInstance, uint Count)>();
+        foreach (var phase in (ReadOnlySpan<CullMode>)[CullMode.Early, CullMode.Late, CullMode.Foliage])
+        {
+            var (at, countAt) = views.CullPhase(phase);
+            var drawCount = (int)MemoryMarshal.Read<uint>(bytes.AsSpan((int)countAt));
+            var compact = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan((int)at, views.CommandCount * sizeof(DrawCommand)));
+            runs.AddRange(compact[..drawCount].ToArray().Select(c => (c.FirstIndex, c.FirstInstance, c.InstanceCount)));
+        }
+
+        foreach (var command in commands)
+        {
+            var next = command.FirstInstance;
+            foreach (var run in runs.Where(r => r.FirstIndex == command.FirstIndex).OrderBy(r => r.FirstInstance))
+            {
+                if (run.FirstInstance != next)
+                {
+                    problems.Add($"A compacted run of command {command.FirstIndex} starts at {run.FirstInstance}, not {next}.");
+                }
+
+                next += run.Count;
+            }
+
+            if (next != command.FirstInstance + command.InstanceCount)
+            {
+                problems.Add($"The compacted runs of command {command.FirstIndex} hold {next - command.FirstInstance} instances, not {command.InstanceCount}.");
+            }
+        }
 
         Assert.Empty(problems.Take(20));
-        Assert.Equal(drew, compacted);
-        Assert.True(boundary < count / 1000, $"{boundary} of {count + single} instances sit on a boundary.");
-        Assert.True(drawn > 1000 && drew.Length == levels.Length, $"Only {drawn} instances in {drew.Length} levels are drawn: the scene tests too little.");
+        Assert.True(boundary < count / 200, $"{boundary} of {count + single} instances sit on a boundary.");
+        Assert.True(drawn > 1000 && hidden > 10 && commands.ToArray().Count(c => c.InstanceCount > 0) == levels.Length, $"Only {drawn} instances in all levels are drawn and {hidden} hidden: the scene tests too little.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 
-        static (int, uint, bool) Pick(in CullView cull, in GroupView group, in InstanceRecord record, in MeshRow row, uint index)
+        static Expected Pick(in CullView cull, in GroupView group, in InstanceRecord record, in MeshRow row, uint index)
         {
-            var level = InstanceCull.Level(cull, group, record, row);
-            var smaller = InstanceCull.Level(cull, group, Scaled(record, 1 - 1e-4f), row);
-            var larger = InstanceCull.Level(cull, group, Scaled(record, 1 + 1e-4f), row);
-            return (level, index, smaller != level || larger != level);
+            var pick = InstanceCull.Pick(cull, group, record, row);
+            var smaller = InstanceCull.Pick(cull, group, Scaled(record, 1 - 1e-4f), row);
+            var larger = InstanceCull.Pick(cull, group, Scaled(record, 1 + 1e-4f), row);
+            var boundary = smaller.Level != pick.Level || larger.Level != pick.Level || smaller.Fade != pick.Fade || larger.Fade != pick.Fade
+                || (smaller.Fade == 0) != (larger.Fade == 0);
+            return new Expected(pick.Level, pick.Fade, index, boundary, pick.Centre, pick.Radius);
         }
 
         static InstanceRecord Scaled(in InstanceRecord record, float factor) =>
@@ -361,6 +419,97 @@ public sealed unsafe class ViewTests : IDisposable
 
         static doubleQuat Quat(float4 q) => new(q.X, q.Y, q.Z, q.W);
     }
+
+    // Two Hi-Z behaviours on the GPU: a solid wall hides the forest behind it, so its instances are culled, while
+    // foliage (alpha-tested, animated) never enters the pyramid, so the same forest behind a foliage wall still draws.
+    // The left half of the View has the solid wall, the right half the foliage one.
+    [Fact]
+    public void Instances_behind_a_solid_wall_are_culled_and_behind_foliage_are_drawn()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " walls", folder, new int2(128, 72));
+        var renderer = host.Game.Rendering;
+        host.Client.RunFrame();
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 0, 0)), VerticalFieldOfView = 1.0 };
+        renderer.AddView(camera);
+        var (vertices, indices) = Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+
+        // Walls 4 m away, each a flattened cube covering its half of the View and more; trees 30 to 80 m behind them.
+        var wall = new InstanceRecord(new float3(-6, 0, 0), doubleQuat.Identity, 12, cube.Row, new float3(0.5f, 0.5f, 0.5f));
+        var leaves = new InstanceRecord(new float3(6, 0, 0), doubleQuat.Identity, 12, cube.Row, new float3(0.2f, 0.6f, 0.2f), foliage: true);
+        var walls = renderer.AddInstances(new UniversePosition(frame, new double3(0, 0, -10)), [wall, leaves]);
+        // One tree per cell of a grid on screen, 0.1 apart in clip space, at random depths: far enough apart that none
+        // hides another, each spanning at most 0.06.
+        var size = renderer.MainSwapchain.Extent;
+        var cull = new CullView(new CameraView(camera, size.X / (double)size.Y));
+        var random = new Random(5);
+        var trees = new List<InstanceRecord>();
+        var clips = new List<(float X, float Y)>();
+        for (var cx = -0.85f; cx < 0.9f; cx += 0.1f)
+        {
+            for (var cy = -0.85f; cy < 0.9f; cy += 0.1f)
+            {
+                var depth = (float)(30 + (random.NextDouble() * 50));
+                var position = new float3(cx * depth / cull.Projection.X, -cy * depth / cull.Projection.Y, -depth);
+                trees.Add(new InstanceRecord(position, doubleQuat.Identity, 1, cube.Row, new float3(0.3f, 0.4f, 0.2f)));
+                clips.Add((cx, cy));
+            }
+        }
+
+        var forest = renderer.AddInstances(new UniversePosition(frame, default), [.. trees]);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return walls.Uploaded && forest.Uploaded;
+            },
+            "the groups' upload");
+
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var views = renderer.ViewPass!;
+        using var readback = new CullReadback(renderer.Gpu, views.CullWork(0, 0).Bytes, views);
+        renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var bytes = readback.Read();
+        var work = views.CullWork(0, 0);
+        var command = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, views.CommandCount * sizeof(DrawCommand)))[views.FirstCommand(cube.Row)];
+        var visible = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan((int)work.Visible));
+        var drawn = new HashSet<long>();
+        for (var k = 0; k < command.InstanceCount; k++)
+        {
+            drawn.Add(visible[(int)(command.FirstInstance + k) * 2]);
+        }
+
+        // Trees in the middle column straddle both walls and are not counted.
+        var (left, right, total) = (0, 0, 0);
+        for (var i = 0; i < trees.Count; i++)
+        {
+            if (Math.Abs(clips[i].X) < 0.1f)
+            {
+                continue;
+            }
+
+            total++;
+            var shown = drawn.Contains(forest.Start + i);
+            left += clips[i].X < 0 && shown ? 1 : 0;
+            right += clips[i].X > 0 && !shown ? 1 : 0;
+        }
+
+        Assert.True(drawn.Contains(walls.Start) && drawn.Contains(walls.Start + 1), "A wall is not drawn.");
+        Assert.True(left == 0, $"{left} trees behind the solid wall are drawn.");
+        Assert.True(right == 0, $"{right} trees behind the foliage wall are not drawn.");
+        Assert.True(total > 100, $"Only {total} trees sit wholly behind a wall: the scene tests too little.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    private readonly record struct Expected(int Level, byte Fade, uint Group, bool Boundary, float3 Centre, float Radius);
 
     private static readonly MeshVertex[] QuadVertices =
     [

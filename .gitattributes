@@ -21,3 +21,6 @@ tests/*/Assets/gltf/**/*.gltf filter=lfs diff=lfs merge=lfs -text
 tests/*/Assets/gltf/**/*.bin filter=lfs diff=lfs merge=lfs -text
 tests/*/Assets/gltf/**/*.png filter=lfs diff=lfs merge=lfs -text
 tests/*/Assets/gltf-seeds/** -text
+
+# A sample's Generator previews are hashed by content and kept small, so they stay in plain git (Preview --check).
+samples/*/preview/** -text

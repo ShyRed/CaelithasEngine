@@ -38,6 +38,7 @@ internal static class BenchmarkCatalog
         new ScatterForestNode(corner: true),
         .. NoiseSample.All(),
         .. MaterialGenerate.All(),
+        .. RockGenerate.All(),
         new KeplerSolve(),
         new OrbitPositions(),
         new RiseSearchOnce(),

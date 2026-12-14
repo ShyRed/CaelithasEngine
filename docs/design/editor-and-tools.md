@@ -1,6 +1,6 @@
 # Editor and tools
 
-Status: designed; `Bench` and Scripted Runs (steps, exit codes, screenshots, timing JSON; M1 slice 12) built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
+Status: designed; `Bench`, Scripted Runs (M1 slice 12) and `Preview` (M3 slice 6) built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
 
 The engine is code first. The **Editor** is a layer on top of the running game that inspects and tunes it, and a game can turn it on or off. Around it sit the tools a human or an AI agent uses to check work: scripted runs, a test host, a benchmark tool and a headless preview tool.
 
@@ -114,7 +114,7 @@ dotnet run -c Release --project tools/CaelithasEngine.Bench -- --compare main   
 
 ### `tools/CaelithasEngine.Preview`
 
-Headless Recipe → PNG, glTF, WAV and statistics over seed ranges. Used as an acceptance check for **Generators** ([procedural.md](procedural.md)).
+Headless Recipe → PNG, GLB, Contact Sheets and statistics over Seed ranges; an acceptance check for **Generators**. `--check` compares `preview.lock.json`'s content hashes. Exit codes: 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse. Details in [procedural.md](procedural.md#preview-tool).
 
 ### Capture and crashes
 

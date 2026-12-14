@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>Preview: runs a Generator headless on a Recipe file and writes PNG turntables and maps, GLB, contact sheets and statistics over Seed ranges, with a --check mode for checked-in previews (docs/design/procedural.md).</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Headless and NativeAOT-safe: the trim and AOT analyzers run on every build, and it publishes as NativeAOT. -->
+    <PublishAot>true</PublishAot>
+    <!-- PublishAot restores the ILCompiler pack for a runtime identifier: list both so the lock file holds the same sections on every OS. -->
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <!-- Headless only: never Rendering, Platform or any other client package (PackageLayeringTests). -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
+    <ProjectReference Include="../../src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+  </ItemGroup>
+</Project>
