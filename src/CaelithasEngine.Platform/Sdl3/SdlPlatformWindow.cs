@@ -215,8 +215,8 @@ internal sealed unsafe class SdlPlatformWindow : IWindow
         }
     }
 
-    // Reads the display holding the window. Allocates (SDL property names, Windows display queries), but runs only
-    // after a display, scale, HDR or focus change.
+    // Reads the display holding the window after a display, scale, HDR or focus change. Allocates nothing: focus comes
+    // and goes while a game runs, and the Frame that regains it is a hot path like any other.
     private void ReadDisplay()
     {
         _displayStale = false;
