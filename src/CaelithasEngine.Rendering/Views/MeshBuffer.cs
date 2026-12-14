@@ -137,16 +137,11 @@ internal sealed unsafe class MeshBuffer : IDisposable
             }
         }
 
-        var grew = _arena.Record(commands);
+        // A growth copy carries its own barrier; a fresh run was read by no earlier Frame.
+        _arena.Record(commands);
         if (_pending.Count == 0)
         {
             return;
-        }
-
-        // After a growth copy, which wrote the whole new buffer; a fresh run was read by no earlier Frame.
-        if (grew)
-        {
-            GpuArena.Barrier(Gpu.Device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit);
         }
 
         ref var table = ref Gpu.Device.PInvoke;

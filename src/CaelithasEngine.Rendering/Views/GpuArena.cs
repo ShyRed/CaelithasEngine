@@ -95,9 +95,10 @@ internal sealed unsafe class GpuArena : IDisposable
     public void FreeNow(long start, long units) => Release(new Run(start, units));
 
     // At the start of a Frame's commands: frees what the finished Frames left, makes the buffer if it grew and copies
-    // the old one into it. Returns whether it grew, so the caller can re-read Buffer.
+    // the old one into it, then makes that copy visible to every reader and to later copies into the buffer, whether
+    // or not the caller copies anything this Frame.
     [HotPath]
-    public bool Record(VkCommandBuffer commands)
+    public void Record(VkCommandBuffer commands)
     {
         _frame++;
         for (var i = _freeing.Count - 1; i >= 0; i--)
@@ -120,7 +121,7 @@ internal sealed unsafe class GpuArena : IDisposable
 
         if (_bufferUnits == Capacity)
         {
-            return false;
+            return;
         }
 
         var old = Buffer;
@@ -151,9 +152,10 @@ internal sealed unsafe class GpuArena : IDisposable
             var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(oldUnits * _unitBytes) };
             _gpu.Device.PInvoke.vkCmdCopyBuffer.Invoke(commands, old, buffer, 1, &region);
             _retired.Add((_frame, old, oldMemory));
+            Barrier(
+                _gpu.Device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit,
+                ReadStages | VkPipelineStageFlags2.CopyBit, ReadAccess | VkAccessFlags2.TransferWriteBit);
         }
-
-        return true;
     }
 
     // Every stage that reads an arena: index and vertex input, the vertex shader and the cull.
