@@ -69,6 +69,33 @@
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/bloom.slang",
+      "kind": "shader",
+      "title": "Bloom down and up chain shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows the 13-tap down and 3x3 tent up chain of Jimenez's SIGGRAPH 2014 talk (Call of Duty: Advanced Warfare), with Karis averaging; written from the published tap weights, no code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/glare.slang",
+      "kind": "shader",
+      "title": "Sun glare visibility and quad shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Draws a glare point-spread function after Spencer et al. 1995 on the sun; method only, no code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/local-exposure.slang",
+      "kind": "shader",
+      "title": "Local exposure bilateral grid shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows the bilateral grid of Patry's SIGGRAPH 2021 Advances talk (Sucker Punch); method only, no code copied.",
+      "modified": false
     }
   ]
 }

@@ -51,7 +51,7 @@ public sealed class ExposureTests : IDisposable
         renderer.AutoExposure = new AutoExposure();
 
         var day = Settle(host);
-        Assert.Equal(["scene clear", "atmosphere", "views", "sky", "sky objects", "exposure", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "atmosphere", "views", "sky", "sky objects", "exposure", "glare", "bloom", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
         sun.SunIlluminance /= 256;
         var darker = FramesUntilWithin(host, day - 8);
         var night = Settle(host);
@@ -81,17 +81,27 @@ public sealed class ExposureTests : IDisposable
     // there, so the meter asks for -4 or less: those goldens show the clamp, not a metered value, as the night golden does.
     // Sunrise meters from 10 to 12.96. "The sun not clipping" is read as: only the sun's splat clips, inside a 17 px box,
     // and AgX keeps every other pixel below paper white's clip. Far ridges come out paler than near ones (aerial
-    // perspective); only the goldens show that.
+    // perspective); only the goldens show that. The Post Effects are Photoreal's, so night is tinted blue and the sun
+    // glares; "photopic" is the night without night vision and "anime" the sunrise with Anime's thresholded bloom.
     [Theory]
-    [InlineData("night")]
-    [InlineData("moonrise")]
-    [InlineData("sunrise")]
-    public void From_night_to_sunrise_over_terrain_the_auto_exposed_sky_matches_its_golden_and_a_Frame_allocates_nothing(string scene)
+    [InlineData("night", "")]
+    [InlineData("night", "photopic")]
+    [InlineData("moonrise", "")]
+    [InlineData("sunrise", "")]
+    [InlineData("sunrise", "anime")]
+    public void From_night_to_sunrise_over_terrain_the_auto_exposed_sky_matches_its_golden_and_a_Frame_allocates_nothing(string scene, string effects)
     {
+        var name = effects.Length == 0 ? $"dawn-{scene}" : $"dawn-{scene}-{effects}";
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(ExposureTests) + " " + scene, folder, new int2(192, 108));
+        using var host = Start(nameof(ExposureTests) + " " + name, folder, new int2(192, 108));
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = effects switch
+        {
+            "photopic" => PostEffects.Photoreal with { NightVision = 0 },
+            "anime" => PostEffects.Anime,
+            _ => PostEffects.Photoreal,
+        };
         var earth = AtmosphereDesc.Earth;
         var orbit = Orbit.Physical(1.989e30, 5.97e24, 1.496e11, new OrbitElements { Eccentricity = 0.0167 });
         var moonOrbit = Orbit.Pinned(4e7, 2_360_591_500_000, new OrbitElements { Inclination = 0.09 });
@@ -157,7 +167,7 @@ public sealed class ExposureTests : IDisposable
         var settled = Settle(host, TimeSpan.FromSeconds(0.5));
         TestContext.Current.TestOutputHelper?.WriteLine($"{scene}: settled at EV100 {settled:F2}");
 
-        var path = folder.Combine("out", $"dawn-{scene}.png");
+        var path = folder.Combine("out", name + ".png");
         var shot = renderer.TakeScreenshot(path);
         Eventually.Until(
             () =>
@@ -167,7 +177,7 @@ public sealed class ExposureTests : IDisposable
             },
             "the screenshot");
         Assert.True(shot.IsWritten, shot.Failure);
-        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), $"dawn-{scene}");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), name);
 
         // White, all three channels clipped, only in the sun's splat: a Gaussian of at most 2.5 px over a 17 px block.
         var png = PngImage.Read(path);

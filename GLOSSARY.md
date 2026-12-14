@@ -279,6 +279,26 @@ _Avoid_: voxel (voxels are world-aligned)
 Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a player can find the display's real peak by eye. The HDR calibration Screen shows one.
 _Avoid_: test card, HGIG pattern
 
+**Post Effects**:
+What a Shading Preset does to the Scene Target before the tonemap: bloom, the sun's glare, local exposure and Night Vision. One record per preset, Photoreal by default; the player's Settings turn each effect off.
+_Avoid_: post stack, post-processing chain, filters
+
+**Bloom Target**:
+The half-size FP16 target holding the bloom chain's sum, which the final pass mixes into the scene.
+_Avoid_: glow buffer, bloom texture
+
+**Glare**:
+The light the eye scatters around a very bright source, drawn as a fixed point-spread function on the sun only. Bloom is the camera-like spread of every bright pixel; Glare is the eye's.
+_Avoid_: lens flare (that is the camera's), sun flare, starburst
+
+**Grid Atlas**:
+Local exposure's bilateral grid of log luminance, blurred and laid out as one 2D target the final pass reads.
+_Avoid_: luminance grid, bilateral texture
+
+**Night Vision**:
+The loss of colour as rods take over from cones in the dark: the final pass fades colour towards a blue night tint by the mesopic weight, keeping luminance.
+_Avoid_: scotopic filter, Purkinje effect (that is the brightening of blues, which it leaves out), night mode
+
 **Staging Ring**:
 The mapped host buffer every texture and mesh upload is copied through, one segment per frame slot, on the transfer queue when the GPU has one.
 _Avoid_: upload heap, staging pool
