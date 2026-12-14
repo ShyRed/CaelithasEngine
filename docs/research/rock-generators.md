@@ -1,6 +1,6 @@
 # Rock Generators research (CaelithasEngine) - 2026-12
 
-Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
+Date: 2026-12-14; section 8 added by M3 slice 9. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis, [meas] = measured by slice 9.
 
 Scope: the M3 rock and boulder **Generator**: shape method, mesher, strata, UVs and masks, **Detail Levels**, collision data, `RockRecipe`, determinism and tests. The Detail Level contract, **Impostor** request and budgets table are in [procedural.md](../design/procedural.md); noise and hashing in [terrain-noise.md](terrain-noise.md); the rules for pure arithmetic in [deterministic-maths.md](deterministic-maths.md). Not here: rock **Scatter**, cliff faces on a **Surface** (terrain.md), the rock material maps.
 
@@ -84,10 +84,27 @@ Scope: the M3 rock and boulder **Generator**: shape method, mesher, strata, UVs 
 - [A] Determinism traps: iterate cells in a fixed x, y, z order; no `Parallel.For` with float reduction (sum volume per slab, then in slab order); no fused multiply-add differences, so use the restricted arithmetic and the project hash for noise; no `Dictionary` order for vertex dedupe (use the cell index as the vertex id); sort hulls by cell id; meshoptimizer version in the Generator version. If marching cubes is ever used, keep one table and never regenerate it.
 - [A] Tests (few): one golden hash per shape class at Level 0 and Level 3, a property test that every level is closed and manifold with bounds containing it, one budget test (triangle count within each level's budget, error within 1% of size), one test that the same Recipe on two thread counts gives equal hashes.
 
+## 8. Answers from slice 9: an exact hull, manifold nets, simplifier folds
+
+**Findings**
+- [V] Shewchuk: orientation tests reduce to the sign of a determinant, and a fully robust convex hull needs only an exact orientation test. A floating-point determinant can have the wrong sign near zero. https://people.eecs.berkeley.edu/~jrs/papers/robustr.pdf , https://www.cs.cmu.edu/~quake/robust.html
+- [S] Quickhull (Barber, Dobkin, Huhdanpaa 1996) gets robustness from tolerances and merged "thick" facets, not exactness. https://dl.acm.org/doi/pdf/10.1145/235815.235821 (Qhull's pages failed TLS here).
+- [V] Jolt: `ConvexHullShapeSettings` takes any points, interior ones included, and builds its own hull with `cMaxPointsInHull` 256. `mHullTolerance` defaults to 1e-3. `ConvexHullBuilder` takes a vertex limit and floating-point tolerances, so its result is not exact. https://raw.githubusercontent.com/jrouwe/JoltPhysics/master/Jolt/Physics/Collision/Shape/ConvexHullShape.h , https://raw.githubusercontent.com/jrouwe/JoltPhysics/master/Jolt/Geometry/ConvexHullBuilder.h
+- [V] Melax's vertex-limited hull in Bullet adds the point farthest above a face until `vlimit` runs out, then stops. Points left outside are ignored, so a limited hull need not hold its input. https://raw.githubusercontent.com/bulletphysics/bullet3/master/src/LinearMath/btConvexHull.cpp
+- [V] 0fps: surface nets "can create non-manifold vertices", while marching tetrahedra always give manifolds. Same URL as section 3.
+- [S] Nielson's Dual Marching Cubes (2004) and Manifold Dual Contouring (Schaefer, Ju, Warren 2007, https://dl.acm.org/doi/10.1109/TVCG.2007.1012) place one vertex per marching-cubes patch, not per cell. No source read here proves the result always manifold.
+- [V] meshoptimizer: `meshopt_simplify` "follows the topology" but checks no global manifold property. `simplifySloppy` ignores topology. https://github.com/zeux/meshoptimizer
+- [meas] Over 800 rocks, one vertex per patch (crossing edges joined along cell faces, an ambiguous face pairing each inside corner's two edges) left one raw mesh with an edge on four quads: a handle a cell thin. The simplifier left folds (two triangles on the same three vertices facing opposite ways) in 1 level in 100. At Roughness 1 it also pinched vertices into two fans.
+
+**For us**
+- [A] Hull: snap points to a 65,536-step grid, so every orientation is the exact sign of a 64-bit determinant (differences below 2^17, normals below 2^35, plane tests below 2^54). Add farthest points first, as Quickhull and Melax do, up to `PhysicsDescription.MaxHullPoints` (64, within Jolt's 256). Then scale about the vertices' mean by the least factor that brings every Level 0 vertex inside, plus 10 ppm. The result holds every level, as their vertices come from Level 0. This replaces "Level 3 vertices with a 1% tolerance" (section 6), as a hull of Level 3 does not hold Level 0.
+- [A] Mesher: one vertex per patch. Check each raw mesh and level closed and manifold (sorted corners: each directed edge once with a twin, each vertex one fan). If the raw mesh fails, mesh a grid shifted by a fraction of a cell; from the third grid, drop noise octaves and strata relief, as detail finer than a cell makes the handles. Drop folds after each simplification. If a level still fails, simplify to 90% and 80% of its budget, then fall back to a convex hull within the budget.
+- [meas] Budgets: a cliff chunk at 16,000 needs about 1 KiB of scratch per triangle of Level 0's budget, so a rough one passed the Generation Scheduler's 16 MiB. Its default budgets are 12,000, 3,600, 900 and 180 (the tree ratios), and rough rocks coarsen their grid to fit.
+
 ## Choices this drives
 
-- **Mesher:** surface nets with SDF gradient snapping; no dual contouring or marching cubes at first. Record it as the default in [procedural.md](../design/procedural.md), "Building blocks", "SDF and mesh ops", which now says "marching or dual contouring".
-- **Levels:** every level is simplified from Level 0 by `meshopt_simplify` with absolute error; budgets as in section 5, stored in `RockRecipe.DetailBudgets`. Add a rock row to the budgets table in the same doc, "Detail Levels and Impostors".
+- **Mesher:** surface nets with one vertex per patch and SDF gradient snapping, checked manifold (section 8); no dual contouring or marching cubes at first. Recorded in [procedural-content.md](../design/procedural-content.md#rocks).
+- **Levels:** every level is simplified from Level 0 by `meshopt_simplify` with absolute error; budgets as in section 5 (the cliff chunk's as in section 8), stored in `RockRecipe.Details`. The budgets table has a rock column.
 - **Surface:** triplanar with vertex colour masks; no UVs by default.
-- **Collision:** pure C# convex hull and Voronoi-cell hulls for Jolt in M4; CoACD only as an optional cook tool.
+- **Collision:** one exact convex hull from Level 0, grown to hold it (section 8); Voronoi-cell hulls only if concave chunks need them; CoACD only as an optional cook tool.
 - **Dependencies:** meshoptimizer (MIT) only. Credit it in [third-party-notices.md](third-party-notices.md).

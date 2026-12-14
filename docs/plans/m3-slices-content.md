@@ -43,6 +43,12 @@ All four are headless: they live in `Procedural`, add to `CaelithasEngine.Proced
 - Measured: golden hashes per shape class; every level closed and manifold (a property test); budgets; the same output on 1 and 8 threads.
 - Depends on 2 and 4.
 - Research first: see [rock-generators.md](../research/rock-generators.md); open is a pure convex hull in C# that is exact under `DetMath` rules.
+- **Result:** `RockGenerator` (version 1) is built as [procedural-content.md](../design/procedural-content.md#rocks) describes. Golden hashes pin each level and the physics for all four Shape Classes. Property tests check that every level is closed and manifold, and that the hull holds every level. A `Slow` test runs 1,000 Seeds and checks that each level keeps its budget, is smaller than the last and stays closed, and that Level 0 reaches at least half its budget. Eight concurrent generations give the same bytes as one. Mean triangles per level over 800 default rocks: Boulder 8,000, 2,400, 600 and 120; Slab about 7,000, 2,400, 600 and 120; Pebble 400, 150, 50 and 20; Cliff Chunk 11,000 to 12,000, 3,600, 900 and 180. In Release on a busy desktop, Bench medians per rock are Boulder 88 ms, Slab 63 ms, Pebble 3 ms and Cliff Chunk 106 ms. Most of that is surface nets and Level 0's simplification, at 30 to 40 ms each for a Boulder; Levels 1 to 3 take 4 to 13 ms each and the hull 8 to 11 ms. Deviations:
+  - Cliff Chunk budgets are 12,000, 3,600, 900 and 180, so the rock stays within 16 MiB of scratch.
+  - The hull is exact on 16-bit quantized points, built from Level 0 with at most 64 vertices, then grown about its centroid until it holds every point. It is not built from Level 3 with a tolerance.
+  - meshoptimizer can fold a mesh onto itself, so `MeshDraft` gained `DropFolds`. Each level is checked for being closed and is retried at 90% and 80% of its budget, then falls back to its convex hull. Surface nets retry on a shifted grid, and from the third grid on with a calmer field.
+  - "The same output on 1 and 8 threads" is tested as eight concurrent generations against one.
+  - The Preview command and the 16-Seed contact sheet wait for slice 6.
 
 ### 10. CPU Scatter
 
