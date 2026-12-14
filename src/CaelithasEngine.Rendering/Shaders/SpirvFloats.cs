@@ -38,7 +38,9 @@ internal static class SpirvFloats
         {
             var count = (int)(words[at] >> 16);
             var op = (int)(words[at] & 0xFFFF);
-            if (count == 0 || at + count > words.Length)
+            // Every instruction read below has at least three words: opcode, then the two operands it reads.
+            var read = op is OpTypeFloat or OpTypeVector or OpTypeMatrix or OpDecorate || Arithmetic(op);
+            if (count == 0 || at + count > words.Length || (read && count < 3))
             {
                 throw new ArgumentException($"The SPIR-V module has a malformed instruction at word {at}.", nameof(spirv));
             }
