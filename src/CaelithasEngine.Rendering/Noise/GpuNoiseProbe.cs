@@ -5,21 +5,28 @@ using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Timings;
 
 namespace CaelithasEngine.Rendering.Noise;
 
 // The noise parity probe's GPU half (docs/research/gpu-noise.md, section 3): runs engine/shaders/noise-probe.slang over
 // points from Procedural's NoiseProbe and reads the words back for NoiseProbe.Grade. Each run is one submit on the
 // graphics queue that the calling thread waits for: the renderer runs 64 points at start-up, before the first Frame, and
-// tests run 4,096 or time a kind between Frames. Owned by the thread that owns the renderer.
+// tests run 4,096 or time a kind between Frames. Every wait is bounded: a run that outlasts its timeout throws, and its
+// buffers stay alive until Dispose finds the fence signalled. The timing pipeline is built at the first Time, and
+// timestamps are written only there and only where the queue supports them. Owned by the thread that owns the renderer.
 internal sealed unsafe class GpuNoiseProbe : IDisposable
 {
     private const int Bindings = 3;
     private const int PushBytes = 2 * sizeof(uint);
     private const int Group = 64;
+    private const long DisposeWaitNanoseconds = 1_000_000_000;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
+    private readonly ShaderCompiler _compiler;
+    private readonly ShaderRequest _timeShader;
+    private readonly VkPipelineCache _cache;
     private readonly VkShaderModule[] _modules = new VkShaderModule[2];
     private readonly VkPipeline[] _pipelines = new VkPipeline[2];
     private readonly VkDescriptorSetLayout _setLayout;
@@ -31,27 +38,21 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
     private readonly VkFence _fence;
     private readonly VkQueryPool _queries;
     private readonly double _timestampNanoseconds;
+    private Buffer[]? _pending;
+    private bool _timeBuilt;
     private bool _disposed;
 
-    public GpuNoiseProbe(GpuDevice gpu, CompiledShader probe, CompiledShader time, VkPipelineCache cache, double timestampNanoseconds)
+    // Compiles and builds the probe pipeline only; timestamps need GpuTimings.IsSupported.
+    public GpuNoiseProbe(GpuDevice gpu, ShaderCompiler compiler, VkPipelineCache cache, GpuTimings timings)
     {
-        foreach (var shader in (ReadOnlySpan<CompiledShader>)[probe, time])
-        {
-            if (!shader.Succeeded)
-            {
-                throw new InvalidOperationException($"The engine's noise probe shader failed to compile:\n{shader.Diagnostics}");
-            }
-
-            if (shader.Layout.PushConstantBytes != PushBytes)
-            {
-                throw new InvalidOperationException(
-                    $"noise-probe.slang's push constants take {shader.Layout.PushConstantBytes} bytes and GpuNoiseProbe {PushBytes}: make the two layouts match.");
-            }
-        }
-
+        var (probeShader, timeShader) = Shaders(gpu);
+        var probe = Checked(compiler.Compile(probeShader));
         _gpu = gpu;
         _device = gpu.Device;
-        _timestampNanoseconds = timestampNanoseconds;
+        _compiler = compiler;
+        _timeShader = timeShader;
+        _cache = cache;
+        _timestampNanoseconds = timings.IsSupported ? timings.TimestampPeriodNanoseconds : 0;
         Floats = probe.Request.Floats;
         try
         {
@@ -89,39 +90,17 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
             _set = set;
 
-            var shaders = (ReadOnlySpan<CompiledShader>)[probe, time];
-            for (var i = 0; i < 2; i++)
-            {
-                fixed (byte* code = shaders[i].Spirv.Span)
-                {
-                    var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                    VkShaderModule module;
-                    GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                    _modules[i] = module;
-                }
-
-                // A module with one entry point names it "main".
-                var name = "main\0"u8;
-                fixed (byte* entry = name)
-                {
-                    var info = new VkComputePipelineCreateInfo
-                    {
-                        Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[i], Name = entry },
-                        Layout = _layout,
-                    };
-                    VkPipeline pipeline;
-                    GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-                    _pipelines[i] = pipeline;
-                }
-            }
-
+            Build(0, probe);
             _commandPool = _device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = gpu.QueueFamily }, null);
             _commands = _device.AllocateCommandBuffer(new VkCommandBufferAllocateInfo { CommandPool = _commandPool, Level = VkCommandBufferLevel.Primary }).Handle;
             _fence = _device.CreateFence(new VkFenceCreateInfo(), null);
-            var queryInfo = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = 2 };
-            VkQueryPool queries;
-            GpuDevice.Check(table.vkCreateQueryPool.Invoke(handle, &queryInfo, null, &queries), "vkCreateQueryPool");
-            _queries = queries;
+            if (_timestampNanoseconds > 0)
+            {
+                var queryInfo = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = 2 };
+                VkQueryPool queries;
+                GpuDevice.Check(table.vkCreateQueryPool.Invoke(handle, &queryInfo, null, &queries), "vkCreateQueryPool");
+                _queries = queries;
+            }
         }
         catch
         {
@@ -150,21 +129,28 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         return controls.ShaderDenormPreserveFloat32;
     }
 
-    // Runs the first `points` points of the probe set and grades them.
-    public NoiseProbeReport Probe(int points)
+    // Runs the first `points` points of the probe set and grades them; throws TimeoutException past `timeout`.
+    public NoiseProbeReport Probe(int points, TimeSpan timeout)
     {
         var set = new float4[points];
         NoiseProbe.WritePoints(set);
         var words = new uint[points * NoiseProbe.WordsPerPoint];
-        Dispatch(0, set, points, 0, words);
+        Dispatch(0, set, points, 0, words, timeout);
         return NoiseProbe.Grade(set, words);
     }
 
-    // Times `samples` samples of one kind (noise-probe.slang's timeMain): the GPU nanoseconds of the dispatch.
-    public double Time(int kind, int samples)
+    // Times `samples` samples of one kind (noise-probe.slang's timeMain): the GPU nanoseconds of the dispatch, or 0
+    // where the queue has no timestamps.
+    public double Time(int kind, int samples, TimeSpan timeout)
     {
+        if (!_timeBuilt)
+        {
+            Build(1, Checked(_compiler.Compile(_timeShader)));
+            _timeBuilt = true;
+        }
+
         var words = new uint[samples];
-        return Dispatch(1, [], samples, (uint)kind, words);
+        return Dispatch(1, [], samples, (uint)kind, words, timeout);
     }
 
     public void Dispose()
@@ -177,6 +163,21 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         _disposed = true;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
+        if (_pending is not null)
+        {
+            // A run outlasted its timeout. Destroying what the GPU may still use is worse than leaking it.
+            var fence = _fence;
+            if (table.vkWaitForFences.Invoke(handle, 1, &fence, true, (nint)DisposeWaitNanoseconds) != VkResult.Success)
+            {
+                return;
+            }
+
+            foreach (var buffer in _pending)
+            {
+                buffer.Dispose();
+            }
+        }
+
         table.vkDestroyQueryPool.Invoke(handle, _queries, null);
         _device.DestroyFence(_fence, null);
         _device.DestroyCommandPool(_commandPool, null);
@@ -195,11 +196,61 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
     }
 
+    private static CompiledShader Checked(CompiledShader shader)
+    {
+        if (!shader.Succeeded)
+        {
+            throw new InvalidOperationException($"The engine's noise probe shader failed to compile:\n{shader.Diagnostics}");
+        }
+
+        if (shader.Layout.PushConstantBytes != PushBytes)
+        {
+            throw new InvalidOperationException(
+                $"noise-probe.slang's push constants take {shader.Layout.PushConstantBytes} bytes and GpuNoiseProbe {PushBytes}: make the two layouts match.");
+        }
+
+        return shader;
+    }
+
+    // Module and pipeline `which` (0 probe, 1 timing) from its shader.
+    private void Build(int which, CompiledShader shader)
+    {
+        ref var table = ref _device.PInvoke;
+        var handle = _device.Handle;
+        fixed (byte* code = shader.Spirv.Span)
+        {
+            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
+            VkShaderModule module;
+            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
+            _modules[which] = module;
+        }
+
+        // A module with one entry point names it "main".
+        var name = "main\0"u8;
+        fixed (byte* entry = name)
+        {
+            var info = new VkComputePipelineCreateInfo
+            {
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[which], Name = entry },
+                Layout = _layout,
+            };
+            VkPipeline pipeline;
+            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, _cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            _pipelines[which] = pipeline;
+        }
+    }
+
     // One submit: uploads the setup and points, runs `count` threads of pipeline `which`, copies the results back and
-    // waits. Returns the dispatch's GPU nanoseconds, or 0 without timestamps.
-    private double Dispatch(int which, ReadOnlySpan<float4> points, int count, uint kind, Span<uint> results)
+    // waits up to `timeout`. Returns the dispatch's GPU nanoseconds for the timing pipeline, else 0.
+    private double Dispatch(int which, ReadOnlySpan<float4> points, int count, uint kind, Span<uint> results, TimeSpan timeout)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_pending is not null)
+        {
+            throw new InvalidOperationException("An earlier noise probe run never finished: the GPU may be hung.");
+        }
+
+        var stamp = which == 1 && _timestampNanoseconds > 0;
         var setup = new Buffer(_gpu, NoiseProbe.SetupWords * sizeof(uint), host: true);
         var input = new Buffer(_gpu, Math.Max(points.Length, 1) * sizeof(float) * 4, host: true);
         var output = new Buffer(_gpu, results.Length * sizeof(uint), host: false);
@@ -229,15 +280,26 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
             GpuDevice.Check(table.vkResetCommandPool.Invoke(handle, _commandPool, 0), "vkResetCommandPool");
             var begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
             GpuDevice.Check(table.vkBeginCommandBuffer.Invoke(commands, &begin), "vkBeginCommandBuffer");
-            table.vkCmdResetQueryPool.Invoke(commands, _queries, 0, 2);
+            if (stamp)
+            {
+                table.vkCmdResetQueryPool.Invoke(commands, _queries, 0, 2);
+            }
+
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _pipelines[which]);
             var set = _set;
             table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
             var push = stackalloc uint[2] { (uint)count, kind };
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, PushBytes, push);
-            table.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _queries, 0);
+            if (stamp)
+            {
+                table.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _queries, 0);
+            }
+
             table.vkCmdDispatch.Invoke(commands, (count + Group - 1) / Group, 1, 1);
-            table.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _queries, 1);
+            if (stamp)
+            {
+                table.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _queries, 1);
+            }
 
             var written = new VkMemoryBarrier2
             {
@@ -263,11 +325,22 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
             var submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &buffer };
             var fence = _fence;
             GpuDevice.Check(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
-            GpuDevice.Check(table.vkWaitForFences.Invoke(handle, 1, &fence, true, -1), "vkWaitForFences");
+            var waited = table.vkWaitForFences.Invoke(handle, 1, &fence, true, (nint)(timeout.TotalMilliseconds * 1e6));
+            if (waited == VkResult.Timeout)
+            {
+                _pending = [readback, output, input, setup];
+                throw new TimeoutException($"The noise probe took over {timeout.TotalSeconds:0.#} s: the GPU may be hung.");
+            }
+
+            GpuDevice.Check(waited, "vkWaitForFences");
             GpuDevice.Check(table.vkResetFences.Invoke(handle, 1, &fence), "vkResetFences");
 
             readback.Invalidate();
             new ReadOnlySpan<uint>(readback.Mapped, results.Length).CopyTo(results);
+            if (!stamp)
+            {
+                return 0;
+            }
 
             var stamps = stackalloc ulong[2];
             var stamped = table.vkGetQueryPoolResults.Invoke(
@@ -276,10 +349,13 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         }
         finally
         {
-            readback.Dispose();
-            output.Dispose();
-            input.Dispose();
-            setup.Dispose();
+            if (_pending is null)
+            {
+                readback.Dispose();
+                output.Dispose();
+                input.Dispose();
+                setup.Dispose();
+            }
         }
     }
 

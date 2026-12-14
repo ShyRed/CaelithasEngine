@@ -57,6 +57,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // A cost, not game time: measured on the real clock even when a test fakes the app's TimeProvider.
     private readonly long _started = TimeProvider.System.GetTimestamp();
+    // The start-up probe's 64 points take well under a millisecond, even on lavapipe; a GPU that takes this long is hung.
+    private static readonly TimeSpan NoiseProbeTimeout = TimeSpan.FromSeconds(2);
+
     private readonly GraphImages _images = new();
     private readonly RenderTargets _targets = null!;
     private readonly PipelineCache _pipelineCache = null!;
@@ -128,6 +131,11 @@ public sealed unsafe partial class Renderer : IDisposable
             Timings = CreateTimings(Gpu);
             cleanup.Add(Timings);
             NoiseReport = ProbeNoise(compiler);
+            if (_noise is not null)
+            {
+                cleanup.Add(_noise);
+            }
+
             _targets = new RenderTargets(Gpu);
             cleanup.Add(_targets);
             _ring = new StagingRing(Gpu, StagingRing.DefaultBudgetBytes, StagingRing.DefaultBudgetTime);
@@ -158,7 +166,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         catch
         {
-            // Nothing was submitted yet, so nothing to wait for.
+            // Only the noise probe has submitted, and it waited for its run or keeps what a late run still uses.
             for (var i = cleanup.Count - 1; i >= 0; i--)
             {
                 cleanup[i].Dispose();
@@ -879,16 +887,14 @@ public sealed unsafe partial class Renderer : IDisposable
         table.vkCmdEndRendering.Invoke(pass.Commands);
     }
 
-    // The noise parity probe at start-up, before any Frame: one submit of 64 points. A probe that cannot run grades the
-    // device Failed and never fails the start.
+    // The noise parity probe at start-up, before any Frame: one submit of 64 points, waited for at most
+    // NoiseProbeTimeout. A probe that cannot run or finish grades the device Failed and never fails the start.
     private NoiseProbeReport ProbeNoise(ShaderCompiler compiler)
     {
         try
         {
-            var (probe, time) = GpuNoiseProbe.Shaders(Gpu);
-            var shaders = compiler.CompileAll([probe, time]);
-            _noise = new GpuNoiseProbe(Gpu, shaders[0], shaders[1], _pipelineCache.Handle, Timings.TimestampPeriodNanoseconds);
-            var report = _noise.Probe(NoiseProbe.StartupPoints);
+            _noise = new GpuNoiseProbe(Gpu, compiler, _pipelineCache.Handle, Timings);
+            var report = _noise.Probe(NoiseProbe.StartupPoints, NoiseProbeTimeout);
             LogNoiseParity(_logger, Gpu.Info.Name, _noise.Floats, report);
             return report;
         }
@@ -897,7 +903,7 @@ public sealed unsafe partial class Renderer : IDisposable
 #pragma warning restore CA1031
         {
             var report = new NoiseProbeReport(NoiseParity.Failed, 0, [], exception.Message);
-            LogNoiseParity(_logger, Gpu.Info.Name, ShaderFloats.Precise, report);
+            LogNoiseParity(_logger, Gpu.Info.Name, _noise?.Floats ?? ShaderFloats.Precise, report);
             return report;
         }
     }

@@ -20,6 +20,9 @@ public sealed class NoiseProbeTests : IDisposable
     private const int TimedSamples = 1 << 20;
     private const int TimedRuns = 7;
 
+    // Lavapipe takes up to about 3 s for 2^20 samples.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
     private readonly RecordingLoggerProvider _log = new();
 
     public void Dispose() => _log.Dispose();
@@ -35,7 +38,7 @@ public sealed class NoiseProbeTests : IDisposable
         var output = TestContext.Current.TestOutputHelper;
         output?.WriteLine($"{renderer.Gpu.Info.Name}, {probe.Floats}; start-up probe: {renderer.NoiseParity}");
 
-        var report = probe.Probe(NoiseProbe.MaxPoints);
+        var report = probe.Probe(NoiseProbe.MaxPoints, Timeout);
         output?.WriteLine(report.ToString());
 
         string[] kinds = ["gradient", "fbm (4 octaves)", "ridged (4 octaves)", "warp", "worley"];
@@ -44,7 +47,7 @@ public sealed class NoiseProbeTests : IDisposable
             var runs = new double[TimedRuns];
             for (var run = 0; run < TimedRuns; run++)
             {
-                runs[run] = probe.Time(kind, TimedSamples);
+                runs[run] = probe.Time(kind, TimedSamples, Timeout);
             }
 
             Array.Sort(runs);
