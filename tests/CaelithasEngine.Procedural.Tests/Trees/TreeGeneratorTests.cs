@@ -215,6 +215,42 @@ public sealed class TreeAllocationTests
                 + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
         }
 
-        Assert.InRange(allocated, payload, payload + 4096);
+        Assert.True(allocated >= payload && allocated <= payload + 4096, $"allocated {allocated}, payload {payload}; " + Diagnose(recipe, context));
+    }
+
+    // TEMPORARY: per-stage allocations, three warm runs, to find what allocates beside the output on Linux.
+    private static string Diagnose(TreeRecipe recipe, GenContext context)
+    {
+        var text = new System.Text.StringBuilder();
+        for (var run = 0; run < 3; run++)
+        {
+            var scratch = context.Scratch;
+            scratch.Reset();
+            var t0 = GC.GetAllocatedBytesForCurrentThread();
+            var skeleton = SkeletonDraft.Take(scratch, SpaceColonisation.Capacity.Item1, SpaceColonisation.Capacity.Item2);
+            SpaceColonisation.Grow(ref skeleton, recipe, scratch);
+            skeleton.Finish(recipe.Seed, recipe.Height);
+            var t1 = GC.GetAllocatedBytesForCurrentThread();
+            var levels = new DetailLevel[MeshBundle.LevelCount];
+            TreeMesher.Build(skeleton, recipe, scratch, levels, context);
+            var t2 = GC.GetAllocatedBytesForCurrentThread();
+            var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
+            var t3 = GC.GetAllocatedBytesForCurrentThread();
+            var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(System.Numerics.Vector3.Zero));
+            var t4 = GC.GetAllocatedBytesForCurrentThread();
+            var tree = new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
+            var t5 = GC.GetAllocatedBytesForCurrentThread();
+            long levelBytes = 0;
+            foreach (var level in levels)
+            {
+                levelBytes += (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)
+                    + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
+            }
+
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $"run {run}: grow {t1 - t0}, build {t2 - t1} (levels {levelBytes}), fit {t3 - t2}, create {t4 - t3}, bundle {t5 - t4} (nodes {tree.Skeleton.Nodes.Length}, limbs {tree.Skeleton.Limbs.Length}); ");
+        }
+
+        text.Append(System.Globalization.CultureInfo.InvariantCulture, $"gc {System.Runtime.GCSettings.IsServerGC} cpus {Environment.ProcessorCount} {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}");
+        return text.ToString();
     }
 }
