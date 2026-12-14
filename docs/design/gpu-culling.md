@@ -30,7 +30,7 @@ Per View, inside the Views pass:
 6. `hiz-build` and `cull-foliage`: foliage against pyramid 2, only when the View has foliage.
 7. `draw-foliage`, then the sky.
 
-The depth target moves attachment → shader-read → attachment between scopes, so depth targets carry `SAMPLED` usage. The visibility bits are one buffer, one bit per pool slot per View, rebuilt zeroed when the pool or the View count grows; a zero bit costs one late draw, never a wrong pixel.
+The depth target moves attachment → shader-read → attachment between scopes, so depth targets carry `SAMPLED` usage. The visibility bits are one buffer, one bit per pool slot per View, rebuilt zeroed when the pool or the View count grows. A bit can be wrong for one Frame: zero after a rebuild, or stale when a freed slot is reused or a removed View shifts the indices. A zero bit moves the instance to the late draw, and a stale set bit draws it early without an occlusion test. The late phase retests every instance and rewrites its bit, so either costs one Frame's time, never a wrong pixel.
 
 ## Pyramid
 
@@ -40,7 +40,7 @@ The occlusion test projects the bounding sphere's 2D tangents (Mara and McGuire 
 
 ## Fade band
 
-An instance whose height on screen h lies in `[s, s(1 + 0.1))` above a switch height s draws in both levels. Its fade byte is `1 + min(⌊127t⌋, 126)` with t the position in the band; the coarser copy gets the byte with bit 7 set, and 0 means whole. The fragment shader keeps a pixel when an R2 dither of its position, in 32-bit fixed point and 0..127, is below the threshold, with the coarser copy inverted, so each pixel shows exactly one level. CPU and GPU agree bit for bit (`InstanceCull.Keeps`); every 8×8 block shows the finer level within 3/64 of its share.
+An instance whose height on screen h lies in `[s, s(1 + 0.1))` above a switch height s draws in both levels. Its fade byte is `1 + min(⌊127t⌋, 126)` with t the position in the band; the coarser copy gets the byte with bit 7 set, and 0 means whole. The fragment shader keeps a pixel when an R2 dither of its position, in 32-bit fixed point and 0..127, is below the threshold, with the coarser copy inverted, so each pixel shows exactly one level. Above the last level's switch height there is no coarser level to show. The instance draws only its finer side, so it dissolves out over the band instead of fading into another level. CPU and GPU agree bit for bit (`InstanceCull.Keeps`); every 8×8 block shows the finer level within 3/64 of its share.
 
 ## Tests
 
