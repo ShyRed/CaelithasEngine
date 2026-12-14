@@ -1,6 +1,6 @@
 # M3 plan: Procedural core
 
-Status: in progress; spikes 1a and 1b done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; spikes 1a and 1b and slices 2, 3, 4, 11 and 22 done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
@@ -74,18 +74,18 @@ Where research shows a better approach than a design doc, the slice named here u
 
 | # | Slice | Delivers | Depends on |
 | --- | --- | --- | --- |
-| 1a | Spike: Octahedral Impostor quality versus cost | Done: hemi-octahedral 12 × 12 at 2048 px in two BC7 textures, 3-view blend with parallax, hand-over at about 100 px, 100k in 0.31 ms at 1440p | — |
+| 1a | Spike: Octahedral Impostor quality versus cost | Done: hemi-octahedral 12 × 12 at 2048 px in two BC7 textures, 3-view blend with parallax, hand-over at about 100 px, 100k in 0.31 ms at 1440p  | — |
 | 1b | Spike: GPU Scatter of 1M+ instances | Done: bit-identical CPU and GPU placement, 16 B instances, cull and draw costs, a mid-range estimate | — |
-| 2 | GPU noise and the parity probe | Noise kinds, Slang copies, float twin, constants test, probe | — |
-| 3 | Generation Scheduler and Generator cache | Priority, merging, cancellation, Asset Cache by Recipe key | — |
-| 4 | Mesh bundles and mesh ops | Detail Level bundle, `ImpostorRequest`, weld, tangents, simplify | — |
+| 2 | GPU noise and the parity probe | Done: noise kinds, Slang copies, float twin, constants test, probe | — |
+| 3 | Generation Scheduler and Generator cache | Done: priority, merging, cancellation, Asset Cache by Recipe key | — |
+| 4 | Mesh bundles and mesh ops | Done: Detail Level bundle, `ImpostorRequest`, weld, tangents, simplify | — |
 | 5 | Texture graph and material Generators | 12 tileable ops, bark, leaf, rock, moss, soil and grass maps, BC on the worker | 2 |
 | 6 | Preview tool | CLI, CPU rasteriser, stats, contact sheets, GLB, `--check` | 4, 5 (CLI starts at once) |
 | 7 | Tree Generator | Skeleton, tubes, leaf cards, four levels, wind weights, capsules | 4 |
 | 8 | Bush and grass Generators | Bushes on the tree code, grass clumps, flowers | 7 |
 | 9 | Rock Generator | SDF shape classes, surface nets, simplified levels, hull | 2, 4 |
 | 10 | CPU Scatter | Matérn II thinning, masks, layers, pulled per Surface Chunk | 2 |
-| 11 | Instances and indirect draws | Instance buffers, mega-buffer, frustum cull, `drawIndirectCount` | 1b |
+| 11 | Instances and indirect draws | Done: instance buffers, mega-buffer, frustum cull, `drawIndirectCount` | 1b |
 | 12 | Two-pass Hi-Z and Detail Level fades | Pyramid, early and late passes, foliage pass, fade band | 11 |
 | 13 | Terrain culling | GPU Node culling, eviction by priority, force-split trial | 12 |
 | 14 | PBR materials | GGX, material records, bindless textures, vertex kinds, alpha modes | 5, 11 |
@@ -96,7 +96,7 @@ Where research shows a better approach than a design doc, the slice named here u
 | 19 | GPU Scatter and grass | Grass and flowers per Surface Chunk, suppression, parity | 1b, 2, 8, 10, 11 |
 | 20 | Sun shadows | Four stable cascades, PCF, Level 3 casters, far shadow heights | 12, 14, 18 |
 | 21 | Sky ambient | SH skylight, moonlight, GTAO, metering band, Aerial Perspective test | 15, 20 |
-| 22 | Bloom, glare, local exposure and night vision | Post passes before the tonemap, scotopic tint, dark adaptation | — |
+| 22 | Bloom, glare, local exposure and night vision | Done: post passes before the tonemap, scotopic tint, dark adaptation | — |
 | 23 | Forest sample | The forest Recipe, Settings, the exit criterion's run and budget | all |
 
 **Run in parallel:**

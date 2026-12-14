@@ -1,6 +1,6 @@
 # M3 slices: spikes and the Generator building blocks
 
-Status: 1a and 1b done; the rest planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 1a, 1b, 2, 3 and 4 done; 5 and 6 planned · Slices 1a to 6 of the [M3 plan](m3-procedural-core.md). Other slices: 7 to 10 in [m3-slices-content.md](m3-slices-content.md), 11 to 16 in [m3-slices-rendering.md](m3-slices-rendering.md), and 17 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 1a. Spike: Octahedral Impostor quality versus cost
 
