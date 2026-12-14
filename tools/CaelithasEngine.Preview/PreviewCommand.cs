@@ -61,6 +61,12 @@ internal static class PreviewCommand
             error.WriteLine(exception.Message);
             return ExitCode.Failed;
         }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or InsufficientExecutionStackException))
+        {
+            // Anything else is a bug in the tool: still exit with the documented failure code, never a crash.
+            error.WriteLine($"{exception.GetType().Name}: {exception.Message}");
+            return ExitCode.Failed;
+        }
     }
 
     private static int Generate(Options options, IReadOnlyList<PreviewGenerator> catalog, TextWriter output, TextWriter error)

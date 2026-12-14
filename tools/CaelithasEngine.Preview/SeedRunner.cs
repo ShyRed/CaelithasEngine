@@ -48,7 +48,8 @@ internal static class SeedRunner
             output = recipe.Generate(seed, scratch);
             return new SeedResult(seed, output.Hash, output.Metrics, Stopwatch.GetElapsedTime(start).TotalMilliseconds, null);
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or ArithmeticException)
+        // Any exception from a Generator is that Seed's failure, so one bad Seed is reported, not a crash.
+        catch (Exception exception) when (exception is not (OutOfMemoryException or InsufficientExecutionStackException))
         {
             output = null;
             return new SeedResult(seed, null, [], Stopwatch.GetElapsedTime(start).TotalMilliseconds, Classify(seed, exception));

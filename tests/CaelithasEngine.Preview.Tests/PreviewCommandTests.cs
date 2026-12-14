@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CaelithasEngine.Core.Generation;
 using CsCheck;
 
 namespace CaelithasEngine.Preview.Tests;
@@ -19,6 +20,8 @@ public sealed class PreviewCommandTests
         { "out is a folder", ExitCode.Failed },
         { "bad json", ExitCode.BadRecipe },
         { "unknown field", ExitCode.BadRecipe },
+        { "lock entry edited", ExitCode.Failed },
+        { "generator throws", ExitCode.Failed },
     };
 
     // Each scenario records a single output and a sheet in a lock file, changes one thing, then runs the command
@@ -45,6 +48,8 @@ public sealed class PreviewCommandTests
             "out is a folder" => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", Directory.CreateDirectory(folder.Combine("taken.png")).FullName),
             "bad json" => Edit(recipe, """{"subdivisions": 2""", () => Run("--check", "--lock", lockFile)),
             "unknown field" => Edit(recipe, """{"subdivisons": 2}""", () => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png"))),
+            "lock entry edited" => Edit(lockFile, File.ReadAllText(lockFile).Replace("\"2x1\"", "\"8x8\"", StringComparison.Ordinal), () => Run("--check", "--lock", lockFile)),
+            "generator throws" => Run("broken", "--recipe", recipe, "--seeds", "0..1", "--stats"),
             _ => throw new ArgumentException(scenario, nameof(scenario)),
         };
 
@@ -70,7 +75,7 @@ public sealed class PreviewCommandTests
             PreviewJson.Default.PreviewReport);
     }
 
-    private static int Run(params string[] args) => PreviewCommand.Run(args, PreviewCatalog.Create(), TextWriter.Null, TextWriter.Null);
+    private static int Run(params string[] args) => PreviewCommand.Run(args, [.. PreviewCatalog.Create(), new Broken()], TextWriter.Null, TextWriter.Null);
 
     private static int Edit(string path, string content, Func<int> then)
     {
@@ -82,5 +87,24 @@ public sealed class PreviewCommandTests
     {
         File.Copy(from, to, overwrite: true);
         return then();
+    }
+
+    // A Generator with a bug: every Seed throws an exception no Generator documents.
+    private sealed class Broken : PreviewGenerator
+    {
+        public override string Id => "broken";
+
+        public override int Version => 1;
+
+        public override string Summary => "throws on every Seed";
+
+        public override PreviewRecipe Parse(ReadOnlySpan<byte> json) => new Recipe();
+
+        private sealed class Recipe : PreviewRecipe
+        {
+            public override UInt128 Key(ulong seed) => seed;
+
+            public override PreviewOutput Generate(ulong seed, GenScratch scratch) => throw new KeyNotFoundException($"Seed {seed}");
+        }
     }
 }

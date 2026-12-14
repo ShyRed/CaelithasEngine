@@ -110,7 +110,24 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
             return (exception.Message, ExitCode.Failed, null);
         }
 
-        var kind = OutputKinds.Of(entry.Out);
+        // A hand-edited entry, such as "sheet": "8x8" or an out ending .wav, fails this entry rather than the run.
+        OutputKind kind;
+        SheetSize? size = null;
+        SeedRange? range = null;
+        try
+        {
+            kind = OutputKinds.Of(entry.Out);
+            if (entry.Seed is null && entry.Seeds is not null && entry.Sheet is not null)
+            {
+                size = SheetSize.Parse(entry.Sheet);
+                range = SeedRange.Parse(entry.Seeds);
+            }
+        }
+        catch (ArgumentException exception)
+        {
+            return ($"the entry does not parse: {exception.Message}", ExitCode.Failed, null);
+        }
+
         if (entry.Seed is { } seed)
         {
             var produced = PreviewCommand.Single(recipe, seed, kind, out var failure);
@@ -119,14 +136,13 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
                 : ($"Seed {seed}: {failure!.Message}", failure.Code == "budget" ? ExitCode.Stale : ExitCode.Failed, null);
         }
 
-        if (entry.Seeds is null || entry.Sheet is null)
+        if (size is not { } cells || range is not { } seeds)
         {
             return ("the entry has neither a seed nor seeds and a sheet.", ExitCode.Failed, null);
         }
 
-        var size = SheetSize.Parse(entry.Sheet);
-        var (report, _) = PreviewCommand.RunSeeds(generator, entry.Recipe, recipe, SeedRange.Parse(entry.Seeds), size, Environment.ProcessorCount);
-        var sheet = ContactSheet.Draw(recipe, report, size);
+        var (report, _) = PreviewCommand.RunSeeds(generator, entry.Recipe, recipe, seeds, cells, Environment.ProcessorCount);
+        var sheet = ContactSheet.Draw(recipe, report, cells);
         return (null, ExitCode.Done, (entry with { GeneratorVersion = generator.Version, RecipeKey = report.RecipeKey, Hash = ContentHash.Of(sheet) }, PngFiles.Encode(sheet)));
     }
 
