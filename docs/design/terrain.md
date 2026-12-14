@@ -1,8 +1,8 @@
 # Terrain and noise
 
-Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; plates, erosion, rivers, biomes and the noise's Slang twin designed · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
+Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, erosion, rivers and biomes designed · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
 
-Split out of [procedural.md](procedural.md), which keeps the Generator contract. This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
+Split out of [procedural.md](procedural.md), which keeps the Generator contract. This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm`, `FloatNoise`, `NoiseProbe` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
 
 ## Decisions at a glance
 
@@ -36,7 +36,7 @@ Split out of [procedural.md](procedural.md), which keeps the Generator contract.
 
 They come from a random search refined by hill climbing, not a proof. A property test checks that the noise stays inside them and that its gradient matches central differences.
 
-**Precision.** The CPU evaluates in double, up to 2^30 cells per radius (`TerrainGenerator.MaxCellsPerRadius`). A float GPU twin cannot hold such coordinates, so it must evaluate relative to a local origin. The M3 parity probe compares at matched points.
+**Precision.** The CPU evaluates in double, up to 2^30 cells per radius (`TerrainGenerator.MaxCellsPerRadius`). The GPU copy and its C# float twin (`FloatNoise`) are exact only within ±2^23 cells, so a shader evaluates relative to a local origin. The parity probe (`NoiseProbe`, [procedural.md](procedural.md#building-blocks)) holds a GPU within 1e-5 of the double path for values and 1e-4 for gradients, plus a term for each octave's input rounding at large coordinates; it measured 9 to 19% of that on an RTX 5090. A periodic overload (`period` in cells) wraps the lattice for tileable textures.
 
 ## Terrain Surface
 

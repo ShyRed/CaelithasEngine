@@ -46,7 +46,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 - A cross-platform CI job runs every golden test on Windows and Linux.
 
 ### Building blocks
-- **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient and fBm are built ([terrain.md](terrain.md#noise)); value, simplex, cellular (Worley, F1/F2), ridged and domain warp are planned. 2D/3D/4D, all counter-based (`f(seed, x, y, z)`), exact maths. A shader copy of each function shares constants with the C# side; a test reads both, and a run-time parity probe compares GPU and CPU ([rendering.md](rendering.md)).
+- **Noise** (`CaelithasEngine.Procedural.Noise`): 3D gradient noise with its analytic gradient, fBm, ridged, domain warp and Worley F1/F2, each with a periodic variant for tileable textures, are built ([terrain.md](terrain.md#noise)); simplex waits for a Recipe that needs it. All counter-based (`pcg3d`/`pcg4d` on uint32), exact maths. `NoiseConstants` is the source of truth; `engine/shaders/noise.slang` is the shader copy, and a test compares its `noise-constants.slang` bit for bit. The **float twin** (`FloatNoise`) is the shader's code in C# `float`, in its operation order; the `double` path stays the content reference. The **parity probe** (`NoiseProbe`) grades a GPU `Exact` (bit-equal to the twin), `Bounded` (within 1e-5 of `double` for values, 1e-4 for gradients) or `Failed` (a hash differs, or out of tolerance): 64 points at start-up (`Renderer.NoiseParity`), 4,096 in the nightly.
 - **SDF and mesh ops**: primitives, smooth union/subtract, marching or dual contouring to mesh, plus weld, normals, tangents, UVs, bend and twist, merge, simplify (BRUTAL's MeshOptimizer, run in a pure wrapper).
 - **Trees**: space colonization for natural species and Weber-Penn for parameter-driven conifers and broadleaves, behind one tree Generator. L-systems for plants and rocks-with-moss. Output: skeleton, then branch tubes plus leaf cards, with wind weights (trunk bend, branch, flutter) in vertex data ([rendering.md](rendering.md) section 3).
 - **Texture graph**: a small fixed set of tileable, pure ops over float tiles (noise, gradient, blend, warp, blur, levels, height-to-normal, curvature). Graphs are C# values.
@@ -125,7 +125,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 ## Debug Views and tests
 
 - Editor: Detail Level colouring and forced level, impostor atlas viewer, wireframe, collider and rig overlays, per-Generator cost (ms, bytes), cache hit rate, scheduler queue depth.
-- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity; cancellation leaves no partial cache entry.
+- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity and the SPIR-V audit; cancellation leaves no partial cache entry.
 
 ## Open questions
 

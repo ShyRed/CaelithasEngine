@@ -146,6 +146,14 @@ _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 Fractional Brownian motion: octaves of noise summed, each at twice the frequency and half the amplitude of the one before.
 _Avoid_: fractal noise, octave noise
 
+**Float Twin**:
+The C# `float` copy of a GPU noise function, in the shader's order of operations, so CPU and GPU results can be compared bit for bit. The `double` path stays the reference for content.
+_Avoid_: CPU mirror, shadow implementation
+
+**Parity Probe**:
+A compute readback of noise at fixed points, graded against the Float Twin and the `double` path. It grades a GPU **Exact** (bit-equal to the Float Twin), **Bounded** (within tolerance of `double`) or **Failed** (a hash differs, or out of tolerance). 64 points run at start-up, 4,096 in the nightly.
+_Avoid_: noise check, GPU validation
+
 **Continents**:
 The low-frequency noise layer of a terrain Surface that decides where land and sea are. Detail adds relief on top.
 _Avoid_: landmass map, macro noise

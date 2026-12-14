@@ -84,9 +84,25 @@ Scope: M3 GPU noise for visual detail and visual-only Scatter, and a parity prob
 
 - **Hashes:** `pcg3d` and `pcg4d`, uint32 only, unsigned wrap; no `%`, no signed shifts. Zero-mismatch probe.
 - **Compile flags:** shader build uses `-fp-mode precise` for noise kernels; a build step audits the SPIR-V for `NoContraction` on every float op and for forbidden ops (`OpFDiv`, `Sqrt`, `FMix`, `Dot`) [A]; request `DenormPreserve` where the device reports it.
-- **Parity grades:** Exact for integers (hashes, Scatter), Bounded for float noise (1e-5 value, 1e-4 gradient, to tighten), Exact for a C# `float` twin if measurement shows it holds.
+- **Parity grades:** Exact for integers (hashes, Scatter), Bounded for float noise (1e-5 value, 1e-4 gradient, to tighten), Exact for a C# `float` twin on devices that do not flush denormals (section 7).
 - **Probe:** a 4,096-point nightly test on lavapipe; a 64-point start-up probe giving `NoiseParity`; `Failed` falls back to CPU Scatter uploads.
 - **Constants:** C# is the source; a test reads the `.slang` constants file and compares bit for bit.
 - **Scatter:** integer fixed-point placement and priority; masks read from the Surface Chunk tiles, never recomputed on the GPU.
 - **Design docs to change:** [procedural.md](../design/procedural.md) Building blocks ("Noise" bullet) to add the float twin, the grades and the constants file; [rendering.md](../design/rendering.md) (Scatter paragraph) to state that GPU Scatter reads CPU tiles and tree lists; [terrain.md](../design/terrain.md#noise) Precision paragraph to give the tolerance.
-- **Open:** whether to keep Vulkan's lavapipe-only coverage on fused ops; Slang version pinning for the `precise` fix; `DenormPreserve` support on target GPUs. All need a measurement.
+- **Open:** whether to keep Vulkan's lavapipe-only coverage on fused ops. The Slang and `DenormPreserve` questions are answered in section 7.
+
+## 7. Answers measured in M3 slice 2
+
+**Findings**
+- [V] The pinned native Slang is 2026.7 (its version string in `slang-compiler.dll`; `Directory.Packages.props` pins it on purpose). Issue 12198 was fixed by PR 12208 (merged 2026-09-23, commit `b1f63b2`), first released in v2026.18.3 (2026-09-25), not in 18.2. https://github.com/shader-slang/slang/pull/12208 , https://github.com/shader-slang/slang/releases/tag/v2026.18.3
+- [V] `slang.h`: `SlangFloatingPointMode` PRECISE = 2, compiler option `FloatingPointMode` = 43, `DenormalModeFp32` = 126 with `PRESERVE` = 1. There is no rounding-mode option. https://github.com/shader-slang/slang/blob/master/include/slang.h
+- [calc] Measured: Slang 2026.7 emits **no** `NoContraction` at all, with `FloatingPointMode` precise set on the target and as a compiler option: 2,164 of 2,164 float operations of the probe kernel were bare. So `-fp-mode precise` alone does not protect us on the pinned compiler.
+- [V] Lavapipe (Mesa `lvp_device.c`, main) reports `shaderDenormPreserveFloat32 = false`, `shaderRoundingModeRTEFloat32 = true`, `shaderSignedZeroInfNanPreserveFloat32 = true`. https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/gallium/frontends/lavapipe/lvp_device.c . The RTX 5090 (driver 617.14) also reports no `DenormPreserve` [calc], like the RTX 3080 Ti in `gpu-bitexact`.
+- [calc] RTX 5090, 4,096 probe points: hashes exact; the float twin differs in 70 of 28,672 float words (gradient 31, periodic gradient 38, warp 1). 66 have a zero or denormal on one side, and 4 are results of 1e-33 to 1e-38 from tiny inputs. So every difference is denormal flushing; no fused operation showed. A denormal *input* also flushes: `floor(-1.4e-45)` gave cell 0, not −1, which moved hash words until the probe stopped feeding denormal coordinates.
+- [calc] The same run against the `double` path, worst error as a share of the tolerance: gradient 19%, periodic gradient 19%, fBm 10%, ridged 9%, warp 19%, Worley 1.8e-7 absolute.
+- [V] The PCG3D repo's `pcg4d.hlsl` declares a `uint3` return, which drops the fourth word; ours returns all four. https://github.com/markjarzynski/PCG3D
+
+**For us**
+- `ShaderRequest.Floats` asks for precise floats; `SpirvFloats` then adds `NoContraction` to every float arithmetic result itself, and the audit test checks the SPIR-V. Drop the post-pass once the pin reaches 2026.18.3 and the audit passes without it.
+- Ask for `DenormPreserve` only where the device reports it, which neither target does, so the probe grades both by bits only when nothing flushes. A desktop GPU grades `Bounded`; lavapipe should grade `Exact`.
+- Keep the probe's points away from denormals, and never feed a Scatter hash a coordinate that could be denormal.
