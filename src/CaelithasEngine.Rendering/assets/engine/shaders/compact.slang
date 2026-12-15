@@ -15,11 +15,14 @@ struct CommandInfo
     uint bucket;
 };
 
-// The buckets go vertex kind, then fragment shader (solid, faded, masked), then sidedness (ViewPass.Buckets); a solid
-// command's fading instances draw in the faded bucket beside it, a masked one's in its own, as it always discards.
+// The mesh buckets go vertex kind, then fragment shader (solid, faded, masked), then sidedness (ViewPass.Buckets), and
+// the Impostor bucket follows them; a solid command's fading instances draw in the faded bucket beside it, a masked
+// one's and an Impostor's in their own, as their shaders always discard.
+static const uint MeshBuckets = 12;
+
 uint fadedBucket(uint bucket)
 {
-    return (bucket % 6) < 2 ? bucket + 2 : bucket;
+    return bucket < MeshBuckets && (bucket % 6) < 2 ? bucket + 2 : bucket;
 }
 
 [[vk::push_constant]] cbuffer Compact

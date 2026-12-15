@@ -28,8 +28,8 @@ internal sealed unsafe partial class ViewPass
 
     // Pipeline buckets: vertex kind, fragment shader and sidedness, bucket = kind * 6 + shading * 2 + doubleSided. Each
     // pair of buckets that differ only in sidedness shares a pipeline, which sets its cull mode per bucket. A command's
-    // bucket is Solid or Masked by its material; its fading instances draw in FadedBucket.
-    internal const int Buckets = 12;
+    // bucket is Solid or Masked by its material; its fading instances draw in FadedBucket. ImpostorBucket follows them.
+    internal const int Buckets = MeshBuckets + 1;
 
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
@@ -119,6 +119,8 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordCullInto(in PassContext pass)
     {
+        // A bake's next rows first, outside any View's work.
+        _baker!.Record(pass.Commands, pass.Slot);
         _culledViews = 0;
         _cullFrames++;
         RetireVisibility();
@@ -365,7 +367,8 @@ internal sealed unsafe partial class ViewPass
             }
 
             var submeshes = mesh.SubmeshCount;
-            var needed = commands + (mesh.DetailLevels.Length * submeshes) + 1;
+            var impostorWord = ImpostorWord(mesh);
+            var needed = commands + (mesh.DetailLevels.Length * submeshes) + 2;
             if (_commandTemplate.Length < needed)
             {
                 Array.Resize(ref _commandTemplate, needed * 2);
@@ -402,6 +405,22 @@ internal sealed unsafe partial class ViewPass
                     visible += _rowInstances[r];
                 }
             }
+
+            // The Impostor: past the levels, the card with the atlases' material.
+            if (impostorWord != 0)
+            {
+                var card = _card.Placement;
+                _bucketCommands[ImpostorBucket] += 2;
+                _commandInfo[commands] = new CommandInfo((uint)_materials.RowOf(mesh.Impostor!.Material!), ImpostorBucket);
+                _commandTemplate[commands++] = new DrawCommand
+                {
+                    IndexCount = (uint)_card.IndexCount,
+                    FirstIndex = (uint)((card.Start + _card.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint))),
+                    VertexOffset = (int)card.Start,
+                    FirstInstance = (uint)visible,
+                };
+                visible += _rowInstances[r];
+            }
         }
 
         if (commands > 0)
@@ -431,10 +450,15 @@ internal sealed unsafe partial class ViewPass
 
             var source = rows[drawn]!;
             var levels = source.DetailLevels;
-            var heights = new float4(Height(levels, 0), Height(levels, 1), Height(levels, 2), Height(levels, 3));
+            // A mesh whose Impostor is not ready draws its last level at every size meanwhile.
+            var impostor = ImpostorWord(source);
+            var last = impostor == 0 && source.Impostor is not null ? levels.Length - 1 : InstanceCull.MaxLevels;
+            var heights = new float4(Height(levels, 0, last), Height(levels, 1, last), Height(levels, 2, last), Height(levels, 3, last));
+
             _meshRows[r] = new MeshRow
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
+                Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere,
             };
         }
 
@@ -694,13 +718,13 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
-    private static float Height(ReadOnlySpan<MeshDetailLevel> levels, int level) => level < levels.Length ? levels[level].SwitchScreenHeight : 0;
+    private static float Height(ReadOnlySpan<MeshDetailLevel> levels, int level, int last) => level < levels.Length && level != last ? levels[level].SwitchScreenHeight : 0;
 
     private static long Align16(long bytes) => (bytes + 15) & ~15L;
 
     // compact.slang's fadedBucket: a solid command's fading instances draw with the faded shader beside it; a masked
     // command's stay in its bucket, as its shader always discards.
-    internal static int FadedBucket(int bucket) => bucket % 6 < 2 ? bucket + 2 : bucket;
+    internal static int FadedBucket(int bucket) => bucket < MeshBuckets && bucket % 6 < 2 ? bucket + 2 : bucket;
 
     // cull.slang's push constants, cbuffer Cull.
     [StructLayout(LayoutKind.Sequential, Size = 112)]

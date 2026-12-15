@@ -99,7 +99,9 @@ internal readonly struct GroupView(in CameraRelative relative, float scale)
     private static float Dot(float4 row, float3 v) => (row.X * v.X) + (row.Y * v.Y) + (row.Z * v.Z);
 }
 
-// instances.slang's MeshRow: a mesh's bounds and Detail Levels.
+// instances.slang's MeshRow: a mesh's bounds and Detail Levels. Impostor is the word of its ready Impostor
+// (ImpostorFrames.Word), which draws past the mesh levels with one command after theirs; 0 while it has none.
+// ImpostorSphere is its frames' and card's sphere, Level 0's, tighter than Sphere.
 [StructLayout(LayoutKind.Sequential)]
 internal struct MeshRow
 {
@@ -108,7 +110,8 @@ internal struct MeshRow
     public uint FirstCommand;
     public uint Levels;
     public uint Submeshes;
-    public uint Pad1;
+    public uint Impostor;
+    public float4 ImpostorSphere;
 }
 
 // One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.
@@ -164,7 +167,8 @@ internal static class InstanceCull
     public const int FadeShift = 24;
     public const byte FadeCoarser = 128;
 
-    // cull.slang's pick: the Detail Level the instance draws in, its fade, and its sphere in view axes.
+    // cull.slang's pick: the Detail Level the instance draws in (mesh.Levels for its Impostor), its fade, and its sphere
+    // in view axes.
     [HotPath]
     public static CullPick Pick(in CullView view, in GroupView group, in InstanceRecord instance, in MeshRow mesh)
     {
@@ -205,7 +209,8 @@ internal static class InstanceCull
             }
         }
 
-        return new CullPick(-1, 0, v, radius);
+        // Smaller than the last mesh level's switch: the Impostor, if the mesh has one ready, at any size.
+        return new CullPick(mesh.Impostor != 0 ? (int)mesh.Levels : -1, 0, v, radius);
     }
 
     // mesh.slang's keeps: whether a pixel of an instance drawn with this fade shows.

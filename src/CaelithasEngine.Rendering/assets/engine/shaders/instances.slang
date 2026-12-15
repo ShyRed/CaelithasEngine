@@ -43,8 +43,10 @@ struct MeshRow
 {
     float4 sphere;       // xyz: centre, w: radius, in the mesh's axes, around every Detail Level
     float4 switchHeight; // level i draws while the sphere's height on screen, as a fraction of the screen's, is at least this
-    uint4 info;          // x: its first draw command, one per Detail Level and Submesh, level by level; y: its Detail
-                         // Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more
+    uint4 info;          // x: its first draw command, one per Detail Level and Submesh, level by level, then one for
+                         // its Impostor; y: its mesh Detail Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more;
+                         // w: its Impostor's word (impostor-frames.slang), 0 while it has none ready
+    float4 impostorSphere; // its Impostor's frames and card: xyz centre, w radius, around Level 0 only
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.
@@ -120,4 +122,18 @@ float3 unpackAlbedo(uint packed)
 float3 turn(GroupView g, float3 v)
 {
     return float3(dot(g.row0.xyz, v), dot(g.row1.xyz, v), dot(g.row2.xyz, v));
+}
+
+// The largest channel a pass writes into the FP16 Scene Target, as the Atmosphere's (docs/design/hdr-output.md): half
+// of 65504, so one more additive blend stays finite.
+static const float SceneLargest = 32768.0;
+
+// Light safe to store: NaN becomes 0, then the colour is scaled down to SceneLargest, keeping its hue. A smooth
+// surface's specular peak at grazing light can reach millions times the light's colour.
+float4 stored(float3 light)
+{
+    float3 v = float3(isnan(light.x) ? 0.0 : light.x, isnan(light.y) ? 0.0 : light.y, isnan(light.z) ? 0.0 : light.z);
+    v = clamp(v, float3(0.0), float3(3.0e38));
+    float brightest = max(v.x, max(v.y, v.z));
+    return float4(v * min(1.0, SceneLargest / max(brightest, 1e-30)), 1.0);
 }

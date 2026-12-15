@@ -8,7 +8,7 @@ namespace CaelithasEngine.Rendering.Tests.Views;
 // The cull's maths as the GPU runs it (InstanceCull, the CPU mirror of cull.slang) against a double-precision oracle of
 // the same tests: a sphere farther than its radius outside a frustum plane, or wholly nearer than the near plane, is
 // culled; otherwise it draws in the finest Detail Level whose switch height its height on screen reaches, fading into
-// the next across a band above that height. HiZ, the mirror of the pyramid and its occlusion test, is checked against
+// the next across a band above that height, and below the last switch in its Impostor if it has one ready. HiZ, the mirror of the pyramid and its occlusion test, is checked against
 // a ray-traced oracle, and the fade's dither against its promise that each pixel shows exactly one level.
 public sealed class InstanceCullTests
 {
@@ -28,12 +28,13 @@ public sealed class InstanceCullTests
         from distance in Gen.Double[-1, 4]
         from levels in Gen.Int[1, InstanceCull.MaxLevels]
         from heights in Gen.Float[0f, 1f].Array[InstanceCull.MaxLevels]
+        from impostor in Gen.Bool
         select new Scene(camera, Rotation.Normalize(new doubleQuat(turn[0], turn[1], turn[2], turn[3] + 1e-3)), fov, aspect,
             groupOffset, position, new doubleQuat(rotation[0], rotation[1], rotation[2], rotation[3] + 1e-3), scale, centre, radius,
-            Math.Pow(10, distance), levels, heights);
+            Math.Pow(10, distance), levels, heights, impostor);
 
     [Fact]
-    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_and_its_fade_by_height_on_screen_from_1_m_to_1e9_m()
+    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_its_fade_or_the_Impostor_by_height_on_screen_from_1_m_to_1e9_m()
     {
         Scenes.Sample(
             scene =>
@@ -61,6 +62,7 @@ public sealed class InstanceCullTests
                     Sphere = new float4(sphereCentre, scene.Radius),
                     SwitchHeight = Descending(scene.Heights),
                     Levels = (uint)scene.Levels,
+                    Impostor = scene.Impostor ? 0x10C0Cu : 0,
                 };
 
                 var actual = InstanceCull.Pick(cull, group, record, mesh);
@@ -137,7 +139,8 @@ public sealed class InstanceCullTests
             }
         }
 
-        return (-1, 0, margin);
+        // Below the last switch: the Impostor, past the mesh's levels, at any size.
+        return (mesh.Impostor != 0 ? (int)mesh.Levels : -1, 0, margin);
     }
 
     [Fact]
@@ -300,5 +303,5 @@ public sealed class InstanceCullTests
 
     private sealed record Scene(
         double3 Camera, doubleQuat Turn, double Fov, double Aspect, double3 GroupOffset, double3 Position, doubleQuat Rotation,
-        float Scale, double3 Centre, float Radius, double Distance, int Levels, float[] Heights);
+        float Scale, double3 Centre, float Radius, double Distance, int Levels, float[] Heights, bool Impostor);
 }

@@ -152,6 +152,40 @@
       "notes": "Split out of cull.slang; same sources and notes."
     },
     {
+      "path": "engine/shaders/impostor.slang",
+      "kind": "shader",
+      "title": "Impostor card: three-frame blend with one parallax step, relit by the Shading Preset",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "Follows Brucks's octahedral Impostors (frame blend by triangle weights, published 2018) and the slice 1a spike; method only, no code copied."
+    },
+    {
+      "path": "engine/shaders/impostor-frames.slang",
+      "kind": "shader",
+      "title": "Impostor frame encoding: hemi-octahedral and octahedral grids",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "Octahedral mapping after Praun and Hoppe 2003 and Cigolle et al. 2014; written from the papers' formulas, no code copied."
+    },
+    {
+      "path": "engine/shaders/impostor-bake.slang",
+      "kind": "shader",
+      "title": "Impostor bake raster: Level 0 into one row of frames",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/impostor-resolve.slang",
+      "kind": "shader",
+      "title": "Impostor bake resolve: 2 x 2 samples into atlas texels with coverage",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/terrain-cull.slang",
       "kind": "shader",
       "title": "Terrain Node cull: two-phase Hi-Z occlusion",

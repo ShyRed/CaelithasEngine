@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Universe;
@@ -182,6 +183,120 @@ public sealed unsafe class Mesh : IDisposable
         buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices));
     }
 
+    // A procedural mesh bundle: its Detail Levels one after another in one run of vertices and indices, each level's
+    // Submeshes drawn with the material their slot names, and its Impostor, if it asks for one, baked on first use.
+    // A run of levels that are the same object (a bush's far mesh is Levels 1 to 3) is one level, uploaded once and
+    // switching at the run's last height, so it is never drawn twice across a Fade Band.
+    internal Mesh(MeshBuffer buffer, MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(bundle);
+        if (kind is not (VertexKind.Static or VertexKind.Foliage))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A mesh's vertices are Static or Foliage.");
+        }
+
+        if (materials.IsEmpty)
+        {
+            throw new ArgumentException("A mesh bundle needs a material for each slot its Submeshes name.", nameof(materials));
+        }
+
+        foreach (var material in materials)
+        {
+            ArgumentNullException.ThrowIfNull(material, nameof(materials));
+        }
+
+        var bundleLevels = bundle.Levels;
+        var vertexCount = 0;
+        var indexCount = 0;
+        var levelCount = 0;
+        for (var l = 0; l < bundleLevels.Length; l++)
+        {
+            if (l > 0 && ReferenceEquals(bundleLevels[l], bundleLevels[l - 1]))
+            {
+                continue;
+            }
+
+            vertexCount += bundleLevels[l].Vertices.Length;
+            indexCount += bundleLevels[l].Indices.Length;
+            levelCount++;
+        }
+
+        var packed = new PackedVertex[vertexCount];
+        var indices = new uint[indexCount];
+        _levels = new MeshDetailLevel[levelCount];
+        _materials = materials.ToArray();
+        _draws = new (int, int)[levelCount * _materials.Length];
+        var firstVertex = 0;
+        var firstIndex = 0;
+        var unique = -1;
+        for (var l = 0; l < bundleLevels.Length; l++)
+        {
+            var level = bundleLevels[l];
+            if (l > 0 && ReferenceEquals(level, bundleLevels[l - 1]))
+            {
+                _levels[unique] = _levels[unique] with { SwitchScreenHeight = level.SwitchScreenHeight };
+                continue;
+            }
+
+            unique++;
+            foreach (var v in level.Vertices)
+            {
+                packed[firstVertex++] = new PackedVertex(
+                    new float3(v.Position.X, v.Position.Y, v.Position.Z), new float3(v.Normal.X, v.Normal.Y, v.Normal.Z),
+                    new float4(v.Tangent.X, v.Tangent.Y, v.Tangent.Z, v.Tangent.W), new float2(v.TexCoord0.X, v.TexCoord0.Y), v.Color);
+            }
+
+            var levelVertices = level.Vertices.Length;
+            var baseVertex = (uint)(firstVertex - levelVertices);
+            var levelIndices = level.Indices;
+            for (var i = 0; i < levelIndices.Length; i++)
+            {
+                indices[firstIndex + i] = levelIndices[i] + baseVertex;
+            }
+
+            foreach (var submesh in level.Submeshes)
+            {
+                if (submesh.Material >= (uint)_materials.Length)
+                {
+                    throw new ArgumentException(
+                        $"Level {l} has a Submesh in material slot {submesh.Material}, but {_materials.Length} materials were given.", nameof(materials));
+                }
+
+                ref var draw = ref _draws[(unique * _materials.Length) + (int)submesh.Material];
+                if (draw.Count != 0)
+                {
+                    throw new ArgumentException($"Level {l} has two Submeshes in material slot {submesh.Material}.", nameof(bundle));
+                }
+
+                draw = (firstIndex + (int)submesh.FirstIndex, (int)submesh.IndexCount);
+            }
+
+            _levels[unique] = new MeshDetailLevel(firstIndex, levelIndices.Length, level.SwitchScreenHeight);
+            firstIndex += levelIndices.Length;
+        }
+
+        if (bundle.Impostor is { } request)
+        {
+            if (!Bakeable(request))
+            {
+                throw new ArgumentException(
+                    $"The renderer bakes Impostors of 2 to {ImpostorFrames.MaxViews} views a side in a square atlas of 64 to 8192 texels, a power of two, " +
+                    $"with at least 4 texels a view and albedo with coverage and normal with depth, not {request}.",
+                    nameof(bundle));
+            }
+
+            Impostor = new MeshImpostor(request, bundleLevels[0]);
+        }
+
+        Name = default;
+        VertexKind = kind;
+        VertexCount = vertexCount;
+        IndexCount = indexCount;
+        Sphere = new float4(bundle.Sphere.X, bundle.Sphere.Y, bundle.Sphere.Z, bundle.Sphere.W);
+        _buffer = buffer;
+        buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices.AsSpan()));
+    }
+
     // A cooked mesh, loaded on a Streaming worker: not resident until GpuStreaming uploads data, its vertices then its
     // indices, and the mesh buffer takes it.
     // One Detail Level of one or more Submeshes, each drawn with Material.Default until the main thread resolves the
@@ -232,6 +347,9 @@ public sealed unsafe class Mesh : IDisposable
     internal (int First, int Count) Draw(int level, int submesh) => _draws[(level * _materials.Length) + submesh];
 
     internal Material[] MaterialSlots => _materials;
+
+    // Its Impostor, for a mesh bundle that asked for one: baked on first use, drawn past its last level once ready.
+    internal MeshImpostor? Impostor { get; }
 
     // A loaded mesh's glTF materials, until the main thread made Materials of them.
     internal CookedMaterials? Cooked;
@@ -331,6 +449,16 @@ public sealed unsafe class Mesh : IDisposable
         }
 
         return levels.ToArray();
+    }
+
+    // Whether the renderer bakes this request: views a side that the mesh row's word holds, a power-of-two atlas with
+    // at least 4 texels a view, and the two channels its shaders read.
+    private static bool Bakeable(in ImpostorRequest request)
+    {
+        const ImpostorChannels Needed = ImpostorChannels.AlbedoCoverage | ImpostorChannels.NormalDepth;
+        return request.Views is >= 2 and <= ImpostorFrames.MaxViews && request.AtlasSize is >= 64 and <= 8192 &&
+            System.Numerics.BitOperations.IsPow2(request.AtlasSize) && request.AtlasSize / request.Views >= 4 &&
+            (request.Channels & Needed) == Needed && Enum.IsDefined(request.Layout);
     }
 
     // The box's centre and the farthest vertex from it: looser than the tightest sphere, and the cull needs no more.

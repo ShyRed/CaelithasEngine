@@ -1,0 +1,187 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Procedural.Trees;
+using CaelithasEngine.Rendering.Materials;
+using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Tests.Screenshots;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
+using Microsoft.Extensions.Logging;
+
+namespace CaelithasEngine.Rendering.Tests.Views;
+
+// Gpu: a generated tree's Impostor on the real device (lavapipe under Xvfb in the nightly job), under synchronization
+// validation: baked from Level 0 with its materials, drawn past Level 3 at the switch distance, and kept in the Asset
+// Cache, where a bake on one GPU is the same atlas every time.
+[Trait("Category", "Gpu")]
+[Collection(SerialTests.Name)]
+public sealed class ImpostorTests : IDisposable
+{
+    private readonly RecordingLoggerProvider _log = new();
+
+    private string ValidationErrors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
+
+    public void Dispose() => _log.Dispose();
+
+    // Four turns of one tree just past its switch: Level 3 while the bake waits, then the Impostor, which draws without
+    // allocating. A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
+    [Fact]
+    public void Trees_at_the_switch_distance_match_their_goldens_in_Level_3_and_as_Impostors_and_drawing_Impostors_allocates_nothing()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder, "cache");
+        var renderer = host.Game.Rendering;
+        var mesh = Forest(renderer);
+        renderer.ViewPass!.Baker.Hold = true;
+        WaitForMaps(host, mesh);
+
+        var level3 = Shoot(host, folder, "impostor-trees-level-3");
+        Assert.NotEqual(ImpostorState.Ready, mesh.Impostor!.State);
+        renderer.ViewPass.Baker.Hold = false;
+        WaitForImpostor(host, mesh);
+        var impostor = Shoot(host, folder, "impostor-trees");
+        var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
+        Goldens.AssertMatches(level3, driver, "impostor-trees-level-3");
+        Goldens.AssertMatches(impostor, driver, "impostor-trees");
+
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        var bush = new BushGenerator().Generate(BushSpecies.Shrub(Seed.From(3)), new GenContext(new GenScratch(64 << 20))).Mesh;
+        var bushMesh = renderer.CreateMesh(bush, [Material.Default, Material.Default], VertexKind.Foliage);
+        Assert.Equal(
+            [new MeshDetailLevel(0, bush.Levels[0].Indices.Length, bush.Levels[0].SwitchScreenHeight),
+             new MeshDetailLevel(bush.Levels[0].Indices.Length, bush.Levels[3].Indices.Length, bush.Levels[3].SwitchScreenHeight)],
+            bushMesh.DetailLevels.ToArray());
+        Assert.Equal(bush.Levels[0].Indices.Length + bush.Levels[3].Indices.Length, bushMesh.IndexCount);
+        bushMesh.Dispose();
+    }
+
+    // Two bakes into two empty caches write the same bytes; a third Renderer on the first cache bakes nothing.
+    [Fact]
+    public void A_bake_is_the_same_atlas_every_time_on_one_GPU_and_a_cached_atlas_skips_the_bake()
+    {
+        using var folder = new TemporaryFolder();
+        var first = Bake(folder, "first");
+        var second = Bake(folder, "second");
+        Assert.Equal(1, first.Bakes);
+        Assert.Equal(1, second.Bakes);
+        Assert.Equal(first.Key, second.Key);
+        Assert.True(first.Atlas.AsSpan().SequenceEqual(second.Atlas), "Two bakes of one tree on one GPU differ.");
+
+        var cached = Bake(folder, "first");
+        Assert.Equal(0, cached.Bakes);
+    }
+
+    private (int Bakes, AssetCacheKey Key, byte[] Atlas) Bake(TemporaryFolder folder, string cache)
+    {
+        using var host = Start(folder, cache);
+        var renderer = host.Game.Rendering;
+        var mesh = Forest(renderer);
+        WaitForMaps(host, mesh);
+        WaitForImpostor(host, mesh);
+        var key = mesh.Impostor!.Key;
+        Assert.True(host.Game.Assets.Cache.TryRead(key, out var atlas), "The atlas is not in the Asset Cache.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        return (renderer.ViewPass!.Baker.GpuBakes, key, atlas);
+    }
+
+    private TestHost Start(TemporaryFolder folder, string cache)
+    {
+        var host = TestHost.Start(builder => builder
+            .ConfigureLogging(logging => logging.AddProvider(_log))
+            .UseClient()
+            .UsePlatform()
+            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine(cache) })
+            .UseRendering(new RenderingOptions
+            {
+                NoBrutalSplash = "Engine test, not distributed",
+                MainWindow = new WindowOptions { Title = nameof(ImpostorTests), Size = new int2(320, 320) },
+                Validation = true,
+            }));
+        host.Game.Rendering.Hdr = HdrMode.Sdr;
+        return host;
+    }
+
+    // A broadleaf tree, four times in a row and each turned a further 50 degrees, a little past the distance where its
+    // Impostor takes over, seen from slightly above.
+    private static Mesh Forest(Renderer renderer)
+    {
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
+        var context = new GenContext(new GenScratch(64 << 20));
+        var bundle = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context).Mesh;
+        var generator = new MaterialTextureGenerator();
+        var bark = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(3), 64), context), textureScale: new float2(1, 4));
+        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(3), 64), context);
+        var leaf = new Material
+        {
+            BaseColorTexture = renderer.CreateTexture(leafMaps.Albedo),
+            NormalTexture = renderer.CreateTexture(leafMaps.Normal),
+            AlphaMode = AlphaMode.Mask,
+            DoubleSided = true,
+        };
+        var mesh = renderer.CreateMesh(bundle, [bark, leaf], VertexKind.Foliage);
+
+        // Height on screen is projection.y * radius / distance: 5% under the switch, inside no fade band.
+        const double FieldOfView = 0.6;
+        var sphere = bundle.Sphere;
+        var switchHeight = bundle.Levels[^1].SwitchScreenHeight;
+        var distance = 1.05 * sphere.W / (Math.Tan(FieldOfView / 2) * switchHeight);
+        var pitch = 0.15;
+        renderer.AddView(new Camera
+        {
+            Position = new UniversePosition(frame, new double3(0, sphere.Y + (distance * Math.Sin(pitch)), distance * Math.Cos(pitch))),
+            Orientation = Rotation.About(double3.UnitX, -pitch),
+            VerticalFieldOfView = FieldOfView,
+        });
+        for (var i = 0; i < 4; i++)
+        {
+            var instance = renderer.AddMesh(mesh, new UniversePosition(frame, new double3((i - 1.5) * sphere.W * 2.1, 0, 0)));
+            instance.Rotation = Rotation.About(double3.UnitY, i * 50 * Math.PI / 180);
+        }
+
+        return mesh;
+    }
+
+    private static void WaitForMaps(TestHost host, Mesh mesh) => Eventually.Until(
+        () =>
+        {
+            host.Client.RunFrame();
+            return mesh.MaterialSlots.All(material => Whole(material.BaseColorTexture) && Whole(material.NormalTexture));
+        },
+        "every map at full detail");
+
+    private static bool Whole(MaterialTexture slot) => !slot.Exists || slot.Current is { ResidentLevel: 0 };
+
+    private static void WaitForImpostor(TestHost host, Mesh mesh) => Eventually.Until(
+        () =>
+        {
+            host.Client.RunFrame();
+            Assert.NotEqual(ImpostorState.Failed, mesh.Impostor!.State);
+            return mesh.Impostor.State == ImpostorState.Ready;
+        },
+        "the Impostor");
+
+    private static string Shoot(TestHost host, TemporaryFolder folder, string name)
+    {
+        // Two Frames first, so the cull has the state Prepare saw.
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        var path = folder.Combine("out", name + ".png");
+        var shot = host.Game.Rendering.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            name);
+        Assert.True(shot.IsWritten, shot.Failure);
+        return path;
+    }
+}

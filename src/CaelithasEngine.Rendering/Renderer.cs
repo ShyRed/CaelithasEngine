@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -72,6 +73,10 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader[] _meshShaders = null!;
+    private readonly CompiledShader[] _impostorShaders = null!;
+    private readonly CompiledShader _bakeShader = null!;
+    private readonly CompiledShader _resolveShader = null!;
+    private readonly AssetCache _cache = null!;
     private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
@@ -105,6 +110,9 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly List<Mesh> _meshes = [];
     private readonly StagingRing _ring = null!;
     private readonly Mesh _fallbackMesh = null!;
+
+    // The Impostor's card: four corners at (+-1, +-1, 0), turned and sized in its shader.
+    private readonly Mesh _cardMesh = null!;
     private readonly MeshBuffer _meshBuffer = null!;
     private readonly InstancePool _instances = null!;
     private readonly MaterialTable _materials = null!;
@@ -134,7 +142,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, .. ViewPass.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -149,7 +157,11 @@ public sealed unsafe partial class Renderer : IDisposable
         _compactShader = shaders[11];
         _hizShader = shaders[12];
         _terrainCullShader = shaders[13];
-        _meshShaders = [.. shaders.Skip(14)];
+        _bakeShader = shaders[14];
+        _resolveShader = shaders[15];
+        _meshShaders = [.. shaders.Skip(16).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length)];
+        _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -184,6 +196,11 @@ public sealed unsafe partial class Renderer : IDisposable
             cleanup.Add(_materials);
             _fallbackMesh = CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices());
             cleanup.Add(_fallbackMesh);
+            _cardMesh = CreateMesh(
+                [new MeshVertex(new float3(-1, -1, 0), new float3(0, 0, 1)), new MeshVertex(new float3(1, -1, 0), new float3(0, 0, 1)),
+                    new MeshVertex(new float3(1, 1, 0), new float3(0, 0, 1)), new MeshVertex(new float3(-1, 1, 0), new float3(0, 0, 1))],
+                [0, 1, 2, 0, 2, 3]);
+            cleanup.Add(_cardMesh);
             var checker = TextureLoader.Checker();
             Streaming.Arrive(checker);
             assets.AddLoader(new TextureLoader(Streaming, checker));
@@ -556,7 +573,8 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(
-            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
+            new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger));
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -735,6 +753,36 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var mesh = new Mesh(_meshBuffer, vertices, indices, levels, material, kind);
+        _meshes.RemoveAll(static m => m.IsDisposed);
+        _meshes.Add(mesh);
+        return mesh;
+    }
+
+    /// <summary>
+    /// Puts a procedural mesh bundle on the GPU: its four Detail Levels, each Submesh drawn with the material its slot
+    /// names, and its Impostor past Level 3 if it asks for one.
+    /// </summary>
+    /// <remarks>
+    /// The Impostor bakes on the GPU the first time a View draws the mesh, once its Level 0 materials' textures are on
+    /// the GPU in full, a row of views per Frame, and is kept in the Asset Cache; until it is ready, Level 3 draws at
+    /// every size (docs/design/impostors.md).
+    /// </remarks>
+    /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
+    /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
+    /// <param name="kind">What the vertices' colour word holds: <see cref="VertexKind.Foliage"/> for a tree's wind words.</param>
+    /// <returns>The mesh. Dispose of it when nothing draws it any more; the renderer disposes of what is left.</returns>
+    /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An unknown kind.</exception>
+    /// <example>
+    /// <code>
+    /// var tree = TreeGenerator.Generate(recipe);
+    /// var mesh = renderer.CreateMesh(tree, [bark, leaves], VertexKind.Foliage);
+    /// </code>
+    /// </example>
+    public Mesh CreateMesh(MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind = VertexKind.Static)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var mesh = new Mesh(_meshBuffer, bundle, materials, kind);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
         return mesh;
