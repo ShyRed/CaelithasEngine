@@ -69,6 +69,20 @@ public readonly struct CameraView
         Projection = new float4((float)(focal / aspect), (float)focal, (float)camera.Near, 0);
     }
 
+    // A camera with given axes and projection terms, such as a shadow cascade's: orthographic, looking down its −Z.
+    internal CameraView(FrameId frame, double3 origin, double3 axisX, double3 axisY, double3 axisZ, float4 projection)
+    {
+        Frame = frame;
+        Origin = origin;
+        _axisX = axisX;
+        _axisY = axisY;
+        _axisZ = axisZ;
+        ViewRow0 = Narrow(axisX);
+        ViewRow1 = Narrow(axisY);
+        ViewRow2 = Narrow(axisZ);
+        Projection = projection;
+    }
+
     /// <summary>The camera's Reference Frame: draws in other frames need the transform from theirs into this one.</summary>
     public FrameId Frame { get; }
 

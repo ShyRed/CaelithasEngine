@@ -289,6 +289,14 @@ _Avoid_: lighting model, BRDF (that is Photoreal's part of it), shader variant
 The Anime preset's dark line around a mesh: an inverted hull drawn behind each solid mesh, plus lines from the View's depth at creases and silhouettes, drawn right after that View.
 _Avoid_: stroke, ink, edge highlight
 
+**Shadow Cascade**:
+One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first.
+_Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, shadow level
+
+**Shadow Quality**:
+How many Shadow Cascades draw, their map size, reach and filter, and which Detail Level the nearest casts: Off, Minimal, Low, Medium or High, set in the rendering settings.
+_Avoid_: shadow preset (presets are Shading Presets), shadow detail
+
 **Material**:
 A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode and sidedness. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
 _Avoid_: shader, surface (a Surface is a body's ground), material instance

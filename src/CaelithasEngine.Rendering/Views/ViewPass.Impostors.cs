@@ -20,7 +20,7 @@ internal sealed unsafe partial class ViewPass
 {
     // One per Shading Preset, by its Index: impostor.slang linked with the preset's module.
     public static readonly ImmutableArray<ShaderRequest> ImpostorShaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/impostor.slang", "impostorVertex", "impostorFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
+        new ShaderRequest("engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
 
     // The buckets of mesh commands, kind * 6 + shading * 2 + doubleSided; the Impostors' bucket follows them, fading
     // and not alike, since its one fragment shader dithers both its coverage and its fade.
@@ -46,8 +46,10 @@ internal sealed unsafe partial class ViewPass
         _card = parts.Card;
         ref var table = ref _device.PInvoke;
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(ImpostorPush) };
-        var setLayout = _materials.SetLayout;
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+        var setLayouts = stackalloc VkDescriptorSetLayout[2];
+        setLayouts[0] = _materials.SetLayout;
+        setLayouts[1] = _shadowMaps.SetLayout;
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(_device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _impostorLayout = layout;
@@ -80,9 +82,8 @@ internal sealed unsafe partial class ViewPass
         }
 
         ref var table = ref _device.PInvoke;
-        var set = _materials.Set(slot);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorPipelines[preset.Index]);
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorLayout, 0, 1, &set, 0, null);
+        BindReceiverSets(commands, _impostorLayout, slot);
         table.vkCmdSetCullMode.Invoke(commands, VkCullModeFlags.None);
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
         var start = _bucketStarts[ImpostorBucket];

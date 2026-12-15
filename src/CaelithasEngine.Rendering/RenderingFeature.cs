@@ -45,6 +45,10 @@ public sealed record RenderingSettings
     /// <summary>How far grass and other GPU Scatter Layers draw, and how fast they thin out. Defaults to <see cref="ScatterQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<ScatterQuality>))]
     public ScatterQuality Scatter { get; init; } = ScatterQuality.High;
+
+    /// <summary>How sharp and how far the sun's shadows draw. Defaults to <see cref="ShadowQuality.High"/>; the software renderer draws <see cref="ShadowQuality.Minimal"/> at most.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<ShadowQuality>))]
+    public ShadowQuality Shadows { get; init; } = ShadowQuality.High;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

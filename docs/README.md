@@ -27,6 +27,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime (split out of rendering.md and asset-streaming.md) |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
+| [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
 | [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs (split out of rendering.md) |
 | [design/impostors.md](design/impostors.md) | Baking an Impostor Atlas on the GPU from a Mesh Bundle, its schedule, cache key and finishing, the Impostor Detail Level in the cull, the card and its three-frame blend, lighting (split out of rendering.md) |
 | [design/shading-presets.md](design/shading-presets.md) | Shading Presets: the linked `ShadingModel`, Photoreal and Anime, inverted-hull outlines and the edge pass, the Anime tone curve, switching cost |

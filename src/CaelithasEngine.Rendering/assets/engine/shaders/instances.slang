@@ -2,8 +2,28 @@
 // instance path. InstanceCull is the CPU mirror of this maths, and its records mirror these structs byte for byte;
 // docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
 
+// One shadow cascade as a View's receivers read it (SunShadows.Receiver, ShadowCascadeConstants): a point in the
+// View's axes, camera-relative, goes to the cascade's light axes through the rows, whose w is the camera's offset from
+// the cascade's centre along that row's axis.
+struct ShadowCascade
+{
+    float4 rowX;
+    float4 rowY;
+    float4 rowZ;
+    float4 scales;       // x: 1 / half the map's side in metres; y: depth per metre; z: depth at the centre; w: the texel in metres
+};
+
+// The sun's shadows as a View's receivers read them (ShadowConstants); shadows.slang samples them.
+struct ShadowConstants
+{
+    float4 params;       // x: cascades, 0 for none; y: the map's side in texels; z: the filter's taps per side; w: the
+                         // normal offset in texels
+    ShadowCascade cascades[4];
+};
+
 // One View's constants for one Frame, in a per-frame-slot buffer reached by its device address. terrain.slang reads
-// the same block.
+// the same block. A shadow cascade's draws read one too (SunShadows.ViewOf): its rows are the light's axes and its
+// projection orthographic.
 struct ViewConstants
 {
     float4 view0;        // rows of the rotation-only view matrix: frame axes to view axes (xyz)
@@ -16,7 +36,20 @@ struct ViewConstants
     float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission
     float4 scatter;      // the GPU Scatter's thinning (ScatterQuality): x: the distance in metres it keeps every
                          // instance out to; y: the distance it keeps none past; z: the widest a far instance grows
+    float4 depth;        // clip z = x + y * z and clip w = z * z + w for view-space z: (near, 0, -1, 0) for a camera,
+                         // reversed-Z with an infinite far plane; (offset, scale, 0, 1) for a cascade, orthographic
+    float4 origin;       // xyz: added to a terrain's camera-relative point, in frame axes: 0 for a camera, the camera's
+                         // offset from the cascade's centre for a cascade, so terrain morphs as the camera sees it
+    ShadowConstants shadow;
 };
+
+// Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
+float4 clipFor(ViewConstants* view, float3 p)
+{
+    float4 projection = view->projection;
+    float4 depth = view->depth;
+    return float4(p.x * projection.x, -p.y * projection.y, depth.x + (depth.y * p.z), (depth.z * p.z) + depth.w);
+}
 
 // One instance, 32 bytes, in the instance pool (InstanceRecord). Written only when it changes.
 struct Instance

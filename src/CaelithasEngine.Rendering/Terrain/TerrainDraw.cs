@@ -41,6 +41,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkPipeline _fill;
     private readonly VkPipeline _wire;
     private readonly VkPipeline _textured;
+    private readonly VkPipeline _caster;
+    private readonly VkDescriptorSetLayout _shadowSetLayout;
     private readonly GpuStreaming _streaming;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -131,13 +133,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocateInfo, sets), "vkAllocateDescriptorSets");
         }
 
+        // Set 1: the sun's shadow maps, laid out as ViewPass's receivers have them (ShadowMaps).
+        _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
+        var setLayouts = stackalloc VkDescriptorSetLayout[2];
+        setLayouts[0] = setLayout;
+        setLayouts[1] = _shadowSetLayout;
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
         _fill = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "terrainFragment\0"u8, wire: false);
         _textured = CreatePipeline(cache, sceneFormat, depthFormat, "texturedVertex\0"u8, "texturedFragment\0"u8, wire: false);
+        _caster = CreateCaster(cache);
         if ((gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
         {
             _wire = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "wireFragment\0"u8, wire: true);
@@ -308,12 +316,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         RecordEarly(commands, slot, ring, pyramid);
     }
 
-    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw. The
-    // wireframe Debug View draws both phases' lines after the late fill, which would otherwise cover early lines.
+    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw, lit through
+    // the shadow maps' set. The wireframe Debug View draws both phases' lines after the late fill, which would
+    // otherwise cover early lines.
     [HotPath]
-    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, bool late)
+    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late)
     {
         ref var table = ref _device.PInvoke;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &shadows, 0, null);
         var work = _works[slot];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
         var wire = false;
@@ -360,6 +370,40 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // What the sun's far cascades redraw for (ViewPass.ContentStamp): the first View's selection, by its Nodes.
+    public long ShadowStamp => _recordCount;
+
+    // Inside a shadow cascade's rendering scope: every terrain's Nodes the first View selected, culled by no View, as
+    // depth only. viewConstants is the cascade's, whose origin moves the first View's camera-relative Nodes to its
+    // centre. Upload wrote the records this Frame, in the cull pass.
+    [HotPath]
+    public void DrawShadow(VkCommandBuffer commands, int slot, ulong viewConstants)
+    {
+        if (_recordCount == 0 || _content.Views.Count == 0)
+        {
+            return;
+        }
+
+        ref var table = ref _device.PInvoke;
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _caster);
+        table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
+        var ring = _rings[slot].Address;
+        for (var t = 0; t < _terrains; t++)
+        {
+            var batch = _batches[t];
+            if (batch.Count == 0)
+            {
+                continue;
+            }
+
+            var constants = batch.Constants;
+            constants.Nodes = ring + (ulong)(batch.First * sizeof(NodeRecord));
+            constants.View = viewConstants;
+            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
+            table.vkCmdDrawIndexed.Invoke(commands, IndexCount, batch.Count, 0, 0, 0);
+        }
+    }
+
     // One batch's draw in one phase: its run of the phase's visible records, as many as the cull counted. The count
     // is the command's own instance count, at most one draw: an empty phase draws nothing. A plain
     // vkCmdDrawIndexedIndirect right after the instances' vkCmdDrawIndexedIndirectCount drew nothing on Mesa 26.2.4's
@@ -399,10 +443,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         table.vkDestroyPipeline.Invoke(_device.Handle, _textured, null);
+        table.vkDestroyPipeline.Invoke(_device.Handle, _caster, null);
         table.vkDestroyPipeline.Invoke(_device.Handle, _fill, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorPool.Invoke(_device.Handle, _setPool, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _setLayout, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
         table.vkDestroySampler.Invoke(_device.Handle, _sampler, null);
         table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
@@ -654,6 +700,17 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             VkPipeline pipeline;
             GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
             return pipeline;
+        }
+    }
+
+    // The shadow caster: terrainVertex alone, depth only, as ViewPass's casters (ViewPass.CreateDepthOnlyPipeline).
+    private VkPipeline CreateCaster(VkPipelineCache cache)
+    {
+        fixed (byte* vertex = "terrainVertex\0"u8)
+        {
+            var stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
+            var vertexInput = new VkPipelineVertexInputStateCreateInfo();
+            return ViewPass.CreateDepthOnlyPipeline(_device, cache, _layout, &stage, 1, &vertexInput);
         }
     }
 

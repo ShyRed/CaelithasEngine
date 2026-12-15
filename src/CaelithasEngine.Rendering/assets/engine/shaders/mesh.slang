@@ -5,6 +5,7 @@
 
 #include "instances.slang"
 #include "materials.slang"
+#include "shadows.slang"
 import shading;
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module (photoreal.slang,
@@ -55,8 +56,7 @@ struct MeshOut
 
 float4 clipOf(float3 p)
 {
-    float4 projection = view->projection;
-    return float4(p.x * projection.x, -p.y * projection.y, projection.z, -p.z);
+    return clipFor(view, p);
 }
 
 float3 toView(float3 p)
@@ -188,7 +188,8 @@ float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool 
     LightSample light;
     light.toLight = view->toLight.xyz;
     light.color = view->light.rgb;
-    light.visibility = ShadingModel.shadow(1.0, s);
+    float3 geometric = normalize(input.normal) * (front ? 1.0 : -1.0);
+    light.visibility = ShadingModel.shadow(sunLight(view->shadow, input.viewPosition, geometric), s);
     return ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg) + s.emitted;
 }
 
@@ -256,6 +257,21 @@ float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Targe
     }
 
     return stored(shade(m, input, uv, baseColor.rgb, front));
+}
+
+// A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's own fragment shader tests it, so its
+// shadow has the holes its surface has. Solid casters draw with no fragment shader at all.
+[shader("fragment")]
+void shadowFragmentMasked(MeshOut input)
+{
+    MaterialRecord m = materials[input.material];
+    float2 uv = input.uv * unpackHalf2(m.textureScale);
+    float4 baseColor = baseColorOf(m, input, uv);
+    float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
+    if (coverage <= ditherAt(input.position.xy))
+    {
+        discard;
+    }
 }
 
 // The sky fill: a full-screen triangle at clip z = 0, drawn last with GREATER_OR_EQUAL and depth writes off, so it

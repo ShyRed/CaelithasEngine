@@ -7,6 +7,7 @@
 #include "instances.slang"
 #include "materials.slang"
 #include "impostor-frames.slang"
+#include "shadows.slang"
 import shading;
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module, as mesh.slang.
@@ -49,6 +50,7 @@ struct CardOut
     nointerpolation float3 axisZ : AXISZ;
     nointerpolation float4 sphere : SPHERE;      // w: the radius; xyz: views per side, atlas side, cell side
     nointerpolation float3 tint : TINT;          // the instance's albedo
+    nointerpolation float scale : SCALE;         // metres in the View per unit of the mesh
     nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
 };
@@ -70,6 +72,10 @@ float3 placed(Instance instance, GroupView g, float4 q, float3 local)
     return relative;
 }
 
+// How far back an orthographic View's eye stands, metres: far enough that the card's growth and the frames' rays
+// are those of a parallel view to within a few parts in ten thousand.
+static const float OrthographicEye = 10000.0;
+
 [shader("vertex")]
 CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
@@ -81,10 +87,12 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     float r = mesh.impostorSphere.w;
 
     // The camera in the mesh's axes, from the sphere's centre: the centre's offset from the camera turned back
-    // through the group (its rows are a rotation times its scale) and the instance.
+    // through the group (its rows are a rotation times its scale) and the instance. An orthographic View, a shadow
+    // cascade, looks from far back along its +Z, so every card faces the light and sees the sun's frames.
     float3 centre = placed(instance, g, q, mesh.impostorSphere.xyz);
     float groupScale = g.row0.w;
-    float3 inGroup = unturn(g, -centre) / (groupScale * groupScale);
+    float3 camera = view->depth.w != 0.0 ? view->view2.xyz * OrthographicEye : float3(0.0);
+    float3 inGroup = unturn(g, camera - centre) / (groupScale * groupScale);
     float3 eye = rotate(float4(-q.xyz, q.w), inGroup) / instance.scale;
     float distance = max(length(eye), 1e-6);
     float3 toEye = eye / distance;
@@ -124,8 +132,7 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     float2 c2 = base + float2(0.0, 1.0);
 
     CardOut output;
-    float4 projection = view->projection;
-    output.position = float4(viewPosition.x * projection.x, -viewPosition.y * projection.y, projection.z, -viewPosition.z);
+    output.position = clipFor(view, viewPosition);
     output.viewPosition = viewPosition;
     output.card = card;
     output.cardUv = input.corner.xy * (grow * 0.5);
@@ -141,6 +148,7 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     output.axisZ = normalize(toView(turn(g, rotate(q, float3(0.0, 0.0, 1.0)))));
     output.sphere = float4(views, side, floor(side / views), r);
     output.tint = unpackAlbedo(instance.albedo);
+    output.scale = instance.scale * groupScale;
     output.material = drawMaterials[draw];
     output.fade = entry.group >> FadeShift;
     return output;
@@ -186,10 +194,9 @@ float ditherAt(float2 pixel)
     return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 }
 
-[shader("fragment")]
-float4 impostorFragment(CardOut input) : SV_Target
+// The three frames' albedo with coverage and normal with depth at a card's pixel, blended by their weights.
+void sampleFrames(CardOut input, MaterialRecord m, out float4 albedo, out float4 normalDepth)
 {
-    MaterialRecord m = materials[input.material];
     uint albedoSlot = lowSlot(m.baseColorNormal);
     uint normalSlot = highSlot(m.baseColorNormal);
     float3 ray = normalize(input.card - input.eye);
@@ -198,15 +205,44 @@ float4 impostorFragment(CardOut input) : SV_Target
     float cellScale = input.sphere.z / input.sphere.y;
     float2 dx = ddx(input.cardUv) * cellScale;
     float2 dy = ddy(input.cardUv) * cellScale;
-    float4 albedo = float4(0.0);
-    float4 normalDepth = float4(0.0);
+    albedo = float4(0.0);
+    normalDepth = float4(0.0);
     sampleFrame(input.cells01.xy, input.frame0, input.weights.x, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
     sampleFrame(input.cells01.zw, input.frame1, input.weights.y, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
     sampleFrame(input.cell2, input.frame2, input.weights.z, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);
+}
 
-    // Coverage against one half, sharpened to a pixel and dithered as a masked material's.
+// Whether a card's pixel shows: coverage against one half, sharpened to a pixel and dithered as a masked material's,
+// and on its side of a Detail Level fade.
+bool covers(CardOut input, float4 albedo)
+{
     float coverage = saturate(((albedo.a - 0.5) / max(fwidth(albedo.a), 1e-4)) + 0.5);
-    if (coverage <= ditherAt(input.position.xy) || !keeps(uint2(input.position.xy), input.fade))
+    return coverage > ditherAt(input.position.xy) && keeps(uint2(input.position.xy), input.fade);
+}
+
+// A far tree's shadow in a cascade (ViewPass.Shadows): the card turned to the sun, cut out by the frames nearest the
+// sun's direction, at the card's depth through the sphere's centre.
+[shader("fragment")]
+void impostorShadowFragment(CardOut input)
+{
+    MaterialRecord m = materials[input.material];
+    float4 albedo;
+    float4 normalDepth;
+    sampleFrames(input, m, albedo, normalDepth);
+    if (!covers(input, albedo))
+    {
+        discard;
+    }
+}
+
+[shader("fragment")]
+float4 impostorFragment(CardOut input) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    float4 albedo;
+    float4 normalDepth;
+    sampleFrames(input, m, albedo, normalDepth);
+    if (!covers(input, albedo))
     {
         discard;
     }
@@ -228,6 +264,8 @@ float4 impostorFragment(CardOut input) : SV_Target
     LightSample light;
     light.toLight = view->toLight.xyz;
     light.color = view->light.rgb;
-    light.visibility = ShadingModel.shadow(1.0, s);
+    // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
+    float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));
+    light.visibility = ShadingModel.shadow(sunLight(view->shadow, surface, n), s);
     return stored(ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg));
 }

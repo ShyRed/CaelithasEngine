@@ -9,6 +9,14 @@
       "files": ["CaelithasEngine.Rendering/AgX-LICENSE.txt"]
     },
     {
+      "title": "Optimized PCF filter weights (MJP's Shadows sample, after The Witness)",
+      "licence": "MIT",
+      "copyright": "Copyright (c) 2016 MJP",
+      "source": "https://github.com/TheRealMJP/Shadows",
+      "packages": {},
+      "files": ["CaelithasEngine.Rendering/MJP-Shadows-LICENSE.txt"]
+    },
+    {
       "title": "Vulkan headers and registry",
       "licence": "Apache-2.0 AND CC-BY-4.0",
       "copyright": "Copyright 2015-2025 The Khronos Group Inc.",

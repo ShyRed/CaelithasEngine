@@ -38,7 +38,7 @@ Slice 14's model, split: `shade` is the direct GGX and Lambert term times the li
 | Highlight | Disc of `n·h` whose radius grows with roughness, lit side only; white 0.9 on dielectrics, base colour on metals | radius 0.08 to 0.45 rad; none past roughness 0.7 |
 | Rim | `1 − n·v` past 0.7, × `saturate(n·l + 0.25)`, in the light's colour | strength 0.35 |
 | Ambient | Albedo × ambient × occlusion | flat |
-| Shadow | `smoothstep(0.4, 0.6, visibility)` | until shadow maps, visibility is 1 |
+| Shadow | `smoothstep(0.4, 0.6, visibility)` | visibility from the sun's cascades ([sun-shadows.md](sun-shadows.md)) |
 
 The **threshold** is Arc System Works' per-vertex shadow threshold (Guilty Gear Xrd), read from a Static vertex's colour alpha: 1, the default, puts the terminator at `n·l = 0`; 0 keeps the vertex in shade. Foliage vertices use 1. The vertex alpha also multiplies a cut-out's alpha, as glTF says; there is no free vertex channel.
 
