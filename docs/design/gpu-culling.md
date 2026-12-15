@@ -1,6 +1,6 @@
 # GPU culling
 
-Status: built (M3 slices 11, 12 and 13) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md)
+Status: built (M3 slices 11, 12, 13 and 19) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md)
 
 How the Views pass culls, picks Detail Levels and hides what is behind other geometry, all on the GPU. Research: [gpu-driven-culling.md](../research/gpu-driven-culling.md), [two-pass-hi-z.md](../research/two-pass-hi-z.md).
 
@@ -17,7 +17,7 @@ How the Views pass culls, picks Detail Levels and hides what is behind other geo
 
 ## Records and phases
 
-Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last (instances that do not fade from the front of the command's run, those that fade from its back), and `compact.slang` emits only the new runs of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
+Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage, scatter), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last (instances that do not fade from the front of the command's run, those that fade from its back), and `compact.slang` emits only the new runs of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
 
 ## Pass order
 
@@ -28,7 +28,7 @@ Per View, inside the Views pass:
 3. `hiz-build`: pyramid 1 from the depth so far, when the View has solid instances or terrain.
 4. `cull-late`: every solid instance, then every terrain Node, against pyramid 1; rewrites the bits; draws what is visible and was not drawn early.
 5. `draw-late`: instances, then terrain Nodes.
-6. `hiz-build` and `cull-foliage`: foliage against pyramid 2, only when the View has foliage.
+6. `hiz-build` and `cull-foliage`: foliage, then the GPU Scatter's groups in the scatter mode, against pyramid 2, only when the View has either. The Scatter's slices follow every other group's, so each mode takes one range. The scatter mode keeps an instance while a hash of its position is below `min(1, r0 / d)` and `d < end` ([grass-rendering.md](../research/grass-rendering.md#2-density-and-fade-by-distance)), and grows its sphere by the widening; the vertex shader widens it and sinks it into the ground before the cull drops it, so nothing discards. Grass casts no shadow: a shadow mode leaves Scatter instances out.
 7. `draw-foliage`, then the sky.
 
 Every indirect draw in the Views pass is counted: `vkCmdDrawIndexedIndirectCount`, for a single command too, with its own `instanceCount` as the count and a maximum of 1. On Mesa 26.2.4's lavapipe, a plain `vkCmdDrawIndexedIndirect` recorded after a counted draw drew nothing. Its command (`indexCount`, `instanceCount`, firstIndex, vertexOffset and firstInstance 0) and its records read back right, the same records drawn with `vkCmdDrawIndexed` showed, and sync validation was clean. To check it again on a newer Mesa: switch `TerrainDraw.DrawPhase` back to the plain call and run `DawnRunTests` in the nightly. `morning-sunrise` then loses its ground, while `TerrainRenderingTests`, which draws no instances, still matches.
@@ -61,5 +61,5 @@ RTX 5090, 1M cubes in three Detail Levels over 2 km × 2 km and 4 m high, 10% of
 | Pyramid 2 | 0.019–0.020 | 0.024–0.025 |
 | `cull-foliage` and compaction | 0.013 | 0.012 |
 
-Cull plus both pyramids: about 0.1 ms at 1440p, against the 0.5 ms budget. A pyramid costs mostly its one dispatch and barrier per level, not its texels.
+Cull plus both pyramids: about 0.1 ms at 1440p, against the 0.5 ms budget. Grass (slice 19): 513,000 Clumps on 25 Nodes add 0.41 to 0.67 ms to the `views` pass, culled and drawn ([grass-rendering.md](../research/grass-rendering.md#design-and-results-slice-19)). A pyramid costs mostly its one dispatch and barrier per level, not its texels.
 
