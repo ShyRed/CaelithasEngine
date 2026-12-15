@@ -23,16 +23,30 @@ public sealed class ScatterTests
         new ScatterLayer("rocks", 2) { Density = 0.1, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
     ]);
 
+    // The forest with grass around it, which the renderer's GPU Scatter places and PlaceMirror mirrors.
+    private static readonly ScatterRecipe Meadow = Forest with
+    {
+        Layers = [.. Forest.Layers, new ScatterLayer("grass", 1.2) { Clearance = 0.6, MaxSlope = 45, Weights = [3, 1], Gpu = true }],
+    };
+
     // Patches of 3 × 3 Nodes: inside a face, across a face edge, and around a cube corner, where three faces meet.
     public static TheoryData<string> Patches => ["interior", "edge", "corner"];
 
+    // PlaceMirror places the GPU layer too, as the renderer does; Place leaves it empty and the CPU layers the same.
     [Theory]
     [MemberData(nameof(Patches))]
     public void Place_AnyPatch_KeepsSpacingClearanceAndAltitude(string patch)
     {
-        var scatter = Generate();
-        var placed = PlaceAll(scatter, Patch(patch), new ScatterGround());
-        var layers = Forest.Layers;
+        var scatter = new ScatterGenerator().Generate(Meadow, new GenContext(new GenScratch(0)));
+        var cpu = PlaceAll(scatter, Patch(patch), new ScatterGround());
+        var placed = PlaceAll(scatter, Patch(patch), new ScatterGround(), mirror: true);
+        var layers = Meadow.Layers;
+        Assert.Empty(cpu[^1]);
+        for (var a = 0; a < layers.Length - 1; a++)
+        {
+            Assert.Equal(cpu[a], placed[a]);
+        }
+
         for (var a = 0; a < layers.Length; a++)
         {
             Assert.True(placed[a].Count > 0, $"No {layers[a].Name} in the {patch} patch.");
@@ -123,22 +137,31 @@ public sealed class ScatterTests
         });
     }
 
+    // Also the GPU layer's mirror and its input for the renderer, written for every Node a camera passes.
     [Fact]
     public void Place_BuiltGround_AllocatesNothing()
     {
-        var scatter = Generate();
+        var scatter = new ScatterGenerator().Generate(Meadow, new GenContext(new GenScratch(0)));
         var ground = new ScatterGround();
         ground.Build(Ground, Centre("corner"));
         var chunk = new ScatterChunk(scatter);
+        var mirror = new ScatterChunk(scatter);
+        var input = new ScatterGpuInput();
         var count = 0;
+        var grass = 0;
 
         Allocations.AssertNone(() =>
         {
             scatter.Place(ground, chunk);
+            scatter.WriteGpuInput(ground, chunk, 3, input);
+            scatter.PlaceMirror(ground, mirror);
             count += chunk.Instances.Length;
+            grass += mirror.Layer(3).Length;
         }, runs: 20);
 
         Assert.True(count > 0);
+        Assert.True(grass > 0);
+        Assert.True(input.Capacity >= mirror.Layer(3).Length);
     }
 
     private static SurfaceScatter Generate() => new ScatterGenerator().Generate(Forest, new GenContext(new GenScratch(0)));
@@ -180,7 +203,7 @@ public sealed class ScatterTests
         return nodes;
     }
 
-    private static List<double3>[] PlaceAll(SurfaceScatter scatter, List<NodeId> nodes, ScatterGround ground)
+    private static List<double3>[] PlaceAll(SurfaceScatter scatter, List<NodeId> nodes, ScatterGround ground, bool mirror = false)
     {
         var chunk = new ScatterChunk(scatter);
         var placed = new List<double3>[scatter.Recipe.Layers.Length];
@@ -192,7 +215,15 @@ public sealed class ScatterTests
         foreach (var node in nodes)
         {
             ground.Build(Ground, node);
-            scatter.Place(ground, chunk);
+            if (mirror)
+            {
+                scatter.PlaceMirror(ground, chunk);
+            }
+            else
+            {
+                scatter.Place(ground, chunk);
+            }
+
             for (var layer = 0; layer < placed.Length; layer++)
             {
                 foreach (var instance in chunk.Layer(layer))

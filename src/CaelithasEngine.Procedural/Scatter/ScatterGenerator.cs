@@ -13,7 +13,8 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// are as large as they can be while its spacing stays within two of its smallest cells, so a candidate's neighbours
 /// lie within two cells along each axis. A layer whose instances a later layer keeps clear of is also placed in a halo
 /// around the Node, wide enough for that clearance and for the later layer's own halo; the halo and its neighbours must
-/// fit in the Nodes around, which bounds a clearance to about a Node's side.
+/// fit in the Nodes around, which bounds a clearance to about a Node's side. GPU layers (<see cref="ScatterLayer.Gpu"/>)
+/// come last and get no halo, since nothing keeps clear of them.
 /// </para>
 /// <para>
 /// The instances <see cref="SurfaceScatter.Place"/> writes are this Generator's output for its golden tests: a change
@@ -60,6 +61,11 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         for (var i = 0; i < layers.Length; i++)
         {
             Check(layers[i], i);
+            if (i > 0 && layers[i - 1].Gpu && !layers[i].Gpu)
+            {
+                throw new ArgumentOutOfRangeException(nameof(recipe), layers[i].Name, $"Layer '{layers[i].Name}' is placed on the CPU after a GPU layer; GPU layers come after every CPU layer.");
+            }
+
             for (var j = 0; j < i; j++)
             {
                 if (string.Equals(layers[i].Name, layers[j].Name, StringComparison.Ordinal))
@@ -91,11 +97,12 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         }
 
         // Halos, last layer first: an earlier layer's instances are needed within the clearance of every later layer's
-        // window, plus the cell the point falls in and one more for the scan's rounding.
+        // window, plus the cell the point falls in and one more for the scan's rounding. Nothing keeps clear of a GPU
+        // layer, so it has none.
         var halo = new int[layers.Length];
         for (var i = layers.Length - 2; i >= 0; i--)
         {
-            for (var j = i + 1; j < layers.Length; j++)
+            for (var j = i + 1; j < layers.Length && !layers[i].Gpu; j++)
             {
                 if (layers[j].Clearance > 0)
                 {
@@ -107,6 +114,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         }
 
         var plans = new SurfaceScatter.LayerPlan[layers.Length];
+        var cpuLayers = 0;
         for (var i = 0; i < layers.Length; i++)
         {
             var layer = layers[i];
@@ -117,7 +125,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
 
             // The corner square covers the spacing and every clearance this layer takes part in.
             var clearance = layer.Clearance;
-            for (var j = i + 1; j < layers.Length; j++)
+            for (var j = i + 1; j < layers.Length && !layer.Gpu; j++)
             {
                 clearance = Math.Max(clearance, layers[j].Clearance);
             }
@@ -125,10 +133,11 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             var corner = SurfaceScatter.Reach + 1 + (int)Math.Ceiling(clearance / (metres / cells[i]));
             var slope = layer.MaxSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MaxSlope * (Math.PI / 180));
             plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope);
+            cpuLayers += layer.Gpu ? 0 : 1;
         }
 
         context.ThrowIfCancelled();
-        return new SurfaceScatter(recipe, level, plans);
+        return new SurfaceScatter(recipe, level, plans, cpuLayers);
     }
 
     private static double Tan(double angle) => DetMath.Sin(angle) / DetMath.Cos(angle);
