@@ -1,6 +1,6 @@
 # M3 slices: Impostors, Scatter, light and the forest sample
 
-Status: 18 and 22 done; the rest planned · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md), except slice 22's, which stays below. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 18, 19 and 22 done; the rest planned · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md), except slice 22's, which stays below. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 18. Impostor baking and drawing
 
@@ -21,6 +21,8 @@ Status: 18 and 22 done; the rest planned · Slices 18 to 23 of the [M3 plan](m3-
 - Measured: 1b's pass bars on the engine's path; parity on lavapipe; the GPU cost of the grass at 1440p.
 - Depends on 1b, 2, 8, 10 and 11.
 - Research first: spike 1b's write-up; Ghost of Tsushima's grass (GDC 2021) for distance fades and clumping.
+
+**Result:** built; what it measured and how it deviated are in [m3-results-forest.md](m3-results-forest.md#19-gpu-scatter-and-grass).
 
 ### 20. Sun shadows
 

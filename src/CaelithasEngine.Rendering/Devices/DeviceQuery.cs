@@ -120,6 +120,7 @@ internal static unsafe class DeviceQuery
         Set(ref result, DeviceFeatures.MultiDrawIndirect, all.Features.MultiDrawIndirect);
         Set(ref result, DeviceFeatures.ShaderDrawParameters, v11.ShaderDrawParameters);
         Set(ref result, DeviceFeatures.SamplerAnisotropy, all.Features.SamplerAnisotropy);
+        Set(ref result, DeviceFeatures.ShaderInt64, all.Features.ShaderInt64);
         Set(ref result, DeviceFeatures.FillModeNonSolid, all.Features.FillModeNonSolid);
         Set(ref result, DeviceFeatures.Multiview, v11.Multiview);
         Set(ref result, DeviceFeatures.MemoryBudget, physical.SupportsExtension("VK_EXT_memory_budget"u8));

@@ -46,12 +46,13 @@ public sealed class SurfaceScatter
     private const int One = CubeLattice.One;
     private const float OneOver = 1f / One;
 
-    internal SurfaceScatter(in ScatterRecipe recipe, int level, LayerPlan[] layers)
+    internal SurfaceScatter(in ScatterRecipe recipe, int level, LayerPlan[] layers, int cpuLayers)
     {
         Recipe = recipe;
         Radius = recipe.Radius;
         Level = level;
         Layers = layers;
+        CpuLayers = cpuLayers;
     }
 
     /// <summary>The Recipe this Scatter was made from.</summary>
@@ -66,6 +67,9 @@ public sealed class SurfaceScatter
 
     internal LayerPlan[] Layers { get; }
 
+    /// <summary>The layers <see cref="Place"/> places: every layer before the first GPU layer.</summary>
+    public int CpuLayers { get; }
+
     /// <summary>Cells along a Node's side in one layer's lattice; one candidate each.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
     public int CellsPerNode(int layer)
@@ -74,7 +78,8 @@ public sealed class SurfaceScatter
         return Layers[layer].Cells;
     }
 
-    /// <summary>Places every layer on <paramref name="ground"/>'s centre Node into <paramref name="output"/>.</summary>
+    /// <summary>Places every CPU layer on <paramref name="ground"/>'s centre Node into <paramref name="output"/>; GPU
+    /// layers stay empty.</summary>
     /// <param name="ground">The ground around a Node at <see cref="Level"/>, built from a Surface of
     /// <see cref="Radius"/>.</param>
     /// <param name="output">A buffer made for this Scatter.</param>
@@ -82,7 +87,24 @@ public sealed class SurfaceScatter
     /// <exception cref="ArgumentException">The ground's Node is not at <see cref="Level"/> or its Surface's radius
     /// differs, or <paramref name="output"/> was made for another Scatter.</exception>
     [HotPath]
-    public void Place(ScatterGround ground, ScatterChunk output)
+    public void Place(ScatterGround ground, ScatterChunk output) => PlaceLayers(ground, output, CpuLayers);
+
+    /// <summary>
+    /// Places every layer, the GPU layers too, on the CPU: the mirror the GPU Scatter's parity probe compares with.
+    /// </summary>
+    /// <remarks>A GPU layer of grass may hold a hundred thousand candidates per Node, about 10 ms of one thread. The
+    /// first call grows <paramref name="output"/> for the GPU layers.</remarks>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">As for <see cref="Place"/>.</exception>
+    public void PlaceMirror(ScatterGround ground, ScatterChunk output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        output.GrowForGpuLayers();
+        PlaceLayers(ground, output, Layers.Length);
+    }
+
+    [HotPath]
+    private void PlaceLayers(ScatterGround ground, ScatterChunk output, int placed)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(output);
@@ -119,13 +141,181 @@ public sealed class SurfaceScatter
 
         for (var layer = 0; layer < Layers.Length; layer++)
         {
+            output.BeginLayer(layer);
+            if (layer >= placed)
+            {
+                continue;
+            }
+
             var plan = Layers[layer];
-            var window = output.Windows[layer];
+            var window = output.Windows[layer]!;
             Candidates(plan, layer, ground, slots, window, node);
             Survivors(plan, layer, slots, window);
             Instances(layer, output);
-            output.BeginLayer(layer);
             Emit(plan, layer, centre, window, output);
+        }
+    }
+
+    /// <summary>
+    /// Writes what the GPU Scatter needs to place GPU layer <paramref name="layer"/> on <paramref name="ground"/>'s
+    /// centre Node into <paramref name="input"/>.
+    /// </summary>
+    /// <param name="ground">The ground <paramref name="placed"/> was placed on.</param>
+    /// <param name="placed">The CPU layers' result for the same Node, from <see cref="Place"/>: the GPU layer keeps its
+    /// clearance from their instances.</param>
+    /// <param name="layer">A GPU layer's index in the Recipe.</param>
+    /// <param name="input">The buffer to fill.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not a GPU layer.</exception>
+    /// <exception cref="ArgumentException"><paramref name="placed"/> was made for another Scatter or placed on another
+    /// Node.</exception>
+    [HotPath]
+    public void WriteGpuInput(ScatterGround ground, ScatterChunk placed, int layer, ScatterGpuInput input)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(placed);
+        ArgumentNullException.ThrowIfNull(input);
+        if ((uint)layer >= (uint)Layers.Length || !Layers[layer].Gpu)
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer, "Expected a GPU layer's index.");
+        }
+
+        if (!ReferenceEquals(placed.Scatter, this) || placed.Node != ground.Node || ground.Surface is null)
+        {
+            throw new ArgumentException("Expected the CPU layers' result for the ground's Node, from this Scatter.", nameof(placed));
+        }
+
+        var plan = Layers[layer];
+        var node = ground.Node;
+        var slots = placed.Slots;
+        var earlier = plan.Clearance > 0 ? CpuLayers : 0;
+        var clearanceStart = ScatterGpuInput.SlotWords + (ScatterSlots.Count * ScatterGpuInput.SlotStride);
+        var windowStart = clearanceStart + (ScatterSlots.Count * earlier * ScatterGpuInput.ClearanceStride);
+        var words = windowStart + (4 * earlier);
+        for (var e = 0; e < earlier; e++)
+        {
+            words += 2 * Layers[e].Window * Layers[e].Window;
+        }
+
+        var w = input.Resize(words);
+        input.Node = node;
+        input.Layer = layer;
+        input.Origin = placed.Origin;
+        input.Up = placed.Up;
+        input.East = placed.East;
+        input.Capacity = plan.Cells * plan.Cells;
+        input.Variants = plan.VariantLimits.Length;
+        input.WindowCells = plan.Window * plan.Window;
+
+        w[0] = (uint)plan.Cells;
+        w[1] = (uint)plan.Origin;
+        w[2] = (uint)plan.Window;
+        w[3] = (uint)plan.Corner;
+        w[4] = (uint)plan.FaceCells;
+        w[5] = (uint)(plan.FaceCells >> 32);
+        w[6] = (uint)plan.Seed.Value;
+        w[7] = (uint)(plan.Seed.Value >> 32);
+        w[8] = BitConverter.SingleToUInt32Bits(plan.MinAltitude);
+        w[9] = BitConverter.SingleToUInt32Bits(plan.MaxAltitude);
+        w[10] = BitConverter.SingleToUInt32Bits(plan.SlopeLimit);
+        w[11] = BitConverter.SingleToUInt32Bits(plan.MinScale);
+        w[12] = BitConverter.SingleToUInt32Bits(plan.ScaleRange);
+        w[13] = BitConverter.SingleToUInt32Bits((float)SurfaceChunk.Quads / plan.Cells);
+        w[14] = (uint)plan.VariantLimits.Length;
+        w[15] = (uint)earlier;
+        w[16] = (uint)input.Capacity;
+        w[17] = (uint)clearanceStart;
+        w[18] = (uint)windowStart;
+        var limits = plan.VariantLimits;
+        for (var i = 0; i < limits.Length; i++)
+        {
+            w[ScatterGpuInput.VariantWords + i] = (uint)limits[i];
+        }
+
+        var cells = plan.Cells;
+        for (var slot = 0; slot < ScatterSlots.Count; slot++)
+        {
+            var at = ScatterGpuInput.SlotWords + (slot * ScatterGpuInput.SlotStride);
+            var heights = input.Heights.AsSpan(slot * ScatterGpuInput.ChunkSamples, ScatterGpuInput.ChunkSamples);
+            if (!slots.Present[slot])
+            {
+                heights.Clear();
+                continue;
+            }
+
+            ground.Chunk(slot)!.Heights.CopyTo(heights);
+
+            // The fold from three cells of the slot: its first, and one step along each axis.
+            var owner = slots.Node[slot];
+            long cx = ((slot % 3) - 1) * (long)cells;
+            long cy = ((slot / 3) - 1) * (long)cells;
+            var faceCells = plan.FaceCells;
+            CubeLattice.Fold(node.Face, ((long)node.X * cells) + cx, ((long)node.Y * cells) + cy, faceCells, out var face, out var x0, out var y0, out var frame);
+            CubeLattice.Fold(node.Face, ((long)node.X * cells) + cx + 1, ((long)node.Y * cells) + cy, faceCells, out _, out var x1, out var y1, out _);
+            CubeLattice.Fold(node.Face, ((long)node.X * cells) + cx, ((long)node.Y * cells) + cy + 1, faceCells, out _, out var x2, out var y2, out _);
+            var (a00, a10) = ((int)(x1 - x0), (int)(y1 - y0));
+            var (a01, a11) = ((int)(x2 - x0), (int)(y2 - y0));
+            var baseX = (long)owner.X * cells;
+            var baseY = (long)owner.Y * cells;
+            w[at] = 1;
+            w[at + 1] = (uint)face;
+            w[at + 2] = (uint)((a00 + 1) | ((a01 + 1) << 2) | ((a10 + 1) << 4) | ((a11 + 1) << 6));
+            w[at + 3] = (uint)(int)(x0 - baseX - (a00 * cx) - (a01 * cy));
+            w[at + 4] = (uint)(int)(y0 - baseY - (a10 * cx) - (a11 * cy));
+            w[at + 5] = (uint)baseX;
+            w[at + 6] = (uint)baseY;
+            w[at + 7] = (uint)frame;
+            var corners = 0u;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                corners |= CubeLattice.CornerOwner(face, (corner & 1) != 0, (corner & 2) != 0) != face ? 1u << corner : 0;
+            }
+
+            w[at + 8] = corners;
+            var index = (slot * slots.Layers) + layer;
+            w[at + 9] = (uint)slots.RadiusLimit[index];
+            w[at + 10] = (uint)(slots.RadiusLimit[index] >> 32);
+            w[at + 11] = (uint)slots.DensityLimit[index];
+            w[at + 12] = BitConverter.SingleToUInt32Bits(slots.SlopeS[index]);
+            w[at + 13] = BitConverter.SingleToUInt32Bits(slots.SlopeT[index]);
+            for (var e = 0; e < earlier; e++)
+            {
+                var c = clearanceStart + (((slot * earlier) + e) * ScatterGpuInput.ClearanceStride);
+                var bound = slots.ClearanceBound[(index * slots.Layers) + e];
+                var limit = (UInt128)slots.ClearanceLimit[(index * slots.Layers) + e];
+                w[c] = (uint)bound;
+                w[c + 1] = (uint)(bound >> 32);
+                w[c + 2] = (uint)limit;
+                w[c + 3] = (uint)(limit >> 32);
+                w[c + 4] = (uint)(limit >> 64);
+                w[c + 5] = (uint)(limit >> 96);
+            }
+        }
+
+        var data = windowStart + (4 * earlier);
+        for (var e = 0; e < earlier; e++)
+        {
+            var earlierPlan = Layers[e];
+            var window = placed.Windows[e]!;
+            var header = windowStart + (4 * e);
+            w[header] = (uint)earlierPlan.Cells;
+            w[header + 1] = (uint)earlierPlan.Origin;
+            w[header + 2] = (uint)window.Side;
+            w[header + 3] = (uint)data;
+            for (var i = 0; i < window.Side * window.Side; i++)
+            {
+                var instance = (window.Flags[i] & ScatterWindow.Instance) != 0;
+                w[data++] = instance ? (uint)window.U[i] : uint.MaxValue;
+                w[data++] = instance ? (uint)window.V[i] : uint.MaxValue;
+            }
+        }
+
+        var origin = placed.Origin;
+        var points = ground.Chunk(4)!.Points;
+        for (var i = 0; i < points.Length; i++)
+        {
+            var p = points[i] - origin;
+            input.Points[i] = new float3((float)p.X, (float)p.Y, (float)p.Z);
         }
     }
 
@@ -279,7 +469,7 @@ public sealed class SurfaceScatter
     private void Instances(int layer, ScatterChunk output)
     {
         var plan = Layers[layer];
-        var window = output.Windows[layer];
+        var window = output.Windows[layer]!;
         var slots = output.Slots;
         var side = window.Side;
         var lo = plan.Origin - plan.Halo;
@@ -300,9 +490,9 @@ public sealed class SurfaceScatter
                     var x = ((long)(wx - plan.Origin) * One) + window.U[w];
                     var y = ((long)(wy - plan.Origin) * One) + window.V[w];
                     var index = ((window.Slot[w] * slots.Layers) + layer) * slots.Layers;
-                    for (var earlier = 0; earlier < layer && clear; earlier++)
+                    for (var earlier = 0; earlier < layer && earlier < CpuLayers && clear; earlier++)
                     {
-                        clear = Clear(plan, Layers[earlier], output.Windows[earlier], x, y, slots.ClearanceBound[index + earlier], slots.ClearanceLimit[index + earlier]);
+                        clear = Clear(plan, Layers[earlier], output.Windows[earlier]!, x, y, slots.ClearanceBound[index + earlier], slots.ClearanceLimit[index + earlier]);
                     }
                 }
 
@@ -387,7 +577,7 @@ public sealed class SurfaceScatter
                 var variant = plan.Variant((int)(attributes >> 48));
                 var turn = (int)((attributes >> 38) & 0x3FF);
                 var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
-                output.Add(layer, new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale));
+                output.Add(layer, new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale), window.Key[w]);
             }
         }
     }
@@ -403,6 +593,7 @@ public sealed class SurfaceScatter
         public LayerPlan(ScatterLayer layer, Seed seed, int cells, int level, int halo, int corner, float tanSquared)
         {
             Seed = seed;
+            Gpu = layer.Gpu;
             Spacing = layer.Spacing;
             Density = layer.Density;
             Clearance = layer.Clearance;
@@ -435,6 +626,8 @@ public sealed class SurfaceScatter
         }
 
         public Seed Seed { get; }
+
+        public bool Gpu { get; }
 
         public double Spacing { get; }
 
@@ -520,6 +713,9 @@ public sealed class SurfaceScatter
             var height = h00 + (gs * tx) + (gt * ty);
             return height >= MinAltitude && height <= MaxAltitude && (gs * gs * slopeS) + (gt * gt * slopeT) <= SlopeLimit;
         }
+
+        /// <summary>The 16-bit roll each variant is picked below, cumulative by the weights.</summary>
+        public ReadOnlySpan<int> VariantLimits => _variantLimits;
 
         /// <summary>The variant a 16-bit roll picks by the weights.</summary>
         public int Variant(int roll)

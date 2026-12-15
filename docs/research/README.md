@@ -80,6 +80,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [gpu-driven-culling.md](gpu-driven-culling.md) | Two-pass Hi-Z as shipped, MIN reduction under reversed Z, indirect draw layout, Detail Level fades, culling terrain Nodes |
 | [gpu-noise.md](gpu-noise.md) | Integer hashes on both sides, float parity on GPUs, `NoContraction` in Slang, the parity probe and its tolerance |
 | [gpu-scatter.md](gpu-scatter.md) | GPU placement in shipped games, GPU-driven culling and compaction, indirect count draws, and the slice 1b spike's measurements |
+| [grass-rendering.md](grass-rendering.md) | GPU grass parity (int64, 128-bit limbs, `NoContraction`), density and fade by distance, vertex wind, a triangle cost estimate for 133,000 Clumps, and slice 19's design and measurements |
 | [impostor-baking.md](impostor-baking.md) | Run-time Impostor bake scheduling, per-cell dilation and mips, BC7 encoders and licences, blend and parallax details, PBR on the card, fade depth, far proxies |
 | [impostors.md](impostors.md) | Octahedral Impostors in Fortnite, SpeedTree and ProcThreeTree, Castaño's alpha mips, and the slice 1a spike's quality, ghosting, fade and cost measurements |
 | [material-generators.md](material-generators.md) | Texture graph ops, exact tiling, CPU against GPU graphs, run-time BC7 encoders and their licences, alpha coverage in mips |

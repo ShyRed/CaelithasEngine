@@ -186,6 +186,10 @@ _Avoid_: batch, cluster (a cluster is a group of triangles)
 The range of screen heights just above a Detail Level switch, 10% wide, where an instance draws in both levels with complementary dither, so the switch fades as the camera moves. It keeps no timer or state.
 _Avoid_: cross-fade (implies a timer), hysteresis, LOD blend
 
+**GPU Scatter**:
+The renderer's placement of a visual-only Scatter Layer, such as grass, Node by Node in compute and straight into the instance pool, from the same hash as the CPU Scatter. `SurfaceScatter.PlaceMirror` is its CPU twin, which tests check it against cell by cell. It never feeds gameplay, and the cull thins it by distance.
+_Avoid_: GPU grass (alone), procedural instancing
+
 **Hi-Z Pyramid**:
 A View's depth reduced to coarser levels, each texel the farthest depth of what it covers, that the cull tests bounding spheres against to skip instances and terrain Nodes hidden behind what is already drawn.
 _Avoid_: HZB (in prose; fine in code), depth mips, occlusion buffer
@@ -219,7 +223,7 @@ The rule-driven placement of many instances (trees, rocks, grass, creatures) ove
 _Avoid_: foliage painting, spawning (spawning creates live entities)
 
 **Scatter Layer**:
-One kind of Scatter, such as trees, bushes or rocks, with its own spacing, density, masks and variants. It keeps its clearance from every earlier layer's instances.
+One kind of Scatter, such as trees, bushes or rocks, with its own spacing, density, masks and variants. It keeps its clearance from every earlier layer's instances. A GPU layer (grass, flowers) comes after every CPU layer and is placed by the GPU Scatter.
 _Avoid_: pass, channel
 
 **Asset**:

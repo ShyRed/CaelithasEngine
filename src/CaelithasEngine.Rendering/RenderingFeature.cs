@@ -41,6 +41,10 @@ public sealed record RenderingSettings
 
     /// <summary>Whether colour fades into scotopic blue in the dark, as <see cref="Renderer.PostEffects"/> asks. True by default.</summary>
     public bool NightVision { get; init; } = true;
+
+    /// <summary>How far grass and other GPU Scatter Layers draw, and how fast they thin out. Defaults to <see cref="ScatterQuality.High"/>.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<ScatterQuality>))]
+    public ScatterQuality Scatter { get; init; } = ScatterQuality.High;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

@@ -437,6 +437,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         features.Features.MultiDrawIndirect = true;
         features.Features.DrawIndirectFirstInstance = true;
         features.Features.SamplerAnisotropy = true;
+        features.Features.ShaderInt64 = true;
         features.Features.TextureCompressionBC = (optional & DeviceFeatures.TextureCompressionBc) != 0;
         features.Features.ImageCubeArray = (optional & DeviceFeatures.ImageCubeArray) != 0;
         features.Features.FillModeNonSolid = (optional & DeviceFeatures.FillModeNonSolid) != 0;

@@ -64,16 +64,17 @@ public sealed partial class MaterialShaderTests : IDisposable
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
         var shaders = compiler.CompileAll(
-            [ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
+            [ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
         }
 
-        // CompactPush: eight addresses and the command count; CullPush: nine, the area, the planes and two counts,
+        // CompactPush: eight addresses and the command count; CullPush: nine, the area, the planes and three counts,
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
-        // vectors; its resolve: two addresses and four counts; ViewPass.DrawPush, per preset: seven device addresses,
+        // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
+        // for both entry points; ViewPass.DrawPush, per preset: seven device addresses,
         // and the Impostor's the same and the mesh table.
         Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
@@ -81,9 +82,10 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(32, shaders[3].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[4].Layout.PushConstantBytes);
         Assert.Equal(32, shaders[5].Layout.PushConstantBytes);
-        Assert.Equal(ShadingPreset.All.Length * 2, shaders.Count - 6);
-        Assert.All(shaders.Skip(6).Take(ShadingPreset.All.Length), shader => Assert.Equal(56, shader.Layout.PushConstantBytes));
-        Assert.All(shaders.Skip(6 + ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
+        Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
+        Assert.Equal(ShadingPreset.All.Length * 2, shaders.Count - 7);
+        Assert.All(shaders.Skip(7).Take(ShadingPreset.All.Length), shader => Assert.Equal(56, shader.Layout.PushConstantBytes));
+        Assert.All(shaders.Skip(7 + ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
     }
 
     private static string Read(string name)

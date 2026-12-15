@@ -135,6 +135,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/scatter.slang",
+      "kind": "shader",
+      "title": "GPU Scatter: Matern II thinning per Node, appending into the instance pool",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "The GPU twin of SurfaceScatter (CPU Scatter); hash-priority thinning after Matern 1986 and Wei 2008, SplitMix64 after Steele et al. 2014; written from the papers, no code copied."
+    },
+    {
       "path": "engine/shaders/hiz.slang",
       "kind": "shader",
       "title": "Hi-Z pyramid MIN reduction",

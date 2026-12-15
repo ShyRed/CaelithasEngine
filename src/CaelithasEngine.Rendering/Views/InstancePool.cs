@@ -9,39 +9,62 @@ namespace CaelithasEngine.Rendering.Views;
 
 // Instances that share a Reference Frame and an origin, such as a Zone's or a Surface Chunk's: uploaded together into
 // one run of the instance pool and culled per View under one camera-relative transform. Its records are fixed once
-// added. Owned by the main thread.
+// added. Owned by the main thread; ViewContent pools removed groups, so adding one allocates nothing once its rows fit.
 internal sealed class InstanceGroup
 {
-    internal InstanceGroup(UniversePosition origin, long start, int count, int[] meshRows, int[] meshCounts, int foliage)
-    {
-        Foliage = foliage;
-        Origin = origin;
-        Start = start;
-        Count = count;
-        MeshRows = meshRows;
-        MeshCounts = meshCounts;
-    }
+    private int[] _rows = new int[4];
+    private int[] _counts = new int[4];
 
     // Its frame and origin: its records' positions are from here, in the frame's axes.
-    public UniversePosition Origin { get; }
+    public UniversePosition Origin { get; private set; }
 
     // Its run in the instance pool.
-    public long Start { get; }
+    public long Start { get; private set; }
 
-    public int Count { get; }
+    public int Count { get; private set; }
 
     // The mesh rows its records name, and how many records name each.
-    public int[] MeshRows { get; }
+    public ReadOnlySpan<int> MeshRows => _rows.AsSpan(0, RowCount);
 
-    public int[] MeshCounts { get; }
+    public ReadOnlySpan<int> MeshCounts => _counts.AsSpan(0, RowCount);
+
+    public int RowCount { get; private set; }
 
     // How many of its records are foliage, which the cull draws after the Hi-Z pyramid is finished.
-    public int Foliage { get; }
+    public int Foliage { get; private set; }
+
+    // Whether the GPU Scatter placed it: its records carry FlagScatter, and the cull's scatter mode takes them.
+    public bool Scatter { get; private set; }
 
     // Whether every record reached the GPU: the cull skips it until then.
     public bool Uploaded { get; internal set; }
 
     internal bool Removed;
+
+    // Starts it afresh, with no rows.
+    internal void Reset(UniversePosition origin, long start, int count, int foliage, bool scatter)
+    {
+        Origin = origin;
+        Start = start;
+        Count = count;
+        Foliage = foliage;
+        Scatter = scatter;
+        RowCount = 0;
+        Uploaded = false;
+        Removed = false;
+    }
+
+    internal void AddRow(int row, int count)
+    {
+        if (RowCount == _rows.Length)
+        {
+            Array.Resize(ref _rows, RowCount * 2);
+            Array.Resize(ref _counts, RowCount * 2);
+        }
+
+        _rows[RowCount] = row;
+        _counts[RowCount++] = count;
+    }
 }
 
 // The instance pool: every instance's 32-byte record (InstanceRecord) in one device-local buffer that the cull and the
@@ -106,6 +129,18 @@ internal sealed unsafe class InstancePool : IDisposable
     {
         records.CopyTo(_mirror.AsSpan((int)group.Start, records.Length));
         _uploads.Add(new Upload(group, 0));
+    }
+
+    // Stops a removed group's upload at once, so its object can be reused.
+    public void Cancel(InstanceGroup group)
+    {
+        for (var i = _uploads.Count - 1; i >= 0; i--)
+        {
+            if (_uploads[i].Group == group)
+            {
+                _uploads.RemoveAt(i);
+            }
+        }
     }
 
     // At the start of a Frame's commands, before any pass.
@@ -175,10 +210,11 @@ internal sealed unsafe class InstancePool : IDisposable
 
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(staging.Memory, default, (Brutal.ByteSize)offset), "vmaFlushAllocation");
 
-        // After earlier Frames' reads of these slots and the growth copy, if any; then visible to the cull and draws.
+        // After earlier Frames' reads of these slots, the growth copy, if any, and the GPU Scatter's writes into slots
+        // freed since; then visible to the cull and draws.
         GpuArena.Barrier(
             _gpu.Device, commands, VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.CopyBit,
-            VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit);
+            VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageWriteBit, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit);
         fixed (VkBufferCopy* regions = _regions)
         {
             _gpu.Device.PInvoke.vkCmdCopyBuffer.Invoke(commands, staging.Buffer, _arena.Buffer, count, regions);

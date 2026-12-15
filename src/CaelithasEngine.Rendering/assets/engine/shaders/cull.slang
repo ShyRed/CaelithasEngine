@@ -15,12 +15,16 @@
 // What the cull tests (CullMode). Early: frustum and Detail Level for solid instances that were visible last Frame,
 // with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
 // the early draws; it rewrites each one's visibility bit and draws those visible now that early did not. Foliage:
-// alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. The Impostor needs
-// no mode of its own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. A shadow
-// cascade's mode comes later.
+// alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. Scatter: the GPU
+// Scatter's instances alone, in the foliage phase after the foliage cull, against the same pyramid, thinned by their
+// root's distance as mesh.slang shapes them (scatterDensity); they keep no visibility bit, as there are many and each
+// is small. The Impostor needs no mode of its
+// own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. A shadow cascade's mode
+// comes later, and leaves Scatter instances out: grass casts no shadow.
 static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 static const uint ModeFoliage = 2;
+static const uint ModeScatter = 3;
 [[vk::constant_id(0)]] const uint Mode = ModeEarly;
 
 // 64 threads, each taking up to four instances of one slice of a group. Slices past the 65,535 workgroups one row of
@@ -56,8 +60,9 @@ struct Slice
     uint2 area;            // the View's size in pixels
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled
-    uint sliceCount;
+    uint sliceCount;       // the end of this dispatch's slices
     uint levels;           // the pyramid's levels for this View's area
+    uint firstSlice;       // the first of this dispatch's slices: the Scatter groups' slices follow everyone else's
 };
 
 // What the cull picks for one instance (InstanceCull.Pick).
@@ -71,8 +76,9 @@ struct Pick
 
 // The Detail Level an instance draws in, or -1 when it draws in none: outside the frustum, or smaller on screen than
 // its mesh's last level's switch height with no Impostor to draw, which is the level past the mesh levels. Inside the
-// band above a switch it also draws in the next level, if any, the Impostor too.
-Pick pick(Instance instance, MeshRow mesh, GroupView group)
+// band above a switch it also draws in the next level, if any, the Impostor too. The frustum tests the sphere grown by
+// grow, for a Scatter instance widened and swayed past its mesh's bounds; the Detail Level uses the mesh's.
+Pick pick(Instance instance, MeshRow mesh, GroupView group, float grow)
 {
     float4 q = unpackRotation(instance.rotation);
     float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
@@ -80,7 +86,7 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group)
     Pick result;
     result.level = -1;
     result.fade = 0;
-    result.radius = mesh.sphere.w * instance.scale * group.row0.w;
+    result.radius = mesh.sphere.w * instance.scale * group.row0.w * grow;
     float radius = result.radius;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
     result.centre = v;
@@ -97,7 +103,7 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group)
 
     // Height on screen h = f r / d, as a fraction of the screen's; level i draws while h >= its switch height, tested
     // squared so there is no root or division outside a fade band.
-    float focal = view->projection.y * radius;
+    float focal = view->projection.y * (radius / grow);
     float near2 = focal * focal;
     float distance2 = dot(relative, relative);
     uint levels = mesh.info.y;
@@ -163,7 +169,7 @@ void append(uint command, uint slot, uint group, uint fade)
 [numthreads(GroupSize, 1, 1)]
 void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
 {
-    uint index = (workgroup.y * SliceRow) + workgroup.x;
+    uint index = firstSlice + (workgroup.y * SliceRow) + workgroup.x;
     if (index >= sliceCount)
     {
         return;
@@ -182,15 +188,30 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
         uint slot = slice.first + local;
         Instance instance = instances[slot];
         bool foliage = (instance.mesh & FlagFoliage) != 0;
-        if (foliage != (Mode == ModeFoliage))
+        bool scatter = (instance.mesh & FlagScatter) != 0;
+        if (scatter != (Mode == ModeScatter) || (!scatter && foliage != (Mode == ModeFoliage)))
         {
             continue;
         }
 
         MeshRow mesh = meshes[instance.mesh & IndexMask];
-        Pick picked = pick(instance, mesh, group);
+        float grow = 1.0;
+        float roll = 0.0;
+        if (Mode == ModeScatter)
+        {
+            // Widened as it thins (scatterShape).
+            roll = scatterRoll(instance);
+            grow = view->scatter.z;
+        }
+
+        Pick picked = pick(instance, mesh, group, grow);
         bool draws = picked.level >= 0;
-        if (Mode == ModeEarly)
+        if (Mode == ModeScatter)
+        {
+            precise float3 root = (group.high.xyz + turn(group, instance.position)) + group.low.xyz;
+            draws = draws && roll < scatterDensity(view->scatter, length(root)) && !occluded(picked.centre, picked.radius);
+        }
+        else if (Mode == ModeEarly)
         {
             uint word = visibility[slot >> 5];
             draws = draws && (word & (1u << (slot & 31))) != 0;

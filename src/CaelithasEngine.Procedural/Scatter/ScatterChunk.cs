@@ -8,12 +8,14 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// caller owns it and reuses it for many Nodes, so placing allocates nothing.
 /// </summary>
 /// <remarks>
-/// Made for one <see cref="SurfaceScatter"/>, whose layers size it: room for one instance per cell of the Node, and the
-/// working space for the candidates around it. <see cref="SurfaceScatter.Place"/> writes every field.
+/// Made for one <see cref="SurfaceScatter"/>, whose CPU layers size it: room for one instance per cell of the Node, and
+/// the working space for the candidates around it. <see cref="SurfaceScatter.Place"/> writes every field;
+/// <see cref="SurfaceScatter.PlaceMirror"/> grows it for the GPU layers too.
 /// </remarks>
 public sealed class ScatterChunk
 {
-    private readonly ScatterInstance[] _instances;
+    private ScatterInstance[] _instances;
+    private ulong[] _keys;
     private readonly int[] _start;
     private readonly int[] _count;
 
@@ -28,13 +30,14 @@ public sealed class ScatterChunk
         _count = new int[layers.Length];
         Windows = new ScatterWindow[layers.Length];
         var capacity = 0;
-        for (var i = 0; i < layers.Length; i++)
+        for (var i = 0; i < scatter.CpuLayers; i++)
         {
             capacity += layers[i].Cells * layers[i].Cells;
             Windows[i] = new ScatterWindow(layers[i].Window);
         }
 
         _instances = new ScatterInstance[capacity];
+        _keys = new ulong[capacity];
         Slots = new ScatterSlots(layers.Length);
     }
 
@@ -58,8 +61,8 @@ public sealed class ScatterChunk
     /// <summary>Every instance, layer after layer, each layer in its cells' order.</summary>
     public ReadOnlySpan<ScatterInstance> Instances => _instances.AsSpan(0, _start[^1] + _count[^1]);
 
-    /// <summary>The working space per layer.</summary>
-    internal ScatterWindow[] Windows { get; }
+    /// <summary>The working space per layer; null for a GPU layer until <see cref="GrowForGpuLayers"/>.</summary>
+    internal ScatterWindow?[] Windows { get; }
 
     /// <summary>The constants of the nine Nodes around this one.</summary>
     internal ScatterSlots Slots { get; }
@@ -72,6 +75,37 @@ public sealed class ScatterChunk
         return _instances.AsSpan(_start[layer], _count[layer]);
     }
 
+    /// <summary>
+    /// Each instance's cell, as its hash key: its face in bits 58 to 63, its row on that face from bit 29 and its column
+    /// from bit 0. The key picks the instance's offset, priority and attributes (<see cref="ScatterLayer"/>'s Seed).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
+    public ReadOnlySpan<ulong> Keys(int layer)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)_start.Length, nameof(layer));
+        return _keys.AsSpan(_start[layer], _count[layer]);
+    }
+
+    /// <summary>Makes room for every layer, the GPU layers too.</summary>
+    internal void GrowForGpuLayers()
+    {
+        var layers = Scatter.Layers;
+        if (Windows[^1] is not null)
+        {
+            return;
+        }
+
+        var capacity = 0;
+        for (var i = 0; i < layers.Length; i++)
+        {
+            capacity += layers[i].Cells * layers[i].Cells;
+            Windows[i] ??= new ScatterWindow(layers[i].Window);
+        }
+
+        Array.Resize(ref _instances, capacity);
+        Array.Resize(ref _keys, capacity);
+    }
+
     /// <summary>Starts a layer's run after the previous one.</summary>
     internal void BeginLayer(int layer)
     {
@@ -80,7 +114,12 @@ public sealed class ScatterChunk
     }
 
     /// <summary>Adds an instance to the layer begun last.</summary>
-    internal void Add(int layer, in ScatterInstance instance) => _instances[_start[layer] + _count[layer]++] = instance;
+    internal void Add(int layer, in ScatterInstance instance, ulong key)
+    {
+        var at = _start[layer] + _count[layer]++;
+        _instances[at] = instance;
+        _keys[at] = key;
+    }
 }
 
 /// <summary>One layer's candidates in a square of cells around a Node, in the Node's face frame.</summary>

@@ -23,7 +23,7 @@ public static class DeviceChoice
         DeviceFeatures.BufferDeviceAddress | DeviceFeatures.RuntimeDescriptorArray |
         DeviceFeatures.DescriptorBindingPartiallyBound | DeviceFeatures.UpdateAfterBind | DeviceFeatures.DrawIndirectCount |
         DeviceFeatures.DrawIndirectFirstInstance | DeviceFeatures.NonUniformSampledImageIndexing | DeviceFeatures.MultiDrawIndirect | DeviceFeatures.ShaderDrawParameters | DeviceFeatures.SamplerAnisotropy |
-        DeviceFeatures.Multiview | DeviceFeatures.MemoryBudget | DeviceFeatures.Swapchain;
+        DeviceFeatures.ShaderInt64 | DeviceFeatures.Multiview | DeviceFeatures.MemoryBudget | DeviceFeatures.Swapchain;
 
     /// <summary>The lowest Vulkan version a device must support.</summary>
     public static Version MinimumApiVersion { get; } = new(1, 3);
@@ -112,6 +112,7 @@ public static class DeviceChoice
         DeviceFeatures.MultiDrawIndirect => "multiDrawIndirect",
         DeviceFeatures.ShaderDrawParameters => "shaderDrawParameters",
         DeviceFeatures.SamplerAnisotropy => "samplerAnisotropy",
+        DeviceFeatures.ShaderInt64 => "shaderInt64",
         DeviceFeatures.Multiview => "multiview",
         DeviceFeatures.MemoryBudget => "VK_EXT_memory_budget",
         DeviceFeatures.Swapchain => "VK_KHR_swapchain",

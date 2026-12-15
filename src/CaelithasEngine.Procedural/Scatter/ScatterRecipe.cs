@@ -47,6 +47,13 @@ public sealed record ScatterLayer(string Name, double Spacing)
     /// <summary>The largest uniform scale.</summary>
     public float MaxScale { get; init; } = 1;
 
+    /// <summary>
+    /// Whether the renderer's GPU Scatter places it, as visual-only instances such as grass and flowers, instead of
+    /// <see cref="SurfaceScatter.Place"/>. GPU layers come after every CPU layer and keep their clearance from the CPU
+    /// layers only; nothing keeps clear of them.
+    /// </summary>
+    public bool Gpu { get; init; }
+
     /// <summary>Writes every field, in declaration order.</summary>
     public void Write(ref RecipeWriter writer)
     {
@@ -66,6 +73,7 @@ public sealed record ScatterLayer(string Name, double Spacing)
 
         writer.Write(MinScale);
         writer.Write(MaxScale);
+        writer.Write(Gpu);
     }
 }
 
