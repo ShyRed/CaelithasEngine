@@ -39,7 +39,7 @@ Between acquire and present, the Rendering Feature's Frame System walks the rend
 ## Tests and measurements
 
 - Small tests: `DeviceChoice` (each gap and the order), `GpuMemoryBudget` (the 90% rule), and `SurfaceFormats` (each OS's recorded format lists and every forced mode).
-- `Gpu` tests (`PresentTests`) open a real window under validation with synchronization validation. They check that Frames present with zero errors and zero allocations per Frame, and that resize and an HDR mode change recreate the swapchain. The nightly runs them on lavapipe under Xvfb ([testing-and-ci.md](testing-and-ci.md)).
+- `Gpu` tests (`PresentTests`) open a real window under validation with synchronization validation. They check that Frames present with zero errors and zero allocations per Frame, and that resize and an HDR mode change recreate the swapchain. The nightly runs them on lavapipe under Xvfb ([ci-pipeline.md](ci-pipeline.md)).
 - Time to first present (from `UseRendering()` start to the first present returning) is `Renderer.FirstPresentTime`, logged once. Numbers are in the [slice 5 result](../plans/m1-slices-rendering-and-ui.md#5-device-and-swapchain).
 
 ## Open questions

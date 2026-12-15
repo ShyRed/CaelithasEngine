@@ -34,5 +34,5 @@ The version is in the header. A reader refuses any other version, so a format ch
 
 - `Cook` (slice 8b) writes Packs with `PackWriter`. A test compares the writer's output byte for byte with a committed golden Pack.
 - A Pack is replaced by writing a new file and renaming it. On Windows, a mapped Pack can't be renamed over, deleted or opened for writing. Linux ends a process that touches a mapped page of a file cut short.
-- The nightly `Fuzz` job fuzzes the header and table of contents ([testing-and-ci.md](../design/testing-and-ci.md)).
+- The nightly `Fuzz` job fuzzes the header and table of contents ([ci-pipeline.md](../design/ci-pipeline.md)).
 - Tools that list or unpack a Pack are ours to write. None is planned before a modding story needs one.

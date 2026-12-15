@@ -75,7 +75,7 @@ Status: all done (slices 1a, 1b, 1c and 2) · Slices 1a to 2 of the [M2 plan](m2
   - Khronos's Avocado (`.glb`);
   - Kenney's `scroll_003.ogg`.
 
-  All are CC0 and unmodified, 13.1 MB together, of which Avocado is 8.1 MB. They are stored in Git LFS ([testing-and-ci.md](../design/testing-and-ci.md#ci-and-cd)).
+  All are CC0 and unmodified, 13.1 MB together, of which Avocado is 8.1 MB. They are stored in Git LFS ([ci-pipeline.md](../design/ci-pipeline.md#ci-and-cd)).
 - The spike code was never merged. Its branch is `spike/m2-import`.
 
 ### 2. Generator core

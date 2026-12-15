@@ -1,4 +1,4 @@
-# Nightly: everything too slow for pull requests (docs/design/testing-and-ci.md, "CI and CD").
+# Nightly: everything too slow for pull requests (docs/design/ci-pipeline.md, "CI and CD").
 name: Nightly
 
 on:
