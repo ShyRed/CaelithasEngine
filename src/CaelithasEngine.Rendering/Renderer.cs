@@ -71,7 +71,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly ScreenshotReadback _screenshots = null!;
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
-    private readonly CompiledShader _meshShader = null!;
+    private readonly CompiledShader[] _meshShaders = null!;
+    private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
     private readonly CompiledShader _hizShader = null!;
@@ -133,10 +134,10 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, .. ViewPass.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
-        _meshShader = shaders[2];
+        _edgeShader = shaders[2];
         _atmosphereShader = shaders[3];
         _terrainShader = shaders[4];
         _skyObjectsShader = shaders[5];
@@ -148,6 +149,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _compactShader = shaders[11];
         _hizShader = shaders[12];
         _terrainCullShader = shaders[13];
+        _meshShaders = [.. shaders.Skip(14)];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -367,10 +369,10 @@ public sealed unsafe partial class Renderer : IDisposable
     // Local exposure's Grid Atlas, allocated only while the "local exposure" pass runs.
     internal GraphResource GridAtlas { get; }
 
-    /// <summary>What the Shading Preset does to the scene before the tonemap: bloom, the sun's glare, local exposure and night vision.</summary>
+    /// <summary>What the Shading Preset does to the scene before and in the tonemap: bloom, the sun's glare, local exposure, night vision and the tone curve.</summary>
     /// <remarks>
     /// <see cref="PostEffects.Photoreal"/> by default. Each Frame takes it as it is, after the player's
-    /// <see cref="RenderingSettings"/> turn effects off, so changing it costs nothing, except that turning local exposure
+    /// <see cref="RenderingSettings"/> turn effects off or pick the tone curve, so changing it costs nothing, except that turning local exposure
     /// on or off adds or removes its pass and so compiles the graph, which idles the GPU (docs/design/hdr-output.md).
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range: see <see cref="PostEffects.Validate"/>.</exception>
@@ -455,7 +457,9 @@ public sealed unsafe partial class Renderer : IDisposable
                 paper = MathF.Min(paper, peak);
             }
 
-            return new OutputSettings(encoding, paper, peak, settings.Tonemapper);
+            // The player's tonemapper when they chose one, else the Post Effects' curve.
+            var tonemapper = settings.Tonemapper ?? _postEffects.Tonemapper;
+            return new OutputSettings(encoding, paper, peak, tonemapper);
         }
     }
 
@@ -552,7 +556,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(
-            Gpu, _meshShader, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;

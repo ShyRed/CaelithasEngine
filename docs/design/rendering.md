@@ -83,7 +83,7 @@ A material is **surface data** (glTF 2.0 metallic-roughness plus clearcoat, shee
 
 ### Shading Presets
 
-A preset is a Slang module implementing `IShadingModel`, plus a lighting model, a post stack and an outline flag. One permutation is compiled per (preset x vertex kind x alpha mode) and chosen per View when recording.
+A preset is a Slang module exporting the `ShadingModel` the Views pass links, plus Post Effects, a tone curve and an outline flag; each View picks one when recording. Built in slice 15: [shading-presets.md](shading-presets.md).
 
 | Preset | Shading |
 | --- | --- |
@@ -148,7 +148,7 @@ FP16 Scene Target (1.0 = paper white); a final pass tonemaps, composites the UI 
 ```csharp
 var app = EngineApp.CreateBuilder(args)
     .UseRendering(r => r
-        .ShadingPreset(ShadingPresets.Photoreal)
+        .ShadingPreset(ShadingPreset.Photoreal)
         .Hdr(HdrMode.Auto)
         .Quality(Quality.High))
     .Build();
@@ -156,7 +156,7 @@ var app = EngineApp.CreateBuilder(args)
 // In a Game: splitscreen with a per-View Shading Preset, plus a second window sharing a camera
 var left  = game.Views.Create(game.Windows.Main, player1.Camera, ViewArea.LeftHalf);
 var right = game.Views.Create(game.Windows.Main, player2.Camera, ViewArea.RightHalf);
-right.ShadingPreset = ShadingPresets.Anime;     // same materials, different Shading Preset
+right.ShadingPreset = ShadingPreset.Anime;     // same materials, different Shading Preset
 // Generators supply Detail Levels; the renderer bakes Impostors and draws Scatter
 body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 ```

@@ -542,7 +542,7 @@ public sealed class UiKitTests : IDisposable
             encoding,
             Settings.PaperWhiteNits > 0f ? Settings.PaperWhiteNits : 203f,
             Settings.PeakNits > 0f ? Settings.PeakNits : 1000f,
-            Settings.Tonemapper);
+            Settings.Tonemapper ?? Tonemapper.AgX);
 
         public CalibrationPattern? Pattern { get; set; }
     }

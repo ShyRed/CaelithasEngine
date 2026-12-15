@@ -44,7 +44,7 @@ The Scene Target is pre-exposed. Scene passes write light already multiplied by 
 
 ## Post passes
 
-Between the scene and the final pass, the **Post Effects** of `Renderer.PostEffects` work on the pre-exposed Scene Target. A Shading Preset picks a record: `PostEffects.Photoreal` (the default), `Anime` or `None`. The player's `RenderingSettings.Bloom`, `SunGlare`, `LocalExposure` and `NightVision` turn each effect off; reduced motion should turn off `SunGlare`. Changing a value costs nothing. Turning local exposure on or off adds or removes its pass and so compiles the graph. Research: [bloom-and-night-vision.md](../research/bloom-and-night-vision.md), with its [sources](../research/bloom-and-night-vision-sources.md).
+Between the scene and the final pass, the **Post Effects** of `Renderer.PostEffects` work on the pre-exposed Scene Target. A Shading Preset picks a record (`ShadingPreset.PostEffects`): `PostEffects.Photoreal` (the default), `Anime` or `None`; the record also names the tone curve. The player's `RenderingSettings.Bloom`, `SunGlare`, `LocalExposure` and `NightVision` turn each effect off; reduced motion should turn off `SunGlare`. Changing a value costs nothing. Turning local exposure on or off adds or removes its pass and so compiles the graph. Research: [bloom-and-night-vision.md](../research/bloom-and-night-vision.md), with its [sources](../research/bloom-and-night-vision-sources.md).
 
 | Order | Pass | What it does |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ The last pass before present (`RenderPhase.Output`, `engine/shaders/output.slang
 
 - **Units in:** the Scene Target is linear Rec. 709, pre-exposed ([above](#exposure)), with 1.0 = paper white and 0.18 = middle grey. The UI target is `R8G8B8A8_UNORM`, sRGB-encoded with premultiplied alpha, and read only when a pass writes it.
 - **Post Effects:** the bloom mix, local exposure and night vision, in that order, before the tonemap ([above](#post-passes)).
-- **Tonemap:** AgX by default (`RenderingSettings.Tonemapper`), or `Clip`. AgX is the Godot 4 structure with Allen Pestaluky's curve: contrast 1.25, 0.18 kept at 0.18, saturating at the headroom M = peak / paper white (1 in SDR), with its white at 16.29 × M. One curve covers 400 to 4000 nits, so the default needs no fallback.
+- **Tonemap:** AgX by default, `Anime` for the Anime Shading Preset (`PostEffects.Tonemapper`; [shading-presets.md](shading-presets.md#tone-curve-and-post-effects)), or `Clip`; a player's `RenderingSettings.Tonemapper`, null by default, wins when set. AgX is the Godot 4 structure with Allen Pestaluky's curve: contrast 1.25, 0.18 kept at 0.18, saturating at the headroom M = peak / paper white (1 in SDR), with its white at 16.29 × M. One curve covers 400 to 4000 nits, so the default needs no fallback.
 - **UI:** composited after the tonemap, in linear light at paper white, so UI white is exactly paper white and is never tonemapped. Not before the tonemap, which would need an extra FP16 pass, and not after the encode, since PQ does not blend.
 - **Encode, once:** the sRGB curve for UNORM SDR, linear for an `_SRGB` format, `× paper / 80` for scRGB, and Rec. 709 → Rec. 2020 `× paper` nits through PQ for HDR10.
 - **Calibration pattern:** `Renderer.CalibrationPattern`, when set, draws two grey rectangles over the scene and the UI at absolute nits, outside the tonemap, so a player compares the display's clipping with known levels (`OutputColor.EncodeNits`). The engine's HDR calibration Screen uses it; see [research/hdr-calibration.md](../research/hdr-calibration.md).

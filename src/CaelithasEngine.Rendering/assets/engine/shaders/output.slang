@@ -8,7 +8,7 @@
 [[vk::push_constant]] cbuffer Output
 {
     uint encoding;        // OutputEncoding: 0 sRGB curve, 1 sRGB by format, 2 PQ, 3 scRGB
-    uint tonemapper;      // Tonemapper: 0 AgX, 1 clip
+    uint tonemapper;      // Tonemapper: 0 AgX, 1 clip, 2 Anime
     uint hasUi;           // 1 when a pass wrote the UI target
     float headroom;       // peak / paper white, at least 1
     float paperWhiteNits;
@@ -84,12 +84,38 @@ float agxCurve(float x, float peak)
     return min(y, peak);
 }
 
+// The Anime curve (OutputColor.AnimeCurve): no bend below the shoulder, PBR Neutral's shoulder on the brightest
+// channel above it with hue and saturation kept, then saturation x 1.1 on every colour (greys pass unchanged) and a
+// per-channel clamp to the peak, which can shift a saturated colour's hue there.
+static const float AnimeShoulder = 0.8;
+static const float AnimeSaturation = 1.1;
+
+float3 animeCurve(float3 x, float peak)
+{
+    float start = AnimeShoulder * peak;
+    float brightest = max(x.r, max(x.g, x.b));
+    float3 c = x;
+    if (brightest > start)
+    {
+        float bent = peak - ((peak - start) * (peak - start) / (brightest + peak - (2.0 * start)));
+        c = x * (bent / brightest);
+    }
+
+    float luma = dot(c, Luma);
+    return clamp(float3(luma) + ((c - float3(luma)) * AnimeSaturation), float3(0.0), float3(peak));
+}
+
 float3 tonemap(float3 light, float peak)
 {
     float3 x = max(light, float3(0.0));
     if (tonemapper == 1)
     {
         return min(x, float3(peak));
+    }
+
+    if (tonemapper == 2)
+    {
+        return animeCurve(x, peak);
     }
 
     float3 inset = mul(AgXInset, mul(Rec709To2020, x));

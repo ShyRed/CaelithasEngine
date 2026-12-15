@@ -1,8 +1,9 @@
 using Brutal.Numerics;
+using CaelithasEngine.Rendering.Output;
 
 namespace CaelithasEngine.Rendering;
 
-/// <summary>What a Shading Preset does to the Scene Target before the tonemap: bloom, the sun's glare, local exposure and night vision.</summary>
+/// <summary>What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, night vision and the tone curve.</summary>
 /// <remarks>
 /// <para>
 /// The renderer runs them in this order (docs/design/hdr-output.md, "Post passes"): after the <c>exposure</c> pass has
@@ -27,8 +28,8 @@ public sealed record PostEffects
     /// <summary>The physically based effects: energy-kept bloom at 0.04, the sun's glare, no local exposure, full night vision.</summary>
     public static PostEffects Photoreal { get; } = new();
 
-    /// <summary>The Anime Shading Preset's effects: bloom past paper white with a 0.5 knee at 0.15, no glare, colour kept at night.</summary>
-    public static PostEffects Anime { get; } = new() { BloomStrength = 0.15f, BloomThreshold = 1f, GlareStrength = 0f, NightVision = 0f };
+    /// <summary>The Anime Shading Preset's effects: bloom past paper white with a 0.5 knee at 0.15, no glare, colour kept at night, the Anime tone curve.</summary>
+    public static PostEffects Anime { get; } = new() { BloomStrength = 0.15f, BloomThreshold = 1f, GlareStrength = 0f, NightVision = 0f, Tonemapper = Tonemapper.Anime };
 
     /// <summary>No post-processing: the scene goes to the tonemap as drawn.</summary>
     public static PostEffects None { get; } = new() { BloomStrength = 0f, GlareStrength = 0f, NightVision = 0f };
@@ -61,14 +62,23 @@ public sealed record PostEffects
     /// <summary>How far colour fades into scotopic blue in the dark, from 0 (never) to 1 (as an eye does): 1 by default.</summary>
     public float NightVision { get; init; } = 1f;
 
+    /// <summary>The curve from scene light to the display: <see cref="Tonemapper.AgX"/> by default.</summary>
+    /// <remarks>A player's <see cref="RenderingSettings.Tonemapper"/>, when set, wins over it.</remarks>
+    public Tonemapper Tonemapper { get; init; } = Tonemapper.AgX;
+
     /// <summary>Whether local exposure changes anything: a contrast or the detail is not 1.</summary>
     /// <remarks>Only then does the renderer build the bilateral grid; turning it on or off compiles the graph again.</remarks>
     public bool HasLocalExposure => LocalExposureHighlights != 1f || LocalExposureShadows != 1f || LocalExposureDetail != 1f;
 
     /// <summary>Throws if a value is out of range.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A strength is outside [0, 1], the threshold or knee is negative, a tint channel is negative, or a contrast or the detail is outside (0, 4].</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The tonemapper is not a named one, a strength is outside [0, 1], the threshold or knee is negative, a tint channel is negative, or a contrast or the detail is outside (0, 4].</exception>
     public void Validate()
     {
+        if ((uint)Tonemapper > (uint)Tonemapper.Anime)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Tonemapper), Tonemapper, $"{nameof(Tonemapper)} is one of the named curves, such as AgX.");
+        }
+
         Check(BloomStrength, 0f, 1f, nameof(BloomStrength), "a share from 0 to 1, such as 0.04");
         Check(GlareStrength, 0f, 1f, nameof(GlareStrength), "a share from 0 to 1, such as 0.05");
         Check(NightVision, 0f, 1f, nameof(NightVision), "a share from 0 to 1, such as 1");

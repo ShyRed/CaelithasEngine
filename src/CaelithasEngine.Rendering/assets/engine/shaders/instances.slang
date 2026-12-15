@@ -9,7 +9,8 @@ struct ViewConstants
     float4 view0;        // rows of the rotation-only view matrix: frame axes to view axes (xyz)
     float4 view1;
     float4 view2;
-    float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z)
+    float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z); w = 2 / the View's
+                         // height in pixels: NDC units per pixel
     float4 toLight;      // xyz: unit direction towards the directional light, in view axes
     float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
     float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission

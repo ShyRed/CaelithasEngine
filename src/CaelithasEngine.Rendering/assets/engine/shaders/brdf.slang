@@ -1,7 +1,8 @@
 // Photoreal's BRDF (CaelithasEngine.Rendering.Materials.Brdf is its CPU mirror, which the furnace and reciprocity
 // tests integrate): GGX with height-correlated Smith visibility and Schlick Fresnel, Lambert diffuse scaled by what
 // specular leaves, Kulla-Conty energy compensation from the DFG table, and Tokuyoshi-Kaplanyan specular
-// anti-aliasing, as Filament does (docs/research/pbr-pom-and-presets.md). Slice 15 wraps it as a Shading Preset.
+// anti-aliasing, as Filament does (docs/research/pbr-pom-and-presets.md). Included by shading.slang, which declares
+// SurfaceData; photoreal.slang wraps it as the Photoreal Shading Preset.
 
 static const float Pi = 3.14159265358979;
 static const float MinPerceptualRoughness = 0.045;
@@ -9,18 +10,6 @@ static const float SpecularAaVariance = 0.15;
 static const float SpecularAaThreshold = 0.2;
 static const uint DfgSize = 64;
 static const float MinNoV = 1e-4;
-
-// A lit point, in view axes: the glTF data after the normal map, specular anti-aliasing and the back-face flip.
-struct SurfaceData
-{
-    float3 normal;
-    float3 toEye;
-    float3 diffuseColor;          // base colour times 1 - metalness
-    float3 f0;                    // 0.04 for a dielectric, the base colour for a metal
-    float perceptualRoughness;    // floored and filtered
-    float occlusion;
-    float3 emitted;               // in Scene Target units
-};
 
 float pow5(float x)
 {
@@ -76,9 +65,18 @@ float2 dfgAt(float2* table, float noV, float perceptualRoughness)
     return lerp(top, bottom, fy);
 }
 
+// What the surface keeps of light for its specular lobe at this n·v, compensated: the DFG table's mix by f0.
+float3 specularAlbedoOf(SurfaceData s, float2* dfgTable)
+{
+    float noV = max(dot(s.normal, s.toEye), MinNoV);
+    float2 dfg = dfgAt(dfgTable, noV, s.perceptualRoughness);
+    float3 compensation = 1.0 + (s.f0 * ((1.0 / dfg.y) - 1.0));
+    return lerp(dfg.xxx, dfg.yyy, s.f0) * compensation;
+}
+
 // Reflected radiance from one directional light whose white Lambertian response is lightColor (its illuminance over
-// pi, pre-exposed), plus a uniform ambient of lightColor * ambient, plus emission.
-float3 shadePhotoreal(SurfaceData s, float3 toLight, float3 lightColor, float ambient, float2* dfgTable)
+// pi, pre-exposed).
+float3 photorealDirect(SurfaceData s, float3 toLight, float3 lightColor, float2* dfgTable)
 {
     float noV = max(dot(s.normal, s.toEye), MinNoV);
     float2 dfg = dfgAt(dfgTable, noV, s.perceptualRoughness);
@@ -103,6 +101,13 @@ float3 shadePhotoreal(SurfaceData s, float3 toLight, float3 lightColor, float am
         direct = (diffuse + (specular * Pi)) * lightColor * noL;
     }
 
-    float3 surrounding = (diffuse + specularAlbedo) * lightColor * ambient * s.occlusion;
-    return direct + surrounding + s.emitted;
+    return direct;
+}
+
+// A uniform surrounding light, ambientColor, on both lobes: diffuse as what specular leaves, specular by its albedo.
+float3 photorealAmbient(SurfaceData s, float3 ambientColor, float2* dfgTable)
+{
+    float3 specularAlbedo = specularAlbedoOf(s, dfgTable);
+    float3 diffuse = s.diffuseColor * (1.0 - specularAlbedo);
+    return (diffuse + specularAlbedo) * ambientColor * s.occlusion;
 }

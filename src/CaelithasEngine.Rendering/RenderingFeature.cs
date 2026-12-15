@@ -20,9 +20,9 @@ public sealed record RenderingSettings
     /// <summary>Part of the name of the GPU to render with, such as "RTX"; empty for the best one.</summary>
     public string Device { get; init; } = "";
 
-    /// <summary>The curve from scene light to the display. Defaults to <see cref="Tonemapper.AgX"/>, adapted to the display's peak.</summary>
+    /// <summary>The curve from scene light to the display, adapted to its peak; null (the default) for <see cref="PostEffects.Tonemapper"/>, which is <see cref="Tonemapper.AgX"/> unless a Shading Preset's look asks for its own.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Tonemapper>))]
-    public Tonemapper Tonemapper { get; init; } = Tonemapper.AgX;
+    public Tonemapper? Tonemapper { get; init; }
 
     /// <summary>The brightness of SDR white and the UI in HDR, in nits; 0 to use the display's, or 203 where the OS has none.</summary>
     public float PaperWhiteNits { get; init; }

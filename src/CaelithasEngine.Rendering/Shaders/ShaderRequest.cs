@@ -25,9 +25,11 @@ public enum ShaderFloats
     PreciseKeepDenormals,
 }
 
-/// <summary>One shader permutation to compile: a Slang module, its entry points and its defines.</summary>
+/// <summary>One shader permutation to compile: a Slang module, its entry points, its defines and the modules linked to it.</summary>
 /// <remarks>
-/// Defines are kept sorted by name, so two requests that list the same defines in another order are equal and share a
+/// A linked module supplies what the root module declares <c>extern</c>, such as a Shading Preset's
+/// <c>export struct ShadingModel : IShadingModel = Anime;</c> (Slang's link-time specialisation): one root module then
+/// compiles once per link without a define or a copy. Links keep their order. Defines are kept sorted by name, so two requests that list the same defines in another order are equal and share a
 /// cache entry. Entry points keep their order: it is the order of the stages in the SPIR-V and in the layout.
 /// </remarks>
 /// <example>
@@ -77,10 +79,18 @@ public sealed class ShaderRequest : IEquatable<ShaderRequest>
     /// <summary>How Slang may treat float arithmetic; <see cref="ShaderFloats.Default"/> unless set.</summary>
     public ShaderFloats Floats { get; init; }
 
+    /// <summary>The Asset names of the modules linked to <see cref="Module"/>, in order; none unless set.</summary>
+    /// <remarks>A linked module's file is part of the cache key, as an included file is.</remarks>
+    public ImmutableArray<AssetName> Links
+    {
+        get;
+        init => field = value.IsDefault ? [] : value;
+    } = [];
+
     /// <inheritdoc/>
     public bool Equals(ShaderRequest? other) =>
         other is not null && Module == other.Module && EntryPoints.AsSpan().SequenceEqual(other.EntryPoints.AsSpan())
-        && _defines.AsSpan().SequenceEqual(other._defines.AsSpan()) && Floats == other.Floats;
+        && _defines.AsSpan().SequenceEqual(other._defines.AsSpan()) && Floats == other.Floats && Links.AsSpan().SequenceEqual(other.Links.AsSpan());
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as ShaderRequest);
@@ -101,16 +111,22 @@ public sealed class ShaderRequest : IEquatable<ShaderRequest>
             hash.Add(define);
         }
 
+        foreach (var link in Links)
+        {
+            hash.Add(link);
+        }
+
         return hash.ToHashCode();
     }
 
     /// <summary>Reads as <c>shaders/triangle.slang (vs, fs) ALPHA_TEST=1</c>, for log messages, with the float mode
-    /// after the defines unless it is the default.</summary>
+    /// after the defines unless it is the default, then each linked module after a plus.</summary>
     public override string ToString()
     {
         var defines = string.Join(' ', _defines.Select(define => $"{define.Name}={define.Value}"));
         var floats = Floats == ShaderFloats.Default ? "" : $" [{Floats}]";
-        return $"{Module} ({string.Join(", ", EntryPoints)}){(defines.Length > 0 ? " " : "")}{defines}{floats}";
+        var links = string.Concat(Links.Select(link => $" + {link}"));
+        return $"{Module} ({string.Join(", ", EntryPoints)}){(defines.Length > 0 ? " " : "")}{defines}{floats}{links}";
     }
 
     private static ImmutableArray<ShaderDefine> Sorted(ImmutableArray<ShaderDefine> defines)

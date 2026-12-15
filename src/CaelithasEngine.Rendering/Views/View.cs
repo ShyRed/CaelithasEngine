@@ -12,7 +12,7 @@ namespace CaelithasEngine.Rendering.Views;
 /// inset mirror. Owned by the main thread; the renderer reads it before and while recording the Frame.
 /// </para>
 /// <para>
-/// Not yet: a View per window, VR eye or Editor panel, per-View Shading Presets and resolution scale, and its own cull
+/// Not yet: a View per window, VR eye or Editor panel, per-View Post Effects and resolution scale, and its own cull
 /// (docs/design/views-and-depth.md).
 /// </para>
 /// </remarks>
@@ -20,12 +20,14 @@ namespace CaelithasEngine.Rendering.Views;
 /// <code>
 /// var left = renderer.AddView(player1Camera, ViewArea.LeftHalf);
 /// var right = renderer.AddView(player2Camera, ViewArea.RightHalf);
+/// right.ShadingPreset = ShadingPreset.Anime;   // same materials, another art style
 /// right.SkyColor = new float3(0.2f, 0.3f, 0.6f);
 /// </code>
 /// </example>
 public sealed class View
 {
     private Camera _camera;
+    private ShadingPreset _shadingPreset = ShadingPreset.Photoreal;
 
     internal View(Camera camera, ViewArea area)
     {
@@ -38,6 +40,14 @@ public sealed class View
     {
         get => _camera;
         set => _camera = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>How the View shades its meshes: <see cref="ShadingPreset.Photoreal"/> by default.</summary>
+    /// <remarks>Switching takes effect the next Frame, allocates nothing and compiles nothing: every preset's pipelines exist from the start.</remarks>
+    public ShadingPreset ShadingPreset
+    {
+        get => _shadingPreset;
+        set => _shadingPreset = value ?? throw new ArgumentNullException(nameof(value));
     }
 
     /// <summary>The part of the target the View fills.</summary>

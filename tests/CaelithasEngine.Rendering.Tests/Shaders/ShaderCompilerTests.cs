@@ -11,6 +11,11 @@ public sealed class ShaderCompilerTests : IDisposable
 {
     private const string Triangle = "shaders/triangle.slang";
 
+    // A module whose constant a linked module supplies (link-time specialisation), as a Shading Preset's model is.
+    private const string Scaled = "shaders/scaled.slang";
+    private const string Half = "shaders/half.slang";
+    private const string Quarter = "shaders/quarter.slang";
+
     private const string TriangleSource = """
         #include "tint.h"
         import lib.colour;
@@ -44,6 +49,12 @@ public sealed class ShaderCompilerTests : IDisposable
             """,
         ["shaders/tint.h"] = "#define TINT 0.5\n",
         [Triangle] = TriangleSource,
+        [Scaled] = """
+            extern static const float Scale;
+            [shader("fragment")] float4 fs() : SV_Target { return float4(Scale, 0, 0, 1); }
+            """,
+        [Half] = "export static const float Scale = 0.5;\n",
+        [Quarter] = "export static const float Scale = 0.25;\n",
     };
 
     public void Dispose() => _folder.Dispose();
@@ -73,6 +84,8 @@ public sealed class ShaderCompilerTests : IDisposable
             new(Triangle, "vs", "fs") { Defines = [new("RED", "1")] },
             new(Triangle, "fs"),
             new(Triangle, "vs", "fs") { Floats = ShaderFloats.Precise },
+            new(Scaled, "fs") { Links = [AssetName.Parse(Half)] },
+            new(Scaled, "fs") { Links = [AssetName.Parse(Quarter)] },
         ];
         var first = Compiler(workers: 2).CompileAll(requests);
 
@@ -82,9 +95,10 @@ public sealed class ShaderCompilerTests : IDisposable
         Assert.Equal(requests, warm.Select(shader => shader.Request));
         Assert.All(warm, shader => Assert.True(shader.FromCache));
         Assert.Equal(first.Select(shader => shader.Spirv.ToArray()), warm.Select(shader => shader.Spirv.ToArray()));
-        Assert.Equal(new ShaderCompilerStats { CacheHits = 4 }, later.Stats);
+        Assert.Equal(new ShaderCompilerStats { CacheHits = 6 }, later.Stats);
         Assert.NotEqual(warm[0].Spirv.ToArray(), warm[1].Spirv.ToArray());
         Assert.NotEqual(warm[0].Spirv.ToArray(), warm[3].Spirv.ToArray());
+        Assert.NotEqual(warm[4].Spirv.ToArray(), warm[5].Spirv.ToArray());
     }
 
     public enum Edit
@@ -94,6 +108,7 @@ public sealed class ShaderCompilerTests : IDisposable
         Module,
         ModuleWithWindowsLineEndings,
         PrecompiledModuleAdded,
+        LinkedModule,
     }
 
     // A key that misses an input serves stale SPIR-V; one that sees line endings splits the cache per checkout.
@@ -103,9 +118,10 @@ public sealed class ShaderCompilerTests : IDisposable
     [InlineData(Edit.Module, 1)]
     [InlineData(Edit.ModuleWithWindowsLineEndings, 0)]
     [InlineData(Edit.PrecompiledModuleAdded, 1)]
+    [InlineData(Edit.LinkedModule, 1)]
     public void Compile_AfterAnEdit_CompilesOnlyIfTheSourceChanged(Edit edit, int compiles)
     {
-        var request = new ShaderRequest(Triangle, "vs", "fs");
+        var request = edit == Edit.LinkedModule ? new ShaderRequest(Scaled, "fs") { Links = [AssetName.Parse(Half)] } : new ShaderRequest(Triangle, "vs", "fs");
         Compiler().Compile(request);
         switch (edit)
         {
@@ -124,6 +140,9 @@ public sealed class ShaderCompilerTests : IDisposable
             case Edit.PrecompiledModuleAdded:
                 // Slang looked for this file first and didn't find it: now it shadows the import's source.
                 _source["shaders/lib/colour.slang-module"] = "not a module";
+                break;
+            case Edit.LinkedModule:
+                _source[Half] = "export static const float Scale = 0.75;\n";
                 break;
         }
 
@@ -156,6 +175,7 @@ public sealed class ShaderCompilerTests : IDisposable
         MissingImport,
         UnreadableModule,
         UnreadableImport,
+        LinkSharingAStem,
     }
 
     [Theory]
@@ -165,6 +185,7 @@ public sealed class ShaderCompilerTests : IDisposable
     [InlineData(Mistake.MissingImport, "lib.absent")]
     [InlineData(Mistake.UnreadableModule, "only by ignoring case")]
     [InlineData(Mistake.UnreadableImport, "lib.colour")]
+    [InlineData(Mistake.LinkSharingAStem, "has the stem of shaders/triangle.slang")]
     public void Compile_BrokenShader_FailsWithTheReasonAndCompilesOnceFixed(Mistake mistake, string reason)
     {
         var fixedSource = TriangleSource;
@@ -189,6 +210,9 @@ public sealed class ShaderCompilerTests : IDisposable
             case Mistake.UnreadableImport:
                 _source.Unreadable.Add("shaders/lib/colour.slang");
                 break;
+            case Mistake.LinkSharingAStem:
+                request = new ShaderRequest(Triangle, "vs", "fs") { Links = [AssetName.Parse("shaders/lib/triangle.slang")] };
+                break;
         }
 
         var broken = Compiler().Compile(request);
@@ -208,7 +232,9 @@ public sealed class ShaderCompilerTests : IDisposable
     public void Prewarm_AfterARunSavedItsPermutations_ReadsThemAllFromTheCache()
     {
         var run = Compiler();
-        run.CompileAll([new ShaderRequest(Triangle, "vs", "fs") { Defines = [new("RED", "1"), new("A", "2")] }, new ShaderRequest(Triangle, "fs")]);
+        run.CompileAll([
+            new ShaderRequest(Triangle, "vs", "fs") { Defines = [new("RED", "1"), new("A", "2")] }, new ShaderRequest(Triangle, "fs"),
+            new ShaderRequest(Scaled, "fs") { Links = [AssetName.Parse(Half)] }]);
         run.Compile(new ShaderRequest("shaders/missing.slang", "vs"));
         run.SavePermutations();
 
@@ -216,8 +242,8 @@ public sealed class ShaderCompilerTests : IDisposable
         var warmed = next.Prewarm();
 
         Assert.Equal(run.Permutations.ToHashSet(), warmed.Select(shader => shader.Request).ToHashSet());
-        Assert.Equal(2, warmed.Count);
-        Assert.Equal(new ShaderCompilerStats { CacheHits = 2 }, next.Stats);
+        Assert.Equal(3, warmed.Count);
+        Assert.Equal(new ShaderCompilerStats { CacheHits = 3 }, next.Stats);
     }
 
     private ShaderCompiler Compiler(AssetCacheMode mode = AssetCacheMode.Normal, int workers = 1) =>

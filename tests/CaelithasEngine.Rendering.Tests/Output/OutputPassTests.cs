@@ -31,6 +31,8 @@ public sealed unsafe class OutputPassTests
         new(VkFormat.A2B10G10R10UNormPack32, new(OutputEncoding.Pq, 203f, 4000f), new(30f, 0.5f, 0.05f), default),
         new(VkFormat.A2B10G10R10UNormPack32, new(OutputEncoding.Pq, 203f, 10000f, Tonemapper.Clip), new(2f, 0.5f, 0.1f), new(200, 200, 200, 200)),
         new(VkFormat.R16G16B16A16SFloat, new(OutputEncoding.ScRgb, 160f, 1500f), new(0.18f, 1f, 3f), default),
+        new(VkFormat.B8G8R8A8UNorm, new(OutputEncoding.Srgb, 203f, 203f, Tonemapper.Anime), new(0.9f, 0.3f, 2.5f), default),
+        new(VkFormat.A2B10G10R10UNormPack32, new(OutputEncoding.Pq, 203f, 1000f, Tonemapper.Anime), new(6f, 0.5f, 0.1f), default),
         new(VkFormat.R16G16B16A16SFloat, new(OutputEncoding.ScRgb, 203f, 400f), new(0.7f, 0.7f, 0.7f), new(0, 128, 255, 255)),
 
         // A calibration pattern covers the scene and the UI at absolute nits: pixel (0, 0) falls in the inner block in the

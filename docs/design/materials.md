@@ -11,7 +11,7 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 | BRDF | Filament's: GGX, height-correlated Smith, Schlick, Lambert diffuse | Cheap, reciprocal, well tested |
 | Energy | Multi-scatter compensation from a 64 × 64 DFG table; diffuse × (1 − specular albedo) | Rough metals keep their brightness; no gain |
 | Aliasing | Tokuyoshi–Kaplanyan specular anti-aliasing, roughness floor 0.045 | Fewer fireflies on fine normals |
-| Pipelines | Vertex kind × fragment shader (solid, faded, masked); sidedness is dynamic cull mode | Six mesh pipelines; only fades and cut-outs discard, so solid draws keep early depth |
+| Pipelines | Vertex kind × fragment shader (solid, faded, masked); sidedness is dynamic cull mode | Six mesh pipelines per [Shading Preset](shading-presets.md); only fades and cut-outs discard, so solid draws keep early depth |
 | Cut-outs | Dithered coverage, sharpened to a pixel | Alpha-to-coverage needs MSAA (slice 17) |
 
 ## Material table

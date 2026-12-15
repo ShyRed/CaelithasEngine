@@ -14,9 +14,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Materials;
 
-// Gpu: Photoreal's materials on the real device (lavapipe under Xvfb in the nightly job), under synchronization
-// validation: a roughness sweep of a dielectric and a metal, generated rock and bark maps through the bindless set, a
-// cut-out leaf card seen from both sides, and an emissive sphere.
+// Gpu: materials in each Shading Preset on the real device (lavapipe under Xvfb in the nightly job), under
+// synchronization validation: a roughness sweep of a dielectric and a metal, generated rock and bark maps through the
+// bindless set, a cut-out leaf card seen from both sides, and an emissive sphere.
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
 public sealed class MaterialTests : IDisposable
@@ -29,9 +29,13 @@ public sealed class MaterialTests : IDisposable
 
     public void Dispose() => _log.Dispose();
 
-    [Fact]
-    public void The_material_spheres_match_their_golden_once_every_map_is_resident_and_a_Frame_allocates_nothing()
+    [Theory]
+    [InlineData("Photoreal", "materials-spheres")]
+    [InlineData("Anime", "materials-spheres-anime")]
+    public void The_material_spheres_match_their_golden_in_each_shading_preset_switching_presets_allocates_and_compiles_nothing_and_an_inset_keeps_its_own_lines(string presetName, string golden)
     {
+        var preset = presetName == "Anime" ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+        var other = preset == ShadingPreset.Anime ? ShadingPreset.Photoreal : ShadingPreset.Anime;
         using var folder = new TemporaryFolder();
         using var host = TestHost.Start(builder => builder
             .ConfigureLogging(logging => logging.AddProvider(_log))
@@ -48,7 +52,9 @@ public sealed class MaterialTests : IDisposable
         renderer.Hdr = HdrMode.Sdr;
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.4, 0.7, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.15f);
-        renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 7.5)), VerticalFieldOfView = 0.8 });
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 7.5)), VerticalFieldOfView = 0.8 });
+        view.ShadingPreset = preset;
+        renderer.PostEffects = preset.PostEffects;
 
         var (vertices, indices) = Sphere(24, 16);
         for (var row = 0; row < 2; row++)
@@ -94,7 +100,7 @@ public sealed class MaterialTests : IDisposable
             },
             "every map at full detail");
 
-        var path = folder.Combine("out", "materials-spheres.png");
+        var path = folder.Combine("out", golden + ".png");
         var shot = renderer.TakeScreenshot(path);
         Eventually.Until(
             () =>
@@ -104,10 +110,52 @@ public sealed class MaterialTests : IDisposable
             },
             "the screenshot");
         Assert.True(shot.IsWritten, shot.Failure);
-        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "materials-spheres");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), golden);
 
-        Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        // Every preset's pipelines exist from the start, so a View and the Post Effects change style for free.
+        var graph = renderer.Graph.Version;
+        Allocations.AssertNone(
+            () =>
+            {
+                view.ShadingPreset = other;
+                renderer.PostEffects = other.PostEffects;
+                host.Client.RunFrame();
+                view.ShadingPreset = preset;
+                renderer.PostEffects = preset.PostEffects;
+                host.Client.RunFrame();
+            },
+            runs: 10);
+        Assert.Equal(graph, renderer.Graph.Version);
+
+        // An inset in the other preset, over the top right: the main View's lines come from its own depth before the
+        // inset draws, so its pixels around the inset stay as they were, and the inset's pixels do not depend on the
+        // main View's preset. No Post Effects, so every step after the Views pass works per pixel.
+        renderer.PostEffects = PostEffects.None;
+        var alone = Shoot("alone");
+        var inset = renderer.AddView(new Camera { Position = view.Camera.Position, VerticalFieldOfView = 0.4 }, new ViewArea(0.5f, 0f, 0.5f, 0.5f));
+        inset.ShadingPreset = other;
+        var over = Shoot("inset");
+        view.ShadingPreset = other;
+        var swapped = Shoot("inset under the other preset");
+        var (offset, size) = inset.Area.Pixels(new int2(over.Width, over.Height));
+        Assert.Equal(0, Differing(alone, over, offset, size, inside: false));
+        Assert.Equal(0, Differing(over, swapped, offset, size, inside: true));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        PngImage Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var taken = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return taken.IsFinished;
+                },
+                name);
+            Assert.True(taken.IsWritten, taken.Failure);
+            return PngImage.Read(file);
+        }
     }
 
     // Regression: material rows lived on the Material, so a second Renderer in the process reused Material.Default's
@@ -156,6 +204,35 @@ public sealed class MaterialTests : IDisposable
             Assert.True(r > image.Max / 8 && Math.Abs(r - g) < image.Max / 16 && Math.Abs(r - b) < image.Max / 16, $"Renderer {run + 1} shaded the default material ({r}, {g}, {b}).");
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         }
+    }
+
+    // How many pixels inside or outside the area differ by more than 2/255 in a channel.
+    private static int Differing(PngImage a, PngImage b, int2 offset, int2 size, bool inside)
+    {
+        var near = 2 * (a.Max / 255);
+        var count = 0;
+        for (var y = 0; y < a.Height; y++)
+        {
+            for (var x = 0; x < a.Width; x++)
+            {
+                var within = x >= offset.X && x < offset.X + size.X && y >= offset.Y && y < offset.Y + size.Y;
+                if (within != inside)
+                {
+                    continue;
+                }
+
+                for (var c = 0; c < a.Channels; c++)
+                {
+                    if (Math.Abs(a.Sample(x, y, c) - b.Sample(x, y, c)) > near)
+                    {
+                        count++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return count;
     }
 
     private static readonly MeshVertex[] QuadVertices =

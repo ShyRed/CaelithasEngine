@@ -79,6 +79,26 @@ public sealed class OutputColorTests
         });
     }
 
+    // The Anime Shading Preset's curve keeps flat colours flat: grey below the shoulder is untouched, nothing passes the
+    // peak, brighter grey never maps darker, and the channels keep their order, so a hue never turns into another.
+    [Fact]
+    public void AnimeCurve_AnyColourAndPeak_LeavesGreyBelowTheShoulderAloneStaysUnderThePeakAndKeepsChannelOrder()
+    {
+        Gen.Select(Gen.Float[1f, 20f], Gen.Float[0f, 50f], Gen.Float[0f, 1f], Gen.Float[0f, 1f]).Sample((headroom, x, g, b) =>
+        {
+            var mapped = OutputColor.Tonemap(new float3(x, x * g, x * g * b), Tonemapper.Anime, headroom);
+            Assert.All((float[])[mapped.X, mapped.Y, mapped.Z], channel => Assert.InRange(channel, 0f, headroom));
+            Assert.True(mapped.X >= mapped.Y - 1e-5f && mapped.Y >= mapped.Z - 1e-5f, $"{mapped} lost the order of its channels");
+
+            var grey = OutputColor.AnimeCurve(new float3(x, x, x), headroom).X;
+            Assert.True(OutputColor.AnimeCurve(new float3(x + 0.01f, x + 0.01f, x + 0.01f), headroom).X >= grey - 1e-6f, "the curve never falls");
+            if (x <= OutputColor.AnimeShoulder * headroom)
+            {
+                Assert.Equal(x, grey, 1e-5f * MathF.Max(1f, x));
+            }
+        });
+    }
+
     // CIE 191's mesopic weight is 0 (all rods) at 0.005 cd/m² and below, 1 (all cones) at 5 and above, and never falls in
     // between. Night vision keeps every colour's luminance at any exposure and strength, and changes nothing once the
     // eye or the pixel is photopic.
