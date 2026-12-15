@@ -11,6 +11,9 @@ public enum Tonemapper
 
     /// <summary>No curve: scene light is shown as it is and clipped at the peak. For checking the encode, not for games.</summary>
     Clip,
+
+    /// <summary>The Anime Shading Preset's curve: colours up to 0.8 of the peak untouched, a shoulder on the brightest channel above that keeps hue and saturation, then saturation × 1.1.</summary>
+    Anime,
 }
 
 /// <summary>What the final pass needs to encode a Frame: the swapchain's encoding, paper white, peak and tonemapper.</summary>
@@ -54,6 +57,12 @@ public static class OutputColor
 
     /// <summary>The scene value that reaches the peak, per unit of headroom: Blender's AgX white, 2^4.026.</summary>
     public const float WhitePerHeadroom = 16.29f;
+
+    /// <summary>Where the Anime curve's shoulder starts, as a share of the peak.</summary>
+    public const float AnimeShoulder = 0.8f;
+
+    /// <summary>The Anime curve's saturation after the shoulder.</summary>
+    public const float AnimeSaturation = 1.1f;
 
     // Row-major 3x3 matrices. Rec. 709 to Rec. 2020 and back from ITU-R BT.2087; AgX inset and outset from three.js.
     internal static ReadOnlySpan<float> Rec709To2020 =>
@@ -123,9 +132,40 @@ public static class OutputColor
             return new float3(MathF.Min(x.X, headroom), MathF.Min(x.Y, headroom), MathF.Min(x.Z, headroom));
         }
 
+        if (tonemapper == Tonemapper.Anime)
+        {
+            return AnimeCurve(x, headroom);
+        }
+
         var inset = Multiply(AgXInset, Multiply(Rec709To2020, x));
         var curved = new float3(AgXCurve(inset.X, headroom), AgXCurve(inset.Y, headroom), AgXCurve(inset.Z, headroom));
         return Multiply(Rec2020To709, Multiply(AgXOutset, curved));
+    }
+
+    /// <summary>The Anime curve: below <see cref="AnimeShoulder"/> × peak a colour passes untouched, so flat colours stay flat; above, the brightest channel bends towards the peak and the others keep their ratio to it.</summary>
+    /// <remarks>
+    /// Khronos PBR Neutral's shoulder <c>p' = P − (P − K)² / (p + P − 2K)</c>, with K the shoulder's start and P the peak,
+    /// without Neutral's toe or its desaturation, so hue and saturation are kept; continuous in value and slope at K.
+    /// Then saturation × <see cref="AnimeSaturation"/> about Rec. 709 luminance, clamped to [0, peak]
+    /// (docs/research/shading-presets.md section 2).
+    /// </remarks>
+    /// <param name="scene">Scene light, non-negative.</param>
+    /// <param name="headroom">Peak / paper white, at least 1.</param>
+    public static float3 AnimeCurve(float3 scene, float headroom)
+    {
+        var peak = MathF.Max(headroom, 1f);
+        var start = AnimeShoulder * peak;
+        var brightest = MathF.Max(scene.X, MathF.Max(scene.Y, scene.Z));
+        var c = scene;
+        if (brightest > start)
+        {
+            var bent = peak - ((peak - start) * (peak - start) / (brightest + peak - (2f * start)));
+            c = scene * (bent / brightest);
+        }
+
+        var luma = Luminance(c);
+        c = new float3(luma, luma, luma) + ((c - new float3(luma, luma, luma)) * AnimeSaturation);
+        return new float3(Math.Clamp(c.X, 0f, peak), Math.Clamp(c.Y, 0f, peak), Math.Clamp(c.Z, 0f, peak));
     }
 
     /// <summary>What the final pass writes for one pixel: tonemapped scene, UI composited at paper white, then encoded.</summary>

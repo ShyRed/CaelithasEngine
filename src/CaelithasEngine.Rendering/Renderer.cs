@@ -71,7 +71,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly ScreenshotReadback _screenshots = null!;
     private GraphPass? _screenshotPass;
     private readonly CompiledShader _uiShader = null!;
-    private readonly CompiledShader _meshShader = null!;
+    private readonly CompiledShader[] _meshShaders = null!;
+    private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
     private readonly CompiledShader _hizShader = null!;
@@ -87,6 +88,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _bloomPass;
     private GlarePass? _glare;
     private GraphPass? _glarePass;
+    private EdgePass? _edges;
+    private GraphPass? _edgesPass;
     private LocalExposurePass? _localExposure;
     private GraphPass? _localExposurePass;
     private PostEffects _postEffects = PostEffects.Photoreal;
@@ -133,10 +136,10 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewPass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, EdgePass.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, .. ViewPass.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
-        _meshShader = shaders[2];
+        _edgeShader = shaders[2];
         _atmosphereShader = shaders[3];
         _terrainShader = shaders[4];
         _skyObjectsShader = shaders[5];
@@ -148,6 +151,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _compactShader = shaders[11];
         _hizShader = shaders[12];
         _terrainCullShader = shaders[13];
+        _meshShaders = [.. shaders.Skip(14)];
 
         MainWindow = platform.CreateWindow(options.MainWindow);
         var cleanup = new List<IDisposable> { MainWindow };
@@ -455,7 +459,9 @@ public sealed unsafe partial class Renderer : IDisposable
                 paper = MathF.Min(paper, peak);
             }
 
-            return new OutputSettings(encoding, paper, peak, settings.Tonemapper);
+            // The player's tonemapper when they chose one other than the default, else the Post Effects' curve.
+            var tonemapper = settings.Tonemapper != Tonemapper.AgX ? settings.Tonemapper : _postEffects.Tonemapper;
+            return new OutputSettings(encoding, paper, peak, tonemapper);
         }
     }
 
@@ -552,7 +558,7 @@ public sealed unsafe partial class Renderer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
         _views ??= new ViewPass(
-            Gpu, _meshShader, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials);
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -909,6 +915,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _exposure?.Dispose();
         _bloom?.Dispose();
         _glare?.Dispose();
+        _edges?.Dispose();
         _localExposure?.Dispose();
         _noise?.Dispose();
         foreach (var terrain in _content.Terrains)
@@ -1051,7 +1058,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cullPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cullPass, _viewsPass, _skyPass, _skyObjectsPass, _edgesPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1059,7 +1066,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cullPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cullPass = _viewsPass = _skyPass = _skyObjectsPass = _edgesPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -1099,6 +1106,12 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(SceneTarget, ResourceAccess.ColorBlend);
         }
 
+        // Always there with a View, so a View's Shading Preset can change without compiling the graph; it draws only for
+        // Views whose preset has outlines.
+        _edges ??= new EdgePass(Gpu, _edgeShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, SceneTarget, DepthTarget, _content);
+        _edgesPass = Graph.AddPass("edges", PostPhases.Edges, EdgePass.Record, _edges)
+            .Use(DepthTarget, ResourceAccess.Sampled)
+            .Use(SceneTarget, ResourceAccess.ColorBlend);
         _bloom ??= new BloomPass(Gpu, _bloomShader, _pipelineCache.Handle, SceneTarget, BloomTarget);
         _bloomPass = Graph.AddPass("bloom", PostPhases.Bloom, BloomPass.Record, _bloom)
             .Use(SceneTarget, ResourceAccess.Sampled)
@@ -1243,6 +1256,11 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_glarePass is not null)
         {
             _glare!.Bind(_images);
+        }
+
+        if (_edgesPass is not null)
+        {
+            _edges!.Bind(_images);
         }
 
         if (_localExposurePass is not null)

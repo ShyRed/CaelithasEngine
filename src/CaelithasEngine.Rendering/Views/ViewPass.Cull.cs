@@ -499,7 +499,7 @@ internal sealed unsafe partial class ViewPass
                 View0 = new float4(camera.ViewRow0, 0),
                 View1 = new float4(camera.ViewRow1, 0),
                 View2 = new float4(camera.ViewRow2, 0),
-                Projection = camera.Projection,
+                Projection = camera.Projection with { W = 2f / size.Y },
                 ToLight = new float4(_toLight[v], 0),
                 Light = new float4(lightColor, light.Ambient),
                 Sky = new float4(view.SkyColor, (float)_content.Exposure.Scale),

@@ -266,8 +266,16 @@ Where a View looks from: a Universe Position, an orientation, a field of view an
 _Avoid_: eye (a VR View's camera is still a Camera), viewpoint
 
 **Shading Preset**:
-A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes.
+A named art style that decides how lit surfaces look, such as Photoreal or Anime. Materials stay the same when the preset changes. Each View has one; it brings a Shading Model, Post Effects and whether it draws Outlines.
 _Avoid_: style, look, shader set
+
+**Shading Model**:
+The Slang struct a Shading Preset's module exports as `ShadingModel`, implementing `IShadingModel` (`shade`, `ambient`, `shadow`); the Views pass's shader is linked with it.
+_Avoid_: lighting model, BRDF (that is Photoreal's part of it), shader variant
+
+**Outline**:
+The Anime preset's dark line around a mesh: an inverted hull drawn behind each solid mesh, plus the edge pass's lines at creases and silhouettes.
+_Avoid_: stroke, ink, edge highlight
 
 **Material**:
 A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode and sidedness. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
@@ -336,7 +344,7 @@ Two grey blocks the final pass draws at absolute nits, outside the tonemap, so a
 _Avoid_: test card, HGIG pattern
 
 **Post Effects**:
-What a Shading Preset does to the Scene Target before the tonemap: bloom, the sun's glare, local exposure and Night Vision. One record per preset, Photoreal by default; the player's Settings turn each effect off.
+What a Shading Preset does to the Scene Target before and in the tonemap: bloom, the sun's glare, local exposure, Night Vision and the tone curve. One record per preset, Photoreal by default, set on the renderer since every View shares the Scene Target; the player's Settings turn each effect off.
 _Avoid_: post stack, post-processing chain, filters
 
 **Bloom Target**:

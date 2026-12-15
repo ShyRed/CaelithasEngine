@@ -14,9 +14,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Materials;
 
-// Gpu: Photoreal's materials on the real device (lavapipe under Xvfb in the nightly job), under synchronization
-// validation: a roughness sweep of a dielectric and a metal, generated rock and bark maps through the bindless set, a
-// cut-out leaf card seen from both sides, and an emissive sphere.
+// Gpu: materials in each Shading Preset on the real device (lavapipe under Xvfb in the nightly job), under
+// synchronization validation: a roughness sweep of a dielectric and a metal, generated rock and bark maps through the
+// bindless set, a cut-out leaf card seen from both sides, and an emissive sphere.
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
 public sealed class MaterialTests : IDisposable
@@ -29,9 +29,13 @@ public sealed class MaterialTests : IDisposable
 
     public void Dispose() => _log.Dispose();
 
-    [Fact]
-    public void The_material_spheres_match_their_golden_once_every_map_is_resident_and_a_Frame_allocates_nothing()
+    [Theory]
+    [InlineData("Photoreal", "materials-spheres")]
+    [InlineData("Anime", "materials-spheres-anime")]
+    public void The_material_spheres_match_their_golden_in_each_shading_preset_and_switching_presets_allocates_and_compiles_nothing(string presetName, string golden)
     {
+        var preset = presetName == "Anime" ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+        var other = preset == ShadingPreset.Anime ? ShadingPreset.Photoreal : ShadingPreset.Anime;
         using var folder = new TemporaryFolder();
         using var host = TestHost.Start(builder => builder
             .ConfigureLogging(logging => logging.AddProvider(_log))
@@ -48,7 +52,9 @@ public sealed class MaterialTests : IDisposable
         renderer.Hdr = HdrMode.Sdr;
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.4, 0.7, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.15f);
-        renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 7.5)), VerticalFieldOfView = 0.8 });
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 7.5)), VerticalFieldOfView = 0.8 });
+        view.ShadingPreset = preset;
+        renderer.PostEffects = preset.PostEffects;
 
         var (vertices, indices) = Sphere(24, 16);
         for (var row = 0; row < 2; row++)
@@ -94,7 +100,7 @@ public sealed class MaterialTests : IDisposable
             },
             "every map at full detail");
 
-        var path = folder.Combine("out", "materials-spheres.png");
+        var path = folder.Combine("out", golden + ".png");
         var shot = renderer.TakeScreenshot(path);
         Eventually.Until(
             () =>
@@ -104,9 +110,22 @@ public sealed class MaterialTests : IDisposable
             },
             "the screenshot");
         Assert.True(shot.IsWritten, shot.Failure);
-        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "materials-spheres");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), golden);
 
-        Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        // Every preset's pipelines exist from the start, so a View and the Post Effects change style for free.
+        var graph = renderer.Graph.Version;
+        Allocations.AssertNone(
+            () =>
+            {
+                view.ShadingPreset = other;
+                renderer.PostEffects = other.PostEffects;
+                host.Client.RunFrame();
+                view.ShadingPreset = preset;
+                renderer.PostEffects = preset.PostEffects;
+                host.Client.RunFrame();
+            },
+            runs: 10);
+        Assert.Equal(graph, renderer.Graph.Version);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

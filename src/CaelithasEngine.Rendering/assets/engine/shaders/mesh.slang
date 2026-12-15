@@ -1,11 +1,15 @@
 // The Views pass (CaelithasEngine.Rendering.Views.ViewPass): the instances the cull left, drawn camera-relative into the
-// Scene Target with reversed-Z, infinite-far depth and Photoreal's BRDF, then the sky fill where nothing was drawn.
-// CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement, Brdf of the shading;
-// docs/design/views-and-depth.md and docs/design/rendering.md#materials give the reasons.
+// Scene Target with reversed-Z, infinite-far depth and a Shading Preset's model, the Anime preset's outlines, then the
+// sky fill where nothing was drawn. CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement,
+// Brdf of Photoreal's shading; docs/design/views-and-depth.md, materials.md and shading-presets.md give the reasons.
 
 #include "instances.slang"
 #include "materials.slang"
-#include "brdf.slang"
+import shading;
+
+// The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module (photoreal.slang,
+// anime.slang), which exports it.
+extern struct ShadingModel : IShadingModel;
 
 // The pipeline's vertex kind (VertexKind): Static reads the last vertex word as a colour, Foliage as its wind word.
 static const uint KindStatic = 0;
@@ -70,8 +74,7 @@ float3 octahedral(uint packed)
     return normalize(v);
 }
 
-[shader("vertex")]
-MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
@@ -92,6 +95,35 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : S
     output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
     output.material = drawMaterials[draw];
     output.fade = entry.group >> FadeShift;
+    return output;
+}
+
+[shader("vertex")]
+MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return placedVertex(input, drawn, draw);
+}
+
+// The Anime outline's width in NDC units of the View's height (1.5 pixels at 1080p), held out to this distance in
+// metres and thinning as one over distance beyond, so a far mesh is not drowned in its line; never under a pixel.
+static const float OutlineWidth = 1.0 / 360.0;
+static const float OutlineFullDistance = 8.0;
+static const float OutlineMinPixels = 1.0;
+// The outline's colour as a fraction of the lit base colour.
+static const float OutlineShade = 0.15;
+
+// The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
+// the outline's width, in clip space so the width is the same in pixels everywhere it holds.
+[shader("vertex")]
+MeshOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    MeshOut output = placedVertex(input, drawn, draw);
+    float4 projection = view->projection;
+    float2 direction = float2(output.normal.x, -output.normal.y);
+    direction *= rsqrt(max(dot(direction, direction), 1e-12));
+    float w = output.position.w;
+    float width = max(OutlineWidth * min(1.0, OutlineFullDistance / max(w, 1e-6)), OutlineMinPixels * projection.w);
+    output.position.xy += direction * float2(width * projection.x / projection.y, width) * w;
     return output;
 }
 
@@ -130,10 +162,13 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseCol
     SurfaceData s;
     s.normal = shading;
     s.toEye = normalize(-input.viewPosition);
+    s.baseColor = baseColor;
     s.diffuseColor = baseColor * (1.0 - metallic);
     s.f0 = lerp(float3(0.04, 0.04, 0.04), baseColor, metallic);
+    s.metallic = metallic;
     s.perceptualRoughness = filteredPerceptualRoughness(m.roughness * mr.g, n);
     s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
+    s.threshold = Kind == KindStatic ? input.color.a : 1.0;
     s.emitted = m.emissive.rgb * sampleSlot(lowSlot(m.emissiveHeight), uv, 1.0).rgb * view->sky.w;
     return s;
 }
@@ -141,7 +176,11 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseCol
 float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool front)
 {
     SurfaceData s = surfaceOf(m, input, uv, baseColor, front);
-    return shadePhotoreal(s, view->toLight.xyz, view->light.rgb, view->light.w, dfg);
+    LightSample light;
+    light.toLight = view->toLight.xyz;
+    light.color = view->light.rgb;
+    light.visibility = ShadingModel.shadow(1.0, s);
+    return ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg) + s.emitted;
 }
 
 // The largest channel a pass writes into the FP16 Scene Target, as the Atmosphere's (docs/design/hdr-output.md): half
@@ -178,6 +217,27 @@ float4 meshFragmentFaded(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
     }
 
     return meshFragment(input, front);
+}
+
+// The Anime outline: the hull's back faces, in a dark shade of the lit base colour.
+[shader("fragment")]
+float4 outlineFragment(MeshOut input) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    float2 uv = input.uv * unpackHalf2(m.textureScale);
+    return stored(baseColorOf(m, input, uv).rgb * view->light.rgb * OutlineShade);
+}
+
+// The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
+[shader("fragment")]
+float4 outlineFragmentFaded(MeshOut input) : SV_Target
+{
+    if (!keeps(uint2(input.position.xy), input.fade))
+    {
+        discard;
+    }
+
+    return outlineFragment(input);
 }
 
 // Interleaved gradient noise (Jimenez 2014): a threshold per pixel that varies quickly, so a dithered edge reads as

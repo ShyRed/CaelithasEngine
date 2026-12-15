@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
+using CaelithasEngine.Rendering.Post;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
@@ -55,26 +56,29 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(Brdf.DfgSize, int.Parse(constants["DfgSize"], CultureInfo.InvariantCulture));
     }
 
+    // Every Shading Preset's model links into mesh.slang, so each preset's pipelines can be built.
     [Fact]
-    public void The_views_pass_shaders_compile_with_the_push_constants_the_pass_sends()
+    public void The_views_pass_shaders_compile_for_every_shading_preset_with_the_push_constants_the_pass_sends()
     {
         var compiler = new ShaderCompiler(
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
-        var shaders = compiler.CompileAll([ViewPass.Shader, ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader]);
+        var shaders = compiler.CompileAll([ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, EdgePass.Shader, .. ViewPass.Shaders]);
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
         }
 
-        // ViewPass.DrawPush: seven device addresses; CompactPush: eight and the command count; CullPush: nine, the
-        // area, the planes and two counts, padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses,
-        // the area and four counts.
-        Assert.Equal(56, shaders[0].Layout.PushConstantBytes);
-        Assert.Equal(72, shaders[1].Layout.PushConstantBytes);
-        Assert.Equal(112, shaders[2].Layout.PushConstantBytes);
-        Assert.Equal(80, shaders[3].Layout.PushConstantBytes);
+        // CompactPush: eight addresses and the command count; CullPush: nine, the area, the planes and two counts,
+        // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
+        // EdgePass: the View's area and near plane, padded; ViewPass.DrawPush, per preset: seven device addresses.
+        Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
+        Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
+        Assert.Equal(80, shaders[2].Layout.PushConstantBytes);
+        Assert.Equal(32, shaders[3].Layout.PushConstantBytes);
+        Assert.Equal(ShadingPreset.All.Length, shaders.Count - 4);
+        Assert.All(shaders.Skip(4), shader => Assert.Equal(56, shader.Layout.PushConstantBytes));
     }
 
     private static string Read(string name)

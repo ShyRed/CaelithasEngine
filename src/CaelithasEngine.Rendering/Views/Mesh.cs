@@ -18,7 +18,8 @@ namespace CaelithasEngine.Rendering.Views;
 /// <param name="TexCoord">The texture coordinates, (0, 0) at an image's top-left.</param>
 /// <param name="Color">
 /// For a <see cref="VertexKind.Static"/> mesh, the linear vertex colour as RGBA8 (R in the low byte), multiplying the
-/// base colour; white by default. For a <see cref="VertexKind.Foliage"/> mesh, its wind word: branch weight, phase,
+/// base colour; white by default. The Anime Shading Preset reads its alpha as the shadow threshold: 1 puts the
+/// terminator where the surface turns from the light, 0 keeps the vertex in shade. For a <see cref="VertexKind.Foliage"/> mesh, its wind word: branch weight, phase,
 /// flutter and size.
 /// </param>
 [StructLayout(LayoutKind.Sequential)]

@@ -87,6 +87,38 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/shading.slang",
+      "kind": "shader",
+      "title": "The Shading Preset interface: SurfaceData, LightSample and IShadingModel",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/photoreal.slang",
+      "kind": "shader",
+      "title": "The Photoreal Shading Preset's model, linked into the mesh shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/anime.slang",
+      "kind": "shader",
+      "title": "The Anime Shading Preset's model, linked into the mesh shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/edges.slang",
+      "kind": "shader",
+      "title": "The Anime Shading Preset's crease and silhouette lines",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/cull.slang",
       "kind": "shader",
       "title": "Instance cull: frustum, Detail Level and fade, Hi-Z occlusion",
