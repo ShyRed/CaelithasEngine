@@ -341,13 +341,15 @@ internal sealed unsafe partial class ViewPass
                 VertexAttributeDescriptionCount = attributes,
                 VertexAttributeDescriptions = attribute,
             };
-            return CreateDepthOnlyPipeline(_device, cache, layout, stages, fragmentName.IsEmpty ? 1 : 2, &vertexInput);
+            return CreateDepthOnlyPipeline(_gpu, cache, layout, stages, fragmentName.IsEmpty ? 1 : 2, &vertexInput);
         }
     }
 
-    // The fixed state every depth-only caster shares, terrain's too (TerrainDraw.DrawShadow).
+    // The fixed state every depth-only caster shares, terrain's too (TerrainDraw.DrawShadow). Where the device clamps
+    // depth, a caster nearer the sun than the cascade's Toward reach still casts, flattened onto its near plane;
+    // elsewhere it is clipped.
     internal static VkPipeline CreateDepthOnlyPipeline(
-        Device device, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount, VkPipelineVertexInputStateCreateInfo* vertexInput)
+        GpuDevice gpu, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount, VkPipelineVertexInputStateCreateInfo* vertexInput)
     {
         var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
         var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -356,6 +358,7 @@ internal sealed unsafe partial class ViewPass
             PolygonMode = VkPolygonMode.Fill,
             CullMode = VkCullModeFlags.None,
             FrontFace = VkFrontFace.CounterClockwise,
+            DepthClampEnable = (gpu.EnabledFeatures & DeviceFeatures.DepthClamp) != 0,
             DepthBiasEnable = true,
             LineWidth = 1,
         };
@@ -384,6 +387,7 @@ internal sealed unsafe partial class ViewPass
             Layout = layout,
         };
         VkPipeline pipeline;
+        var device = gpu.Device;
         GpuDevice.Check(device.PInvoke.vkCreateGraphicsPipelines.Invoke(device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
         return pipeline;
     }

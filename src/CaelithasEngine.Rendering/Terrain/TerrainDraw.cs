@@ -710,7 +710,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             var stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
-            return ViewPass.CreateDepthOnlyPipeline(_device, cache, _layout, &stage, 1, &vertexInput);
+            return ViewPass.CreateDepthOnlyPipeline(_gpu, cache, _layout, &stage, 1, &vertexInput);
         }
     }
 
