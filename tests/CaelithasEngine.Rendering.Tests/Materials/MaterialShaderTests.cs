@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
-using CaelithasEngine.Rendering.Post;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
@@ -64,7 +63,7 @@ public sealed partial class MaterialShaderTests : IDisposable
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
-        var shaders = compiler.CompileAll([ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, EdgePass.Shader, .. ViewPass.Shaders]);
+        var shaders = compiler.CompileAll([ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, .. ViewPass.Shaders]);
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
@@ -72,7 +71,7 @@ public sealed partial class MaterialShaderTests : IDisposable
 
         // CompactPush: eight addresses and the command count; CullPush: nine, the area, the planes and two counts,
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
-        // EdgePass: the View's area and near plane, padded; ViewPass.DrawPush, per preset: seven device addresses.
+        // ViewEdges: the View's area and near plane, padded; ViewPass.DrawPush, per preset: seven device addresses.
         Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[2].Layout.PushConstantBytes);

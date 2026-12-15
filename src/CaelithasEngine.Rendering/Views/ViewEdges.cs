@@ -3,22 +3,19 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
-using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
-using CaelithasEngine.Rendering.Views;
 
-namespace CaelithasEngine.Rendering.Post;
+namespace CaelithasEngine.Rendering.Views;
 
-// The "edges" pass (PostPhases.Edges, engine/shaders/edges.slang), while there is a View: for each View whose Shading
-// Preset draws outlines, one full-screen triangle over its area multiplies the Scene Target by the crease lines found
-// in the depth target. A View without outlines draws nothing, so the pass stays in the graph and switching a View's
-// preset compiles nothing. Owned by the main thread.
-internal sealed unsafe class EdgePass : IDisposable
+// The Anime Shading Preset's lines (engine/shaders/edges.slang), owned by ViewPass: right after a View whose preset
+// draws outlines has drawn, one full-screen triangle over its area multiplies the Scene Target by the lines its own depth
+// shows. Drawing them before the next View keeps an inset's pixels and depth out of the View under it. Owned by the
+// main thread.
+internal sealed unsafe class ViewEdges : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/edges.slang", "edgesVertex", "edgesFragment");
 
     private readonly Device _device;
-    private readonly ViewContent _content;
     private readonly VkShaderModule _module;
     private readonly VkSampler _nearest;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -28,7 +25,7 @@ internal sealed unsafe class EdgePass : IDisposable
     private readonly VkPipeline _pipeline;
     private bool _disposed;
 
-    public EdgePass(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat, GraphResource scene, GraphResource depth, ViewContent content)
+    public ViewEdges(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat)
     {
         if (!shader.Succeeded)
         {
@@ -38,13 +35,10 @@ internal sealed unsafe class EdgePass : IDisposable
         if (shader.Layout.PushConstantBytes != sizeof(Push))
         {
             throw new InvalidOperationException(
-                $"edges.slang's push constants take {shader.Layout.PushConstantBytes} bytes and EdgePass {sizeof(Push)}: make the two layouts match.");
+                $"edges.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ViewEdges {sizeof(Push)}: make the two layouts match.");
         }
 
         _device = gpu.Device;
-        _content = content;
-        Scene = scene;
-        Depth = depth;
         try
         {
             ref var table = ref _device.PInvoke;
@@ -103,16 +97,10 @@ internal sealed unsafe class EdgePass : IDisposable
         }
     }
 
-    public GraphResource Scene { get; }
-
-    public GraphResource Depth { get; }
-
-    public static void Record(in PassContext pass) => ((EdgePass)pass.State!).RecordInto(pass);
-
-    // Points the depth descriptor at the bound depth target. The GPU is idle.
-    public void Bind(GraphImages images)
+    // Points the depth descriptor at the depth target's view. The GPU is idle.
+    public void Bind(VkImageView depth)
     {
-        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.View(Depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depth, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
         var write = new VkWriteDescriptorSet { DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
     }
@@ -135,57 +123,67 @@ internal sealed unsafe class EdgePass : IDisposable
         table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
+    // Between a View's last rendering scope and the next View's first: its depth to sampling, the lines over its area,
+    // then depth back to an attachment and the colour writes before whatever draws next.
     [HotPath]
-    private void RecordInto(in PassContext pass)
+    public void Record(VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, int2 offset, int2 size, float near)
     {
-        var views = _content.Views;
-        var any = false;
-        for (var v = 0; v < views.Count; v++)
-        {
-            any |= views[v].ShadingPreset.Outlines;
-        }
-
-        if (!any)
-        {
-            return;
-        }
-
         ref var table = ref _device.PInvoke;
-        var commands = pass.Commands;
-        var target = pass.Images.Size(Scene);
-        var attachment = new VkRenderingAttachmentInfo
+        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 };
+        var written = new VkMemoryBarrier2
         {
-            ImageView = pass.Images.View(Scene),
-            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
-            LoadOp = VkAttachmentLoadOp.Load,
-            StoreOp = VkAttachmentStoreOp.Store,
+            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
         };
+        var toSampled = new VkImageMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+            OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
+            NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            SrcQueueFamilyIndex = -1,
+            DstQueueFamilyIndex = -1,
+            Image = depth,
+            SubresourceRange = range,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &written, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &toSampled };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+
         var rendering = new VkRenderingInfo
         {
-            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.X, target.Y) }, LayerCount = 1, ColorAttachmentCount = 1, ColorAttachments = &attachment,
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.X, target.Y) }, LayerCount = 1, ColorAttachmentCount = 1, ColorAttachments = color,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipeline);
         var set = _set;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
-        for (var v = 0; v < views.Count; v++)
-        {
-            if (!views[v].ShadingPreset.Outlines)
-            {
-                continue;
-            }
-
-            var (offset, size) = views[v].Area.Pixels(target);
-            var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MaxDepth = 1 };
-            var scissor = new VkRect2D { Offset = new VkOffset2D(offset.X, offset.Y), Extent = new VkExtent2D(size.X, size.Y) };
-            var push = new Push { Area = new int4(offset.X, offset.Y, offset.X + size.X, offset.Y + size.Y), Near = (float)views[v].Camera.Near };
-            table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
-            table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
-            table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
-            table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
-        }
-
+        var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MaxDepth = 1 };
+        var scissor = new VkRect2D { Offset = new VkOffset2D(offset.X, offset.Y), Extent = new VkExtent2D(size.X, size.Y) };
+        var push = new Push { Area = new int4(offset.X, offset.Y, offset.X + size.X, offset.Y + size.Y), Near = near };
+        table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
+        table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+        table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
+        table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
         table.vkCmdEndRendering.Invoke(commands);
+
+        var toAttachment = new VkImageMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
+            SrcQueueFamilyIndex = -1,
+            DstQueueFamilyIndex = -1,
+            Image = depth,
+            SubresourceRange = range,
+        };
+        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &written, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &toAttachment };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
     // A full-screen triangle that multiplies the Scene Target by what the fragment returns.

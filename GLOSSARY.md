@@ -274,7 +274,7 @@ The Slang struct a Shading Preset's module exports as `ShadingModel`, implementi
 _Avoid_: lighting model, BRDF (that is Photoreal's part of it), shader variant
 
 **Outline**:
-The Anime preset's dark line around a mesh: an inverted hull drawn behind each solid mesh, plus the edge pass's lines at creases and silhouettes.
+The Anime preset's dark line around a mesh: an inverted hull drawn behind each solid mesh, plus lines from the View's depth at creases and silhouettes, drawn right after that View.
 _Avoid_: stroke, ink, edge highlight
 
 **Material**:

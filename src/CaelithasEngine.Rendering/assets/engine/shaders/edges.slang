@@ -1,9 +1,10 @@
-// The Anime Shading Preset's lines (CaelithasEngine.Rendering.Post.EdgePass): per View whose preset draws outlines,
-// one full-screen triangle over its area reads the depth target and darkens the Scene Target where the surface bends
-// sharply or ends. Reversed-Z depth is affine across any plane on screen, so its second difference is zero on a flat
-// face and large at a crease. A step in depth is a silhouette: its near side gets the line, which closes the gaps an
-// inverted hull leaves at hard edges. Lines fade out with distance. The multiply blend only darkens, so no stored value
-// can grow past the Scene Target's cap or become NaN. docs/design/shading-presets.md gives the reasons and constants.
+// The Anime Shading Preset's lines (CaelithasEngine.Rendering.Views.ViewEdges): right after a View whose preset
+// draws outlines, one full-screen triangle over its area reads the View's depth and darkens the Scene Target where the
+// surface bends sharply or ends. Reversed-Z depth is affine across any plane on screen, so its second difference is
+// zero on a flat face and large at a crease. A step in depth is a silhouette: its near side gets the line, which closes
+// the gaps an inverted hull leaves at hard edges. Lines fade out with distance. The multiply blend only darkens, so no
+// stored value can grow past the Scene Target's cap or become NaN. docs/design/shading-presets.md gives the reasons
+// and constants.
 
 [[vk::push_constant]] cbuffer Edges
 {
@@ -29,7 +30,7 @@ static const float EdgeStrength = 0.8;
 
 float depthAt(int2 p)
 {
-    return depth.Load(int3(clamp(p, area.xy, area.zw - 1), 0)).r;
+    return depth.Load(int3(p, 0)).r;
 }
 
 // The line's strength along one axis: 1 on a silhouette's near side, a crease's sharpness, 0 on a plane or on a
@@ -50,6 +51,20 @@ float lineAlong(float before, float here, float after)
     return smoothstep(EdgeStart, EdgeFull, abs((before + after) - (2.0 * here)) / here);
 }
 
+// The line along one axis at p, from its two neighbours. At the View's edge one is missing, and a clamped or mirrored
+// one would turn the second difference into a first and draw a crease along the border, so that axis draws none.
+float lineAt(int2 p, int2 step, float here)
+{
+    int2 before = p - step;
+    int2 after = p + step;
+    if (any(before < area.xy) || any(after >= area.zw))
+    {
+        return 0.0;
+    }
+
+    return lineAlong(depthAt(before), here, depthAt(after));
+}
+
 [shader("vertex")]
 float4 edgesVertex(uint vertex : SV_VertexID) : SV_Position
 {
@@ -67,8 +82,8 @@ float4 edgesFragment(float4 position : SV_Position) : SV_Target
         return float4(1.0);
     }
 
-    float x = lineAlong(depthAt(p - int2(1, 0)), here, depthAt(p + int2(1, 0)));
-    float y = lineAlong(depthAt(p - int2(0, 1)), here, depthAt(p + int2(0, 1)));
+    float x = lineAt(p, int2(1, 0), here);
+    float y = lineAt(p, int2(0, 1), here);
     float fade = 1.0 - smoothstep(EdgeFadeStart, EdgeFadeEnd, near / here);
     return float4(float3(1.0 - (EdgeStrength * fade * max(x, y))), 1.0);
 }

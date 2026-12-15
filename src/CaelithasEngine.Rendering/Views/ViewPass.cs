@@ -70,9 +70,9 @@ internal sealed class ViewContent
 // may overlap, draws its instances with one vkCmdDrawIndexedIndirectCount per bucket that has commands, shading them
 // from the material table (MaterialTable) with the View's Shading Preset's pipelines (one shader module per preset,
 // linked with its model), then, if the preset has outlines, each solid bucket again as an inverted hull, then every
-// terrain (TerrainDraw), and the
-// sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off, unless an Atmosphere draws the sky after it
-// and lights its meshes. Views share the passes and their targets (docs/design/views-and-depth.md,
+// terrain (TerrainDraw), and the sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off, unless an
+// Atmosphere draws the sky after it and lights its meshes. A preset with outlines then gets its lines from the View's
+// own depth (ViewEdges) before the next View draws. Views share the passes and their targets (docs/design/views-and-depth.md,
 // docs/design/rendering.md#gpu-driven-pipeline).
 // Prepare runs before the Frame acquires its image and does everything a user's mistake can make throw; recording only
 // reads what it prepared, so it cannot leave the frame slot's fence reset and unsubmitted. Neither allocates once the
@@ -110,6 +110,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // Per preset with outlines, vertex kind and solid or faded, preset * 4 + kind * 2 + faded; none for the rest.
     private readonly VkPipeline[] _outlinePipelines = new VkPipeline[ShadingPreset.All.Length * 4];
     private readonly VkPipeline _skyPipeline;
+    private readonly ViewEdges? _edges;
     private readonly VkFormat _sceneFormat;
     private readonly GpuStreaming _streaming;
     private readonly Mesh _fallback;
@@ -128,7 +129,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials)
     {
@@ -166,33 +167,43 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _depth = depth;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        for (var i = 0; i < _modules.Length; i++)
+        try
         {
-            _modules[i] = CreateModule(shaders[i]);
-        }
-
-        var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
-        var setLayout = materials.SetLayout;
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
-        VkPipelineLayout layout;
-        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
-        _layout = layout;
-        for (var i = 0; i < _meshPipelines.Length; i++)
-        {
-            _meshPipelines[i] = CreatePipeline(cache, _modules[i / 6], DrawnAs.Mesh, (VertexKind)(i / 3 % 2), (MeshShading)(i % 3));
-        }
-
-        for (var i = 0; i < _outlinePipelines.Length; i++)
-        {
-            if (ShadingPreset.All[i / 4].Outlines)
+            for (var i = 0; i < _modules.Length; i++)
             {
-                _outlinePipelines[i] = CreatePipeline(cache, _modules[i / 4], DrawnAs.Outline, (VertexKind)(i / 2 % 2), (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid);
+                _modules[i] = CreateModule(shaders[i]);
             }
-        }
 
-        _skyPipeline = CreatePipeline(cache, _modules[0], DrawnAs.Sky, VertexKind.Static, MeshShading.Solid);
-        CreateCull(cullShader, compactShader, cache);
-        CreateHiZ(hizShader, cache);
+            var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
+            var setLayout = materials.SetLayout;
+            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+            VkPipelineLayout layout;
+            GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+            _layout = layout;
+            for (var i = 0; i < _meshPipelines.Length; i++)
+            {
+                _meshPipelines[i] = CreatePipeline(cache, _modules[i / 6], DrawnAs.Mesh, (VertexKind)(i / 3 % 2), (MeshShading)(i % 3));
+            }
+
+            for (var i = 0; i < _outlinePipelines.Length; i++)
+            {
+                if (ShadingPreset.All[i / 4].Outlines)
+                {
+                    _outlinePipelines[i] = CreatePipeline(cache, _modules[i / 4], DrawnAs.Outline, (VertexKind)(i / 2 % 2), (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid);
+                }
+            }
+
+            _skyPipeline = CreatePipeline(cache, _modules[0], DrawnAs.Sky, VertexKind.Static, MeshShading.Solid);
+            _edges = new ViewEdges(gpu, edgeShader, cache, sceneFormat);
+            CreateCull(cullShader, compactShader, cache);
+            CreateHiZ(hizShader, cache);
+        }
+        catch
+        {
+            // Whatever was made before the failure; destroying a null handle does nothing.
+            Dispose();
+            throw;
+        }
     }
 
     public static void Record(in PassContext pass) => ((ViewPass)pass.State!).RecordInto(pass);
@@ -319,6 +330,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _disposed = true;
         DisposeHiZ();
         DisposeCull();
+        _edges?.Dispose();
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _skyPipeline, null);
         foreach (var pipeline in _meshPipelines)
@@ -375,7 +387,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
     }
 
     // One View: its early instances and terrain Nodes, then, while there are either, the pyramid, the late culls and
-    // draws, and for foliage the pyramid again, its cull and draws; the sky last. Each draw step is a rendering scope.
+    // draws, and for foliage the pyramid again, its cull and draws; the sky last, then its preset's lines if it has
+    // outlines. Each draw step is a rendering scope.
     [HotPath]
     private void RecordView(VkCommandBuffer commands, View view, int index, in ViewTarget target, int slot)
     {
@@ -464,6 +477,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         table.vkCmdEndRendering.Invoke(commands);
+
+        // The preset's lines from this View's own depth, before a later View draws over part of its area.
+        if (view.ShadingPreset.Outlines)
+        {
+            _edges!.Record(commands, target.Color, target.Size, target.Depth, offset, size, (float)view.Camera.Near);
+        }
+
         marks?.Mark(commands, slot, ViewStep.End);
     }
 

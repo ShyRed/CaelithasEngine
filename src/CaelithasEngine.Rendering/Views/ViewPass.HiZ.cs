@@ -34,7 +34,8 @@ internal sealed unsafe partial class ViewPass
     // Timestamps between a View's steps, for measuring them; null outside measurements.
     internal IViewPassMarks? Marks { get; set; }
 
-    // Makes the pyramid for the depth target's size and points the descriptor sets at it and at the depth target.
+    // Makes the pyramid for the depth target's size and points the descriptor sets, the lines' too, at it and at the
+    // depth target.
     public void Bind(GraphImages images)
     {
         var target = images.Size(_depth);
@@ -61,6 +62,7 @@ internal sealed unsafe partial class ViewPass
         infos[0] = new VkDescriptorImageInfo { ImageView = _pyramidView, ImageLayout = VkImageLayout.General };
         writes[0] = new VkWriteDescriptorSet { DstSet = _cullSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = &infos[0] };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, writes, 0, null);
+        _edges!.Bind(images.View(_depth));
     }
 
     // Between a View's rendering scopes: its solid depth so far into the pyramid, over its area.

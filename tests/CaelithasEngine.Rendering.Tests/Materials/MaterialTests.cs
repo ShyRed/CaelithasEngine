@@ -32,7 +32,7 @@ public sealed class MaterialTests : IDisposable
     [Theory]
     [InlineData("Photoreal", "materials-spheres")]
     [InlineData("Anime", "materials-spheres-anime")]
-    public void The_material_spheres_match_their_golden_in_each_shading_preset_and_switching_presets_allocates_and_compiles_nothing(string presetName, string golden)
+    public void The_material_spheres_match_their_golden_in_each_shading_preset_switching_presets_allocates_and_compiles_nothing_and_an_inset_keeps_its_own_lines(string presetName, string golden)
     {
         var preset = presetName == "Anime" ? ShadingPreset.Anime : ShadingPreset.Photoreal;
         var other = preset == ShadingPreset.Anime ? ShadingPreset.Photoreal : ShadingPreset.Anime;
@@ -126,7 +126,36 @@ public sealed class MaterialTests : IDisposable
             },
             runs: 10);
         Assert.Equal(graph, renderer.Graph.Version);
+
+        // An inset in the other preset, over the top right: the main View's lines come from its own depth before the
+        // inset draws, so its pixels around the inset stay as they were, and the inset's pixels do not depend on the
+        // main View's preset. No Post Effects, so every step after the Views pass works per pixel.
+        renderer.PostEffects = PostEffects.None;
+        var alone = Shoot("alone");
+        var inset = renderer.AddView(new Camera { Position = view.Camera.Position, VerticalFieldOfView = 0.4 }, new ViewArea(0.5f, 0f, 0.5f, 0.5f));
+        inset.ShadingPreset = other;
+        var over = Shoot("inset");
+        view.ShadingPreset = other;
+        var swapped = Shoot("inset under the other preset");
+        var (offset, size) = inset.Area.Pixels(new int2(over.Width, over.Height));
+        Assert.Equal(0, Differing(alone, over, offset, size, inside: false));
+        Assert.Equal(0, Differing(over, swapped, offset, size, inside: true));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        PngImage Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var taken = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return taken.IsFinished;
+                },
+                name);
+            Assert.True(taken.IsWritten, taken.Failure);
+            return PngImage.Read(file);
+        }
     }
 
     // Regression: material rows lived on the Material, so a second Renderer in the process reused Material.Default's
@@ -175,6 +204,35 @@ public sealed class MaterialTests : IDisposable
             Assert.True(r > image.Max / 8 && Math.Abs(r - g) < image.Max / 16 && Math.Abs(r - b) < image.Max / 16, $"Renderer {run + 1} shaded the default material ({r}, {g}, {b}).");
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         }
+    }
+
+    // How many pixels inside or outside the area differ by more than 2/255 in a channel.
+    private static int Differing(PngImage a, PngImage b, int2 offset, int2 size, bool inside)
+    {
+        var near = 2 * (a.Max / 255);
+        var count = 0;
+        for (var y = 0; y < a.Height; y++)
+        {
+            for (var x = 0; x < a.Width; x++)
+            {
+                var within = x >= offset.X && x < offset.X + size.X && y >= offset.Y && y < offset.Y + size.Y;
+                if (within != inside)
+                {
+                    continue;
+                }
+
+                for (var c = 0; c < a.Channels; c++)
+                {
+                    if (Math.Abs(a.Sample(x, y, c) - b.Sample(x, y, c)) > near)
+                    {
+                        count++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return count;
     }
 
     private static readonly MeshVertex[] QuadVertices =
