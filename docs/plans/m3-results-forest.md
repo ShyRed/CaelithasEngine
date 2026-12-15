@@ -30,7 +30,7 @@ Measured on the RTX 5090 (driver 617.14, Windows, idle apart from the desktop: P
 - **Cull and draw:** grass adds 0.41 to 0.47 ms to the `views` pass at 1080p (Low to Ultra) and 0.41 to 0.67 ms at 1440p, against the research's 0.7 to 1.4 ms estimate; looking at the sky it adds nothing measurable. The near rings, which every preset keeps whole, cost most, so the presets differ little on this GPU.
 - **Mid-range estimate:** the spike scaled draw by FP32, 6.9×; on that scale grass costs 2.8 to 4.6 ms on an RTX 4060 at 1440p [calc]. With the spike's 5.5 ms forest walk that likely breaks 1b's 8 ms bar there, as the research predicted; Medium or Low is the 4060 class's preset until one is measured.
 - **Not measured on the engine's path:** CPU record and submit (1b's bar: under 0.1 ms). Placement adds two dispatches and a copy per Node to the `cull` pass's recording.
-- **Parity on lavapipe:** from the nightly (below).
+- **Parity on lavapipe:** the same 19 Nodes match on Mesa lavapipe (nightly run 49583509471), which made the `scatter-grass` golden.
 
 Deviations: wind is slice 17's: its vertex shader reads the Clumps' Wind Words, and should grow the scatter mode's sphere by the sway. The roll is a hash of the instance's position in the cull, not a stored field, so the record keeps its layout. The fade shrinks height only, with no root drop. There is no density scale beyond the presets, and no per-Node early-out in the cull: each Clump of every placed Node is tested each Frame. A variant's mesh must be resident when the layer is added. Not tested: the Anime preset on grass, and thinning by `ScatterQuality` (shader only).
 
