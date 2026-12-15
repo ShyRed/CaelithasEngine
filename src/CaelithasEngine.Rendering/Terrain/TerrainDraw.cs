@@ -23,7 +23,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 // slot written in Upload.
 internal sealed unsafe partial class TerrainDraw : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "texturedVertex", "terrainFragment", "wireFragment", "texturedFragment");
+    // Precise: every float operation carries NoContraction, so no driver reassociates or fuses relativeOf's exact
+    // differences into sums at the body's scale (TerrainPosition).
+    public static readonly ShaderRequest Shader = new("engine/shaders/terrain.slang", "terrainVertex", "texturedVertex", "terrainFragment", "wireFragment", "texturedFragment") { Floats = ShaderFloats.Precise };
 
     // A TerrainMaterial's textures, and how many terrains per Frame can draw textured.
     public const int MaterialTextures = 6;

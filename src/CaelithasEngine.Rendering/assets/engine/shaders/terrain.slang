@@ -121,6 +121,8 @@ float3 lowOf(TileSample s)
 
 // A sample's point relative to the eye, in body axes (TerrainPosition.Relative). Near the eye both differences are
 // exact and the sum rounds once; the result depends only on the sample and the View.
+// That holds only as written: TerrainDraw.Shader asks for NoContraction on every float operation, since a driver that
+// reassociates adds the fraction to the whole units first, where floats step by half a metre.
 float3 relativeOf(TileSample s)
 {
     return ((s.high - eyeHigh.xyz) + (lowOf(s) - eyeLow.xyz) * model1.w) - eyeRest.xyz;
