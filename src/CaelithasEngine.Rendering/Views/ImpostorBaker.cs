@@ -37,6 +37,9 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
     // Level 0 of the bundle: the bake draws the mesh's own copy of it; the cache key hashes this one.
     public DetailLevel Source { get; } = source;
 
+    // The frames' sphere and the card's: Level 0's own, tighter than the mesh's, which spans every level.
+    public float4 Sphere { get; } = new(source.Sphere.X, source.Sphere.Y, source.Sphere.Z, source.Sphere.W);
+
     public ImpostorState State { get; set; }
 
     public Task<ImpostorProbe>? Work { get; set; }
@@ -101,6 +104,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _resolveSet;
     private Mesh? _current;
+
+    // The mesh whose bake holds the strip: from StartBake until its rows are no longer in flight and its worker has
+    // copied the atlas out. No other bake starts meanwhile.
+    private Mesh? _stripOwner;
     private Strip _strip;
     private long _recorded;
     private int _created;
@@ -202,12 +209,32 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             var impostor = mesh.Impostor!;
             if (mesh.IsDisposed)
             {
-                // A bake in progress stops; its strip waits for the next.
-                impostor.State = ImpostorState.Failed;
+                // A bake in progress stops; the strip goes once no Frame in flight draws into it and no worker reads it.
                 if (_current == mesh)
                 {
                     _current = null;
                 }
+
+                var stripBusy = impostor.State switch
+                {
+                    ImpostorState.Baking => _recorded - impostor.LastRowFrame < Swapchain.FramesInFlight,
+                    ImpostorState.Finishing => !impostor.Work!.IsCompleted,
+                    _ => false,
+                };
+                if (stripBusy)
+                {
+                    continue;
+                }
+
+                impostor.State = ImpostorState.Failed;
+                if (_stripOwner == mesh)
+                {
+                    _stripOwner = null;
+                    ReleaseStrip();
+                }
+
+                _pending.RemoveAt(i);
+                continue;
             }
 
             switch (impostor.State)
@@ -231,7 +258,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     }
 
                     break;
-                case ImpostorState.Queued when _current is null && !Hold:
+                case ImpostorState.Queued when _stripOwner is null && !Hold:
                     StartBake(mesh);
                     break;
                 case ImpostorState.Baking when impostor.NextRow >= impostor.Request.Views && _recorded - impostor.LastRowFrame >= Swapchain.FramesInFlight:
@@ -240,6 +267,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 case ImpostorState.Finishing when impostor.Work!.IsCompleted:
                     var finished = impostor.Work.Result;
                     impostor.Work = null;
+                    _stripOwner = null;
                     ReleaseStrip();
                     if (finished.Atlas is null)
                     {
@@ -383,6 +411,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         using var builder = new AssetCacheKeyBuilder(AssetCacheSection.Generated, "impostor-atlas", ImpostorAtlas.Version);
         var request = inputs.Request;
         builder.Add((int)request.Layout).Add(request.Views).Add(request.AtlasSize).Add((int)request.Channels).Add((int)inputs.Kind);
+        var sphere = inputs.Level.Sphere;
+        builder.Add(BitConverter.SingleToInt32Bits(sphere.X)).Add(BitConverter.SingleToInt32Bits(sphere.Y))
+            .Add(BitConverter.SingleToInt32Bits(sphere.Z)).Add(BitConverter.SingleToInt32Bits(sphere.W));
         builder.AddBytes(MemoryMarshal.AsBytes(inputs.Level.Vertices)).AddBytes(MemoryMarshal.AsBytes(inputs.Level.Indices))
             .AddBytes(MemoryMarshal.AsBytes(inputs.Level.Submeshes));
         foreach (var material in inputs.Materials)
@@ -413,29 +444,31 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         impostor.NextRow = 0;
         impostor.State = ImpostorState.Baking;
         _current = mesh;
+        _stripOwner = mesh;
         GpuBakes++;
     }
 
-    // Every row is on the host: a worker copies the atlas out, finishes it and writes the cache.
+    // Every row is on the host: a worker copies the atlas out of the strip, which stays until it is done, finishes it
+    // and writes the cache.
     private void FinishBake(MeshImpostor impostor)
     {
         GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_strip.Memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)_strip.Bytes), "vmaInvalidateAllocation");
         var request = impostor.Request;
-        var side = request.AtlasSize;
-        var bytes = side * side * 4;
-        var albedo = new ReadOnlySpan<byte>(_strip.Mapped, bytes).ToArray();
-        var normal = new ReadOnlySpan<byte>(_strip.Mapped + bytes, bytes).ToArray();
+        var mapped = (nint)_strip.Mapped;
         var key = impostor.Key;
         var cache = _cache;
-        impostor.Work = Task.Run(() => Finish(albedo, normal, request, key, cache));
+        impostor.Work = Task.Run(() => Finish(mapped, request, key, cache));
         impostor.State = ImpostorState.Finishing;
         _current = null;
     }
 
-    private static ImpostorProbe Finish(byte[] albedo, byte[] normal, ImpostorRequest request, AssetCacheKey key, AssetCache cache)
+    private static ImpostorProbe Finish(nint mapped, ImpostorRequest request, AssetCacheKey key, AssetCache cache)
     {
         try
         {
+            var bytes = request.AtlasSize * request.AtlasSize * 4;
+            var albedo = new ReadOnlySpan<byte>((byte*)mapped, bytes).ToArray();
+            var normal = new ReadOnlySpan<byte>((byte*)mapped + bytes, bytes).ToArray();
             var (a, n) = ImpostorAtlas.FinishRgba(albedo, normal, request.AtlasSize, ImpostorFrames.CellSize(request), request.Views);
             var atlas = ImpostorAtlas.Encode(request.AtlasSize, a, n);
             cache.Write(key, ImpostorAtlas.Write(atlas));
@@ -536,7 +569,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
         var placement = mesh.Placement;
         var firstIndex = (placement.Start + mesh.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
-        var sphere = mesh.Sphere;
+        var sphere = mesh.Impostor!.Sphere;
         var slots = mesh.MaterialSlots;
         for (var column = 0; column < request.Views; column++)
         {

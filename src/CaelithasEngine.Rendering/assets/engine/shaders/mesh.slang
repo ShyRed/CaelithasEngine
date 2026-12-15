@@ -183,20 +183,6 @@ float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool 
     return ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg) + s.emitted;
 }
 
-// The largest channel a pass writes into the FP16 Scene Target, as the Atmosphere's (docs/design/hdr-output.md): half
-// of 65504, so one more additive blend stays finite.
-static const float SceneLargest = 32768.0;
-
-// Light safe to store: NaN becomes 0, then the colour is scaled down to SceneLargest, keeping its hue. A smooth
-// surface's specular peak at grazing light can reach millions times the light's colour.
-float4 stored(float3 light)
-{
-    float3 v = float3(isnan(light.x) ? 0.0 : light.x, isnan(light.y) ? 0.0 : light.y, isnan(light.z) ? 0.0 : light.z);
-    v = clamp(v, float3(0.0), float3(3.0e38));
-    float brightest = max(v.x, max(v.y, v.z));
-    return float4(v * min(1.0, SceneLargest / max(brightest, 1e-30)), 1.0);
-}
-
 // A solid surface outside any fade: no discard, so the GPU keeps its early depth test.
 [shader("fragment")]
 float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target

@@ -101,6 +101,7 @@ internal readonly struct GroupView(in CameraRelative relative, float scale)
 
 // instances.slang's MeshRow: a mesh's bounds and Detail Levels. Impostor is the word of its ready Impostor
 // (ImpostorFrames.Word), which draws past the mesh levels with one command after theirs; 0 while it has none.
+// ImpostorSphere is its frames' and card's sphere, Level 0's, tighter than Sphere.
 [StructLayout(LayoutKind.Sequential)]
 internal struct MeshRow
 {
@@ -110,6 +111,7 @@ internal struct MeshRow
     public uint Levels;
     public uint Submeshes;
     public uint Impostor;
+    public float4 ImpostorSphere;
 }
 
 // One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.

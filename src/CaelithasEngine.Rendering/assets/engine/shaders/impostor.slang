@@ -1,4 +1,4 @@
-// The Impostor Detail Level in the Views pass (CaelithasEngine.Rendering.Views.ViewPass): a card through the mesh's
+// The Impostor Detail Level in the Views pass (CaelithasEngine.Rendering.Views.ViewPass): a card through Level 0's
 // bounding sphere, turned to the camera and grown to cover the sphere's outline, showing the three atlas frames
 // nearest the view blended by their weights, each shifted by one parallax step from its stored depth, then lit from
 // the stored normals by the View's Shading Preset. It writes no pixel depth, so the card's depth test stays early;
@@ -12,7 +12,7 @@ import shading;
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module, as mesh.slang.
 extern struct ShadingModel : IShadingModel;
 
-// mesh.slang's push constants and the mesh table, which holds each mesh's sphere and Impostor word.
+// mesh.slang's push constants and the mesh table, which holds each mesh's Impostor sphere and word.
 [[vk::push_constant]] cbuffer Draw
 {
     ViewConstants* view;
@@ -78,11 +78,11 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     GroupView g = groups[entry.group & IndexMask];
     MeshRow mesh = meshes[instance.mesh & IndexMask];
     float4 q = unpackRotation(instance.rotation);
-    float r = mesh.sphere.w;
+    float r = mesh.impostorSphere.w;
 
     // The camera in the mesh's axes, from the sphere's centre: the centre's offset from the camera turned back
     // through the group (its rows are a rotation times its scale) and the instance.
-    float3 centre = placed(instance, g, q, mesh.sphere.xyz);
+    float3 centre = placed(instance, g, q, mesh.impostorSphere.xyz);
     float groupScale = g.row0.w;
     float3 inGroup = unturn(g, -centre) / (groupScale * groupScale);
     float3 eye = rotate(float4(-q.xyz, q.w), inGroup) / instance.scale;
@@ -95,7 +95,7 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     // Grown so the card covers the sphere's outline in perspective; a camera inside the sphere sees a large card.
     float grow = distance > r * 1.01 ? distance / sqrt((distance * distance) - (r * r)) : 8.0;
     float3 card = ((right * input.corner.x) + (up * input.corner.y)) * (r * grow);
-    float3 viewPosition = toView(placed(instance, g, q, mesh.sphere.xyz + card));
+    float3 viewPosition = toView(placed(instance, g, q, mesh.impostorSphere.xyz + card));
 
     // The three grid points around the view's direction, weighted by its position in their triangle (Brucks).
     uint info = mesh.info.w;
@@ -184,15 +184,6 @@ void sampleFrame(
 float ditherAt(float2 pixel)
 {
     return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-}
-
-// Light safe to store, as mesh.slang's stored: NaN to 0, then scaled down to 32768 keeping its hue.
-float4 stored(float3 light)
-{
-    float3 v = float3(isnan(light.x) ? 0.0 : light.x, isnan(light.y) ? 0.0 : light.y, isnan(light.z) ? 0.0 : light.z);
-    v = clamp(v, float3(0.0), float3(3.0e38));
-    float brightest = max(v.x, max(v.y, v.z));
-    return float4(v * min(1.0, 32768.0 / max(brightest, 1e-30)), 1.0);
 }
 
 [shader("fragment")]

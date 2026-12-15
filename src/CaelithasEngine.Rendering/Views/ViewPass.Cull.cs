@@ -458,7 +458,7 @@ internal sealed unsafe partial class ViewPass
             _meshRows[r] = new MeshRow
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
-                Impostor = impostor,
+                Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere,
             };
         }
 
