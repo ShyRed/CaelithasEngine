@@ -301,6 +301,10 @@ _Avoid_: shadow preset (presets are Shading Presets), shadow detail
 A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode and sidedness. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
 _Avoid_: shader, surface (a Surface is a body's ground), material instance
 
+**Parallax**:
+Short for parallax occlusion mapping: a Material's height map moves its other textures' coordinates to where the eye ray meets the height, near the eye only, with no depth written, so silhouettes, shadows and the Hi-Z pyramid keep the flat surface. Never on foliage.
+_Avoid_: displacement (that moves vertices), relief mapping, bump mapping
+
 **Vertex Kind**:
 What a mesh's vertices carry beyond position, normal, tangent and texture coordinates, which picks its pipeline: Static (a colour) or Foliage (a wind word).
 _Avoid_: vertex format, vertex layout (both are the bytes, not the choice)
@@ -416,8 +420,16 @@ A Camera that walks a Surface at eye height, following its sampled ground, with 
 _Avoid_: walk camera, FPS camera
 
 **Terrain Material**:
-The ground textures a Surface is drawn with: a colour and a normal map each for shore, flat and steep ground, tiled at a set size in metres.
+The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader
+
+**Terrain Layer**:
+One ground of a Terrain Material: a Material, or a colour and a normal map. Where two layers meet they blend by their height maps.
+_Avoid_: splat, terrain texture, layer (alone, in rendering code)
+
+**Body-fixed Triplanar**:
+Ground texture coordinates taken along the body-fixed frame's three axes, from the eye's position reduced in double plus each point's eye-relative offset, so they depend only on the point and the eye: no seam at cube-face edges and no planet-scale float.
+_Avoid_: world-space UVs (there is no one world frame), face UVs
 
 ## Simulation and play
 

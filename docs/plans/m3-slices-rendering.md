@@ -1,6 +1,6 @@
 # M3 slices: GPU-driven rendering and materials
 
-Status: 11 to 15 done; 16 and 17 planned · Slices 11 to 17 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 18 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 11 to 16 done; 17 planned · Slices 11 to 17 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 18 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 All of them live in `Rendering` and its shaders, add to `CaelithasEngine.Rendering.Tests`, keep a steady Frame allocation-free, and run their GPU tests under synchronization validation in the nightly on lavapipe. Each measures its passes on the local GPU at 2560 × 1440 and 1920 × 1080 and records them in its note.
 
@@ -68,7 +68,7 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 - Depends on 11, and on 5 for generated maps.
 - Research first: the glTF 2.0 channel layout and Slang's `NonUniformResourceIndex` spelling, both marked for re-checking in the write-up.
 
-**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#14-pbr-materials).
+**Result:** built; what it measured and how it deviated are in [m3-results-materials.md](m3-results-materials.md#14-pbr-materials).
 
 ### 15. Shading Presets
 
@@ -79,7 +79,7 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 - Depends on 14. Slice 22 adds the post stack's hook, so 15 and 22 merge in either order but not at once: both touch `output.slang`.
 - Research first: Slang's link-time specialisation under our shader cache keys ([shader-pipeline.md](../design/shader-pipeline.md)).
 
-**Result:** built; what it measured and how it deviated are in [m3-results-rendering.md](m3-results-rendering.md#15-shading-presets).
+**Result:** built; what it measured and how it deviated are in [m3-results-materials.md](m3-results-materials.md#15-shading-presets).
 
 ### 16. POM and terrain materials
 
@@ -92,6 +92,8 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
   - terrain GPU time against M2's.
 - Depends on 14. Touches the terrain shader, so it never runs beside 13 or 21's terrain change.
 - Research first: Ben Golus's triplanar normal blending (the write-up could not fetch it).
+
+**Result:** built; what it measured and how it deviated are in [m3-results-materials.md](m3-results-materials.md#16-pom-and-terrain-materials).
 
 ### 17. Foliage rendering
 

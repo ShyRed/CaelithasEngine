@@ -1,6 +1,6 @@
 # Materials
 
-How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 slice 14 ([plan](../plans/m3-slices-rendering.md#14-pbr-materials)); research in [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md), sections 1 and 8. Split out of [rendering.md](rendering.md#materials), which keeps the decisions at a glance.
+How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 slice 14 ([plan](../plans/m3-slices-rendering.md#14-pbr-materials)), parallax in slice 16; research in [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md), sections 1, 4 and 8, and [pom-and-terrain-texturing.md](../research/pom-and-terrain-texturing.md). Split out of [rendering.md](rendering.md#materials), which keeps the decisions at a glance.
 
 ## Decisions at a glance
 
@@ -13,6 +13,7 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 | Aliasing | Tokuyoshi–Kaplanyan specular anti-aliasing, roughness floor 0.045 | Fewer fireflies on fine normals |
 | Pipelines | Vertex kind × fragment shader (solid, faded, masked); sidedness is dynamic cull mode | Six mesh pipelines per [Shading Preset](shading-presets.md); only fades and cut-outs discard, so solid draws keep early depth |
 | Cut-outs | Dithered coverage, sharpened to a pixel | Alpha-to-coverage needs MSAA (slice 17) |
+| Parallax | Occlusion mapping by the height map: 8 to 32 steps by n·v, faded out over its mips 2 to 3 and from 12 to 15 m, no depth write, never on foliage | Depth within arm's reach for little cost; early depth and Hi-Z stay intact |
 
 ## Material table
 
@@ -20,11 +21,11 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 
 A Submesh names its material, so each draw command carries one. The cull writes one command per mesh, Detail Level and Submesh, and its compaction writes each command's material row beside it. The vertex shader reads that row by `SV_DrawIndex` and passes it flat to the fragment shader. A `MeshInstance`'s `Albedo` multiplies the base colour, so its default is white.
 
-The record mirrors `materials.slang` byte for byte; a test reads both, with `brdf.slang`'s constants beside `Brdf`'s.
+The record mirrors `materials.slang` byte for byte; a test reads both, with `brdf.slang`'s constants beside `Brdf`'s. The record had no free word, so `Material.HeightScale` takes the flags' free bits 4 to 15, in 1/16,384 of a repeat (0 to 0.25). Draws that push no table address, such as terrain, read it from `ViewConstants.materials`.
 
 ## Bindless textures
 
-One set per frame slot, one binding of `min(16384, the device's update-after-bind limits)` combined image samplers, partially bound and update-after-bind. A slot's set is rewritten before the slot records, so no descriptor changes under a Frame in flight. Lavapipe's limits were not read from its source ([research](../research/pbr-pom-and-presets.md#8-slice-14s-open-items-2026-12)), so they are read at run time. Slot 0 holds a 1 × 1 white image and textures take slots from 1. A missing texture samples slot 0 and the shader then picks the record's fallback. The sample itself is never skipped, because llvmpipe runs both sides of a branch and would still form the address of a slot past the set.
+One set per frame slot, one binding of `min(16384, the device's update-after-bind limits)` combined image samplers, partially bound and update-after-bind. A slot's set is rewritten before the slot records, so no descriptor changes under a Frame in flight. Lavapipe's limits were not read from its source ([research](../research/pbr-pom-and-presets.md#8-slice-14s-open-items-2026-12)), so they are read at run time. Slot 0 holds a 1 × 1 white image and textures take slots from 1. A missing texture, or one that is an array or a cube map rather than one 2D image, samples slot 0 and the shader then picks the record's fallback. The sample itself is never skipped, because llvmpipe runs both sides of a branch and would still form the address of a slot past the set.
 
 A texture gets its slot the first time a material in use names it, and a record names the slot only while the texture is resident; before that the shader uses the factor alone. One sampler serves all: linear, repeat, 8× anisotropic. Slots and rows are never freed yet; a game that makes many materials over time must reuse them.
 
@@ -44,13 +45,20 @@ Each Submesh has its own draw command. A fragment shader that may `discard` turn
 
 A masked material compares alpha with its cutoff, sharpened to one pixel by `fwidth` (Castaño 2010), against interleaved gradient noise. glTF `BLEND` draws as `Mask` until there is a transparency pass.
 
+## Parallax
+
+Parallax occlusion mapping (Tatarchuk 2006) in `parallax.slang`, shared by `mesh.slang` and `terrain.slang`. A Static mesh whose material has a height map (R, 1 at the surface, as slice 5's BC5) and a `HeightScale` above 0 gets it; a Foliage pipeline never does, by its specialisation constant. The fragment takes the eye in the tangent frame, then walks the ray down through the map in `lerp(32, 8, n·v)` steps, with n·v floored at 0.15 for the ray's slope, and intersects the line through the last two samples. Every sample of the material, base colour to emission, then uses the shifted coordinates with the unshifted ones' gradients (`SampleGrad`): the shift jumps between steps, and a loop's own derivatives are undefined. The effect fades out by the height map's mip level, from full at 2 to none at 3, and by distance, from 12 to 15 m, so it costs only on surfaces near the eye. `Renderer.CreateMaterial`'s maps come with the default `HeightScale` of 0.02, so generated rock and bark get it.
+
+No depth is written. Meshes and terrain keep early depth: only fades and cut-outs `discard`, and no fragment writes `SV_Depth`. Silhouettes, intersections, decals, the Hi-Z pyramid, the Anime lines and later shadows see the flat surface. A depth write would force late depth testing for the whole draw, and conservative depth (`depth_greater`) is not honoured alike by every driver ([research](../research/pom-and-terrain-texturing.md#1-pom-cost-and-quality)), so it was not measured. No self-shadowing: 8 more samples per light. Tatarchuk's own mip threshold is 4; ours is 3, as the ground is seen at grazing angles.
+
 ## Decided for later slices
 
-POM is on by default for ground and rock: 8 to 32 steps by view angle, fading to normal mapping with distance, off on foliage. POM writes no depth, so shadows and decals use the undisplaced surface. Terrain uses triplanar mapping with height-blended splats. Quality presets set render scale, shadow size, POM steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
+Quality presets set render scale, shadow size, parallax steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
 
 ## Not yet
 
-- Height maps are carried but not sampled: POM is slice 16. Slice 5's height is BC5, not the plan's BC4.
+- Slice 5's height is BC5, not the plan's BC4: one channel of two is wasted.
+- Parallax self-shadowing, silhouettes and a depth offset.
 - Per-instance material overrides, freeing rows and slots. Past the set's capacity a texture draws as its fallback, silently.
 - Every texture is wanted at full detail, whatever its size on screen.
 - glTF emission has no unit; a cooked emissive factor times its strength is read as cd/m², so imported emission is dim at daylight exposure.

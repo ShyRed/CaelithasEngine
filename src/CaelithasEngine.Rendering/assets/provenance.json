@@ -56,10 +56,10 @@
     {
       "path": "engine/shaders/terrain.slang",
       "kind": "shader",
-      "title": "Terrain shader: shared grid, morph and Tile Pool reads",
+      "title": "Terrain shader: shared grid, morph, Tile Pool reads and triplanar ground layers",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
-      "notes": "Follows Strugar's CDLOD morph (MIT); method only, no code copied.",
+      "notes": "Follows Strugar's CDLOD morph (MIT), Mishkinis's height blending and Golus's whiteout triplanar normals; methods only, no code copied.",
       "modified": false
     },
     {
@@ -208,6 +208,15 @@
       "title": "Material records and bindless textures",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/parallax.slang",
+      "kind": "shader",
+      "title": "Parallax occlusion mapping shared by meshes and terrain",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows Tatarchuk's parallax occlusion mapping (2006); method only, no code copied.",
       "modified": false
     },
     {

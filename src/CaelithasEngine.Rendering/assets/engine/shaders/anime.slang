@@ -15,7 +15,8 @@ static const float AnimeSpecularMin = 0.08;
 static const float AnimeSpecularMax = 0.45;
 static const float AnimeSpecularRoughness = 0.7;
 static const float AnimeSpecularWhite = 0.9;
-// The rim: where 1 - n·v passes AnimeRimStart, in the light's colour, showing a little on the shaded side too.
+// The rim: where 1 - n·v passes AnimeRimStart, in the light's colour, showing a little on the shaded side too; scaled
+// by SurfaceData.rim, so ground, seen at grazing angles throughout, takes none.
 static const float AnimeRimStart = 0.7;
 static const float AnimeRimStrength = 0.35;
 // A metal's base colour darkens its tones by this much, so its highlight carries it.
@@ -51,7 +52,7 @@ struct Anime : IShadingModel
         float3 specular = lerp(float3(AnimeSpecularWhite), s.baseColor, s.metallic) * highlight;
 
         float rim = featheredStep(AnimeRimStart, AnimeFeather, 1.0 - saturate(dot(s.normal, s.toEye)))
-            * saturate(noL + 0.25) * visible * AnimeRimStrength;
+            * saturate(noL + 0.25) * visible * AnimeRimStrength * s.rim;
         return (tone + specular + (rim * ((albedo * 0.5) + 0.5))) * light.color;
     }
 

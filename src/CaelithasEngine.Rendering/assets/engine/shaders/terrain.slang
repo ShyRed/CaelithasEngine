@@ -1,11 +1,18 @@
 // Terrain (CaelithasEngine.Rendering.Terrain.TerrainDraw): one shared 65 x 65 grid mesh with skirts, instanced once
 // per drawn Node, its vertices read from the Tile Pool by the Node's slot. TerrainMorph is the CPU mirror of the morph,
-// TerrainPosition of the camera-relative position; docs/design/terrain-rendering.md gives the reasons.
+// TerrainPosition of the camera-relative position and of the texture coordinates; docs/design/terrain-rendering.md
+// gives the reasons. Lit by a Shading Preset's model, as mesh.slang is: TerrainDraw compiles this module once per preset,
+// linked with the preset's module.
 
 // One View's constants: the same block as mesh.slang's, in the Views pass's per-frame-slot ring; a shadow cascade's
 // when a terrain casts (TerrainDraw.DrawShadow).
 #include "instances.slang"
 #include "shadows.slang"
+#include "materials.slang"
+#include "parallax.slang"
+import shading;
+
+extern struct ShadingModel : IShadingModel;
 
 // One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
@@ -13,8 +20,7 @@ struct NodeRecord
 {
     float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
-    float4 uv;           // xy: the ground textures' coordinates at sample (0, 0), in repeats, whole repeats taken
-                         // off; z: repeats per sample step (TerrainDraw.TextureOrigin)
+    uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
@@ -27,15 +33,17 @@ struct TileSample
     uint lowZ;           // z in the low half
 };
 
-// One terrain in one View.
+// One terrain in one View. The textures' origin is the eye's position in body axes in repeats, less whole multiples of
+// MacroRepeats (TerrainDraw.TextureOrigin): a point's coordinates are the origin plus its camera-relative position in
+// repeats, so every Node drawing a vertex gives it the same coordinates, across cube-face edges too.
 [[vk::push_constant]] cbuffer Draw
 {
     float4 model0;       // rows of the turn from body axes into the camera frame's axes (xyz); model0.w: body radius
     float4 model1;       // w: one fraction step in metres
-    float4 model2;
-    float4 eyeHigh;      // xyz: the eye in body axes, encoded as the samples are (TerrainPosition.Eye)
-    float4 eyeLow;       // xyz: its fractions, whole numbers
-    float4 eyeRest;      // xyz: what the encoding leaves out, metres
+    float4 model2;       // w: the textures' origin, x
+    float4 eyeHigh;      // xyz: the eye in body axes, encoded as the samples are (TerrainPosition.Eye); w: origin, y
+    float4 eyeLow;       // xyz: its fractions, whole numbers; w: origin, z
+    float4 eyeRest;      // xyz: what the encoding leaves out, metres; w: texture repeats per metre
     uint4* pool;         // the Tile Pool's whole units and normals: per slot 67 x 67
     uint2* poolLow;      // its fractions, by the same index
     NodeRecord* nodes;   // this View's drawn Nodes, by instance
@@ -50,17 +58,14 @@ static const uint GridVertices = Samples * Samples;
 struct TerrainOut
 {
     float4 position : SV_Position;
-    float3 viewPosition : POSITION;
-    float3 normal : NORMAL;     // view axes
-    float height : HEIGHT;      // metres above the body's radius
-    float slope : SLOPE;        // cosine between the ground normal and the way up
-    float2 uv : TEXCOORD;       // the ground textures' coordinates, in repeats
-    float3 alongI : TANGENT;    // the ground along the grid's i and j, view axes, for the normal maps
-    float3 alongJ : BINORMAL;
+    float3 viewPosition : POSITION;   // view axes, from the eye
+    float3 normal : NORMAL;           // view axes
+    float3 relative : TEXCOORD0;      // the point from the eye in body axes, metres: the textures' position and ray
+    float3 bodyNormal : TEXCOORD1;    // body axes: the triplanar weights
+    float height : HEIGHT;            // metres above the body's radius
+    float slope : SLOPE;              // cosine between the ground normal and the way up
+    nointerpolation uint4 layers : LAYERS;
 };
-
-// A TerrainMaterial's textures: the Shore, Flat and Steep colours, then their normal maps (TerrainDraw.UpdateMaterial).
-[[vk::binding(0, 0)]] Sampler2D ground[6];
 
 float4 clipOf(float3 p)
 {
@@ -114,7 +119,7 @@ float3 lowOf(TileSample s)
 
 // A sample's point relative to the eye, in body axes (TerrainPosition.Relative). Near the eye both differences are
 // exact and the sum rounds once; the result depends only on the sample and the View.
-// That holds only as written: TerrainDraw.Shader asks for NoContraction on every float operation, since a driver that
+// That holds only as written: TerrainDraw.Shaders ask for NoContraction on every float operation, since a driver that
 // reassociates adds the fraction to the whole units first, where floats step by half a metre.
 float3 relativeOf(TileSample s)
 {
@@ -131,20 +136,8 @@ bool before(float3 x, float3 y)
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
 // MinY, MaxX, MaxY, MinX.
-// The untextured pipelines skip the texture coordinates and the four extra samples the normal maps' directions take.
 [shader("vertex")]
 TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
-{
-    return vertexOf(vertex, instance, false);
-}
-
-[shader("vertex")]
-TerrainOut texturedVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
-{
-    return vertexOf(vertex, instance, true);
-}
-
-TerrainOut vertexOf(uint vertex, uint instance, bool textured)
 {
     NodeRecord node = nodes[instance];
     uint tile = node.info.x * Stride * Stride;
@@ -204,26 +197,17 @@ TerrainOut vertexOf(uint vertex, uint instance, bool textured)
     // A cascade's origin moves the point from the camera to the cascade's centre after the morph, which the camera's
     // distance set.
     float3 relative = turned(p) + view->origin.xyz;
+    float3 viewPosition = toView(relative);
 
     TerrainOut output;
-    output.viewPosition = toView(relative);
-    output.position = clipOf(output.viewPosition);
+    output.position = clipOf(viewPosition);
+    output.viewPosition = viewPosition;
     output.normal = toView(turned(normal));
+    output.relative = p;
+    output.bodyNormal = normal;
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
-    output.uv = float2(0.0, 0.0);
-    output.alongI = float3(0.0, 0.0, 0.0);
-    output.alongJ = float3(0.0, 0.0, 0.0);
-    if (textured)
-    {
-        // The ground's directions along the grid, by central differences over the tile's border, for the normal maps.
-        float3 alongI = relativeOf(sampleAt(tile, i + 1, j)) - relativeOf(sampleAt(tile, i - 1, j));
-        float3 alongJ = relativeOf(sampleAt(tile, i, j + 1)) - relativeOf(sampleAt(tile, i, j - 1));
-        output.uv = node.uv.xy + float2(float(i), float(j)) * node.uv.z;
-        output.alongI = toView(turned(alongI));
-        output.alongJ = toView(turned(alongJ));
-    }
-
+    output.layers = node.layers;
     return output;
 }
 
@@ -241,76 +225,314 @@ float3 groundAlbedo(float height, float slope)
     return lerp(seabed, colour, smoothstep(-30.0, 0.0, height));
 }
 
+// The ground's surface for the View's Shading Preset: a dielectric, as no layer is metal.
+SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, float roughness, float occlusion)
+{
+    SurfaceData s;
+    s.normal = shading;
+    s.toEye = normalize(-input.viewPosition);
+    s.baseColor = baseColor;
+    s.diffuseColor = baseColor;
+    s.f0 = float3(0.04, 0.04, 0.04);
+    s.metallic = 0.0;
+    s.perceptualRoughness = filteredPerceptualRoughness(roughness, normalize(input.normal));
+    s.occlusion = occlusion;
+    s.threshold = 1.0;
+    s.rim = 0.0;
+    s.emitted = float3(0.0, 0.0, 0.0);
+    return s;
+}
+
+// Lit as mesh.slang lights a mesh: the preset's direct and ambient terms, stored with the Scene Target's cap.
+float4 lit(SurfaceData s, float visibility)
+{
+    return stored(lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, visibility, view->materials));
+}
+
 [shader("fragment")]
 float4 terrainFragment(TerrainOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    float lit = (max(dot(normal, view->toLight.xyz), 0.0) * sunLight(view->shadow, input.viewPosition, normal)) + view->light.w;
-    return float4(groundAlbedo(input.height, input.slope) * view->light.rgb * lit, 1.0);
+    return lit(groundSurface(input, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0), sunLight(view->shadow, input.viewPosition, normal));
 }
 
-// A layer's colour, blended with itself turned a quarter and MacroRepeats times larger, so its repeats show less.
-// TerrainDraw.TextureOrigin keeps Nodes that meet a whole multiple of MacroRepeats apart, and a quarter turn keeps
-// whole numbers whole, so both samples join across Node edges.
+// A layer's colour is tinted to break up the repeat: the same texture turned a quarter and MacroRepeats times larger,
+// read at mip MacroLevel or coarser, where its shapes (a blade of grass, a stone) have blurred into colour, over the
+// texture's mean, its last mip, mixed in by MacroStrength. A full-detail macro sample would draw those shapes seven
+// times too large. The textures' origin keeps whole multiples of MacroRepeats, and a quarter turn keeps whole numbers
+// whole, so both samples are continuous wherever the origin moves.
 static const float MacroRepeats = 7.0;
+static const float MacroLevel = 5.0;
+static const float MacroStrength = 0.6;
+// Triplanar weights: each axis's share of the body-fixed normal less PlaneTighten, squared, normalised; then PlaneSkip
+// comes off each and the rest is renormalised, so most ground samples one or two planes and a plane fades out to 0.
+static const float PlaneTighten = 0.3;
+static const float PlaneSkip = 0.05;
+// The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
+// renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
+// HeightBlendInfluence and shows where its score is within HeightBlendDepth of the best. With the two weights summing
+// to 1, a layer at weight 0 never shows, so a layer fades in without popping; one under LayerSkip is not sampled.
+static const float HeightBlendInfluence = 0.5;
+static const float HeightBlendDepth = 0.2;
+static const float LayerSkip = 1.0 / 32.0;
+// Parallax runs on the dominant plane only, for the dominant layer, fading out as that plane's weight falls from
+// PlaneParallaxFull to PlaneParallaxNone and as the two layers' weights close to within LayerParallaxGap, so neither
+// the dominant plane nor the dominant layer changes under a shift.
+static const float PlaneParallaxNone = 0.6;
+static const float PlaneParallaxFull = 0.9;
+static const float LayerParallaxGap = 0.2;
 
-float3 layerColour(uint layer, float2 uv)
+// A plane's coordinates for the axis a (0: x, 1: y, 2: z), with (a, b, c) cyclic and s the normal's sign along a:
+// u = s·T[b], v = −T[c]. The image is not mirrored on the far side, and its +Y, up the image, runs along +c.
+float2 planeOf(float3 t, uint a, float s)
 {
-    float2 macro = float2(-uv.y, uv.x) / MacroRepeats + 0.37;
-    return (ground[layer].Sample(uv).rgb + ground[layer].Sample(macro).rgb) * 0.5;
+    return a == 0 ? float2(s * t.y, -t.z) : a == 1 ? float2(s * t.z, -t.x) : float2(s * t.x, -t.y);
 }
 
-// A layer's normal in its texture's axes: BC5 holds x and y, OpenGL style.
-float3 layerNormal(uint layer, float2 uv)
+// A body-axes vector in a plane's tangent frame: x along u (s·e_b), y up the image (e_c), z out (s·e_a).
+float3 planeVector(float3 v, uint a, float s)
 {
-    float2 xy = ground[3 + layer].Sample(uv).xy * 2.0 - 1.0;
-    return float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
+    return a == 0 ? float3(s * v.y, v.z, s * v.x) : a == 1 ? float3(s * v.z, v.x, s * v.y) : float3(s * v.x, v.y, s * v.z);
 }
 
-// The ground with a TerrainMaterial: Shore, Flat and Steep blend by height and slope as groundAlbedo's sand, grass and
-// rock do; snow and the sea floor keep their stand-in colours. A normal map's +Y is up in its image, which is the
-// grid's -j, as image rows run with j.
+// The inverse: a plane's tangent-frame vector back in body axes.
+float3 bodyOf(float3 v, uint a, float s)
+{
+    return a == 0 ? float3(s * v.z, s * v.x, v.y) : a == 1 ? float3(v.y, s * v.z, s * v.x) : float3(s * v.x, v.y, s * v.z);
+}
+
+// One layer's samples summed over the planes, each times its plane's weight.
+struct LayerSum
+{
+    float3 colour;
+    float3 normal;       // body axes, unnormalised
+    float roughness;
+    float occlusion;
+    float height;
+};
+
+// One layer on one plane: colour (with its macro tint), the normal map whiteout-blended with the ground's normal in
+// the plane's frame (Golus), roughness, occlusion and height. uv, dx, dy: the plane's coordinates and their unshifted
+// derivatives, in repeats of the TileSize.
+void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, float2 dy, uint a, float s, float3 n, float weight)
+{
+    float2 scale = unpackHalf2(m.textureScale);
+    uv *= scale;
+    dx *= scale;
+    dy *= scale;
+    float2 macro = (float2(-uv.y, uv.x) / MacroRepeats) + 0.37;
+    float2 macroDx = float2(-dx.y, dx.x) / MacroRepeats;
+    float2 macroDy = float2(-dy.y, dy.x) / MacroRepeats;
+    uint colourSlot = lowSlot(m.baseColorNormal);
+    uint texWidth;
+    uint texHeight;
+    textures[NonUniformResourceIndex(colourSlot == NoTexture ? 0u : colourSlot)].GetDimensions(texWidth, texHeight);
+    float2 size = float2(float(texWidth), float(texHeight));
+    float footprint = max(length(macroDx * size), length(macroDy * size));
+    float3 coarse = sampleSlotLevel(colourSlot, macro, max(MacroLevel, log2(max(footprint, 1e-6))), 1.0).rgb;
+    float3 mean = sampleSlotLevel(colourSlot, macro, 16.0, 1.0).rgb;
+    float3 tint = lerp(float3(1.0, 1.0, 1.0), coarse / max(mean, float3(1e-3, 1e-3, 1e-3)), MacroStrength);
+    float3 colour = sampleSlotGrad(colourSlot, uv, dx, dy, 1.0).rgb * tint;
+
+    float2 xy = (sampleSlotGrad(highSlot(m.baseColorNormal), uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
+    float z = sqrt(saturate(1.0 - dot(xy, xy)));
+    xy *= m.emissive.w;
+    float3 ground = planeVector(n, a, s);
+    float3 whiteout = float3(xy + ground.xy, z * ground.z);
+
+    uint mrSlot = lowSlot(m.metallicRoughnessOcclusion);
+    uint occlusionSlot = highSlot(m.metallicRoughnessOcclusion);
+    float4 mr = sampleSlotGrad(mrSlot, uv, dx, dy, 1.0);
+    float occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlotGrad(occlusionSlot, uv, dx, dy, 1.0).r;
+    float height = sampleSlotGrad(highSlot(m.emissiveHeight), uv, dx, dy, 0.5).r;
+
+    sum.colour += m.baseColor.rgb * colour * weight;
+    sum.normal += bodyOf(normalize(whiteout), a, s) * weight;
+    sum.roughness += m.roughness * mr.g * weight;
+    sum.occlusion += (1.0 + (m.occlusion * (occlusionTexel - 1.0))) * weight;
+    sum.height += height * weight;
+}
+
+void add(inout LayerSum sum, LayerSum part, float weight)
+{
+    sum.colour += part.colour * weight;
+    sum.normal += part.normal * weight;
+    sum.roughness += part.roughness * weight;
+    sum.occlusion += part.occlusion * weight;
+    sum.height += part.height * weight;
+}
+
+LayerSum emptySum()
+{
+    LayerSum sum;
+    sum.colour = float3(0.0, 0.0, 0.0);
+    sum.normal = float3(0.0, 0.0, 0.0);
+    sum.roughness = 0.0;
+    sum.occlusion = 0.0;
+    sum.height = 0.0;
+    return sum;
+}
+
+// A layer's record: the View's constants carry the material table's address.
+MaterialRecord materialAt(uint row)
+{
+    return ((MaterialRecord*)view->materials)[row];
+}
+
+uint rowOf(uint4 layers, uint i)
+{
+    return i == 0 ? layers.x : i == 1 ? layers.y : i == 2 ? layers.z : layers.w;
+}
+
+float weightOf(float4 weights, uint i)
+{
+    return i == 0 ? weights.x : i == 1 ? weights.y : i == 2 ? weights.z : weights.w;
+}
+
+// The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
+// about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
+// none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
 [shader("fragment")]
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
+    float3 n = normalize(input.bodyNormal);
+    float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
+    float3 tdx = ddx(t);
+    float3 tdy = ddy(t);
+    float3 side = select(n >= 0.0, float3(1.0, 1.0, 1.0), float3(-1.0, -1.0, -1.0));
+
+    float3 planes = max(abs(n) - PlaneTighten, 0.0);
+    planes *= planes;
+    planes /= max(planes.x + planes.y + planes.z, 1e-12);
+    planes = max(planes - PlaneSkip, 0.0);
+    planes /= max(planes.x + planes.y + planes.z, 1e-12);
+    uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
+
     float steep = smoothstep(0.93, 0.80, input.slope);
     float shore = (1.0 - smoothstep(4.0, 40.0, input.height)) * (1.0 - steep);
-    float plain = (1.0 - shore) * (1.0 - steep);
-    float3 colour = float3(0.0);
-    float3 bent = float3(0.0);
-    if (shore > 0.001)
+    float rest = 1.0 - steep - shore;
+    float gentle = smoothstep(0.985, 0.95, input.slope);
+    float4 rules = float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
+
+    // The two largest, less the third largest, normalised.
+    uint first = 0;
+    for (uint i = 1; i < 4; i++)
     {
-        colour += layerColour(0, input.uv) * shore;
-        bent += layerNormal(0, input.uv) * shore;
+        first = weightOf(rules, i) > weightOf(rules, first) ? i : first;
     }
 
-    if (plain > 0.001)
+    uint second = first == 0 ? 1u : 0u;
+    for (uint i = 0; i < 4; i++)
     {
-        colour += layerColour(1, input.uv) * plain;
-        bent += layerNormal(1, input.uv) * plain;
+        second = i != first && weightOf(rules, i) > weightOf(rules, second) ? i : second;
     }
 
-    if (steep > 0.001)
+    float third = 0.0;
+    for (uint i = 0; i < 4; i++)
     {
-        colour += layerColour(2, input.uv) * steep;
-        bent += layerNormal(2, input.uv) * steep;
+        third = i != first && i != second ? max(third, weightOf(rules, i)) : third;
     }
+
+    float firstRule = weightOf(rules, first) - third;
+    float secondRule = weightOf(rules, second) - third;
+    float total = firstRule + secondRule;
+    float firstWeight = total > 1e-6 ? firstRule / total : 0.5;
+    float secondWeight = 1.0 - firstWeight;
+    MaterialRecord firstLayer = materialAt(rowOf(input.layers, first));
+    MaterialRecord secondLayer = materialAt(rowOf(input.layers, second));
+
+    // Parallax on the dominant plane, by the first layer's height map, in that layer's repeats.
+    float s = side[dominant];
+    float2 shift = float2(0.0, 0.0);
+    {
+        uint slot = highSlot(firstLayer.emissiveHeight);
+        float depth = heightScale(firstLayer);
+        bool off = slot == NoTexture || depth <= 0.0;
+        uint safe = off ? 0u : slot;
+        float2 scale = unpackHalf2(firstLayer.textureScale);
+        float2 uv = planeOf(t, dominant, s) * scale;
+        float2 dx = planeOf(tdx, dominant, s) * scale;
+        float2 dy = planeOf(tdy, dominant, s) * scale;
+        uint width;
+        uint height;
+        textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
+        float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
+        fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
+        fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
+        float3 e = planeVector(normalize(-input.relative), dominant, s);
+        float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
+        float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z) : 0.0);
+        shift = (shifted - uv) / scale;
+    }
+
+    // Each plane's samples apart, then the planes blend by height as the layers do, the two layers' heights mixed by
+    // their weights so the score does not change where the layers swap. The height term scales with the plane's weight,
+    // so a plane fading to 0 cannot win by height. Where two or three planes share the ground, as near the cube's
+    // corners, it shows patches of each projection, not all three stretched over each other.
+    // The second layer's share of the planes' height, ramped in from LayerSkip, where it starts being sampled.
+    float secondMix = secondWeight * saturate((secondWeight / LayerSkip) - 1.0);
+    LayerSum planeA[3];
+    LayerSum planeB[3];
+    float3 scores = float3(-1.0, -1.0, -1.0);
+    for (uint p = 0; p < 3; p++)
+    {
+        planeA[p] = emptySum();
+        planeB[p] = emptySum();
+        float weight = planes[p];
+        if (weight <= 0.0)
+        {
+            continue;
+        }
+
+        float2 uv = planeOf(t, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
+        float2 dx = planeOf(tdx, p, side[p]);
+        float2 dy = planeOf(tdy, p, side[p]);
+        accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, 1.0);
+        if (secondWeight >= LayerSkip)
+        {
+            accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
+        }
+
+        float height = lerp(planeA[p].height, planeB[p].height, secondMix);
+        scores[p] = weight * (1.0 + (height * HeightBlendInfluence));
+    }
+
+    float bestPlane = max(scores.x, max(scores.y, scores.z));
+    float3 planeBlend = max(scores - bestPlane + HeightBlendDepth, 0.0);
+    planeBlend /= planeBlend.x + planeBlend.y + planeBlend.z;
+    LayerSum a = emptySum();
+    LayerSum b = emptySum();
+    for (uint p = 0; p < 3; p++)
+    {
+        add(a, planeA[p], planeBlend[p]);
+        add(b, planeB[p], planeBlend[p]);
+    }
+
+    float scoreA = firstWeight + (a.height * HeightBlendInfluence);
+    float scoreB = secondWeight >= LayerSkip ? secondWeight + (b.height * HeightBlendInfluence) : -1.0;
+    float best = max(scoreA, scoreB);
+    float blendA = max(scoreA - best + HeightBlendDepth, 0.0);
+    float blendB = max(scoreB - best + HeightBlendDepth, 0.0);
+    float blendTotal = blendA + blendB;
+    blendA /= blendTotal;
+    blendB /= blendTotal;
+
+    float3 colour = (a.colour * blendA) + (b.colour * blendB);
+    float3 bent = normalize((a.normal * blendA) + (b.normal * blendB));
+    float roughness = (a.roughness * blendA) + (b.roughness * blendB);
+    float occlusion = (a.occlusion * blendA) + (b.occlusion * blendB);
 
     float3 snow = float3(0.80, 0.82, 0.86);
     float3 seabed = float3(0.10, 0.11, 0.10);
     float snowy = smoothstep(2200.0, 2600.0, input.height) * smoothstep(0.70, 0.85, input.slope);
     colour = lerp(colour, snow, snowy);
     colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
+    bent = normalize(lerp(bent, n, snowy));
 
     float3 normal = normalize(input.normal);
-    float3 alongI = normalize(input.alongI - normal * dot(normal, input.alongI));
-    float3 alongJ = normalize(input.alongJ - normal * dot(normal, input.alongJ));
-    bent = normalize(bent);
-    float3 shaded = normalize(alongI * bent.x - alongJ * bent.y + normal * bent.z);
-    shaded = normalize(lerp(shaded, normal, snowy));
-    float sun = sunLight(view->shadow, input.viewPosition, normal);
-    float lit = max(dot(shaded, view->toLight.xyz), 0.0) * smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sun + view->light.w;
-    return float4(colour * view->light.rgb * lit, 1.0);
+    float3 shading = normalize(toView(turned(bent)));
+    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal);
+    return lit(groundSurface(input, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.

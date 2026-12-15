@@ -579,6 +579,7 @@ internal sealed unsafe partial class ViewPass
                 Scatter = ScatterDistances.Of(_content.ScatterQuality),
                 Depth = new float4(camera.Projection.Z, 0, -1, 0),
                 Shadow = _receivers[v],
+                Materials = _materials.Address,
             };
             _cullViews[v] = new CullView(camera);
         }

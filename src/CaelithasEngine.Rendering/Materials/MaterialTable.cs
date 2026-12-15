@@ -166,7 +166,12 @@ internal sealed unsafe class MaterialTable : IDisposable
     // A material drawn in this Frame: its row, with its record brought up to date and its textures wanted at full
     // detail, once per Frame however many meshes use it.
     [HotPath]
-    public int Use(Material material, long frame)
+    public int Use(Material material, long frame) => Use(material, frame, height: false);
+
+    // As above; height: the height map is wanted at full detail even when the material's height scale is 0, as terrain
+    // blends its layers by height.
+    [HotPath]
+    public int Use(Material material, long frame, bool height)
     {
         ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(_rows, material, out var known);
         if (known && entry.Frame == frame)
@@ -178,7 +183,7 @@ internal sealed unsafe class MaterialTable : IDisposable
         var record = new MaterialRecord(
             material, Slot(material.BaseColorTexture, want: true), Slot(material.NormalTexture, want: true),
             Slot(material.MetallicRoughnessTexture, want: true), Slot(material.OcclusionTexture, want: true),
-            Slot(material.EmissiveTexture, want: true), Slot(material.HeightTexture, want: false));
+            Slot(material.EmissiveTexture, want: true), Slot(material.HeightTexture, want: height || MaterialRecord.HeightScaleOf(material) > 0));
         if (!known)
         {
             entry.Row = (int)_arena.Allocate(1);
@@ -331,7 +336,7 @@ internal sealed unsafe class MaterialTable : IDisposable
     private uint Slot(MaterialTexture slot, bool want)
     {
         var texture = slot.Current;
-        if (texture is null)
+        if (texture is null || texture.ArrayLayers != 1 || texture.Header.Faces != 1)
         {
             return MaterialRecord.NoTexture;
         }

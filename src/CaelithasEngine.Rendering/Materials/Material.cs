@@ -143,8 +143,16 @@ public sealed class Material
     /// <summary>sRGB emitted colour.</summary>
     public MaterialTexture EmissiveTexture { get; init; }
 
-    /// <summary>Height in R, for parallax occlusion mapping (M3 slice 16); carried in the record, not sampled yet.</summary>
+    /// <summary>Height in R, 1 at the surface and 0 at <see cref="HeightScale"/> below it, for parallax occlusion mapping.</summary>
+    /// <remarks>
+    /// Parallax moves the other textures' coordinates to where the eye ray meets the height map, on meshes of
+    /// <see cref="Views.VertexKind.Static"/> within about 15 m while the map is finely sampled; foliage never gets it.
+    /// No depth is written: silhouettes, shadows and decals keep the flat surface.
+    /// </remarks>
     public MaterialTexture HeightTexture { get; init; }
+
+    /// <summary>How deep <see cref="HeightTexture"/> reaches below the surface, in texture repeats (after <see cref="TextureScale"/>): 0.02 by default, at most 0.25; 0 turns parallax off.</summary>
+    public float HeightScale { get; init; } = 0.02f;
 
     /// <summary>Multiplies the texture coordinates of every texture, so a tileable map repeats this many times per unit. (1, 1) by default.</summary>
     public float2 TextureScale { get; init; } = new(1, 1);

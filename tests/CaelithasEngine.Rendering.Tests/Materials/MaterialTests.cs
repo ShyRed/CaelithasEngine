@@ -158,6 +158,88 @@ public sealed class MaterialTests : IDisposable
         }
     }
 
+    // Parallax occlusion mapping on a generated rock slab seen at about 20 degrees: close up, the height map moves the
+    // textures against the same slab without one, and the golden shows it; 30 m away through a narrow lens, where the
+    // map is as finely sampled, parallax is off and the two draw the same.
+    [Fact]
+    public void Parallax_moves_a_near_slab_matches_its_golden_and_is_off_beyond_fifteen_metres()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = TestHost.Start(builder => builder
+            .ConfigureLogging(logging => logging.AddProvider(_log))
+            .UseClient()
+            .UsePlatform()
+            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+            .UseRendering(new RenderingOptions
+            {
+                NoBrutalSplash = "Engine test, not distributed",
+                MainWindow = new WindowOptions { Title = nameof(MaterialTests), Size = new int2(256, 160) },
+                Validation = true,
+            }));
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(-0.3, 0.8, 0.5), new float3(1.4f, 1.35f, 1.3f), 0.15f);
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, 3)), VerticalFieldOfView = 0.8 });
+
+        var context = new GenContext(new GenScratch(0));
+        var maps = renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(5), 256), context), textureScale: new float2(3, 3));
+        var deep = Copy(maps, heightScale: 0.03f);
+        var flat = Copy(maps, heightScale: 0);
+        var slab = new MeshVertex[QuadVertices.Length];
+        for (var i = 0; i < slab.Length; i++)
+        {
+            slab[i] = QuadVertices[i] with { Position = QuadVertices[i].Position * 6 };
+        }
+
+        uint[] indices = [0, 1, 2, 0, 2, 3];
+        var deepMesh = renderer.CreateMesh(slab, indices, [], deep);
+        var flatMesh = renderer.CreateMesh(slab, indices, [], flat);
+        var tilt = Rotation.About(double3.UnitX, -1.2);
+        var instance = renderer.AddMesh(deepMesh, new UniversePosition(frame, default));
+        instance.Rotation = tilt;
+        Texture[] textures = [.. Maps(maps), (Texture)maps.HeightTexture.Current!];
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return textures.All(map => map.ResidentLevel == 0);
+            },
+            "every map at full detail");
+
+        var near = Shoot(renderer, host, folder, "materials-parallax");
+        Goldens.AssertMatches(folder.Combine("out", "materials-parallax.png"), Goldens.RendererOf(renderer.Timings.Report().Driver), "materials-parallax");
+        renderer.RemoveMesh(instance);
+        instance = renderer.AddMesh(flatMesh, new UniversePosition(frame, default));
+        instance.Rotation = tilt;
+        var nearFlat = Shoot(renderer, host, folder, "near without height");
+        var (nearDiffering, covered) = (Differing(near, nearFlat, default, new int2(near.Width, near.Height), inside: true), near.Width * near.Height / 4);
+        Assert.True(nearDiffering > covered / 4, $"Parallax moved {nearDiffering} pixels of the near slab, about {covered} covered.");
+
+        view.Camera.Position = new UniversePosition(frame, new double3(0, 0, 30));
+        view.Camera.VerticalFieldOfView = 0.08;
+        var farFlat = Shoot(renderer, host, folder, "far without height");
+        renderer.RemoveMesh(instance);
+        instance = renderer.AddMesh(deepMesh, new UniversePosition(frame, default));
+        instance.Rotation = tilt;
+        var far = Shoot(renderer, host, folder, "far");
+        Assert.Equal(0, Differing(far, farFlat, default, new int2(far.Width, far.Height), inside: true));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        static Material Copy(Material m, float heightScale) => new()
+        {
+            BaseColorTexture = m.BaseColorTexture,
+            NormalTexture = m.NormalTexture,
+            MetallicRoughnessTexture = m.MetallicRoughnessTexture,
+            OcclusionTexture = m.OcclusionTexture,
+            HeightTexture = m.HeightTexture,
+            Metallic = m.Metallic,
+            TextureScale = m.TextureScale,
+            HeightScale = heightScale,
+        };
+    }
+
     // Regression: material rows lived on the Material, so a second Renderer in the process reused Material.Default's
     // stale row, which its own table then gave to another material.
     [Fact]
@@ -204,6 +286,21 @@ public sealed class MaterialTests : IDisposable
             Assert.True(r > image.Max / 8 && Math.Abs(r - g) < image.Max / 16 && Math.Abs(r - b) < image.Max / 16, $"Renderer {run + 1} shaded the default material ({r}, {g}, {b}).");
             Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         }
+    }
+
+    private static PngImage Shoot(Renderer renderer, TestHost host, TemporaryFolder folder, string name)
+    {
+        var file = folder.Combine("out", name + ".png");
+        var taken = renderer.TakeScreenshot(file);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return taken.IsFinished;
+            },
+            name);
+        Assert.True(taken.IsWritten, taken.Failure);
+        return PngImage.Read(file);
     }
 
     // How many pixels inside or outside the area differ by more than 2/255 in a channel.
