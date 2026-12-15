@@ -2,7 +2,7 @@
 
 Date: 2026-12-15. Legend as in [forest-shadows.md](forest-shadows.md): [V] = fetched and checked this session (URL given); [S] = secondary source; [M] = from memory, re-verify; [calc] = our arithmetic; [A] = analysis.
 
-Scope: the five points [forest-shadows.md](forest-shadows.md) left open before slice 20 built the sun's shadows. These are stable cascades and texel snapping, PCF and bias, foliage and alpha-tested casters, cached far cascades, and far forest shadows from Impostors. What slice 20 measured is in [m3-results-forest.md](../plans/m3-results-forest.md).
+Scope: the five points [forest-shadows.md](forest-shadows.md) left open before slice 20 built the sun's shadows. These are stable cascades and texel snapping, PCF and bias, foliage and alpha-tested casters, cached far cascades, and far forest shadows from Impostors. What slice 20 measured is in [m3-results-light.md](../plans/m3-results-light.md#20-sun-shadows).
 
 ## 1. Stable cascades and texel snapping
 
