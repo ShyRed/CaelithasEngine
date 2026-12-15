@@ -61,6 +61,14 @@ float4 sampleSlotGrad(uint slot, float2 uv, float2 dx, float2 dy, float4 fallbac
     return empty ? fallback : texel;
 }
 
+// As sampleSlot, at mip level lod; a level past the last reads the last.
+float4 sampleSlotLevel(uint slot, float2 uv, float lod, float4 fallback)
+{
+    bool empty = slot == NoTexture;
+    float4 texel = textures[NonUniformResourceIndex(empty ? 0u : slot)].SampleLevel(uv, lod);
+    return empty ? fallback : texel;
+}
+
 // A finite half's value, decoded in 32-bit integers: f16tof32 would need the Float16 and Int16 capabilities.
 float halfToFloat(uint h)
 {

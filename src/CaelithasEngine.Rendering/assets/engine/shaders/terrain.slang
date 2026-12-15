@@ -256,10 +256,14 @@ float4 terrainFragment(TerrainOut input) : SV_Target
     return lit(groundSurface(input, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0), sunLight(view->shadow, input.viewPosition, normal));
 }
 
-// A layer's colour is sampled twice: at its repeat, and turned a quarter and MacroRepeats times larger, blended to
-// break up the repeat. The textures' origin keeps whole multiples of MacroRepeats, and a quarter turn keeps whole
-// numbers whole, so both samples are continuous wherever the origin moves.
+// A layer's colour is tinted to break up the repeat: the same texture turned a quarter and MacroRepeats times larger,
+// read at mip MacroLevel or coarser, where its shapes (a blade of grass, a stone) have blurred into colour, over the
+// texture's mean, its last mip, mixed in by MacroStrength. A full-detail macro sample would draw those shapes seven
+// times too large. The textures' origin keeps whole multiples of MacroRepeats, and a quarter turn keeps whole numbers
+// whole, so both samples are continuous wherever the origin moves.
 static const float MacroRepeats = 7.0;
+static const float MacroLevel = 5.0;
+static const float MacroStrength = 0.6;
 // Triplanar weights: each axis's share of the body-fixed normal less PlaneTighten, squared, normalised; then PlaneSkip
 // comes off each and the rest is renormalised, so most ground samples one or two planes and a plane fades out to 0.
 static const float PlaneTighten = 0.3;
@@ -307,7 +311,7 @@ struct LayerSum
     float height;
 };
 
-// One layer on one plane: colour (with its macro sample), the normal map whiteout-blended with the ground's normal in
+// One layer on one plane: colour (with its macro tint), the normal map whiteout-blended with the ground's normal in
 // the plane's frame (Golus), roughness, occlusion and height. uv, dx, dy: the plane's coordinates and their unshifted
 // derivatives, in repeats of the TileSize.
 void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, float2 dy, uint a, float s, float3 n, float weight)
@@ -320,7 +324,15 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     float2 macroDx = float2(-dx.y, dx.x) / MacroRepeats;
     float2 macroDy = float2(-dy.y, dy.x) / MacroRepeats;
     uint colourSlot = lowSlot(m.baseColorNormal);
-    float3 colour = (sampleSlotGrad(colourSlot, uv, dx, dy, 1.0).rgb + sampleSlotGrad(colourSlot, macro, macroDx, macroDy, 1.0).rgb) * 0.5;
+    uint texWidth;
+    uint texHeight;
+    textures[NonUniformResourceIndex(colourSlot == NoTexture ? 0u : colourSlot)].GetDimensions(texWidth, texHeight);
+    float2 size = float2(float(texWidth), float(texHeight));
+    float footprint = max(length(macroDx * size), length(macroDy * size));
+    float3 coarse = sampleSlotLevel(colourSlot, macro, max(MacroLevel, log2(max(footprint, 1e-6))), 1.0).rgb;
+    float3 mean = sampleSlotLevel(colourSlot, macro, 16.0, 1.0).rgb;
+    float3 tint = lerp(float3(1.0, 1.0, 1.0), coarse / max(mean, float3(1e-3, 1e-3, 1e-3)), MacroStrength);
+    float3 colour = sampleSlotGrad(colourSlot, uv, dx, dy, 1.0).rgb * tint;
 
     float2 xy = (sampleSlotGrad(highSlot(m.baseColorNormal), uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
     float z = sqrt(saturate(1.0 - dot(xy, xy)));
