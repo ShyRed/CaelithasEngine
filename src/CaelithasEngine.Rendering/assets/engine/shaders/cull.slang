@@ -16,8 +16,9 @@
 // with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
 // the early draws; it rewrites each one's visibility bit and draws those visible now that early did not. Foliage:
 // alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. Scatter: the GPU
-// Scatter's instances alone, in the late phase after the late cull, against the same pyramid, thinned by distance
-// (scatterDensity); they keep no visibility bit, as there are many and each is small. The Impostor needs no mode of its
+// Scatter's instances alone, in the foliage phase after the foliage cull, against the same pyramid, thinned by their
+// root's distance as mesh.slang shapes them (scatterDensity); they keep no visibility bit, as there are many and each
+// is small. The Impostor needs no mode of its
 // own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. A shadow cascade's mode
 // comes later, and leaves Scatter instances out: grass casts no shadow.
 static const uint ModeEarly = 0;
@@ -207,7 +208,8 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
         bool draws = picked.level >= 0;
         if (Mode == ModeScatter)
         {
-            draws = draws && roll < scatterDensity(view->scatter, length(picked.centre)) && !occluded(picked.centre, picked.radius);
+            precise float3 root = (group.high.xyz + turn(group, instance.position)) + group.low.xyz;
+            draws = draws && roll < scatterDensity(view->scatter, length(root)) && !occluded(picked.centre, picked.radius);
         }
         else if (Mode == ModeEarly)
         {

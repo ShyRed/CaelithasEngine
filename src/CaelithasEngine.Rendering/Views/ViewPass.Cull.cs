@@ -124,7 +124,7 @@ internal sealed unsafe partial class ViewPass
         _baker!.Record(pass.Commands, pass.Slot);
 
         // The GPU Scatter's new Nodes, into the pool before any cull reads it.
-        _content.Scatter?.Record(pass.Commands, pass.Slot, _fallback.Row);
+        _content.Scatter?.Record(pass.Commands, pass.Slot);
         _culledViews = 0;
         _cullFrames++;
         RetireVisibility();

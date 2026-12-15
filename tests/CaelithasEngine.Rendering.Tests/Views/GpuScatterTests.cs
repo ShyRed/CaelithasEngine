@@ -44,10 +44,12 @@ public sealed class GpuScatterTests : IDisposable
 
     public void Dispose() => _log.Dispose();
 
-    // The parity probe: on every Node, across the face edge too, the GPU keeps the cells the CPU mirror keeps, with the
-    // same priorities and variants. Then the meadow matches its golden, and moving it Node by Node allocates nothing.
+    // The parity probe: on every Node, across a face edge and around a cube corner too, the GPU keeps the cells the CPU
+    // mirror keeps, with the same priorities and variants, though Frames that never began (a minimised window) came
+    // first. Then the meadow matches its golden, and placing a Node again each Frame never blanks it and allocates
+    // nothing.
     [Fact]
-    public void Grass_keeps_the_CPU_mirrors_cells_and_priorities_across_a_face_edge_matches_its_golden_and_allocates_nothing()
+    public void Grass_keeps_the_CPU_mirrors_cells_and_priorities_across_a_face_edge_and_a_corner_matches_its_golden_and_allocates_nothing()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(folder);
@@ -69,24 +71,46 @@ public sealed class GpuScatterTests : IDisposable
         renderer.AddView(walker.Camera);
         renderer.Light = new DirectionalLight(frame, direction + ((ahead - direction) * -3e3), new float3(1.3f, 1.25f, 1.2f), 0.25f);
 
-        var ground = new ScatterGround();
-        var mirror = new Dictionary<NodeId, ScatterProbe[]>();
+        // The 3 × 3 Nodes there, and those around the corner where faces 4, 0 and 2 meet, the third face's too.
+        var corner = new NodeId(4, scatter.Level, 0, side - 1);
         var nodes = new List<NodeId>();
-        for (var dy = -1; dy <= 1; dy++)
+        foreach (var middle in new[] { node, corner })
         {
-            for (var dx = -1; dx <= 1; dx++)
+            for (var dy = -1; dy <= 1; dy++)
             {
-                Assert.True(ScatterGround.TryGetNeighbour(node, dx, dy, out var neighbour));
-                nodes.Add(neighbour);
-                ground.Build(Ground, neighbour);
-                var chunk = new ScatterChunk(scatter);
-                scatter.PlaceMirror(ground, chunk);
-                grass.Place(ground, chunk);
-                mirror[neighbour] = Probes(chunk);
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    if (ScatterGround.TryGetNeighbour(middle, dx, dy, out var neighbour))
+                    {
+                        nodes.Add(neighbour);
+                    }
+                }
             }
         }
 
-        Assert.Contains(nodes, n => n.Face != node.Face);
+        ScatterGround.TryGetNeighbour(new NodeId(4, scatter.Level, 0, side - 2), 1, 0, out var across);
+        Assert.True(ScatterGround.TryGetNeighbour(across, 0, 1, out var third));
+        nodes.Add(third);
+        nodes = [.. nodes.Distinct()];
+        Assert.Contains(nodes, n => n.Face != node.Face && n.Face != corner.Face);
+
+        var ground = new ScatterGround();
+        var mirror = new Dictionary<NodeId, ScatterProbe[]>();
+        foreach (var placed in nodes)
+        {
+            ground.Build(Ground, placed);
+            var chunk = new ScatterChunk(scatter);
+            scatter.PlaceMirror(ground, chunk);
+            grass.Place(ground, chunk);
+            mirror[placed] = Probes(chunk);
+        }
+
+        // Frames that never begin still prepare, so each would start more Nodes than the next recorded Frame takes.
+        for (var i = 0; i < 6; i++)
+        {
+            renderer.ViewPass!.Prepare(new int2(320, 240));
+        }
+
         var quiet = 0;
         Eventually.Until(
             () =>
@@ -106,23 +130,25 @@ public sealed class GpuScatterTests : IDisposable
             Assert.Equal(expected, actual.OrderBy(probe => probe.Key).ToArray());
         }
 
-        Assert.Equal(9, grass.Drawn);
+        Assert.Equal(nodes.Count, grass.Drawn);
         Assert.Equal(mirror.Values.Sum(probes => probes.Length), grass.Instances);
         var path = Shoot(host, folder, "scatter-grass");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "scatter-grass");
 
-        // A camera walking on: a Node leaves and comes back each Frame.
+        // A Node placed again each Frame keeps drawing its earlier grass until the new counts are back.
         grass.Probing = false;
         var last = new ScatterChunk(scatter);
         scatter.PlaceMirror(ground, last);
+        var fewest = int.MaxValue;
         Allocations.AssertNone(
             () =>
             {
-                grass.Remove(last.Node);
                 grass.Place(ground, last);
                 host.Client.RunFrame();
+                fewest = Math.Min(fewest, grass.Drawn);
             },
             runs: 10);
+        Assert.Equal(nodes.Count, fewest);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         Assert.True(renderer.RemoveScatter(grass));
         Assert.Equal(0, grass.Drawn);

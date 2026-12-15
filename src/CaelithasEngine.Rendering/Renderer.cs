@@ -898,10 +898,15 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="scatter">The Scatter, from the Surface's radius and Detail Level.</param>
     /// <param name="layer">A layer of <paramref name="scatter"/> whose <see cref="ScatterLayer.Gpu"/> is set.</param>
     /// <param name="centre">The body's centre: chunk origins are offsets from it in its frame's axes.</param>
-    /// <param name="variants">Per variant of the layer, its mesh, such as a grass Clump's.</param>
+    /// <param name="variants">
+    /// Per variant of the layer, its mesh, such as a grass Clump's: made with <see cref="VertexKind.Foliage"/> when its
+    /// vertices carry Wind Words, as Clumps do, or they draw as colour. A loaded mesh must have arrived
+    /// (<see cref="Mesh.IsResident"/>), so its instances never draw as the fallback.
+    /// </param>
     /// <returns>The layer, to place Nodes on.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Scatter's GPU layers.</exception>
-    /// <exception cref="ArgumentException">There is not one mesh per variant, or a mesh was disposed of.</exception>
+    /// <exception cref="ArgumentException">There is not one mesh per variant, or a mesh has not arrived.</exception>
+    /// <exception cref="ObjectDisposedException">A mesh was disposed of.</exception>
     /// <example>
     /// <code>
     /// var grass = renderer.AddScatter(scatter, layer: 3, new UniversePosition(body, default), [clump]);
@@ -928,6 +933,10 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             ArgumentNullException.ThrowIfNull(mesh, nameof(variants));
             mesh.ThrowIfDisposed();
+            if (mesh.Row < 0)
+            {
+                throw new ArgumentException("A variant's mesh has not arrived: add the layer once it is resident.", nameof(variants));
+            }
         }
 
         _content.Scatter ??= new GpuScatter(Gpu, _scatterShader, _pipelineCache.Handle, _instances, _content);

@@ -86,9 +86,27 @@ public sealed class GpuScatterLayer
             throw new ArgumentException("The chunk was placed by another Scatter.", nameof(placed));
         }
 
+        // An earlier placement that draws keeps drawing until this one's counts are back; one still on its way is
+        // dropped, handing over what it was to replace.
         var node = placed.Node;
-        Remove(node);
+        GpuScatter.Placement? replaces = null;
+        if (_nodes.Remove(node, out var earlier))
+        {
+            if (earlier.State is GpuScatter.PlacementState.Drawn or GpuScatter.PlacementState.Empty)
+            {
+                replaces = earlier;
+            }
+            else
+            {
+                replaces = earlier.Replaces;
+                earlier.Replaces = null;
+                _owner.Cancel(earlier);
+            }
+        }
+
+        Probes.Remove(node);
         var placement = _owner.Queue(this, ground, placed);
+        placement.Replaces = replaces;
         _nodes[node] = placement;
     }
 
@@ -227,8 +245,15 @@ internal sealed unsafe class GpuScatter : IDisposable
         return placement;
     }
 
+    // Stops a placement; the one it replaces too, which still draws until the new one's counts are back.
     public void Cancel(Placement placement)
     {
+        if (placement.Replaces is { } replaced)
+        {
+            placement.Replaces = null;
+            Cancel(replaced);
+        }
+
         switch (placement.State)
         {
             case PlacementState.Queued:
@@ -290,7 +315,14 @@ internal sealed unsafe class GpuScatter : IDisposable
             }
         }
 
+        // A Frame that did not begin (a minimised window) recorded nothing: what it allocated still waits for Record,
+        // and counts against this Frame's share, so Record never meets more than PerFrame.
         var started = 0;
+        foreach (var placement in _inFlight)
+        {
+            started += placement is { State: PlacementState.Allocated, Cancelled: false } ? 1 : 0;
+        }
+
         while (_queue.Count > 0 && started < PerFrame && _freeRegions.Count > 0)
         {
             var placement = _queue[0];
@@ -307,7 +339,7 @@ internal sealed unsafe class GpuScatter : IDisposable
     // At the start of the cull pass, after the instance pool's copies: every allocated placement's candidates, then its
     // placement into its run, then barriers to the cull, the draws and the host.
     [HotPath]
-    public void Record(VkCommandBuffer commands, int slot, int fallbackRow)
+    public void Record(VkCommandBuffer commands, int slot)
     {
         _recorded++;
         RetireBuffers();
@@ -316,7 +348,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         var windowCells = 0;
         foreach (var placement in _inFlight)
         {
-            if (placement.State == PlacementState.Allocated && !placement.Cancelled)
+            if (placement.State == PlacementState.Allocated && !placement.Cancelled && _recording.Count < PerFrame)
             {
                 _recording.Add(placement);
                 uploadBytes += UploadBytes(placement.Input!);
@@ -367,8 +399,8 @@ internal sealed unsafe class GpuScatter : IDisposable
             var rows = new Span<uint>(upload.Mapped + rowsAt, input.Variants);
             for (var v = 0; v < input.Variants; v++)
             {
-                var row = layer.Variants[v].Row;
-                placement.Rows[v] = row >= 0 ? row : fallbackRow;
+                // AddScatter took only meshes with rows, and a mesh keeps its row while it lives.
+                placement.Rows[v] = layer.Variants[v].Row;
                 rows[v] = (uint)placement.Rows[v];
             }
 
@@ -473,6 +505,7 @@ internal sealed unsafe class GpuScatter : IDisposable
             if (!placement.Cancelled)
             {
                 // Nothing grew on this Node: it stays placed with no group.
+                ReleaseReplaced(placement);
                 placement.State = PlacementState.Empty;
                 ReturnInput(placement);
                 return;
@@ -501,11 +534,22 @@ internal sealed unsafe class GpuScatter : IDisposable
             _pool.Free(placement.Start + count, placement.Capacity - count);
         }
 
+        ReleaseReplaced(placement);
         placement.Group = group;
         placement.State = PlacementState.Drawn;
         layer.Drawn++;
         layer.Instances += count;
         ReturnInput(placement);
+    }
+
+    // The new placement's counts are back: the one it replaces stops drawing.
+    private void ReleaseReplaced(Placement placement)
+    {
+        if (placement.Replaces is { } replaced)
+        {
+            placement.Replaces = null;
+            Cancel(replaced);
+        }
     }
 
     private ulong EnsureProbe(Placement placement)
@@ -693,6 +737,9 @@ internal sealed unsafe class GpuScatter : IDisposable
         public int Region;
         public long RecordedAt;
         public InstanceGroup? Group;
+
+        // The Node's earlier placement, drawn until this one's counts are back, so a Node placed again never blinks.
+        public Placement? Replaces;
         public Buffer Probe;
         public int[] Rows = new int[MaxVariants];
 
@@ -703,6 +750,7 @@ internal sealed unsafe class GpuScatter : IDisposable
             State = PlacementState.Queued;
             Cancelled = false;
             Group = null;
+            Replaces = null;
         }
     }
 
