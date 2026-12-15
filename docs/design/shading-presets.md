@@ -24,6 +24,8 @@ How a View changes art style without touching a material. [rendering.md](renderi
 
 The sky fill comes from Photoreal's module. `terrain.slang` declares the same extern model, and `TerrainDraw.Shaders` holds one request per preset too: each preset gets the stand-in and the textured ground pipelines, chosen by the View's preset when its terrain draws ([terrain-materials.md](terrain-materials.md#normals-and-lighting)). The ground gets no hull: the lines alone outline it.
 
+Every lit draw (mesh, Impostor, terrain) calls one `lightSurface<ShadingModel>(s, toLight, light, visibility, dfg)` in `shading.slang`: the light sample through the model's `shadow`, then `shade` plus `ambient`. Only the visibility differs by caller: 1 for meshes and Impostors, a smooth terminator on the ground's own normal for textured terrain. Shadow maps and sky ambient change that one function.
+
 ## Photoreal
 
 Slice 14's model, split: `shade` is the direct GGX and Lambert term times the light's visibility, `ambient` the flat term on both lobes. The caller adds emission. Output differs from slice 14's only by float rounding in the ambient product.
