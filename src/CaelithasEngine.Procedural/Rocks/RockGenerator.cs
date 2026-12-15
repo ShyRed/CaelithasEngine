@@ -61,7 +61,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
     public override string Id => "rock";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is outside its range.</exception>
@@ -207,8 +207,8 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         return MeshBundle.Create(levels, budgets, physics, impostor);
     }
 
-    // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed:
-    // otherwise tries 90% and 80% of the budget, then takes the convex hull of at most budget / 2 + 2 of the source's
+    // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed
+    // and faces outwards (a simplifier can turn a mesh of a few triangles inside out, which stays closed): otherwise tries 90% and 80% of the budget, then takes the convex hull of at most budget / 2 + 2 of the source's
     // vertices, which is closed, within the budget and inside the collider. Returns the error.
     private static float Reduce(in MeshDraft source, ref MeshDraft destination, int budget, float maxError, Span<Corner> edges, GenScratch scratch, RockField field, double cell)
     {
@@ -216,7 +216,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         {
             var result = source.Simplify(ref destination, budget * tenths / 10, maxError);
             destination.DropFolds();
-            if (destination.Triangles >= 4 && IsClosed(destination.Indices, edges))
+            if (destination.Triangles >= 4 && IsClosed(destination.Indices, edges) && Volume(destination).Volume > 0)
             {
                 return result.Error;
             }

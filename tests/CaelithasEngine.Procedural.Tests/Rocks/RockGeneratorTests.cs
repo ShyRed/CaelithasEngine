@@ -35,7 +35,7 @@ public sealed class RockGeneratorTests
     [InlineData(RockShape.CliffChunk, "physics", "159464108cdbc57f2e62e4f15234fbe7")]
     public void Shape_FixedSeed_EachLevelAndThePhysicsArePinned(RockShape shape, string part, string hash)
     {
-        GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 1, hash, (bundle, golden) =>
+        GoldenTest.Check(new RockGenerator(), RockRecipe.From(shape, Seed.From(7)), version: 2, hash, (bundle, golden) =>
         {
             if (part == "physics")
             {
@@ -50,18 +50,23 @@ public sealed class RockGeneratorTests
     }
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
-    // directions, the triangles around each vertex form one fan, and the enclosed volume is positive.
+    // directions, the triangles around each vertex form one fan, and the enclosed volume is positive. The first recipe
+    // is a low-poly Pebble whose 4-triangle Level 3 the simplifier turned inside out.
     [Fact]
     public void AnyRecipe_EveryLevelIsClosedAndManifold()
     {
-        Recipes.Sample(recipe =>
+        var pebble = RockRecipe.From(RockShape.Pebble, Seed.From(0x1a825ba)) with { Strata = 5, Roughness = 0 };
+        Closed(pebble with { Details = pebble.Details with { LowPoly = true } });
+        Recipes.Sample(Closed, iter: 24);
+
+        static void Closed(RockRecipe recipe)
         {
             var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
             for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
                 AssertClosedManifold(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
             }
-        }, iter: 24);
+        }
     }
 
     // The collider holds the rock: every vertex of every level lies inside the convex hull of its points. The first
