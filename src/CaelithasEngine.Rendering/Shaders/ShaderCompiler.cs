@@ -297,7 +297,12 @@ public sealed partial class ShaderCompiler
             builder.Add(define.Name).Add(define.Value);
         }
 
-        builder.Add((int)request.Floats);
+        builder.Add((int)request.Floats).Add(request.Links.Length);
+        foreach (var link in request.Links)
+        {
+            builder.Add(link.Value);
+        }
+
         builder.AddBytes(root).Add(files.Read.Length);
         foreach (var (name, content) in files.Read)
         {

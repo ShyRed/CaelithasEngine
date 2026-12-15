@@ -18,7 +18,7 @@ namespace CaelithasEngine.Rendering.Shaders;
 //     and per define name and value, then the float mode u8
 internal static class ShaderCacheFormat
 {
-    private const ushort FormatVersion = 3;
+    private const ushort FormatVersion = 4;
 
     public static byte[] WriteIncludes(ShaderFiles files)
     {
@@ -154,6 +154,11 @@ internal static class ShaderCacheFormat
             }
 
             writer.U8((byte)request.Floats);
+            writer.U16(checked((ushort)request.Links.Length));
+            foreach (var link in request.Links)
+            {
+                writer.Text(link.Value);
+            }
         }
 
         return writer.ToArray();
@@ -203,14 +208,25 @@ internal static class ShaderCacheFormat
                 defines.Add(new ShaderDefine(name, value));
             }
 
-            if (!reader.U8(out var floats) || floats > (byte)ShaderFloats.PreciseKeepDenormals)
+            if (!reader.U8(out var floats) || floats > (byte)ShaderFloats.PreciseKeepDenormals || !reader.U16(out var linkCount))
             {
                 return false;
             }
 
+            var links = ImmutableArray.CreateBuilder<AssetName>(linkCount);
+            for (var l = 0; l < linkCount; l++)
+            {
+                if (!reader.Text(out var link) || !AssetName.TryParse(link, out var linkName))
+                {
+                    return false;
+                }
+
+                links.Add(linkName);
+            }
+
             try
             {
-                result.Add(new ShaderRequest(module, entryPoints) { Defines = defines.MoveToImmutable(), Floats = (ShaderFloats)floats });
+                result.Add(new ShaderRequest(module, entryPoints) { Defines = defines.MoveToImmutable(), Floats = (ShaderFloats)floats, Links = links.MoveToImmutable() });
             }
             catch (ArgumentException)
             {

@@ -64,8 +64,30 @@ internal sealed unsafe class SlangWorker : IDisposable
             }
 
             created.Push(module);
-            var components = new IComponentType[request.EntryPoints.Length + 1];
+            var links = request.Links.Length;
+            var components = new IComponentType[request.EntryPoints.Length + links + 1];
             components[0] = module;
+
+            // Linked modules come through the file system, so the cache key records their content as it does an include.
+            for (var i = 0; i < links; i++)
+            {
+                var link = request.Links[i];
+                if (!fileSystem.TryRead(link, out var source))
+                {
+                    return Failed(diagnostics, $"No Asset source has the linked module {link}.");
+                }
+
+                var linkModule = session.LoadModuleFromSource(Path.GetFileNameWithoutExtension(link.Value), link.Value, new ManagedBlob(source), out var loadLinkDiagnostics);
+                Collect(loadLinkDiagnostics, diagnostics);
+                if (linkModule is null)
+                {
+                    return Failed(diagnostics, $"Slang could not load the linked module {link}.");
+                }
+
+                created.Push(linkModule);
+                components[i + 1] = linkModule;
+            }
+
             for (var i = 0; i < request.EntryPoints.Length; i++)
             {
                 if (!TryFindEntryPoint(module, request.EntryPoints[i], out var entryPoint))
@@ -77,7 +99,7 @@ internal sealed unsafe class SlangWorker : IDisposable
                 }
 
                 created.Push(entryPoint);
-                components[i + 1] = entryPoint;
+                components[links + i + 1] = entryPoint;
             }
 
             var composite = session.CreateCompositeComponentType(components, out var compositeDiagnostics);
@@ -128,7 +150,7 @@ internal sealed unsafe class SlangWorker : IDisposable
         }
         finally
         {
-            // Children before parents: code, linked program, composite, entry points, module, session.
+            // Children before parents: code, linked program, composite, entry points, linked modules, module, session.
             while (created.Count > 0)
             {
                 Slang.Release(created.Pop());
@@ -279,21 +301,34 @@ internal sealed unsafe partial class ShaderFileSystem(ShaderSources sources) : I
             return new Result(NotFound);
         }
 
-        if (!_read.TryGetValue(name, out var content))
+        if (!TryRead(name, out var content))
         {
-            // A source that fails to read is reported as missing: Slang then names the file in its diagnostics, and the
-            // failed shader is not cached.
-            if (!sources.TryRead(name, out content, out _))
-            {
-                _missing.Add(name);
-                return new Result(NotFound);
-            }
-
-            _read.Add(name, content);
+            return new Result(NotFound);
         }
 
         outBlob = new ManagedBlob(content);
         return new Result(Constants.Ok);
+    }
+
+    // Reads a file and records it, found or not. A source that fails to read is reported as missing: Slang then names
+    // the file in its diagnostics, and the failed shader is not cached.
+    public bool TryRead(AssetName name, out byte[] content)
+    {
+        if (_read.TryGetValue(name, out content!))
+        {
+            return true;
+        }
+
+        if (!sources.TryRead(name, out var read, out _))
+        {
+            _missing.Add(name);
+            content = [];
+            return false;
+        }
+
+        content = read;
+        _read.Add(name, content);
+        return true;
     }
 
     public void* CastAs(ref Uuid guid) => null;
