@@ -87,6 +87,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [material-generators.md](material-generators.md) | Texture graph ops, exact tiling, CPU against GPU graphs, run-time BC7 encoders and their licences, alpha coverage in mips |
 | [mesh-ops.md](mesh-ops.md) | Meshoptimizer across OSes, its tangents against MikkTSpace |
 | [pbr-pom-and-presets.md](pbr-pom-and-presets.md) | Filament's BRDF, bindless material records, foliage shading, POM, body-fixed triplanar terrain, Slang Shading Presets, an Anime preset |
+| [pom-and-terrain-texturing.md](pom-and-terrain-texturing.md) | POM step counts, mip fade, refinement, depth-write cost, and terrain layer blending as shipped: height blend, biplanar and triplanar costs, whiteout normals, hex-tiling |
 | [preview-tool.md](preview-tool.md) | How SpeedTree, Houdini, Substance and Blender batch-run, a bit-exact CPU rasteriser, contact sheets, GLB export, the report schema |
 | [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |
 | [shading-presets.md](shading-presets.md) | Toon shading on PBR inputs, the Anime tone curve, outlines, per-View Slang link-time shading models, costs |
