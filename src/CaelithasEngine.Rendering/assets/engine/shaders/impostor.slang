@@ -262,11 +262,7 @@ float4 impostorFragment(CardOut input) : SV_Target
     s.threshold = 1.0;
     s.rim = 1.0;
     s.emitted = float3(0.0);
-    LightSample light;
-    light.toLight = view->toLight.xyz;
-    light.color = view->light.rgb;
     // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
     float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));
-    light.visibility = ShadingModel.shadow(sunLight(view->shadow, surface, n), s);
-    return stored(ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg));
+    return stored(lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, surface, n), dfg));
 }

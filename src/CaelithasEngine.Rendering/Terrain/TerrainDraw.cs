@@ -628,7 +628,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         for (var i = 0; i < TerrainMaterial.Layers; i++)
         {
             var material = layers[i];
-            row[i] = (uint)_materialTable.Use(material, frame);
+            row[i] = (uint)_materialTable.Use(material, frame, height: true);
             ready &= Resident(material.BaseColorTexture) && Resident(material.NormalTexture) && Resident(material.MetallicRoughnessTexture)
                 && Resident(material.OcclusionTexture) && Resident(material.HeightTexture);
         }

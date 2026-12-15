@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
@@ -10,8 +11,9 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// <remarks>
 /// A layer made from a <see cref="Rendering.Materials.Material"/>, such as one from <see cref="Renderer.CreateMaterial"/>, also
 /// brings roughness, occlusion and a height map: the height blends layers where they meet and drives parallax occlusion
-/// mapping near the eye. Its <see cref="Material.TextureScale"/> multiplies the terrain's repeats, so whole numbers keep
-/// the layer seamless. A layer made from two textures is fully rough, with no height.
+/// mapping near the eye. Its <see cref="Material.TextureScale"/> multiplies the terrain's repeats and must be whole
+/// numbers: the ground's texture origin moves by whole repeats as the eye travels, and only a whole scale keeps those
+/// moves invisible. A layer made from two textures is fully rough, with no height.
 /// </remarks>
 public readonly record struct TerrainLayer(Handle<Texture> Colour, Handle<Texture> Normal)
 {
@@ -23,8 +25,18 @@ public readonly record struct TerrainLayer(Handle<Texture> Colour, Handle<Textur
     /// <summary>The material the layer draws with, or null when it was made from <see cref="Colour"/> and <see cref="Normal"/>.</summary>
     public Material? Material { get; }
 
-    // The Material it draws with: its own, or one made from the two textures.
-    internal Material ToMaterial() => Material ?? new Material { BaseColorTexture = Colour, NormalTexture = Normal };
+    // The Material it draws with: its own, or the one made from the two textures, made once per terrain and pair so the
+    // material table keeps one row for it however often the terrain's material is set.
+    internal Material ToMaterial(Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> made)
+    {
+        if (Material is { } material)
+        {
+            return material;
+        }
+
+        ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(made, (Colour, Normal), out _);
+        return entry ??= new Material { BaseColorTexture = Colour, NormalTexture = Normal };
+    }
 
     internal void Validate(string name)
     {
@@ -32,6 +44,13 @@ public readonly record struct TerrainLayer(Handle<Texture> Colour, Handle<Textur
         {
             throw new InvalidOperationException($"The terrain material's {name} layer has a default texture handle: load both textures, or give it a Material.");
         }
+
+        if (Material is { TextureScale: var scale } && !(Whole(scale.X) && Whole(scale.Y)))
+        {
+            throw new InvalidOperationException($"The terrain material's {name} layer has a texture scale of {scale}: on terrain it must be whole numbers, such as 1 or 2.");
+        }
+
+        static bool Whole(float value) => value >= 1 && value == MathF.Round(value);
     }
 }
 
@@ -87,8 +106,8 @@ public sealed record TerrainMaterial
     /// <summary>About how many metres one repeat of the textures covers: 4 by default.</summary>
     public double TileSize { get; init; } = 4;
 
-    // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep; checked first.
-    internal Material[] ToMaterials()
+    // Throws if the tile size or a layer is invalid.
+    internal void Validate()
     {
         if (!(TileSize > 0 && double.IsFinite(TileSize)))
         {
@@ -99,7 +118,13 @@ public sealed record TerrainMaterial
         Flat.Validate(nameof(Flat));
         Slope?.Validate(nameof(Slope));
         Steep.Validate(nameof(Steep));
-        var flat = Flat.ToMaterial();
-        return [Shore.ToMaterial(), flat, Slope?.ToMaterial() ?? flat, Steep.ToMaterial()];
+    }
+
+    // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep. made: the terrain's Materials for layers
+    // made from two textures, reused.
+    internal Material[] ToMaterials(Dictionary<(Handle<Texture> Colour, Handle<Texture> Normal), Material> made)
+    {
+        var flat = Flat.ToMaterial(made);
+        return [Shore.ToMaterial(made), flat, Slope?.ToMaterial(made) ?? flat, Steep.ToMaterial(made)];
     }
 }

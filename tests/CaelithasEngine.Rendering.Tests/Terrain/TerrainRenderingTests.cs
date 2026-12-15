@@ -174,7 +174,7 @@ public sealed class TerrainRenderingTests : IDisposable
         var view = renderer.AddView(walker.Camera);
         view.ShadingPreset = preset;
         Settle(host, terrain);
-        var maps = terrain.Material.ToMaterials()
+        var maps = terrain.Layers!
             .SelectMany(m => (MaterialTexture[])[m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture])
             .Select(slot => slot.Current!)
             .ToArray();

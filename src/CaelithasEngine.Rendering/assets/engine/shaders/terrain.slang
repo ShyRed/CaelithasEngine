@@ -246,12 +246,7 @@ SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, fl
 // Lit as mesh.slang lights a mesh: the preset's direct and ambient terms, stored with the Scene Target's cap.
 float4 lit(SurfaceData s, float visibility)
 {
-    LightSample light;
-    light.toLight = view->toLight.xyz;
-    light.color = view->light.rgb;
-    light.visibility = ShadingModel.shadow(visibility, s);
-    float2* dfg = view->materials;
-    return stored(ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg));
+    return stored(lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, visibility, view->materials));
 }
 
 [shader("fragment")]
@@ -265,21 +260,23 @@ float4 terrainFragment(TerrainOut input) : SV_Target
 // break up the repeat. The textures' origin keeps whole multiples of MacroRepeats, and a quarter turn keeps whole
 // numbers whole, so both samples are continuous wherever the origin moves.
 static const float MacroRepeats = 7.0;
-// Triplanar weights: each axis's share of the body-fixed normal less PlaneTighten, squared, normalised; a plane under
-// PlaneSkip is dropped and the rest renormalised, so most ground samples one or two planes.
+// Triplanar weights: each axis's share of the body-fixed normal less PlaneTighten, squared, normalised; then PlaneSkip
+// comes off each and the rest is renormalised, so most ground samples one or two planes and a plane fades out to 0.
 static const float PlaneTighten = 0.3;
 static const float PlaneSkip = 0.05;
-// The two layers with the largest rule weights blend by height (Mishkinis 2013): each scores its weight plus its
-// height times HeightBlendInfluence, and shows where its score is within HeightBlendDepth of the best. With weights
-// summing to 1, a layer at weight 0 never shows, so a layer fades in without popping; one under LayerSkip is not
-// sampled.
+// The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
+// renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
+// HeightBlendInfluence and shows where its score is within HeightBlendDepth of the best. With the two weights summing
+// to 1, a layer at weight 0 never shows, so a layer fades in without popping; one under LayerSkip is not sampled.
 static const float HeightBlendInfluence = 0.5;
 static const float HeightBlendDepth = 0.2;
 static const float LayerSkip = 1.0 / 32.0;
 // Parallax runs on the dominant plane only, for the dominant layer, fading out as that plane's weight falls from
-// PlaneParallaxFull to PlaneParallaxNone, so the plane's change shows no ridge.
+// PlaneParallaxFull to PlaneParallaxNone and as the two layers' weights close to within LayerParallaxGap, so neither
+// the dominant plane nor the dominant layer changes under a shift.
 static const float PlaneParallaxNone = 0.6;
 static const float PlaneParallaxFull = 0.9;
+static const float LayerParallaxGap = 0.2;
 
 // A plane's coordinates for the axis a (0: x, 1: y, 2: z), with (a, b, c) cyclic and s the normal's sign along a:
 // u = s·T[b], v = −T[c]. The image is not mirrored on the far side, and its +Y, up the image, runs along +c.
@@ -395,7 +392,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 planes = max(abs(n) - PlaneTighten, 0.0);
     planes *= planes;
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
-    planes = select(planes < PlaneSkip, float3(0.0, 0.0, 0.0), planes);
+    planes = max(planes - PlaneSkip, 0.0);
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
@@ -405,7 +402,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float gentle = smoothstep(0.985, 0.95, input.slope);
     float4 rules = float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
 
-    // The two largest, normalised.
+    // The two largest, less the third largest, normalised.
     uint first = 0;
     for (uint i = 1; i < 4; i++)
     {
@@ -418,9 +415,17 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         second = i != first && weightOf(rules, i) > weightOf(rules, second) ? i : second;
     }
 
-    float total = max(weightOf(rules, first) + weightOf(rules, second), 1e-6);
-    float firstWeight = weightOf(rules, first) / total;
-    float secondWeight = weightOf(rules, second) / total;
+    float third = 0.0;
+    for (uint i = 0; i < 4; i++)
+    {
+        third = i != first && i != second ? max(third, weightOf(rules, i)) : third;
+    }
+
+    float firstRule = weightOf(rules, first) - third;
+    float secondRule = weightOf(rules, second) - third;
+    float total = firstRule + secondRule;
+    float firstWeight = total > 1e-6 ? firstRule / total : 0.5;
+    float secondWeight = 1.0 - firstWeight;
     MaterialRecord firstLayer = materialAt(rowOf(input.layers, first));
     MaterialRecord secondLayer = materialAt(rowOf(input.layers, second));
 
@@ -441,15 +446,19 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
         float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
         fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
+        fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
         float3 e = planeVector(normalize(-input.relative), dominant, s);
         float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
         float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z) : 0.0);
         shift = (shifted - uv) / scale;
     }
 
-    // Each plane's samples apart, then the planes blend by the first layer's height as the layers do, so where two or
-    // three planes share the ground, as near the cube's corners, it shows patches of each projection, not all three
-    // stretched over each other.
+    // Each plane's samples apart, then the planes blend by height as the layers do, the two layers' heights mixed by
+    // their weights so the score does not change where the layers swap. The height term scales with the plane's weight,
+    // so a plane fading to 0 cannot win by height. Where two or three planes share the ground, as near the cube's
+    // corners, it shows patches of each projection, not all three stretched over each other.
+    // The second layer's share of the planes' height, ramped in from LayerSkip, where it starts being sampled.
+    float secondMix = secondWeight * saturate((secondWeight / LayerSkip) - 1.0);
     LayerSum planeA[3];
     LayerSum planeB[3];
     float3 scores = float3(-1.0, -1.0, -1.0);
@@ -472,7 +481,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
             accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
         }
 
-        scores[p] = weight + (planeA[p].height * HeightBlendInfluence);
+        float height = lerp(planeA[p].height, planeB[p].height, secondMix);
+        scores[p] = weight * (1.0 + (height * HeightBlendInfluence));
     }
 
     float bestPlane = max(scores.x, max(scores.y, scores.z));

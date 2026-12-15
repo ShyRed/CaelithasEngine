@@ -240,11 +240,7 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
 float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 baseColor)
 {
     SurfaceData s = surfaceOf(m, input, c, f, baseColor);
-    LightSample light;
-    light.toLight = view->toLight.xyz;
-    light.color = view->light.rgb;
-    light.visibility = ShadingModel.shadow(sunLight(view->shadow, input.viewPosition, f.n), s);
-    return ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg) + s.emitted;
+    return lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, input.viewPosition, f.n), dfg) + s.emitted;
 }
 
 // A solid surface outside any fade: no discard and no depth written, parallax or not, so the GPU keeps its early depth

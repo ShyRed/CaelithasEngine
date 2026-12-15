@@ -41,3 +41,15 @@ interface IShadingModel
     // The light's visibility as the model wants it: Photoreal keeps it, a toon model thresholds it.
     static float shadow(float visibility, SurfaceData s);
 };
+
+// A surface lit by model M: the directional light at visibility (1 lit, 0 in shadow), through M's shadow, plus the
+// flat ambient, light.rgb times light.w; emission is not added. Every lit draw (mesh, Impostor, terrain) goes through
+// here, so shadows and sky ambient change in one place.
+float3 lightSurface<M : IShadingModel>(SurfaceData s, float3 toLight, float4 light, float visibility, float2* dfg)
+{
+    LightSample sample;
+    sample.toLight = toLight;
+    sample.color = light.rgb;
+    sample.visibility = M.shadow(visibility, s);
+    return M.shade(s, sample, dfg) + M.ambient(s, light.rgb * light.w, dfg);
+}
