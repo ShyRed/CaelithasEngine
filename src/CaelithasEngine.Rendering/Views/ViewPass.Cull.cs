@@ -23,7 +23,8 @@ internal sealed unsafe partial class ViewPass
     private const int SliceInstances = 256;
     private const int SliceRow = 65535;
 
-    // The phases, in CullMode order: early, late, foliage. The scatter mode runs in the foliage phase.
+    // The phases, in CullMode order: early, late, foliage. The scatter mode runs in the foliage phase, the shadow mode in
+    // the early one, each cascade into its own cull view.
     private const int Phases = 3;
 
     // Pipeline buckets: vertex kind, fragment shader and sidedness, bucket = kind * 6 + shading * 2 + doubleSided. Each
@@ -34,7 +35,7 @@ internal sealed unsafe partial class ViewPass
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
     private VkPipelineLayout _cullLayout;
-    private readonly VkPipeline[] _cullPipelines = new VkPipeline[Phases + 1];
+    private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Shadow + 1];
     private VkShaderModule _compactModule;
     private VkPipelineLayout _compactLayout;
     private VkPipeline _compactPipeline;
@@ -116,16 +117,29 @@ internal sealed unsafe partial class ViewPass
             _works[slot].Address + (ulong)(start + _workLayout.DrawMaterials((int)phase)));
     }
 
-    // The cull pass: the tables, each View's work reset, then every View's early phase.
+    // The cull pass: the tables, each View's and cascade's work reset, every View's early phase and every cascade's
+    // cull, then the terrain's uploads and early cull.
     [HotPath]
     private void RecordCullInto(in PassContext pass)
+    {
+        _culledViews = 0;
+        _culledCascades = 0;
+        RecordCullViews(pass);
+
+        // Outside any rendering scope: the Tile Pools' copies and their barriers, and every View's early terrain cull,
+        // which binds the pyramid's set; before the shadows pass, which draws the Nodes.
+        RecordFreshPyramid(pass.Commands);
+        _content.Terrain?.Upload(pass.Commands, pass.Slot, _cullSet);
+    }
+
+    [HotPath]
+    private void RecordCullViews(in PassContext pass)
     {
         // A bake's next rows first, outside any View's work.
         _baker!.Record(pass.Commands, pass.Slot);
 
         // The GPU Scatter's new Nodes, into the pool before any cull reads it.
         _content.Scatter?.Record(pass.Commands, pass.Slot);
-        _culledViews = 0;
         _cullFrames++;
         RetireVisibility();
         var views = _preparedViews;
@@ -136,9 +150,10 @@ internal sealed unsafe partial class ViewPass
 
         var (commandCount, sliceCount, visibleCount) = BuildTables();
         var rows = _meshes.Rows.Count;
+        var cullViews = views + _preparedCascades;
         _commandCount = commandCount;
         _sliceCount = sliceCount;
-        _ringLayout = new RingLayout(views, views * _preparedGroups, rows, sliceCount, commandCount);
+        _ringLayout = new RingLayout(cullViews, cullViews * _preparedGroups, rows, sliceCount, commandCount);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -152,12 +167,13 @@ internal sealed unsafe partial class ViewPass
         _targetSize = pass.Images.Size(_scene);
         WriteRing(ring, _targetSize, rows, sliceCount, commandCount);
         _culledViews = views;
+        _culledCascades = _preparedCascades;
         if (commandCount == 0)
         {
             return;
         }
 
-        var workBytes = views * _workLayout.Stride;
+        var workBytes = cullViews * _workLayout.Stride;
         ref var work = ref _works[pass.Slot];
         if (work.Bytes < workBytes)
         {
@@ -170,8 +186,8 @@ internal sealed unsafe partial class ViewPass
         EnsureVisibility(commands, views);
         RecordFreshPyramid(commands);
 
-        // Each View starts from the commands with no instances, every base and count at 0.
-        for (var v = 0; v < views; v++)
+        // Each View and cascade starts from the commands with no instances, every base and count at 0.
+        for (var v = 0; v < cullViews; v++)
         {
             var start = v * _workLayout.Stride;
             var copy = new VkBufferCopy
@@ -198,12 +214,13 @@ internal sealed unsafe partial class ViewPass
             DispatchCull(commands, pass.Slot, v);
         }
 
+        DispatchCascades(commands, pass.Slot);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
 
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _compactPipeline);
-        for (var v = 0; v < views; v++)
+        for (var v = 0; v < cullViews; v++)
         {
             DispatchCompact(commands, pass.Slot, v, CullMode.Early);
         }
@@ -560,12 +577,20 @@ internal sealed unsafe partial class ViewPass
                 Light = new float4(lightColor, light.Ambient),
                 Sky = new float4(view.SkyColor, (float)_content.Exposure.Scale),
                 Scatter = ScatterDistances.Of(_content.ScatterQuality),
+                Depth = new float4(camera.Projection.Z, 0, -1, 0),
+                Shadow = _receivers[v],
             };
             _cullViews[v] = new CullView(camera);
         }
 
+        for (var k = 0; k < _preparedCascades; k++)
+        {
+            ((ViewConstants*)ring.Mapped)[_preparedViews + k] = CascadeConstants(_cascadeOf[k]);
+        }
+
         var layout = _ringLayout;
-        _groupViews.AsSpan(0, _preparedViews * _preparedGroups).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, _preparedViews * _preparedGroups));
+        var groupViews = (_preparedViews + _preparedCascades) * _preparedGroups;
+        _groupViews.AsSpan(0, groupViews).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, groupViews));
         _meshRows.AsSpan(0, rows).CopyTo(new Span<MeshRow>(ring.Mapped + layout.Rows, rows));
         _slices.AsSpan(0, slices).CopyTo(new Span<CullSlice>(ring.Mapped + layout.Slices, slices));
         _commandTemplate.AsSpan(0, commands + 1).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands + 1));
@@ -947,4 +972,7 @@ internal enum CullMode : uint
 
     // Not a phase of its own: the GPU Scatter's instances, culled in the foliage phase.
     Scatter = 3,
+
+    // Not a phase of its own: a sun cascade's casters, culled with the early phase into the cascade's cull view.
+    Shadow = 4,
 }

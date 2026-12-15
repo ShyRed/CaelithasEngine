@@ -8,6 +8,7 @@ using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Terrain;
@@ -41,6 +42,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkPipeline _fill;
     private readonly VkPipeline _wire;
     private readonly VkPipeline _textured;
+    private readonly VkPipeline _caster;
+    private readonly VkDescriptorSetLayout _shadowSetLayout;
     private readonly GpuStreaming _streaming;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -56,6 +59,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _records = new NodeRecord[256];
     private Batch[] _batches = new Batch[8];
     private int _recordCount;
+
+    // The sun's casters: each terrain's resident Nodes the first View selected, in view or not, with their bounds in
+    // body axes; then the records each cascade drawn this Frame keeps, a run per cascade and terrain, after the ring's
+    // own contents.
+    private NodeRecord[] _casterRecords = new NodeRecord[256];
+    private NodeBounds[] _casterBounds = new NodeBounds[256];
+    private CasterSource[] _casterSources = new CasterSource[8];
+    private int _casterCount;
+    private NodeRecord[] _shadowRecords = new NodeRecord[256];
+    private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxCascades];
+    private int _shadowCount;
+    private long _shadowStamp;
     private int _terrains;
     private bool _disposed;
 
@@ -131,13 +146,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocateInfo, sets), "vkAllocateDescriptorSets");
         }
 
+        // Set 1: the sun's shadow maps, laid out as ViewPass's receivers have them (ShadowMaps).
+        _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
+        var setLayouts = stackalloc VkDescriptorSetLayout[2];
+        setLayouts[0] = setLayout;
+        setLayouts[1] = _shadowSetLayout;
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
         _fill = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "terrainFragment\0"u8, wire: false);
         _textured = CreatePipeline(cache, sceneFormat, depthFormat, "texturedVertex\0"u8, "texturedFragment\0"u8, wire: false);
+        _caster = CreateCaster(cache);
         if ((gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
         {
             _wire = CreatePipeline(cache, sceneFormat, depthFormat, "terrainVertex\0"u8, "wireFragment\0"u8, wire: true);
@@ -216,10 +237,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var views = _content.Views;
         _terrains = terrains.Count;
         _recordCount = 0;
+        _casterCount = 0;
+        _shadowCount = 0;
+        _shadowStamp = terrains.Count;
         _batchCount = views.Count * terrains.Count;
         if (_batches.Length < _batchCount)
         {
             GrowBatches(_batchCount);
+        }
+
+        if (_casterSources.Length < terrains.Count)
+        {
+            GrowSources(terrains.Count);
         }
 
         LayOutBits();
@@ -240,6 +269,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _materials[t] = textured ? terrain.Material : null;
             }
 
+            _casterSources[t] = default;
             for (var v = 0; v < views.Count; v++)
             {
                 var index = (v * terrains.Count) + t;
@@ -280,18 +310,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
         }
 
-        if (_recordCount == 0)
+        if (_recordCount == 0 && _shadowCount == 0)
         {
             return;
         }
 
         var layout = new RingLayout(_recordCount, _batchCount);
+        var bytes = layout.Shadows + ((long)_shadowCount * sizeof(NodeRecord));
         ref var ring = ref _rings[slot];
-        if (ring.Bytes < layout.Bytes)
+        if (ring.Bytes < bytes)
         {
             // The slot's previous Frame has finished (its fence was waited on before acquire), so its ring is free.
             Destroy(ring);
-            ring = CreateRing(Math.Max(layout.Bytes, ring.Bytes * 2));
+            ring = CreateRing(Math.Max(bytes, ring.Bytes * 2));
         }
 
         // Each batch's two commands draw the grid; the cull counts their instances.
@@ -304,16 +335,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _records.AsSpan(0, _recordCount).CopyTo(new Span<NodeRecord>(ring.Mapped, _recordCount));
         _culls.AsSpan(0, _recordCount).CopyTo(new Span<NodeCull>(ring.Mapped + layout.Culls, _recordCount));
         _commandTemplate.AsSpan(0, _batchCount * 2).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, _batchCount * 2));
-        GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
-        RecordEarly(commands, slot, ring, pyramid);
+        _shadowRecords.AsSpan(0, _shadowCount).CopyTo(new Span<NodeRecord>(ring.Mapped + layout.Shadows, _shadowCount));
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)bytes), "vmaFlushAllocation");
+        if (_recordCount > 0)
+        {
+            RecordEarly(commands, slot, ring, pyramid);
+        }
     }
 
-    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw. The
-    // wireframe Debug View draws both phases' lines after the late fill, which would otherwise cover early lines.
+    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw, lit through
+    // the shadow maps' set. The wireframe Debug View draws both phases' lines after the late fill, which would
+    // otherwise cover early lines.
     [HotPath]
-    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, bool late)
+    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late)
     {
         ref var table = ref _device.PInvoke;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &shadows, 0, null);
         var work = _works[slot];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
         var wire = false;
@@ -360,6 +397,95 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // What the sun's far cascades redraw for (ViewPass.ContentStamp): every terrain's casting Nodes, by their ids.
+    public long ShadowStamp => _shadowStamp;
+
+    // In Prepare, once the cascades drawn this Frame are known: each one's casters, from every terrain's Nodes the first
+    // View selected, in view or not, culled against the cascade's box stretched SunShadows.Toward metres to the sun.
+    // drawn names the cascades, as SunShadows.Drawn.
+    [HotPath]
+    public void PrepareShadows(SunShadows sun, ReadOnlySpan<int> drawn)
+    {
+        _shadowCount = 0;
+        if (_casterCount == 0 || drawn.Length == 0)
+        {
+            _shadowRuns.AsSpan(0, Math.Min(_shadowRuns.Length, drawn.Length * _terrains)).Clear();
+            return;
+        }
+
+        if (_shadowRecords.Length < drawn.Length * _casterCount)
+        {
+            GrowShadowRecords(drawn.Length * _casterCount);
+        }
+
+        var size = sun.Settings.Size;
+        for (var k = 0; k < drawn.Length; k++)
+        {
+            ref readonly var cascade = ref sun[drawn[k]];
+            var extent = cascade.Extent(size);
+            for (var t = 0; t < _terrains; t++)
+            {
+                var first = _shadowCount;
+                var source = _casterSources[t];
+                if (source.Count > 0)
+                {
+                    // The cascade in the body's axes, from its centre.
+                    var centre = source.ToBody.Apply(cascade.Centre) - source.Offset;
+                    var x = source.ToBody.ApplyDirection(cascade.AxisX);
+                    var y = source.ToBody.ApplyDirection(cascade.AxisY);
+                    var z = source.ToBody.ApplyDirection(cascade.AxisZ);
+                    for (var i = source.First; i < source.First + source.Count; i++)
+                    {
+                        var bounds = _casterBounds[i];
+                        var d = bounds.Centre - centre;
+                        var r = bounds.Radius;
+                        var along = Dot(d, z);
+                        if (Math.Abs(Dot(d, x)) <= extent + r && Math.Abs(Dot(d, y)) <= extent + r && along >= -extent - r && along <= extent + SunShadows.Toward + r)
+                        {
+                            _shadowRecords[_shadowCount++] = _casterRecords[i];
+                        }
+                    }
+                }
+
+                _shadowRuns[(k * _terrains) + t] = new int2(first, _shadowCount - first);
+            }
+        }
+
+        static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+    }
+
+    // Inside a shadow cascade's rendering scope: every terrain's Nodes PrepareShadows kept for the k-th cascade drawn
+    // this Frame, as depth only. viewConstants is the cascade's, whose origin moves the first View's camera-relative
+    // Nodes to its centre. Upload wrote the records this Frame, in the cull pass.
+    [HotPath]
+    public void DrawShadow(VkCommandBuffer commands, int slot, ulong viewConstants, int k)
+    {
+        if (_shadowCount == 0)
+        {
+            return;
+        }
+
+        ref var table = ref _device.PInvoke;
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _caster);
+        table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
+        var records = _rings[slot].Address + (ulong)new RingLayout(_recordCount, _batchCount).Shadows;
+        for (var t = 0; t < _terrains; t++)
+        {
+            var run = _shadowRuns[(k * _terrains) + t];
+            if (run.Y == 0)
+            {
+                continue;
+            }
+
+            // The first View's batch: its axes and eye place the Nodes, as that View sees them.
+            var constants = _batches[t].Constants;
+            constants.Nodes = records + (ulong)(run.X * sizeof(NodeRecord));
+            constants.View = viewConstants;
+            table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
+            table.vkCmdDrawIndexed.Invoke(commands, IndexCount, run.Y, 0, 0, 0);
+        }
+    }
+
     // One batch's draw in one phase: its run of the phase's visible records, as many as the cull counted. The count
     // is the command's own instance count, at most one draw: an empty phase draws nothing. A plain
     // vkCmdDrawIndexedIndirect right after the instances' vkCmdDrawIndexedIndirectCount drew nothing on Mesa 26.2.4's
@@ -399,10 +525,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         table.vkDestroyPipeline.Invoke(_device.Handle, _textured, null);
+        table.vkDestroyPipeline.Invoke(_device.Handle, _caster, null);
         table.vkDestroyPipeline.Invoke(_device.Handle, _fill, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorPool.Invoke(_device.Handle, _setPool, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _setLayout, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
         table.vkDestroySampler.Invoke(_device.Handle, _sampler, null);
         table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
@@ -447,8 +575,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var first = _recordCount;
         foreach (var node in drawn)
         {
-            var level = node.Node.Level;
-            var range = TerrainMorph.Range(detail, radius, level);
             _culls[_recordCount] = new NodeCull
             {
                 Sphere = eye.Cull(node.Bounds),
@@ -456,12 +582,26 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = new NodeRecord
+            _records[_recordCount++] = RecordOf(node, detail, radius, tileSize);
+        }
+
+        // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
+        if (batch < _terrains)
+        {
+            var selected = streamer.Selected;
+            if (_casterRecords.Length < _casterCount + selected.Length)
             {
-                Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
-                Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
-                Uv = TextureOrigin(node.Node, radius, tileSize),
-            };
+                GrowCasters(_casterCount + selected.Length);
+            }
+
+            _casterSources[batch] = new CasterSource(_casterCount, selected.Length, toBody, centre.Offset);
+            foreach (var node in selected)
+            {
+                var id = node.Node;
+                _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
+                _casterBounds[_casterCount] = node.Bounds;
+                _casterRecords[_casterCount++] = RecordOf(node, detail, radius, tileSize);
+            }
         }
 
         // Only the turn into the camera frame's axes: points become camera-relative against the eye in body axes.
@@ -487,6 +627,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size,
             HiZ.Levels(size),
             terrain);
+    }
+
+    // A Node's record: its morph range at this View's detail, its slot and edges, and its ground textures' origin.
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, double radius, double tileSize)
+    {
+        var level = node.Node.Level;
+        var range = TerrainMorph.Range(detail, radius, level);
+        return new NodeRecord
+        {
+            Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
+            Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
+            Uv = TextureOrigin(node.Node, radius, tileSize),
+        };
     }
 
     // How many repeats the shader's second, larger sample of a ground colour spans (terrain.slang's MacroRepeats).
@@ -556,6 +709,20 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     private void GrowBatches(int batches) => _batches = new Batch[batches * 2];
+
+    private void GrowSources(int terrains)
+    {
+        _casterSources = new CasterSource[terrains * 2];
+        _shadowRuns = new int2[terrains * 2 * ShadowSettings.MaxCascades];
+    }
+
+    private void GrowCasters(int casters)
+    {
+        Array.Resize(ref _casterRecords, casters * 2);
+        Array.Resize(ref _casterBounds, casters * 2);
+    }
+
+    private void GrowShadowRecords(int records) => _shadowRecords = new NodeRecord[records * 2];
 
     private void GrowRecords(int records)
     {
@@ -657,6 +824,17 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // The shadow caster: terrainVertex alone, depth only, as ViewPass's casters (ViewPass.CreateDepthOnlyPipeline).
+    private VkPipeline CreateCaster(VkPipelineCache cache)
+    {
+        fixed (byte* vertex = "terrainVertex\0"u8)
+        {
+            var stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
+            var vertexInput = new VkPipelineVertexInputStateCreateInfo();
+            return ViewPass.CreateDepthOnlyPipeline(_gpu, cache, _layout, &stage, 1, &vertexInput);
+        }
+    }
+
     // terrain.slang's NodeRecord.
     [StructLayout(LayoutKind.Sequential)]
     private struct NodeRecord
@@ -684,6 +862,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Material: the terrain's index for its textured set, or -1 for the stand-in colours. Projection, Area and Levels:
     // the View's, for the late cull's Hi-Z test.
+    // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the
+    // first View's camera frame, then less offset, the body's centre.
+    private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset);
+
     private readonly record struct Batch(
         DrawConstants Constants, int First, int Count, bool Wireframe, int Material, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain);
 

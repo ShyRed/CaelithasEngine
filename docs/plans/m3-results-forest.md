@@ -1,6 +1,6 @@
-# M3 results: Impostors, Scatter, light and the forest sample
+# M3 results: Impostors and Scatter
 
-What slices 18 to 23 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there.
+What slices 18 and 19 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there. Slices 20 to 23: [m3-results-light.md](m3-results-light.md).
 
 ## 18. Impostor baking and drawing
 
@@ -33,4 +33,3 @@ Measured on the RTX 5090 (driver 617.14, Windows, idle apart from the desktop: P
 - **Parity on lavapipe:** the same 19 Nodes match on Mesa lavapipe (nightly run 49583509471), which made the `scatter-grass` golden.
 
 Deviations: wind is slice 17's: its vertex shader reads the Clumps' Wind Words, and should grow the scatter mode's sphere by the sway. The roll is a hash of the instance's position in the cull, not a stored field, so the record keeps its layout. The fade shrinks height only, with no root drop. There is no density scale beyond the presets, and no per-Node early-out in the cull: each Clump of every placed Node is tested each Frame. A variant's mesh must be resident when the layer is added. Not tested: the Anime preset on grass, and thinning by `ScatterQuality` (shader only).
-

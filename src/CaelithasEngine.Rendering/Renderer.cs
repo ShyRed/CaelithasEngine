@@ -126,6 +126,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private ViewPass? _views;
     private GraphPass? _viewsPass;
     private GraphPass? _cullPass;
+    private GraphPass? _shadowsPass;
     private readonly ReadOnlyCollection<View> _viewList;
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
@@ -1105,6 +1106,7 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_viewsPass is not null)
         {
             _content.ScatterQuality = _settings.Value.Scatter;
+            _content.Shadows = _settings.Value.Shadows;
             _views!.Prepare(MainSwapchain.Extent);
         }
 
@@ -1187,7 +1189,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cullPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1195,7 +1197,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cullPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -1214,6 +1216,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
         // The cull tracks no image: its buffers carry their own barriers.
         _cullPass = Graph.AddPass("cull", RenderPhase.Scene, ViewPass.RecordCull, _views).KeepAlive();
+
+        // Nor do the sun's shadow maps, which the Views pass samples: the shadows pass makes them readable itself.
+        _shadowsPass = Graph.AddPass("shadows", RenderPhase.Scene, ViewPass.RecordShadows, _views).KeepAlive();
         _viewsPass = Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
             .Use(SceneTarget, ResourceAccess.ColorBlend)
             .Use(DepthTarget, ResourceAccess.DepthWrite);

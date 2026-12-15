@@ -43,7 +43,7 @@ Scope: M3 sun shadows for a dense forest on a planet-scale Surface: cascade fitt
 ## 4. Foliage casters
 
 **Findings**
-- [S] The Horizon Zero Dawn GDC 2018 talk covers vegetation shadow casting and manipulates casters by camera distance. A search summary says a separate cheaper non-masked, non-animated caster mesh serves the near cascades, with blending between cascades. The PDF (over 10 MB) could not be fetched. https://media.gdcvault.com/gdc2018/presentations/gilbert_sanders_between_tech_and.pdf
+- [V] The Horizon Zero Dawn GDC 2018 talk gives vegetation separate depth-only caster meshes, an alpha-tested one and a cheaper solid one, with a crossfade between cascades. Slice 20 read the PDF: [forest-shadows-sources.md](forest-shadows-sources.md) section 3. https://media.gdcvault.com/gdc2018/presentations/gilbert_sanders_between_tech_and.pdf
 - [S] A blog calls alpha-tested foliage the second-costliest shadow problem: each cascade repeats the alpha test. It lists distance-field shadows, half-resolution foliage slices and capsules. Its figures are unverified. https://app.cinevva.com/blog/2026-05-11-foliage-overdraw
 - [V] Unreal's virtual shadow maps: Nanite always renders into them; non-Nanite foliage is the main cost. Beyond Dynamic Shadow Distance, non-Nanite casters fall back to distance-field shadows. Wind (WPO) invalidates cached pages. https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine
 - [V] Virtual shadow maps need 64-bit image atomics (`VK_KHR_shader_atomic_int64`) and a 16K map per clip level. Same URL. Too heavy for lavapipe and mid GPUs.
@@ -60,7 +60,7 @@ Scope: M3 sun shadows for a dense forest on a planet-scale Surface: cascade fitt
 **Findings**
 - [A] Sun direction moves slowly on a planet, so a far cascade's contents change only when the snapped origin steps or the sun turns.
 - [V] Unreal caches pages and invalidates them on light motion or moving casters. Same Unreal URL.
-- [S] Guerrilla's talk reportedly uses shadow caching with a wind cut-off distance (see the blog above).
+- Withdrawn: the claim that Guerrilla's talk uses shadow caching with a wind cut-off distance. The slides do not show it ([forest-shadows-sources.md](forest-shadows-sources.md) section 3).
 
 **For us**
 - [A] Redraw policy: cascades 0 and 1 every Frame. Cascades 2 and 3 alternate Frames, and redraw only when the snapped centre moves at least 1/8 of the cascade or the sun turns more than about 0.05 degrees. Cascade 3 holds only Impostor proxies and Surface Chunk meshes.
@@ -93,8 +93,8 @@ Scope: M3 sun shadows for a dense forest on a planet-scale Surface: cascade fitt
 
 - **Cascades:** 4 sphere-fit, snapped in double on a Zone-origin grid, 2048 D32_SFLOAT, practical split lambda 0.8 over 0.5-1000 m, 10% blend band.
 - **Filtering:** hardware-compare PCF, 3x3-5x5 gathered disc, world-space kernel; normal offset 1.5 texels plus slope bias. No EVSM, MSM or PCSS.
-- **Casters:** Level 3 for all trees and rocks; a solid-hull Level 3 from the Generator; Level 2 alpha-tested only in cascade 0 of a High preset. Grass casts nothing. Wind only in cascades 0-1.
-- **Refresh:** cascades 0-1 every Frame; 2-3 alternate Frames and only on a snap step or a 0.05 degree sun turn.
+- **Casters:** Level 3 for all trees and rocks; a solid-hull Level 3 from the Generator; Level 2 alpha-tested only in cascade 0 of a High preset. Grass casts nothing. Wind only in cascades 0-1. Slice 20 tests cut-outs in every cascade instead, as the Generator's Level 3 has leaf cards, not a solid hull ([sun-shadows.md](../design/sun-shadows.md#casters)).
+- **Refresh:** cascades 0-1 every Frame; 2-3 alternate Frames and only on a snap step or a 0.05 degree sun turn. Slice 20 also redraws them when what casts changes and every 240 Frames, and on any snap step rather than a 1/8 move ([sun-shadows.md](../design/sun-shadows.md#refresh)).
 - **Far forest:** Impostor proxies in cascade 3 to 1 km; a per Surface Chunk shadow-height pass (Surface plus canopy) beyond, also for dawn relief. Later: virtual shadow maps.
 - **Design doc change:** [rendering.md](../design/rendering.md#lighting) "Sun" bullet: add the split, resolution, filter, refresh policy and the shadow-height pass; [procedural.md](../design/procedural.md) Gotchas: Level 3 casters keep canopy mass.
 - **Tests:** a CPU mirror of cascade fitting, as properties (CsCheck): split ends equal the near and far; every slice corner lies inside its sphere; texel size is constant under camera rotation; the snapped origin is an integer multiple of the texel and does not change under sub-texel camera motion, including at planet radius (6.4e6 m); cascade selection is continuous across the blend band. GPU golden: two poses less than a texel apart give identical cascade maps on lavapipe, plus a low-sun forest golden.

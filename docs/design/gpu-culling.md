@@ -17,13 +17,13 @@ How the Views pass culls, picks Detail Levels and hides what is behind other geo
 
 ## Records and phases
 
-Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. The cull, the mesh and Impostor shaders and the terrain cull ask for `ShaderFloats.Precise`, so no driver reorders those hi + lo sums ([views-and-depth.md](views-and-depth.md)). A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage, scatter), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last (instances that do not fade from the front of the command's run, those that fade from its back), and `compact.slang` emits only the new runs of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
+Instances are 32-byte records in one pool (`InstancePool`), each in an **Instance Group** whose origin each View turns into hi/lo in double. The cull, the mesh and Impostor shaders and the terrain cull ask for `ShaderFloats.Precise`, so no driver reorders those hi + lo sums ([views-and-depth.md](views-and-depth.md)). A flag in the record marks foliage. One cull shader (`cull.slang`), its mode a specialisation constant (early, late, foliage, scatter, shadow), appends visible instances per mesh and Detail Level. One draw command per mesh, level and Submesh is shared by all phases: each phase appends after the last (instances that do not fade from the front of the command's run, those that fade from its back), and `compact.slang` emits only the new runs of each command, so every phase draws in one `vkCmdDrawIndexedIndirectCount` per pipeline bucket ([materials.md](materials.md#vertices-and-pipelines)). The `cull` pass tracks no image; its buffers carry their own barriers (`ViewPass`, `InstanceCull`).
 
 ## Pass order
 
 Per View, inside the Views pass:
 
-1. `cull-early` (in the `cull` pass, all Views): frustum and Detail Level, drawn if last Frame's bit is set. No occlusion test. Terrain Nodes take their early phase just before, in one dispatch.
+1. `cull-early` (in the `cull` pass, all Views): frustum and Detail Level, drawn if last Frame's bit is set. No occlusion test. Then each Shadow Cascade drawn this Frame, as a cull view of its own, in the shadow mode: its box, a fixed Detail Level, no fade, no occlusion, no Scatter instances ([sun-shadows.md](sun-shadows.md#casters)). The cull pass ends with the terrain's uploads and its early Node cull, so the `shadows` pass can draw the first View's Nodes into each cascade.
 2. `draw-early`: those instances, then the early terrain Nodes.
 3. `hiz-build`: pyramid 1 from the depth so far, when the View has solid instances or terrain.
 4. `cull-late`: every solid instance, then every terrain Node, against pyramid 1; rewrites the bits; draws what is visible and was not drawn early.

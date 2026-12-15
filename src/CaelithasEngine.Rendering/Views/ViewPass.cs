@@ -43,6 +43,9 @@ internal sealed class ViewContent
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
 
+    // How the sun's shadows draw, from the settings each Frame.
+    public ShadowQuality Shadows = ShadowQuality.High;
+
     // Removed Instance Groups, reused by the next ones added.
     private readonly Stack<InstanceGroup> _freeGroups = [];
 
@@ -96,7 +99,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // Impostors and terrain: a driver that reorders the camera-relative sum (hi + M · local) + lo rounds at the scale of
     // the group's origin.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "skyVertex", "skyFragment", "outlineVertex", "outlineFragment", "outlineFragmentFaded")
+        new ShaderRequest("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "shadowFragmentMasked", "skyVertex", "skyFragment", "outlineVertex", "outlineFragment", "outlineFragmentFaded")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -190,9 +193,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 _modules[i] = CreateModule(shaders[i]);
             }
 
+            // Set 0 the material table, set 1 the shadow maps.
+            _shadowMaps = new ShadowMaps(gpu);
             var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
-            var setLayout = materials.SetLayout;
-            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+            var setLayouts = stackalloc VkDescriptorSetLayout[2];
+            setLayouts[0] = materials.SetLayout;
+            setLayouts[1] = _shadowMaps.SetLayout;
+            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
             VkPipelineLayout layout;
             GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
             _layout = layout;
@@ -214,6 +221,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             CreateCull(cullShader, compactShader, cache);
             CreateHiZ(hizShader, cache);
             CreateImpostors(impostors, cache);
+            CreateCasters(cache);
         }
         catch
         {
@@ -245,7 +253,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var groupCount = meshes.Count + groups.Count;
-        if (_toLight.Length < views.Count || _groupViews.Length < views.Count * groupCount)
+        if (_toLight.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxCascades) * groupCount)
         {
             Grow(views.Count, groupCount);
         }
@@ -296,27 +304,36 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _toLight[v] = light.Frame == default
                 ? camera.Direction(FrameTransform.Identity, light.Direction)
                 : camera.Direction(_content.ToCamera(light.Frame, camera.Frame), light.Direction);
-            var first = v * groupCount;
-            for (var i = 0; i < meshes.Count; i++)
-            {
-                var instance = meshes[i];
-                var position = instance.Position;
-                var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
-                _groupViews[first + i] = new GroupView(relative, (float)Math.Abs(instance.Scale));
-            }
-
-            for (var g = 0; g < groups.Count; g++)
-            {
-                var origin = groups[g].Origin;
-                var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
-                _groupViews[first + meshes.Count + g] = new GroupView(relative, 1);
-            }
+            WriteGroupViews(camera, v * groupCount);
         }
 
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         _content.Terrain?.Prepare(target);
+        PrepareShadows(target, groupCount);
         _baker!.Update();
+    }
+
+    // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on.
+    [HotPath]
+    private void WriteGroupViews(in CameraView camera, int first)
+    {
+        var meshes = _content.Meshes;
+        var groups = _content.Groups;
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            var instance = meshes[i];
+            var position = instance.Position;
+            var relative = camera.Relative(_content.ToCamera(position.Frame, camera.Frame), position.Offset, instance.Rotation, instance.Scale);
+            _groupViews[first + i] = new GroupView(relative, (float)Math.Abs(instance.Scale));
+        }
+
+        for (var g = 0; g < groups.Count; g++)
+        {
+            var origin = groups[g].Origin;
+            var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
+            _groupViews[first + meshes.Count + g] = new GroupView(relative, 1);
+        }
     }
 
     // A mesh drawn this Frame: its glTF materials made Materials once it is resident, and each Material's record and
@@ -358,6 +375,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _disposed = true;
+        DisposeShadows();
         DisposeImpostors();
         DisposeHiZ();
         DisposeCull();
@@ -404,10 +422,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         };
         depth.ClearValue.DepthStencil.Depth = 0f;
 
-        // Outside the rendering scope: the Tile Pools' copies and their barriers, and every View's early terrain cull,
-        // which binds the pyramid's set.
-        RecordFreshPyramid(commands);
-        _content.Terrain?.Upload(commands, pass.Slot, _cullSet);
         var target = new ViewTarget(pass.Images.Size(_scene), pass.Images.Image(_depth), &color, &depth);
         for (var v = 0; v < _culledViews; v++)
         {
@@ -452,7 +466,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         // Terrain is solid: its early Nodes feed the pyramid with the early instances, its late ones the foliage's.
         if (nodes)
         {
-            terrain!.Draw(commands, index, address, slot, late: false);
+            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false);
         }
 
         if (instances || nodes)
@@ -481,7 +495,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             if (nodes)
             {
-                terrain!.Draw(commands, index, address, slot, late: true);
+                terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true);
             }
 
             if (instances && HasFoliagePhase)
@@ -548,8 +562,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private void DrawPhase(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase, ShadingPreset preset)
     {
         ref var table = ref _device.PInvoke;
-        var set = _materials.Set(slot);
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
+        BindReceiverSets(commands, _layout, slot);
         var buffer = _meshes.Buffer;
         var zero = default(Brutal.ByteSize64);
         table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
@@ -581,8 +594,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
             return;
         }
 
-        // An Impostor gets no outline: its card has no hull. The mesh pipelines' set goes back for the hulls.
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
+        // An Impostor gets no outline: its card has no hull. The mesh pipelines' sets go back for the hulls.
+        BindReceiverSets(commands, _layout, slot);
         bound = -1;
         for (var b = 0; b < MeshBuckets; b++)
         {
@@ -625,7 +638,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
     {
         _toLight = new float3[Math.Max(views * 2, _toLight.Length)];
         _cullViews = new CullView[_toLight.Length];
-        _groupViews = new GroupView[Math.Max(views * groups * 2, _groupViews.Length)];
+        _receivers = new ShadowConstants[_toLight.Length];
+        _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
     }
 
     private VkShaderModule CreateModule(CompiledShader shader)
@@ -768,6 +782,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Light;
         public float4 Sky;
         public float4 Scatter;
+        public float4 Depth;
+        public float4 Origin;
+        public ShadowConstants Shadow;
     }
 
     // What every View of the pass draws into: the target's size, the depth image, and the attachments its scopes begin

@@ -112,4 +112,7 @@ public enum DeviceFeatures : long
 
     /// <summary><c>fillModeNonSolid</c> (Vulkan 1.0): wireframe Debug Views. Optional.</summary>
     FillModeNonSolid = 1L << 37,
+
+    /// <summary><c>depthClamp</c> (Vulkan 1.0): shadow casters between the sun and a cascade's near plane clamped onto it, not clipped. Optional: without it, they are clipped.</summary>
+    DepthClamp = 1L << 38,
 }

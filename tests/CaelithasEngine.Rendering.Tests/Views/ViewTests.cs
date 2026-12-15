@@ -71,7 +71,7 @@ public sealed unsafe class ViewTests : IDisposable
         Goldens.AssertMatches(shots[0], Goldens.RendererOf(renderer.Timings.Report().Driver), "views-depth");
         Goldens.AssertAlike(shots[1], shots[0], "6,400 km against 1 m");
         Goldens.AssertAlike(shots[2], shots[0], "1 AU against 1 m");
-        Assert.Equal(["scene clear", "cull", "views", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "cull", "shadows", "views", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
@@ -563,6 +563,59 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Slice 20's GPU bar: two camera poses less than a texel of the nearest cascade apart, 6,400 km from the frame's
+    // origin, draw the same nearest map bit for bit, as long as its snapped cell stays put.
+    [Fact]
+    public void Two_camera_poses_less_than_a_texel_apart_draw_the_same_shadow_map_6400_km_from_the_frame_origin()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " shadows", folder, new int2(128, 72));
+        var renderer = host.Game.Rendering;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var origin = Away * 6.4e6;
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(origin));
+        renderer.Frames = frames;
+        renderer.Light = new DirectionalLight(zone, new double3(0.5, 1, 0.3), new float3(1, 1, 1), 0.2f);
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(system, origin + new double3(0, 2.5, 9)) };
+        renderer.AddView(camera);
+        AddTestScene(renderer, zone);
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var views = renderer.ViewPass!;
+        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps);
+        renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var before = readback.Read();
+
+        // Along the cascade's x axis to the far side of its cell's centre: 0.4 to 0.9 texels, the cell kept.
+        var cascade = views.Sun[0];
+        var extent = renderer.MainSwapchain.Extent;
+        var view = new CameraView(camera, extent.X / (double)extent.Y);
+        var tanY = Math.Tan(camera.VerticalFieldOfView / 2);
+        Span<double> ends = stackalloc double[views.Sun.Settings.Cascades + 1];
+        SunShadows.Splits(ShadowSettings.Near, views.Sun.Settings.Far, ShadowSettings.Lambda, ends);
+        var (axial, _) = SunShadows.SliceSphere(tanY * extent.X / extent.Y, tanY, ends[0], ends[1]);
+        var centre = view.Origin - (view.AxisZ * axial) - cascade.Anchor;
+        var along = cascade.AxisX;
+        var offset = ((centre.X * along.X) + (centre.Y * along.Y) + (centre.Z * along.Z)) / cascade.Texel - cascade.CellX;
+        var step = along * (((offset > 0 ? -0.4 : 0.4) - offset) * cascade.Texel);
+        camera.Position = new UniversePosition(system, camera.Position.Offset + step);
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var after = readback.Read();
+
+        Assert.Equal((cascade.CellX, cascade.CellY, cascade.CellZ), (views.Sun[0].CellX, views.Sun[0].CellY, views.Sun[0].CellZ));
+        Assert.Contains(before, depth => depth > 0);
+        Assert.True(before.AsSpan().SequenceEqual(after), "The nearest cascade's map changed under a sub-texel step.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // A command's entries in the visible list: those that do not fade from its run's front, those that do from the back,
     // which ends where the next command's run (or the end marker) starts.
     private static IEnumerable<uint> Entries(ReadOnlySpan<DrawCommand> commands, ReadOnlySpan<uint> faded, int command)
@@ -703,6 +756,86 @@ public sealed unsafe class ViewTests : IDisposable
         {
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)_bytes), "vmaInvalidateAllocation");
             return new ReadOnlySpan<byte>(_mapped, (int)_bytes).ToArray();
+        }
+
+        public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);
+    }
+
+    // Copies the nearest cascade's shadow map into a host-visible buffer each Frame, after the Views pass sampled it.
+    internal sealed class ShadowReadback : IDisposable
+    {
+        private readonly GpuDevice _gpu;
+        private readonly ShadowMaps _maps;
+        private readonly int _size;
+        private readonly VkBuffer _buffer;
+        private readonly VmaAllocation _memory;
+        private readonly float* _mapped;
+
+        public ShadowReadback(GpuDevice gpu, ShadowMaps maps)
+        {
+            _gpu = gpu;
+            _maps = maps;
+            _size = maps.Size;
+            var bytes = _size * _size * sizeof(float);
+            var info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)bytes, Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive };
+            var allocation = new VmaAllocationCreateInfo
+            {
+                Usage = VmaMemoryUsage.Auto,
+                Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
+            };
+            GpuDevice.Check(gpu.Allocator.CreateBuffer(info, allocation, out _buffer, out _memory, out var allocated), "vmaCreateBuffer");
+            _mapped = (float*)allocated.PMappedData;
+        }
+
+        public static void Record(in PassContext pass)
+        {
+            var readback = (ShadowReadback)pass.State!;
+            ref var table = ref pass.Device!.PInvoke;
+            var image = readback._maps.Image;
+            var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 };
+            var toCopy = new VkImageMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+                DstStageMask = VkPipelineStageFlags2.CopyBit,
+                DstAccessMask = VkAccessFlags2.TransferReadBit,
+                OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
+                NewLayout = VkImageLayout.TransferSrcOptimal,
+                SrcQueueFamilyIndex = -1,
+                DstQueueFamilyIndex = -1,
+                Image = image,
+                SubresourceRange = range,
+            };
+            var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &toCopy };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+            var region = new VkBufferImageCopy
+            {
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, LayerCount = 1 },
+                ImageExtent = new VkExtent3D(readback._size, readback._size, 1),
+            };
+            table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, image, VkImageLayout.TransferSrcOptimal, readback._buffer, 1, &region);
+            var back = toCopy with
+            {
+                SrcStageMask = VkPipelineStageFlags2.CopyBit,
+                SrcAccessMask = VkAccessFlags2.None,
+                DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+                DstAccessMask = VkAccessFlags2.None,
+                OldLayout = VkImageLayout.TransferSrcOptimal,
+                NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            };
+            var host = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+                DstStageMask = VkPipelineStageFlags2.HostBit, DstAccessMask = VkAccessFlags2.HostReadBit,
+            };
+            dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &host, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &back };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+        }
+
+        public float[] Read()
+        {
+            var count = _size * _size;
+            GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(count * sizeof(float))), "vmaInvalidateAllocation");
+            return new ReadOnlySpan<float>(_mapped, count).ToArray();
         }
 
         public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);

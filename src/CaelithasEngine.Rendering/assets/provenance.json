@@ -261,6 +261,15 @@
       "licence": "MIT",
       "notes": "Follows the bilateral grid of Patry's SIGGRAPH 2021 Advances talk (Sucker Punch); method only, no code copied.",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/shadows.slang",
+      "kind": "shader",
+      "title": "Sun shadow cascades as receivers read them: cascade pick, blend band and hardware-compare PCF",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Its PCF weights follow Castaño's optimized filter as MJP's Shadows sample writes it (MIT); the notice ships as notices/CaelithasEngine.Rendering/MJP-Shadows-LICENSE.txt.",
+      "modified": false
     }
   ]
 }

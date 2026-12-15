@@ -2,17 +2,10 @@
 // per drawn Node, its vertices read from the Tile Pool by the Node's slot. TerrainMorph is the CPU mirror of the morph,
 // TerrainPosition of the camera-relative position; docs/design/terrain-rendering.md gives the reasons.
 
-// One View's constants: the same block as mesh.slang's, in the Views pass's per-frame-slot ring.
-struct ViewConstants
-{
-    float4 view0;        // rows of the rotation-only view matrix: frame axes to view axes (xyz)
-    float4 view1;
-    float4 view2;
-    float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z)
-    float4 toLight;      // xyz: unit direction towards the directional light, in view axes
-    float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
-    float4 sky;          // rgb: the sky fill's colour
-};
+// One View's constants: the same block as mesh.slang's, in the Views pass's per-frame-slot ring; a shadow cascade's
+// when a terrain casts (TerrainDraw.DrawShadow).
+#include "instances.slang"
+#include "shadows.slang"
 
 // One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
@@ -57,6 +50,7 @@ static const uint GridVertices = Samples * Samples;
 struct TerrainOut
 {
     float4 position : SV_Position;
+    float3 viewPosition : POSITION;
     float3 normal : NORMAL;     // view axes
     float height : HEIGHT;      // metres above the body's radius
     float slope : SLOPE;        // cosine between the ground normal and the way up
@@ -70,8 +64,7 @@ struct TerrainOut
 
 float4 clipOf(float3 p)
 {
-    float4 projection = view->projection;
-    return float4(p.x * projection.x, -p.y * projection.y, projection.z, -p.z);
+    return clipFor(view, p);
 }
 
 float3 toView(float3 p)
@@ -208,10 +201,13 @@ TerrainOut vertexOf(uint vertex, uint instance, bool textured)
         p -= up * node.morph.z;
     }
 
-    float3 relative = turned(p);
+    // A cascade's origin moves the point from the camera to the cascade's centre after the morph, which the camera's
+    // distance set.
+    float3 relative = turned(p) + view->origin.xyz;
 
     TerrainOut output;
-    output.position = clipOf(toView(relative));
+    output.viewPosition = toView(relative);
+    output.position = clipOf(output.viewPosition);
     output.normal = toView(turned(normal));
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
@@ -249,7 +245,7 @@ float3 groundAlbedo(float height, float slope)
 float4 terrainFragment(TerrainOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    float lit = max(dot(normal, view->toLight.xyz), 0.0) + view->light.w;
+    float lit = (max(dot(normal, view->toLight.xyz), 0.0) * sunLight(view->shadow, input.viewPosition, normal)) + view->light.w;
     return float4(groundAlbedo(input.height, input.slope) * view->light.rgb * lit, 1.0);
 }
 
@@ -312,7 +308,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     bent = normalize(bent);
     float3 shaded = normalize(alongI * bent.x - alongJ * bent.y + normal * bent.z);
     shaded = normalize(lerp(shaded, normal, snowy));
-    float lit = max(dot(shaded, view->toLight.xyz), 0.0) * smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) + view->light.w;
+    float sun = sunLight(view->shadow, input.viewPosition, normal);
+    float lit = max(dot(shaded, view->toLight.xyz), 0.0) * smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sun + view->light.w;
     return float4(colour * view->light.rgb * lit, 1.0);
 }
 

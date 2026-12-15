@@ -476,7 +476,8 @@ internal sealed unsafe partial class TerrainDraw
         public uint LateBase;
     }
 
-    // The ring: every NodeRecord, every NodeCull, then two empty commands per batch, each from a 16-byte boundary.
+    // The ring: every NodeRecord, every NodeCull, two empty commands per batch, then the shadow cascades' records,
+    // each from a 16-byte boundary.
     private readonly struct RingLayout(int records, int batches)
     {
         public long Culls { get; } = Align16((long)records * sizeof(NodeRecord));
@@ -484,6 +485,8 @@ internal sealed unsafe partial class TerrainDraw
         public long Commands { get; } = Align16(Align16((long)records * sizeof(NodeRecord)) + ((long)records * sizeof(NodeCull)));
 
         public long Bytes => Commands + ((long)batches * 2 * CommandBytes);
+
+        public long Shadows => Align16(Bytes);
     }
 
     // The work buffer: two commands per batch, then the early phase's visible records and the late phase's.

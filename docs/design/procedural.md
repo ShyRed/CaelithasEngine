@@ -113,6 +113,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 - Cross-platform float drift: `DetMath`, no FMA, golden runs on Windows and Linux CI.
 - Uninitialised `stackalloc` data: clear or write before read; a test builds twice under different stack states.
 - Impostor lighting: store normals and relight in the renderer; shadow casters use Level 3.
+- Level 3 casts every tree's and rock's shadow ([sun-shadows.md](sun-shadows.md#casters)), so it must keep the canopy's mass, not its holes: a Generator closes leaf cards into solid hulls there, or the forest's shadows go thin.
 
 ## Debug Views and tests
 
