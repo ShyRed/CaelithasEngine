@@ -8,6 +8,7 @@ using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Materials;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Tests.Screenshots;
@@ -17,10 +18,11 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
-// Gpu: terrain on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation. Three
-// tests: a Scripted Run that flies from orbit to the ground and walks, with its ground golden and a steady Frame; the
-// wireframe Debug View over a magenta sky, where any hole between Nodes would show the sky; and the ground casting
-// into the sun's nearest cascade while the View looks away from it. The Views pass's GPU time,
+// Gpu: terrain on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation: a
+// Scripted Run that flies from orbit to the ground and walks, with its ground golden and a steady Frame; the wireframe
+// Debug View over a magenta sky, where any hole between Nodes would show the sky; the ground casting into the sun's
+// nearest cascade while the View looks away from it; generated ground layers meeting without a seam in each Shading
+// Preset; and Anime's lines leaving the ground out. The Views pass's GPU time,
 // which here is the terrain's, is logged, not asserted: budgets belong in Bench (docs/design/testing-and-ci.md).
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
@@ -202,6 +204,97 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // Anime draws no lines on ground: the hills' brows within the lines' 60 m drew dark strokes across the screen.
+    // A mesh standing on it keeps its silhouette, which lies on the mesh's own pixels. The cube is a cut-out, so it has
+    // no hull, and the sun is behind the camera, so every face the camera sees is lit. A line leaves a fifth of the light,
+    // so a pixel with under a third of its surroundings' is one. No Post Effects, so the lines reach the screen as
+    // the Views pass drew them.
+    [Fact]
+    public void Anime_lines_skip_the_ground_and_keep_the_silhouette_of_a_mesh_standing_on_it()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " lines", folder, new int2(256, 160), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.PostEffects = PostEffects.None;
+        var surface = Hills();
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = -0.15 };
+        renderer.Light = new DirectionalLight(default, (walker.Direction * 0.8) - (walker.Heading * 0.6), new float3(1.3f), 0.15f);
+        var view = renderer.AddView(walker.Camera);
+        view.ShadingPreset = ShadingPreset.Anime;
+        view.SkyColor = new float3(0.6f);
+
+        // A 1.5 m cube 8 m ahead, sunk 0.3 m into the ground.
+        var spot = new GroundCamera(surface, terrain.Centre, Place, North);
+        spot.Walk(8, 0);
+        var red = new Material { BaseColor = new float4(0.9f, 0.05f, 0.05f, 1), AlphaMode = AlphaMode.Mask };
+        var cube = renderer.AddMesh(
+            renderer.CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices(), [], red),
+            new UniversePosition(new ReferenceFrames().Root, spot.Direction * (surface.Radius + spot.GroundHeight + 0.45)));
+        cube.Scale = 1.5;
+        Settle(host, terrain);
+
+        var path = folder.Combine("out", "terrain-lines-anime.png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the lines screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+
+        var png = PngImage.Read(path);
+        bool Red(int x, int y) => png.Sample(x, y, 0) > 2 * png.Sample(x, y, 1) && png.Sample(x, y, 0) > 2 * png.Sample(x, y, 2);
+        double Linear(int x, int y, int channel) => Math.Pow((double)png.Sample(x, y, channel) / png.Max, 2.2);
+        double Brightness(int x, int y) => Linear(x, y, 0) + Linear(x, y, 1) + Linear(x, y, 2);
+        bool Line(int x, int y, int dx, int dy) =>
+            3 * Brightness(x, y) < Math.Min(Brightness(x - (2 * dx), y - (2 * dy)), Brightness(x + (2 * dx), y + (2 * dy)));
+
+        // The cube's box on screen, with room for its line's far neighbours, and its brightest pixel.
+        int left = png.Width, top = png.Height, right = 0, bottom = 0;
+        var lit = 0.0;
+        for (var y = 0; y < png.Height; y++)
+        {
+            for (var x = 0; x < png.Width; x++)
+            {
+                if (Red(x, y))
+                {
+                    (left, top, right, bottom) = (Math.Min(left, x - 3), Math.Min(top, y - 3), Math.Max(right, x + 3), Math.Max(bottom, y + 3));
+                    lit = Math.Max(lit, Brightness(x, y));
+                }
+            }
+        }
+
+        // A ground line is darker than the ground on both sides. The cube's silhouette line lies on its own edge pixels,
+        // whose outer neighbours are ground in shade, so it is measured against the cube's lit faces.
+        var ground = 0;
+        var silhouette = 0;
+        for (var y = 2; y < png.Height - 2; y++)
+        {
+            for (var x = 2; x < png.Width - 2; x++)
+            {
+                if (Red(x, y))
+                {
+                    var edge = !(Red(x - 1, y) && Red(x + 1, y) && Red(x, y - 1) && Red(x, y + 1));
+                    silhouette += edge && 3 * Brightness(x, y) < lit ? 1 : 0;
+                }
+                else if ((x < left || x > right || y < top || y > bottom) && (Line(x, y, 1, 0) || Line(x, y, 0, 1)))
+                {
+                    ground++;
+                }
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"Cube at ({left}, {top})-({right}, {bottom}); line pixels: {ground} on the ground, {silhouette} on the cube's silhouette; {terrain.Stats}");
+        Assert.True(right > left, "The cube is not on screen.");
+        Assert.True(ground == 0, $"{ground} ground pixels have a line.");
+        Assert.True(silhouette >= 10, $"Only {silhouette} pixels of the cube's silhouette have a line.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
     public void Dispose() => _log.Dispose();
 
     private string Errors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
@@ -257,6 +350,14 @@ public sealed class TerrainRenderingTests : IDisposable
     // Steeper and rougher than the streaming tests' Surface, so the ground shades and the golden shows it.
     private static TerrainSurface Surface() => new TerrainGenerator().Generate(
         new TerrainRecipe { Seed = new Seed(15), Radius = 6_371_000, ContinentOctaves = 3, DetailOctaves = 10, DetailHeight = 5_000 },
+        new GenContext(new GenScratch(0)));
+
+    // Hills 200 m across and about 20 m high, so brows and creases lie inside the Anime lines' 60 m.
+    private static TerrainSurface Hills() => new TerrainGenerator().Generate(
+        new TerrainRecipe
+        {
+            Seed = new Seed(15), Radius = 6_371_000, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = 6, DetailHeight = 20,
+        },
         new GenContext(new GenScratch(0)));
 
     private TestHost Start(string title, TemporaryFolder folder, int2 size, Func<EngineAppBuilder, EngineAppBuilder>? more, string[] args) => TestHost.Start(

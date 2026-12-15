@@ -210,7 +210,7 @@ internal sealed unsafe class GlarePass : IDisposable
     // Points the depth descriptor at the bound depth target. The GPU is idle.
     public void Bind(GraphImages images)
     {
-        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.View(Depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.SampledView(Depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
         var write = new VkWriteDescriptorSet { DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
         _fresh = true;

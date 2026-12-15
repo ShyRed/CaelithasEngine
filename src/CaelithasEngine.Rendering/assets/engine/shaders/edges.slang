@@ -2,9 +2,10 @@
 // draws outlines, one full-screen triangle over its area reads the View's depth and darkens the Scene Target where the
 // surface bends sharply or ends. Reversed-Z depth is affine across any plane on screen, so its second difference is
 // zero on a flat face and large at a crease. A step in depth is a silhouette: its near side gets the line, which closes
-// the gaps an inverted hull leaves at hard edges. Lines fade out with distance. The multiply blend only darkens, so no
-// stored value can grow past the Scene Target's cap or become NaN. docs/design/shading-presets.md gives the reasons
-// and constants.
+// the gaps an inverted hull leaves at hard edges. Lines fade out with distance. The pipeline's stencil test skips ground
+// pixels, so terrain gets no line of its own; its depth still feeds its neighbours' tests. The multiply blend only
+// darkens, so no stored value can grow past the Scene Target's cap or become NaN. docs/design/shading-presets.md gives
+// the reasons and constants.
 
 [[vk::push_constant]] cbuffer Edges
 {

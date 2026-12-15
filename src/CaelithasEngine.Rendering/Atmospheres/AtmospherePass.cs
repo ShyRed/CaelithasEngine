@@ -533,7 +533,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         infos[1] = new VkDescriptorImageInfo { ImageView = images.View(Aerial), ImageLayout = VkImageLayout.General };
         infos[2] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = images.View(SkyView), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
         infos[3] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = images.View(Aerial), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
-        infos[4] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.View(_depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        infos[4] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.SampledView(_depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
         Write(set, 4, infos, 5);
     }
 

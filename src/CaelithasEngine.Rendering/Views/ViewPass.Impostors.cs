@@ -143,7 +143,15 @@ internal sealed unsafe partial class ViewPass
                 LineWidth = 1,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
-            var depthState = new VkPipelineDepthStencilStateCreateInfo { DepthTestEnable = true, DepthWriteEnable = true, DepthCompareOp = VkCompareOp.Greater };
+            var depthState = new VkPipelineDepthStencilStateCreateInfo
+            {
+                DepthTestEnable = true,
+                DepthWriteEnable = true,
+                DepthCompareOp = VkCompareOp.Greater,
+                StencilTestEnable = true,
+                Front = StencilWrite(ground: false),
+                Back = StencilWrite(ground: false),
+            };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
@@ -155,7 +163,7 @@ internal sealed unsafe partial class ViewPass
             dynamicStates[2] = VkDynamicState.CullMode;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 3, DynamicStates = dynamicStates };
             var colorFormat = _sceneFormat;
-            var rendering = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = 1, ColorAttachmentFormats = &colorFormat, DepthAttachmentFormat = DepthFormat };
+            var rendering = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = 1, ColorAttachmentFormats = &colorFormat, DepthAttachmentFormat = DepthFormat, StencilAttachmentFormat = DepthFormat };
             var info = new VkGraphicsPipelineCreateInfo
             {
                 Next = &rendering,

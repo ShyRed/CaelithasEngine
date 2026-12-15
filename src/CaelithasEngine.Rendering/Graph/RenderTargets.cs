@@ -57,7 +57,7 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
             }
 
             kept.Add(target);
-            images.Bind(new GraphResource(r), target.Image, target.View, target.Size, AspectOf(target.Format));
+            images.Bind(new GraphResource(r), target.Image, target.View, target.Size, AspectOf(target.Format), target.SampledView);
         }
 
         DestroyAll();
@@ -66,7 +66,8 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
 
     public void Dispose() => DestroyAll();
 
-    // The aspect a target's views, barriers and copies name: depth for the depth formats, colour for the rest.
+    // The aspect a target's barriers, copies and attachment view name: depth (and stencil) for the depth formats, colour for
+    // the rest.
     public static VkImageAspectFlags AspectOf(VkFormat format) => format switch
     {
         VkFormat.D16UNorm or VkFormat.D32SFloat or VkFormat.X8D24UNormPack32 => VkImageAspectFlags.DepthBit,
@@ -107,23 +108,37 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
             Flags = VmaAllocationCreateFlags.DedicatedMemoryBit,
         };
         GpuDevice.Check(gpu.Allocator.CreateImage(info, allocation, out var image, out var memory, out _), "vmaCreateImage");
-        var view = gpu.Device.CreateImageView(
+        var aspect = AspectOf(format);
+        var view = CreateView(image, format, is3D, aspect);
+
+        // A descriptor names one aspect, so a shader samples a depth-stencil target through a view of its depth alone.
+        var sampled = aspect == (VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit) && (usage & VkImageUsageFlags.SampledBit) != 0
+            ? CreateView(image, format, is3D, VkImageAspectFlags.DepthBit)
+            : default;
+        return new Target(format, size, usage, is3D, image, view, sampled, memory);
+    }
+
+    private VkImageView CreateView(VkImage image, VkFormat format, bool is3D, VkImageAspectFlags aspect) =>
+        gpu.Device.CreateImageView(
             new VkImageViewCreateInfo
             {
                 Image = image,
                 ViewType = is3D ? VkImageViewType._3D : VkImageViewType._2D,
                 Format = format,
-                SubresourceRange = new VkImageSubresourceRange { AspectMask = AspectOf(format), LevelCount = 1, LayerCount = 1 },
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = aspect, LevelCount = 1, LayerCount = 1 },
             },
             null);
-        return new Target(format, size, usage, is3D, image, view, memory);
-    }
 
     private void DestroyAll()
     {
         foreach (var target in _targets)
         {
             gpu.Device.DestroyImageView(target.View, null);
+            if (!target.SampledView.IsNull())
+            {
+                gpu.Device.DestroyImageView(target.SampledView, null);
+            }
+
             gpu.Allocator.DestroyImage(target.Image, target.Memory);
         }
 
@@ -131,5 +146,5 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
     }
 
     private readonly record struct Target(
-        VkFormat Format, int3 Size, VkImageUsageFlags Usage, bool Is3D, VkImage Image, VkImageView View, VmaAllocation Memory);
+        VkFormat Format, int3 Size, VkImageUsageFlags Usage, bool Is3D, VkImage Image, VkImageView View, VkImageView SampledView, VmaAllocation Memory);
 }
