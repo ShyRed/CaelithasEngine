@@ -714,10 +714,10 @@ public sealed class SurfaceScatter
             return height >= MinAltitude && height <= MaxAltitude && (gs * gs * slopeS) + (gt * gt * slopeT) <= SlopeLimit;
         }
 
-        /// <summary>The variant a 16-bit roll picks by the weights.</summary>
         /// <summary>The 16-bit roll each variant is picked below, cumulative by the weights.</summary>
         public ReadOnlySpan<int> VariantLimits => _variantLimits;
 
+        /// <summary>The variant a 16-bit roll picks by the weights.</summary>
         public int Variant(int roll)
         {
             for (var i = 0; i < _variantLimits.Length; i++)
