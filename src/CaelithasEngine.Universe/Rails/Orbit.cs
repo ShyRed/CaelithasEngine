@@ -30,6 +30,8 @@ public readonly record struct Orbit
     private readonly double3 _periapsis; // unit vector from the parent's centre to periapsis
     private readonly double3 _ahead;     // unit vector 90° ahead of periapsis, in the direction of motion
     private readonly double _semiMinorAxis;
+    private readonly double _speed;      // n·a in m/s, with n the mean motion the period gives
+    private readonly double _root;       // √(1 − e²), so b = a·√(1 − e²)
 
     private Orbit(double semiMajorAxis, long periodMicroseconds, bool isPinned, in OrbitElements elements)
     {
@@ -48,14 +50,16 @@ public readonly record struct Orbit
         IsPinned = isPinned;
         Elements = elements;
 
-        // μ from the period actually used, so position, velocity and energy agree to the last bit of rounding.
-        var period = periodMicroseconds / (double)UniverseTime.MicrosecondsPerSecond;
-        GravitationalParameter = Tau * Tau * semiMajorAxis * semiMajorAxis * semiMajorAxis / (period * period);
+        // μ = (n·a)²·a from the period actually used, and the velocity scales the same n·a, so the two share its rounding.
+        // Taking μ as 4π²a³/P² apart from n cost energy up to 1.6e-15 (1 + e)/(1 − e); this, 1.4e-15 (universe-rails.md).
+        _speed = Tau * UniverseTime.MicrosecondsPerSecond / periodMicroseconds * semiMajorAxis;
+        GravitationalParameter = _speed * _speed * semiMajorAxis;
         if (!double.IsFinite(GravitationalParameter) || !(GravitationalParameter > 0))
         {
             throw new ArgumentOutOfRangeException(nameof(semiMajorAxis), semiMajorAxis, "The semi-major axis and period give no finite gravitational parameter.");
         }
-        _semiMinorAxis = semiMajorAxis * Math.Sqrt((1 - elements.Eccentricity) * (1 + elements.Eccentricity)); // 1 − e² without cancelling
+        _root = Math.Sqrt((1 - elements.Eccentricity) * (1 + elements.Eccentricity)); // 1 − e² without cancelling
+        _semiMinorAxis = semiMajorAxis * _root;
 
         // Rz(Ω) · Rx(i) · Rz(ω) applied to +x and +y.
         double sinNode = DetMath.Sin(elements.AscendingNode), cosNode = DetMath.Cos(elements.AscendingNode);
@@ -151,11 +155,11 @@ public readonly record struct Orbit
         var cos = DetMath.Cos(anomaly);
         var sin = DetMath.Sin(anomaly);
 
-        // dE/dt = n / (1 − e cos E), with n the mean motion the period gives; 1 − e cos E = (1 − e) + e·(1 − cos E).
+        // dE/dt = n / (1 − e cos E), so v = n·a / (1 − e cos E) · (−sin E, √(1 − e²) cos E); 1 − e cos E = (1 − e) + e·(1 − cos E).
         var versine = Versine(cos, sin);
         var e = Elements.Eccentricity;
-        var rate = Tau * UniverseTime.MicrosecondsPerSecond / PeriodMicroseconds / ((1 - e) + (e * versine));
-        var velocity = (_periapsis * (-SemiMajorAxis * sin * rate)) + (_ahead * (_semiMinorAxis * cos * rate));
+        var speed = _speed / ((1 - e) + (e * versine));
+        var velocity = (_periapsis * (-sin * speed)) + (_ahead * (_root * cos * speed));
         return new OrbitState(Place(sin, versine), velocity);
     }
 
