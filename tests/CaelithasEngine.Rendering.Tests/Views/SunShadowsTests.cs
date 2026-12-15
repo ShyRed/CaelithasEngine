@@ -97,7 +97,8 @@ public sealed class SunShadowsTests
     }
 
     // Moving a point a centimetre changes what each cascade contributes to its shadow by no more than the blend band's
-    // slope allows: no seam where one cascade hands over to the next, or to lit past the last.
+    // slope allows: no seam where one cascade hands over to the next, or to lit past the last. A cascade not yet drawn
+    // gives nothing.
     [Fact]
     public void The_cascade_pick_is_continuous_across_the_blend_band()
     {
@@ -122,6 +123,15 @@ public sealed class SunShadowsTests
                 for (var c = 0; c < ShadowSettings.MaxCascades; c++)
                 {
                     Assert.True(Math.Abs(a[c] - b[c]) <= bar, $"Cascade {c}'s share jumps from {a[c]} to {b[c]} {distance:F1} m away.");
+                }
+
+                // Prepared once, a far cascade has not had its turn yet: it holds no point, so its layer is not read.
+                var once = new SunShadows();
+                once.Prepare(High, view, tanX, tanY, pose.Sun, anchor: default, content: 0);
+                var first = Receiver(once, view);
+                for (var c = 0; c < High.Cascades; c++)
+                {
+                    Assert.True(once[c].Drawn || !SunShadows.Inside(first.Cascades[c], p).Inside, $"Cascade {c}, never drawn, holds a point {distance:F1} m away.");
                 }
             },
             iter: 5_000);

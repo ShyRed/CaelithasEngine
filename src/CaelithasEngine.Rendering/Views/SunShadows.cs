@@ -66,7 +66,7 @@ internal struct ShadowCascade
 
 // The sun's cascaded shadow maps on the CPU (docs/design/rendering.md#lighting, docs/research/forest-shadows.md): fits
 // each cascade to a split of the first View's frustum with a sphere, so its texel never changes as the camera turns,
-// and snaps its centre to whole texels on a light-space grid through the camera frame's origin, in double, so it never
+// and snaps its centre to whole texels on a light-space grid through the light frame's origin, in double, so it never
 // moves under the camera's sub-texel motion, however far the origin is. It holds the sun's direction until it turns
 // 0.05°, so the grid stays put meanwhile. Cascades 0 and 1 draw every Frame; the rest take turns on alternate Frames,
 // and draw only when their cells, the light, the content or the 240-Frame refresh change. Prepare allocates nothing.
@@ -193,7 +193,8 @@ internal sealed class SunShadows
 
     // What a View's receivers read: per cascade as last drawn, the light's axes in the View's axes with the View's
     // camera's offset from the cascade's centre, then the scales. toShadowFrame takes the View's camera frame into the
-    // cascades' frame. A cascade never drawn gets a scale that puts every point outside it.
+    // cascades' frame. A cascade not drawn since the cascades were last reset gets a depth of -1 everywhere, which puts
+    // every point outside it, so its layer's old contents are never read.
     [HotPath]
     public ShadowConstants Receiver(in CameraView view, in FrameTransform toShadowFrame)
     {
@@ -214,7 +215,7 @@ internal sealed class SunShadows
             ref readonly var cascade = ref _cascades[c];
             if (!cascade.Drawn)
             {
-                constants.Cascades[c] = new ShadowCascadeConstants(default, default, default, new float4(1e30f, 0, 0, 1));
+                constants.Cascades[c] = new ShadowCascadeConstants(default, default, default, new float4(0, 0, -1, 0));
                 continue;
             }
 
