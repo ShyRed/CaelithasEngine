@@ -84,8 +84,9 @@ float agxCurve(float x, float peak)
     return min(y, peak);
 }
 
-// The Anime curve (OutputColor.AnimeCurve): untouched below the shoulder, PBR Neutral's shoulder on the brightest
-// channel above it with hue and saturation kept, then saturation x 1.1.
+// The Anime curve (OutputColor.AnimeCurve): no bend below the shoulder, PBR Neutral's shoulder on the brightest
+// channel above it with hue and saturation kept, then saturation x 1.1 on every colour (greys pass unchanged) and a
+// per-channel clamp to the peak, which can shift a saturated colour's hue there.
 static const float AnimeShoulder = 0.8;
 static const float AnimeSaturation = 1.1;
 

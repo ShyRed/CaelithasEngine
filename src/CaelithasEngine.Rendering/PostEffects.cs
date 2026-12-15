@@ -63,7 +63,7 @@ public sealed record PostEffects
     public float NightVision { get; init; } = 1f;
 
     /// <summary>The curve from scene light to the display: <see cref="Tonemapper.AgX"/> by default.</summary>
-    /// <remarks>A player's <see cref="RenderingSettings.Tonemapper"/> other than the default AgX wins over it.</remarks>
+    /// <remarks>A player's <see cref="RenderingSettings.Tonemapper"/>, when set, wins over it.</remarks>
     public Tonemapper Tonemapper { get; init; } = Tonemapper.AgX;
 
     /// <summary>Whether local exposure changes anything: a contrast or the detail is not 1.</summary>

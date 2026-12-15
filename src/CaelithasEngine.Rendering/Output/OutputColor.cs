@@ -12,7 +12,7 @@ public enum Tonemapper
     /// <summary>No curve: scene light is shown as it is and clipped at the peak. For checking the encode, not for games.</summary>
     Clip,
 
-    /// <summary>The Anime Shading Preset's curve: colours up to 0.8 of the peak untouched, a shoulder on the brightest channel above that keeps hue and saturation, then saturation × 1.1.</summary>
+    /// <summary>The Anime Shading Preset's curve: no bend up to 0.8 of the peak, a shoulder on the brightest channel above that keeps hue and saturation, then saturation × 1.1 on every colour; only greys come out as they went in.</summary>
     Anime,
 }
 
@@ -142,12 +142,12 @@ public static class OutputColor
         return Multiply(Rec2020To709, Multiply(AgXOutset, curved));
     }
 
-    /// <summary>The Anime curve: below <see cref="AnimeShoulder"/> × peak a colour passes untouched, so flat colours stay flat; above, the brightest channel bends towards the peak and the others keep their ratio to it.</summary>
+    /// <summary>The Anime curve: below <see cref="AnimeShoulder"/> × peak the curve does not bend, so flat colours stay flat; above, the brightest channel bends towards the peak and the others keep their ratio to it. Saturation × <see cref="AnimeSaturation"/> then applies to every colour, so only greys pass unchanged.</summary>
     /// <remarks>
     /// Khronos PBR Neutral's shoulder <c>p' = P − (P − K)² / (p + P − 2K)</c>, with K the shoulder's start and P the peak,
     /// without Neutral's toe or its desaturation, so hue and saturation are kept; continuous in value and slope at K.
-    /// Then saturation × <see cref="AnimeSaturation"/> about Rec. 709 luminance, clamped to [0, peak]
-    /// (docs/research/shading-presets.md section 2).
+    /// Then saturation × <see cref="AnimeSaturation"/> about Rec. 709 luminance, clamped per channel to [0, peak]: a
+    /// saturated colour at the peak can clip there and shift its hue slightly (docs/research/shading-presets.md section 2).
     /// </remarks>
     /// <param name="scene">Scene light, non-negative.</param>
     /// <param name="headroom">Peak / paper white, at least 1.</param>
