@@ -185,6 +185,8 @@ public sealed unsafe class Mesh : IDisposable
 
     // A procedural mesh bundle: its Detail Levels one after another in one run of vertices and indices, each level's
     // Submeshes drawn with the material their slot names, and its Impostor, if it asks for one, baked on first use.
+    // A run of levels that are the same object (a bush's far mesh is Levels 1 to 3) is one level, uploaded once and
+    // switching at the run's last height, so it is never drawn twice across a Fade Band.
     internal Mesh(MeshBuffer buffer, MeshBundle bundle, ReadOnlySpan<Material> materials, VertexKind kind)
     {
         ArgumentNullException.ThrowIfNull(bundle);
@@ -206,22 +208,37 @@ public sealed unsafe class Mesh : IDisposable
         var bundleLevels = bundle.Levels;
         var vertexCount = 0;
         var indexCount = 0;
-        foreach (var level in bundleLevels)
+        var levelCount = 0;
+        for (var l = 0; l < bundleLevels.Length; l++)
         {
-            vertexCount += level.Vertices.Length;
-            indexCount += level.Indices.Length;
+            if (l > 0 && ReferenceEquals(bundleLevels[l], bundleLevels[l - 1]))
+            {
+                continue;
+            }
+
+            vertexCount += bundleLevels[l].Vertices.Length;
+            indexCount += bundleLevels[l].Indices.Length;
+            levelCount++;
         }
 
         var packed = new PackedVertex[vertexCount];
         var indices = new uint[indexCount];
-        _levels = new MeshDetailLevel[bundleLevels.Length];
+        _levels = new MeshDetailLevel[levelCount];
         _materials = materials.ToArray();
-        _draws = new (int, int)[bundleLevels.Length * _materials.Length];
+        _draws = new (int, int)[levelCount * _materials.Length];
         var firstVertex = 0;
         var firstIndex = 0;
+        var unique = -1;
         for (var l = 0; l < bundleLevels.Length; l++)
         {
             var level = bundleLevels[l];
+            if (l > 0 && ReferenceEquals(level, bundleLevels[l - 1]))
+            {
+                _levels[unique] = _levels[unique] with { SwitchScreenHeight = level.SwitchScreenHeight };
+                continue;
+            }
+
+            unique++;
             foreach (var v in level.Vertices)
             {
                 packed[firstVertex++] = new PackedVertex(
@@ -245,7 +262,7 @@ public sealed unsafe class Mesh : IDisposable
                         $"Level {l} has a Submesh in material slot {submesh.Material}, but {_materials.Length} materials were given.", nameof(materials));
                 }
 
-                ref var draw = ref _draws[(l * _materials.Length) + (int)submesh.Material];
+                ref var draw = ref _draws[(unique * _materials.Length) + (int)submesh.Material];
                 if (draw.Count != 0)
                 {
                     throw new ArgumentException($"Level {l} has two Submeshes in material slot {submesh.Material}.", nameof(bundle));
@@ -254,7 +271,7 @@ public sealed unsafe class Mesh : IDisposable
                 draw = (firstIndex + (int)submesh.FirstIndex, (int)submesh.IndexCount);
             }
 
-            _levels[l] = new MeshDetailLevel(firstIndex, levelIndices.Length, level.SwitchScreenHeight);
+            _levels[unique] = new MeshDetailLevel(firstIndex, levelIndices.Length, level.SwitchScreenHeight);
             firstIndex += levelIndices.Length;
         }
 

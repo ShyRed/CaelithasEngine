@@ -28,7 +28,7 @@ public sealed class ImpostorTests : IDisposable
     public void Dispose() => _log.Dispose();
 
     // Four turns of one tree just past its switch: Level 3 while the bake waits, then the Impostor, which draws without
-    // allocating.
+    // allocating. A bush's far mesh, Levels 1 to 3 alike, is one level that switches to the Impostor at Level 3's height.
     [Fact]
     public void Trees_at_the_switch_distance_match_their_goldens_in_Level_3_and_as_Impostors_and_drawing_Impostors_allocates_nothing()
     {
@@ -50,6 +50,15 @@ public sealed class ImpostorTests : IDisposable
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        var bush = new BushGenerator().Generate(BushSpecies.Shrub(Seed.From(3)), new GenContext(new GenScratch(64 << 20))).Mesh;
+        var bushMesh = renderer.CreateMesh(bush, [Material.Default, Material.Default], VertexKind.Foliage);
+        Assert.Equal(
+            [new MeshDetailLevel(0, bush.Levels[0].Indices.Length, bush.Levels[0].SwitchScreenHeight),
+             new MeshDetailLevel(bush.Levels[0].Indices.Length, bush.Levels[3].Indices.Length, bush.Levels[3].SwitchScreenHeight)],
+            bushMesh.DetailLevels.ToArray());
+        Assert.Equal(bush.Levels[0].Indices.Length + bush.Levels[3].Indices.Length, bushMesh.IndexCount);
+        bushMesh.Dispose();
     }
 
     // Two bakes into two empty caches write the same bytes; a third Renderer on the first cache bakes nothing.
