@@ -31,10 +31,19 @@ public sealed class ImpostorAtlasTests
                 Assert.True(Vector3.Distance(ImpostorFrames.Decode(encoded, full), d) < 1e-4f, $"{d} decodes to {ImpostorFrames.Decode(encoded, full)}.");
 
                 var (c0, c1, c2, w) = ImpostorFrames.Blend(d, views, full);
-                foreach (var cell in (ReadOnlySpan<Vector2>)[c0, c1, c2])
+                ReadOnlySpan<float> weights = [w.X, w.Y, w.Z];
+                ReadOnlySpan<Vector2> cells = [c0, c1, c2];
+                for (var i = 0; i < 3; i++)
                 {
+                    var cell = cells[i];
                     Assert.InRange(cell.X, 0, last);
                     Assert.InRange(cell.Y, 0, last);
+                    if (weights[i] < 1e-3f)
+                    {
+                        // Not drawn: on a grid point the triangle's far corner may round to a cell further off.
+                        continue;
+                    }
+
                     // A neighbour's view: within a few grid steps of d, which the octahedral map stretches up to about 6
                     // times. The full square's edge folds onto itself, so a frame there may encode to its mirror.
                     var frame = ImpostorFrames.Direction((int)cell.X, (int)cell.Y, views, full);
