@@ -14,6 +14,8 @@ struct ViewConstants
     float4 toLight;      // xyz: unit direction towards the directional light, in view axes
     float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
     float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission
+    float4 scatter;      // the GPU Scatter's thinning (ScatterQuality): x: the distance in metres it keeps every
+                         // instance out to; y: the distance it keeps none past; z: the widest a far instance grows
 };
 
 // One instance, 32 bytes, in the instance pool (InstanceRecord). Written only when it changes.
@@ -73,6 +75,41 @@ static const uint IndexMask = 0xFFFFFF;
 // Instance.mesh's flag for alpha-tested or animated instances: drawn last, culled against the finished Hi-Z pyramid,
 // and never written into it, so they cannot hide what they let through.
 static const uint FlagFoliage = 1u << 24;
+
+// Instance.mesh's flag for GPU Scatter instances (scatter.slang): only the cull's scatter mode takes them, thinned by
+// distance, and the vertex shader shrinks and widens them as they thin.
+static const uint FlagScatter = 1u << 25;
+
+// A Scatter instance's roll, in [0, 1): a hash of its position's bits, so it stays put while the camera moves.
+float scatterRoll(Instance instance)
+{
+    uint h = asuint(instance.position.x) * 0x9E3779B1u;
+    h ^= asuint(instance.position.y) * 0x85EBCA77u;
+    h ^= asuint(instance.position.z) * 0xC2B2AE3Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 13;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+// The share of Scatter instances kept at distance d: all out to scatter.x, then halving as the distance doubles, none
+// from scatter.y. An instance is kept while its roll is below it, so thinning is stateless and nested.
+float scatterDensity(float4 scatter, float d)
+{
+    return d >= scatter.y ? 0.0 : min(1.0, scatter.x / max(d, 1e-6));
+}
+
+// How a kept Scatter instance is drawn at distance d: x, its horizontal scale, which keeps the ground covered as the
+// instances thin (1 / sqrt of the density, at most scatter.z); y, its height's scale, which shrinks it into the ground
+// over the last 15% of the density above its roll and of the distance before scatter.y, so it leaves without a pop or
+// a discard.
+float2 scatterShape(float4 scatter, float d, float roll)
+{
+    float density = scatterDensity(scatter, d);
+    float widen = min(rsqrt(max(density, 1e-6)), scatter.z);
+    float leave = min(saturate((density - roll) / (0.15 * max(density, 1e-6))), saturate((scatter.y - d) / (0.15 * scatter.y)));
+    return float2(widen, smoothstep(0.0, 1.0, leave));
+}
 
 // Where Visible.group keeps its fade: 0 draws every pixel; otherwise bits 0 to 6 are the threshold q (1 to 127) and
 // bit 7 says which side. Inside a Detail Level's fade band an instance draws in both levels: the finer keeps the pixels

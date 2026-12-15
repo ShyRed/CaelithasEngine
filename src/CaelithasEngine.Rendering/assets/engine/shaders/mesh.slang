@@ -81,7 +81,16 @@ MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
     GroupView group = groups[entry.group & IndexMask];
     float4 q = unpackRotation(instance.rotation);
     float3 placed = turn(group, instance.position);
-    float3 turned = turn(group, rotate(q, input.position * instance.scale));
+    float3 local = input.position;
+    if ((instance.mesh & FlagScatter) != 0)
+    {
+        // A GPU Scatter instance widens as its neighbours thin out and sinks into the ground before the cull drops it.
+        precise float3 root = (group.high.xyz + placed) + group.low.xyz;
+        float2 shape = scatterShape(view->scatter, length(root), scatterRoll(instance));
+        local *= float3(shape.x, shape.y, shape.x);
+    }
+
+    float3 turned = turn(group, rotate(q, local * instance.scale));
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     float3 viewPosition = toView(relative);
 

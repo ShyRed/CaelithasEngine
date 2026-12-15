@@ -37,6 +37,19 @@ internal sealed class ViewContent
     // The terrain draw once a terrain was added: it streams in Prepare and draws inside each View after its meshes.
     public TerrainDraw? Terrain;
 
+    // The GPU Scatter once a layer was added: it places Nodes in the cull pass and adds their groups when they finish.
+    public GpuScatter? Scatter;
+
+    // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
+    public ScatterQuality ScatterQuality = ScatterQuality.High;
+
+    // Removed Instance Groups, reused by the next ones added.
+    private readonly Stack<InstanceGroup> _freeGroups = [];
+
+    public InstanceGroup RentGroup() => _freeGroups.TryPop(out var group) ? group : new InstanceGroup();
+
+    public void ReturnGroup(InstanceGroup group) => _freeGroups.Push(group);
+
     // The transform from a draw's frame into a camera's.
     [HotPath]
     public FrameTransform ToCamera(FrameId from, FrameId camera)
@@ -220,6 +233,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = 0;
         _preparedGroups = 0;
         _frame++;
+
+        // Before the groups are counted: Nodes whose counts are back join them.
+        _content.Scatter?.Update();
         _materials.Use(Material.Default, _frame);
         UseMaterials(_fallback);
         var views = _content.Views;
@@ -465,7 +481,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 terrain!.Draw(commands, index, address, slot, late: true);
             }
 
-            if (instances && _foliage > 0)
+            if (instances && HasFoliagePhase)
             {
                 table.vkCmdEndRendering.Invoke(commands);
                 marks?.Mark(commands, slot, ViewStep.LateDrawn);
@@ -748,6 +764,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 ToLight;
         public float4 Light;
         public float4 Sky;
+        public float4 Scatter;
     }
 
     // What every View of the pass draws into: the target's size, the depth image, and the attachments its scopes begin

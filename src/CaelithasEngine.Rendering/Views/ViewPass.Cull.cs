@@ -23,7 +23,7 @@ internal sealed unsafe partial class ViewPass
     private const int SliceInstances = 256;
     private const int SliceRow = 65535;
 
-    // The phases, in CullMode order: early, late, foliage.
+    // The phases, in CullMode order: early, late, foliage. The scatter mode runs in the foliage phase.
     private const int Phases = 3;
 
     // Pipeline buckets: vertex kind, fragment shader and sidedness, bucket = kind * 6 + shading * 2 + doubleSided. Each
@@ -34,7 +34,7 @@ internal sealed unsafe partial class ViewPass
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
     private VkPipelineLayout _cullLayout;
-    private readonly VkPipeline[] _cullPipelines = new VkPipeline[Phases];
+    private readonly VkPipeline[] _cullPipelines = new VkPipeline[Phases + 1];
     private VkShaderModule _compactModule;
     private VkPipelineLayout _compactLayout;
     private VkPipeline _compactPipeline;
@@ -63,6 +63,7 @@ internal sealed unsafe partial class ViewPass
     private int _culledViews;
     private int _commandCount;
     private int _sliceCount;
+    private int _scatterSlice;
     private int _foliage;
     private int2 _targetSize;
     private RingLayout _ringLayout;
@@ -121,6 +122,9 @@ internal sealed unsafe partial class ViewPass
     {
         // A bake's next rows first, outside any View's work.
         _baker!.Record(pass.Commands, pass.Slot);
+
+        // The GPU Scatter's new Nodes, into the pool before any cull reads it.
+        _content.Scatter?.Record(pass.Commands, pass.Slot, _fallback.Row);
         _culledViews = 0;
         _cullFrames++;
         RetireVisibility();
@@ -220,6 +224,13 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[(int)phase]);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _cullLayout, 0, 1, &pyramidSet, 0, null);
         DispatchCull(commands, slot, view);
+        if (phase == CullMode.Foliage && _scatterSlice < _sliceCount)
+        {
+            // The GPU Scatter's instances draw with the foliage: against every solid draw's pyramid, never feeding it.
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[(int)CullMode.Scatter]);
+            DispatchCull(commands, slot, view, scatter: true);
+        }
+
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
@@ -230,13 +241,25 @@ internal sealed unsafe partial class ViewPass
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
     }
 
-    private void DispatchCull(VkCommandBuffer commands, int slot, int view)
+    // The slices of every group but the GPU Scatter's, or with scatter only theirs, which follow the rest.
+    private void DispatchCull(VkCommandBuffer commands, int slot, int view, bool scatter = false)
     {
+        var first = scatter ? _scatterSlice : 0;
+        var end = scatter ? _sliceCount : _scatterSlice;
+        if (end == first)
+        {
+            return;
+        }
+
         ref var table = ref _device.PInvoke;
-        var push = CullPushFor(_rings[slot].Address, _works[slot].Address, view);
+        var push = CullPushFor(_rings[slot].Address, _works[slot].Address, view, first, end);
         table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
-        table.vkCmdDispatch.Invoke(commands, Math.Min(_sliceCount, SliceRow), (_sliceCount + SliceRow - 1) / SliceRow, 1);
+        var slices = end - first;
+        table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);
     }
+
+    // Whether a View has a foliage phase: foliage to cull, or the GPU Scatter's instances.
+    private bool HasFoliagePhase => _foliage > 0 || _scatterSlice < _sliceCount;
 
     private void DispatchCompact(VkCommandBuffer commands, int slot, int view, CullMode phase)
     {
@@ -311,15 +334,20 @@ internal sealed unsafe partial class ViewPass
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var slices = meshes.Count;
+        var scatterSlices = 0;
         _foliage = 0;
         foreach (var group in groups)
         {
             if (group.Uploaded)
             {
-                slices += (group.Count + SliceInstances - 1) / SliceInstances;
+                var groupSlices = (group.Count + SliceInstances - 1) / SliceInstances;
+                slices += groupSlices;
+                scatterSlices += group.Scatter ? groupSlices : 0;
                 _foliage += group.Foliage;
             }
         }
+
+        _scatterSlice = slices - scatterSlices;
 
         if (_rowInstances.Length < rowCount || _slices.Length < slices)
         {
@@ -468,17 +496,21 @@ internal sealed unsafe partial class ViewPass
             _slices[slice++] = new CullSlice((uint)i, (uint)meshes[i].Slot, 1);
         }
 
-        for (var j = 0; j < groups.Count; j++)
+        // The GPU Scatter's groups last, so the scatter mode takes one range of slices and the others the rest.
+        for (var pass = 0; pass < 2; pass++)
         {
-            var group = groups[j];
-            if (!group.Uploaded)
+            for (var j = 0; j < groups.Count; j++)
             {
-                continue;
-            }
+                var group = groups[j];
+                if (!group.Uploaded || group.Scatter != (pass == 1))
+                {
+                    continue;
+                }
 
-            for (var k = 0; k < group.Count; k += SliceInstances)
-            {
-                _slices[slice++] = new CullSlice((uint)(meshes.Count + j), (uint)(group.Start + k), (uint)Math.Min(SliceInstances, group.Count - k));
+                for (var k = 0; k < group.Count; k += SliceInstances)
+                {
+                    _slices[slice++] = new CullSlice((uint)(meshes.Count + j), (uint)(group.Start + k), (uint)Math.Min(SliceInstances, group.Count - k));
+                }
             }
         }
 
@@ -527,6 +559,7 @@ internal sealed unsafe partial class ViewPass
                 ToLight = new float4(_toLight[v], 0),
                 Light = new float4(lightColor, light.Ambient),
                 Sky = new float4(view.SkyColor, (float)_content.Exposure.Scale),
+                Scatter = ScatterDistances.Of(_content.ScatterQuality),
             };
             _cullViews[v] = new CullView(camera);
         }
@@ -541,7 +574,7 @@ internal sealed unsafe partial class ViewPass
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
     }
 
-    private CullPush CullPushFor(ulong ring, ulong work, int view)
+    private CullPush CullPushFor(ulong ring, ulong work, int view, int firstSlice, int endSlice)
     {
         var start = work + (ulong)(view * _workLayout.Stride);
         var (_, area) = _content.Views[view].Area.Pixels(_targetSize);
@@ -556,7 +589,8 @@ internal sealed unsafe partial class ViewPass
             Faded = start + (ulong)_workLayout.Faded,
             View = ring + (ulong)(view * sizeof(ViewConstants)),
             Visibility = _visibility.Address + (ulong)(view * _visibility.Words * sizeof(uint)),
-            SliceCount = (uint)_sliceCount,
+            SliceCount = (uint)endSlice,
+            FirstSlice = (uint)firstSlice,
             Levels = (uint)HiZ.Levels(area),
             Area = area,
             Planes = _cullViews[view].Planes,
@@ -585,7 +619,7 @@ internal sealed unsafe partial class ViewPass
         _compactLayout = CreateComputeLayout(null, 0, sizeof(CompactPush));
 
         // The cull's mode is a specialisation constant, so each phase compiles to its own pipeline with no branches on it.
-        for (var phase = 0; phase < Phases; phase++)
+        for (var phase = 0; phase < _cullPipelines.Length; phase++)
         {
             var mode = (uint)phase;
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
@@ -743,6 +777,7 @@ internal sealed unsafe partial class ViewPass
         public float4 Planes;
         public uint SliceCount;
         public uint Levels;
+        public uint FirstSlice;
     }
 
     // compact.slang's push constants, cbuffer Compact.
@@ -909,4 +944,7 @@ internal enum CullMode : uint
     Early = 0,
     Late = 1,
     Foliage = 2,
+
+    // Not a phase of its own: the GPU Scatter's instances, culled in the foliage phase.
+    Scatter = 3,
 }

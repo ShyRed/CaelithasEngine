@@ -92,6 +92,9 @@ public enum DeviceFeatures : long
     /// <summary><c>shaderSampledImageArrayNonUniformIndexing</c> (Vulkan 1.2): one draw's pixels reading different materials' textures from the bindless set.</summary>
     NonUniformSampledImageIndexing = 1L << 15,
 
+    /// <summary><c>shaderInt64</c> (Vulkan 1.0): 64-bit integers in shaders, for the GPU Scatter's hash, which must match the CPU's.</summary>
+    ShaderInt64 = 1L << 16,
+
     /// <summary><c>VK_EXT_mesh_shader</c>, with task and mesh shaders. Optional.</summary>
     MeshShader = 1L << 32,
 

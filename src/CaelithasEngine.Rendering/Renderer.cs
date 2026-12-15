@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
@@ -76,6 +77,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader[] _impostorShaders = null!;
     private readonly CompiledShader _bakeShader = null!;
     private readonly CompiledShader _resolveShader = null!;
+    private readonly CompiledShader _scatterShader = null!;
     private readonly AssetCache _cache = null!;
     private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _cullShader = null!;
@@ -142,7 +144,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -159,8 +161,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _terrainCullShader = shaders[13];
         _bakeShader = shaders[14];
         _resolveShader = shaders[15];
-        _meshShaders = [.. shaders.Skip(16).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length)];
+        _scatterShader = shaders[16];
+        _meshShaders = [.. shaders.Skip(17).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(17 + ViewPass.Shaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -249,6 +252,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The cull and Views passes' state once a View was added, for tests that read the cull back.
     internal ViewPass? ViewPass => _views;
+
+    // The GPU Scatter once a layer was added, for tests that wait for its placements.
+    internal GpuScatter? Scatter => _content.Scatter;
 
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
@@ -884,6 +890,65 @@ public sealed unsafe partial class Renderer : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Draws a visual-only layer of <paramref name="scatter"/>, such as grass, placed on the GPU Node by Node as
+    /// <see cref="GpuScatterLayer.Place"/> gives them: the same cells and priorities as
+    /// <see cref="SurfaceScatter.PlaceMirror"/>, thinned by distance as <see cref="RenderingSettings.Scatter"/> asks.
+    /// </summary>
+    /// <param name="scatter">The Scatter, from the Surface's radius and Detail Level.</param>
+    /// <param name="layer">A layer of <paramref name="scatter"/> whose <see cref="ScatterLayer.Gpu"/> is set.</param>
+    /// <param name="centre">The body's centre: chunk origins are offsets from it in its frame's axes.</param>
+    /// <param name="variants">Per variant of the layer, its mesh, such as a grass Clump's.</param>
+    /// <returns>The layer, to place Nodes on.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Scatter's GPU layers.</exception>
+    /// <exception cref="ArgumentException">There is not one mesh per variant, or a mesh was disposed of.</exception>
+    /// <example>
+    /// <code>
+    /// var grass = renderer.AddScatter(scatter, layer: 3, new UniversePosition(body, default), [clump]);
+    /// scatter.Place(ground, chunk);   // the CPU layers: trees, bushes, rocks
+    /// grass.Place(ground, chunk);     // grass around them, on the GPU
+    /// </code>
+    /// </example>
+    public GpuScatterLayer AddScatter(SurfaceScatter scatter, int layer, UniversePosition centre, ReadOnlySpan<Mesh> variants)
+    {
+        ArgumentNullException.ThrowIfNull(scatter);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var layers = scatter.Recipe.Layers;
+        if ((uint)layer >= (uint)layers.Length || !layers[layer].Gpu)
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer, "The layer must be one of the Scatter's GPU layers.");
+        }
+
+        if (variants.Length != layers[layer].Weights.Length)
+        {
+            throw new ArgumentException($"The layer has {layers[layer].Weights.Length} variants and {variants.Length} meshes were given.", nameof(variants));
+        }
+
+        foreach (var mesh in variants)
+        {
+            ArgumentNullException.ThrowIfNull(mesh, nameof(variants));
+            mesh.ThrowIfDisposed();
+        }
+
+        _content.Scatter ??= new GpuScatter(Gpu, _scatterShader, _pipelineCache.Handle, _instances, _content);
+        return new GpuScatterLayer(_content.Scatter, scatter, layer, centre, variants.ToArray());
+    }
+
+    /// <summary>Stops drawing <paramref name="layer"/> on every Node and frees its instances.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveScatter(GpuScatterLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (layer.Removed)
+        {
+            return false;
+        }
+
+        layer.Removed = true;
+        layer.RemoveAll();
+        return true;
+    }
+
     // Adds an Instance Group: records with positions from origin, in its frame's axes, each naming its mesh by row. The
     // records reach the GPU over the next Frames, and Views draw the group once all have.
     internal InstanceGroup AddInstances(UniversePosition origin, ReadOnlySpan<InstanceRecord> records)
@@ -894,7 +959,6 @@ public sealed unsafe partial class Renderer : IDisposable
             throw new ArgumentException("An Instance Group needs at least one instance.", nameof(records));
         }
 
-        // Each group still allocates itself and its two row arrays; slices 10 and 19 pool them for Surface Chunks.
         var rows = _groupRows;
         rows.Clear();
         var foliage = 0;
@@ -916,13 +980,20 @@ public sealed unsafe partial class Renderer : IDisposable
             rows[row] = rows.GetValueOrDefault(row) + 1;
         }
 
-        var group = new InstanceGroup(origin, _instances.Allocate(records.Length), records.Length, [.. rows.Keys], [.. rows.Values], foliage);
+        var group = _content.RentGroup();
+        group.Reset(origin, _instances.Allocate(records.Length), records.Length, foliage, scatter: false);
+        foreach (var (row, count) in rows)
+        {
+            group.AddRow(row, count);
+        }
+
         _instances.Write(group, records);
         _content.Groups.Add(group);
         return group;
     }
 
-    // Stops drawing group; its run of the pool is free once the Frames that may cull it finished.
+    // Stops drawing group; its run of the pool is free once the Frames that may cull it finished, and the group object
+    // is reused by a later AddInstances.
     internal bool RemoveInstances(InstanceGroup group)
     {
         if (!_content.Groups.Remove(group))
@@ -931,7 +1002,9 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         group.Removed = true;
+        _instances.Cancel(group);
         _instances.Free(group.Start, group.Count);
+        _content.ReturnGroup(group);
         return true;
     }
 
@@ -969,6 +1042,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _content.Terrain?.Dispose();
+        _content.Scatter?.Dispose();
         Streaming.Dispose();
         _ring.Dispose();
         foreach (var mesh in _meshes)
@@ -1021,6 +1095,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_viewsPass is not null)
         {
+            _content.ScatterQuality = _settings.Value.Scatter;
             _views!.Prepare(MainSwapchain.Extent);
         }
 

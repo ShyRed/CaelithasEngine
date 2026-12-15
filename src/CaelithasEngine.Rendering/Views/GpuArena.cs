@@ -146,9 +146,11 @@ internal sealed unsafe class GpuArena : IDisposable
 
         if (oldUnits > 0)
         {
-            // The old buffer's last writers are the copies of earlier Frames on this queue, and its readers draws and
-            // the cull: wait for both before copying out of it.
-            Barrier(_gpu.Device, commands, ReadStages | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit);
+            // The old buffer's last writers are the copies of earlier Frames on this queue and the GPU Scatter's
+            // placement, and its readers draws and the cull: wait for all before copying out of it.
+            Barrier(
+                _gpu.Device, commands, ReadStages | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageWriteBit,
+                VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit);
             var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(oldUnits * _unitBytes) };
             _gpu.Device.PInvoke.vkCmdCopyBuffer.Invoke(commands, old, buffer, 1, &region);
             _retired.Add((_frame, old, oldMemory));
