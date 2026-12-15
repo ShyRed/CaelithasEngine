@@ -11,8 +11,8 @@ namespace CaelithasEngine.Rendering.Views;
 // transforms and part of the work buffer follow theirs, and the cull pass culls it in the shadow mode right after the
 // Views' early phase, with the same commands and compaction. The shadows pass then draws each into its layer, depth
 // only: its instances' solid buckets with no fragment shader, its cut-outs with their coverage, its Impostors as
-// cards turned to the sun, and the terrain's Nodes the first View selected. Every View's receivers read the maps in
-// set 1 of their pipelines.
+// cards turned to the sun, and the terrain's Nodes the first View selected, in view or not, culled against the
+// cascade's box (TerrainDraw.PrepareShadows). Every View's receivers read the maps in set 1 of their pipelines.
 internal sealed unsafe partial class ViewPass
 {
     // The casters' slope-scaled depth bias, in their largest depth slope per texel: away from the sun, as reversed-Z
@@ -102,6 +102,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         _preparedCascades = drawn.Length;
+        _content.Terrain?.PrepareShadows(_sun, drawn);
         for (var v = 0; v < views.Count; v++)
         {
             var view = new CameraView(views[v].Camera, 1);
@@ -250,7 +251,7 @@ internal sealed unsafe partial class ViewPass
                 DrawCasters(commands, pass.Slot, cullView);
             }
 
-            _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView));
+            _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView), k);
             table.vkCmdEndRendering.Invoke(commands);
         }
 

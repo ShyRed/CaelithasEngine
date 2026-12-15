@@ -762,7 +762,7 @@ public sealed unsafe class ViewTests : IDisposable
     }
 
     // Copies the nearest cascade's shadow map into a host-visible buffer each Frame, after the Views pass sampled it.
-    private sealed class ShadowReadback : IDisposable
+    internal sealed class ShadowReadback : IDisposable
     {
         private readonly GpuDevice _gpu;
         private readonly ShadowMaps _maps;

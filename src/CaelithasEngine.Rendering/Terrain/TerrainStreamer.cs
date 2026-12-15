@@ -64,6 +64,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int _pendingCount;
 
     private TerrainNode[] _drawn = new TerrainNode[256];
+    private TerrainNode[] _casters = new TerrainNode[256];
+    private int _casterCount;
     private TerrainEye[] _eyes = new TerrainEye[4];
     private int _eyeCount;
     private TerrainEye _eye;
@@ -155,6 +157,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _eyeCount = 0;
     }
 
+    // Every resident Node of the last Select's selection, in view or not: what casts the sun's shadows into it
+    // (TerrainDraw.PrepareShadows). Valid until the next Select.
+    public ReadOnlySpan<TerrainNode> Selected => _casters.AsSpan(0, _casterCount);
+
     // Selects one View's Nodes and returns those to draw: resident and in view. Valid until the next call.
     [HotPath]
     public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye)
@@ -174,6 +180,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         var count = 0;
+        _casterCount = 0;
         foreach (var node in selected)
         {
             if (!_resident.TryGetValue(node.Node, out var slot))
@@ -185,6 +192,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             Touch(slot);
             var bounds = _slotBounds[slot];
+            _casters[_casterCount++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
             if (eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
             {
                 _drawn[count++] = new TerrainNode(node.Node, slot, node.CoarserEdges, node.FinerEdges, bounds);
@@ -350,7 +358,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return new NodeBounds((min + max) * 0.5, Math.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z)) + skirt);
     }
 
-    private void Grow(int nodes) => _drawn = new TerrainNode[nodes * 2];
+    private void Grow(int nodes)
+    {
+        _drawn = new TerrainNode[nodes * 2];
+        _casters = new TerrainNode[nodes * 2];
+    }
 
     private void GrowEyes() => Array.Resize(ref _eyes, _eyeCount * 2);
 

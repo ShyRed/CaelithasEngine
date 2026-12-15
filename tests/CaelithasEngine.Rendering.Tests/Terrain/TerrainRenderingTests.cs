@@ -1,9 +1,11 @@
 using Brutal.Numerics;
+using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Tests.Screenshots;
@@ -13,9 +15,10 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
 
-// Gpu: terrain on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation. Two tests:
-// a Scripted Run that flies from orbit to the ground and walks, with its ground golden and a steady Frame; and the
-// wireframe Debug View over a magenta sky, where any hole between Nodes would show the sky. The Views pass's GPU time,
+// Gpu: terrain on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation. Three
+// tests: a Scripted Run that flies from orbit to the ground and walks, with its ground golden and a steady Frame; the
+// wireframe Debug View over a magenta sky, where any hole between Nodes would show the sky; and the ground casting
+// into the sun's nearest cascade while the View looks away from it. The Views pass's GPU time,
 // which here is the terrain's, is logged, not asserted: budgets belong in Bench (docs/design/testing-and-ci.md).
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
@@ -102,6 +105,37 @@ public sealed class TerrainRenderingTests : IDisposable
         // From 300 km the relief hides some farther Nodes behind nearer ones: the GPU's Hi-Z cull leaves them out.
         TestContext.Current.TestOutputHelper?.WriteLine($"{terrain.Stats}");
         Assert.True(terrain.Stats.Occluded > 0, $"The Hi-Z cull hid no Node: {terrain.Stats}.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
+    // The sun's shadows come from all the ground the View selected, not only what it sees: looking up at the sky under
+    // a sun overhead, the flat ground around the camera fills the nearest cascade's map. Casting only the Nodes in view
+    // left 98% of it empty. The selection is the Scripted Run's, fine enough under the eye that the ground lies inside
+    // the cascade's box.
+    [Fact]
+    public void Ground_out_of_view_still_fills_the_nearest_shadow_cascade()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " casters", folder, new int2(128, 72), null, []);
+        var renderer = host.Game.Rendering;
+        var surface = new TerrainGenerator().Generate(
+            new TerrainRecipe { Seed = new Seed(15), Radius = 6_371_000, ContinentOctaves = 3, DetailOctaves = 4, DetailHeight = 2 },
+            new GenContext(new GenScratch(0)));
+        var terrain = renderer.AddTerrain(
+            surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = 1.3 };
+        renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
+        renderer.AddView(walker.Camera);
+        Settle(host, terrain);
+
+        using var readback = new Views.ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass!.ShadowMaps);
+        renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, Views.ViewTests.ShadowReadback.Record, readback).KeepAlive();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var depth = readback.Read();
+
+        var empty = depth.Count(d => d == 0);
+        Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
