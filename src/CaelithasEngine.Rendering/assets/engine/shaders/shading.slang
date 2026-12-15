@@ -15,6 +15,7 @@ struct SurfaceData
     float perceptualRoughness;    // floored and filtered
     float occlusion;
     float threshold;              // Anime's shadow threshold: 1 neutral, 0 always in shade (a Static vertex's alpha)
+    float rim;                    // Anime's rim light: 1 for objects, 0 for ground (grazing everywhere)
     float3 emitted;               // in Scene Target units
 };
 

@@ -6,6 +6,7 @@
 #include "instances.slang"
 #include "materials.slang"
 #include "shadows.slang"
+#include "parallax.slang"
 import shading;
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module (photoreal.slang,
@@ -136,36 +137,89 @@ MeshOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw 
     return output;
 }
 
-// Base colour and alpha: the factor, the texture, the vertex colour and the instance's tint.
-float4 baseColorOf(MaterialRecord m, MeshOut input, float2 uv)
+// The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
+// which every sample uses: the shift jumps between steps.
+struct Coords
 {
-    return m.baseColor * sampleSlot(lowSlot(m.baseColorNormal), uv, 1.0) * input.color;
+    float2 uv;
+    float2 dx;
+    float2 dy;
+};
+
+Coords coordsOf(MaterialRecord m, MeshOut input)
+{
+    Coords c;
+    c.uv = input.uv * unpackHalf2(m.textureScale);
+    c.dx = ddx(c.uv);
+    c.dy = ddy(c.uv);
+    return c;
 }
 
-// Everything but the light: the normal map in the tangent frame (flipped on a back face), metalness, roughness after
-// specular anti-aliasing, occlusion and emission.
-SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool front)
+// The tangent frame in view axes, flipped on a back face; t and b orthonormalised against n.
+struct TangentFrame
+{
+    float3 t;
+    float3 b;
+    float3 n;
+};
+
+TangentFrame frameOf(MeshOut input, bool front)
 {
     float side = front ? 1.0 : -1.0;
-    float3 n = normalize(input.normal) * side;
+    TangentFrame f;
+    f.n = normalize(input.normal) * side;
+    float3 t = input.tangent.xyz - (f.n * dot(f.n, input.tangent.xyz));
+    f.t = t * rsqrt(max(dot(t, t), 1e-12));
+    f.b = cross(f.n, f.t) * (input.tangent.w * side);
+    return f;
+}
+
+// Parallax occlusion mapping by the material's height map, on Static meshes only: foliage never gets it. The map's
+// +Y (the bitangent) runs against v, as glTF's normal maps do, so the shift's v turns with it. The steps and the
+// fades by the map's level and the distance are parallax.slang's.
+Coords parallaxOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f)
+{
+    uint slot = highSlot(m.emissiveHeight);
+    float scale = heightScale(m);
+    bool off = Kind != KindStatic || slot == NoTexture || scale <= 0.0;
+    uint safe = off ? 0u : slot;
+    uint width;
+    uint height;
+    textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
+    float3 toEye = normalize(-input.viewPosition);
+    float3 e = float3(dot(toEye, f.t), dot(toEye, f.b), dot(toEye, f.n));
+    float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), c.dx, c.dy, length(input.viewPosition));
+    float2 shift = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (scale * fade);
+    c.uv = parallaxShifted(safe, c.uv, c.dx, c.dy, shift, fade > 0.0 ? parallaxSteps(e.z) : 0.0);
+    return c;
+}
+
+// Base colour and alpha: the factor, the texture, the vertex colour and the instance's tint.
+float4 baseColorOf(MaterialRecord m, MeshOut input, Coords c)
+{
+    return m.baseColor * sampleSlotGrad(lowSlot(m.baseColorNormal), c.uv, c.dx, c.dy, 1.0) * input.color;
+}
+
+// Everything but the light: the normal map in the tangent frame, metalness, roughness after specular anti-aliasing,
+// occlusion and emission.
+SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 baseColor)
+{
+    float3 n = f.n;
     float3 shading = n;
     uint normalSlot = highSlot(m.baseColorNormal);
     if (normalSlot != NoTexture)
     {
-        float3 t = input.tangent.xyz - (n * dot(n, input.tangent.xyz));
-        t = t * rsqrt(max(dot(t, t), 1e-12));
-        float3 b = cross(n, t) * (input.tangent.w * side);
         // glTF's normal scale multiplies x and y of the unit normal, then the result is normalised.
-        float2 xy = (sampleSlot(normalSlot, uv, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
+        float2 xy = (sampleSlotGrad(normalSlot, c.uv, c.dx, c.dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0;
         float z = sqrt(saturate(1.0 - dot(xy, xy)));
         xy *= m.emissive.w;
-        shading = normalize((t * xy.x) + (b * xy.y) + (n * z));
+        shading = normalize((f.t * xy.x) + (f.b * xy.y) + (n * z));
     }
 
     uint mrSlot = lowSlot(m.metallicRoughnessOcclusion);
     uint occlusionSlot = highSlot(m.metallicRoughnessOcclusion);
-    float4 mr = sampleSlot(mrSlot, uv, 1.0);
-    float occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlot(occlusionSlot, uv, 1.0).r;
+    float4 mr = sampleSlotGrad(mrSlot, c.uv, c.dx, c.dy, 1.0);
+    float occlusionTexel = occlusionSlot == mrSlot ? mr.r : sampleSlotGrad(occlusionSlot, c.uv, c.dx, c.dy, 1.0).r;
     float metallic = m.metallic * mr.b;
 
     SurfaceData s;
@@ -178,29 +232,31 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, float2 uv, float3 baseCol
     s.perceptualRoughness = filteredPerceptualRoughness(m.roughness * mr.g, n);
     s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
     s.threshold = Kind == KindStatic ? input.color.a : 1.0;
-    s.emitted = m.emissive.rgb * sampleSlot(lowSlot(m.emissiveHeight), uv, 1.0).rgb * view->sky.w;
+    s.rim = 1.0;
+    s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb * view->sky.w;
     return s;
 }
 
-float3 shade(MaterialRecord m, MeshOut input, float2 uv, float3 baseColor, bool front)
+float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 baseColor)
 {
-    SurfaceData s = surfaceOf(m, input, uv, baseColor, front);
+    SurfaceData s = surfaceOf(m, input, c, f, baseColor);
     LightSample light;
     light.toLight = view->toLight.xyz;
     light.color = view->light.rgb;
-    float3 geometric = normalize(input.normal) * (front ? 1.0 : -1.0);
-    light.visibility = ShadingModel.shadow(sunLight(view->shadow, input.viewPosition, geometric), s);
+    light.visibility = ShadingModel.shadow(sunLight(view->shadow, input.viewPosition, f.n), s);
     return ShadingModel.shade(s, light, dfg) + ShadingModel.ambient(s, view->light.rgb * view->light.w, dfg) + s.emitted;
 }
 
-// A solid surface outside any fade: no discard, so the GPU keeps its early depth test.
+// A solid surface outside any fade: no discard and no depth written, parallax or not, so the GPU keeps its early depth
+// test.
 [shader("fragment")]
 float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    float2 uv = input.uv * unpackHalf2(m.textureScale);
-    float4 baseColor = baseColorOf(m, input, uv);
-    return stored(shade(m, input, uv, baseColor.rgb, front));
+    TangentFrame f = frameOf(input, front);
+    Coords c = parallaxOf(m, input, coordsOf(m, input), f);
+    float4 baseColor = baseColorOf(m, input, c);
+    return stored(shade(m, input, c, f, baseColor.rgb));
 }
 
 // A solid surface inside a Detail Level fade: this level shows only its side of the dither.
@@ -220,8 +276,7 @@ float4 meshFragmentFaded(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 float4 outlineFragment(MeshOut input) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    float2 uv = input.uv * unpackHalf2(m.textureScale);
-    return stored(baseColorOf(m, input, uv).rgb * view->light.rgb * OutlineShade);
+    return stored(baseColorOf(m, input, coordsOf(m, input)).rgb * view->light.rgb * OutlineShade);
 }
 
 // The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
@@ -248,15 +303,16 @@ float ditherAt(float2 pixel)
 float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    float2 uv = input.uv * unpackHalf2(m.textureScale);
-    float4 baseColor = baseColorOf(m, input, uv);
+    TangentFrame f = frameOf(input, front);
+    Coords c = parallaxOf(m, input, coordsOf(m, input), f);
+    float4 baseColor = baseColorOf(m, input, c);
     float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
     if (coverage <= ditherAt(input.position.xy) || !keeps(uint2(input.position.xy), input.fade))
     {
         discard;
     }
 
-    return stored(shade(m, input, uv, baseColor.rgb, front));
+    return stored(shade(m, input, c, f, baseColor.rgb));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's own fragment shader tests it, so its
@@ -265,8 +321,7 @@ float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Targe
 void shadowFragmentMasked(MeshOut input)
 {
     MaterialRecord m = materials[input.material];
-    float2 uv = input.uv * unpackHalf2(m.textureScale);
-    float4 baseColor = baseColorOf(m, input, uv);
+    float4 baseColor = baseColorOf(m, input, coordsOf(m, input));
     float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
     if (coverage <= ditherAt(input.position.xy))
     {

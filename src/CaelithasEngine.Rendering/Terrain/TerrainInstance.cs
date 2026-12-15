@@ -1,3 +1,4 @@
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -50,13 +51,13 @@ public sealed class TerrainInstance
 
     /// <summary>Ground textures to draw it with; null keeps the stand-in colours by height and slope.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The material's tile size is not positive.</exception>
-    /// <exception cref="InvalidOperationException">A texture handle is default.</exception>
+    /// <exception cref="InvalidOperationException">A layer's texture handle is default.</exception>
     public TerrainMaterial? Material
     {
         get => _material;
         set
         {
-            value?.Validate();
+            Layers = value?.ToMaterials();
             _material = value;
         }
     }
@@ -65,6 +66,9 @@ public sealed class TerrainInstance
     public TerrainStats Stats => Streamer.Stats;
 
     internal TerrainStreamer Streamer { get; }
+
+    // The material's layers as Materials, Shore, Flat, Slope and Steep, made when it is set.
+    internal Material[]? Layers { get; private set; }
 
     internal TilePool Pool { get; }
 }

@@ -43,31 +43,54 @@ public sealed class TerrainMorphTests
         Assert.True(Length(Wide(drawn) - (point - eye)) <= Math.ScaleB(Math.Sqrt(3), -16), $"{point} is drawn at {drawn} from an eye {point - eye} away.");
     }
 
-    // The ground textures' coordinates (TerrainDraw.TextureOrigin, as terrain.slang reads them) where two Nodes of a
-    // face meet: a Node's far edges and the next Nodes' near edges along i and j, and a Node's middle and its child's
-    // corner. They differ by a whole multiple of MacroRepeats, so the colour's repeat and its larger, turned second
-    // sample both join. Within float rounding of the repeats per sample, at levels from 4 to 20.
+    // The ground textures' coordinates (TerrainDraw.TextureOrigin and TextureCoordinates, as terrain.slang works them
+    // out) of ground points on both sides of a cube-face edge, from eyes as far away as a Node of each level is drawn:
+    // they equal the body-fixed point in repeats, modulo MacroRepeats, within one texel of a 1,024-texel map or one
+    // 4K pixel at a 60-degree field of view, whichever is larger. A point's coordinates depend only on the point and
+    // the eye, so both faces' Nodes give it the same ones, and the colour's repeat and its larger, turned sample both
+    // join across the edge.
     [Fact]
-    public void Ground_texture_coordinates_differ_by_whole_repeats_where_Nodes_meet()
+    public void Ground_texture_coordinates_follow_the_body_fixed_point_across_cube_face_edges_at_every_level()
     {
-        Gen.Select(Gen.Int[4, 20], Gen.Double[0, 1], Gen.Double[0, 1], Gen.Int[0, 5]).Sample((level, s, t, face) =>
-        {
-            var size = 1 << level;
-            var node = new NodeId(face, level, (int)(s * (size - 2)), (int)(t * (size - 2)));
-            var origin = TerrainDraw.TextureOrigin(node, 6_360_000, 4);
-            var alongI = TerrainDraw.TextureOrigin(new NodeId(face, level, node.X + 1, node.Y), 6_360_000, 4);
-            var alongJ = TerrainDraw.TextureOrigin(new NodeId(face, level, node.X, node.Y + 1), 6_360_000, 4);
-            var child = TerrainDraw.TextureOrigin(node.Child(3), 6_360_000, 4);
-            var span = SurfaceChunk.Quads * origin.Z;
-            var tolerance = 1e-3 + (span * 1e-6);
-            Assert.True(Joins(origin.X + span, alongI.X) && Joins(origin.Y, alongI.Y), $"{node}: its far i edge at {origin.X + span}, {origin.Y}; the next Node's {alongI.X}, {alongI.Y}.");
-            Assert.True(Joins(origin.X, alongJ.X) && Joins(origin.Y + span, alongJ.Y), $"{node}: its far j edge at {origin.X}, {origin.Y + span}; the next Node's {alongJ.X}, {alongJ.Y}.");
-            Assert.True(Joins(origin.X + (span / 2), child.X) && Joins(origin.Y + (span / 2), child.Y), $"{node}: its middle at {origin.X + (span / 2)}, {origin.Y + (span / 2)}; its child starts at {child.X}, {child.Y}.");
+        const double radius = 6_360_000;
+        const double tileSize = 4;
+        var unit = TerrainPosition.Unit(radius);
+        var component = Gen.Double[-1, 1];
+        Gen.Select(Gen.Int[0, 20], Gen.Int[0, 5], Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Select(component, component, component), Gen.Double[0, 1]).Sample(
+            (level, edge, along, across, direction, reach) =>
+            {
+                // A point on the edge where the faces of two axes meet (their components equal and largest), moved
+                // across it by up to a Node's width, so it lies on either face.
+                var nodeSize = radius * Math.PI / 2 / (1 << level);
+                var (first, second) = (edge % 3, (edge + 1) % 3);
+                var sign = edge < 3 ? 1.0 : -1.0;
+                Span<double> onEdge = [along, along, along];
+                onEdge[first] = sign;
+                onEdge[second] = sign;
+                var point = Normalize(new double3(onEdge[0], onEdge[1], onEdge[2])) * radius;
+                Span<double> step = [0, 0, 0];
+                step[first] = across * nodeSize / radius;
+                step[second] = -across * nodeSize / radius;
+                point = Normalize(point + (new double3(step[0], step[1], step[2]) * radius)) * radius;
 
-            // Both samples: the repeat itself, and the second sample's MacroRepeats-times larger one.
-            bool Joins(double a, double b) => Whole(a - b) && Whole((a - b) / TerrainDraw.MacroRepeats);
-            bool Whole(double value) => Math.Abs(value - Math.Round(value)) <= tolerance;
-        });
+                // An eye up to two Node widths away, in any direction.
+                var (dx, dy, dz) = direction;
+                var offset = new double3(dx, dy, dz);
+                var distance = 2 * nodeSize * reach;
+                var eye = point + (Length(offset) > 1e-6 ? offset * (distance / Length(offset)) : default);
+
+                var relative = TerrainPosition.Relative(TerrainPosition.Sample(point, 0, unit), TerrainPosition.Eye(eye, unit));
+                var texture = TerrainDraw.TextureCoordinates(TerrainDraw.TextureOrigin(eye, 1 / tileSize), relative, (float)(1 / tileSize));
+                var texel = Math.Max(1.0 / 1024, Length(point - eye) * 2 * Math.Tan(Math.PI / 6) / 2160 / tileSize);
+                Span<double> exact = [point.X / tileSize, point.Y / tileSize, point.Z / tileSize];
+                Span<double> drawn = [texture.X, texture.Y, texture.Z];
+                for (var axis = 0; axis < 3; axis++)
+                {
+                    var difference = drawn[axis] - exact[axis];
+                    var error = Math.Abs(difference - (TerrainDraw.MacroRepeats * Math.Round(difference / TerrainDraw.MacroRepeats)));
+                    Assert.True(error <= texel, $"Level {level}: {point}, seen from {eye}, has coordinate {axis} {drawn[axis]} against {exact[axis]}, off by {error} repeats, a texel being {texel}.");
+                }
+            });
     }
 
     private static void MeetAlongSharedEdges(string? seed, long iter)
@@ -223,4 +246,6 @@ public sealed class TerrainMorphTests
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
     private static double Length(double3 v) => Math.Sqrt(Dot(v, v));
+
+    private static double3 Normalize(double3 v) => v * (1 / Length(v));
 }

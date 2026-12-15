@@ -178,7 +178,7 @@ internal sealed unsafe class MaterialTable : IDisposable
         var record = new MaterialRecord(
             material, Slot(material.BaseColorTexture, want: true), Slot(material.NormalTexture, want: true),
             Slot(material.MetallicRoughnessTexture, want: true), Slot(material.OcclusionTexture, want: true),
-            Slot(material.EmissiveTexture, want: true), Slot(material.HeightTexture, want: false));
+            Slot(material.EmissiveTexture, want: true), Slot(material.HeightTexture, want: MaterialRecord.HeightScaleOf(material) > 0));
         if (!known)
         {
             entry.Row = (int)_arena.Allocate(1);

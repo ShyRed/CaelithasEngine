@@ -41,6 +41,9 @@ struct ViewConstants
     float4 origin;       // xyz: added to a terrain's camera-relative point, in frame axes: 0 for a camera, the camera's
                          // offset from the cascade's centre for a cascade, so terrain morphs as the camera sees it
     ShadowConstants shadow;
+    float2* materials;   // the material table (MaterialTable): its DFG table, then a MaterialRecord per row, for the
+                         // draws that push no address of it (terrain.slang)
+    uint2 unused;
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

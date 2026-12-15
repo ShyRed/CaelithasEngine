@@ -13,6 +13,9 @@ internal readonly struct MaterialRecord
     public const uint AlphaModeBits = 0x3;
     public const uint DoubleSidedBit = 0x4;
     public const int CutoffShift = 16;
+    public const int HeightScaleShift = 4;
+    public const uint HeightScaleBits = 0xFFF;
+    public const float HeightScaleUnit = 1f / 16384;
 
     public readonly float4 BaseColor;
     public readonly float4 Emissive;      // xyz: cd/m²; w: normal scale
@@ -23,7 +26,7 @@ internal readonly struct MaterialRecord
     public readonly float Metallic;
     public readonly float Roughness;
     public readonly float Occlusion;
-    public readonly uint Flags;           // alpha mode, double-sided, alpha cutoff as unorm16 from bit 16
+    public readonly uint Flags;           // alpha mode, double-sided, height scale from bit 4, alpha cutoff as unorm16 from bit 16
 
     public MaterialRecord(Material material, uint baseColor, uint normal, uint metallicRoughness, uint occlusion, uint emissive, uint height)
     {
@@ -37,8 +40,13 @@ internal readonly struct MaterialRecord
         Roughness = Math.Clamp(material.Roughness, 0f, 1f);
         Occlusion = Math.Clamp(material.OcclusionStrength, 0f, 1f);
         var cutoff = (uint)MathF.Round(Math.Clamp(material.AlphaCutoff, 0f, 1f) * 65535f);
-        Flags = ((uint)material.AlphaMode & AlphaModeBits) | (material.DoubleSided ? DoubleSidedBit : 0) | (cutoff << CutoffShift);
+        var heightScale = height == NoTexture ? 0 : HeightScaleOf(material);
+        Flags = ((uint)material.AlphaMode & AlphaModeBits) | (material.DoubleSided ? DoubleSidedBit : 0) | (heightScale << HeightScaleShift) | (cutoff << CutoffShift);
     }
+
+    // The material's height scale in the record's units, 0 for none; NaN and negatives turn parallax off.
+    public static uint HeightScaleOf(Material material) =>
+        material.HeightScale > 0 ? (uint)MathF.Round(Math.Min(material.HeightScale / HeightScaleUnit, HeightScaleBits)) : 0;
 
     // Field by field, without boxing.
     public bool Same(in MaterialRecord other) =>

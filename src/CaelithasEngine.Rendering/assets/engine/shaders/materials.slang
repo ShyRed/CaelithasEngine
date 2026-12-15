@@ -15,7 +15,8 @@ struct MaterialRecord
     float metallic;
     float roughness;                  // perceptual
     float occlusion;                  // how far the occlusion texture darkens, 0 to 1
-    uint flags;                       // bits 0-1: alpha mode; bit 2: double-sided; bits 16-31: alpha cutoff, unorm16
+    uint flags;                       // bits 0-1: alpha mode; bit 2: double-sided; bits 4-15: the height map's depth,
+                                      // in 1/16384 texture repeats (0: no parallax); bits 16-31: alpha cutoff, unorm16
 };
 
 static const uint MaterialRecordBytes = 64;
@@ -23,6 +24,9 @@ static const uint NoTexture = 0xFFFF;
 static const uint AlphaModeBits = 0x3;
 static const uint DoubleSidedBit = 0x4;
 static const uint CutoffShift = 16;
+static const uint HeightScaleShift = 4;
+static const uint HeightScaleBits = 0xFFF;
+static const float HeightScaleUnit = 1.0 / 16384.0;
 
 // Every texture a material in use names, one combined image sampler each, linear and repeating, from slot 1; slot 0
 // is a 1 x 1 white image. One set per frame slot, rewritten before the slot records.
@@ -48,6 +52,15 @@ float4 sampleSlot(uint slot, float2 uv, float4 fallback)
     return empty ? fallback : texel;
 }
 
+// The same with explicit gradients, for coordinates a parallax shift moved: the shift jumps between steps, so its own
+// derivatives would pick the wrong level along each jump. dx and dy are the unshifted coordinates' derivatives.
+float4 sampleSlotGrad(uint slot, float2 uv, float2 dx, float2 dy, float4 fallback)
+{
+    bool empty = slot == NoTexture;
+    float4 texel = textures[NonUniformResourceIndex(empty ? 0u : slot)].SampleGrad(uv, dx, dy);
+    return empty ? fallback : texel;
+}
+
 // A finite half's value, decoded in 32-bit integers: f16tof32 would need the Float16 and Int16 capabilities.
 float halfToFloat(uint h)
 {
@@ -65,6 +78,12 @@ float halfToFloat(uint h)
 float2 unpackHalf2(uint packed)
 {
     return float2(halfToFloat(packed & 0xFFFFu), halfToFloat(packed >> 16));
+}
+
+// How deep the height map reaches below the surface, in texture repeats; 0 without parallax.
+float heightScale(MaterialRecord m)
+{
+    return float((m.flags >> HeightScaleShift) & HeightScaleBits) * HeightScaleUnit;
 }
 
 float alphaCutoff(MaterialRecord m)

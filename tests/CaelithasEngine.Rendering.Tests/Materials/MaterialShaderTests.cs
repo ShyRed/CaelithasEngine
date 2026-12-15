@@ -48,6 +48,10 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(MaterialRecord.AlphaModeBits, Convert.ToUInt32(constants["AlphaModeBits"], 16));
         Assert.Equal(MaterialRecord.DoubleSidedBit, Convert.ToUInt32(constants["DoubleSidedBit"], 16));
         Assert.Equal(MaterialRecord.CutoffShift, int.Parse(constants["CutoffShift"], CultureInfo.InvariantCulture));
+        Assert.Equal(MaterialRecord.HeightScaleShift, int.Parse(constants["HeightScaleShift"], CultureInfo.InvariantCulture));
+        Assert.Equal(MaterialRecord.HeightScaleBits, Convert.ToUInt32(constants["HeightScaleBits"], 16));
+        Assert.Equal("1.0 / 16384.0", constants["HeightScaleUnit"]);
+        Assert.Equal(1f / 16384, MaterialRecord.HeightScaleUnit);
         Assert.Equal(Brdf.MinPerceptualRoughness, float.Parse(constants["MinPerceptualRoughness"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.SpecularAaVariance, float.Parse(constants["SpecularAaVariance"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.SpecularAaThreshold, float.Parse(constants["SpecularAaThreshold"], CultureInfo.InvariantCulture));
@@ -64,7 +68,7 @@ public sealed partial class MaterialShaderTests : IDisposable
             new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
         var shaders = compiler.CompileAll(
-            [ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
+            [ViewPass.CompactShader, ViewPass.CullShader, TerrainDraw.CullShader, ViewEdges.Shader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
@@ -75,7 +79,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
         // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
         // for both entry points; ViewPass.DrawPush, per preset: seven device addresses,
-        // and the Impostor's the same and the mesh table.
+        // and the Impostor's the same and the mesh table; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
         Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[2].Layout.PushConstantBytes);
@@ -83,9 +87,10 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(80, shaders[4].Layout.PushConstantBytes);
         Assert.Equal(32, shaders[5].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
-        Assert.Equal(ShadingPreset.All.Length * 2, shaders.Count - 7);
+        Assert.Equal(ShadingPreset.All.Length * 3, shaders.Count - 7);
         Assert.All(shaders.Skip(7).Take(ShadingPreset.All.Length), shader => Assert.Equal(56, shader.Layout.PushConstantBytes));
-        Assert.All(shaders.Skip(7 + ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
+        Assert.All(shaders.Skip(7 + ShadingPreset.All.Length).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
+        Assert.All(shaders.Skip(7 + (ShadingPreset.All.Length * 2)), shader => Assert.Equal(128, shader.Layout.PushConstantBytes));
     }
 
     // Camera-relative positions are exact differences or hi + lo sums, and hold on a GPU only if its compiler adds and
@@ -104,7 +109,7 @@ public sealed partial class MaterialShaderTests : IDisposable
     {
         ShaderRequest[] requests = name switch
         {
-            "terrain" => [TerrainDraw.Shader],
+            "terrain" => [.. TerrainDraw.Shaders],
             "terrain-cull" => [TerrainDraw.CullShader],
             "cull" => [ViewPass.CullShader],
             "mesh" => [.. ViewPass.Shaders],

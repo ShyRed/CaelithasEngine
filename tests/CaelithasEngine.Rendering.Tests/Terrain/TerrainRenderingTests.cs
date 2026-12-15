@@ -6,6 +6,8 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Tests.Screenshots;
@@ -136,6 +138,67 @@ public sealed class TerrainRenderingTests : IDisposable
 
         var empty = depth.Count(d => d == 0);
         Assert.True(empty < depth.Length / 100, $"{empty} of {depth.Length} texels of the nearest cascade have no ground: {terrain.Stats}.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
+    // Slice 5's soil, grass, moss and rock as ground layers, triplanar in body-fixed axes, seen from 8 m above the point
+    // where three cube faces meet: the face edges, where the grid's directions turn, show no seam, in either Shading
+    // Preset, and a steady Frame with the textured ground allocates nothing.
+    [Theory]
+    [InlineData("Photoreal", "terrain-corner")]
+    [InlineData("Anime", "terrain-corner-anime")]
+    public void Generated_ground_layers_meet_without_a_seam_where_three_cube_faces_meet_in_each_shading_preset(string presetName, string golden)
+    {
+        var preset = presetName == "Anime" ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " corner", folder, new int2(256, 160), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        var corner = new double3(1, 1, 1) / Math.Sqrt(3);
+        renderer.Light = new DirectionalLight(default, new double3(0.9, 0.4, 0.8), new float3(1.3f), 0.15f);
+        renderer.PostEffects = preset.PostEffects;
+        var surface = Surface();
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 4 });
+        var context = new GenContext(new GenScratch(0));
+        var generator = new MaterialTextureGenerator();
+        TerrainLayer Layer(MaterialTemplate template) => new(renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(template, Seed.From(16), 256), context)));
+        terrain.Material = new TerrainMaterial
+        {
+            Shore = Layer(MaterialTemplate.Soil),
+            Flat = Layer(MaterialTemplate.Grass),
+            Slope = Layer(MaterialTemplate.Moss),
+            Steep = Layer(MaterialTemplate.Rock),
+        };
+
+        var walker = new GroundCamera(surface, terrain.Centre, corner, North) { EyeHeight = 8, Pitch = -1.2 };
+        var view = renderer.AddView(walker.Camera);
+        view.ShadingPreset = preset;
+        Settle(host, terrain);
+        var maps = terrain.Material.ToMaterials()
+            .SelectMany(m => (MaterialTexture[])[m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture])
+            .Select(slot => slot.Current!)
+            .ToArray();
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return maps.All(map => map.ResidentLevel == 0);
+            },
+            "every layer's maps at full detail");
+
+        var path = folder.Combine("out", golden + ".png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the corner screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Ground {surface.Sample(corner).Height:F1} m above the radius; {terrain.Stats}");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), golden);
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 

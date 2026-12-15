@@ -309,7 +309,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
-        _content.Terrain?.Prepare(target);
+        _content.Terrain?.Prepare(target, _frame);
         PrepareShadows(target, groupCount);
         _baker!.Update();
     }
@@ -466,7 +466,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         // Terrain is solid: its early Nodes feed the pyramid with the early instances, its late ones the foliage's.
         if (nodes)
         {
-            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false);
+            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, view.ShadingPreset);
         }
 
         if (instances || nodes)
@@ -495,7 +495,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             if (nodes)
             {
-                terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true);
+                terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, view.ShadingPreset);
             }
 
             if (instances && HasFoliagePhase)
@@ -785,6 +785,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Depth;
         public float4 Origin;
         public ShadowConstants Shadow;
+        public ulong Materials;
+        public ulong Unused;
     }
 
     // What every View of the pass draws into: the target's size, the depth image, and the attachments its scopes begin

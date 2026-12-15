@@ -260,6 +260,7 @@ float4 impostorFragment(CardOut input) : SV_Target
     s.perceptualRoughness = filteredPerceptualRoughness(m.roughness, n);
     s.occlusion = 1.0;
     s.threshold = 1.0;
+    s.rim = 1.0;
     s.emitted = float3(0.0);
     LightSample light;
     light.toLight = view->toLight.xyz;

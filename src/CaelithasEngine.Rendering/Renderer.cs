@@ -86,7 +86,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _terrainCullShader = null!;
     private readonly CompiledShader _atmosphereShader = null!;
     private readonly CompiledShader _skyObjectsShader = null!;
-    private readonly CompiledShader _terrainShader = null!;
+    private readonly CompiledShader[] _terrainShaders = null!;
     private readonly CompiledShader _exposureShader = null!;
     private readonly CompiledShader _bloomShader = null!;
     private readonly CompiledShader _glareShader = null!;
@@ -145,12 +145,12 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.Shader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, TerrainDraw.CullShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
         _atmosphereShader = shaders[3];
-        _terrainShader = shaders[4];
+        _terrainCullShader = shaders[4];
         _skyObjectsShader = shaders[5];
         _exposureShader = shaders[6];
         _bloomShader = shaders[7];
@@ -159,12 +159,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _cullShader = shaders[10];
         _compactShader = shaders[11];
         _hizShader = shaders[12];
-        _terrainCullShader = shaders[13];
-        _bakeShader = shaders[14];
-        _resolveShader = shaders[15];
-        _scatterShader = shaders[16];
-        _meshShaders = [.. shaders.Skip(17).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(17 + ViewPass.Shaders.Length)];
+        _bakeShader = shaders[13];
+        _resolveShader = shaders[14];
+        _scatterShader = shaders[15];
+        _meshShaders = [.. shaders.Skip(16).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -690,7 +690,7 @@ public sealed unsafe partial class Renderer : IDisposable
         options ??= new TerrainOptions();
         options.Validate();
         _content.Terrain ??= new TerrainDraw(
-            Gpu, _terrainShader, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, Streaming);
+            Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
         var pool = new TilePool(Gpu, options.PoolSlots, options.MaxIntegrations, surface.Radius);
         TerrainStreamer streamer;
         try
