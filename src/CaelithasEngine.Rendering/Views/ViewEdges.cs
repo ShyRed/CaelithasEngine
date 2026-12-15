@@ -9,8 +9,9 @@ namespace CaelithasEngine.Rendering.Views;
 
 // The Anime Shading Preset's lines (engine/shaders/edges.slang), owned by ViewPass: right after a View whose preset
 // draws outlines has drawn, one full-screen triangle over its area multiplies the Scene Target by the lines its own depth
-// shows. Drawing them before the next View keeps an inset's pixels and depth out of the View under it. Owned by the
-// main thread.
+// shows. A stencil test leaves out the pixels whose ground bit is set (ViewPass.GroundStencil), so terrain gets no line
+// while a mesh standing on it keeps its own. Drawing them before the next View keeps an inset's pixels and depth out of
+// the View under it. Owned by the main thread.
 internal sealed unsafe class ViewEdges : IDisposable
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/edges.slang", "edgesVertex", "edgesFragment");
@@ -97,10 +98,10 @@ internal sealed unsafe class ViewEdges : IDisposable
         }
     }
 
-    // Points the depth descriptor at the depth target's view. The GPU is idle.
+    // Points the depth descriptor at the depth target's depth-only view. The GPU is idle.
     public void Bind(VkImageView depth)
     {
-        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depth, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depth, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         var write = new VkWriteDescriptorSet { DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
     }
@@ -123,13 +124,15 @@ internal sealed unsafe class ViewEdges : IDisposable
         table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
-    // Between a View's last rendering scope and the next View's first: its depth to sampling, the lines over its area,
-    // then depth back to an attachment and the colour writes before whatever draws next.
+    // Between a View's last rendering scope and the next View's first: its depth and stencil to read-only, which lets
+    // the shader sample depth while the stencil test reads the ground bit, the lines over its area, then both back to an
+    // attachment and the colour writes before whatever draws next. The stencil attachment is depthView, every aspect.
     [HotPath]
-    public void Record(VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, int2 offset, int2 size, float near)
+    public void Record(
+        VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, VkImageView depthView, int2 offset, int2 size, float near)
     {
         ref var table = ref _device.PInvoke;
-        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 };
+        var range = new VkImageSubresourceRange { AspectMask = ViewPass.DepthAspects, LevelCount = 1, LayerCount = 1 };
         var written = new VkMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
@@ -141,10 +144,10 @@ internal sealed unsafe class ViewEdges : IDisposable
         {
             SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
-            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.DepthStencilAttachmentReadBit,
             OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
-            NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            NewLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
             Image = depth,
@@ -153,9 +156,20 @@ internal sealed unsafe class ViewEdges : IDisposable
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &written, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &toSampled };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
 
+        var stencil = new VkRenderingAttachmentInfo
+        {
+            ImageView = depthView,
+            ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
+            LoadOp = VkAttachmentLoadOp.Load,
+            StoreOp = VkAttachmentStoreOp.None,
+        };
         var rendering = new VkRenderingInfo
         {
-            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.X, target.Y) }, LayerCount = 1, ColorAttachmentCount = 1, ColorAttachments = color,
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.X, target.Y) },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            ColorAttachments = color,
+            StencilAttachment = &stencil,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipeline);
@@ -172,10 +186,10 @@ internal sealed unsafe class ViewEdges : IDisposable
 
         var toAttachment = new VkImageMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
-            OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            OldLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
             NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
@@ -186,7 +200,7 @@ internal sealed unsafe class ViewEdges : IDisposable
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
-    // A full-screen triangle that multiplies the Scene Target by what the fragment returns.
+    // A full-screen triangle that multiplies the Scene Target by what the fragment returns, where the ground bit is clear.
     private VkPipeline CreatePipeline(VkPipelineCache cache, VkFormat sceneFormat)
     {
         fixed (byte* vertex = "edgesVertex\0"u8)
@@ -203,6 +217,15 @@ internal sealed unsafe class ViewEdges : IDisposable
                 PolygonMode = VkPolygonMode.Fill, CullMode = VkCullModeFlags.None, FrontFace = VkFrontFace.CounterClockwise, LineWidth = 1,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            var skipGround = new VkStencilOpState
+            {
+                FailOp = VkStencilOp.Keep,
+                PassOp = VkStencilOp.Keep,
+                DepthFailOp = VkStencilOp.Keep,
+                CompareOp = VkCompareOp.Equal,
+                CompareMask = ViewPass.GroundStencil,
+            };
+            var depthState = new VkPipelineDepthStencilStateCreateInfo { StencilTestEnable = true, Front = skipGround, Back = skipGround };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 BlendEnable = true,
@@ -219,7 +242,7 @@ internal sealed unsafe class ViewEdges : IDisposable
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
-            var rendering = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = 1, ColorAttachmentFormats = &sceneFormat };
+            var rendering = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = 1, ColorAttachmentFormats = &sceneFormat, StencilAttachmentFormat = ViewPass.DepthFormat };
             var info = new VkGraphicsPipelineCreateInfo
             {
                 Next = &rendering,
@@ -230,6 +253,7 @@ internal sealed unsafe class ViewEdges : IDisposable
                 ViewportState = &viewport,
                 RasterizationState = &raster,
                 MultisampleState = &multisample,
+                DepthStencilState = &depthState,
                 ColorBlendState = &blend,
                 DynamicState = &dynamic,
                 Layout = _layout,

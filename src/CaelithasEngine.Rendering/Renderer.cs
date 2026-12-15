@@ -276,10 +276,13 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <remarks>Allocated only while a pass writes it; the final pass reads it with <see cref="GraphPass.UseIfWritten"/>.</remarks>
     public GraphResource UiTarget { get; }
 
-    /// <summary>The depth target: <c>D32_SFLOAT</c>, reversed-Z with an infinite far plane, cleared to 0 (infinitely far).</summary>
+    /// <summary>The depth target: <c>D32_SFLOAT_S8_UINT</c>, reversed-Z with an infinite far plane, cleared to 0 (infinitely far).</summary>
     /// <remarks>
     /// Allocated only while a pass uses it, as the Views pass does once there is a View. Nearer is greater: the near plane
     /// is 1 and depth is <c>near / distance</c>. Draw with <c>GREATER</c>; the sky draws at 0 with <c>GREATER_OR_EQUAL</c>.
+    /// Stencil bit 0 marks ground, which terrain sets and every other surface clears. A shader samples depth through
+    /// <see cref="GraphImages.SampledView"/>, the depth aspect alone; a copy names one aspect, such as
+    /// <see cref="Brutal.VulkanApi.VkImageAspectFlags.DepthBit"/>, while barriers name both.
     /// </remarks>
     public GraphResource DepthTarget { get; }
 

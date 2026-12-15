@@ -26,6 +26,7 @@ public sealed class GraphImages
 {
     private VkImage[] _images = [];
     private VkImageView[] _views = [];
+    private VkImageView[] _sampledViews = [];
     private int3[] _sizes = [];
     private VkImageAspectFlags[] _aspects = [];
 
@@ -37,6 +38,7 @@ public sealed class GraphImages
     {
         Array.Resize(ref _images, count);
         Array.Resize(ref _views, count);
+        Array.Resize(ref _sampledViews, count);
         Array.Resize(ref _sizes, count);
         Array.Resize(ref _aspects, count);
     }
@@ -53,13 +55,15 @@ public sealed class GraphImages
     /// <summary>Binds an image of any depth, its view, its extent and its aspect to <paramref name="resource"/>.</summary>
     /// <param name="resource">The graph's resource.</param>
     /// <param name="image">The image.</param>
-    /// <param name="view">Its view: 2D, or 3D when the extent's depth is above 1.</param>
+    /// <param name="view">Its view, every aspect: 2D, or 3D when the extent's depth is above 1.</param>
     /// <param name="extent">Its width, height and depth in texels.</param>
     /// <param name="aspect">Its aspect: <see cref="VkImageAspectFlags.ColorBit"/> unless it is a depth target.</param>
-    public void Bind(GraphResource resource, VkImage image, VkImageView view, int3 extent, VkImageAspectFlags aspect)
+    /// <param name="sampledView">The view a shader samples, when it differs from <paramref name="view"/>: the depth aspect alone of a depth-stencil target.</param>
+    public void Bind(GraphResource resource, VkImage image, VkImageView view, int3 extent, VkImageAspectFlags aspect, VkImageView sampledView = default)
     {
         _images[resource.Index] = image;
         _views[resource.Index] = view;
+        _sampledViews[resource.Index] = sampledView.IsNull() ? view : sampledView;
         _sizes[resource.Index] = extent;
         _aspects[resource.Index] = aspect;
     }
@@ -70,7 +74,10 @@ public sealed class GraphImages
     /// <summary>The view bound to <paramref name="resource"/>: 2D, or 3D for a 3D target.</summary>
     public VkImageView View(GraphResource resource) => _views[resource.Index];
 
-    /// <summary>The aspect of the image bound to <paramref name="resource"/>, as its barriers and copies name it.</summary>
+    /// <summary>The view a shader samples <paramref name="resource"/> through: its depth aspect alone for a depth-stencil target, else <see cref="View"/>.</summary>
+    public VkImageView SampledView(GraphResource resource) => _sampledViews[resource.Index];
+
+    /// <summary>The aspects of the image bound to <paramref name="resource"/>, as its barriers name them; a copy names one aspect.</summary>
     public VkImageAspectFlags Aspect(GraphResource resource) => _aspects[resource.Index];
 
     /// <summary>The width and height of the image bound to <paramref name="resource"/>, in pixels.</summary>

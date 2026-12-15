@@ -51,7 +51,7 @@ internal sealed unsafe partial class ViewPass
         {
             // Level 0 reads the depth target, each next level the one before.
             infos[0] = level == 0
-                ? new VkDescriptorImageInfo { ImageView = images.View(_depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal }
+                ? new VkDescriptorImageInfo { ImageView = images.SampledView(_depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal }
                 : new VkDescriptorImageInfo { ImageView = _pyramidLevels[level - 1], ImageLayout = VkImageLayout.General };
             infos[1] = new VkDescriptorImageInfo { ImageView = _pyramidLevels[level], ImageLayout = VkImageLayout.General };
             writes[0] = new VkWriteDescriptorSet { DstSet = _hizSets[level], DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = &infos[0] };
@@ -62,7 +62,7 @@ internal sealed unsafe partial class ViewPass
         infos[0] = new VkDescriptorImageInfo { ImageView = _pyramidView, ImageLayout = VkImageLayout.General };
         writes[0] = new VkWriteDescriptorSet { DstSet = _cullSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = &infos[0] };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, writes, 0, null);
-        _edges!.Bind(images.View(_depth));
+        _edges!.Bind(images.SampledView(_depth));
     }
 
     // Between a View's rendering scopes: its solid depth so far into the pyramid, over its area.
@@ -71,7 +71,8 @@ internal sealed unsafe partial class ViewPass
     {
         ref var table = ref _device.PInvoke;
 
-        // The depth writes to sampling; the pyramid's last readers (an earlier cull) and writers before this build.
+        // The depth writes to sampling; the pyramid's last readers (an earlier cull) and writers before this build. A
+        // layout covers both aspects of the depth target; the stencil keeps its ground bits through the round trip.
         var images = stackalloc VkImageMemoryBarrier2[2];
         images[0] = new VkImageMemoryBarrier2
         {
@@ -84,7 +85,7 @@ internal sealed unsafe partial class ViewPass
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
             Image = depth,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 },
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
         };
         images[1] = new VkImageMemoryBarrier2
         {
@@ -167,7 +168,7 @@ internal sealed unsafe partial class ViewPass
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
             Image = depth,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 },
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
         };
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &color, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &image };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);

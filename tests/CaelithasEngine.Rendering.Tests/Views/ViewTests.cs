@@ -872,7 +872,7 @@ public sealed unsafe class ViewTests : IDisposable
             ref var table = ref pass.Device!.PInvoke;
             var region = new VkBufferImageCopy
             {
-                ImageSubresource = new VkImageSubresourceLayers { AspectMask = pass.Images.Aspect(depth), LayerCount = 1 },
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, LayerCount = 1 },
                 ImageExtent = new VkExtent3D(readback._size.X, readback._size.Y, 1),
             };
             table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, pass.Images.Image(depth), VkImageLayout.TransferSrcOptimal, readback._buffer, 1, &region);

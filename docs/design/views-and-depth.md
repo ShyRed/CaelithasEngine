@@ -10,7 +10,7 @@ A **View** is one **Camera** rendering into one target. The camera stands at a U
 | --- | --- | --- |
 | Camera | Universe Position + `doubleQuat`, glTF axes (looks down −Z, +Y up), vertical field of view, near 0.1 m | Assets are glTF; no far plane to tune |
 | Transforms | Draw origin − camera in double, in the camera frame's axes, sent as a hi/lo float pair; rotation-only view matrix applied on the GPU last | 2.5e-3 px at 4K from 0.1 m to 1 AU, up to 4 km from a mesh's origin (slice 1a) |
-| Depth | One `D32_SFLOAT` target, reversed-Z, infinite far, clear 0, `GREATER`, depth clamp off | Constant relative precision; no order swaps at 1e-6 from 0.2 m to 2e11 m |
+| Depth | One `D32_SFLOAT_S8_UINT` target, reversed-Z, infinite far, clear 0, `GREATER`, depth clamp off; stencil bit 0 marks ground | Constant relative precision; no order swaps at 1e-6 from 0.2 m to 2e11 m |
 | Sky | Without an Atmosphere, a flat colour drawn last at clip z = 0, w = 1, `GREATER_OR_EQUAL`, writes off; with one, the `sky` pass composites sky and aerial perspective over every View | Covers exactly the pixels left at the clear value |
 | Per-draw data | 32-byte instance records in one pool and a per-View group transform, read by instance through a 32-byte push block of device addresses; per-View constants in a per-frame-slot ring | One indirect draw per View; no descriptor set per draw |
 | Sharing | One Views pass, one Scene Target and one depth target; each View sets its viewport | Splitscreen without extra targets or passes |
@@ -38,9 +38,9 @@ Instances are stored relative to their **Instance Group**'s origin, a Zone's or 
 
 ## Depth
 
-One range: reversed-Z, `D32_SFLOAT`, infinite far, clear 0, `GREATER`, no depth clamp; shadows will match. The projection is `clip = (f/a · x, −f · y, n, −z)`: depth is `n / distance`, 1 at the near plane and 0 at infinity, and points nearer than `n` fall outside the clip volume. The y flip is in the matrix, so counter-clockwise faces stay front faces. Sky and stars draw last at clip z = 0, `GREATER_OR_EQUAL`, writes off; plain `GREATER` drew none of them. A `gl_FragDepth` write loses early-Z unless declared `depth_unchanged` or `depth_less`. Measured in [slice 1a](../plans/m2-slices.md#1a-spike-precision-budget).
+One range: reversed-Z, `D32_SFLOAT` depth (with an 8-bit stencil plane since the Anime lines left ground out, [shading-presets.md](shading-presets.md#outlines)), infinite far, clear 0, `GREATER`, no depth clamp; shadows will match. The projection is `clip = (f/a · x, −f · y, n, −z)`: depth is `n / distance`, 1 at the near plane and 0 at infinity, and points nearer than `n` fall outside the clip volume. The y flip is in the matrix, so counter-clockwise faces stay front faces. Sky and stars draw last at clip z = 0, `GREATER_OR_EQUAL`, writes off; plain `GREATER` drew none of them. A `gl_FragDepth` write loses early-Z unless declared `depth_unchanged` or `depth_less`. Measured in [slice 1a](../plans/m2-slices.md#1a-spike-precision-budget).
 
-The graph has two depth uses: `DepthWrite` (clear, test, write) and `DepthTest` (load, test, may write), both in the early and late fragment test stages, `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`. Depth targets also carry `SAMPLED` usage, so a pass may read its own depth between its draws. Barriers and copies name each target's aspect, depth or colour, from its format. The depth target is allocated only while a pass uses it.
+The graph has two depth uses: `DepthWrite` (clear, test, write) and `DepthTest` (load, test, may write), both in the early and late fragment test stages, `DEPTH_STENCIL_ATTACHMENT_OPTIMAL`. Depth targets also carry `SAMPLED` usage, so a pass may read its own depth between its draws. Barriers name each target's aspects from its format: colour, or depth and stencil for the depth target. A copy names one aspect, and a shader samples depth through `GraphImages.SampledView`, the depth aspect alone. The depth target is allocated only while a pass uses it.
 
 ## The mesh path
 

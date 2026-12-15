@@ -5,6 +5,7 @@ using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
 using System.Collections.Immutable;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
@@ -712,11 +713,16 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 LineWidth = 1,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            // The fill sets the ground bit where it wins, so the Anime lines skip it (ViewPass.GroundStencil).
+            var stencil = (RenderTargets.AspectOf(depthFormat) & VkImageAspectFlags.StencilBit) != 0;
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
                 DepthWriteEnable = !wire,
                 DepthCompareOp = wire ? VkCompareOp.GreaterOrEqual : VkCompareOp.Greater,
+                StencilTestEnable = stencil && !wire,
+                Front = ViewPass.StencilWrite(ground: true),
+                Back = ViewPass.StencilWrite(ground: true),
             };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
@@ -733,6 +739,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 ColorAttachmentCount = 1,
                 ColorAttachmentFormats = &colorFormat,
                 DepthAttachmentFormat = depthFormat,
+                StencilAttachmentFormat = stencil ? depthFormat : VkFormat.Undefined,
             };
             var info = new VkGraphicsPipelineCreateInfo
             {

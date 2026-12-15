@@ -13,7 +13,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 | Shading | Clustered forward, depth pre-pass | Presets, MSAA, transparency and VR stay simple |
 | Frame | Render graph, built rarely, zero-allocation recording | Barriers from declarations, GPU timing |
 | Culling | Compute frustum, two-pass Hi-Z, indirect-count draws; meshlets later | Works on every GPU |
-| Depth | Reverse-Z, D32_SFLOAT, infinite far, near 0.1 m | Range from hand to horizon |
+| Depth | Reverse-Z, D32_SFLOAT (S8 stencil beside it), infinite far, near 0.1 m | Range from hand to horizon |
 | Detail Levels | Screen size, dithered fade band, Impostors to the horizon | No pop, no tuning, no state |
 | Presets | Slang interfaces, one permutation per Shading Preset | No per-pixel branching |
 | Textures | KTX2 BC7 + zstd, mip streaming | All desktop GPUs have BC |

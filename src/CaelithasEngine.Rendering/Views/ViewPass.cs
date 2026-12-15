@@ -111,7 +111,17 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     public static readonly ShaderRequest HiZShader = new("engine/shaders/hiz.slang", "reduce");
 
-    public const VkFormat DepthFormat = VkFormat.D32SFloat;
+    // Reversed-Z float depth and a stencil plane for the ground bit. Every Vulkan device draws into D24S8 or D32S8, and
+    // AMD's lack D24S8.
+    public const VkFormat DepthFormat = VkFormat.D32SFloatS8UInt;
+
+    // The depth target's stencil bit that marks ground. Terrain sets it where it wins the depth test and every other
+    // surface clears it there, so the bit belongs to whatever a pixel shows, whatever order they drew in. The Anime
+    // lines (ViewEdges) skip pixels that have it.
+    internal const int GroundStencil = 1;
+
+    // The aspects a barrier or a clear of the whole depth target names: depth and stencil.
+    internal static readonly VkImageAspectFlags DepthAspects = RenderTargets.AspectOf(DepthFormat);
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
@@ -168,9 +178,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         var formatProperties = default(VkFormatProperties);
         gpu.Physical.PInvoke.vkGetPhysicalDeviceFormatProperties.Invoke(gpu.Physical.Handle, DepthFormat, &formatProperties);
-        if ((formatProperties.OptimalTilingFeatures & VkFormatFeatureFlags.DepthStencilAttachmentBit) == 0)
+        // Drawing into it is all Vulkan requires of a depth-stencil format; the Hi-Z build, the lines and glare also sample it.
+        var needed = VkFormatFeatureFlags.DepthStencilAttachmentBit | VkFormatFeatureFlags.SampledImageBit;
+        if ((formatProperties.OptimalTilingFeatures & needed) != needed)
         {
-            throw new NotSupportedException($"{gpu.Info.Name} can't draw into a {DepthFormat} depth target, which the Views pass needs.");
+            throw new NotSupportedException($"{gpu.Info.Name} can't draw into and sample a {DepthFormat} depth target, which the Views pass needs.");
         }
 
         _gpu = gpu;
@@ -421,8 +433,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
             StoreOp = VkAttachmentStoreOp.Store,
         };
         depth.ClearValue.DepthStencil.Depth = 0f;
+        var stencil = depth;
 
-        var target = new ViewTarget(pass.Images.Size(_scene), pass.Images.Image(_depth), &color, &depth);
+        var target = new ViewTarget(pass.Images.Size(_scene), pass.Images.Image(_depth), &color, &depth, &stencil);
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
@@ -446,7 +459,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             // The first scope cleared the whole depth target for the first View; a later one may overlap it, so it
             // starts from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
-            var clear = new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit };
+            var clear = new VkClearAttachment { AspectMask = DepthAspects };
             clear.ClearValue.DepthStencil.Depth = 0f;
             var rect = new VkClearRect { Rect = Scissor(offset, size), LayerCount = 1 };
             table.vkCmdClearAttachments.Invoke(commands, 1, &clear, 1, &rect);
@@ -526,7 +539,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         // The preset's lines from this View's own depth, before a later View draws over part of its area.
         if (view.ShadingPreset.Outlines)
         {
-            _edges!.Record(commands, target.Color, target.Size, target.Depth, offset, size, (float)view.Camera.Near);
+            _edges!.Record(commands, target.Color, target.Size, target.Depth, target.StencilAttachment->ImageView, offset, size, (float)view.Camera.Near);
         }
 
         marks?.Mark(commands, slot, ViewStep.End);
@@ -545,9 +558,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
             ColorAttachmentCount = 1,
             ColorAttachments = target.Color,
             DepthAttachment = target.DepthAttachment,
+            StencilAttachment = target.StencilAttachment,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
         target.DepthAttachment->LoadOp = VkAttachmentLoadOp.Load;
+        target.StencilAttachment->LoadOp = VkAttachmentLoadOp.Load;
         var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MinDepth = 0, MaxDepth = 1 };
         var scissor = Scissor(offset, size);
         table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
@@ -717,12 +732,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
 
-            // Reversed-Z: nearer is greater. The sky tests at z = 0 against the clear value and writes nothing.
+            // Reversed-Z: nearer is greater. The sky tests at z = 0 against the clear value and writes nothing. Meshes and
+            // their hulls clear the ground bit where they win.
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
                 DepthWriteEnable = !sky,
                 DepthCompareOp = sky ? VkCompareOp.GreaterOrEqual : VkCompareOp.Greater,
+                StencilTestEnable = !sky,
+                Front = StencilWrite(ground: false),
+                Back = StencilWrite(ground: false),
             };
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
@@ -740,6 +759,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 ColorAttachmentCount = 1,
                 ColorAttachmentFormats = &colorFormat,
                 DepthAttachmentFormat = DepthFormat,
+                StencilAttachmentFormat = DepthFormat,
             };
             var info = new VkGraphicsPipelineCreateInfo
             {
@@ -761,6 +781,18 @@ internal sealed unsafe partial class ViewPass : IDisposable
             return pipeline;
         }
     }
+
+    // The stencil state of a pipeline that writes a View's depth: it always passes, and where the fragment wins the depth
+    // test it sets the ground bit for ground and clears it for anything else.
+    internal static VkStencilOpState StencilWrite(bool ground) => new()
+    {
+        FailOp = VkStencilOp.Keep,
+        PassOp = VkStencilOp.Replace,
+        DepthFailOp = VkStencilOp.Keep,
+        CompareOp = VkCompareOp.Always,
+        WriteMask = GroundStencil,
+        Reference = ground ? GroundStencil : 0,
+    };
 
     // What a pipeline draws: the sky fill, a mesh's surface, or its outline's inverted hull.
     private enum DrawnAs
@@ -790,13 +822,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
     }
 
     // What every View of the pass draws into: the target's size, the depth image, and the attachments its scopes begin
-    // with, whose depth load turns from clear to load after the first.
-    private readonly struct ViewTarget(int2 size, VkImage depth, VkRenderingAttachmentInfo* color, VkRenderingAttachmentInfo* depthAttachment)
+    // with, whose depth and stencil loads turn from clear to load after the first. Both name the depth target's view.
+    private readonly struct ViewTarget(
+        int2 size, VkImage depth, VkRenderingAttachmentInfo* color, VkRenderingAttachmentInfo* depthAttachment, VkRenderingAttachmentInfo* stencilAttachment)
     {
         public readonly int2 Size = size;
         public readonly VkImage Depth = depth;
         public readonly VkRenderingAttachmentInfo* Color = color;
         public readonly VkRenderingAttachmentInfo* DepthAttachment = depthAttachment;
+        public readonly VkRenderingAttachmentInfo* StencilAttachment = stencilAttachment;
     }
 
     // mesh.slang's push constants, cbuffer Draw: device addresses. Materials and Dfg are both the material table's.
