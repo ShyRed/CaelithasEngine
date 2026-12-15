@@ -43,7 +43,7 @@ Scope: M3 sun shadows for a dense forest on a planet-scale Surface: cascade fitt
 ## 4. Foliage casters
 
 **Findings**
-- [S] The Horizon Zero Dawn GDC 2018 talk covers vegetation shadow casting and manipulates casters by camera distance. A search summary says a separate cheaper non-masked, non-animated caster mesh serves the near cascades, with blending between cascades. The PDF (over 10 MB) could not be fetched. https://media.gdcvault.com/gdc2018/presentations/gilbert_sanders_between_tech_and.pdf
+- [V] The Horizon Zero Dawn GDC 2018 talk gives vegetation separate depth-only caster meshes, an alpha-tested one and a cheaper solid one, with a crossfade between cascades. Slice 20 read the PDF: [forest-shadows-sources.md](forest-shadows-sources.md) section 3. https://media.gdcvault.com/gdc2018/presentations/gilbert_sanders_between_tech_and.pdf
 - [S] A blog calls alpha-tested foliage the second-costliest shadow problem: each cascade repeats the alpha test. It lists distance-field shadows, half-resolution foliage slices and capsules. Its figures are unverified. https://app.cinevva.com/blog/2026-05-11-foliage-overdraw
 - [V] Unreal's virtual shadow maps: Nanite always renders into them; non-Nanite foliage is the main cost. Beyond Dynamic Shadow Distance, non-Nanite casters fall back to distance-field shadows. Wind (WPO) invalidates cached pages. https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine
 - [V] Virtual shadow maps need 64-bit image atomics (`VK_KHR_shader_atomic_int64`) and a 16K map per clip level. Same URL. Too heavy for lavapipe and mid GPUs.
@@ -60,7 +60,7 @@ Scope: M3 sun shadows for a dense forest on a planet-scale Surface: cascade fitt
 **Findings**
 - [A] Sun direction moves slowly on a planet, so a far cascade's contents change only when the snapped origin steps or the sun turns.
 - [V] Unreal caches pages and invalidates them on light motion or moving casters. Same Unreal URL.
-- [S] Guerrilla's talk reportedly uses shadow caching with a wind cut-off distance (see the blog above).
+- Withdrawn: the claim that Guerrilla's talk uses shadow caching with a wind cut-off distance. The slides do not show it ([forest-shadows-sources.md](forest-shadows-sources.md) section 3).
 
 **For us**
 - [A] Redraw policy: cascades 0 and 1 every Frame. Cascades 2 and 3 alternate Frames, and redraw only when the snapped centre moves at least 1/8 of the cascade or the sun turns more than about 0.05 degrees. Cascade 3 holds only Impostor proxies and Surface Chunk meshes.
