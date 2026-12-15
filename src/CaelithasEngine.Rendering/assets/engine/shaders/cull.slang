@@ -15,8 +15,9 @@
 // What the cull tests (CullMode). Early: frustum and Detail Level for solid instances that were visible last Frame,
 // with no occlusion test, so nothing needs last Frame's transforms. Late: every solid instance against the pyramid of
 // the early draws; it rewrites each one's visibility bit and draws those visible now that early did not. Foliage:
-// alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. A shadow cascade's
-// mode comes later.
+// alpha-tested and animated instances against the pyramid of every solid draw; they never feed it. The Impostor needs
+// no mode of its own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. A shadow
+// cascade's mode comes later.
 static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 static const uint ModeFoliage = 2;
@@ -69,7 +70,8 @@ struct Pick
 };
 
 // The Detail Level an instance draws in, or -1 when it draws in none: outside the frustum, or smaller on screen than
-// its mesh's last level's switch height. Inside the band above a switch it also draws in the next level, if any.
+// its mesh's last level's switch height with no Impostor to draw, which is the level past the mesh levels. Inside the
+// band above a switch it also draws in the next level, if any, the Impostor too.
 Pick pick(Instance instance, MeshRow mesh, GroupView group)
 {
     float4 q = unpackRotation(instance.rotation);
@@ -116,6 +118,12 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group)
 
             return result;
         }
+    }
+
+    // Smaller than the last mesh level's switch: a mesh with an Impostor draws it, at any size, as the level past them.
+    if (mesh.info.w != 0)
+    {
+        result.level = int(levels);
     }
 
     return result;
@@ -216,16 +224,31 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
 
         if (draws)
         {
+            // A mesh level has a command per Submesh; the Impostor, past them, has one.
             uint submeshes = mesh.info.z;
-            uint command = mesh.info.x + (uint(picked.level) * submeshes);
-            bool fades = picked.fade != 0 && uint(picked.level) + 1 < mesh.info.y;
+            uint meshLevels = mesh.info.y;
+            uint level = uint(picked.level);
+            uint impostor = mesh.info.x + (meshLevels * submeshes);
+            if (level == meshLevels)
+            {
+                append(impostor, slot, slice.group, 0u);
+                continue;
+            }
+
+            uint command = mesh.info.x + (level * submeshes);
+            bool fades = picked.fade != 0 && level + 1 < meshLevels + (mesh.info.w != 0 ? 1u : 0u);
             for (uint submesh = 0; submesh < submeshes; submesh++)
             {
                 append(command + submesh, slot, slice.group, picked.fade);
-                if (fades)
+                if (fades && level + 1 < meshLevels)
                 {
                     append(command + submeshes + submesh, slot, slice.group, picked.fade | FadeCoarser);
                 }
+            }
+
+            if (fades && level + 1 == meshLevels)
+            {
+                append(impostor, slot, slice.group, picked.fade | FadeCoarser);
             }
         }
     }

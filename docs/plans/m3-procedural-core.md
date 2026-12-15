@@ -109,7 +109,7 @@ Where research shows a better approach than a design doc, the slice named here u
   - `mesh.slang` and the shading files: 14 to 17 and 21, in order;
   - `terrain.slang` and `TerrainDraw`: 13, 16 and 21, never at once;
   - `output.slang` and the exposure pass: 15 and 22;
-  - the cull shader: 12, 18, 19 and 20 each add a mode.
+  - the cull shader: 12, 19 and 20 each add a mode; 18 added none, as the Impostor is the level past a mesh's in every mode.
 - The spikes' and slices' local GPU runs share one machine and take turns.
 
 **Slice details:**

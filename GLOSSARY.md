@@ -142,6 +142,14 @@ _Avoid_: quality level, LOD (in prose; fine in code)
 A cheap stand-in that looks like content from far away, rendered from views captured ahead of time.
 _Avoid_: fake, billboard (a billboard is one kind of Impostor)
 
+**Impostor Atlas**:
+The texture pair an Impostor draws from: a grid of frames, each the content seen from one direction, with albedo and coverage in one texture and normal and depth in the other. Baked on the GPU on first use and kept in the Asset Cache.
+_Avoid_: impostor texture, sprite sheet
+
+**Impostor Frame**:
+One view in an Impostor Atlas, a whole cell of its grid; a drawn Impostor blends the three Impostor Frames around the view direction. Plain "frame" is fine inside Impostor code and docs, where no Frame is meant.
+_Avoid_: view (in prose), tile, sprite
+
 **Mesh Bundle**:
 What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab

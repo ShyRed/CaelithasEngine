@@ -106,7 +106,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly VkPipelineLayout _layout;
     // Per preset, vertex kind and fragment shader, preset * 6 + kind * 3 + shader (MeshShading): a bucket's pipeline
     // in its preset's six is bucket / 2.
-    private readonly VkPipeline[] _meshPipelines = new VkPipeline[ShadingPreset.All.Length * Buckets / 2];
+    private readonly VkPipeline[] _meshPipelines = new VkPipeline[ShadingPreset.All.Length * MeshBuckets / 2];
     // Per preset with outlines, vertex kind and solid or faded, preset * 4 + kind * 2 + faded; none for the rest.
     private readonly VkPipeline[] _outlinePipelines = new VkPipeline[ShadingPreset.All.Length * 4];
     private readonly VkPipeline _skyPipeline;
@@ -131,7 +131,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     public ViewPass(
         GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
-        MaterialTable materials)
+        MaterialTable materials, ImpostorParts impostors)
     {
         foreach (var shader in shaders)
         {
@@ -197,6 +197,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _edges = new ViewEdges(gpu, edgeShader, cache, sceneFormat);
             CreateCull(cullShader, compactShader, cache);
             CreateHiZ(hizShader, cache);
+            CreateImpostors(impostors, cache);
         }
         catch
         {
@@ -296,6 +297,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         _content.Terrain?.Prepare(target);
+        _baker!.Update();
     }
 
     // A mesh drawn this Frame: its glTF materials made Materials once it is resident, and each Material's record and
@@ -318,6 +320,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             _materials.Use(material, _frame);
         }
+
+        if (mesh.Impostor is { } impostor)
+        {
+            _baker!.Want(mesh);
+            if (impostor.Material is { } atlas)
+            {
+                _materials.Use(atlas, _frame);
+            }
+        }
     }
 
     public void Dispose()
@@ -328,6 +339,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _disposed = true;
+        DisposeImpostors();
         DisposeHiZ();
         DisposeCull();
         _edges?.Dispose();
@@ -524,9 +536,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
         table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
-        var first = preset.Index * (Buckets / 2);
+        var first = preset.Index * (MeshBuckets / 2);
         var bound = -1;
-        for (var b = 0; b < Buckets; b++)
+        for (var b = 0; b < MeshBuckets; b++)
         {
             var bucketCommands = _bucketCommands[b];
             if (bucketCommands == 0)
@@ -544,13 +556,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
             DrawBucket(commands, draw, b, work, compact, count, materials);
         }
 
+        DrawImpostors(commands, slot, view, draw, phase, preset);
         if (!preset.Outlines)
         {
             return;
         }
 
+        // An Impostor gets no outline: its card has no hull. The mesh pipelines' set goes back for the hulls.
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 1, &set, 0, null);
         bound = -1;
-        for (var b = 0; b < Buckets; b++)
+        for (var b = 0; b < MeshBuckets; b++)
         {
             // bucket = kind * 6 + shading * 2 + doubleSided
             var shading = (MeshShading)(b / 2 % 3);

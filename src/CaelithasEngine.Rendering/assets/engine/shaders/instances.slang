@@ -43,8 +43,9 @@ struct MeshRow
 {
     float4 sphere;       // xyz: centre, w: radius, in the mesh's axes, around every Detail Level
     float4 switchHeight; // level i draws while the sphere's height on screen, as a fraction of the screen's, is at least this
-    uint4 info;          // x: its first draw command, one per Detail Level and Submesh, level by level; y: its Detail
-                         // Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more
+    uint4 info;          // x: its first draw command, one per Detail Level and Submesh, level by level, then one for
+                         // its Impostor; y: its mesh Detail Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more;
+                         // w: its Impostor's word (impostor-frames.slang), 0 while it has none ready
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

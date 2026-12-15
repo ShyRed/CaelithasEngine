@@ -1,6 +1,6 @@
 # Procedural content: Scatter, Detail Levels, trees and materials
 
-Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), trees built (M3 slice 7), bushes and grass built (M3 slice 8), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
+Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), Impostors baked and drawn (M3 slice 18), trees built (M3 slice 7), bushes and grass built (M3 slice 8), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
 
 How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce rocks and materials.
 
@@ -44,7 +44,7 @@ The contract every mesh Generator honours:
 
 - A mesh Generator returns a **Mesh Bundle** (`MeshBundle`): four levels in the Cooked Mesh layout (one GPU path with imported meshes) in one bound, with an `ImpostorRequest` and a `PhysicsDescription`. Levels share a skeleton or SDF so silhouettes agree, and simplify from Level 0, so errors do not add up. Recipe budgets (`DetailBudgets`) beat the error bound.
 - A **low-poly variant** (`DetailBudgets.LowPoly`) moves budgets down one level and flat-shades.
-- Hand-off: `ImpostorRequest.For` holds spike 1a's defaults; Level 3 hands over at about 100 px tall at 1080p. The renderer bakes it on the GPU on first use and stores the atlas in the Asset Cache keyed by the bundle hash ([rendering.md](rendering.md), [assets.md](assets.md)). Missing impostors fall back to Level 3.
+- Hand-off: `ImpostorRequest.For` holds spike 1a's defaults; Level 3 hands over at about 100 px tall at 1080p. The renderer bakes it on the GPU on first use from Level 0 and stores the atlas in the Asset Cache keyed by the bake's inputs ([impostors.md](impostors.md), [assets.md](assets.md)); `Renderer.CreateMesh(MeshBundle, …)` puts a bundle on the GPU. Missing impostors fall back to Level 3.
 - Dithered cross-fade between levels is the renderer's job; the Generator only guarantees overlap-safe bounds.
 
 **Impostor spike result (M3 slice 1a):** hemi-octahedral 12x12 at 2048 px; two BC7 textures (albedo with coverage, normal with depth; 10.67 MiB); 3 views blended, each with one parallax step, and no pixel depth; Level 3 hands over at about 100 px tall at 1080p; 100k cost 0.31 ms at 1440p ([impostors.md](../research/impostors.md#6-results-slice-1a)).
