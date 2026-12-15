@@ -57,7 +57,7 @@ Each View's constants carry every cascade as its receivers read it: rows from th
 - **Filter:** hardware-compare PCF with Castaño's weights, through MJP's Shadows sample (MIT; `notices/MJP-Shadows-LICENSE.txt`): 1, 4 or 9 bilinear taps.
 - **Bias:** the receiver moves 1.5 texels of the cascade along its geometric normal and half a texel towards the sun. Casters add a hardware slope bias. A constant hardware bias would scale with depth's magnitude in D32_SFLOAT (Vulkan's depth bias for float formats).
 - **Presets:** the visibility goes through the Shading Preset's `shadow` hook. Photoreal passes it through; Anime makes it a hard step ([shading-presets.md](shading-presets.md)).
-- **Terrain:** both terrain fragment shaders scale the sun's direct light by it, without the preset's hook. Terrain is not shaded by the preset until slice 16 ([shading-presets.md](shading-presets.md)), so under Anime the ground's shadows stay soft.
+- **Terrain:** both terrain fragment shaders pass it, times the textured ground's terminator, to the preset through `lightSurface` since slice 16, so under Anime the ground's shadows take the same hard step as meshes ([terrain-materials.md](terrain-materials.md#normals-and-lighting)).
 
 ## Deferred
 

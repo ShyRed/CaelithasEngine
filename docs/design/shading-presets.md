@@ -24,7 +24,7 @@ How a View changes art style without touching a material. [rendering.md](renderi
 
 The sky fill comes from Photoreal's module. `terrain.slang` declares the same extern model, and `TerrainDraw.Shaders` holds one request per preset too: each preset gets the stand-in and the textured ground pipelines, chosen by the View's preset when its terrain draws ([terrain-materials.md](terrain-materials.md#normals-and-lighting)). The ground gets no hull: the lines alone outline it.
 
-Every lit draw (mesh, Impostor, terrain) calls one `lightSurface<ShadingModel>(s, toLight, light, visibility, dfg)` in `shading.slang`: the light sample through the model's `shadow`, then `shade` plus `ambient`. Only the visibility differs by caller: 1 for meshes and Impostors, a smooth terminator on the ground's own normal for textured terrain. Shadow maps and sky ambient change that one function.
+Every lit draw (mesh, Impostor, terrain) calls one `lightSurface<ShadingModel>(s, toLight, light, visibility, dfg)` in `shading.slang`: the light sample through the model's `shadow`, then `shade` plus `ambient`. Each caller passes the sun's visibility from the shadow maps (`sunLight` in `shadows.slang`, at its own surface point and geometric normal); textured terrain multiplies in a smooth terminator on the ground's own normal. The model's `shadow` then shapes it, so Anime's hard step reaches meshes, Impostors and terrain alike. Sky ambient changes that one function.
 
 ## Photoreal
 

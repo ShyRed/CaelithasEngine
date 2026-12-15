@@ -32,7 +32,7 @@ Each plane `a` takes `(s · T[b], −T[c])`, with `(a, b, c)` cyclic and `s` the
 
 ## Normals and lighting
 
-Per plane, the layer's normal map (BC5, OpenGL style) is whiteout-blended with the ground's normal in that plane's frame: the map's xy plus the ground's in-plane components, the map's z times the ground's component along the plane's axis. That is then turned back to body axes and weighted. Snow and the sea floor keep the ground's normal. The ground then goes to the View's `ShadingModel` as a dielectric `SurfaceData` with the layers' roughness and occlusion, lit like a mesh, with a smooth terminator on the ground's own normal as the light's visibility. The stand-in colours are lit the same way, fully rough. Both write `stored(light)`. Neither pipeline discards or writes depth, so terrain keeps early depth.
+Per plane, the layer's normal map (BC5, OpenGL style) is whiteout-blended with the ground's normal in that plane's frame: the map's xy plus the ground's in-plane components, the map's z times the ground's component along the plane's axis. That is then turned back to body axes and weighted. Snow and the sea floor keep the ground's normal. The ground then goes to the View's `ShadingModel` as a dielectric `SurfaceData` with the layers' roughness and occlusion, lit like a mesh through `lightSurface`: the light's visibility is the sun's shadow maps' (slice 20) times a smooth terminator on the ground's own normal, shaped by the preset's `shadow`, so Anime's hard step reaches the ground. The stand-in colours are lit the same way, fully rough, with the shadow maps' visibility alone. Both write `stored(light)`. Neither pipeline discards or writes depth, so terrain keeps early depth.
 
 ## Parallax on terrain
 
