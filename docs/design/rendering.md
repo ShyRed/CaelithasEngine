@@ -31,9 +31,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 
 ### Vulkan baseline and device
 
-Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, shader objects, HDR colour spaces, fragment shading rate, a transfer queue.
-
-Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound, non-uniform sampled-image indexing), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `shaderInt64` (the GPU Scatter's hash), `shaderDemoteToHelperInvocation` (what `discard` compiles to; every 1.3 device has it), `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
+Vulkan 1.3 with dynamic rendering, synchronization2, buffer device addresses, descriptor indexing and indirect-count draws is required; mesh shaders, ray query and the rest are optional, each with a fallback. The full lists: [device-and-swapchain.md](device-and-swapchain.md#device).
 
 Device choice: discrete GPU with the most device-local memory, overridable; in VR the OpenXR runtime chooses. VMA keeps allocations under 90% of the memory budget. Details, and BRUTAL's bindings (they cover 1.4 and mesh shaders): [device-and-swapchain.md](device-and-swapchain.md).
 
@@ -75,7 +73,7 @@ The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; 
 
 ### Scatter rendering
 
-Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) come from the GPU Scatter: a compute pass per Node from the same integer hash and the CPU Surface Chunks' heights, appending into the instance pool; they never feed gameplay. Grass keeps clear of the CPU layers' instances, and a parity probe checks GPU against CPU ([procedural-content.md](procedural-content.md#gpu-scatter)). Wind phase is a per-instance position hash. Grass instances are Clumps whose levels are blades of 7, 5 and 4 vertices, then an opaque spiked card ([procedural-content.md](procedural-content.md#grass)).
+Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) come from the GPU Scatter: a compute pass per Node from the same integer hash and the CPU Surface Chunks' heights, appending into the instance pool, clear of the CPU layers' instances; they never feed gameplay ([procedural-content.md](procedural-content.md#gpu-scatter), [Grass](procedural-content.md#grass)). Wind phase is a per-instance position hash.
 
 ### Materials
 

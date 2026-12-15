@@ -2,7 +2,7 @@
 
 Status: built (M1 slice 5); a Frame clears the main window until the render graph (slice 7) draws it · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Devices`, `CaelithasEngine.Rendering.Swapchains`)
 
-How the renderer picks a GPU, opens the main window and presents into its swapchain without stalls, allocations or validation errors. Split out of [rendering.md](rendering.md#vulkan-baseline-and-device), which keeps the required features. HDR format choice: [hdr-output.md](hdr-output.md). Cited sources: [render graph research](../research/render-graph.md) section 6 and [HDR research](../research/hdr-output.md) section 8.
+How the renderer picks a GPU, opens the main window and presents into its swapchain without stalls, allocations or validation errors. Split out of [rendering.md](rendering.md#vulkan-baseline-and-device). HDR format choice: [hdr-output.md](hdr-output.md). Cited sources: [render graph research](../research/render-graph.md) section 6 and [HDR research](../research/hdr-output.md) section 8.
 
 ## Decisions at a glance
 
@@ -18,6 +18,10 @@ How the renderer picks a GPU, opens the main window and presents into its swapch
 | Validation | `RenderingOptions.Validation` or `--validation`: the Khronos layer with synchronization validation, errors counted by our messenger | The layer cannot fail a process; tests assert the count is zero |
 
 ## Device
+
+Optional, each with a fallback: mesh shaders, ray query, pipeline libraries, shader objects, HDR colour spaces, fragment shading rate, a transfer queue.
+
+Required (else the device is rejected, naming the gap): Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, descriptor indexing (runtime arrays, update-after-bind, partially bound, non-uniform sampled-image indexing), `drawIndirectCount`, `drawIndirectFirstInstance`, `multiDrawIndirect`, `shaderDrawParameters`, `shaderInt64` (the GPU Scatter's hash), `shaderDemoteToHelperInvocation` (what `discard` compiles to; every 1.3 device has it), `samplerAnisotropy`, `multiview`, `VK_EXT_memory_budget`.
 
 `GpuDevice.Create` creates the instance with the Platform's surface extensions, `VK_EXT_swapchain_colorspace`, `VK_KHR_get_surface_capabilities2` and each `surface_maintenance1` (KHR and EXT) it offers. The device then takes the `swapchain_maintenance1` whose surface extension is on, KHR first, or goes without present fences. It creates the main window's surface first, so "can present to this window" is part of each `DeviceInfo`. `DeviceQuery` reads properties, heaps, the first graphics queue family that can present, and the features through one `vkGetPhysicalDeviceFeatures2` chain. Extension feature structures join the chain only when the device lists the extension. A machine with no acceptable device fails at start with `NotSupportedException`, listing each device and its gap. The log names every rejected device too.
 
