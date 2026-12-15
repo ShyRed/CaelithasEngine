@@ -3,6 +3,7 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
@@ -92,7 +93,7 @@ internal sealed unsafe partial class ViewPass
         var tanY = Math.Tan(first.Camera.VerticalFieldOfView * 0.5);
         var light = _content.Light;
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
-        _sun.Prepare(settings, camera, tanY * aspect, tanY, toCamera.ApplyDirection(light.Direction), toCamera.Apply(default), ContentStamp());
+        _sun.Prepare(settings, camera, tanY * aspect, tanY, toCamera.ApplyDirection(light.Direction), toCamera.Apply(default), ContentStamp(camera.Frame));
 
         var drawn = _sun.Drawn;
         for (var k = 0; k < drawn.Length; k++)
@@ -110,25 +111,39 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
-    // What casts, as far as the far cascades care: a change redraws them on their next turn. MeshInstances moving or
-    // changing mesh, groups arriving, moving or leaving, meshes and Impostors becoming ready, and the terrain's
-    // selection all count; what this misses, the refresh every SunShadows.RefreshFrames catches.
+    // What casts, as far as the far cascades care: a change redraws them on their next turn. Each MeshInstance's and
+    // group's placement in the cascades' frame (its position, its frame's turn, its own rotation and scale, so a
+    // moving Reference Frame counts), its mesh, groups arriving and leaving, meshes and Impostors becoming ready, and
+    // the terrain's casting Nodes all count. The GPU Scatter's groups cast nothing (cull.slang's shadow mode skips
+    // them), so they do not. What this misses, the refresh every SunShadows.RefreshFrames catches.
     [HotPath]
-    private long ContentStamp()
+    private long ContentStamp(FrameId frame)
     {
         var stamp = (long)_meshes.Rows.Count;
-        foreach (var instance in _content.Meshes)
+        var meshes = _content.Meshes;
+        for (var i = 0; i < meshes.Count; i++)
         {
-            var offset = instance.Position.Offset;
-            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(offset.X) ^ (BitConverter.DoubleToInt64Bits(offset.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(offset.Z) * 961));
+            var instance = meshes[i];
+            var position = instance.Position;
+            stamp = Mix(stamp, _content.ToCamera(position.Frame, frame), position.Offset);
+            var rotation = instance.Rotation;
+            stamp = Mix(stamp, new double3(rotation.X, rotation.Y, rotation.Z));
+            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(rotation.W) ^ (BitConverter.DoubleToInt64Bits(instance.Scale) * 31));
             stamp = Mix(stamp, instance.Written.MeshRow);
         }
 
-        foreach (var group in _content.Groups)
+        var groups = _content.Groups;
+        for (var g = 0; g < groups.Count; g++)
         {
-            var origin = group.Origin.Offset;
+            var group = groups[g];
+            if (group.Scatter)
+            {
+                continue;
+            }
+
+            var origin = group.Origin;
             stamp = Mix(stamp, group.Uploaded ? group.Count : -1);
-            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(origin.X) ^ (BitConverter.DoubleToInt64Bits(origin.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(origin.Z) * 961));
+            stamp = Mix(stamp, _content.ToCamera(origin.Frame, frame), origin.Offset);
         }
 
         // By index: the rows are an interface, whose enumerator would allocate.
@@ -140,6 +155,17 @@ internal sealed unsafe partial class ViewPass
 
         return Mix(stamp, _content.Terrain?.ShadowStamp ?? 0);
     }
+
+    // A placement: the point and the turn of the frame's axes, as the cascades' frame sees them.
+    private static long Mix(long stamp, in FrameTransform toFrame, double3 offset)
+    {
+        stamp = Mix(stamp, toFrame.Apply(offset));
+        stamp = Mix(stamp, toFrame.ApplyDirection(double3.UnitX));
+        return Mix(stamp, toFrame.ApplyDirection(double3.UnitY));
+    }
+
+    private static long Mix(long stamp, double3 value) =>
+        Mix(stamp, BitConverter.DoubleToInt64Bits(value.X) ^ (BitConverter.DoubleToInt64Bits(value.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(value.Z) * 961));
 
     private static long Mix(long stamp, long value) => (stamp * 1_000_003) ^ value;
 
