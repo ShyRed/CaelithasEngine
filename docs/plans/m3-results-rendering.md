@@ -1,6 +1,6 @@
 # M3 results: GPU-driven rendering and materials
 
-What slices 11 to 17 of [m3-slices-rendering.md](m3-slices-rendering.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there.
+What slices 11 to 13 of [m3-slices-rendering.md](m3-slices-rendering.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there. Slices 14 to 17 are in [m3-results-materials.md](m3-results-materials.md).
 
 ## 11. Instances and indirect draws
 
@@ -28,21 +28,3 @@ What slices 11 to 17 of [m3-slices-rendering.md](m3-slices-rendering.md) built, 
 - Forced splits were not adopted, though they fit.
 - Terrain draws with `vkCmdDrawIndexedIndirectCount`, for lavapipe.
 - "Terrain GPU time at most M2's" is unverified. M2's 0.067 ms no longer holds on `main` itself, which measured 0.109–0.170 ms in the same scene after the slices since. Against `main`, the ranges overlap, but this slice adds about 0.02 ms in a View with only terrain, which now builds a pyramid (0.024 ms at 1080p, slice 12) and runs the cull.
-
-## 14. PBR materials
-
-**Result:** Built ([materials.md](../design/materials.md)). A `Material` is a 64-byte row in `MaterialTable`, keyed per table, beside the DFG table; textures are bindless, slot 0 white. A Submesh names its material, so the cull writes a command per mesh, level and Submesh, filling each run from the front with instances that do not fade and from the back with those that do; compaction sorts both into twelve buckets for six pipelines; only fades and cut-outs `discard`. Tests: `BrdfTests` (furnace: no gain, under 5% loss), the record and push layouts against the Slang source, the cull's buckets and run ends, a second Renderer's default material, and the `materials-spheres` golden. On the RTX 5090, 1080p, draws only, solid against `discard`: one full-screen layer 0.04–0.08 ns per pixel either way, no measurable gain; 20 layers of overdraw 0.06–0.09 against 0.08–0.11 ns. Deviations: roughness floor 0.045, as Filament's; diffuse × (1 − E_spec); dithered cut-outs until MSAA, glTF `BLEND` as `Mask`; only the base colour's texture scale; height carried, not sampled, and BC5; cut-out meshes are not foliage; rows and slots are never freed.
-
-## 15. Shading Presets
-
-**Result:** Built ([shading-presets.md](../design/shading-presets.md); research [shading-presets.md](../research/shading-presets.md)). `View.ShadingPreset` picks `ShadingPreset.Photoreal` or `Anime`. `mesh.slang` declares `extern struct ShadingModel : IShadingModel` from the imported `shading.slang`, and `photoreal.slang` and `anime.slang` each export one; `ShaderRequest.Links` composes them before linking, with the linked file in the cache key and the permutation table. Each preset gets six mesh pipelines and, for Anime, four hull pipelines, all built at start. Anime: a feathered two-tone step on half-Lambert against a per-vertex threshold, a cool shade tint, a binary highlight, a rim, flat ambient and a hard shadow threshold; an inverted hull per solid and faded bucket; lines from each Anime View's own depth for creases and silhouettes, drawn inside the Views pass right after that View; `Tonemapper.Anime` through `PostEffects.Anime`. Tests: both presets compile with the pass's push constants; a linked module's edit recompiles and two links differ, as rows of the compiler tests; the Anime curve's properties and its GPU readback; the `materials-spheres` and `materials-spheres-anime` goldens, with switching a View's preset and the Post Effects allocating nothing and leaving the graph's version alone, and an inset View in the other preset leaving the main View's pixels around it alone and drawing the same under either main preset. On the RTX 5090, 493 spheres of 3,072 triangles filling the screen: the `views` pass's fastest Frame 0.122–0.126 ms (Photoreal) against 0.177–0.184 ms (Anime) at 1080p, 0.169–0.173 against 0.215–0.242 ms at 1440p; the lines 0.011–0.012 ms at 1080p and 0.017–0.021 ms at 1440p, measured while they were their own pass. Review moved them into the Views pass: as a pass after every View, an inset got the main View's lines and left a silhouette around its frame in the main View (the inset row fails both ways on the old order), and a pixel on a View's edge drew a crease line along the border, now none for an axis missing a neighbour.
-
-Deviations:
-- The lines cost two depth barriers per Anime View; a View without outlines costs none.
-- The per-vertex threshold is a Static vertex's colour alpha, which also multiplies a cut-out's alpha: there is no free vertex channel.
-- No smoothed normals, so the hull splits at hard edges; the lines also mark a silhouette's near side, which closes the gaps and doubles the line on smooth meshes.
-- The lines read depth only, as there is no normal target; creases between faces at one depth do not show.
-- Post Effects and the tone curve stay renderer-wide (`ShadingPreset.PostEffects` is the record to set), since every View shares the Scene Target. `PostEffects` gained `Tonemapper`; `RenderingSettings.Tonemapper` became nullable, so a player who picks AgX wins over a preset's curve too.
-- Terrain keeps its own shader and is not preset-shaded until slice 16; the lines and the tone curve do reach it.
-- The hull covers every solid mesh, not only flagged ones, so Anime doubles vertex work.
-- `dawn-sunrise-anime` changed with the Anime tone curve.

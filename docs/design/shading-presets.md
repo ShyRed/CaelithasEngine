@@ -11,7 +11,7 @@ How a View changes art style without touching a material. [rendering.md](renderi
 | Choice | Per View: `View.ShadingPreset`, Photoreal by default | Splitscreen may show both; materials never change |
 | Shader | `mesh.slang` declares `extern struct ShadingModel : IShadingModel`; each preset's module exports one | Slang's link-time specialisation: one entry module, no defines; a new preset is one module and one `ShadingPreset`, with no edit to `mesh.slang` |
 | Interface | `shade`, `ambient`, `shadow` over `SurfaceData` and `LightSample`, in the imported `shading.slang` | Both sides of a link must see one interface: an import, not an include |
-| Permutations | Per preset: 6 mesh pipelines (vertex kind × solid, faded, masked) and, with outlines, 4 hull pipelines | Built at start, so switching compiles nothing |
+| Permutations | Per preset: 6 mesh pipelines (vertex kind × solid, faded, masked), with outlines 4 hull pipelines, and 2 terrain pipelines once a terrain is added | Built up front, so switching compiles nothing |
 | Anime look | Feathered two-tone step, cool shade tint, binary highlight, rim, flat ambient, hard shadow threshold | The common core of the toon models read (Xrd, UTS, Roystan) |
 | Outlines | Inverted hull per solid bucket, plus depth-only lines per View for creases and hard-edged silhouettes | The hull gives colour and width; the lines close the hull's gaps |
 | Tone curve | `PostEffects.Tonemapper`: AgX for Photoreal, `Tonemapper.Anime` for Anime | Flat colours stay flat; Post Effects already belong to a preset |
@@ -22,7 +22,7 @@ How a View changes art style without touching a material. [rendering.md](renderi
 
 `ShaderRequest.Links` names the modules linked to the root. `SlangWorker` reads each through the compile's file system, so its content joins the cache key as an included file does; the request's link names join the key and the permutation table (format version 4). `ViewPass.Shaders` holds one request per preset, `mesh.slang` plus `ShadingPreset.Module`. A call to the model is static, so the linked program has no dynamic dispatch and Photoreal's SPIR-V does what slice 14's did.
 
-The sky fill comes from Photoreal's module. Terrain has its own shader and is not shaded by the preset yet: slice 16 moves it onto material records.
+The sky fill comes from Photoreal's module. `terrain.slang` declares the same extern model, and `TerrainDraw.Shaders` holds one request per preset too: each preset gets the stand-in and the textured ground pipelines, chosen by the View's preset when its terrain draws ([terrain-materials.md](terrain-materials.md#normals-and-lighting)). The ground gets no hull: the lines alone outline it.
 
 ## Photoreal
 
@@ -36,7 +36,7 @@ Slice 14's model, split: `shade` is the direct GGX and Lambert term times the li
 | Step | Half-Lambert `n·l / 2 + 1/2` against `1.5 − threshold`, feathered by at least a pixel (`fwidth`) | feather 0.01 |
 | Shade | Albedo × a cool tint; flat ambient adds to it | (0.42, 0.45, 0.57) |
 | Highlight | Disc of `n·h` whose radius grows with roughness, lit side only; white 0.9 on dielectrics, base colour on metals | radius 0.08 to 0.45 rad; none past roughness 0.7 |
-| Rim | `1 − n·v` past 0.7, × `saturate(n·l + 0.25)`, in the light's colour | strength 0.35 |
+| Rim | `1 − n·v` past 0.7, × `saturate(n·l + 0.25)`, in the light's colour, × `SurfaceData.rim`: 1 on meshes and impostors, 0 on ground, which is seen at grazing angles throughout | strength 0.35 |
 | Ambient | Albedo × ambient × occlusion | flat |
 | Shadow | `smoothstep(0.4, 0.6, visibility)` | visibility from the sun's cascades ([sun-shadows.md](sun-shadows.md)) |
 
@@ -62,6 +62,6 @@ Tests: both presets compile and link with the pass's push constants; a linked mo
 
 - Smoothed normals in a second vertex stream, so hulls stay whole on hard-edged meshes; a hull only for flagged meshes, such as characters.
 - A normal target for the edge pass, so creases between faces at one depth show, and a flag to keep cut-outs and foliage out of it: wind and dither may flicker lines there.
-- Terrain shaded by the preset (slice 16), per-View Post Effects and tone curve, a game's own preset on the app builder, a ramp texture per Material.
-- The rim lights a large flat ground seen at a grazing angle; metals read as darker plastic with a coloured highlight, not as metal.
+- Per-View Post Effects and tone curve, a game's own preset on the app builder, a ramp texture per Material.
+- Metals read as darker plastic with a coloured highlight, not as metal. A large flat mesh used as ground still takes the rim at grazing angles.
 - Hemisphere ambient: one flat ambient term until the Atmosphere's sky ambient reaches meshes.
