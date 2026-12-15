@@ -120,6 +120,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // lines (ViewEdges) skip pixels that have it.
     internal const int GroundStencil = 1;
 
+    // The aspects a barrier or a clear of the whole depth target names: depth and stencil.
+    internal static readonly VkImageAspectFlags DepthAspects = RenderTargets.AspectOf(DepthFormat);
+
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
     private readonly GpuDevice _gpu;
@@ -175,9 +178,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         var formatProperties = default(VkFormatProperties);
         gpu.Physical.PInvoke.vkGetPhysicalDeviceFormatProperties.Invoke(gpu.Physical.Handle, DepthFormat, &formatProperties);
-        if ((formatProperties.OptimalTilingFeatures & VkFormatFeatureFlags.DepthStencilAttachmentBit) == 0)
+        // Drawing into it is all Vulkan requires of a depth-stencil format; the Hi-Z build, the lines and glare also sample it.
+        var needed = VkFormatFeatureFlags.DepthStencilAttachmentBit | VkFormatFeatureFlags.SampledImageBit;
+        if ((formatProperties.OptimalTilingFeatures & needed) != needed)
         {
-            throw new NotSupportedException($"{gpu.Info.Name} can't draw into a {DepthFormat} depth target, which the Views pass needs.");
+            throw new NotSupportedException($"{gpu.Info.Name} can't draw into and sample a {DepthFormat} depth target, which the Views pass needs.");
         }
 
         _gpu = gpu;
@@ -454,7 +459,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             // The first scope cleared the whole depth target for the first View; a later one may overlap it, so it
             // starts from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
-            var clear = new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit };
+            var clear = new VkClearAttachment { AspectMask = DepthAspects };
             clear.ClearValue.DepthStencil.Depth = 0f;
             var rect = new VkClearRect { Rect = Scissor(offset, size), LayerCount = 1 };
             table.vkCmdClearAttachments.Invoke(commands, 1, &clear, 1, &rect);

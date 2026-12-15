@@ -85,7 +85,7 @@ internal sealed unsafe partial class ViewPass
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
             Image = depth,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit, LevelCount = 1, LayerCount = 1 },
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
         };
         images[1] = new VkImageMemoryBarrier2
         {
@@ -168,7 +168,7 @@ internal sealed unsafe partial class ViewPass
             SrcQueueFamilyIndex = -1,
             DstQueueFamilyIndex = -1,
             Image = depth,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit, LevelCount = 1, LayerCount = 1 },
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
         };
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &color, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &image };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);

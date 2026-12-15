@@ -132,7 +132,7 @@ internal sealed unsafe class ViewEdges : IDisposable
         VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, VkImageView depthView, int2 offset, int2 size, float near)
     {
         ref var table = ref _device.PInvoke;
-        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit | VkImageAspectFlags.StencilBit, LevelCount = 1, LayerCount = 1 };
+        var range = new VkImageSubresourceRange { AspectMask = ViewPass.DepthAspects, LevelCount = 1, LayerCount = 1 };
         var written = new VkMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
