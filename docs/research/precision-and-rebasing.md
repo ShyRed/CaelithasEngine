@@ -127,4 +127,4 @@ A depth write loses early-Z: 14-20x on front-to-back overdraw, +55-70% (light sh
 
 **CI split**
 - Headless PR suite: pixel-error oracle, depth swap simulation, frame-chain round trip, shift pose-invariance. Timing thresholds go in the Bench tool ([testing-and-ci.md](../design/testing-and-ci.md) line 17).
-- Nightly `Gpu` on lavapipe (testing-and-ci.md line 80): reversed-Z readback, star depth rule, orbit jitter, coplanar quads ([M] lavapipe offers D32_SFLOAT readback). Early-Z and split timings need a real GPU, run by a person.
+- Nightly `Gpu` on lavapipe (ci-pipeline.md, the `nightly.yml` row): reversed-Z readback, star depth rule, orbit jitter, coplanar quads ([M] lavapipe offers D32_SFLOAT readback). Early-Z and split timings need a real GPU, run by a person.

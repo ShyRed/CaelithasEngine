@@ -1,4 +1,4 @@
-# Pull requests and main: fast feedback (docs/design/testing-and-ci.md, "CI and CD").
+# Pull requests and main: fast feedback (docs/design/ci-pipeline.md, "CI and CD").
 name: CI
 
 on:
@@ -97,7 +97,7 @@ jobs:
   # A sample's source Assets and third-party test Assets are in Git LFS. Every other job checks out pointers, which
   # NoticeTests check against Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS
   # object fails the PR, and it cooks the sample's Pack and runs the Lfs-trait tests (the glTF importer's goldens). The
-  # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/testing-and-ci.md, "Git LFS").
+  # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/ci-pipeline.md, "Git LFS").
   lfs-assets:
     needs: changes
     runs-on: ubuntu-latest

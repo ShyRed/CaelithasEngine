@@ -1,4 +1,4 @@
-# Release: a tag `v*` becomes NuGet packages and a GitHub Release (docs/design/testing-and-ci.md, "CI and CD").
+# Release: a tag `v*` becomes NuGet packages and a GitHub Release (docs/design/ci-pipeline.md, "CI and CD").
 # One-time setup on nuget.org: a Trusted Publishing policy for this repository, workflow file `release.yml`
 # and environment `release`. In GitHub: a `release` environment (with a required reviewer) and the
 # repository variable NUGET_USER set to the nuget.org account that owns the packages.

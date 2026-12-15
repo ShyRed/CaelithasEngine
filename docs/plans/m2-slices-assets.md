@@ -20,7 +20,7 @@ Status: all done (slices 7, 8a and 8b) · Slices 7 to 8b of the [M2 plan](m2-a-w
 
 - `.cpack`, as [assets.md](../design/assets.md) designs it: a zstd table of contents, memory-mapped read-only entries, and an `IAssetSource` for it. The open question "is our own format justified, or does a zip do?" is answered first, with measurements.
 - A KTX2 reader for cooked files, our own and not BRUTAL's Ktx/Gli: the header, level index, supercompression through the BCL `ZstandardDecoder`, and BC1–BC7 formats. Each mip is read separately for streaming. [assets.md](../design/assets.md) gets updated to say so.
-- The nightly `Fuzz` job, as [testing-and-ci.md](../design/testing-and-ci.md) plans it, with SharpFuzz targets for the pack table of contents and the KTX2 header.
+- The nightly `Fuzz` job, as [ci-pipeline.md](../design/ci-pipeline.md) plans it, with SharpFuzz targets for the pack table of contents and the KTX2 header.
 - Measured:
   - pack round-trip goldens;
   - mapping a pack and reading its table of contents allocates only at open.

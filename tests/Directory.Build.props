@@ -17,7 +17,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
-    <!-- CI diagnostics: TRX results, dumps of hung or crashed test processes (docs/design/testing-and-ci.md). -->
+    <!-- CI diagnostics: TRX results, dumps of hung or crashed test processes (docs/design/ci-pipeline.md). -->
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
     <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
     <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" />
