@@ -175,6 +175,7 @@ public sealed class ShaderCompilerTests : IDisposable
         MissingImport,
         UnreadableModule,
         UnreadableImport,
+        LinkSharingAStem,
     }
 
     [Theory]
@@ -184,6 +185,7 @@ public sealed class ShaderCompilerTests : IDisposable
     [InlineData(Mistake.MissingImport, "lib.absent")]
     [InlineData(Mistake.UnreadableModule, "only by ignoring case")]
     [InlineData(Mistake.UnreadableImport, "lib.colour")]
+    [InlineData(Mistake.LinkSharingAStem, "has the stem of shaders/triangle.slang")]
     public void Compile_BrokenShader_FailsWithTheReasonAndCompilesOnceFixed(Mistake mistake, string reason)
     {
         var fixedSource = TriangleSource;
@@ -207,6 +209,9 @@ public sealed class ShaderCompilerTests : IDisposable
                 break;
             case Mistake.UnreadableImport:
                 _source.Unreadable.Add("shaders/lib/colour.slang");
+                break;
+            case Mistake.LinkSharingAStem:
+                request = new ShaderRequest(Triangle, "vs", "fs") { Links = [AssetName.Parse("shaders/lib/triangle.slang")] };
                 break;
         }
 

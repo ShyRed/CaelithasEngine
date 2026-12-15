@@ -69,15 +69,27 @@ internal sealed unsafe class SlangWorker : IDisposable
             components[0] = module;
 
             // Linked modules come through the file system, so the cache key records their content as it does an include.
+            // Slang knows a module by its file's stem, which an import names, so two with one stem in different folders
+            // would be one module to it.
             for (var i = 0; i < links; i++)
             {
                 var link = request.Links[i];
+                var stem = Path.GetFileNameWithoutExtension(link.Value);
+                for (var j = -1; j < i; j++)
+                {
+                    var other = j < 0 ? path : request.Links[j].Value;
+                    if (string.Equals(stem, Path.GetFileNameWithoutExtension(other), StringComparison.Ordinal))
+                    {
+                        return Failed(diagnostics, $"The linked module {link} has the stem of {other}, and Slang names modules by stem: rename one.");
+                    }
+                }
+
                 if (!fileSystem.TryRead(link, out var source))
                 {
                     return Failed(diagnostics, $"No Asset source has the linked module {link}.");
                 }
 
-                var linkModule = session.LoadModuleFromSource(Path.GetFileNameWithoutExtension(link.Value), link.Value, new ManagedBlob(source), out var loadLinkDiagnostics);
+                var linkModule = session.LoadModuleFromSource(stem, link.Value, new ManagedBlob(source), out var loadLinkDiagnostics);
                 Collect(loadLinkDiagnostics, diagnostics);
                 if (linkModule is null)
                 {
