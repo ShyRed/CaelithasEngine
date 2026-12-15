@@ -88,6 +88,68 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.All(shaders.Skip(7 + ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
     }
 
+    // Camera-relative positions are exact differences or hi + lo sums, and hold on a GPU only if its compiler adds and
+    // multiplies as written. One free to reassociate or fuse rounds them at the scale of the body or the group's origin:
+    // on an RTX 5090 terrain.slang added a point's fraction to its whole units, where floats step by half a metre, and
+    // the ground near the eye rose into a grid of pyramids. Slang emits no NoContraction for `precise`, so each request
+    // that places points asks for ShaderFloats.Precise and the compiler decorates every float operation itself.
+    [Theory]
+    [InlineData("terrain")]
+    [InlineData("terrain-cull")]
+    [InlineData("cull")]
+    [InlineData("mesh")]
+    [InlineData("impostor")]
+    [InlineData("scatter")]
+    public void Shaders_that_place_points_reach_the_GPU_with_every_float_operation_as_written(string name)
+    {
+        ShaderRequest[] requests = name switch
+        {
+            "terrain" => [TerrainDraw.Shader],
+            "terrain-cull" => [TerrainDraw.CullShader],
+            "cull" => [ViewPass.CullShader],
+            "mesh" => [.. ViewPass.Shaders],
+            "impostor" => [.. ViewPass.ImpostorShaders],
+            _ => [GpuScatter.Shader],
+        };
+        var compiler = new ShaderCompiler(
+            [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
+            new AssetCache(new AssetCacheOptions { Directory = _folder.Path }, NullLogger.Instance, TimeProvider.System),
+            NullLogger.Instance);
+        foreach (var request in requests)
+        {
+            var shader = compiler.Compile(request);
+            Assert.True(shader.Succeeded, shader.Diagnostics);
+
+            // SPIR-V 1.6, sections 3.20 and 3.49: OpTypeFloat, OpTypeVector, OpDecorate with NoContraction, and the float
+            // operations that round: OpFNegate, OpFAdd, OpFSub, OpFMul, OpFDiv, OpVectorTimesScalar, OpDot.
+            int[] rounding = [127, 129, 131, 133, 136, 142, 148];
+            var words = MemoryMarshal.Cast<byte, uint>(shader.Spirv.Span).ToArray();
+            var floats = new HashSet<uint>();
+            var decorated = new HashSet<uint>();
+            var results = new List<uint>();
+            for (var at = 5; at < words.Length; at += (int)(words[at] >> 16))
+            {
+                var op = (int)(words[at] & 0xFFFF);
+                if (op == 22 || (op == 23 && floats.Contains(words[at + 2])))
+                {
+                    floats.Add(words[at + 1]);
+                }
+                else if (op == 71 && words[at + 2] == 42)
+                {
+                    decorated.Add(words[at + 1]);
+                }
+                else if (rounding.Contains(op) && floats.Contains(words[at + 1]))
+                {
+                    results.Add(words[at + 2]);
+                }
+            }
+
+            Assert.NotEmpty(results);
+            var bare = results.Count(result => !decorated.Contains(result));
+            Assert.True(bare == 0, $"{request.Module}: {bare} of {results.Count} float operations may be fused or reordered.");
+        }
+    }
+
     private static string Read(string name)
     {
         Assert.True(new EmbeddedAssetSource(typeof(Renderer).Assembly).TryRead(AssetName.Parse(name), out var bytes));

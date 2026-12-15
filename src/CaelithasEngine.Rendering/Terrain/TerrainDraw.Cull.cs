@@ -21,7 +21,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 // how many Nodes the pyramid hid, two Frames late.
 internal sealed unsafe partial class TerrainDraw
 {
-    public static readonly ShaderRequest CullShader = new("engine/shaders/terrain-cull.slang", "cullNodes");
+    public static readonly ShaderRequest CullShader = new("engine/shaders/terrain-cull.slang", "cullNodes") { Floats = ShaderFloats.Precise };
 
     private const int CullGroup = 64;
     private const int CommandBytes = 20;

@@ -92,14 +92,17 @@ internal sealed class ViewContent
 // arrays, the ring and the work buffer have grown.
 internal sealed unsafe partial class ViewPass : IDisposable
 {
-    // One per Shading Preset, by its Index: mesh.slang linked with the preset's module.
+    // One per Shading Preset, by its Index: mesh.slang linked with the preset's module. Precise, as for the cull, the
+    // Impostors and terrain: a driver that reorders the camera-relative sum (hi + M · local) + lo rounds at the scale of
+    // the group's origin.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "skyVertex", "skyFragment", "outlineVertex", "outlineFragment", "outlineFragmentFaded")
         {
             Links = [preset.Module],
+            Floats = ShaderFloats.Precise,
         })];
 
-    public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull");
+    public static readonly ShaderRequest CullShader = new("engine/shaders/cull.slang", "cull") { Floats = ShaderFloats.Precise };
 
     public static readonly ShaderRequest CompactShader = new("engine/shaders/compact.slang", "compactCommands");
 
