@@ -62,10 +62,12 @@ public sealed class DetailSelectorTests
                 Assert.Equal(6.0, area);
                 Assert.True(selected.Length <= selector.Capacity);
 
-                // However coarse the error, balancing never stops refinement under the camera short of its reach.
+                // However coarse the error, balancing never stops refinement under the camera short of its reach on
+                // smooth ground. A spike's tall bounds may put the Node under the camera within reach while its
+                // neighbours lie beyond theirs; balancing rightly holds it back then.
                 var finest = view.FinestLevel(surface);
                 Assert.InRange(finest, Math.Min(contactLevel, maxLevel), maxLevel);
-                if (gate is null && !selector.Truncated)
+                if (gate is null && !selector.Truncated && !spiky)
                 {
                     var under = CoveringLeaf(leaves, CubeSphere.NodeAt(below, NodeId.MaxLevel), includeSelf: true)!.Value.Node;
                     var distance = CubeSphere.Bounds(under, Radius, surface.Bounds(under)).DistanceTo(camera);
