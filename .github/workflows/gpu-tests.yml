@@ -98,7 +98,9 @@ jobs:
           cache-dependency-path: '**/packages.lock.json'
       - name: Install Mesa lavapipe and the Khronos validation layer
         run: |
-          sudo apt-get update
+          # A third-party list on the runner image (packages.microsoft.com) sometimes answers 403; Mesa comes from
+          # Ubuntu's archive, so retry once and then install from whatever lists did update.
+          sudo apt-get update || { sleep 15; sudo apt-get update; } || echo "::warning::apt-get update failed; installing from the lists it fetched."
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools vulkan-validationlayers xvfb
           vulkaninfo --summary | tee vulkaninfo.txt
           grep -qi "llvmpipe\|lavapipe" vulkaninfo.txt
