@@ -186,6 +186,10 @@ _Avoid_: root branch, root limb
 A Surface Root whose rings are much taller than wide near the trunk, a plate whose top edge reaches the Root Flare's top.
 _Avoid_: plank root, buttress root (in prose; fine as the botanical term)
 
+**Leaf Cluster**:
+A twig of several leaves, or a spray of needles, drawn as one cell of a leaf atlas, so one tree leaf card shows many leaves. A tree's cards each hold one Leaf Cluster, as many as its leaf area needs, and the merged cards of its coarser Detail Levels show a dense cell of several. Bushes keep one leaf per card.
+_Avoid_: cluster (alone: that is a Meshlet or an Instance Group), leaf clump (a Clump is grass), foliage cluster
+
 **Clump**:
 What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump.
 _Avoid_: tuft, patch, grass instance (alone)

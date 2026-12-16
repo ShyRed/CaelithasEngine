@@ -21,6 +21,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// flare's top <c>H</c> and goes on as a straight cone below the ground. Roots are order-0 limbs on the trunk, so they
 /// carry the trunk's still Wind Word. Each starts inside the trunk, under the flare, runs out in a vertical plane and
 /// eases down, its top falling all the way, so no root rises above the flare's top and every tip ends below the ground.
+/// Its first ring is hidden on the trunk's axis, small enough to stay inside the trunk however tall the root is.
 /// Its rings are spent where it shows on level ground: one inside the trunk, five from the trunk's surface to where its
 /// top meets the ground, and one at the buried tip.
 /// A root's rings are half as tall again as wide near the trunk, round at the tip; a buttress's are three times as
@@ -43,8 +44,12 @@ internal static class TreeRoots
     // A root's tip radius, as a share of its start.
     private const float TipRadius = 0.2f;
 
-    // Where a root starts, inside the trunk, as a share of its radius out from the axis.
+    // Where a root's path starts, inside the trunk, as a share of its radius out from the axis.
     private const float Inside = 0.7f;
+
+    // How far a root's hidden first ring may reach from the trunk's axis, as a share of the plain trunk's radius at the
+    // flare's top: inside the 6-sided trunk of Level 1, whose sides are 0.87 of its radius from the axis.
+    private const float FirstRingReach = 0.8f;
 
     // Steps of the search for where a root's top meets level ground.
     private const int BuriedSteps = 64;
@@ -71,6 +76,7 @@ internal static class TreeRoots
 
         var top = Math.Min(recipe.FlareHeight * r, 0.5f * length);
         var topHeight = AlongTrunk(trunkNodes, top).Y;
+        var narrowest = RadiusAt(trunkNodes, topHeight);
         skeleton.FlareTop = top;
         skeleton.FirstRoot = skeleton.LimbCount;
         if (recipe.Roots == 0)
@@ -133,7 +139,11 @@ internal static class TreeRoots
             skeleton.StartLimb(0, trunk.First + NearestNode(trunkNodes, root.Start));
             ref var limb = ref skeleton.Limbs[^1];
             (limb.Order, limb.Tall) = (0, tall);
-            foreach (var t in at)
+
+            // The hidden first ring sits on the trunk's axis, small enough that all of it, tall as it is and however it
+            // tilts, stays inside the trunk: its open end never shows where the root leaves the bark.
+            skeleton.AddNode(new Vector3(axis.X, root.Height(0), axis.Z), Math.Min(root.Radius(0), FirstRingReach * narrowest / tall));
+            foreach (var t in at[1..])
             {
                 var x = root.Out(t);
                 skeleton.AddNode(new Vector3(axis.X + (x * cos), root.Height(t), axis.Z + (x * sin)), root.Radius(t));
@@ -181,6 +191,23 @@ internal static class TreeRoots
         }
 
         return trunk[0].Position;
+    }
+
+    // The plain trunk's radius at height y.
+    private static float RadiusAt(ReadOnlySpan<SkeletonDraft.Node> trunk, float y)
+    {
+        for (var k = 1; k < trunk.Length; k++)
+        {
+            var (a, b) = (trunk[k - 1], trunk[k]);
+            if (b.Position.Y >= y || k == trunk.Length - 1)
+            {
+                var span = b.Position.Y - a.Position.Y;
+                var t = span > 0 ? Math.Clamp((y - a.Position.Y) / span, 0, 1) : 0;
+                return a.Radius + ((b.Radius - a.Radius) * t);
+            }
+        }
+
+        return trunk[0].Radius;
     }
 
     private static int NearestNode(ReadOnlySpan<SkeletonDraft.Node> trunk, float y)

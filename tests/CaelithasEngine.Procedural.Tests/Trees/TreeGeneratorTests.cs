@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
 using CsCheck;
 
@@ -18,28 +19,28 @@ public sealed class TreeGeneratorTests
 
     // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "96e3db4c0cd26caa7724a518bdd6222d")]
-    [InlineData("broadleaf", "level0", "59e96a7af2d303750be9fbc8a6138ac9")]
-    [InlineData("broadleaf", "level1", "3cc896d133977e830608073ccd49b73d")]
-    [InlineData("broadleaf", "level2", "1a0453aa704cb888d3a7006a12f3bda2")]
-    [InlineData("broadleaf", "level3", "a740023cff86a24d871d91785fdabc6a")]
-    [InlineData("broadleaf", "wind", "7a3f20c1ed40d86d9c21b7b5c2686268")]
-    [InlineData("conifer", "skeleton", "937952f9aa2412322db4d56d6b4b56a4")]
-    [InlineData("conifer", "level0", "0f0e51bf6edfc7518b2ba35e0c9f81ec")]
-    [InlineData("conifer", "level1", "5473536d6e899e665a432b528babc05c")]
-    [InlineData("conifer", "level2", "eaa192da2bfeb5f4c4cc57c26f380c0c")]
-    [InlineData("conifer", "level3", "483285e718cb09f4f7a69f0c16887048")]
-    [InlineData("conifer", "wind", "4a94af41305d3f36aeb0237879382736")]
-    [InlineData("birch", "skeleton", "37f14db8a5b216a338d91637241e983a")]
-    [InlineData("birch", "level0", "26fef214e577d3094cc815d9c0ee7fc6")]
-    [InlineData("birch", "level1", "d9207e06381fa1f23227fc4abc9f3647")]
-    [InlineData("birch", "level2", "bbfedb1b01805b267612c1d1cbc62781")]
-    [InlineData("birch", "level3", "e141015f49ddf7592522bea854a7955d")]
-    [InlineData("birch", "wind", "17a8a53934668cb744c399dd7eeb99a0")]
-    [InlineData("broadleaf-low-poly", "level1", "ceabafcfbeab64f43f95143ae1171b7f")]
+    [InlineData("broadleaf", "skeleton", "00486eb31d7536928f6c3f351e16123d")]
+    [InlineData("broadleaf", "level0", "37f1d69ac352aaeefb11979e45963794")]
+    [InlineData("broadleaf", "level1", "dec1bed6e05380f2be8ec19dab1ff5da")]
+    [InlineData("broadleaf", "level2", "f644a06e0aff938bb3704583b8a899d8")]
+    [InlineData("broadleaf", "level3", "af681365ed5f26d1c99fbbc9bf5b5613")]
+    [InlineData("broadleaf", "wind", "a0f93d9e7fde5f465f7586c1f5c75cc7")]
+    [InlineData("conifer", "skeleton", "61fb48e4e4de6193f00805dc4558686b")]
+    [InlineData("conifer", "level0", "eb4bdf6b6fc0d512c529d0e47f3b1fd6")]
+    [InlineData("conifer", "level1", "c17fe00ae863550f463993dbe03f1701")]
+    [InlineData("conifer", "level2", "f5f1bfb7847dfad96d66153068548de7")]
+    [InlineData("conifer", "level3", "cd4b55cf644ccfb8f53c0e80957b049a")]
+    [InlineData("conifer", "wind", "9166e9f7c7ddb850ec417a192076214e")]
+    [InlineData("birch", "skeleton", "69f45c2d023196e94858b91699dcfaec")]
+    [InlineData("birch", "level0", "8323d0e77cc028c34624ac5e85e5f10a")]
+    [InlineData("birch", "level1", "f8a19985e7d2416b7335034543ef0b54")]
+    [InlineData("birch", "level2", "c4c2c3f5afb331d5f85b133228331b3b")]
+    [InlineData("birch", "level3", "2112f628dabf38a1c328c3fded597b12")]
+    [InlineData("birch", "wind", "87de3e834ab92dcd15edcb226fd72b5b")]
+    [InlineData("broadleaf-low-poly", "level1", "6967c7e2f4d67beb65aee97db9995293")]
     public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
     {
-        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 2, hash, (tree, golden) =>
+        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, (tree, golden) =>
         {
             switch (stage)
             {
@@ -91,9 +92,14 @@ public sealed class TreeGeneratorTests
     }
 
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
-    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A bush's
-    // one far mesh is Levels 1 to 3 and keeps Level 3's budget. A low-poly bush's far mesh, at 175 triangles, covers
-    // 85 to 88% of its Level 0, so its silhouette is not held to this (docs/design/flora-generators.md, "Bushes").
+    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A
+    // tree's silhouette is what shows: each leaf card is cut out by its leaf-cluster atlas's alpha. Its cards follow its leaf
+    // area, not its budget: Level 0 holds exactly the cards that area needs at the atlas's 40% coverage, unless they
+    // would overrun its budget and it fills that instead, and only a level that draws every one of those cards may land
+    // lower. A bush's single-leaf
+    // cards are held as squares, as its mesher matches them. Its one far mesh is Levels 1 to 3 and keeps Level 3's
+    // budget. A low-poly bush's far mesh, at 175 triangles, covers 85 to 88% of its Level 0, so its silhouette is not
+    // held to this (docs/design/flora-generators.md, "Bushes").
     [Theory]
     [Trait("Category", "Slow")]
     [MemberData(nameof(Species))]
@@ -102,22 +108,35 @@ public sealed class TreeGeneratorTests
     [InlineData("bush-low-poly")]
     public void Species_AnySeed_LevelsKeepTheirBudgetsAndSilhouette(string species)
     {
+        var bush = species.StartsWith("bush", StringComparison.Ordinal);
+        var leaves = bush ? null : Silhouette.LeafMask(Recipe(species, 0).Leaves);
+        const float leafClusterCoverage = 0.4f;
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
         {
             scratch.Reset();
             var (tree, details) = Grow(species, (ulong)seed, scratch);
             var levels = tree.Mesh.Levels;
             var first = levels[0];
-            var bush = species.StartsWith("bush", StringComparison.Ordinal);
+            var needed = 0;
+            if (!bush)
+            {
+                var recipe = Recipe(species, (ulong)seed);
+                var crown = recipe.CrownRadius * recipe.Height;
+                var leafArea = recipe.LeafAreaIndex * MathF.PI * crown * crown;
+                needed = (int)MathF.Ceiling(leafArea / (leafClusterCoverage * recipe.LeafCluster * recipe.LeafCluster));
+            }
+
             for (var l = 0; l < levels.Length; l++)
             {
                 var budget = details.Of(bush && l > 0 ? 3 : l);
-                Assert.InRange(levels[l].Triangles, (int)(0.7 * budget) + 1, budget);
+                var leafTriangles = LeafTriangles(levels[l]);
+                var everyCard = !bush && leafTriangles == (l == 0 ? 2 * needed : LeafTriangles(first));
+                Assert.InRange(levels[l].Triangles, everyCard ? 1 : (int)(0.7 * budget) + 1, budget);
                 var shared = bush && l > 1 && ReferenceEquals(levels[l], levels[1]);
                 Assert.True(l == 0 || shared || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
                 for (var axis = 0; axis < 3 && species != "bush-low-poly"; axis++)
                 {
-                    var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax);
+                    var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax, leaves) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax, leaves);
                     Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: Level {l} covers {ratio:P0} of Level 0 along axis {axis}.");
                 }
             }
@@ -195,7 +214,8 @@ public sealed class TreeGeneratorTests
             var limbs = tree.Skeleton.Limbs;
             var (r, depth, top) = (recipe.TrunkRadius, recipe.RootDepth * recipe.TrunkRadius, recipe.FlareHeight * recipe.TrunkRadius);
             var trunk = nodes.Slice(limbs[0].FirstNode, limbs[0].NodeCount).ToArray();
-            var axis = (float y) => trunk.MinBy(n => Math.Abs(n.Position.Y - y)).Position;
+            var axisNode = (float y) => trunk.MinBy(n => Math.Abs(n.Position.Y - y));
+            var axis = (float y) => axisNode(y).Position;
             var roots = limbs.ToArray().Where(l => l.Order == 0 && l.Parent == 0).ToArray();
             Assert.Equal(recipe.Roots, roots.Length);
             foreach (var root in roots)
@@ -217,6 +237,20 @@ public sealed class TreeGeneratorTests
                 }
             }
 
+            // A root's open first ring stays inside the trunk, tall rings included, on both levels that draw roots: every
+            // open edge of still bark between the ground and the flare's top lies inside the trunk's inscribed polygon
+            // (6 sides on Level 1), so no root shows a lip where it leaves the bark, from any side.
+            for (var l = 0; l < 2 && species != "none"; l++)
+            {
+                foreach (var p in OpenStillBark(tree.Mesh.Levels[l]).Where(p => p.Y > 0.01f && p.Y < top))
+                {
+                    var trunkRadius = axisNode(p.Y).Radius;
+                    var flare = p.Y < top ? 1 + (recipe.FlareStrength * (1 - (p.Y / top)) * (1 - (p.Y / top))) : 1;
+                    var inside = 0.86f * trunkRadius * flare;
+                    Assert.True(Across(p, axis(p.Y)) <= inside, $"Seed {seed}: Level {l} has an open edge of a root {Across(p, axis(p.Y)) / inside:P0} of the way out to the trunk's surface, {p.Y} m up.");
+                }
+            }
+
             var (box, sphere) = ((level0.BoundsMin, level0.BoundsMax), level0.Sphere);
             foreach (var vertex in level0.Vertices.ToArray().Where(v => v.Position.Y >= 0))
             {
@@ -234,6 +268,38 @@ public sealed class TreeGeneratorTests
         }, iter: 6);
 
         static float Across(System.Numerics.Vector3 a, System.Numerics.Vector3 b) => System.Numerics.Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
+    }
+
+    // The ends of every edge of a level's still bark (Wind lever 0) that only one triangle uses, counting vertices at
+    // the same place as one, so a tube's seam is not an edge.
+    private static IEnumerable<System.Numerics.Vector3> OpenStillBark(DetailLevel level)
+    {
+        var vertices = level.Vertices.ToArray();
+        var key = (int v) => (MathF.Round(vertices[v].Position.X, 4), MathF.Round(vertices[v].Position.Y, 4), MathF.Round(vertices[v].Position.Z, 4));
+        var edges = new Dictionary<((float, float, float), (float, float, float)), (int Count, int A, int B)>();
+        foreach (var submesh in level.Submeshes.ToArray().Where(s => s.Material == TreeGenerator.BarkSlot))
+        {
+            var indices = level.Indices.Slice((int)submesh.FirstIndex, (int)submesh.IndexCount).ToArray();
+            for (var t = 0; t < indices.Length; t += 3)
+            {
+                for (var e = 0; e < 3; e++)
+                {
+                    var (a, b) = ((int)indices[t + e], (int)indices[t + ((e + 1) % 3)]);
+                    var (ka, kb) = (key(a), key(b));
+                    var edge = ka.CompareTo(kb) < 0 ? (ka, kb) : (kb, ka);
+                    edges[edge] = edges.TryGetValue(edge, out var seen) ? (seen.Count + 1, a, b) : (1, a, b);
+                }
+            }
+        }
+
+        foreach (var (count, a, b) in edges.Values)
+        {
+            if (count == 1 && (vertices[a].Color & 0xFF) == 0 && (vertices[b].Color & 0xFF) == 0)
+            {
+                yield return vertices[a].Position;
+                yield return vertices[b].Position;
+            }
+        }
     }
 
     // Colliders are capsules fitted to the skeleton: four to six up the trunk, then up to eight on limbs, none wider
@@ -303,6 +369,31 @@ public sealed class TreeGeneratorTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 
         Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
+    }
+
+    // Leaf cards sized for Leaf Clusters need an atlas that draws them, and single-leaf cards one that does not, so a
+    // tree never shows one leaf on a half-metre card or a whole twig on a leaf-sized one.
+    [Theory]
+    [InlineData(0.5f, MaterialTemplate.Leaf, "leaf-cluster atlas")]
+    [InlineData(0f, MaterialTemplate.Twig, "single-leaf atlas")]
+    public void Recipe_LeafCardsUnlikeTheirAtlas_AreRefused(float leafCluster, MaterialTemplate leaves, string rule)
+    {
+        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = MaterialRecipe.From(leaves, Seed.From(22), 256) };
+
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
+
+        Assert.Contains(rule, error.Message, StringComparison.Ordinal);
+    }
+
+    private static int LeafTriangles(DetailLevel level)
+    {
+        var triangles = 0;
+        foreach (var submesh in level.Submeshes)
+        {
+            triangles += submesh.Material == TreeGenerator.LeafSlot ? (int)submesh.IndexCount / 3 : 0;
+        }
+
+        return triangles;
     }
 
     // A tree or a bush, and its budgets.

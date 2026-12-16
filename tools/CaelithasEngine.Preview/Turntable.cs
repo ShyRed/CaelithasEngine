@@ -7,7 +7,7 @@ namespace CaelithasEngine.Preview;
 /// <summary>
 /// A small CPU rasteriser for reviewing meshes: integer edge functions, a depth buffer and flat Lambert shading from
 /// vertex colours, so a picture is bit-exact on every OS and its pixels can be hashed (docs/research/preview-tool.md,
-/// section 2). It is a review aid, not the renderer: no textures, shadows or alpha.
+/// section 2). It is a review aid, not the renderer: no textures or shadows, and alpha only as a <see cref="Cutout"/>.
 /// </summary>
 /// <remarks>
 /// Positions are quantised once, to 1/4096 of the bounding sphere's radius; everything after that is integer.
@@ -24,28 +24,29 @@ internal static class Turntable
     private const int SubPixel = 256;       // 8 fractional bits
     private const int PitchDegrees = 20;
     private const int ThumbnailYaw = 35;
+    private const int UvOne = 1 << 16;      // fixed-point 1 for texture coordinates
 
     /// <summary>The view a sheet cell shows: Level 0 from the front and a little to the side.</summary>
-    public static RgbaImage Thumbnail(MeshBundle mesh) => Render(mesh, 0, ThumbnailYaw, Cell);
+    public static RgbaImage Thumbnail(MeshBundle mesh, Cutout? cutout = null) => Render(mesh, 0, ThumbnailYaw, Cell, cutout);
 
     /// <summary>
     /// A 4 x 2 sheet of 256 px views: Level 0 from four sides on top, Levels 0 to 3 from one side below.
     /// </summary>
-    public static RgbaImage Sheet(MeshBundle mesh)
+    public static RgbaImage Sheet(MeshBundle mesh, Cutout? cutout = null)
     {
         ArgumentNullException.ThrowIfNull(mesh);
         var sheet = new RgbaImage(Cell * 4, Cell * 2);
         for (var i = 0; i < 4; i++)
         {
-            sheet.Blit(Render(mesh, 0, i * 90, Cell), i * Cell, 0);
-            sheet.Blit(Render(mesh, Math.Min(i, mesh.Levels.Length - 1), ThumbnailYaw, Cell), i * Cell, Cell);
+            sheet.Blit(Render(mesh, 0, i * 90, Cell, cutout), i * Cell, 0);
+            sheet.Blit(Render(mesh, Math.Min(i, mesh.Levels.Length - 1), ThumbnailYaw, Cell, cutout), i * Cell, Cell);
         }
 
         return sheet;
     }
 
-    /// <summary>Draws one Detail Level turned <paramref name="yawDegrees"/> about +Y, seen from a little above.</summary>
-    public static RgbaImage Render(MeshBundle mesh, int level, int yawDegrees, int size)
+    /// <summary>Draws one Detail Level turned <paramref name="yawDegrees"/> about +Y, seen from a little above, cutting out its <paramref name="cutout"/>'s slot where the mask is clear.</summary>
+    public static RgbaImage Render(MeshBundle mesh, int level, int yawDegrees, int size, Cutout? cutout = null)
     {
         ArgumentNullException.ThrowIfNull(mesh);
         var detail = mesh.Levels[level];
@@ -65,6 +66,8 @@ internal static class Turntable
         var y = new long[vertices.Length];
         var z = new long[vertices.Length];
         var colours = new Rgba[vertices.Length];
+        var us = new long[vertices.Length];
+        var vs = new long[vertices.Length];
         var scale = (long)(0.46 * target * SubPixel); // the sphere's radius on screen, in sub-pixels
         var centre = (long)target * SubPixel / 2;
         for (var i = 0; i < vertices.Length; i++)
@@ -81,6 +84,18 @@ internal static class Turntable
             y[i] = centre + ((ry * scale) >> 12);
             z[i] = rz;
             colours[i] = Colour(vertices[i].Color);
+            us[i] = (long)Math.Round(vertices[i].TexCoord0.X * UvOne, MidpointRounding.ToEven);
+            vs[i] = (long)Math.Round(vertices[i].TexCoord0.Y * UvOne, MidpointRounding.ToEven);
+        }
+
+        // Which triangles the cut-out's mask applies to: those of its slot's Submeshes.
+        var cut = new bool[detail.Indices.Length / 3];
+        foreach (var submesh in detail.Submeshes)
+        {
+            for (var t = (int)submesh.FirstIndex / 3; cutout is not null && submesh.Material == cutout.Slot && t < (submesh.FirstIndex + submesh.IndexCount) / 3; t++)
+            {
+                cut[t] = true;
+            }
         }
 
         var light = Light();
@@ -110,6 +125,11 @@ internal static class Turntable
                     var w1 = Orient(x[c], y[c], x[a], y[a], sx, sy);
                     var w2 = Orient(x[a], y[a], x[b], y[b], sx, sy);
                     if (w0 < 0 || w1 < 0 || w2 < 0)
+                    {
+                        continue;
+                    }
+
+                    if (cut[t / 3] && !cutout!.Covers(((w0 * us[a]) + (w1 * us[b]) + (w2 * us[c])) / area, ((w0 * vs[a]) + (w1 * vs[b]) + (w2 * vs[c])) / area))
                     {
                         continue;
                     }
@@ -199,5 +219,23 @@ internal static class Turntable
         }
 
         return r;
+    }
+}
+
+/// <summary>
+/// An alpha-tested material for <see cref="Turntable"/>: a texel mask, true where the texture's alpha passes its cut-off,
+/// sampled at the nearest texel and wrapped, for the triangles of one material slot.
+/// </summary>
+/// <param name="Slot">The material slot it applies to.</param>
+/// <param name="Size">Texels along a side, a power of two.</param>
+/// <param name="Mask">Size² texels, rows down from <c>v</c> = 0.</param>
+internal sealed record Cutout(uint Slot, int Size, bool[] Mask)
+{
+    /// <summary>Whether the texel at texture coordinates in units of 1/65,536 is solid.</summary>
+    public bool Covers(long u, long v)
+    {
+        var x = (int)((u * Size) >> 16) & (Size - 1);
+        var y = (int)((v * Size) >> 16) & (Size - 1);
+        return Mask[(y * Size) + x];
     }
 }

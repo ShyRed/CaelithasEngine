@@ -22,6 +22,18 @@ public enum MaterialTemplate
 
     /// <summary>Ground grass: dense blades over dark soil.</summary>
     Grass,
+
+    /// <summary>
+    /// Leaf clusters with coverage alpha, for a broadleaf's cards: a 2 × 2 atlas whose cells 0 to 2 each hold a twig of
+    /// 6 to 12 leaves and cell 3 a dense fan of three twigs, for cards that stand for many.
+    /// </summary>
+    Twig,
+
+    /// <summary>
+    /// Needle sprays with coverage alpha, for a conifer's cards: a 2 × 2 atlas whose cells 0 to 2 each hold a spray of
+    /// side shoots and cell 3 a dense fan of three sprays.
+    /// </summary>
+    Needles,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

@@ -38,6 +38,13 @@ internal ref struct TreeMesher
     private const int Corrections = 4;
     private const float CloseEnough = 0.02f;
 
+    // The share of a leaf-cluster atlas's cell its leaves cover: MaterialTemplate.Twig's twigs and Needles' sprays
+    // average about 0.4, so a card carries 0.4 of its area in leaves.
+    private const float LeafClusterCoverage = 0.4f;
+
+    // A leaf-cluster atlas's dense cell, which merged cards show.
+    private const int DenseCell = 3;
+
     private readonly Span<SkeletonDraft.Node> _nodes;
     private readonly Span<SkeletonDraft.Limb> _limbs;
     private readonly Span<ulong> _thickestFirst;
@@ -105,6 +112,14 @@ internal ref struct TreeMesher
     private static ReadOnlySpan<byte> Sides => [8, 6, 4, 3];
 
     private static ReadOnlySpan<byte> Strides => [1, 2, 3, 4];
+
+    // Where a leaf-cluster card's leaves are: the share of each of its 4 × 4 blocks they cover, in twentieths, bottom
+    // row (the stem's) first, measured on MaterialTemplate.Twig's and Needles' cells only (TreeRecipe.LeafCluster's
+    // remarks say what that means for other atlases). A twig is solid along its stem and empty in its corners; the
+    // dense fan fills all but the top. Together they average 0.4 and 0.6.
+    private static ReadOnlySpan<byte> LeafClusterFootprint => [2, 12, 12, 2, 6, 18, 18, 6, 3, 17, 17, 3, 0, 6, 6, 0];
+
+    private static ReadOnlySpan<byte> DenseFootprint => [11, 17, 17, 11, 15, 20, 20, 15, 13, 17, 17, 13, 1, 3, 3, 1];
 
     // Steps of the flare's profile by level: rings at (i / steps)² of its height for i = 0 to steps; 0 widens only the
     // ground ring.
@@ -561,9 +576,19 @@ internal ref struct TreeMesher
     }
 
     // Level 0's cards: spread evenly along the leafy limbs, each facing out of the crown, with its wind from the
-    // skeleton. Their total area is the leaf area index over the crown's ground area.
+    // skeleton. Their leaves' total area is the leaf area index over the crown's ground area. A leaf-cluster card is
+    // LeafCluster across, and there are as many as that area needs, up to the budget's `count`; single leaves fill
+    // the budget, each card one leaf.
     private void PlaceLeaves(int count, GenScratch scratch)
     {
+        var crownRadius = _recipe.CrownRadius * _recipe.Height;
+        var leafArea = _recipe.LeafAreaIndex * MathF.PI * crownRadius * crownRadius;
+        var leafCluster = _recipe.LeafCluster;
+        if (leafCluster > 0 && count > 0)
+        {
+            count = (int)Math.Clamp(MathF.Ceiling(leafArea / (LeafClusterCoverage * leafCluster * leafCluster)), 1, count);
+        }
+
         _sites = scratch.Take<Site>(count);
         _siteOrder = scratch.Take<ulong>(count);
         if (count == 0)
@@ -576,8 +601,7 @@ internal ref struct TreeMesher
             throw new InvalidOperationException($"A tree holds at most {(1 << 21) - 1} leaf cards; its Level 0 budget asks for {count}.");
         }
 
-        var crownRadius = _recipe.CrownRadius * _recipe.Height;
-        _siteArea = _recipe.LeafAreaIndex * MathF.PI * crownRadius * crownRadius / count;
+        _siteArea = leafArea / ((leafCluster > 0 ? LeafClusterCoverage : 1) * count);
         var side = MathF.Sqrt(_siteArea);
         var tipRadius = float.MaxValue;
         foreach (var node in _nodes[..(_firstRoot < _limbs.Length ? _limbs[_firstRoot].First : _nodes.Length)])
@@ -646,7 +670,7 @@ internal ref struct TreeMesher
                         Lever = a.Lever + ((b.Lever - a.Lever) * t),
                         Phase = limb.Phase,
                         Size = limb.Size,
-                        Cell = (int)(TreeMaths.Unit(s.Derive("cell")) * 4) & 3,
+                        Cell = leafCluster > 0 ? Math.Min((int)(TreeMaths.Unit(s.Derive("cell")) * 3), 2) : (int)(TreeMaths.Unit(s.Derive("cell")) * 4) & 3,
                     };
                     (min, max) = (Vector3.Min(min, centre), Vector3.Max(max, centre));
                 }
@@ -655,7 +679,7 @@ internal ref struct TreeMesher
             }
         }
 
-        // Morton order of the centres, so a run of sites is a cluster of nearby leaves.
+        // Morton order of the centres, so a run of sites is a group of nearby leaves.
         var extent = TreeMaths.Sub(max, min);
         var scale = 1023 / Math.Max(extent.X, Math.Max(extent.Y, Math.Max(extent.Z, 1e-6f)));
         for (var i = 0; i < count; i++)
@@ -667,14 +691,17 @@ internal ref struct TreeMesher
         _siteOrder.Sort();
     }
 
-    // Weber–Penn trees carry needles on their twigs and the outer 60% of their limbs; space-colonised trees on the
-    // fine ends, where a limb holds no more than about 4^e tips.
+    // Weber–Penn trees carry needles on their twigs and the outer 80% of their limbs; space-colonised trees on limbs
+    // up to LeafLimbRadius times the finest twig's radius, where a limb holds no more than about that to the pipe
+    // exponent's power of tips: 10 reaches into the crown, 4 keeps the leaves at the tips.
     private readonly bool Leafy(in SkeletonDraft.Limb limb, int k, float tipRadius) => _recipe.Growth == TreeGrowth.WeberPenn
-        ? limb.Order >= 2 || (limb.Order == 1 && _nodes[limb.First + k].Distance >= 0.4f * limb.Length)
-        : limb.Order >= 1 && _nodes[limb.First + k].Radius <= 4 * tipRadius;
+        ? limb.Order >= 2 || (limb.Order == 1 && _nodes[limb.First + k].Distance >= 0.2f * limb.Length)
+        : limb.Order >= 1 && _nodes[limb.First + k].Radius <= _recipe.LeafLimbRadius * tipRadius;
 
     // Card g of a level of `cards`: the run of Level 0's sites it stands for, merged. It casts the members' summed
-    // shadow along each axis times the gain, and a card larger than one leaf moves into the crown by as much as it grew.
+    // shadow along each axis times the gain. A merged leaf-cluster card shows the atlas's dense cell where its members stand,
+    // which leaves reach inside the crown; a single-leaf card shows its first member's leaf and moves into the crown by
+    // as much as it grew, as its members sit on the crown's surface.
     private readonly Card Merge(int g, int cards, Vector3 gain)
     {
         var sites = _sites.Length;
@@ -699,8 +726,9 @@ internal ref struct TreeMesher
         up = TreeMaths.Normalize(TreeMaths.AddScaled(up, normal, -TreeMaths.Dot(up, normal)), TreeMaths.Perpendicular(normal));
         var half = 0.5f * MathF.Sqrt(_siteArea * TreeMaths.Length(cast));
         var inward = TreeMaths.Normalize(TreeMaths.Sub(centre, _crownCentre), Vector3.UnitY);
-        centre = TreeMaths.AddScaled(centre, inward, -Math.Max(0, half - (0.5f * MathF.Sqrt(_siteArea))));
-        return new Card(centre, normal, up, half, first.Cell, lever / members, first.Phase, size / members);
+        centre = _recipe.LeafCluster > 0 ? centre : TreeMaths.AddScaled(centre, inward, -Math.Max(0, half - (0.5f * MathF.Sqrt(_siteArea))));
+        var cell = members > 1 && _recipe.LeafCluster > 0 ? DenseCell : first.Cell;
+        return new Card(centre, normal, up, half, cell, lever / members, first.Phase, size / members);
     }
 
     // A two-sided card, stem at the bottom, showing one cell of the 2 × 2 leaf atlas with its tip at the top.
@@ -756,19 +784,23 @@ internal ref struct TreeMesher
     }
 
     // The cells the level's tubes and merged cards cover seen straight along X, Y and Z: overlapping cards count once,
-    // as the shadow they cast.
+    // as the shadow they cast. A leaf-cluster card is solid in each of its 4 × 4 blocks with the chance its atlas cell's
+    // leaves cover that block, by a hash of card and block, so overlapping cards fill in as their cut-out leaves do,
+    // with gaps where every card has them: a few large half-empty cards are held to what many small ones show.
     private readonly void CoverLeaves(int cards, Vector3 gain, Span<int> counts)
     {
         _barkCover.CopyTo(_cover);
         for (var g = 0; g < cards; g++)
         {
-            var (a, b, c, d) = Merge(g, cards, gain).Corners();
+            var card = Merge(g, cards, gain);
+            var footprint = _recipe.LeafCluster <= 0 ? default : card.Cell == DenseCell ? DenseFootprint : LeafClusterFootprint;
+            var (a, b, c, d) = card.Corners();
             for (var axis = 0; axis < 3; axis++)
             {
                 var layer = _cover.Slice(axis * CoverCells * CoverCells, CoverCells * CoverCells);
                 var (pa, pb, pc, pd) = (Project(a, axis), Project(b, axis), Project(c, axis), Project(d, axis));
-                Rasterise(layer, pa, pb, pc);
-                Rasterise(layer, pa, pc, pd);
+                Rasterise(layer, pa, pb, pc, (uint)g, footprint, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1));
+                Rasterise(layer, pa, pc, pd, (uint)g, footprint, new Vector2(0, 0), new Vector2(1, 1), new Vector2(0, 1));
             }
         }
 
@@ -784,8 +816,10 @@ internal ref struct TreeMesher
         }
     }
 
-    // Marks the cells whose centres a triangle covers, either winding.
-    private static void Rasterise(Span<bool> layer, Vector2 p0, Vector2 p1, Vector2 p2)
+    // Marks the cells whose centres a triangle covers, either winding; with a footprint, only where the card block under
+    // the centre, from the corners' card coordinates t0 to t2, hashes with the salt to below its share.
+    private static void Rasterise(
+        Span<bool> layer, Vector2 p0, Vector2 p1, Vector2 p2, uint salt = 0, scoped ReadOnlySpan<byte> footprint = default, Vector2 t0 = default, Vector2 t1 = default, Vector2 t2 = default)
     {
         var area = Edge(p0, p1, p2);
         if (area == 0)
@@ -810,6 +844,12 @@ internal ref struct TreeMesher
                 var p = new Vector2(x + 0.5f, y + 0.5f);
                 var (w0, w1, w2) = (Edge(p1, p2, p), Edge(p2, p0, p), Edge(p0, p1, p));
                 cell = area > 0 ? w0 >= 0 && w1 >= 0 && w2 >= 0 : w0 <= 0 && w1 <= 0 && w2 <= 0;
+                if (cell && !footprint.IsEmpty)
+                {
+                    var t = ((w0 * t0) + (w1 * t1) + (w2 * t2)) / area;
+                    var block = (Math.Clamp((int)(t.Y * 4), 0, 3) * 4) + Math.Clamp((int)(t.X * 4), 0, 3);
+                    cell = Hash((salt * 16) + (uint)block) % 20 < footprint[block];
+                }
             }
         }
     }
@@ -826,6 +866,17 @@ internal ref struct TreeMesher
     }
 
     private static float Edge(Vector2 a, Vector2 b, Vector2 p) => ((b.X - a.X) * (p.Y - a.Y)) - ((b.Y - a.Y) * (p.X - a.X));
+
+    // Wellons' 32-bit integer mix, lowbias32 (hash-prospector).
+    private static uint Hash(uint x)
+    {
+        x ^= x >> 16;
+        x *= 0x7FEB_352Du;
+        x ^= x >> 15;
+        x *= 0x846C_A68Bu;
+        x ^= x >> 16;
+        return x;
+    }
 
     private static uint Unorm8(float x) => (uint)((Math.Clamp(x, 0, 1) * 255) + 0.5f);
 

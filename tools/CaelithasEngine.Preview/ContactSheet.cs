@@ -72,7 +72,7 @@ internal static class ContactSheet
     }
 
     private static RgbaImage Thumbnail(PreviewOutput output) =>
-        output.Mesh is { } mesh ? Turntable.Thumbnail(mesh) : output.Image!.Fit(Turntable.Cell, Rgba.Background);
+        output.Mesh is { } mesh ? Turntable.Thumbnail(mesh, output.Cutout) : output.Image!.Fit(Turntable.Cell, Rgba.Background);
 
     private static HashSet<ulong> Flagged(PreviewReport report) =>
         [.. report.Outliers.Select(o => o.Seed).Concat(report.Failures.Select(f => f.Seed))];

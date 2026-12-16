@@ -36,6 +36,14 @@ public sealed class MaterialGeneratorTests
     [InlineData(MaterialTemplate.Grass, "normal", "51d0e0f9128e25c7db3bdc3655f548d1")]
     [InlineData(MaterialTemplate.Grass, "height", "b0bd2f6d6bc91aea67167237b89b73ec")]
     [InlineData(MaterialTemplate.Grass, "orm", "b1cba01eca57dc2a54d5f0d5628f804a")]
+    [InlineData(MaterialTemplate.Twig, "albedo", "a04d662a9c14c885868e16ee061649dc")]
+    [InlineData(MaterialTemplate.Twig, "normal", "9eeb3b4557243aa317287e709baf5833")]
+    [InlineData(MaterialTemplate.Twig, "height", "7dcd3302260ca82a2fc62db0a7502e0f")]
+    [InlineData(MaterialTemplate.Twig, "orm", "9e2a2f0d3e9a1cb1ad2b45763c46772d")]
+    [InlineData(MaterialTemplate.Needles, "albedo", "b1ee24ec38ffc34bc4279e130c981587")]
+    [InlineData(MaterialTemplate.Needles, "normal", "44fb5ee47ea2e32c6461ebfc3ad85777")]
+    [InlineData(MaterialTemplate.Needles, "height", "d0b89454c0fcff1cb5e441996e2c9360")]
+    [InlineData(MaterialTemplate.Needles, "orm", "15f6b97e7c371b8e0741e46a0f812839")]
     public void Template_FixedSeed_EachMapIsPinned(MaterialTemplate template, string map, string hash)
     {
         GoldenTest.Check(new MaterialGenerator(), MaterialRecipe.From(template, Seed.From(7), 128), version: 1, hash, (bundle, golden) =>
@@ -91,19 +99,23 @@ public sealed class MaterialGeneratorTests
         }, iter: 12);
     }
 
-    // The compressed leaf keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0,
-    // its level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec.
-    [Fact]
-    public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps()
+    // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
+    // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
+    // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes.
+    [Theory]
+    [InlineData(MaterialTemplate.Leaf, 0.2, 0.8)]
+    [InlineData(MaterialTemplate.Twig, 0.4, 0.5)]
+    [InlineData(MaterialTemplate.Needles, 0.4, 0.5)]
+    public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(MaterialTemplate template, double least, double most)
     {
-        var recipe = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(3), 256);
+        var recipe = MaterialRecipe.From(template, Seed.From(3), 256);
         var bundle = new MaterialGenerator().Generate(recipe, Context);
         var textures = new MaterialTextureGenerator().Generate(recipe, Context);
 
         Assert.Equal(Ktx2Format.Bc7Srgb, textures.Albedo.Format);
         Assert.Equal(9, textures.Albedo.Levels.Length); // 256 down to 1
         var top = Coverage(textures.Albedo, 0);
-        Assert.InRange(top, 0.2, 0.8);
+        Assert.InRange(top, least, most);
         for (var level = 1; (256 >> level) >= 16; level++)
         {
             Assert.InRange(Coverage(textures.Albedo, level), top - 0.01, top + 0.01);

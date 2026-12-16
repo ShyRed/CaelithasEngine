@@ -46,7 +46,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 2;
+    public override int Version => 3;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -100,6 +100,11 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.RootRadius, 0.05f, 1, nameof(TreeRecipe.RootRadius));
         Range(recipe.RootDepth, 0, 10, nameof(TreeRecipe.RootDepth));
         Range(recipe.ButtressChance, 0, 1, nameof(TreeRecipe.ButtressChance));
+        Range(recipe.LeafLimbRadius, 1, 100, nameof(TreeRecipe.LeafLimbRadius));
+        if (recipe.LeafCluster != 0)
+        {
+            Range(recipe.LeafCluster, 0.05f, 4, nameof(TreeRecipe.LeafCluster));
+        }
         Count(recipe.Roots, 0, 16, nameof(TreeRecipe.Roots));
         Count(recipe.Limbs, 1, 256, nameof(TreeRecipe.Limbs));
         Count(recipe.Twigs, 0, 32, nameof(TreeRecipe.Twigs));
@@ -119,6 +124,15 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         if (recipe.Bark.Graph is null || recipe.Leaves.Graph is null)
         {
             throw new ArgumentOutOfRangeException(nameof(recipe), "A tree needs its Bark and Leaves material Recipes, such as MaterialRecipe.From(MaterialTemplate.Bark, seed, 1024).");
+        }
+
+        if (recipe.LeafCluster > 0 != recipe.Leaves.Graph.DrawsLeafClusters)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(recipe),
+                recipe.LeafCluster > 0
+                    ? "A tree with a TreeRecipe.LeafCluster card side needs a leaf-cluster atlas for its Leaves, such as MaterialTemplate.Twig or MaterialTemplate.Needles."
+                    : "A tree with single-leaf cards (TreeRecipe.LeafCluster 0) needs a single-leaf atlas for its Leaves, such as MaterialTemplate.Leaf.");
         }
 
         static void Positive(float value, string name)

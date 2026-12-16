@@ -83,7 +83,8 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
     }
 
     // The tree Recipe the shared code reads: a crown from near the ground, the root as thick as its stems by the pipe
-    // model. `default` skips the tree's material defaults, which the skeleton and mesher never read.
+    // model. `default` skips the tree's material defaults, which the skeleton and mesher never read, and its Leaf
+    // Clusters: a bush's cards are single leaves, sized by its budget.
     private static TreeRecipe Shape(in BushRecipe recipe)
     {
         const float pipe = 2.5f;
@@ -102,6 +103,7 @@ public sealed class BushGenerator : Generator<BushRecipe, TreeBundle>
             Tropism = 0.15f,
             PipeExponent = pipe,
             LeafAreaIndex = recipe.LeafAreaIndex,
+            LeafLimbRadius = 4,
             BarkTileMetres = 0.25f,
             WindStiffness = recipe.WindStiffness,
             Colliders = TreeColliders.None,

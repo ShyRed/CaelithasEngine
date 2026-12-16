@@ -161,7 +161,7 @@ internal static class PreviewCommand
             return (glb, ContentHash.Of(glb));
         }
 
-        var image = produced.Image ?? Turntable.Sheet(produced.Mesh!);
+        var image = produced.Image ?? Turntable.Sheet(produced.Mesh!, produced.Cutout);
         return (PngFiles.Encode(image), ContentHash.Of(image));
     }
 

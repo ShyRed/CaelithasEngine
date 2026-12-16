@@ -8,7 +8,7 @@ namespace CaelithasEngine.Preview;
 /// <remarks>
 /// <c>Recipe</c> is the Recipe file as given and <c>RecipeKey</c> the Generator key at the first Seed. <c>Metrics</c>
 /// holds exact counts and sizes over the Seeds that ran; <c>Outliers</c> are Seeds whose metric is more than 5 MAD
-/// above the median; <c>Failures</c> are Seeds the Generator failed on, code <c>budget</c> for a Detail Level over its
+/// above the median, and more than 5% above it; <c>Failures</c> are Seeds the Generator failed on, code <c>budget</c> for a Detail Level over its
 /// budget. <c>Outputs</c> holds each Seed's content hash in Seed order, <c>Sheet</c> the Seeds in a contact sheet's
 /// cells row by row, and <c>Timings</c> generation time a Seed in milliseconds: informational, never compared, never
 /// failing a run.

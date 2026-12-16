@@ -63,6 +63,9 @@ internal sealed class PreviewOutput
     /// <summary>A mesh's material, embedded in its GLB.</summary>
     public MaterialBundle? Material { get; init; }
 
+    /// <summary>An alpha-tested slot the mesh's pictures cut out, such as a tree's leaf clusters.</summary>
+    public Cutout? Cutout { get; init; }
+
     /// <summary>The content hash of the Generator's own output, before any picture is drawn.</summary>
     public required string Hash { get; init; }
 

@@ -251,13 +251,16 @@ internal sealed class TextureGraphRunner : IDisposable
     private void Splat(in GraphNode node, Span<float> output)
     {
         output.Clear();
-        var shape = (SplatShape)node.I0;
+        var shape = (SplatShape)(node.I0 & 0xFF);
+        var leafCluster = shape is SplatShape.Twig or SplatShape.Spray;
         var grid = node.I2;
         var count = grid > 0 ? grid * grid : node.I1;
         var seed = _seed.At((ulong)node.P0);
+        Span<Part> parts = stackalloc Part[MaxParts];
         for (var i = 0; i < count; i++)
         {
             var stamp = seed.At((ulong)i);
+            var used = leafCluster ? LeafCluster(shape, (node.I0 >> 8) & 0xFF, (node.I0 >> 16) & 0xFF, stamp, parts) : 0;
             double cx, cy;
             if (grid > 0)
             {
@@ -291,7 +294,7 @@ internal sealed class TextureGraphRunner : IDisposable
                     var dx = ((x + 0.5) / _size) - cx;
                     var across = ((dx * cos) + (dy * sin)) / radius;
                     var along = ((dy * cos) - (dx * sin)) / length;
-                    var value = height * Stamp(shape, across, along);
+                    var value = height * (leafCluster ? Evaluate(parts[..used], across, -along) : Stamp(shape, across, along));
                     ref var texel = ref output[row + WrapIndex(x - _originX)];
                     if (value > texel)
                     {
@@ -300,6 +303,156 @@ internal sealed class TextureGraphRunner : IDisposable
                 }
             }
         }
+    }
+
+    // A Leaf Cluster's parts: at most 6 twigs of 3 stem pieces and 16 leaves, or 6 sprays of a stem and 16 shoots.
+    private const int MaxParts = 6 * 19;
+
+    // Lays out a twig or a spray in the stamp's frame: x across and y up, each ±1 at its edge, the base at the bottom
+    // edge. A fan of several shares the base, spread out and shrunk to fit (docs/research/leaf-clusters.md).
+    private static int LeafCluster(SplatShape shape, int leaves, int fan, Seed stamp, Span<Part> parts)
+    {
+        var used = 0;
+        var scale = fan == 1 ? 1 : 1 / (1 + (0.05 * (fan - 1)));
+        var spread = fan == 1 ? 0 : Math.Min(0.55, 1.4 / (fan - 1));
+        for (var f = 0; f < fan; f++)
+        {
+            var twig = stamp.At((ulong)(16 + f));
+            var angle = ((f - ((fan - 1) * 0.5)) * spread) + (0.12 * Signed(twig.At(0)));
+            var (dx, dy) = (DetMath.Sin(angle), DetMath.Cos(angle));
+            used = shape == SplatShape.Twig
+                ? Twig(leaves, twig, 0, -0.96, dx, dy, scale, parts, used)
+                : Spray(leaves, twig, 0, -0.96, dx, dy, scale, parts, used);
+        }
+
+        return used;
+    }
+
+    // A stem of three pieces, bending a little, with alternate leaves along it and one at its tip; from half the leaves
+    // to all of them.
+    private static int Twig(int leaves, Seed twig, double x, double y, double dx, double dy, double scale, Span<Part> parts, int used)
+    {
+        var count = leaves - (int)(twig.At(1).ToUnitDouble() * ((leaves / 2) + 1));
+        var stem = 1.32 * scale;
+        var bend = 0.15 * Signed(twig.At(2));
+        var flip = twig.At(3).ToUnitDouble() < 0.5 ? 1 : -1;
+        var length = scale;
+        Span<double> px = stackalloc double[4];
+        Span<double> py = stackalloc double[4];
+        Span<double> ux = stackalloc double[3];
+        Span<double> uy = stackalloc double[3];
+        (px[0], py[0]) = (x, y);
+        for (var k = 0; k < 3; k++)
+        {
+            var (c, s) = (DetMath.Cos(bend * k / 3), DetMath.Sin(bend * k / 3));
+            (ux[k], uy[k]) = ((dx * c) - (dy * s), (dx * s) + (dy * c));
+            (px[k + 1], py[k + 1]) = (px[k] + (ux[k] * stem / 3), py[k] + (uy[k] * stem / 3));
+            parts[used++] = new Part(px[k], py[k], ux[k], uy[k], stem / 3, 0.022 * scale * (1 - (0.25 * k)), PartKind.Stem);
+        }
+
+        for (var i = 0; i < count - 1; i++)
+        {
+            var leaf = twig.At((ulong)(8 + i));
+            var along = 0.03 + (0.9 * (i + 0.5) / (count - 1));
+            var piece = Math.Min(2, (int)(along * 3));
+            var t = (along * 3) - piece;
+            var side = ((i & 1) == 0 ? 1 : -1) * flip;
+            var turn = side * (1.1 + (0.2 * Signed(leaf.At(0))));
+            var (c, s) = (DetMath.Cos(turn), DetMath.Sin(turn));
+            var (lx, ly) = ((ux[piece] * c) - (uy[piece] * s), (ux[piece] * s) + (uy[piece] * c));
+            var reach = length * (1 - (0.3 * along)) * (0.85 + (0.15 * leaf.At(1).ToUnitDouble()));
+            var (bx, by) = (px[piece] + (ux[piece] * t * stem / 3), py[piece] + (uy[piece] * t * stem / 3));
+            parts[used++] = new Part(bx, by, lx, ly, Fit(bx, by, lx, ly, reach), 0.34, PartKind.Leaf);
+        }
+
+        parts[used++] = new Part(px[3], py[3], ux[2], uy[2], Fit(px[3], py[3], ux[2], uy[2], 0.7 * length), 0.3, PartKind.Leaf);
+        return used;
+    }
+
+    // A conifer shoot: a needled stem with side shoots set alternately along it, shorter towards its tip.
+    private static int Spray(int shoots, Seed spray, double x, double y, double dx, double dy, double scale, Span<Part> parts, int used)
+    {
+        var stem = 1.86 * scale;
+        var flip = spray.At(3).ToUnitDouble() < 0.5 ? 1 : -1;
+        parts[used++] = new Part(x, y, dx, dy, Fit(x, y, dx, dy, stem), 0.26 * scale, PartKind.Shoot);
+        for (var i = 0; i < shoots; i++)
+        {
+            var shoot = spray.At((ulong)(8 + i));
+            var along = 0.06 + (0.8 * (i + 0.5) / shoots);
+            var side = ((i & 1) == 0 ? 1 : -1) * flip;
+            var turn = side * (0.95 + (0.2 * Signed(shoot.At(0))));
+            var (c, s) = (DetMath.Cos(turn), DetMath.Sin(turn));
+            var reach = scale * (1 - (0.55 * along)) * (0.85 + (0.15 * shoot.At(1).ToUnitDouble()));
+            var (bx, by, sx, sy) = (x + (dx * along * stem), y + (dy * along * stem), (dx * c) - (dy * s), (dx * s) + (dy * c));
+            parts[used++] = new Part(bx, by, sx, sy, Fit(bx, by, sx, sy, reach), 0.23 * scale, PartKind.Shoot);
+        }
+
+        return used;
+    }
+
+    // The highest part at a point: stems 0.12; a leaf from 0.25 at its edge to 1 on its midrib, on a stalk; a shoot's
+    // needles from 0.25 at their tips to 1 at the shoot, angled forward, with gaps between them.
+    private static double Evaluate(ReadOnlySpan<Part> parts, double x, double y)
+    {
+        var best = 0.0;
+        foreach (ref readonly var part in parts)
+        {
+            var (rx, ry) = (x - part.X, y - part.Y);
+            var t = (rx * part.Dx) + (ry * part.Dy);
+            if (t < 0 || t > part.Length)
+            {
+                continue;
+            }
+
+            var a = Math.Abs((ry * part.Dx) - (rx * part.Dy));
+            var u = t / part.Length;
+            switch (part.Kind)
+            {
+                case PartKind.Stem:
+                    best = a < part.Width ? Math.Max(best, 0.12) : best;
+                    break;
+                case PartKind.Leaf:
+                    // A stalk for the first tenth, then a blade widest a third of the way along it.
+                    if (u < 0.1)
+                    {
+                        best = a < 0.012 ? Math.Max(best, 0.12) : best;
+                        break;
+                    }
+
+                    var w = (u - 0.1) / 0.9;
+                    var half = 2.6 * part.Width * part.Length * Math.Sqrt(w) * (1 - w);
+                    best = a < half ? Math.Max(best, 0.25 + (0.75 * (1 - (a / half)))) : best;
+                    break;
+                default:
+                    best = a < 0.014 ? Math.Max(best, 0.12) : best;
+                    var band = part.Width * (1 - (0.45 * u)) * Math.Min(1, (1 - u) * 8) * Math.Min(1, 0.3 + (u * 6));
+                    if (a < band)
+                    {
+                        // Solid near the shoot, where needles overlap, with grooves between them; separate needle
+                        // tips in the outer part.
+                        var phase = (t - (0.8 * a)) / 0.034;
+                        var needle = phase - Math.Floor(phase) < 0.6;
+                        var value = 0.25 + (0.75 * (1 - (a / band)));
+                        best = needle ? Math.Max(best, value) : a < 0.75 * band ? Math.Max(best, Math.Max(0.21, 0.7 * value)) : best;
+                    }
+
+                    break;
+            }
+        }
+
+        return best;
+    }
+
+    private static double Signed(Seed seed) => (2 * seed.ToUnitDouble()) - 1;
+
+    // A part's length cut short so its tip stays inside the stamp, not clipped by its edge.
+    private static double Fit(double x, double y, double dx, double dy, double length)
+    {
+        const double edge = 0.97;
+        var fit = length;
+        fit = dx > 0 ? Math.Min(fit, (edge - x) / dx) : dx < 0 ? Math.Min(fit, (-edge - x) / dx) : fit;
+        fit = dy > 0 ? Math.Min(fit, (edge - y) / dy) : dy < 0 ? Math.Min(fit, (-edge - y) / dy) : fit;
+        return Math.Max(0, fit);
     }
 
     // A stamp's height at a point in its own frame: across and along its length, each ±1 at its edge.
@@ -594,4 +747,15 @@ internal sealed class TextureGraphRunner : IDisposable
             }
         }
     }
+
+    private enum PartKind : byte
+    {
+        Stem,
+        Leaf,
+        Shoot,
+    }
+
+    // A piece of a Leaf Cluster from (X, Y) along the unit (Dx, Dy): a stem's half width, a leaf's widest half width over
+    // its length, or a shoot's needle reach.
+    private readonly record struct Part(double X, double Y, double Dx, double Dy, double Length, double Width, PartKind Kind);
 }
