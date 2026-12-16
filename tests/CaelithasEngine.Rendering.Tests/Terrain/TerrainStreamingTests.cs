@@ -76,6 +76,7 @@ public sealed class TerrainStreamingTests
         using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
         var frame = 0;
         var evictions = 0;
+        var deepest = int.MaxValue;
 
         // Two places on opposite sides of the body, visited in turn: each needs most of the pool.
         foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.3, 0.8, 0.5)])
@@ -122,7 +123,16 @@ public sealed class TerrainStreamingTests
                         }
                     }
 
-                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } ? settled + 1 : 0;
+                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == weigh.PixelError ? settled + 1 : 0;
+                    if (settled == 3)
+                    {
+                        // Short of slots, selection sheds its deepest levels, but still refines all the way to the
+                        // finest it keeps under the camera: balancing never stalls it short.
+                        var finest = weigh.FinestLevel(surface);
+                        deepest = Math.Min(deepest, finest);
+                        Assert.Equal(finest, drawn.Max(n => n.Node.Level));
+                    }
+
                     return settled == 3;
                 },
                 "streaming to settle at " + direction);
@@ -130,14 +140,15 @@ public sealed class TerrainStreamingTests
 
         Assert.True(streamer.Stats.Evicted > 0, $"Two far apart places should not fit 100 slots: {streamer.Stats}, {frame} Frames.");
         Assert.Equal(streamer.Stats.Evicted, evictions);
-        Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 2);
+        // 100 slots hold only a few levels' rings: most of the scaling, up to eight-fold, goes into shedding levels.
+        Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 8);
         Assert.Equal(100, streamer.Stats.Resident);
         for (var face = 0; face < 6; face++)
         {
             Assert.True(streamer.IsResident(new NodeId(face, 0, 0, 0), out _));
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}, deepest {deepest}");
     }
 
     // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.

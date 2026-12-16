@@ -35,15 +35,17 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // How many of its radii from the view a Node out of view may still split.
     private const double NearRadii = 2;
 
-    // The pixel error's budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below
-    // the low share, refine back by Refine a Frame. Never finer than asked, nor coarser than MaxScale times it, which
-    // keeps 1080p at the default deep enough (TerrainOptions.PixelError). The band is wide enough that one step does not
-    // cross it: the Nodes wanted fall about in proportion to the error.
+    // The budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below the low share,
+    // refine back by Refine a Frame. The scale multiplies the pixel error and divides the reach's floor, down to
+    // LeastMinReach, below which balancing stops refining short of the camera. Each step past that sheds one level from
+    // the deepest selection goes; MaxScale allows enough steps to shed every level under the Scatter's. The band is
+    // wide enough that one step does not cross it: each step drops a few levels' rings, under a tenth of the Nodes.
     private const double HighShare = 0.9;
     private const double LowShare = 0.6;
     private const double Coarsen = 1.1;
     private const double Refine = 1 / 1.05;
-    private const double MaxScale = 2;
+    private const double MaxScale = 8;
+    private const double LeastMinReach = 0.85;
 
     private readonly ISurface _surface;
     private readonly TerrainOptions _options;
@@ -82,6 +84,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private long _dropped;
     private int _occluded;
     private double _scale = 1;
+    private int _shed;
     private bool _disposed;
 
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, TimeProvider? time = null, ILogger? logger = null)
@@ -138,8 +141,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     public double PixelError => _options.PixelError * _scale;
 
     // What selection sees of a View this Frame; the morph ranges the draw sends must come from the same. A short pool
-    // coarsens the reach's floor as it does the error.
-    public DetailView Detail(in TerrainEye eye) => eye.Detail(PixelError, _options.MaxLevel, _contactLevel, DetailView.DefaultMinReach / _scale);
+    // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
+    public DetailView Detail(in TerrainEye eye)
+    {
+        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach);
+        return _shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - _shed, 0) };
+    }
+
+    private double MinReach => Math.Max(DetailView.DefaultMinReach / _scale, LeastMinReach);
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
     public void ClearOccluded() => _occluded = 0;
@@ -248,6 +257,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         {
             _scale = Math.Max(_scale * Refine, 1);
         }
+
+        // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
+        _shed = Math.Max((int)((Math.Log(_scale * LeastMinReach) / Math.Log(Coarsen)) + 1e-9), 0);
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
@@ -469,7 +481,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
     // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
     private double Priority(int slot) =>
-        Priority(_surface, PixelError, DetailView.DefaultMinReach / _scale, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
+        Priority(_surface, PixelError, MinReach, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
 
     internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
