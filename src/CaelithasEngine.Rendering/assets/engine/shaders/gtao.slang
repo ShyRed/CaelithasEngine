@@ -72,10 +72,11 @@ void gtaoDepth(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     int2 pixel = clamp(texel * 2, full.xy, full.xy + full.zw - 1);
     float z = viewDepthOf(depthTarget.Load(int3(pixel, 0)));
     int2 size = int2(quality.zw);
-    if (all(texel < size))
+    if (all(texel >= area.xy) && all(texel < area.xy + area.zw))
     {
         // Mip 0 is what the receivers match history by: the View's index in its three lowest bits, so a View never
-        // takes a texel another View wrote over its area (a relative change of 1e-6 at most).
+        // takes a texel another View wrote over its area (a relative change of 1e-6 at most). Only the View's own
+        // area: the group grid reaches up to 7 texels past it, over a View drawn earlier.
         depthOut[0][texel] = asfloat((asuint(z) & ~7u) | (uint(projection.w) & 7u));
     }
 
