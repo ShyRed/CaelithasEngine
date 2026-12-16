@@ -20,6 +20,9 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 //   haze over what was drawn, the second the sky behind it, each by the share of the pixel the Scene Target's alpha
 //   says a surface covers: all or none without MSAA, a part at an edge with it.
 // - "sky objects" (after "sky", AtmospherePass.SkyObjects.cs): the sun disc, the moon, the glow and the stars.
+// The "atmosphere" pass also lights the Views (docs/design/sky-ambient.md): after the sky-view tables it projects each
+// to the spherical harmonics of its View's AmbientLight, in a per-slot buffer the Views pass reads, and copies it into
+// the SkyRadiance image with its mips. Prepare picks the light that casts the shadows, the sun or the moon.
 // A body's two tables are its own images, outside the graph, kept in GENERAL: they live across Frames and change only
 // with the description, which a plan fixed per Frame cannot express (as UI textures). Prepare runs before the Frame
 // acquires its image and does everything that can throw; recording only reads what it prepared. Nothing allocates once
@@ -28,7 +31,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 {
     public static readonly ShaderRequest Shader = new(
         "engine/shaders/atmosphere.slang", "transmittanceMain", "multiScatteringMain", "skyViewMain", "aerialMain", "compositeVertex", "compositeFragment",
-        "compositeSkyFragment");
+        "compositeSkyFragment", "skyAmbientMain", "skyMipMain");
 
     // The per-View tables hold this many Views, tiled: the sky-view table downwards, the froxels across.
     public const int MaxViews = 8;
@@ -43,7 +46,10 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     public const float Largest = 32768f;
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
-    private const int Bindings = 10;
+    private const int Bindings = 12;
+
+    // The night's isotropic floor of airglow and unresolved starlight on level ground, in lux (SkyBrightness.Airglow).
+    public const double NightFloor = 0.002;
     private const int SkyViewGroupsX = AtmosphereReference.SkyViewWidth / 8;
     private const int SkyViewGroupsY = (AtmosphereReference.SkyViewHeight + 7) / 8;
     private const int AerialGroups = AtmosphereReference.AerialPerspectiveSlices / 8;
@@ -63,6 +69,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private readonly VkPipeline _multiScattering;
     private readonly VkPipeline _skyView;
     private readonly VkPipeline _aerial;
+    private readonly VkPipeline _skyAmbient;
+    private readonly VkPipeline _skyMip;
+    private readonly AmbientBuffer[] _ambient = new AmbientBuffer[Swapchain.FramesInFlight];
+    private readonly SkyRadiance _radiance;
+    private readonly SkyLights[] _lights = new SkyLights[MaxViews];
     private readonly VkPipeline _composite;
     private readonly VkPipeline _compositeSky;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
@@ -76,7 +87,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     public AtmospherePass(
         GpuDevice gpu, CompiledShader shader, CompiledShader skyObjectsShader, VkPipelineCache cache, ViewContent content,
-        GraphResource scene, VkFormat sceneFormat, GraphResource depth, GraphResource skyView, GraphResource aerial)
+        GraphResource scene, VkFormat sceneFormat, GraphResource depth, GraphResource skyView, GraphResource aerial, SkyRadiance radiance)
     {
         if (!shader.Succeeded)
         {
@@ -98,6 +109,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _content = content;
         _scene = scene;
         _depth = depth;
+        _radiance = radiance;
         SkyView = skyView;
         Aerial = aerial;
         ref var table = ref _device.PInvoke;
@@ -114,16 +126,16 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _nearest = CreateSampler(VkFilter.Nearest);
 
         // 0, 1: a body's tables as storage; 2, 3: the same, sampled; 4, 5: the per-View tables as storage; 6, 7: the
-        // same, sampled; 8: depth; 9: the glow cube map.
+        // same, sampled; 8: depth; 9: the glow cube map; 10: the sky radiance image's mips as storage, one each; 11: the
+        // same, sampled.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
         for (var i = 0; i < Bindings; i++)
         {
-            var storage = i is 0 or 1 or 4 or 5;
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
                 Binding = i,
-                DescriptorType = storage ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler,
-                DescriptorCount = 1,
+                DescriptorType = IsStorage(i) ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler,
+                DescriptorCount = i == 10 ? SkyRadiance.Mips : 1,
                 StageFlags = Stages,
             };
         }
@@ -140,8 +152,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _layout = layout;
 
         var sizes = stackalloc VkDescriptorPoolSize[2];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 * MaxBodies };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 * MaxBodies };
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = (4 + SkyRadiance.Mips) * MaxBodies };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 7 * MaxBodies };
         var poolInfo = new VkDescriptorPoolCreateInfo
         {
             Flags = VkDescriptorPoolCreateFlags.FreeDescriptorSetBit, MaxSets = MaxBodies, PoolSizeCount = 2, PoolSizes = sizes,
@@ -154,6 +166,12 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _multiScattering = CreateCompute(cache, "multiScatteringMain\0"u8);
         _skyView = CreateCompute(cache, "skyViewMain\0"u8);
         _aerial = CreateCompute(cache, "aerialMain\0"u8);
+        _skyAmbient = CreateCompute(cache, "skyAmbientMain\0"u8);
+        _skyMip = CreateCompute(cache, "skyMipMain\0"u8);
+        for (var slot = 0; slot < _ambient.Length; slot++)
+        {
+            _ambient[slot] = CreateAmbient();
+        }
         _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, SkyBlend.Haze);
         _compositeSky = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeSkyFragment\0"u8, SkyBlend.Behind);
         CreateSkyObjects(skyObjectsShader, cache, sceneFormat);
@@ -176,6 +194,15 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     // The sun as View v's camera sees it, for the glare: its unit direction in the camera frame's axes and its
     // illuminance after the Atmosphere's transmittance, pre-exposed and not capped.
     public SunAtCamera Sun(int view) => _sunAtCamera[view];
+
+    // The two lights on View v's surfaces and its sky's local axes, from Prepare.
+    public SkyLights Lights(int view) => _lights[view];
+
+    // Where View v's AmbientLight is in the frame slot's buffer: the sky-ambient pass writes it before the Views pass.
+    public ulong AmbientAddress(int slot, int view) => _ambient[slot].Address + (ulong)(view * sizeof(ViewPass.AmbientLight));
+
+    // The frame slot's buffer of AmbientLights, for a test's readback.
+    internal VkBuffer AmbientLights(int slot) => _ambient[slot].Buffer;
 
     // Creates the body's tables. They are built by the first Frame that draws them.
     public void Add(AtmosphereInstance instance)
@@ -285,17 +312,80 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             Medium(description, ref _views[v]);
 
             PrepareSky(v, camera, x, y, up, sun, atmosphere.SunIlluminance, exposure);
-            var transmittance = SunTransmittance(description, description.GroundRadius + altitude, sunCosZenith);
-            var lit = transmittance * (illuminance / Math.PI);
-            // Scaled by one factor, so a sun past the cap keeps its colour.
-            var brightest = Math.Max(lit.X, Math.Max(lit.Y, lit.Z));
-            var scale = brightest > Largest ? Largest / brightest : 1;
-            _sunColor[v] = new float3((float)(lit.X * scale), (float)(lit.Y * scale), (float)(lit.Z * scale));
+            var radius = description.GroundRadius + altitude;
+            var transmittance = SunTransmittance(description, radius, sunCosZenith);
+            _sunColor[v] = Capped(transmittance * (illuminance / Math.PI));
             _sunAtCamera[v] = new SunAtCamera(sun, transmittance * illuminance);
+
+            // The moon as a second light: its illuminance after transmittance, as its disc's, with its multiplier.
+            var toMoon = default(double3);
+            var moonColor = default(float3);
+            var moonCosZenith = 0.0;
+            if (_content.SkyObjects.Moon is { } moon && _content.SkyObjects.Brightness.Moonlight > 0)
+            {
+                toMoon = moon.Frame == default ? moon.Direction : _content.ToCamera(moon.Frame, camera.Frame).ApplyDirection(moon.Direction);
+                toMoon *= 1 / Length(toMoon);
+                moonCosZenith = Math.Clamp(Dot(toMoon, up), -1, 1);
+                var moonIlluminance = MoonIlluminance(atmosphere.SunIlluminance, moon, Math.Acos(Math.Clamp(-Dot(sun, toMoon), -1, 1)));
+                moonColor = Capped(SunTransmittance(description, radius, moonCosZenith) * (moonIlluminance * _content.SkyObjects.Brightness.Moonlight * exposure / Math.PI));
+            }
+
+            _lights[v] = new SkyLights(sun, _sunColor[v], 1, toMoon, moonColor, x, y, up);
+            var level = (Widen(_sunColor[v]) * Math.Max(0, sunCosZenith)) + (Widen(moonColor) * Math.Max(0, moonCosZenith));
+            var floor = NightFloor * _content.SkyObjects.Brightness.Airglow * exposure / Math.PI;
+            _views[v].Ambient = Narrow(level, floor);
         }
 
         _preparedViews = views.Count;
+        PickCaster(views.Count);
     }
+
+    // The light that casts the shadows: the stronger of the sun and the moon in the first View, after transmittance.
+    // Its shadow fades out as the other nears it, from twice the other's light to as much, where the two cross in
+    // twilight, so the swap shows no step and needs no state.
+    [HotPath]
+    private void PickCaster(int views)
+    {
+        if (views == 0)
+        {
+            return;
+        }
+
+        var sun = Luminance(_lights[0].CasterColor);
+        var moon = Luminance(_lights[0].SecondColor);
+        var moonCasts = moon > sun;
+        var ratio = moonCasts ? moon / Math.Max(sun, 1e-30) : sun / Math.Max(moon, 1e-30);
+        var t = Math.Clamp(ratio - 1, 0, 1);
+        var strength = (float)(t * t * (3 - (2 * t)));
+        for (var v = 0; v < views; v++)
+        {
+            var l = _lights[v];
+            _lights[v] = moonCasts
+                ? new SkyLights(l.Second, l.SecondColor, strength, l.Caster, l.CasterColor, l.LocalX, l.LocalY, l.Up)
+                : l with { Strength = strength };
+        }
+    }
+
+    // The moon's whole illuminance on the observer before the Atmosphere, as its disc's splat sums it: the sunlit part
+    // and the earthshine on its night side.
+    private static double MoonIlluminance(double sunIlluminance, in SkyMoon moon, double phase)
+    {
+        var size = Math.Sin(moon.AngularRadius);
+        var earthshine = SkyObjectLight.EarthshineIlluminance(sunIlluminance, moon.HomeAlbedo, moon.HomeAngularRadius, phase) * 2 * moon.Albedo / Math.PI;
+        return SkyObjectLight.MoonIlluminance(sunIlluminance, moon.Albedo, moon.AngularRadius, phase) + (earthshine * Math.PI * size * size / 2);
+    }
+
+    // A light's colour in Scene Target units, scaled by one factor below the cap, so a light past it keeps its colour.
+    private static float3 Capped(double3 lit)
+    {
+        var brightest = Math.Max(lit.X, Math.Max(lit.Y, lit.Z));
+        var scale = brightest > Largest ? Largest / brightest : 1;
+        return new float3((float)(lit.X * scale), (float)(lit.Y * scale), (float)(lit.Z * scale));
+    }
+
+    private static double3 Widen(float3 v) => new(v.X, v.Y, v.Z);
+
+    private static double Luminance(float3 v) => (0.2126 * v.X) + (0.7152 * v.Y) + (0.0722 * v.Z);
 
     public void Dispose()
     {
@@ -326,6 +416,12 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         table.vkDestroyPipeline.Invoke(handle, _composite, null);
         table.vkDestroyPipeline.Invoke(handle, _compositeSky, null);
         table.vkDestroyPipeline.Invoke(handle, _aerial, null);
+        table.vkDestroyPipeline.Invoke(handle, _skyAmbient, null);
+        table.vkDestroyPipeline.Invoke(handle, _skyMip, null);
+        foreach (var buffer in _ambient)
+        {
+            _gpu.Allocator.DestroyBuffer(buffer.Buffer, buffer.Memory);
+        }
         table.vkDestroyPipeline.Invoke(handle, _skyView, null);
         table.vkDestroyPipeline.Invoke(handle, _multiScattering, null);
         table.vkDestroyPipeline.Invoke(handle, _transmittance, null);
@@ -431,6 +527,63 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _aerial);
             table.vkCmdDispatch.Invoke(commands, AerialGroups, AerialGroups, 1);
         }
+
+        RecordSkyLight(commands, ring.Address, views, pass.Slot);
+    }
+
+    // Each View's sky light from its finished sky-view table, then the radiance image's mips from the tables. Any body's
+    // set names the per-View tables and the image, so the one bound last serves. The image may still be sampled by the
+    // last Frame's Views pass: the first barrier waits for that too.
+    [HotPath]
+    private void RecordSkyLight(VkCommandBuffer commands, ulong records, int views, int slot)
+    {
+        ref var table = ref _device.PInvoke;
+        _radiance.EnsureReady(commands);
+        var start = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit,
+            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &start };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+
+        var push = new Push { Views = records, ViewCount = (uint)views, AmbientOut = _ambient[slot].Address };
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _skyAmbient);
+        for (var v = 0; v < views; v++)
+        {
+            push.Atmosphere = records + (ulong)(v * sizeof(Record));
+            push.View = (uint)v;
+            table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
+            table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+        }
+
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _skyMip);
+        for (var mip = 0; mip < SkyRadiance.Mips; mip++)
+        {
+            if (mip > 0)
+            {
+                Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderSampledReadBit);
+            }
+
+            push.Mip = (uint)mip;
+            table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
+            var width = Math.Max(1, SkyRadiance.Width >> mip);
+            var height = Math.Max(1, SkyRadiance.Height >> mip);
+            table.vkCmdDispatch.Invoke(commands, (width + 7) / 8, (height + 7) / 8, views);
+        }
+
+        // The Views pass reads both from its vertex and fragment shaders, terrain's culls from compute.
+        var done = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+            DstStageMask = VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit,
+        };
+        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
     // A body's tables: transmittance, then multi-scattering from it. Both stay in GENERAL.
@@ -546,6 +699,30 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         Write(set, 4, infos, 5);
     }
 
+    private static bool IsStorage(int binding) => binding is 0 or 1 or 4 or 5 or 10;
+
+    // Points a body's set at the sky radiance image: each mip to write, and all of them to read.
+    private void WriteRadiance(VkDescriptorSet set)
+    {
+        var infos = stackalloc VkDescriptorImageInfo[SkyRadiance.Mips + 1];
+        for (var mip = 0; mip < SkyRadiance.Mips; mip++)
+        {
+            infos[mip] = new VkDescriptorImageInfo { ImageView = _radiance.Mip(mip), ImageLayout = VkImageLayout.General };
+        }
+
+        infos[SkyRadiance.Mips] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = _radiance.Sampled, ImageLayout = VkImageLayout.General };
+        var writes = stackalloc VkWriteDescriptorSet[2];
+        writes[0] = new VkWriteDescriptorSet
+        {
+            DstSet = set, DstBinding = 10, DescriptorCount = SkyRadiance.Mips, DescriptorType = VkDescriptorType.StorageImage, ImageInfo = infos,
+        };
+        writes[1] = new VkWriteDescriptorSet
+        {
+            DstSet = set, DstBinding = 11, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = infos + SkyRadiance.Mips,
+        };
+        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
+    }
+
     // Writes count descriptors from binding first on: storage images at 0, 1, 4 and 5, sampled ones elsewhere (to 9).
     private void Write(VkDescriptorSet set, int first, VkDescriptorImageInfo* infos, int count)
     {
@@ -558,7 +735,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 DstSet = set,
                 DstBinding = binding,
                 DescriptorCount = 1,
-                DescriptorType = binding is 0 or 1 or 4 or 5 ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler,
+                DescriptorType = IsStorage(binding) ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler,
                 ImageInfo = infos + i,
             };
         }
@@ -728,6 +905,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         public float4 View2;
         public float4 Projection;
         public float4 Area;
+        public float4 Ambient;
     }
 
     // atmosphere.slang's push constants.
@@ -739,6 +917,26 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         public uint View;
         public uint ViewCount;
         public ulong Sky;
+        public ulong AmbientOut;
+        public uint Mip;
+        public uint Pad;
+    }
+
+    // One frame slot's AmbientLights, a View each, written and read on the GPU only.
+    private readonly record struct AmbientBuffer(VkBuffer Buffer, VmaAllocation Memory, ulong Address);
+
+    private AmbientBuffer CreateAmbient()
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)(MaxViews * sizeof(ViewPass.AmbientLight)),
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit | VkBufferUsageFlags.TransferSrcBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out _), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        return new AmbientBuffer(buffer, memory, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address));
     }
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, int records)
@@ -780,6 +978,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             infos[3] = new VkDescriptorImageInfo { Sampler = pass._linear, ImageView = MultiScattering.View, ImageLayout = VkImageLayout.General };
             pass.Write(set, 0, infos, 4);
             pass.WriteGlow(set);
+            pass.WriteRadiance(set);
         }
 
         public OwnedImage Transmittance { get; }
@@ -801,6 +1000,12 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     }
 
     internal readonly record struct SunAtCamera(double3 Direction, double3 Illuminance);
+
+    // The two directional lights on a View's surfaces, in the camera frame's axes: the one that casts the shadows, its
+    // colour (a white Lambertian's response, pre-exposed) and how much of its shadow shows; the other, unshadowed, zero
+    // colour for none; and the sky's local axes, x towards the sun's azimuth and up.
+    internal readonly record struct SkyLights(
+        double3 Caster, float3 CasterColor, float Strength, double3 Second, float3 SecondColor, double3 LocalX, double3 LocalY, double3 Up);
 
     internal readonly record struct OwnedImage(VkImage Image, VkImageView View, VmaAllocation Memory);
 

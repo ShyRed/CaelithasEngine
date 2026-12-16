@@ -2,6 +2,8 @@
 // instance path. InstanceCull is the CPU mirror of this maths, and its records mirror these structs byte for byte;
 // docs/design/rendering.md#gpu-driven-pipeline gives the reasons.
 
+#include "sky-light.slang"
+
 // One shadow cascade as a View's receivers read it (SunShadows.Receiver, ShadowCascadeConstants): a point in the
 // View's axes, camera-relative, goes to the cascade's light axes through the rows, whose w is the camera's offset from
 // the cascade's centre along that row's axis.
@@ -31,8 +33,9 @@ struct ViewConstants
     float4 view2;
     float4 projection;   // x = f / aspect, y = f, z = near; clip = (x * px, -y * py, pz, -z); w = 2 / the View's
                          // height in pixels: NDC units per pixel
-    float4 toLight;      // xyz: unit direction towards the directional light, in view axes
-    float4 light;        // rgb: what a white surface facing the light shows; w: the ambient fraction of it
+    float4 toLight;      // xyz: unit direction towards the light that casts the shadows, the sun or the moon, in view
+                         // axes; w: how much of its shadow shows, 0 to 1, which fades where the two lights cross
+    float4 light;        // rgb: what a white surface facing it shows; w: DirectionalLight.Ambient
     float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission
     float4 scatter;      // the GPU Scatter's thinning (ScatterQuality): x: the distance in metres it keeps every
                          // instance out to; y: the distance it keeps none past; z: the widest a far instance grows
@@ -43,11 +46,25 @@ struct ViewConstants
     ShadowConstants shadow;
     float2* materials;   // the material table (MaterialTable): its DFG table, then a MaterialRecord per row, for the
                          // draws that push no address of it (terrain.slang)
-    uint2 unused;
+    AmbientLight* ambient; // this View's sky light (sky-light.slang); 0 in a cascade
     float4 wind;         // xyz: the Zone's Wind in frame axes, its direction times its strength (speed over 10 m/s, at
                          // most 3); 0 in a cascade that keeps the rest pose; w: its gusts (wind.slang)
     float4 windTime;     // x: seconds into WindPeriod; y: the focal length (projection.y) of the camera whose distance
                          // calms instances near their Impostor's switch; zw: unused
+    float4 toLight2;     // xyz: unit direction towards the second light, which casts no shadow, in view axes
+    float4 light2;       // rgb: what a white surface facing it shows; 0 for none
+    float4 local0;       // rows of the turn from view axes into the sky's local axes (z up, x towards the sun's azimuth)
+    float4 local1;
+    float4 local2;
+    float4 history0;     // rows from this Frame's view axes, camera-relative, into the last Frame's: xyz the turn, w the
+    float4 history1;     // camera's move, so last = turn * p + w (ambient.slang reads last Frame's occlusion there)
+    float4 history2;
+    float4 historyProjection; // x, y: the last Frame's projection scales; z: 1 while there is a history, 0 for none; w: the View's index, which GTAO tags its depth with
+    float4 historyArea;  // the View's area in the occlusion's texels: xy offset, zw size
+    float4 canopy0;      // rows from view axes, camera-relative, into the canopy map: x and y in texels, z metres above
+    float4 canopy1;      // its plane
+    float4 canopy2;
+    float4 canopyInfo;   // x: 1 while the map holds crowns; y: its side in texels; z: the texels it fades out over at its edge
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

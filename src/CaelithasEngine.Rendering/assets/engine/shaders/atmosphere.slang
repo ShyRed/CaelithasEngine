@@ -381,3 +381,172 @@ float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
     float2 uv = (position.xy - a.area.xy) / a.area.zw;
     return float4(skyViewAt(normalize(viewToLocal(viewRay(uv)))), 1.0);
 }
+
+// The sky's light on surfaces (docs/design/sky-ambient.md), after every View's sky-view table: SkyIrradiance is the
+// CPU mirror. One workgroup per View projects its table onto L2 spherical harmonics from SkyAmbientDirections
+// equal-area directions over the upper hemisphere (a Fibonacci lattice), each read bilinearly from the table; adds the
+// ground below the horizon as one colour, which the sky and the direct light on level ground light; and the night's
+// isotropic floor. The table is mirrored across the sun's vertical plane, so the harmonics odd in local y are 0.
+static const uint SkyAmbientThreads = 64;
+static const uint SkyAmbientDirections = 2048;
+static const float GoldenAngle = 2.39996322972865332;
+
+groupshared float3 skyAmbientSums[SkyAmbientThreads][9];
+
+// Lattice point i of SkyAmbientDirections, each the centre of an equal share of the upper hemisphere.
+float3 skyAmbientDirection(uint i)
+{
+    float z = 1.0 - ((float(i) + 0.5) / float(SkyAmbientDirections));
+    float r = sqrt(max(0.0, 1.0 - (z * z)));
+    float phi = float(i) * GoldenAngle;
+    return float3(r * cos(phi), r * sin(phi), z);
+}
+
+// The View's sky-view table at a local direction, bilinear by hand: the pass still holds it as a storage image.
+float3 skyViewLoad(float3 direction)
+{
+    float2 texel = (skyViewCoordinates(direction) * float2(SkyViewWidth, SkyViewHeight)) - 0.5;
+    float2 low = floor(texel);
+    float2 f = texel - low;
+    int2 a = clamp(int2(low), int2(0), int2(SkyViewWidth - 1, SkyViewHeight - 1));
+    int2 b = clamp(int2(low) + 1, int2(0), int2(SkyViewWidth - 1, SkyViewHeight - 1));
+    uint row = view * SkyViewHeight;
+    float3 top = lerp(skyViewOut[uint2(a.x, row + a.y)].rgb, skyViewOut[uint2(b.x, row + a.y)].rgb, f.x);
+    float3 bottom = lerp(skyViewOut[uint2(a.x, row + b.y)].rgb, skyViewOut[uint2(b.x, row + b.y)].rgb, f.x);
+    return lerp(top, bottom, f.y);
+}
+
+// The basis without its constants, in sky-light.slang's order, and each band's A_l / pi times Y_lm's constant squared.
+void skyAmbientBasis(float3 d, out float basis[9])
+{
+    basis[0] = 1.0;
+    basis[1] = d.y;
+    basis[2] = d.z;
+    basis[3] = d.x;
+    basis[4] = d.x * d.y;
+    basis[5] = d.y * d.z;
+    basis[6] = (3.0 * d.z * d.z) - 1.0;
+    basis[7] = d.x * d.z;
+    basis[8] = (d.x * d.x) - (d.y * d.y);
+}
+
+static const float SkyAmbientBand[9] = {
+    0.0795774715, 0.1591549431, 0.1591549431, 0.1591549431, 0.2984155183, 0.2984155183, 0.0248679597, 0.2984155183, 0.0746038796 };
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void skyAmbientMain(uint3 thread : SV_GroupThreadID)
+{
+    uint t = thread.x;
+    float3 sums[9];
+    for (uint j = 0; j < 9; j++)
+    {
+        sums[j] = float3(0.0);
+    }
+
+    for (uint k = 0; k < SkyAmbientDirections / SkyAmbientThreads; k++)
+    {
+        float3 d = skyAmbientDirection(t + (k * SkyAmbientThreads));
+        float3 radiance = skyViewLoad(d);
+        float basis[9];
+        skyAmbientBasis(d, basis);
+        for (uint j = 0; j < 9; j++)
+        {
+            sums[j] += radiance * basis[j];
+        }
+    }
+
+    for (uint j = 0; j < 9; j++)
+    {
+        skyAmbientSums[t][j] = sums[j];
+    }
+
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = SkyAmbientThreads / 2; stride > 0; stride /= 2)
+    {
+        if (t < stride)
+        {
+            for (uint j = 0; j < 9; j++)
+            {
+                skyAmbientSums[t][j] += skyAmbientSums[t + stride][j];
+            }
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (t != 0)
+    {
+        return;
+    }
+
+    Atmosphere a = *atmosphere;
+    float solidAngle = 2.0 * Pi / float(SkyAmbientDirections);
+    float3 sh[9];
+    for (uint j = 0; j < 9; j++)
+    {
+        sh[j] = skyAmbientSums[0][j] * (SkyAmbientBand[j] * solidAngle);
+    }
+
+    sh[1] = float3(0.0);
+    sh[4] = float3(0.0);
+    sh[5] = float3(0.0);
+
+    // The ground: Lambertian, lit by the direct light on level ground and by the sky above it, which a white surface
+    // facing up shows as sh0 + sh2 + 2 sh6. Constant below the horizon, its harmonics are exactly 0.5 L (1 - z).
+    float3 ground = a.groundAlbedo.xyz * (a.ambient.rgb + max(sh[0] + sh[2] + (2.0 * sh[6]), float3(0.0)));
+    sh[0] += (0.5 * ground) + a.ambient.w;
+    sh[2] -= 0.5 * ground;
+
+    float h = a.radii.z;
+    float b = a.radii.x;
+    float beta = acos(clamp(sqrt(max(0.0, h * ((2.0 * b) + h))) / (b + h), -1.0, 1.0));
+    AmbientLight light;
+    for (uint j = 0; j < 9; j++)
+    {
+        // A coefficient may be negative: NaN becomes 0 and the rest stays within the light's cap either way.
+        float3 c = float3(isnan(sh[j].x) ? 0.0 : sh[j].x, isnan(sh[j].y) ? 0.0 : sh[j].y, isnan(sh[j].z) ? 0.0 : sh[j].z);
+        light.sh[j] = float4(clamp(c, float3(-a.sun.z), float3(a.sun.z)), 0.0);
+    }
+
+    light.ground = float4(safe(ground), 1.0);
+    light.horizon = float4(Pi - beta, beta, float(view), float(SkyMips - 1));
+    ambientOut[view] = light;
+}
+
+// The sky radiance image, one mip of every View's layer (z): mip 0 copies the View's sky-view tile, each further mip
+// averages the four texels of the one above it, as far as they exist. The image is clamped where sampled, which the
+// table's mirror at the edges and its poles at the top and bottom make right.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void skyMipMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width = max(1u, SkyViewWidth >> mip);
+    uint height = max(1u, SkyViewHeight >> mip);
+    if (id.x >= width || id.y >= height)
+    {
+        return;
+    }
+
+    uint layer = id.z;
+    float4 value;
+    if (mip == 0)
+    {
+        value = float4(skyViewOut[uint2(id.x, (layer * SkyViewHeight) + id.y)].rgb, 1.0);
+    }
+    else
+    {
+        int2 above = int2(max(1u, SkyViewWidth >> (mip - 1)), max(1u, SkyViewHeight >> (mip - 1)));
+        int2 corner = int2(id.xy) * 2;
+        float3 sum = float3(0.0);
+        for (int i = 0; i < 4; i++)
+        {
+            int2 t = min(corner + int2(i & 1, i >> 1), above - 1);
+            sum += skyMips.Load(int4(t, int(layer), int(mip) - 1)).rgb;
+        }
+
+        value = float4(sum * 0.25, 1.0);
+    }
+
+    skyMipOut[mip][uint3(id.xy, layer)] = value;
+}

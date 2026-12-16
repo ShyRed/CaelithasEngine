@@ -104,10 +104,16 @@ float3 photorealDirect(SurfaceData s, float3 toLight, float3 lightColor, float2*
     return direct;
 }
 
-// A uniform surrounding light, ambientColor, on both lobes: diffuse as what specular leaves, specular by its albedo.
-float3 photorealAmbient(SurfaceData s, float3 ambientColor, float2* dfgTable)
+// The sky's light on both lobes: diffuse as what specular leaves, from the irradiance at the bent normal, darkened by
+// the surface's and the scene's occlusion with GTAO's multi-bounce; specular by its albedo from the prefiltered sky,
+// darkened by Lagarde's specular occlusion. The split sum (Karis 2013), with the DFG table as its second factor.
+float3 photorealAmbient(SurfaceData s, AmbientSample ambient, float2* dfgTable)
 {
+    float noV = max(dot(s.normal, s.toEye), MinNoV);
     float3 specularAlbedo = specularAlbedoOf(s, dfgTable);
     float3 diffuse = s.diffuseColor * (1.0 - specularAlbedo);
-    return (diffuse + specularAlbedo) * ambientColor * s.occlusion;
+    float visibility = s.occlusion * ambient.visibility;
+    float roughness = s.perceptualRoughness * s.perceptualRoughness;
+    return (diffuse * ambient.irradiance * multiBounce(visibility, s.diffuseColor))
+        + (specularAlbedo * ambient.radiance * specularOcclusion(noV, visibility, roughness));
 }

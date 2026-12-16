@@ -53,6 +53,10 @@ public sealed record RenderingSettings
     /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>; changing it rebuilds the Views' pipelines once.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Msaa>))]
     public Msaa Msaa { get; init; }
+
+    /// <summary>How finely creases and contact shadows darken the sky's light (GTAO at half resolution). Defaults to <see cref="OcclusionQuality.Medium"/>.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<OcclusionQuality>))]
+    public OcclusionQuality AmbientOcclusion { get; init; } = OcclusionQuality.Medium;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

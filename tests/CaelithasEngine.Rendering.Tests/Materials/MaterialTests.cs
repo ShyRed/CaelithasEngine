@@ -134,6 +134,8 @@ public sealed class MaterialTests : IDisposable
         var alone = Shoot("alone");
         var inset = renderer.AddView(new Camera { Position = view.Camera.Position, VerticalFieldOfView = 0.4 }, new ViewArea(0.5f, 0f, 0.5f, 0.5f));
         inset.ShadingPreset = other;
+        // A new View's ambient occlusion is its last Frame's, so it has none in its first: let it draw one first.
+        host.Client.RunFrame();
         var over = Shoot("inset");
         view.ShadingPreset = other;
         var swapped = Shoot("inset under the other preset");

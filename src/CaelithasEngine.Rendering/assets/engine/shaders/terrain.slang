@@ -11,6 +11,7 @@
 #include "materials.slang"
 #include "parallax.slang"
 import shading;
+#include "ambient.slang"
 
 extern struct ShadingModel : IShadingModel;
 
@@ -244,17 +245,22 @@ SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, fl
     return s;
 }
 
-// Lit as mesh.slang lights a mesh: the preset's direct and ambient terms, stored with the Scene Target's cap.
-float4 lit(SurfaceData s, float visibility)
+// Lit as mesh.slang lights a mesh: the preset's direct and ambient terms, stored with the Scene Target's cap. The
+// geometric normal gives the ambient's bent normal and horizon.
+float4 lit(TerrainOut input, SurfaceData s, float visibility)
 {
-    return stored(lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, visibility, view->materials));
+    LightSample first;
+    LightSample second;
+    lightsAt(view, visibility, first, second);
+    float3 normal = normalize(input.normal);
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, normal), view->materials));
 }
 
 [shader("fragment")]
 float4 terrainFragment(TerrainOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    return lit(groundSurface(input, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0), sunLight(view->shadow, input.viewPosition, normal));
+    return lit(input, groundSurface(input, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0), sunLight(view->shadow, input.viewPosition, normal));
 }
 
 // A layer's colour is tinted to break up the repeat: the same texture turned a quarter and MacroRepeats times larger,
@@ -533,7 +539,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 normal = normalize(input.normal);
     float3 shading = normalize(toView(turned(bent)));
     float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal);
-    return lit(groundSurface(input, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
+    return lit(input, groundSurface(input, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.

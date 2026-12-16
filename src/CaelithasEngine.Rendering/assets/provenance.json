@@ -288,6 +288,40 @@
       "licence": "MIT",
       "notes": "Its PCF weights follow Castaño's optimized filter as MJP's Shadows sample writes it (MIT); the notice ships as notices/CaelithasEngine.Rendering/MJP-Shadows-LICENSE.txt.",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/sky-light.slang",
+      "kind": "shader",
+      "title": "A View's sky light: L2 spherical harmonics, the ground colour and the horizon, and their evaluation",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "The irradiance form is Ramamoorthi and Hanrahan's (2001), from the paper.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/ambient.slang",
+      "kind": "shader",
+      "title": "The sky's light at a lit point: both lights, the harmonics, the specular sky, last Frame's GTAO and the canopy",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/gtao.slang",
+      "kind": "shader",
+      "title": "Ground-truth ambient occlusion at half resolution with bent normals",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "A port of Intel's XeGTAO (MIT, Copyright (C) 2016-2021, Intel Corporation); the notice ships as notices/CaelithasEngine.Rendering/XeGTAO-LICENSE.txt.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/canopy.slang",
+      "kind": "shader",
+      "title": "The canopy map: crowns splatted from above, then averaged into cover and top height",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
     }
   ]
 }

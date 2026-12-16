@@ -17,6 +17,14 @@
       "files": ["CaelithasEngine.Rendering/MJP-Shadows-LICENSE.txt"]
     },
     {
+      "title": "XeGTAO ground-truth ambient occlusion",
+      "licence": "MIT",
+      "copyright": "Copyright (C) 2016-2021, Intel Corporation",
+      "source": "https://github.com/GameTechDev/XeGTAO",
+      "packages": {},
+      "files": ["CaelithasEngine.Rendering/XeGTAO-LICENSE.txt"]
+    },
+    {
       "title": "Vulkan headers and registry",
       "licence": "Apache-2.0 AND CC-BY-4.0",
       "copyright": "Copyright 2015-2025 The Khronos Group Inc.",

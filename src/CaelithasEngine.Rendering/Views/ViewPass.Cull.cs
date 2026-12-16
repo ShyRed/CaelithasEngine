@@ -149,6 +149,8 @@ internal sealed unsafe partial class ViewPass
             return;
         }
 
+        _targetSize = pass.Images.Size(_scene);
+        RecordAmbientParts(pass.Commands, pass.Slot, _targetSize);
         var (commandCount, sliceCount, visibleCount) = BuildTables();
         var rows = _meshes.Rows.Count;
         var cullViews = views + _preparedCascades;
@@ -165,8 +167,7 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
-        _targetSize = pass.Images.Size(_scene);
-        WriteRing(ring, _targetSize, rows, sliceCount, commandCount);
+        WriteRing(ring, pass.Slot, _targetSize, rows, sliceCount, commandCount);
         _culledViews = views;
         _culledCascades = _preparedCascades;
         if (commandCount == 0)
@@ -578,34 +579,66 @@ internal sealed unsafe partial class ViewPass
 
     // Each View's constants at its area's aspect, the groups' transforms, the mesh table, the slices and the commands.
     [HotPath]
-    private void WriteRing(in Ring ring, int2 target, int rows, int slices, int commands)
+    private void WriteRing(in Ring ring, int slot, int2 target, int rows, int slices, int commands)
     {
+        var layout = _ringLayout;
         var light = _content.Light;
         var atmosphere = _content.Atmosphere;
         var views = _content.Views;
         for (var v = 0; v < _preparedViews; v++)
         {
             var view = views[v];
-            var (_, size) = view.Area.Pixels(target);
+            var (offset, size) = view.Area.Pixels(target);
 
             // Prepare built this camera at aspect 1, so the area's aspect is the only new input and it is positive.
             var camera = new CameraView(view.Camera, size.X / (double)size.Y);
-            var lightColor = atmosphere is null ? light.Color : atmosphere.SunColor(v);
+            WriteHistory(v, camera, offset, size);
+            ref readonly var lighting = ref _lighting[v];
+            ulong ambient;
+            if (atmosphere is not null)
+            {
+                ambient = atmosphere.AmbientAddress(slot, v);
+            }
+            else
+            {
+                // A flat ambient: band 0 alone, the same light from every way.
+                ambient = ring.Address + (ulong)(layout.Ambient + (v * sizeof(AmbientLight)));
+                var flat = new AmbientLight();
+                flat.Sh[0] = new float4(light.Color * light.Ambient, 0);
+                flat.Ground = new float4(light.Color * light.Ambient, 0);
+                ((AmbientLight*)(ring.Mapped + layout.Ambient))[v] = flat;
+            }
+
             ((ViewConstants*)ring.Mapped)[v] = new ViewConstants
             {
                 View0 = new float4(camera.ViewRow0, 0),
                 View1 = new float4(camera.ViewRow1, 0),
                 View2 = new float4(camera.ViewRow2, 0),
                 Projection = camera.Projection with { W = 2f / size.Y },
-                ToLight = new float4(_toLight[v], 0),
-                Light = new float4(lightColor, light.Ambient),
+                ToLight = lighting.ToLight,
+                Light = lighting.Light,
                 Sky = new float4(view.SkyColor, (float)_content.Exposure.Scale),
                 Scatter = ScatterDistances.Of(_content.ScatterQuality),
                 Depth = new float4(camera.Projection.Z, 0, -1, 0),
                 Shadow = _receivers[v],
                 Materials = _materials.Address,
+                Ambient = ambient,
                 Wind = _wind[v],
                 WindTime = _windTime with { Y = camera.Projection.Y },
+                ToLight2 = lighting.ToLight2,
+                Light2 = lighting.Light2,
+                Local0 = lighting.Local0,
+                Local1 = lighting.Local1,
+                Local2 = lighting.Local2,
+                History0 = lighting.History0,
+                History1 = lighting.History1,
+                History2 = lighting.History2,
+                HistoryProjection = lighting.HistoryProjection,
+                HistoryArea = lighting.HistoryArea,
+                Canopy0 = lighting.Canopy0,
+                Canopy1 = lighting.Canopy1,
+                Canopy2 = lighting.Canopy2,
+                CanopyInfo = lighting.CanopyInfo,
             };
             _cullViews[v] = new CullView(camera);
         }
@@ -615,7 +648,6 @@ internal sealed unsafe partial class ViewPass
             ((ViewConstants*)ring.Mapped)[_preparedViews + k] = CascadeConstants(_cascadeOf[k]);
         }
 
-        var layout = _ringLayout;
         var groupViews = (_preparedViews + _preparedCascades) * _preparedGroups;
         _groupViews.AsSpan(0, groupViews).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, groupViews));
         _meshRows.AsSpan(0, rows).CopyTo(new Span<MeshRow>(ring.Mapped + layout.Rows, rows));
@@ -860,8 +892,12 @@ internal sealed unsafe partial class ViewPass
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
             BucketStarts = Infos + Align16(commands * (long)sizeof(CommandInfo));
-            Bytes = BucketStarts + Align16(Buckets * sizeof(uint));
+            Ambient = BucketStarts + Align16(Buckets * sizeof(uint));
+            Bytes = Ambient + Align16(views * (long)sizeof(AmbientLight));
         }
+
+        // Each View's flat AmbientLight, when no Atmosphere writes one.
+        public long Ambient { get; }
 
         public long Groups { get; }
 

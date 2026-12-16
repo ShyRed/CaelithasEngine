@@ -5,6 +5,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Atmospheres;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
@@ -16,13 +17,15 @@ using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Universe.Surfaces;
 using CaelithasEngine.Core.Generation;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Atmospheres;
 
 // Gpu: the Atmosphere on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation.
-// Three tests: the tables against the CPU reference, the dawn golden and the night golden, each with a steady Frame. The passes' GPU time is
+// Six tests: the tables and the sky light against the CPU reference, the dawn golden and the night golden, each with a
+// steady Frame, the moonlit pixel, Aerial Perspective on patches, and occlusion of the sky's light. The passes' GPU time is
 // logged, not asserted: budgets belong in Bench (docs/design/testing-and-ci.md).
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
@@ -120,6 +123,27 @@ public sealed unsafe class AtmosphereTests : IDisposable
         }
 
         Assert.All(report, row => Assert.True(row.Item2 >= row.Item3, $"{row.Item1}: {row.Item2:F1} dB, below the {row.Item3} dB floor"));
+
+        // The sky light: the GPU's harmonics of its own sky-view table against SkyIrradiance's of the same table, with
+        // the ground lit by the sun on level ground and the night floor, at every normal within 1% of the brightest.
+        var sunOnGround = Transmittance(earth, viewRadius, sunCosZenith) * (SunAboveAtmosphere * exposure * sunCosZenith / Math.PI);
+        var cpu = new double3[SkyIrradiance.Coefficients];
+        SkyIrradiance.FromSkyView(earth, readback.SkyViewTile(), viewRadius, earth.GroundAlbedo, sunOnGround, AtmospherePass.NightFloor * exposure / Math.PI, cpu);
+        var gpu = readback.Harmonics();
+        var (worst, brightest) = (0.0, 0.0);
+        for (var i = 0; i < 64; i++)
+        {
+            var z = 1 - ((2 * (i + 0.5)) / 64);
+            var r = Math.Sqrt(1 - (z * z));
+            var n = new double3(r * Math.Cos(i * 2.39996), r * Math.Sin(i * 2.39996), z);
+            var expected = SkyIrradiance.Evaluate(cpu, n);
+            var difference = SkyIrradiance.Evaluate(gpu, n) - expected;
+            brightest = Math.Max(brightest, Math.Max(expected.X, Math.Max(expected.Y, expected.Z)));
+            worst = Math.Max(worst, Math.Max(Math.Abs(difference.X), Math.Max(Math.Abs(difference.Y), Math.Abs(difference.Z))));
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"sky light: worst {worst / brightest:P3} of the brightest");
+        Assert.True(worst <= 0.01 * brightest, $"the GPU's sky light is off by {worst / brightest:P2} of the brightest");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -267,6 +291,215 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun
+    // 30 degrees down, so the moon is the one light and casts the shadows. The ground shows albedo / π times the moon's
+    // light on level ground after the air's transmittance, plus the night floor (0.002 lux), within 10%: the sky's own
+    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
+    [Fact]
+    public void A_moonlit_pixel_shows_the_moons_light_through_the_air_within_ten_percent()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " moonlit", folder, size);
+        var renderer = host.Game.Rendering;
+        var earth = AtmosphereDesc.Earth;
+        var (zone, atmosphere) = EarthZone(renderer, earth);
+        var altitude = Math.PI / 6;
+        renderer.Light = new DirectionalLight(zone, new double3(-Math.Cos(altitude), -Math.Sin(altitude), 0), new float3(1), 0.05f);
+        var moon = new SkyMoon(zone, new double3(Math.Cos(altitude), Math.Sin(altitude), 0), 0.0045);
+        renderer.SkyObjects.Moon = moon;
+        renderer.Exposure = new Exposure(-4);
+        var (vertices, indices) = ViewTests.Cube();
+        var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -10, 0)));
+        ground.Scale = 20;
+        ground.Albedo = new float3(0.5f);
+        renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), Position = new UniversePosition(zone, new double3(0, 3, 0)) });
+        using var readback = new SceneReadback(renderer, size);
+        readback.Capture(host);
+        var shown = AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+
+        // The moon's light above the air (full: phase 0, so no earthshine), then through the air from 3 m up.
+        var top = SkyObjectLight.MoonIlluminance(atmosphere.SunIlluminance, moon.Albedo, moon.AngularRadius, 0) * renderer.SkyObjects.Brightness.Moonlight;
+        var through = AtmosphereReference.Luminance(Transmittance(earth, earth.GroundRadius + 3, Math.Sin(altitude)));
+        var level = (top * through * Math.Sin(altitude)) + (AtmospherePass.NightFloor * renderer.SkyObjects.Brightness.Airglow);
+        var expected = 0.5 / Math.PI * level;
+        TestContext.Current.TestOutputHelper?.WriteLine($"moonlit ground: {shown:E3} cd/m², expected {expected:E3} ({top:F4} lux above the air, {through:F3} through it)");
+        Assert.Equal(1, shown / expected, 0.1);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The carried-over Aerial Perspective test: black and white patches at 1, 8 and 64 km and a pair 100 m out, all
+    // facing the camera's way and sunlit alike from behind it. A white patch less its black twin is the near pair's
+    // difference times the transmittance; the black one is the near black's light times the transmittance plus the
+    // in-scattered light. Both match AtmosphereReference's march along the patch's ray, read between slices as the
+    // composite reads them: in-scatter within 5% and transmittance within 0.02 (measured on the RTX 5090: in-scatter
+    // within 1%). Terrain and meshes share the composite, which reads only depth.
+    [Fact]
+    public void Aerial_Perspective_on_black_and_white_patches_matches_the_reference_at_1_8_and_64_km()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(256, 128);
+        using var host = Start(nameof(AtmosphereTests) + " aerial", folder, size);
+        var renderer = host.Game.Rendering;
+        var earth = AtmosphereDesc.Earth;
+        var (zone, atmosphere) = EarthZone(renderer, earth);
+        var sun = new double3(0, 0.6, 0.8);
+        renderer.Light = new DirectionalLight(zone, sun, new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(13);
+        var camera = new Camera { VerticalFieldOfView = 0.2, Position = new UniversePosition(zone, new double3(0, 2, 0)) };
+        renderer.AddView(camera);
+
+        // Pairs on headings 6 degrees apart, black left and white right, cubes 0.05 rad across standing on the plane.
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        double[] distances = [100, 1_000, 8_000, 64_000];
+        double[] headings = [-9, -3, 3, 9];
+        var faces = new double3[distances.Length * 2];
+        for (var p = 0; p < distances.Length; p++)
+        {
+            for (var s = 0; s < 2; s++)
+            {
+                var heading = (headings[p] + (s == 0 ? -1.5 : 1.5)) * Math.PI / 180;
+                var edge = distances[p] * 0.05;
+                var centre = new double3(distances[p] * Math.Sin(heading), edge / 2, -distances[p] * Math.Cos(heading));
+                var patch = renderer.AddMesh(cube, new UniversePosition(zone, centre));
+                patch.Scale = edge;
+                patch.Albedo = new float3(s);
+                faces[(p * 2) + s] = centre + new double3(0, -2, edge / 2);
+            }
+        }
+
+        using var readback = new SceneReadback(renderer, size);
+        readback.Capture(host);
+        var projection = new CameraView(camera, size.X / (double)size.Y).Projection;
+        var shown = new double[faces.Length];
+        for (var f = 0; f < faces.Length; f++)
+        {
+            var d = faces[f];
+            var x = (int)(((projection.X * d.X / -d.Z) + 1) / 2 * size.X);
+            var y = (int)(((-projection.Y * d.Y / -d.Z) + 1) / 2 * size.Y);
+            shown[f] = AtmosphereReference.Luminance(readback.Mean(x, y));
+        }
+
+        // The reference along each face's ray, in the viewer's local axes: z up, x towards the sun.
+        var transmittance = new double3[AtmosphereReference.TransmittanceWidth * AtmosphereReference.TransmittanceHeight];
+        var multiScattering = new double3[AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize];
+        AtmosphereReference.Transmittance(earth, transmittance);
+        AtmosphereReference.MultiScattering(earth, transmittance, multiScattering);
+        var light = new double3[AtmosphereReference.AerialPerspectiveSlices];
+        var through = new double3[AtmosphereReference.AerialPerspectiveSlices];
+        (double InScatter, double Transmittance) Reference(double3 face)
+        {
+            var distance = Math.Sqrt(Dot(face, face));
+            var ray = face * (1 / distance);
+            AtmosphereReference.AerialPerspective(
+                earth, transmittance, multiScattering, earth.GroundRadius + 2, new double3(ray.Z, ray.X, ray.Y), sun.Y, atmosphere.SunIlluminance * renderer.Exposure.Scale, light, through);
+            var slice = (Math.Sqrt(distance / AtmosphereReference.AerialPerspectiveDistance) * AtmosphereReference.AerialPerspectiveSlices) - 0.5;
+            var k = Math.Clamp((int)slice, 0, AtmosphereReference.AerialPerspectiveSlices - 2);
+            var t = Math.Clamp(slice - k, 0, 1);
+            return ((AtmosphereReference.Luminance(light[k]) * (1 - t)) + (AtmosphereReference.Luminance(light[k + 1]) * t), (Mean(through[k]) * (1 - t)) + (Mean(through[k + 1]) * t));
+        }
+
+        var (nearLight, nearThrough) = Reference(faces[0]);
+        var black = (shown[0] - nearLight) / nearThrough;
+        var difference = (shown[1] - shown[0]) / nearThrough;
+        var rows = new List<(double Light, double ExpectedLight, double Through, double ExpectedThrough)>();
+        for (var p = 1; p < distances.Length; p++)
+        {
+            var (expectedLight, expectedThrough) = Reference(faces[p * 2]);
+            var measuredThrough = (shown[(p * 2) + 1] - shown[p * 2]) / difference;
+            rows.Add((shown[p * 2] - (black * measuredThrough), expectedLight, measuredThrough, expectedThrough));
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"{distances[p] / 1000} km: in-scatter {rows[^1].Light:F3} against {expectedLight:F3}, transmittance {measuredThrough:F3} against {expectedThrough:F3}");
+        }
+
+        Assert.All(rows, row => Assert.Equal(1, row.Light / row.ExpectedLight, 0.05));
+        Assert.All(rows, row => Assert.Equal(row.ExpectedThrough, row.Through, 0.02));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // Slice 21's occlusion: under a flat sky light and no direct light, the ground 15 cm from a block's foot, seen from
+    // 2 m up and 4 m back, is darker than open ground with ambient occlusion on (last Frame's, reprojected) and alike
+    // with it off. The ground beneath a crown's full cover sees exp(-1.6) of the sky, which multi-bounce at the
+    // ground's albedo of 0.5 raises to 0.349 (Jimenez et al. 2016, equation 10), within 0.03.
+    [Fact]
+    public void Ambient_occlusion_and_a_canopy_shade_the_ground_from_the_sky()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(256, 256);
+        using var host = Start(nameof(AtmosphereTests) + " occlusion", folder, size);
+        var renderer = host.Game.Rendering;
+        var zone = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 1f);
+        renderer.Exposure = new Exposure(0);
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var ground = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, -100, 0)));
+        ground.Scale = 200;
+        ground.Albedo = new float3(0.5f);
+        var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 1, -2)));
+        block.Scale = 2;
+
+        // One crown 20 m across with its top 10 m up, 60 m east, on a body whose centre is 6,400 km down.
+        const double Radius = 6_400_000;
+        var canopy = renderer.AddCanopy(new UniversePosition(zone, new double3(0, -Radius, 0)), [new CanopyShape(20, 10)]);
+        canopy.PlaceCrowns(new NodeId(0, 0, 0, 0), new double3(0, Radius, 0), [new CanopyCrown(new float3(60, 10, 0), 20)]);
+
+        const double Pitch = -0.4;
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, Pitch), Position = new UniversePosition(zone, new double3(0, 2, 3)) };
+        renderer.AddView(camera);
+        using var readback = new SceneReadback(renderer, size);
+        var projection = new CameraView(camera, 1).Projection;
+        double At(double x, double z)
+        {
+            var eye = camera.Position.Offset;
+            var (dx, dy, dz) = (x - eye.X, -eye.Y, z - eye.Z);
+            var (vy, vz) = ((dy * Math.Cos(Pitch)) + (dz * Math.Sin(Pitch)), (-dy * Math.Sin(Pitch)) + (dz * Math.Cos(Pitch)));
+            var pixel = new int2((int)(((projection.X * dx / -vz) + 1) / 2 * size.X), (int)(((-projection.Y * vy / -vz) + 1) / 2 * size.Y));
+            return AtmosphereReference.Luminance(readback.Mean(pixel.X, pixel.Y));
+        }
+
+        readback.Capture(host);
+        var (open, crease) = (At(-2.5, -0.85), At(0, -0.85));
+        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off };
+        readback.Capture(host);
+        var (openOff, creaseOff) = (At(-2.5, -0.85), At(0, -0.85));
+        camera.Position = new UniversePosition(zone, new double3(60, 2, 3));
+        readback.Capture(host);
+        var covered = At(60, -0.85);
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"crease {crease / open:F3} of open ground with occlusion, {creaseOff / openOff:F3} without; under the crown {covered / openOff:F3}");
+        Assert.InRange(crease / open, 0.3, 0.9);
+        Assert.Equal(1, creaseOff / openOff, 0.02);
+        var visibility = Math.Exp(-1.6);
+        var bounced = ((((((2.0404 * 0.5) - 0.3324) * visibility) + ((-4.7951 * 0.5) + 0.6417)) * visibility) + ((2.7552 * 0.5) + 0.6903)) * visibility;
+        Assert.Equal(bounced, covered / openOff, 0.03);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A Zone on the ground of an Earth whose centre is in the Star System frame, with the Earth's Atmosphere: x east, y up.
+    private static (FrameId Zone, AtmosphereInstance Atmosphere) EarthZone(Renderer renderer, AtmosphereDesc earth)
+    {
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(new double3(0, earth.GroundRadius, 0)));
+        renderer.Frames = frames;
+        return (zone, renderer.AddAtmosphere(earth, new UniversePosition(system, default)));
+    }
+
+    // The air's transmittance from a radius to the top, along a ray with the given zenith cosine.
+    private static double3 Transmittance(AtmosphereDesc atmosphere, double radius, double cosZenith)
+    {
+        var depth = AtmosphereReference.OpticalDepthToTop(atmosphere, radius, cosZenith, steps: 256);
+        return new double3(Math.Exp(-depth.X), Math.Exp(-depth.Y), Math.Exp(-depth.Z));
+    }
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static double Mean(double3 v) => (v.X + v.Y + v.Z) / 3;
+
     // A body's place in the zone's axes (x east, y up, z south), turned about up so that the given azimuth is north.
     private static double3 InZone(HorizontalPosition position, double northAzimuth)
     {
@@ -316,12 +549,14 @@ public sealed unsafe class AtmosphereTests : IDisposable
     {
         private readonly GpuDevice _gpu;
         private readonly AtmospherePass.BodyTables _tables;
+        private readonly AtmospherePass _pass;
         private readonly Buffer[] _buffers;
 
         public TableReadback(Renderer renderer, AtmosphereInstance atmosphere)
         {
             _gpu = renderer.Gpu;
             _tables = atmosphere.Tables!;
+            _pass = renderer.AtmospherePass!;
             var resources = renderer.Graph.Resources;
             SkyView = new GraphResource(resources.ToList().FindIndex(r => r.Name == "sky view"));
             Aerial = new GraphResource(resources.ToList().FindIndex(r => r.Name == "aerial perspective"));
@@ -331,6 +566,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
                 new(_gpu, AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize * 8),
                 new(_gpu, AtmosphereReference.SkyViewWidth * AtmosphereReference.SkyViewHeight * AtmospherePass.MaxViews * 8),
                 new(_gpu, AtmosphereReference.AerialPerspectiveSlices * AtmospherePass.MaxViews * 32 * 32 * 8),
+                new(_gpu, AtmospherePass.MaxViews * sizeof(ViewPass.AmbientLight)),
             ];
         }
 
@@ -356,6 +592,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
             Copy(pass, readback._tables.MultiScattering.Image, VkImageLayout.General, new int3(AtmosphereReference.MultiScatteringSize, AtmosphereReference.MultiScatteringSize, 1), readback._buffers[1]);
             Copy(pass, pass.Images.Image(readback.SkyView), VkImageLayout.TransferSrcOptimal, pass.Images.Extent(readback.SkyView), readback._buffers[2]);
             Copy(pass, pass.Images.Image(readback.Aerial), VkImageLayout.TransferSrcOptimal, pass.Images.Extent(readback.Aerial), readback._buffers[3]);
+            var lights = new VkBufferCopy { Size = (Brutal.ByteSize64)(AtmospherePass.MaxViews * sizeof(ViewPass.AmbientLight)) };
+            table.vkCmdCopyBuffer.Invoke(commands, readback._pass.AmbientLights(pass.Slot), readback._buffers[4].Handle, 1, &lights);
             var after = new VkMemoryBarrier2
             {
                 SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
@@ -371,6 +609,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         // View 0's tile: the first 108 rows.
         public double3[] SkyViewTile() => _buffers[2].Halves(0, AtmosphereReference.SkyViewWidth * AtmosphereReference.SkyViewHeight);
+
+        // View 0's sky light: its nine harmonics, the first float4s of its AmbientLight.
+        public double3[] Harmonics() => _buffers[4].Floats(SkyIrradiance.Coefficients);
 
         // View 0's froxel at column x, row y and slice z: the volume is (32 × 8) wide.
         public double4 Aerial3D(int x, int y, int z)
@@ -388,7 +629,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             }
         }
 
-        private static void Copy(in PassContext pass, VkImage image, VkImageLayout layout, int3 extent, Buffer buffer)
+        internal static void Copy(in PassContext pass, VkImage image, VkImageLayout layout, int3 extent, Buffer buffer)
         {
             var region = new VkBufferImageCopy
             {
@@ -396,6 +637,76 @@ public sealed unsafe class AtmosphereTests : IDisposable
                 ImageExtent = new VkExtent3D(extent.X, extent.Y, extent.Z),
             };
             pass.Device!.PInvoke.vkCmdCopyImageToBuffer.Invoke(pass.Commands, image, layout, buffer.Handle, 1, &region);
+        }
+    }
+
+    // Copies the Scene Target, linear light times the exposure, into a host-visible buffer each Frame.
+    private sealed class SceneReadback : IDisposable
+    {
+        private readonly Renderer _renderer;
+        private readonly Buffer _buffer;
+        private readonly int2 _size;
+
+        public SceneReadback(Renderer renderer, int2 size)
+        {
+            _renderer = renderer;
+            _size = size;
+            Scene = new GraphResource(renderer.Graph.Resources.ToList().FindIndex(r => r.Name == "scene"));
+            _buffer = new Buffer(renderer.Gpu, size.X * size.Y * 8);
+        }
+
+        public GraphResource Scene { get; }
+
+        // Frames until the shadows and the last Frame's occlusion are in, then one more copied to the host.
+        public void Capture(TestHost host)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                host.Client.RunFrame();
+            }
+
+            var pass = _renderer.Graph.AddPass("scene readback", RenderPhase.Capture, Record, this).Use(Scene, ResourceAccess.TransferSource).KeepAlive();
+            host.Client.RunFrame();
+            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Graph.Remove(pass);
+            _buffer.Invalidate();
+        }
+
+        // The mean of the 3 × 3 pixels around (x, y).
+        public double3 Mean(int x, int y)
+        {
+            var sum = default(double3);
+            for (var j = -1; j <= 1; j++)
+            {
+                for (var i = -1; i <= 1; i++)
+                {
+                    var texel = _buffer.Half4((Math.Clamp(y + j, 0, _size.Y - 1) * _size.X) + Math.Clamp(x + i, 0, _size.X - 1));
+                    sum += new double3(texel.X, texel.Y, texel.Z);
+                }
+            }
+
+            return sum * (1.0 / 9);
+        }
+
+        public void Dispose() => _buffer.Dispose();
+
+        private static void Record(in PassContext pass)
+        {
+            var readback = (SceneReadback)pass.State!;
+            var extent = pass.Images.Extent(readback.Scene);
+            if (extent.X != readback._size.X || extent.Y != readback._size.Y)
+            {
+                throw new InvalidOperationException($"The Scene Target is {extent.X} x {extent.Y}, not the window's {readback._size.X} x {readback._size.Y}.");
+            }
+
+            TableReadback.Copy(pass, pass.Images.Image(readback.Scene), VkImageLayout.TransferSrcOptimal, extent, readback._buffer);
+            var after = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+                DstStageMask = VkPipelineStageFlags2.HostBit, DstAccessMask = VkAccessFlags2.HostReadBit,
+            };
+            var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &after };
+            pass.Device!.PInvoke.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
         }
     }
 
@@ -444,7 +755,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         public void Dispose() => _gpu.Allocator.DestroyBuffer(Handle, _memory);
 
-        private void Invalidate() =>
+        public void Invalidate() =>
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)_bytes), "vmaInvalidateAllocation");
     }
 }

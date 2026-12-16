@@ -9,6 +9,7 @@
 #include "parallax.slang"
 #include "wind.slang"
 import shading;
+#include "ambient.slang"
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module (photoreal.slang,
 // anime.slang), which exports it.
@@ -311,7 +312,10 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
 float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 baseColor)
 {
     SurfaceData s = surfaceOf(m, input, c, f, baseColor);
-    return lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, input.viewPosition, input.sway, f.n), dfg) + s.emitted;
+    LightSample first;
+    LightSample second;
+    lightsAt(view, sunLight(view->shadow, input.viewPosition, input.sway, f.n), first, second);
+    return lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, f.n), dfg) + s.emitted;
 }
 
 // A solid surface outside any fade: no discard and no depth written, parallax or not, so the GPU keeps its early depth

@@ -20,12 +20,24 @@ struct SurfaceData
     float3 emitted;               // in Scene Target units
 };
 
-// The one directional light, pre-exposed: colour is a white Lambertian's response facing it.
+// One directional light, the sun or the moon, pre-exposed: colour is a white Lambertian's response facing it.
 struct LightSample
 {
     float3 toLight;               // unit, in view axes
     float3 color;
-    float visibility;             // 1 lit, 0 in shadow; always 1 until shadow maps
+    float visibility;             // 1 lit, 0 in shadow
+};
+
+// The light from everywhere else at a point, pre-exposed (docs/design/sky-ambient.md): the sky above the horizon, the
+// ground below it and the night's floor, already looked up for this surface.
+struct AmbientSample
+{
+    float3 irradiance;            // what a white Lambertian shows facing the surface's bent normal
+    float3 radiance;              // the sky prefiltered for the surface's roughness in its mirror direction, with the
+                                  // horizon term: what a perfect mirror of that roughness shows
+    float3 average;               // what a white Lambertian shows on average over every way it could face
+    float visibility;             // how much of the sky the scene leaves the point, 0 to 1: GTAO's visibility times the
+                                  // forest canopy's; the material's own occlusion is SurfaceData.occlusion
 };
 
 #include "brdf.slang"
@@ -36,8 +48,8 @@ interface IShadingModel
     // Reflected light from the directional light.
     static float3 shade(SurfaceData s, LightSample light, float2* dfg);
 
-    // Reflected light from the surroundings, ambientColor from every direction.
-    static float3 ambient(SurfaceData s, float3 ambientColor, float2* dfg);
+    // Reflected light from the sky, the ground and the night's floor.
+    static float3 ambient(SurfaceData s, AmbientSample ambient, float2* dfg);
 
     // The light's visibility as the model wants it: Photoreal keeps it, a toon model thresholds it.
     static float shadow(float visibility, SurfaceData s);
@@ -70,14 +82,37 @@ float3 foliageColor(float3 diffuseColor)
     return diffuseColor * min(1.0, (1.0 - luminance) / max(luminance, 1e-4));
 }
 
-// A surface lit by model M: the directional light at visibility (1 lit, 0 in shadow), through M's shadow, what a foliage
-// surface passes from behind, plus the flat ambient, light.rgb times light.w; emission is not added. Every lit draw (mesh, Impostor, terrain) goes through
-// here, so shadows and sky ambient change in one place.
-float3 lightSurface<M : IShadingModel>(SurfaceData s, float3 toLight, float4 light, float visibility, float2* dfg)
+// A surface lit by model M: the light that casts the shadows at visibility (1 lit, 0 in shadow), through M's shadow,
+// the second light unshadowed, what a foliage surface passes of each from behind, and the ambient; emission is not
+// added. Every lit draw (mesh, Impostor, terrain) goes through here, so lights and sky ambient change in one place.
+float3 lightSurface<M : IShadingModel>(SurfaceData s, LightSample first, LightSample second, AmbientSample ambient, float2* dfg)
 {
-    LightSample sample;
-    sample.toLight = toLight;
-    sample.color = light.rgb;
-    sample.visibility = M.shadow(visibility, s);
-    return M.shade(s, sample, dfg) + M.transmitted(s, sample) + M.ambient(s, light.rgb * light.w, dfg);
+    first.visibility = M.shadow(first.visibility, s);
+    float3 lit = M.shade(s, first, dfg) + M.transmitted(s, first) + M.ambient(s, ambient, dfg);
+
+    // The second light is the moon by day or the sun by night, often none: the branch is uniform across a draw.
+    if (any(second.color > float3(0.0)))
+    {
+        second.visibility = M.shadow(second.visibility, s);
+        lit += M.shade(s, second, dfg) + M.transmitted(s, second);
+    }
+
+    return lit;
+}
+
+// GTAO's multi-bounce fit (Jimenez et al. 2016, eq. 10): the light that bounces back into a crease of this albedo
+// lifts visibility a towards 1, per channel. Never below a.
+float3 multiBounce(float a, float3 albedo)
+{
+    float3 x = (2.0404 * albedo) - 0.3324;
+    float3 y = (-4.7951 * albedo) + 0.6417;
+    float3 z = (2.7552 * albedo) + 0.6903;
+    return max(float3(a), (((a * x) + y) * a + z) * a);
+}
+
+// Lagarde and de Rousiers' specular occlusion (Moving Frostbite to PBR, 2014) from diffuse visibility a, with roughness
+// as GGX's alpha, the perceptual roughness squared.
+float specularOcclusion(float noV, float a, float roughness)
+{
+    return saturate(pow(noV + a, exp2((-16.0 * roughness) - 1.0)) - 1.0 + a);
 }
