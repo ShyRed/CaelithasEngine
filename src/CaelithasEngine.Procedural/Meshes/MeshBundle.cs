@@ -58,6 +58,30 @@ public sealed class MeshBundle
     /// <summary>Mass and colliders.</summary>
     public PhysicsDescription Physics { get; }
 
+    /// <summary>
+    /// A copy whose vertices take their colour word from <paramref name="colour"/>, everything else shared: for a game
+    /// that turns a Generator's mask colours, such as a rock's moss, cavity and strata, into the colours a renderer
+    /// multiplies its material by.
+    /// </summary>
+    /// <param name="colour">A vertex's new colour word, linear RGBA8 with R in the low byte, from the vertex.</param>
+    /// <returns>The copy, with the same bounds, Impostor request and colliders.</returns>
+    /// <example>
+    /// <code>
+    /// var painted = boulder.Recolour(v => (v.Color &amp; 0xFF) > 128 ? Moss : Stone);
+    /// </code>
+    /// </example>
+    public MeshBundle Recolour(Func<MeshFileVertex, uint> colour)
+    {
+        ArgumentNullException.ThrowIfNull(colour);
+        var levels = new DetailLevel[_levels.Length];
+        for (var l = 0; l < levels.Length; l++)
+        {
+            levels[l] = _levels[l].Recolour(colour);
+        }
+
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics);
+    }
+
     /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
     /// <param name="levels">Four levels, finest first, with <see cref="DetailLevel.SwitchScreenHeight"/> falling from level to level.</param>
     /// <param name="budgets">The Recipe's budgets; every level must keep to its own.</param>
@@ -188,6 +212,18 @@ public sealed class DetailLevel
     /// <summary>The same level with another switch hint, sharing its arrays: for a Generator that learns the next level's error later.</summary>
     internal DetailLevel WithSwitchScreenHeight(float switchScreenHeight) => new(
         _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, switchScreenHeight);
+
+    // The same level with each vertex's colour from colour, sharing every other array.
+    internal DetailLevel Recolour(Func<MeshFileVertex, uint> colour)
+    {
+        var vertices = new MeshFileVertex[_vertices.Length];
+        for (var v = 0; v < vertices.Length; v++)
+        {
+            vertices[v] = _vertices[v] with { Color = colour(_vertices[v]) };
+        }
+
+        return new(vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, BoundsMin, BoundsMax, Sphere, Error, SwitchScreenHeight);
+    }
 
     /// <summary>The level as a Cooked Mesh's content, to write with <see cref="MeshFile.Write"/>.</summary>
     /// <param name="materials">One material per slot its Submeshes name.</param>
