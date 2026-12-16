@@ -192,20 +192,14 @@ bool keeps(uint2 pixel, uint fade)
     return fade == 0 || ((dither(pixel) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
 }
 
-// A rotation's four snorm16 parts, not yet normalised: the record rounds each part to 1 / 32767.
-float4 unpackRotationParts(uint2 packed)
+// A unit quaternion from four snorm16, normalised: the record rounds each part to 1 / 32767.
+float4 unpackRotation(uint2 packed)
 {
-    return float4(
+    float4 q = float4(
         float(int(packed.x << 16) >> 16),
         float(int(packed.x) >> 16),
         float(int(packed.y << 16) >> 16),
         float(int(packed.y) >> 16)) * (1.0 / 32767.0);
-}
-
-// A unit quaternion from four snorm16, normalised.
-float4 unpackRotation(uint2 packed)
-{
-    float4 q = unpackRotationParts(packed);
     return q * rsqrt(dot(q, q));
 }
 
