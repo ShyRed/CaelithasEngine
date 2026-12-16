@@ -50,6 +50,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     // The night's isotropic floor of airglow and unresolved starlight on level ground, in lux (SkyBrightness.Airglow).
     public const double NightFloor = 0.002;
+
+    // How much stronger the other of the sun and the moon must be to take over the shadows (PickCaster).
+    private const double CasterMargin = 1.05;
     private const int SkyViewGroupsX = AtmosphereReference.SkyViewWidth / 8;
     private const int SkyViewGroupsY = (AtmosphereReference.SkyViewHeight + 7) / 8;
     private const int AerialGroups = AtmosphereReference.AerialPerspectiveSlices / 8;
@@ -73,11 +76,12 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private readonly VkPipeline _skyMip;
     private readonly AmbientBuffer[] _ambient = new AmbientBuffer[Swapchain.FramesInFlight];
     private readonly SkyRadiance _radiance;
-    private readonly SkyLights[] _lights = new SkyLights[MaxViews];
+    private readonly DirectLights[] _lights = new DirectLights[MaxViews];
     private readonly VkPipeline _composite;
     private readonly VkPipeline _compositeSky;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
     private readonly int[] _bodyOf = new int[MaxViews];
+    private bool _moonCasts;
     private readonly Record[] _views = new Record[MaxViews];
     private readonly float3[] _sunColor = new float3[MaxViews];
     private readonly SunAtCamera[] _sunAtCamera = new SunAtCamera[MaxViews];
@@ -196,7 +200,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     public SunAtCamera Sun(int view) => _sunAtCamera[view];
 
     // The two lights on View v's surfaces and its sky's local axes, from Prepare.
-    public SkyLights Lights(int view) => _lights[view];
+    public DirectLights Lights(int view) => _lights[view];
 
     // Where View v's AmbientLight is in the frame slot's buffer: the sky-ambient pass writes it before the Views pass.
     public ulong AmbientAddress(int slot, int view) => _ambient[slot].Address + (ulong)(view * sizeof(ViewPass.AmbientLight));
@@ -330,7 +334,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 moonColor = Capped(SunTransmittance(description, radius, moonCosZenith) * (moonIlluminance * _content.SkyObjects.Brightness.Moonlight * exposure / Math.PI));
             }
 
-            _lights[v] = new SkyLights(sun, _sunColor[v], 1, toMoon, moonColor, x, y, up);
+            _lights[v] = new DirectLights(sun, _sunColor[v], 1, toMoon, moonColor, x, y, up);
             var level = (Widen(_sunColor[v]) * Math.Max(0, sunCosZenith)) + (Widen(moonColor) * Math.Max(0, moonCosZenith));
             var floor = NightFloor * _content.SkyObjects.Brightness.Airglow * exposure / Math.PI;
             _views[v].Ambient = Narrow(level, floor);
@@ -342,7 +346,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     // The light that casts the shadows: the stronger of the sun and the moon in the first View, after transmittance.
     // Its shadow fades out as the other nears it, from twice the other's light to as much, where the two cross in
-    // twilight, so the swap shows no step and needs no state.
+    // twilight, so the swap shows no step. The other takes over only once it is CasterMargin times as strong, so a
+    // ratio near 1 does not swap the caster, and redraw every cascade, each Frame; its shadow is still faded out then.
     [HotPath]
     private void PickCaster(int views)
     {
@@ -353,7 +358,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
         var sun = Luminance(_lights[0].CasterColor);
         var moon = Luminance(_lights[0].SecondColor);
-        var moonCasts = moon > sun;
+        var moonCasts = _moonCasts ? moon * CasterMargin >= sun : moon > sun * CasterMargin;
+        _moonCasts = moonCasts;
         var ratio = moonCasts ? moon / Math.Max(sun, 1e-30) : sun / Math.Max(moon, 1e-30);
         var t = Math.Clamp(ratio - 1, 0, 1);
         var strength = (float)(t * t * (3 - (2 * t)));
@@ -361,7 +367,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         {
             var l = _lights[v];
             _lights[v] = moonCasts
-                ? new SkyLights(l.Second, l.SecondColor, strength, l.Caster, l.CasterColor, l.LocalX, l.LocalY, l.Up)
+                ? new DirectLights(l.Second, l.SecondColor, strength, l.Caster, l.CasterColor, l.LocalX, l.LocalY, l.Up)
                 : l with { Strength = strength };
         }
     }
@@ -1004,7 +1010,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     // The two directional lights on a View's surfaces, in the camera frame's axes: the one that casts the shadows, its
     // colour (a white Lambertian's response, pre-exposed) and how much of its shadow shows; the other, unshadowed, zero
     // colour for none; and the sky's local axes, x towards the sun's azimuth and up.
-    internal readonly record struct SkyLights(
+    internal readonly record struct DirectLights(
         double3 Caster, float3 CasterColor, float Strength, double3 Second, float3 SecondColor, double3 LocalX, double3 LocalY, double3 Up);
 
     internal readonly record struct OwnedImage(VkImage Image, VkImageView View, VmaAllocation Memory);

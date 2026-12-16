@@ -32,10 +32,12 @@ void lightsAt(ViewConstants* view, float shadow, out LightSample first, out Ligh
 {
     first.toLight = view->toLight.xyz;
     first.color = view->light.rgb;
-    first.visibility = lerp(1.0, shadow, view->toLight.w);
+    first.visibility = shadow;
+    first.strength = view->toLight.w;
     second.toLight = view->toLight2.xyz;
     second.color = view->light2.rgb;
     second.visibility = 1.0;
+    second.strength = 0.0;
 }
 
 float3 toLocal(ViewConstants* view, float3 v)

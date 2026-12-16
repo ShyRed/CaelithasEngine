@@ -26,6 +26,7 @@ struct LightSample
     float3 toLight;               // unit, in view axes
     float3 color;
     float visibility;             // 1 lit, 0 in shadow
+    float strength;               // how much of the model's shadow holds, 0 to 1: the twilight cross-fade
 };
 
 // The light from everywhere else at a point, pre-exposed (docs/design/sky-ambient.md): the sky above the horizon, the
@@ -82,18 +83,18 @@ float3 foliageColor(float3 diffuseColor)
     return diffuseColor * min(1.0, (1.0 - luminance) / max(luminance, 1e-4));
 }
 
-// A surface lit by model M: the light that casts the shadows at visibility (1 lit, 0 in shadow), through M's shadow,
-// the second light unshadowed, what a foliage surface passes of each from behind, and the ambient; emission is not
+// A surface lit by model M: the light that casts the shadows at visibility (1 lit, 0 in shadow), through M's shadow and
+// then its strength, so a toon threshold keeps its shape through the twilight cross-fade; the second light unshadowed, what a foliage surface passes of each from behind, and the ambient; emission is not
 // added. Every lit draw (mesh, Impostor, terrain) goes through here, so lights and sky ambient change in one place.
 float3 lightSurface<M : IShadingModel>(SurfaceData s, LightSample first, LightSample second, AmbientSample ambient, float2* dfg)
 {
-    first.visibility = M.shadow(first.visibility, s);
+    first.visibility = lerp(1.0, M.shadow(first.visibility, s), first.strength);
     float3 lit = M.shade(s, first, dfg) + M.transmitted(s, first) + M.ambient(s, ambient, dfg);
 
     // The second light is the moon by day or the sun by night, often none: the branch is uniform across a draw.
     if (any(second.color > float3(0.0)))
     {
-        second.visibility = M.shadow(second.visibility, s);
+        second.visibility = lerp(1.0, M.shadow(second.visibility, s), second.strength);
         lit += M.shade(s, second, dfg) + M.transmitted(s, second);
     }
 
