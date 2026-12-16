@@ -147,14 +147,17 @@ public sealed class ScatterTests
         var chunk = new ScatterChunk(scatter);
         var mirror = new ScatterChunk(scatter);
         var input = new ScatterGpuInput();
+        var crowns = new CanopyCrown[4_096];
         var count = 0;
         var grass = 0;
+        var crowned = 0;
 
         Allocations.AssertNone(() =>
         {
             scatter.Place(ground, chunk);
             scatter.WriteGpuInput(ground, chunk, 3, input);
             scatter.PlaceMirror(ground, mirror);
+            crowned = ScatterCanopy.Crowns(chunk, Canopy, crowns);
             count += chunk.Instances.Length;
             grass += mirror.Layer(3).Length;
         }, runs: 20);
@@ -162,7 +165,17 @@ public sealed class ScatterTests
         Assert.True(count > 0);
         Assert.True(grass > 0);
         Assert.True(input.Capacity >= mirror.Layer(3).Length);
+
+        // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up.
+        Assert.Equal(chunk.Layer(0).Length + chunk.Layer(1).Length, crowned);
+        var tree = chunk.Layer(0)[0];
+        var rise = Canopy[0].Height * tree.Scale;
+        var up = new float3((float)chunk.Up.X, (float)chunk.Up.Y, (float)chunk.Up.Z);
+        Assert.Equal(new CanopyCrown(tree.Position + (up * rise), Canopy[0].Radius * tree.Scale), crowns[0]);
     }
+
+    // Crowns for the forest's trees and bushes; rocks and grass cast no canopy.
+    private static readonly CanopyShape[] Canopy = [new(3.5f, 18), new(1, 1.5f)];
 
     private static SurfaceScatter Generate() => new ScatterGenerator().Generate(Forest, new GenContext(new GenScratch(0)));
 
