@@ -98,7 +98,17 @@ public sealed class SplashTests
         var small = host.Ui.SplashTextureWidth;
         Assert.InRange(small, 640, 1279);
 
+        // Frames move the splash's fake time at once, but the worker scales the logo in real time: wait for it between
+        // Frames, or a slow machine runs the splash out before the new texture arrives.
         host.Platform.Resize(host.Window, new int2(3840, 2160));
+        Eventually.Until(
+            () =>
+            {
+                host.RunFrame();
+                return host.Ui.SplashDecode is not null;
+            },
+            "a worker starts scaling the logo for the larger window");
+        Eventually.Until(() => host.Ui.SplashDecode!.IsCompleted, "the worker has scaled the logo");
         Eventually.Until(
             () =>
             {
