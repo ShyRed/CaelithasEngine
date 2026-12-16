@@ -100,7 +100,7 @@ public sealed class MaterialGeneratorTests
     }
 
     // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
-    // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A cluster
+    // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
     // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes.
     [Theory]
     [InlineData(MaterialTemplate.Leaf, 0.2, 0.8)]

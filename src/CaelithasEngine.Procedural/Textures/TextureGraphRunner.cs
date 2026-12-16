@@ -252,7 +252,7 @@ internal sealed class TextureGraphRunner : IDisposable
     {
         output.Clear();
         var shape = (SplatShape)(node.I0 & 0xFF);
-        var cluster = shape is SplatShape.Twig or SplatShape.Spray;
+        var leafCluster = shape is SplatShape.Twig or SplatShape.Spray;
         var grid = node.I2;
         var count = grid > 0 ? grid * grid : node.I1;
         var seed = _seed.At((ulong)node.P0);
@@ -260,7 +260,7 @@ internal sealed class TextureGraphRunner : IDisposable
         for (var i = 0; i < count; i++)
         {
             var stamp = seed.At((ulong)i);
-            var used = cluster ? Cluster(shape, (node.I0 >> 8) & 0xFF, (node.I0 >> 16) & 0xFF, stamp, parts) : 0;
+            var used = leafCluster ? LeafCluster(shape, (node.I0 >> 8) & 0xFF, (node.I0 >> 16) & 0xFF, stamp, parts) : 0;
             double cx, cy;
             if (grid > 0)
             {
@@ -294,7 +294,7 @@ internal sealed class TextureGraphRunner : IDisposable
                     var dx = ((x + 0.5) / _size) - cx;
                     var across = ((dx * cos) + (dy * sin)) / radius;
                     var along = ((dy * cos) - (dx * sin)) / length;
-                    var value = height * (cluster ? Evaluate(parts[..used], across, -along) : Stamp(shape, across, along));
+                    var value = height * (leafCluster ? Evaluate(parts[..used], across, -along) : Stamp(shape, across, along));
                     ref var texel = ref output[row + WrapIndex(x - _originX)];
                     if (value > texel)
                     {
@@ -305,12 +305,12 @@ internal sealed class TextureGraphRunner : IDisposable
         }
     }
 
-    // A cluster's parts: at most 6 twigs of 3 stem pieces and 16 leaves, or 6 sprays of a stem and 16 shoots.
+    // A Leaf Cluster's parts: at most 6 twigs of 3 stem pieces and 16 leaves, or 6 sprays of a stem and 16 shoots.
     private const int MaxParts = 6 * 19;
 
     // Lays out a twig or a spray in the stamp's frame: x across and y up, each ±1 at its edge, the base at the bottom
     // edge. A fan of several shares the base, spread out and shrunk to fit (docs/research/leaf-clusters.md).
-    private static int Cluster(SplatShape shape, int leaves, int fan, Seed stamp, Span<Part> parts)
+    private static int LeafCluster(SplatShape shape, int leaves, int fan, Seed stamp, Span<Part> parts)
     {
         var used = 0;
         var scale = fan == 1 ? 1 : 1 / (1 + (0.05 * (fan - 1)));
@@ -755,7 +755,7 @@ internal sealed class TextureGraphRunner : IDisposable
         Shoot,
     }
 
-    // A piece of a cluster from (X, Y) along the unit (Dx, Dy): a stem's half width, a leaf's widest half width over
+    // A piece of a Leaf Cluster from (X, Y) along the unit (Dx, Dy): a stem's half width, a leaf's widest half width over
     // its length, or a shoot's needle reach.
     private readonly record struct Part(double X, double Y, double Dx, double Dy, double Length, double Width, PartKind Kind);
 }

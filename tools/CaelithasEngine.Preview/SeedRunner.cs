@@ -19,6 +19,12 @@ internal static class SeedRunner
     /// <summary>The factor of the median absolute deviation above the median from which a value is an outlier.</summary>
     public const double OutlierMads = 5;
 
+    /// <summary>
+    /// The least spread, as a share of the median, that the outlier limit assumes: when most Seeds agree exactly, a
+    /// few triangles more is not an outlier, so a value must be more than 5% over the median.
+    /// </summary>
+    public const double LeastSpread = 0.01;
+
     public static SeedResult[] Run(PreviewRecipe recipe, IReadOnlyList<ulong> seeds, int threads)
     {
         ArgumentNullException.ThrowIfNull(seeds);
@@ -96,7 +102,7 @@ internal static class SeedRunner
             var values = succeeded.Select(r => (r.Seed, Value: r.Metrics.FirstOrDefault(m => m.Name == name).Value)).ToArray();
             var summary = Summarise(values.Select(v => v.Value));
             metrics.Add(name, summary);
-            var limit = summary.Median + (OutlierMads * summary.Mad);
+            var limit = summary.Median + (OutlierMads * Math.Max(summary.Mad, LeastSpread * Math.Abs(summary.Median)));
             outliers.AddRange(values.Where(v => v.Value > limit).Select(v => new Outlier(v.Seed, name, v.Value, limit)));
         }
 

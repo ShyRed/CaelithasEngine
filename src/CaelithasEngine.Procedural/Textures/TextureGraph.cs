@@ -57,7 +57,7 @@ public enum SplatShape
 
     /// <summary>
     /// A twig: a stem from the stamp's bottom edge with leaves set alternately along it and one at its tip, for a leaf
-    /// cluster card. Leaves run from 0.25 at their edge to 1 on the midrib; the stem and leaf stalks are 0.12.
+    /// leaf-cluster card. Leaves run from 0.25 at their edge to 1 on the midrib; the stem and leaf stalks are 0.12.
     /// </summary>
     Twig,
 
@@ -150,7 +150,7 @@ public sealed record SplatOptions
 
     /// <summary>
     /// <see cref="SplatShape.Twig"/> and <see cref="SplatShape.Spray"/>: twigs fanned out from one base, 1 to 6, each
-    /// smaller as there are more; more than 1 makes a dense cluster. Other shapes ignore it.
+    /// smaller as there are more; more than 1 makes a dense Leaf Cluster. Other shapes ignore it.
     /// </summary>
     public int Fan { get; init; } = 1;
 }
@@ -211,6 +211,23 @@ public sealed class TextureGraph
     public int NodeCount => _nodes.Length;
 
     internal ReadOnlySpan<GraphNode> Nodes => _nodes;
+
+    // Whether a Splat op stamps Leaf Clusters, twigs or needle sprays, so the graph makes a leaf-cluster atlas.
+    internal bool DrawsLeafClusters
+    {
+        get
+        {
+            foreach (var node in _nodes)
+            {
+                if (node.Op == TextureOp.Splat && (SplatShape)(node.I0 & 0xFF) is SplatShape.Twig or SplatShape.Spray)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     internal ReadOnlySpan<ColourStop> Stops => _stops;
 

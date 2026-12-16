@@ -75,14 +75,14 @@ public sealed class TextureGraphBuilder
         Share(options.SizeJitter, "SizeJitter");
         Share(options.RotationJitter, "RotationJitter");
         Share(options.HeightJitter, "HeightJitter");
-        var cluster = options.Shape is SplatShape.Twig or SplatShape.Spray;
-        if (cluster && (options.Leaves is < 2 or > 16 || options.Fan is < 1 or > 6))
+        var leafCluster = options.Shape is SplatShape.Twig or SplatShape.Spray;
+        if (leafCluster && (options.Leaves is < 2 or > 16 || options.Fan is < 1 or > 6))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "A twig or spray has 2 to 16 Leaves and a Fan of 1 to 6.");
         }
 
-        // A cluster's leaves and fan ride in the shape's upper bytes, so other shapes write the bytes they always did.
-        var shape = cluster ? (int)options.Shape | (options.Leaves << 8) | (options.Fan << 16) : (int)options.Shape;
+        // A Leaf Cluster's leaves and fan ride in the shape's upper bytes, so other shapes write the bytes they always did.
+        var shape = leafCluster ? (int)options.Shape | (options.Leaves << 8) | (options.Fan << 16) : (int)options.Shape;
         return Add(new GraphNode(
             TextureOp.Splat, 1, -1, -1, -1, shape, options.Count, options.Grid,
             options.Seed, options.Size, options.SizeJitter, options.Stretch, options.RotationJitter, options.HeightJitter));

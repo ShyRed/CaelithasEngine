@@ -126,6 +126,15 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
             throw new ArgumentOutOfRangeException(nameof(recipe), "A tree needs its Bark and Leaves material Recipes, such as MaterialRecipe.From(MaterialTemplate.Bark, seed, 1024).");
         }
 
+        if (recipe.LeafCluster > 0 != recipe.Leaves.Graph.DrawsLeafClusters)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(recipe),
+                recipe.LeafCluster > 0
+                    ? "A tree with a TreeRecipe.LeafCluster card side needs a leaf-cluster atlas for its Leaves, such as MaterialTemplate.Twig or MaterialTemplate.Needles."
+                    : "A tree with single-leaf cards (TreeRecipe.LeafCluster 0) needs a single-leaf atlas for its Leaves, such as MaterialTemplate.Leaf.");
+        }
+
         static void Positive(float value, string name)
         {
             if (!float.IsFinite(value) || value <= 0)

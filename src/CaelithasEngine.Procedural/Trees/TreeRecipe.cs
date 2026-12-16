@@ -133,11 +133,19 @@ public readonly record struct TreeRecipe : IRecipe
     public float ButtressChance { get; init; } = 0.1f;
 
     /// <summary>
-    /// The side of a Level 0 leaf card, in metres, from 0.05 to 4: each card shows one cluster of the leaf atlas, such
-    /// as a twig of leaves, and the cards together carry the leaf area. <see cref="Leaves"/> must then be a cluster
-    /// atlas, such as <see cref="MaterialTemplate.Twig"/> or <see cref="MaterialTemplate.Needles"/>, whose cell 3 is a
-    /// dense cluster for merged cards. 0 for single leaves, as a bush's: cards sized by the budget, one leaf a card.
+    /// The side of a Level 0 leaf card, in metres, from 0.05 to 4: each card shows one Leaf Cluster of the leaf atlas,
+    /// such as a twig of leaves, and the cards together carry the leaf area. <see cref="Leaves"/> must then be a
+    /// leaf-cluster atlas, <see cref="MaterialTemplate.Twig"/> or <see cref="MaterialTemplate.Needles"/>, whose cell 3
+    /// is a dense fan for merged cards. 0 for single leaves, as a bush's: cards sized by the budget, one leaf a card,
+    /// and <see cref="Leaves"/> must then be a single-leaf atlas such as <see cref="MaterialTemplate.Leaf"/>. The
+    /// Generator refuses a mismatch either way.
     /// </summary>
+    /// <remarks>
+    /// The mesher matches each Detail Level's silhouette to Level 0's by where a card's leaves are, from coverage tables
+    /// measured on the <see cref="MaterialTemplate.Twig"/> and <see cref="MaterialTemplate.Needles"/> atlases. A
+    /// leaf-cluster graph of your own works, but those levels match its silhouette only as far as its leaves fall
+    /// where theirs do.
+    /// </remarks>
     public float LeafCluster { get; init; } = 0.5f;
 
     /// <summary>

@@ -75,6 +75,22 @@ public sealed class PreviewCommandTests
             PreviewJson.Default.PreviewReport);
     }
 
+    // An outlier is far above what most Seeds do, beyond 5 MAD and 5% of the median: when most Seeds agree exactly, a
+    // few triangles more is not one.
+    [Theory]
+    [InlineData(10_004, false)]
+    [InlineData(10_600, true)]
+    public void Report_FlagsOnlySeedsFarAboveTheMedian(double odd, bool outlier)
+    {
+        var generator = new Generators.StandInRockPreview();
+        var recipe = generator.Parse("""{"subdivisions": 1}"""u8);
+        SeedResult[] results = [.. Enumerable.Range(0, 16).Select(i => new SeedResult((ulong)i, "00", [new Metric("triangles", i < 13 ? 10_000 : odd)], 1, null))];
+
+        var report = SeedRunner.Report(generator, "rock.json", recipe, new SeedRange(0, 15), results, null);
+
+        Assert.Equal(outlier ? 3 : 0, report.Outliers.Count);
+    }
+
     private static int Run(params string[] args) => PreviewCommand.Run(args, [.. PreviewCatalog.Create(), new Broken()], TextWriter.Null, TextWriter.Null);
 
     private static int Edit(string path, string content, Func<int> then)

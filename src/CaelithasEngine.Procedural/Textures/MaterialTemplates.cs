@@ -65,11 +65,11 @@ internal static class MaterialTemplates
             colour, g.HeightToNormal(height, 0.005), height, g.Constant(0.55), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
     }
 
-    // A broadleaf's clusters: twigs of leaves with veins on brown stems.
+    // A broadleaf's Leaf Clusters: twigs of leaves with veins on brown stems.
     private static TextureGraph Twig()
     {
         var g = new TextureGraphBuilder();
-        var shape = ClusterAtlas(g, SplatShape.Twig, leaves: 12);
+        var shape = LeafClusterAtlas(g, SplatShape.Twig, leaves: 12);
         var alpha = g.Levels(shape, 0, 0.02);
         var blade = g.Levels(shape, 0.14, 0.2);
         var veins = g.Levels(g.Worley(WorleyKind.Edge, cells: 48, seed: 1), 0, 0.08, 1, 0, LevelsCurve.Smooth);
@@ -86,11 +86,11 @@ internal static class MaterialTemplates
             colour, g.HeightToNormal(height, 0.004), height, g.Constant(0.55), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
     }
 
-    // A conifer's clusters: sprays of dark needles on brown shoots.
+    // A conifer's Leaf Clusters: sprays of dark needles on brown shoots.
     private static TextureGraph Needles()
     {
         var g = new TextureGraphBuilder();
-        var shape = ClusterAtlas(g, SplatShape.Spray, leaves: 11);
+        var shape = LeafClusterAtlas(g, SplatShape.Spray, leaves: 11);
         var alpha = g.Levels(shape, 0, 0.02);
         var needle = g.Levels(shape, 0.14, 0.2);
         var height = g.Levels(shape, 0, 1, 0.2, 0.8);
@@ -102,9 +102,9 @@ internal static class MaterialTemplates
             colour, g.HeightToNormal(height, 0.003), height, g.Constant(0.6), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
     }
 
-    // A 2 × 2 cluster atlas in the leaf atlas's cells: one twig or spray in cells 0 to 2, and a fan of three in cell 3,
+    // A 2 × 2 leaf-cluster atlas in the leaf atlas's cells: one twig or spray in cells 0 to 2, and a fan of three in cell 3,
     // chosen by a mask that is 1 inside cell 3 and falls to 0 within its gutter.
-    private static TextureNode ClusterAtlas(TextureGraphBuilder g, SplatShape shape, int leaves)
+    private static TextureNode LeafClusterAtlas(TextureGraphBuilder g, SplatShape shape, int leaves)
     {
         var radius = (0.5 / LeafCells) - (LeafGutter / LeafCells);
         var single = g.Splat(new SplatOptions

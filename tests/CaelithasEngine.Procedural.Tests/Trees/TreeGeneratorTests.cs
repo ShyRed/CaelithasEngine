@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
 using CsCheck;
 
@@ -92,8 +93,10 @@ public sealed class TreeGeneratorTests
 
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
     // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A
-    // tree's silhouette is what shows: each leaf card is cut out by its cluster atlas's alpha. Its cards follow its leaf
-    // area, not its budget, so a level that draws every one of Level 0's cards may land lower. A bush's single-leaf
+    // tree's silhouette is what shows: each leaf card is cut out by its leaf-cluster atlas's alpha. Its cards follow its leaf
+    // area, not its budget: Level 0 holds exactly the cards that area needs at the atlas's 40% coverage, unless they
+    // would overrun its budget and it fills that instead, and only a level that draws every one of those cards may land
+    // lower. A bush's single-leaf
     // cards are held as squares, as its mesher matches them. Its one far mesh is Levels 1 to 3 and keeps Level 3's
     // budget. A low-poly bush's far mesh, at 175 triangles, covers 85 to 88% of its Level 0, so its silhouette is not
     // held to this (docs/design/flora-generators.md, "Bushes").
@@ -107,16 +110,27 @@ public sealed class TreeGeneratorTests
     {
         var bush = species.StartsWith("bush", StringComparison.Ordinal);
         var leaves = bush ? null : Silhouette.LeafMask(Recipe(species, 0).Leaves);
+        const float leafClusterCoverage = 0.4f;
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
         {
             scratch.Reset();
             var (tree, details) = Grow(species, (ulong)seed, scratch);
             var levels = tree.Mesh.Levels;
             var first = levels[0];
+            var needed = 0;
+            if (!bush)
+            {
+                var recipe = Recipe(species, (ulong)seed);
+                var crown = recipe.CrownRadius * recipe.Height;
+                var leafArea = recipe.LeafAreaIndex * MathF.PI * crown * crown;
+                needed = (int)MathF.Ceiling(leafArea / (leafClusterCoverage * recipe.LeafCluster * recipe.LeafCluster));
+            }
+
             for (var l = 0; l < levels.Length; l++)
             {
                 var budget = details.Of(bush && l > 0 ? 3 : l);
-                var everyCard = !bush && LeafTriangles(levels[l]) == LeafTriangles(first);
+                var leafTriangles = LeafTriangles(levels[l]);
+                var everyCard = !bush && leafTriangles == (l == 0 ? 2 * needed : LeafTriangles(first));
                 Assert.InRange(levels[l].Triangles, everyCard ? 1 : (int)(0.7 * budget) + 1, budget);
                 var shared = bush && l > 1 && ReferenceEquals(levels[l], levels[1]);
                 Assert.True(l == 0 || shared || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
@@ -355,6 +369,20 @@ public sealed class TreeGeneratorTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 
         Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
+    }
+
+    // Leaf cards sized for Leaf Clusters need an atlas that draws them, and single-leaf cards one that does not, so a
+    // tree never shows one leaf on a half-metre card or a whole twig on a leaf-sized one.
+    [Theory]
+    [InlineData(0.5f, MaterialTemplate.Leaf, "leaf-cluster atlas")]
+    [InlineData(0f, MaterialTemplate.Twig, "single-leaf atlas")]
+    public void Recipe_LeafCardsUnlikeTheirAtlas_AreRefused(float leafCluster, MaterialTemplate leaves, string rule)
+    {
+        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = MaterialRecipe.From(leaves, Seed.From(22), 256) };
+
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
+
+        Assert.Contains(rule, error.Message, StringComparison.Ordinal);
     }
 
     private static int LeafTriangles(DetailLevel level)
