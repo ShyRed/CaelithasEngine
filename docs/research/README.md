@@ -91,6 +91,7 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [pbr-pom-and-presets.md](pbr-pom-and-presets.md) | Filament's BRDF, bindless material records, foliage shading, POM, body-fixed triplanar terrain, Slang Shading Presets, an Anime preset |
 | [pom-and-terrain-texturing.md](pom-and-terrain-texturing.md) | POM step counts, mip fade, refinement, depth-write cost, and terrain layer blending as shipped: height blend, biplanar and triplanar costs, whiteout normals, hex-tiling |
 | [preview-tool.md](preview-tool.md) | How SpeedTree, Houdini, Substance and Blender batch-run, a bit-exact CPU rasteriser, contact sheets, GLB export, the report schema |
+| [reference-image-ci.md](reference-image-ci.md) | Where the 30-minute Gpu job went, sharding and expectation updates in Mesa, Gold triage, Bevy, wgpu and Filament references, llvmpipe determinism and its disk cache, capturing goldens from CI |
 | [rock-generators.md](rock-generators.md) | SDF rocks, surface nets against marching cubes and dual contouring, simplification, convex hulls |
 | [shading-presets.md](shading-presets.md) | Toon shading on PBR inputs, the Anime tone curve, outlines, per-View Slang link-time shading models, costs |
 | [sky-ambient.md](sky-ambient.md) | Skylight as SH from the Sky-View Table, moonlight, GTAO and canopy occlusion, the meter's band, testing Aerial Perspective on terrain |

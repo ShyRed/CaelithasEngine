@@ -12,4 +12,4 @@ What each shows, at 192 × 108:
 - `morning-moonrise`: 40 min after moonrise, the 5° moon low on the eastern horizon, its thin lit edge orange from extinction.
 - `morning-sunrise`: about 8 min after sunrise and a 4 m walk: the sun just clear of the horizon with its Glare's needles, the textured ground lit warm, and the glTF model as a dark silhouette ahead.
 
-To add or update one: run the nightly, take the PNG from the `gpu-tests` artefact's `screenshots/kingdoms/`, check it by eye, and commit it here. A Mesa bump updates every `llvmpipe` golden in one commit.
+To add or update one: capture it with `gpu-tests.yml -f classes=DawnRunTests -f capture=true` and download the `goldens` artefact into the checkout ([ci-pipeline.md](../../../docs/design/ci-pipeline.md#capturing-goldens)), check it by eye, and commit it here with its run in the table. A Mesa bump updates every `llvmpipe` golden in one commit.
