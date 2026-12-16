@@ -53,6 +53,9 @@ public sealed unsafe partial class Ui
     // Where the last Frame drew the logo, in UI coordinates.
     internal (float2 Min, float2 Max) SplashLogoRect { get; private set; }
 
+    // The worker scaling the logo, from the Frame that starts it until the Frame that uploads its result; null otherwise.
+    internal Task? SplashDecode => _splashDecode;
+
     // The width of the texture the logo draws from; 0 before it loads.
     internal int SplashTextureWidth => _splashTexture.IsNull() ? 0 : _splashTexture.Width;
 
