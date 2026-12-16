@@ -239,6 +239,7 @@ SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, fl
     s.occlusion = occlusion;
     s.threshold = 1.0;
     s.rim = 0.0;
+    s.transmission = float3(0.0, 0.0, 0.0);
     s.emitted = float3(0.0, 0.0, 0.0);
     return s;
 }

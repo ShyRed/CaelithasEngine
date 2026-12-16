@@ -9,6 +9,7 @@ using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Exposures;
@@ -305,6 +306,13 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         get => _content.Light;
         set => _content.Light = value;
+    }
+
+    /// <summary>The wind that sways every <see cref="VertexKind.Foliage"/> mesh. Still air by default.</summary>
+    public Wind Wind
+    {
+        get => _content.Wind;
+        set => _content.Wind = value;
     }
 
     /// <summary>The Views drawn each Frame, in the order they were added.</summary>
@@ -798,6 +806,19 @@ public sealed unsafe partial class Renderer : IDisposable
         return mesh;
     }
 
+    /// <summary>Puts a tree or a bush on the GPU as a <see cref="VertexKind.Foliage"/> mesh that sways in the <see cref="Wind"/> as stiffly as its Recipe asks.</summary>
+    /// <param name="tree">The tree, such as one from <c>TreeGenerator</c> or <c>BushGenerator</c>.</param>
+    /// <param name="materials">One per material slot its Submeshes name: bark, then leaves, usually <see cref="Material.Foliage"/> and <see cref="Material.DoubleSided"/>.</param>
+    /// <returns>The mesh, its <see cref="Mesh.WindStiffness"/> the tree's.</returns>
+    /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
+    public Mesh CreateMesh(TreeBundle tree, ReadOnlySpan<Material> materials)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        var mesh = CreateMesh(tree.Mesh, materials, VertexKind.Foliage);
+        mesh.WindStiffness = tree.WindStiffness;
+        return mesh;
+    }
+
     /// <summary>Puts a block-compressed texture made in code on the GPU, such as a material Generator's map.</summary>
     /// <remarks>It streams through the Staging Ring like a cooked texture: its tail at once, its larger levels while a material in use wants them.</remarks>
     /// <param name="texture">The blocks, level 0 first.</param>
@@ -1110,6 +1131,8 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             _content.ScatterQuality = _settings.Value.Scatter;
             _content.Shadows = _settings.Value.Shadows;
+            _content.Msaa = _settings.Value.Msaa;
+            _content.ClearColor = ClearColor;
             _views!.Prepare(MainSwapchain.Extent);
         }
 

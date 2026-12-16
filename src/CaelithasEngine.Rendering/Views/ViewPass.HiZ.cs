@@ -74,10 +74,12 @@ internal sealed unsafe partial class ViewPass
         // The depth writes to sampling; the pyramid's last readers (an earlier cull) and writers before this build. A
         // layout covers both aspects of the depth target; the stencil keeps its ground bits through the round trip.
         var images = stackalloc VkImageMemoryBarrier2[2];
+        // Under MSAA the depth target is the scope's resolve, written in the colour output stage.
+        var resolve = Multisampled ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0;
         images[0] = new VkImageMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | resolve,
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | (Multisampled ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
             OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
@@ -151,18 +153,21 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordBackToDrawing(VkCommandBuffer commands, VkImage depth)
     {
+        // The colour writes, and under MSAA the multisampled depth's, which stays an attachment, and its resolve's reads.
         var color = new VkMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit
+                | VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
         };
+        var resolve = Multisampled ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0;
         var image = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | resolve,
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit | (Multisampled ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
             NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
             SrcQueueFamilyIndex = -1,

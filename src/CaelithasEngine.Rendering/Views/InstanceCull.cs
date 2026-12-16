@@ -112,6 +112,9 @@ internal struct MeshRow
     public uint Submeshes;
     public uint Impostor;
     public float4 ImpostorSphere;
+
+    // A Foliage mesh's wind: x 1 over its stiffness, y its top, z the Frame's FoliageWind.Margin; 0 for a Static mesh.
+    public float4 Wind;
 }
 
 // One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.
@@ -176,7 +179,9 @@ internal static class InstanceCull
         var sphere = new float3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
         var centre = instance.Position + Rotate(q, sphere * instance.Scale);
         var relative = (new float3(group.High.X, group.High.Y, group.High.Z) + group.Turn(centre)) + new float3(group.Low.X, group.Low.Y, group.Low.Z);
-        var radius = mesh.Sphere.W * instance.Scale * group.Row0.W;
+        // The frustum sees the sphere grown by the most the wind moves a vertex; the Detail Level does not.
+        var size = instance.Scale * group.Row0.W;
+        var radius = (mesh.Sphere.W + mesh.Wind.Z) * size;
         var v = new float3(Dot(view.ViewRow0, relative), Dot(view.ViewRow1, relative), Dot(view.ViewRow2, relative));
         var planes = view.Planes;
         if (v.Z - radius >= -view.Projection.Z
@@ -188,7 +193,7 @@ internal static class InstanceCull
             return new CullPick(-1, 0, v, radius);
         }
 
-        var focal = view.Projection.Y * radius;
+        var focal = view.Projection.Y * (mesh.Sphere.W * size);
         var near2 = focal * focal;
         var distance2 = Dot(relative, relative);
         for (var level = 0; level < mesh.Levels; level++)

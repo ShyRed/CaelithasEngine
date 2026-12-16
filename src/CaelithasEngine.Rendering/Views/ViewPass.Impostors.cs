@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Runtime.InteropServices;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
@@ -45,7 +44,7 @@ internal sealed unsafe partial class ViewPass
 
         _card = parts.Card;
         ref var table = ref _device.PInvoke;
-        var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(ImpostorPush) };
+        var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
         var setLayouts = stackalloc VkDescriptorSetLayout[2];
         setLayouts[0] = _materials.SetLayout;
         setLayouts[1] = _shadowMaps.SetLayout;
@@ -56,10 +55,11 @@ internal sealed unsafe partial class ViewPass
         for (var i = 0; i < _impostorModules.Length; i++)
         {
             var shader = parts.Shaders[i];
-            CheckShader(shader, "impostor", sizeof(ImpostorPush), "ImpostorPush");
+            CheckShader(shader, "impostor", sizeof(DrawPush), "DrawPush");
             _impostorModules[i] = CreateModule(shader);
-            _impostorPipelines[i] = CreateImpostorPipeline(cache, _impostorModules[i]);
         }
+
+        CreateImpostorPipelines();
 
         _baker = new ImpostorBaker(_gpu, parts.Bake, parts.Resolve, cache, _materials, _meshes, _streaming, parts.Cache, parts.Logger);
     }
@@ -87,12 +87,8 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdSetCullMode.Invoke(commands, VkCullModeFlags.None);
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
         var start = _bucketStarts[ImpostorBucket];
-        var push = new ImpostorPush
-        {
-            Draw = draw with { DrawMaterials = materials + (start * sizeof(uint)) },
-            Meshes = _rings[slot].Address + (ulong)_ringLayout.Rows,
-        };
-        table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(ImpostorPush), &push);
+        var push = draw with { DrawMaterials = materials + (start * sizeof(uint)) };
+        table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(DrawPush), &push);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
             (Brutal.ByteSize64)(count + (ImpostorBucket * sizeof(uint))), (int)bucketCommands, sizeof(DrawCommand));
@@ -102,15 +98,29 @@ internal sealed unsafe partial class ViewPass
     {
         _baker?.Dispose();
         ref var table = ref _device.PInvoke;
-        foreach (var pipeline in _impostorPipelines)
-        {
-            table.vkDestroyPipeline.Invoke(_device.Handle, pipeline, null);
-        }
-
+        DestroyImpostorPipelines();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _impostorLayout, null);
         foreach (var module in _impostorModules)
         {
             table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
+        }
+    }
+
+    // The cards' pipelines for the Views' samples per pixel.
+    private void CreateImpostorPipelines()
+    {
+        for (var i = 0; i < _impostorModules.Length; i++)
+        {
+            _impostorPipelines[i] = CreateImpostorPipeline(_cache, _impostorModules[i]);
+        }
+    }
+
+    private void DestroyImpostorPipelines()
+    {
+        for (var i = 0; i < _impostorPipelines.Length; i++)
+        {
+            _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _impostorPipelines[i], null);
+            _impostorPipelines[i] = default;
         }
     }
 
@@ -142,7 +152,7 @@ internal sealed unsafe partial class ViewPass
                 FrontFace = VkFrontFace.CounterClockwise,
                 LineWidth = 1,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
@@ -183,13 +193,5 @@ internal sealed unsafe partial class ViewPass
             GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
             return pipeline;
         }
-    }
-
-    // impostor.slang's push constants, cbuffer Draw: mesh.slang's, then the mesh table.
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ImpostorPush
-    {
-        public DrawPush Draw;
-        public ulong Meshes;
     }
 }

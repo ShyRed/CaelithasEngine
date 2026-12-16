@@ -90,7 +90,9 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group, float grow)
     Pick result;
     result.level = -1;
     result.fade = 0;
-    result.radius = mesh.sphere.w * instance.scale * group.row0.w * grow;
+    // The frustum and the pyramid see the sphere grown by the most the wind moves a vertex; the Detail Level does not.
+    float size = instance.scale * group.row0.w;
+    result.radius = (mesh.sphere.w + mesh.wind.z) * size * grow;
     float radius = result.radius;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
     result.centre = v;
@@ -107,7 +109,7 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group, float grow)
 
     // Height on screen h = f r / d, as a fraction of the screen's; level i draws while h >= its switch height, tested
     // squared so there is no root or division outside a fade band.
-    float focal = view->projection.y * (radius / grow);
+    float focal = view->projection.y * (mesh.sphere.w * size);
     float near2 = focal * focal;
     float distance2 = dot(relative, relative);
     uint levels = mesh.info.y;
@@ -187,7 +189,7 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     float4 q = unpackRotation(instance.rotation);
     float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
     precise float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
-    float radius = mesh.sphere.w * instance.scale * group.row0.w;
+    float radius = (mesh.sphere.w + mesh.wind.z) * instance.scale * group.row0.w;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
     if (abs(v.x) - radius > planes.x || abs(v.y) - radius > planes.x || v.z + radius < -planes.y || v.z - radius > planes.z)
     {

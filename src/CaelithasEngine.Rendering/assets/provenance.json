@@ -211,6 +211,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/wind.slang",
+      "kind": "shader",
+      "title": "Foliage wind from the Wind Word: trunk bend, limb sway and leaf flutter",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Follows the three layers of Crysis's vegetation animation (GPU Gems 3, chapter 16); method only, no code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/parallax.slang",
       "kind": "shader",
       "title": "Parallax occlusion mapping shared by meshes and terrain",
