@@ -80,7 +80,8 @@ jobs:
   # A missing Vulkan adapter is a failure, never a skip.
   gpu:
     needs: plan
-    name: gpu (${{ matrix.shard }})
+    # A capture run's checks on the branch's head must never read as verification.
+    name: ${{ inputs.capture && 'capture' || 'gpu' }} (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:

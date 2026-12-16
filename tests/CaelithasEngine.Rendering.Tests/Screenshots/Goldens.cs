@@ -45,12 +45,11 @@ internal static class Goldens
 
         var expected = PngImage.Read(golden);
         var (far, worst) = Compare(actual, expected);
-        var allowed = actual.Width * actual.Height / 1000;
-        if (far > allowed || worst > 16 * (actual.Max / 255))
+        if (!Within(actual, far, worst))
         {
             var saved = Save(actualPath, renderer, name);
             Assert.Fail(
-                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {allowed} allowed), " +
+                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), " +
                 $"the worst channel by {worst} of {actual.Max}. The screenshot is at {saved}.");
         }
 
@@ -62,10 +61,9 @@ internal static class Goldens
     {
         var actual = PngImage.Read(actualPath);
         var (far, worst) = Compare(actual, PngImage.Read(expectedPath));
-        var allowed = actual.Width * actual.Height / 1000;
         Assert.True(
-            far <= allowed && worst <= 16 * (actual.Max / 255),
-            $"{what}: {far} pixels off by more than 2/255 (at most {allowed} allowed), the worst channel by {worst} of {actual.Max}.");
+            Within(actual, far, worst),
+            $"{what}: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), the worst channel by {worst} of {actual.Max}.");
     }
 
     // Capture mode: saves a screenshot that has no golden or differs from it, as AssertMatches would fail on, and logs it.
@@ -86,7 +84,7 @@ internal static class Goldens
             else
             {
                 var (far, worst) = Compare(actual, expected);
-                if (far <= actual.Width * actual.Height / 1000 && worst <= 16 * (actual.Max / 255))
+                if (Within(actual, far, worst))
                 {
                     TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {far} pixels off by more than 2/255, worst {worst}.");
                     return;
@@ -99,6 +97,12 @@ internal static class Goldens
         var saved = Save(actualPath, renderer, name);
         TestContext.Current.TestOutputHelper?.WriteLine($"Captured {renderer}/{name}.png ({why}): {saved}");
     }
+
+    // The golden rule: at most 0.1% of pixels more than 2/255 off, and no channel more than 16/255 off.
+    private static bool Within(PngImage actual, int far, int worst) =>
+        far <= Allowed(actual) && worst <= 16 * (actual.Max / 255);
+
+    private static int Allowed(PngImage actual) => actual.Width * actual.Height / 1000;
 
     private static bool SameShape(PngImage actual, PngImage expected) =>
         (actual.Width, actual.Height, actual.BitDepth, actual.Channels) == (expected.Width, expected.Height, expected.BitDepth, expected.Channels);
