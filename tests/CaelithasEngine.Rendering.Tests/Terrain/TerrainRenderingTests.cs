@@ -65,7 +65,7 @@ public sealed class TerrainRenderingTests : IDisposable
     public void The_wireframe_Debug_View_shows_no_sky_between_Nodes_and_matches_its_golden()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " wireframe", folder, new int2(512, 288), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " wireframe", folder, new int2(1024, 576), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
         renderer.Light = Sun;
@@ -74,7 +74,8 @@ public sealed class TerrainRenderingTests : IDisposable
         terrain.Wireframe = true;
 
         // 300 km up, pitched down so the whole view is ground, the top corners 26 degrees down and the horizon 17: from
-        // 300 km below to 650 km out, across a level or two. Triangles of up to 12 px keep the lines apart.
+        // 300 km below to 650 km out, across a level or two. A level's reach is at least one Node side, so a quad
+        // shows at most a 64th of the projection scale: 7.8 px at 576 px high, which keeps the lines apart.
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 300_000, Pitch = -1.15 };
         var view = renderer.AddView(walker.Camera);
         view.SkyColor = new float3(1, 0, 1);
