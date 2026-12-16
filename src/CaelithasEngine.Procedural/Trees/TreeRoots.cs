@@ -19,8 +19,10 @@ namespace CaelithasEngine.Procedural.Trees;
 /// The flare is a radius profile the mesher lays on extra trunk rings, not part of the skeleton: the extra radius at
 /// distance <c>d</c> up the trunk is <c>F (1 − d/H)²</c> of the trunk's, which meets the plain trunk smoothly at the
 /// flare's top <c>H</c> and goes on as a straight cone below the ground. Roots are order-0 limbs on the trunk, so they
-/// carry the trunk's still Wind Word. Each starts on the trunk's axis inside the flare, runs out in a vertical plane and
+/// carry the trunk's still Wind Word. Each starts inside the trunk, under the flare, runs out in a vertical plane and
 /// eases down, its top falling all the way, so no root rises above the flare's top and every tip ends below the ground.
+/// Its rings are spent where it shows on level ground: one inside the trunk, five from the trunk's surface to where its
+/// top meets the ground, and one at the buried tip.
 /// A root's rings are half as tall again as wide near the trunk, round at the tip; a buttress's are three times as
 /// tall, its top edge at the flare's top.
 /// </para>
@@ -41,6 +43,12 @@ internal static class TreeRoots
     // A root's tip radius, as a share of its start.
     private const float TipRadius = 0.2f;
 
+    // Where a root starts, inside the trunk, as a share of its radius out from the axis.
+    private const float Inside = 0.7f;
+
+    // Steps of the search for where a root's top meets level ground.
+    private const int BuriedSteps = 64;
+
     // The flare's arc length is summed over this many steps, the same on every level.
     private const int ArcSteps = 16;
 
@@ -53,7 +61,16 @@ internal static class TreeRoots
         var trunk = skeleton.Limbs[0];
         var trunkNodes = skeleton.Nodes.Slice(trunk.First, trunk.Count);
         var r = recipe.TrunkRadius;
-        var top = Math.Min(recipe.FlareHeight * r, 0.5f * trunkNodes[^1].Position.Y);
+
+        // The flare's top is a distance along the trunk, as the mesher lays its rings; roots stay under its height.
+        var length = 0f;
+        for (var k = 1; k < trunkNodes.Length; k++)
+        {
+            length += TreeMaths.Distance(trunkNodes[k].Position, trunkNodes[k - 1].Position);
+        }
+
+        var top = Math.Min(recipe.FlareHeight * r, 0.5f * length);
+        var topHeight = AlongTrunk(trunkNodes, top).Y;
         skeleton.FlareTop = top;
         skeleton.FirstRoot = skeleton.LimbCount;
         if (recipe.Roots == 0)
@@ -65,6 +82,7 @@ internal static class TreeRoots
         var turn = TreeMaths.Unit(seeds.Derive("turn"));
         var foot = r * (1 + recipe.FlareStrength);
         var depth = recipe.RootDepth * r;
+        Span<float> at = stackalloc float[NodesPerRoot];
         for (var i = 0; i < recipe.Roots; i++)
         {
             var s = seeds.At((ulong)i);
@@ -77,36 +95,76 @@ internal static class TreeRoots
             var reach = foot + (recipe.RootLength * r * (1 + (0.25f * TreeMaths.Signed(s, 1))));
 
             // The start keeps the root's top at or under the flare's top: a buttress's top edge is there.
-            var radius = Math.Min(recipe.RootRadius * r * (1 + (0.15f * TreeMaths.Signed(s, 2))), top / tall);
-            var start = buttress ? top - (radius * tall) : Math.Min(RootStart * top, top - (radius * tall));
-            var tipRadius = TipRadius * radius;
+            var radius = Math.Min(recipe.RootRadius * r * (1 + (0.15f * TreeMaths.Signed(s, 2))), topHeight / tall);
+            var root = new Path(
+                buttress ? topHeight - (radius * tall) : Math.Min(RootStart * topHeight, topHeight - (radius * tall)),
+                Inside * r,
+                reach,
+                radius,
+                tall,
 
-            // The tip sinks as steeply as the foot does under the flare's widest ring, so on a slope the foot covers,
-            // the downhill roots dive under the ground before they thin.
-            var sink = (depth * reach / foot) + tipRadius;
-            var axis = AxisAt(trunkNodes, start);
+                // The tip sinks as steeply as the foot does under the flare's widest ring, so on a slope the foot
+                // covers, the downhill roots dive under the ground before they thin.
+                (depth * reach / foot) + (TipRadius * radius));
 
-            skeleton.StartLimb(0, trunk.First + NearestNode(trunkNodes, start));
+            // Rings where they show: one inside the trunk, five from the trunk's surface to where the root's top meets
+            // level ground, and the buried tip.
+            var surface = (r - root.Inside) / (reach - root.Inside);
+            var buried = 1f;
+            for (var step = 1; step <= BuriedSteps; step++)
+            {
+                var t = surface + ((1 - surface) * step / BuriedSteps);
+                if (root.TopAt(t) <= 0)
+                {
+                    buried = t;
+                    break;
+                }
+            }
+
+            buried = Math.Clamp(buried, surface + (0.1f * (1 - surface)), 1 - (0.1f * (1 - surface)));
+            at[0] = 0;
+            for (var k = 1; k < NodesPerRoot - 1; k++)
+            {
+                at[k] = surface + ((buried - surface) * (k - 1) / (NodesPerRoot - 3));
+            }
+
+            at[^1] = 1;
+            var axis = AxisAt(trunkNodes, root.Start);
+            skeleton.StartLimb(0, trunk.First + NearestNode(trunkNodes, root.Start));
             ref var limb = ref skeleton.Limbs[^1];
             (limb.Order, limb.Tall) = (0, tall);
-            for (var k = 0; k < NodesPerRoot; k++)
+            foreach (var t in at)
             {
-                // Out at an even pace, down fast off the trunk to a hump along the ground, then under it; thinning fast
-                // near the trunk, as real roots do in their zone of rapid taper.
-                var t = (float)k / (NodesPerRoot - 1);
-                var x = t * reach;
-                var u = 1 - t;
-                var y = (start * u * u * u * u) - (sink * t * t);
-                skeleton.AddNode(new Vector3(axis.X + (x * cos), y, axis.Z + (x * sin)), radius * (TipRadius + ((1 - TipRadius) * u)));
+                var x = root.Out(t);
+                skeleton.AddNode(new Vector3(axis.X + (x * cos), root.Height(t), axis.Z + (x * sin)), root.Radius(t));
             }
         }
     }
 
-    /// <summary>A root's height over its width at node <paramref name="k"/> of <paramref name="count"/>: its base's, easing to 1 at the tip.</summary>
-    public static float TallAt(float tall, int k, int count)
+    /// <summary>A root's height over its width a share <paramref name="along"/> of its length out: its base's, easing to 1 at the tip.</summary>
+    public static float TallAt(float tall, float along)
     {
-        var u = 1 - ((float)k / (count - 1));
+        var u = 1 - along;
         return 1 + ((tall - 1) * u * u);
+    }
+
+    // The point on the trunk's axis `distance` metres along it from its foot.
+    private static Vector3 AlongTrunk(ReadOnlySpan<SkeletonDraft.Node> trunk, float distance)
+    {
+        var walked = 0f;
+        for (var k = 1; k < trunk.Length; k++)
+        {
+            var (a, b) = (trunk[k - 1].Position, trunk[k].Position);
+            var span = TreeMaths.Distance(a, b);
+            if (walked + span >= distance || k == trunk.Length - 1)
+            {
+                return TreeMaths.Lerp(a, b, span > 0 ? Math.Clamp((distance - walked) / span, 0, 1) : 0);
+            }
+
+            walked += span;
+        }
+
+        return trunk[0].Position;
     }
 
     // The point on the trunk's axis at height y.
@@ -138,6 +196,24 @@ internal static class TreeRoots
         }
 
         return nearest;
+    }
+
+    // A root's shape at t from 0 (inside the trunk) to 1 (its tip): out at an even pace, down fast off the trunk to a
+    // hump along the ground, then under it; thinning fast near the trunk, as real roots do in their zone of rapid
+    // taper. Its top only falls, so it never rises above where it starts.
+    private readonly record struct Path(float Start, float Inside, float Reach, float BaseRadius, float Tall, float Sink)
+    {
+        public float Out(float t) => Inside + (t * (Reach - Inside));
+
+        public float Height(float t)
+        {
+            var u = 1 - t;
+            return (Start * u * u * u * u) - (Sink * t * t);
+        }
+
+        public float Radius(float t) => BaseRadius * (TipRadius + ((1 - TipRadius) * (1 - t)));
+
+        public float TopAt(float t) => Height(t) + (Radius(t) * TallAt(Tall, t));
     }
 
     /// <summary>The flare's radius profile along the trunk: a factor on the plain trunk's radius, its slope and the bark's arc length.</summary>

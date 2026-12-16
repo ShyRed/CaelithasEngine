@@ -72,7 +72,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         var levels = new DetailLevel[MeshBundle.LevelCount];
         Span<TreeMesher.MeshLevel> plan = stackalloc TreeMesher.MeshLevel[MeshBundle.LevelCount];
         TreeMesher.TreePlan(recipe.Details, plan);
-        TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context);
+        TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context, floor: 0);
         var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
         var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero));
         return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);

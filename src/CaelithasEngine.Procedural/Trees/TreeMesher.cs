@@ -111,7 +111,7 @@ internal ref struct TreeMesher
     private static ReadOnlySpan<byte> FlareSteps => [4, 3, 2, 0];
 
     // Rings per root by level; a level without them keeps only the flare.
-    private static ReadOnlySpan<byte> RootRings => [TreeRoots.NodesPerRoot, 4, 3, 0];
+    private static ReadOnlySpan<byte> RootRings => [TreeRoots.NodesPerRoot, 4, 0, 0];
 
     /// <summary>A tree's four levels: each its own budget and style, handing over at half, a quarter and a seventh of the screen's height, then to the Impostor.</summary>
     public static void TreePlan(in DetailBudgets details, Span<MeshLevel> plan)
@@ -143,9 +143,10 @@ internal ref struct TreeMesher
 
     /// <summary>
     /// Builds the levels of <paramref name="plan"/> into the same places of <paramref name="levels"/>, reusing one
-    /// draft; the first is the finest, whose leaf sites the others merge.
+    /// draft; the first is the finest, whose leaf sites the others merge. A tree passes the ground as
+    /// <paramref name="floor"/>, so its levels are bounded, switched and baked by what shows above it.
     /// </summary>
-    public static void Build(in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context)
+    public static void Build(in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context, float floor = float.NegativeInfinity)
     {
         var mesher = new TreeMesher(skeleton, recipe, scratch);
         var (vertices, indices) = DraftSize(plan[0].Budget, recipe.Details.LowPoly);
@@ -214,7 +215,7 @@ internal ref struct TreeMesher
                 mesh.Tangents();
             }
 
-            levels[level] = mesh.ToDetailLevel(error: 0, switchScreenHeight: plan[level].SwitchHeight);
+            levels[level] = mesh.ToDetailLevel(error: 0, switchScreenHeight: plan[level].SwitchHeight, floor: floor);
         }
     }
 
@@ -486,7 +487,7 @@ internal ref struct TreeMesher
             var tangent = TangentAt(limb, k);
             var up = TreeMaths.Normalize(TreeMaths.AddScaled(Vector3.UnitY, tangent, -tangent.Y), TreeMaths.Perpendicular(tangent));
             var side = TreeMaths.Cross(tangent, up);
-            var (tall, wide) = (node.Radius * TreeRoots.TallAt(limb.Tall, k, limb.Count), node.Radius);
+            var (tall, wide) = (node.Radius * TreeRoots.TallAt(limb.Tall, node.Distance / limb.Length), node.Radius);
             var word = WindWord(node.Lever, limb.Phase, 0, limb.Size);
             var first = mesh.VertexCount;
             for (var j = 0; j <= sides; j++)

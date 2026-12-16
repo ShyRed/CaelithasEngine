@@ -151,7 +151,7 @@ One view in an Impostor Atlas, a whole cell of its grid; a drawn Impostor blends
 _Avoid_: view (in prose), tile, sprite
 
 **Mesh Bundle**:
-What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them, each level's cost, error and switch hint, a request for an Impostor, and colliders.
+What every mesh Generator returns: four Detail Levels in the Cooked Mesh layout with Meshlets, bounds around all of them (around what is above the ground, for a tree), each level's cost, error and switch hint, a request for an Impostor, and colliders.
 _Avoid_: LOD set, model, prefab
 
 **Shape Class**:
@@ -170,12 +170,24 @@ _Avoid_: material set, texture set, PBR set
 The limbs and nodes a tree or bush Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length and phase. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
 _Avoid_: rig, armature, bones (nothing skins to it)
 
+**Root Flare**:
+The widening of a tree's trunk towards the ground, which goes on below it so a slope meets bark. The tree mesher lays it on the trunk's lowest rings; it is not in the Tree Skeleton.
+_Avoid_: trunk flare, butt swell, root collar
+
+**Surface Root**:
+A root that leaves the trunk inside its Root Flare, shows briefly along the ground and dives below it. In a Tree Skeleton it is an order-0 limb on the trunk, so it never sways and bears no leaves.
+_Avoid_: root branch, root limb
+
+**Buttress**:
+A Surface Root whose rings are much taller than wide near the trunk, a plate whose top edge reaches the Root Flare's top.
+_Avoid_: plank root, buttress root (in prose; fine as the botanical term)
+
 **Clump**:
 What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump.
 _Avoid_: tuft, patch, grass instance (alone)
 
 **Wind Word**:
-Four unorm8 bytes of wind data per vertex of a tree, bush or grass Clump, in vertex colour: branch lever (0 on the trunk, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
+Four unorm8 bytes of wind data per vertex of a tree, bush or grass Clump, in vertex colour: branch lever (0 on the trunk and its Surface Roots, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
 _Avoid_: wind weights (alone), vertex colour (for this data), pivot data
 
 **Instance Group**:

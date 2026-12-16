@@ -18,25 +18,25 @@ public sealed class TreeGeneratorTests
 
     // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "f2b7a9052e9ed3ad83a14a71a94a3d26")]
-    [InlineData("broadleaf", "level0", "5fad260dc84d5d7a844f09254996b9bd")]
-    [InlineData("broadleaf", "level1", "c74fc3c25bd0e34af93fba880494309f")]
-    [InlineData("broadleaf", "level2", "74620ecc1caa897b09d48cd41e233cbf")]
-    [InlineData("broadleaf", "level3", "f1d4a9a1bb6bec31c4ee4dbbea7b1b03")]
-    [InlineData("broadleaf", "wind", "04a3cdce1985ef8d15fafe570d5c7f79")]
-    [InlineData("conifer", "skeleton", "fd717606322d814f58fbf0f76cded279")]
-    [InlineData("conifer", "level0", "f5c41dd3bbb721a64b63ed12c1e0649a")]
-    [InlineData("conifer", "level1", "17c8dc2bf24323300154f4e9b4536e8d")]
-    [InlineData("conifer", "level2", "29c5486aa66ba771b7a686033418806d")]
-    [InlineData("conifer", "level3", "94a1b7c13d4795a125293e9a247a6241")]
-    [InlineData("conifer", "wind", "fb0052e5e85c94590e928b4f400db678")]
-    [InlineData("birch", "skeleton", "da7c596a4f6afdf6159beb263725de28")]
-    [InlineData("birch", "level0", "c7d08e0765c605bbbde26973f95704ac")]
-    [InlineData("birch", "level1", "e740091d29d92deec788d7974add3802")]
-    [InlineData("birch", "level2", "ed2bace049e4ffd1c37170982c79975d")]
-    [InlineData("birch", "level3", "7b6abd9ee27837c4839fbdcfcb274499")]
-    [InlineData("birch", "wind", "75242f67f8861c1ce5d76db395775078")]
-    [InlineData("broadleaf-low-poly", "level1", "cbc8ad0878d0d51545b5666e05dec86f")]
+    [InlineData("broadleaf", "skeleton", "96e3db4c0cd26caa7724a518bdd6222d")]
+    [InlineData("broadleaf", "level0", "59e96a7af2d303750be9fbc8a6138ac9")]
+    [InlineData("broadleaf", "level1", "3cc896d133977e830608073ccd49b73d")]
+    [InlineData("broadleaf", "level2", "1a0453aa704cb888d3a7006a12f3bda2")]
+    [InlineData("broadleaf", "level3", "a740023cff86a24d871d91785fdabc6a")]
+    [InlineData("broadleaf", "wind", "7a3f20c1ed40d86d9c21b7b5c2686268")]
+    [InlineData("conifer", "skeleton", "937952f9aa2412322db4d56d6b4b56a4")]
+    [InlineData("conifer", "level0", "0f0e51bf6edfc7518b2ba35e0c9f81ec")]
+    [InlineData("conifer", "level1", "5473536d6e899e665a432b528babc05c")]
+    [InlineData("conifer", "level2", "eaa192da2bfeb5f4c4cc57c26f380c0c")]
+    [InlineData("conifer", "level3", "483285e718cb09f4f7a69f0c16887048")]
+    [InlineData("conifer", "wind", "4a94af41305d3f36aeb0237879382736")]
+    [InlineData("birch", "skeleton", "37f14db8a5b216a338d91637241e983a")]
+    [InlineData("birch", "level0", "26fef214e577d3094cc815d9c0ee7fc6")]
+    [InlineData("birch", "level1", "d9207e06381fa1f23227fc4abc9f3647")]
+    [InlineData("birch", "level2", "bbfedb1b01805b267612c1d1cbc62781")]
+    [InlineData("birch", "level3", "e141015f49ddf7592522bea854a7955d")]
+    [InlineData("birch", "wind", "17a8a53934668cb744c399dd7eeb99a0")]
+    [InlineData("broadleaf-low-poly", "level1", "ceabafcfbeab64f43f95143ae1171b7f")]
     public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
     {
         GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 2, hash, (tree, golden) =>
@@ -176,9 +176,10 @@ public sealed class TreeGeneratorTests
         }, iter: 4);
     }
 
-    // Roots start on the trunk's axis inside its flare, never rise above the flare's top and end at least the Recipe's
-    // depth below the ground, inside Level 0's sphere, and every level reaches that deep too, so a slope meets bark. Turned off, the trunk stands
-    // on the ground with no roots.
+    // Roots start inside the trunk, end at least the Recipe's depth below the ground, and no root's bark (a buttress's
+    // tall rings included) rises above the flare's top. Every level's foot reaches that deep too, so a slope meets bark,
+    // while its bounds and sphere hold just what is above the ground, which sets its switch distance and the Impostor's
+    // framing. Turned off, the trunk stands on the ground with no roots.
     [Theory]
     [MemberData(nameof(Species))]
     [InlineData("none")]
@@ -192,33 +193,47 @@ public sealed class TreeGeneratorTests
             var tree = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
             var nodes = tree.Skeleton.Nodes;
             var limbs = tree.Skeleton.Limbs;
-            var (r, depth) = (recipe.TrunkRadius, recipe.RootDepth * recipe.TrunkRadius);
+            var (r, depth, top) = (recipe.TrunkRadius, recipe.RootDepth * recipe.TrunkRadius, recipe.FlareHeight * recipe.TrunkRadius);
+            var trunk = nodes.Slice(limbs[0].FirstNode, limbs[0].NodeCount).ToArray();
+            var axis = (float y) => trunk.MinBy(n => Math.Abs(n.Position.Y - y)).Position;
             var roots = limbs.ToArray().Where(l => l.Order == 0 && l.Parent == 0).ToArray();
             Assert.Equal(recipe.Roots, roots.Length);
             foreach (var root in roots)
             {
                 var start = nodes[root.FirstNode].Position;
-                var axis = nodes.Slice(limbs[0].FirstNode, limbs[0].NodeCount).ToArray().MinBy(n => Math.Abs(n.Position.Y - start.Y)).Position;
-                Assert.True(System.Numerics.Vector2.Distance(new(start.X, start.Z), new(axis.X, axis.Z)) < r, $"Seed {seed}: a root starts outside the trunk.");
-                foreach (var node in nodes.Slice(root.FirstNode, root.NodeCount))
-                {
-                    Assert.True(node.Position.Y + node.Radius <= (recipe.FlareHeight * r) + 1e-5f, $"Seed {seed}: a root rises above the flare.");
-                }
-
+                Assert.True(Across(start, axis(start.Y)) < r, $"Seed {seed}: a root starts outside the trunk.");
                 var tip = nodes[root.FirstNode + root.NodeCount - 1];
                 Assert.True(tip.Position.Y + tip.Radius <= -depth + 1e-5f, $"Seed {seed}: a root's tip is {tip.Position.Y + tip.Radius} m high.");
-
-                // Impostors bake from Level 0's sphere, so it holds the roots down to their tips.
-                var sphere = tree.Mesh.Levels[0].Sphere;
-                Assert.True(System.Numerics.Vector3.Distance(tip.Position, new(sphere.X, sphere.Y, sphere.Z)) <= sphere.W, $"Seed {seed}: Level 0's sphere misses a root.");
             }
 
-            // Without a foot, only the tilt of the trunk's leaning first ring dips below the ground.
+            // Below the crown, still bark beyond the flare's widest ring is a root's: limbs grow from the crown and sway.
+            var level0 = tree.Mesh.Levels[0];
+            foreach (var vertex in level0.Vertices)
+            {
+                var p = vertex.Position;
+                if ((vertex.Color & 0xFF) == 0 && p.Y > 0 && p.Y < 0.5f * recipe.CrownBase * recipe.Height && Across(p, axis(p.Y)) > (1 + recipe.FlareStrength) * r * 1.01f)
+                {
+                    Assert.True(p.Y <= top + 1e-4f, $"Seed {seed}: a root's bark is {p.Y} m high, over the flare's top at {top} m.");
+                }
+            }
+
+            var (box, sphere) = ((level0.BoundsMin, level0.BoundsMax), level0.Sphere);
+            foreach (var vertex in level0.Vertices.ToArray().Where(v => v.Position.Y >= 0))
+            {
+                var p = vertex.Position;
+                Assert.True(p.X >= box.BoundsMin.X && p.Y >= box.BoundsMin.Y && p.Z >= box.BoundsMin.Z && p.X <= box.BoundsMax.X && p.Y <= box.BoundsMax.Y && p.Z <= box.BoundsMax.Z);
+                Assert.True(System.Numerics.Vector3.Distance(p, new(sphere.X, sphere.Y, sphere.Z)) <= sphere.W * 1.000001f, $"Seed {seed}: Level 0's sphere misses bark above the ground.");
+            }
+
             foreach (var level in tree.Mesh.Levels)
             {
-                Assert.InRange(level.BoundsMin.Y, species == "none" ? -0.1f * r : float.MinValue, species == "none" ? 0 : -depth + 1e-4f);
+                var lowest = level.Vertices.ToArray().Min(v => v.Position.Y);
+                Assert.InRange(lowest, species == "none" ? -0.1f * r : float.MinValue, species == "none" ? 0 : -depth + 1e-4f);
+                Assert.True(level.BoundsMin.Y >= 0, $"Seed {seed}: a level is bounded {-level.BoundsMin.Y} m below the ground.");
             }
         }, iter: 6);
+
+        static float Across(System.Numerics.Vector3 a, System.Numerics.Vector3 b) => System.Numerics.Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
     }
 
     // Colliders are capsules fitted to the skeleton: four to six up the trunk, then up to eight on limbs, none wider

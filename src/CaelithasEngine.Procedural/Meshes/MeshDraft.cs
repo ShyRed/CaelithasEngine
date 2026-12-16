@@ -755,9 +755,14 @@ public ref struct MeshDraft
     /// </summary>
     /// <param name="error">How far it strays from Level 0, in metres, such as <see cref="SimplifyResult.Error"/>.</param>
     /// <param name="switchScreenHeight">The switch-distance hint; see <see cref="DetailLevel.SwitchScreenHeight"/>.</param>
+    /// <param name="floor">
+    /// A height below which the level's geometry is buried, such as a tree's sunk foot: its bounds and sphere hold only
+    /// what is above it, where a triangle crosses it included, so it switches and is framed by what shows. By default
+    /// they hold everything.
+    /// </param>
     /// <returns>The level. The draft is left as it is.</returns>
     /// <exception cref="InvalidOperationException">The draft has no triangles.</exception>
-    public readonly unsafe DetailLevel ToDetailLevel(float error = 0, float switchScreenHeight = 0)
+    public readonly unsafe DetailLevel ToDetailLevel(float error = 0, float switchScreenHeight = 0, float floor = float.NegativeInfinity)
     {
         if (IndexCount == 0)
         {
@@ -855,11 +860,13 @@ public ref struct MeshDraft
             }
         }
 
+        // Over a floor, every vertex counts lifted onto it, and so do the feet on it of a crossing triangle's corners
+        // above it: the part of such a triangle above the floor lies between those feet and the corners themselves.
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
         foreach (var vertex in vertices)
         {
-            var p = vertex.Position;
+            var p = Lift(vertex.Position, floor);
             min = new Vector3(Math.Min(min.X, p.X), Math.Min(min.Y, p.Y), Math.Min(min.Z, p.Z));
             max = new Vector3(Math.Max(max.X, p.X), Math.Max(max.Y, p.Y), Math.Max(max.Z, p.Z));
         }
@@ -868,8 +875,24 @@ public ref struct MeshDraft
         var radiusSquared = 0f;
         foreach (var vertex in vertices)
         {
-            var d = Sub(vertex.Position, centre);
+            var d = Sub(Lift(vertex.Position, floor), centre);
             radiusSquared = Math.Max(radiusSquared, Dot(d, d));
+        }
+
+        for (var t = 0; floor > float.NegativeInfinity && t < indices.Length; t += 3)
+        {
+            var (a, b, c) = (vertices[(int)indices[t]].Position, vertices[(int)indices[t + 1]].Position, vertices[(int)indices[t + 2]].Position);
+            var below = (a.Y < floor ? 1 : 0) + (b.Y < floor ? 1 : 0) + (c.Y < floor ? 1 : 0);
+            if (below is 0 or 3)
+            {
+                continue;
+            }
+
+            foreach (var corner in (ReadOnlySpan<Vector3>)[a, b, c])
+            {
+                var d = Sub(corner with { Y = floor }, centre);
+                radiusSquared = Math.Max(radiusSquared, Dot(d, d));
+            }
         }
 
         return new DetailLevel(
@@ -972,6 +995,8 @@ public ref struct MeshDraft
         var cc = Cross(u, c);
         return new Vector3(v.X + (2 * ((q.W * c.X) + cc.X)), v.Y + (2 * ((q.W * c.Y) + cc.Y)), v.Z + (2 * ((q.W * c.Z) + cc.Z)));
     }
+
+    private static Vector3 Lift(Vector3 p, float floor) => p.Y < floor ? p with { Y = floor } : p;
 
     private static Vector3 Sub(Vector3 a, Vector3 b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
 

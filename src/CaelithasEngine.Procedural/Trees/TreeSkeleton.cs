@@ -21,7 +21,7 @@ public readonly record struct TreeNode(Vector3 Position, float Radius, int Limb,
 /// <param name="Parent">The limb it grows from, or −1 for the trunk.</param>
 /// <param name="Order">
 /// 0 for the trunk and its roots, which do not sway, 1 for limbs on the trunk, 2 for their twigs, and so on. A root is
-/// an order-0 limb with the trunk as its parent: it starts on the trunk's axis inside the flare and ends below ground.
+/// an order-0 limb with the trunk as its parent: it starts inside the trunk, under the flare, and ends below ground.
 /// </param>
 /// <param name="Length">Along its axis, in metres.</param>
 /// <param name="Phase">Its wind phase, 0 to 1; a twig's is near its limb's.</param>
