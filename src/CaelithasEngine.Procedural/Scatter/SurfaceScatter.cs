@@ -55,6 +55,21 @@ public sealed class SurfaceScatter
         CpuLayers = cpuLayers;
     }
 
+    /// <summary>The Node level placing works at on a body of <paramref name="radius"/> metres: the coarsest, from 1,
+    /// whose mean Node side is at most <see cref="MaxNodeSide"/>.</summary>
+    /// <remarks>Objects stand on this level's ground, so terrain refines at least this deep near the camera
+    /// (<see cref="DetailView.ContactLevel"/>).</remarks>
+    public static int LevelFor(double radius)
+    {
+        var level = 1;
+        while (level < NodeId.MaxLevel && Math.PI / 2 * radius / (1L << level) > MaxNodeSide)
+        {
+            level++;
+        }
+
+        return level;
+    }
+
     /// <summary>The Recipe this Scatter was made from.</summary>
     public ScatterRecipe Recipe { get; }
 

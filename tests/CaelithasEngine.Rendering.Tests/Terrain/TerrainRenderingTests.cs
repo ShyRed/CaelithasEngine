@@ -65,7 +65,7 @@ public sealed class TerrainRenderingTests : IDisposable
     public void The_wireframe_Debug_View_shows_no_sky_between_Nodes_and_matches_its_golden()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(TerrainRenderingTests) + " wireframe", folder, new int2(512, 288), null, []);
+        using var host = Start(nameof(TerrainRenderingTests) + " wireframe", folder, new int2(1024, 576), null, []);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
         renderer.Light = Sun;
@@ -73,9 +73,11 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 12 });
         terrain.Wireframe = true;
 
-        // 300 km up, pitched down so the whole view is ground, the top corners 26 degrees down and the horizon 17: from
-        // 300 km below to 650 km out, across a level or two. Triangles of up to 12 px keep the lines apart.
-        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 300_000, Pitch = -1.15 };
+        // 300 km up, pitched down so the whole view is ground, the top edge 36 degrees down and the horizon 17: from
+        // 350 km to 650 km out, across a level or two. A level's reach is at least one Node side, so a quad shows
+        // at most a 64th of the projection scale: 21 px through a 24 degree lens at 576 px high, which keeps the lines apart.
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 300_000, Pitch = -0.838 };
+        walker.Camera.VerticalFieldOfView = Math.PI * 24 / 180;
         var view = renderer.AddView(walker.Camera);
         view.SkyColor = new float3(1, 0, 1);
         Settle(host, terrain);
@@ -160,7 +162,9 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.Light = new DirectionalLight(default, new double3(0.9, 0.4, 0.8), new float3(1.3f), 0.15f);
         renderer.PostEffects = preset.PostEffects;
         var surface = Surface();
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 4 });
+        // At a cube corner the one-side floor on every level's reach wants more than the default pool: with it, selection
+        // would coarsen and never settle back to the error asked for.
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 4, PoolSlots = 2048 });
         var context = new GenContext(new GenScratch(0));
         var generator = new MaterialTextureGenerator();
         TerrainLayer Layer(MaterialTemplate template) => new(renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(template, Seed.From(16), 256), context)));
@@ -391,8 +395,8 @@ public sealed class TerrainRenderingTests : IDisposable
 
         protected override void Start(GameContext game)
         {
-            // 1 px at 108 px high asks as much as 4 px at 430 px: deep enough to reach the finest level under the eye
-            // (TerrainOptions.PixelError). The pool is large enough that selection never coarsens, which would make
+            // 1 px at 108 px high asks as much as 8 px at 864 px, so the golden shows ground about as fine as the
+            // default draws it. The pool is large enough that selection never coarsens, which would make
             // what is drawn depend on how fast the Generation threads ran. Lavapipe takes the CPU too, so the Generation
             // threads run at normal priority, four of them.
             var renderer = game.Rendering;

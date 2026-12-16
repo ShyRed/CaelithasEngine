@@ -16,8 +16,9 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// </para>
 /// <para>
 /// Selection walks the six face quadtrees level by level, so the selected Nodes come out coarsest first. A Node splits
-/// while its bounding sphere (<see cref="CubeSphere.Bounds"/> of <see cref="ISurface.Bounds"/>) shows more than
-/// <see cref="DetailView.PixelError"/> pixels of error, and only if all four Nodes of its level beside it exist. That
+/// while the camera is within its level's <see cref="DetailView.Reach"/> of its bounding sphere
+/// (<see cref="CubeSphere.Bounds"/> of <see cref="ISurface.Bounds"/>), its level is coarser than
+/// <see cref="DetailView.FinestLevel"/>, and all four Nodes of its level beside it exist. That
 /// one rule is the balancing pass: a split Node's children then border Nodes at most one level coarser, and a Node held
 /// back by it shows up with a coarser edge. An <see cref="IDetailGate"/> may refuse a split too, such as a renderer's
 /// for a Node out of view or whose children are not resident; balancing then works as for any Node that does not split.
@@ -101,9 +102,10 @@ public sealed class DetailSelector
 
         var selected = 0;
         var radius = surface.Radius;
+        var finest = view.FinestLevel(surface);
         for (var level = 0; count > 0; level++)
         {
-            var splits = DecideSplits(surface, view, gate, level, count, radius);
+            var splits = DecideSplits(surface, view, gate, level, level < finest, count, radius);
             if (selected + count + (3 * splits) > Capacity)
             {
                 _firstChild.AsSpan(0, count).Fill(NoNode);
@@ -145,15 +147,14 @@ public sealed class DetailSelector
     private static int ChildIndex(NodeId node) => (node.X & 1) | ((node.Y & 1) << 1);
 
     /// <summary>Marks the Nodes of this level that split, in <see cref="_firstChild"/>, and counts them.</summary>
-    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, int count, double radius)
+    private int DecideSplits(ISurface surface, in DetailView view, IDetailGate? gate, int level, bool deeper, int count, double radius)
     {
         var splits = 0;
-        // A Node splits while error · scale / distance > PixelError: while the camera is nearer its sphere than `reach`.
-        var reach = DetailView.NodeError(radius, level) * view.ProjectionScale / view.PixelError;
+        var reach = view.Reach(surface, level);
         var neighbours = _level.Neighbours;
         for (var i = 0; i < count; i++)
         {
-            var split = level < view.MaxLevel
+            var split = deeper
                 && neighbours[i * 4] != NoNode
                 && neighbours[(i * 4) + 1] != NoNode
                 && neighbours[(i * 4) + 2] != NoNode

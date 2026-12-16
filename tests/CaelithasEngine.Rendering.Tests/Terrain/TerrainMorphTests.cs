@@ -183,7 +183,7 @@ public sealed class TerrainMorphTests
             Assert.True(error <= 3e-5 + (1e-7 * Length(exact)), $"A point {Length(exact):F0} m away is drawn {error:G3} m off.");
         }
 
-        var range = TerrainMorph.Range(view, surface.Radius, selected.Node.Level);
+        var range = TerrainMorph.Range(view, surface, selected.Node.Level);
         var points = chunk.Points.ToArray();
 
         (double3, float3) Drawn(int i, int j)

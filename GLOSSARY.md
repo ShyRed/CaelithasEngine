@@ -63,6 +63,10 @@ _Avoid_: tile (a navmesh tile is built from a Surface Chunk), patch
 One square of a body's cube-sphere quadtree: a cube face, a Detail Level and a position in that face's grid. A Surface Chunk holds one Node's data, and neighbouring Nodes differ by at most one Detail Level.
 _Avoid_: cell (S2's word), quad, patch, tile
 
+**Level Error**:
+A bound, in metres, on how far a Detail Level's drawn Surface lies from the true ground, one value per level from the Surface's Recipe. Selection splits a Node where its Level Error shows more than the pixel error. The nominal vertex spacing is not it.
+_Avoid_: node error (it was the spacing), geometric error (in prose), screen-space error (that is the Level Error seen from a distance)
+
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
@@ -428,11 +432,11 @@ A texture's levels at most 64 texels across. They load with the texture and stay
 _Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
 
 **Tile Pool**:
-The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the slot of the Node that no View uses and that shows the least screen-space error, the least recently used among equals.
+The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the slot of the Node that no View uses and that the Views least want split, the least recently used among equals.
 _Avoid_: tile cache, heightmap atlas, texture pool
 
 **Morph**:
-Moving a terrain vertex towards where the next coarser Detail Level puts it, over the last quarter of its Node's range, so switching levels never pops.
+Moving a terrain vertex towards where the next coarser Detail Level puts it, over the last quarter of its Node's range, so merging levels never pops, and splitting pops by no more than the Level Error allows.
 _Avoid_: geomorphing (in prose), blend, fade (a fade changes transparency)
 
 **Skirt**:

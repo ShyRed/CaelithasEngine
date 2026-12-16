@@ -9,8 +9,8 @@ namespace CaelithasEngine.Rendering.Tests.Terrain;
 
 // Surface Chunk streaming into the Tile Pool, on the CPU: a real terrain Surface and real Generation threads, with a fake
 // only at the GPU edge, where Surface Chunks would be uploaded. Selection refines only where the children are resident,
-// so every Frame draws resident Nodes that never overlap; once streaming settles the view meets the error target. At most
-// 8 Surface Chunks integrate per Frame, and a full pool evicts the Nodes that show the least screen-space error, never
+// so every Frame draws resident Nodes that never overlap; once streaming settles every drawn Node lies beyond its reach. At most
+// 8 Surface Chunks integrate per Frame, and a full pool evicts the Nodes the eye least wants split, never
 // one in use, a root or an ancestor of a drawn Node. A Node whose build throws is built once; its parent stays whole.
 public sealed class TerrainStreamingTests
 {
@@ -45,17 +45,18 @@ public sealed class TerrainStreamingTests
             },
             "streaming to settle");
 
-        var detail = eye.Detail(error, options.MaxLevel);
+        var detail = streamer.Detail(eye);
+        var finest = detail.FinestLevel(surface);
         Assert.NotEmpty(drawn);
         Assert.True(frames > 3, "Refining from the roots takes Frames.");
         Assert.Equal(options.PixelError, error);
         foreach (var node in drawn)
         {
             var bounds = CubeSphere.Bounds(node.Node, Radius, surface.Bounds(node.Node));
-            var shown = DetailView.NodeError(Radius, node.Node.Level) * detail.ProjectionScale / bounds.DistanceTo(eye.Position);
+            var reach = detail.Reach(surface, node.Node.Level);
             Assert.True(
-                shown <= error || node.CoarserEdges != NodeEdges.None || node.Node.Level == options.MaxLevel,
-                $"{node.Node} shows {shown:F2} px once streaming settled at {error:F2}.");
+                bounds.DistanceTo(eye.Position) >= reach || node.CoarserEdges != NodeEdges.None || node.Node.Level == finest,
+                $"{node.Node} lies within its level's reach of {reach:F1} m once streaming settled at {error:F2} px.");
         }
 
         // As deep as selection by error alone goes in view: demoting Nodes out of view does not hold back those in it.
@@ -75,6 +76,7 @@ public sealed class TerrainStreamingTests
         using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
         var frame = 0;
         var evictions = 0;
+        var deepest = int.MaxValue;
 
         // Two places on opposite sides of the body, visited in turn: each needs most of the pool.
         foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.3, 0.8, 0.5)])
@@ -88,6 +90,7 @@ public sealed class TerrainStreamingTests
                     uploads.Overwritten.Clear();
                     streamer.BeginFrame();
                     var drawn = streamer.Select(eye).ToArray();
+                    var weigh = streamer.Detail(eye); // what eviction weighs by, before the Frame's end coarsens it
                     streamer.EndFrame();
 
                     AssertDrawable(drawn, uploads);
@@ -100,13 +103,13 @@ public sealed class TerrainStreamingTests
                         }
                     }
 
-                    // Every Node still resident that nothing holds shows at least as much error as any evicted.
+                    // Every Node still resident that nothing holds is wanted at least as much as any evicted.
                     var worst = 0.0;
                     foreach (var evicted in uploads.Overwritten)
                     {
                         Assert.True(evicted.Level > 0, $"Root {evicted} was evicted.");
                         Assert.False(inSight.Contains(evicted), $"{evicted}, drawn or above a drawn Node, was evicted.");
-                        worst = Math.Max(worst, Shown(evicted, eye, uploads));
+                        worst = Math.Max(worst, Shown(surface, weigh, evicted, eye, uploads));
                         evictions++;
                     }
 
@@ -115,12 +118,21 @@ public sealed class TerrainStreamingTests
                         foreach (var kept in uploads.Slots.Values)
                         {
                             Assert.True(
-                                kept.Level == 0 || streamer.InUse(kept) || Shown(kept, eye, uploads) >= worst,
-                                $"{kept}, showing {Shown(kept, eye, uploads):G4} px, was kept over a Node showing {worst:G4} px.");
+                                kept.Level == 0 || streamer.InUse(kept) || Shown(surface, weigh, kept, eye, uploads) >= worst,
+                                $"{kept}, wanted {Shown(surface, weigh, kept, eye, uploads):G4}, was kept over a Node wanted {worst:G4}.");
                         }
                     }
 
-                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } ? settled + 1 : 0;
+                    settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == weigh.PixelError ? settled + 1 : 0;
+                    if (settled == 3)
+                    {
+                        // Short of slots, selection sheds its deepest levels, but still refines all the way to the
+                        // finest it keeps under the camera: balancing never stalls it short.
+                        var finest = weigh.FinestLevel(surface);
+                        deepest = Math.Min(deepest, finest);
+                        Assert.Equal(finest, drawn.Max(n => n.Node.Level));
+                    }
+
                     return settled == 3;
                 },
                 "streaming to settle at " + direction);
@@ -128,14 +140,15 @@ public sealed class TerrainStreamingTests
 
         Assert.True(streamer.Stats.Evicted > 0, $"Two far apart places should not fit 100 slots: {streamer.Stats}, {frame} Frames.");
         Assert.Equal(streamer.Stats.Evicted, evictions);
-        Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 2);
+        // 100 slots hold only a few levels' rings: most of the scaling, up to eight-fold, goes into shedding levels.
+        Assert.InRange(streamer.Stats.PixelError, options.PixelError * 1.05, options.PixelError * 8);
         Assert.Equal(100, streamer.Stats.Resident);
         for (var face = 0; face < 6; face++)
         {
             Assert.True(streamer.IsResident(new NodeId(face, 0, 0, 0), out _));
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}, deepest {deepest}");
     }
 
     // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.
@@ -188,11 +201,12 @@ public sealed class TerrainStreamingTests
         return new TerrainEye(up * (Radius + ground + altitude), east, cameraUp, forward * -1, tanHalfHeight * 16 / 9, tanHalfHeight, 180);
     }
 
-    // The screen-space error a resident Node shows the eye, in pixels, by the bounds its Surface Chunk gave.
-    private static double Shown(NodeId node, TerrainEye eye, RecordingUploads uploads)
+    // How much the eye wants a resident Node split, by the bounds its Surface Chunk gave: its level's reach over its
+    // distance.
+    private static double Shown(ISurface surface, in DetailView detail, NodeId node, TerrainEye eye, RecordingUploads uploads)
     {
         var distance = Math.Max(uploads.Bounds[node].DistanceTo(eye.Position), 1e-3);
-        return DetailView.NodeError(Radius, node.Level) * eye.ViewportHeight / (2 * eye.TanHalfHeight) / distance;
+        return detail.Reach(surface, node.Level) / distance;
     }
 
     private static bool InView(TerrainEye eye, NodeBounds bounds) =>
@@ -232,6 +246,8 @@ public sealed class TerrainStreamingTests
 
         public HeightRange Bounds(NodeId node) => inner.Bounds(node);
 
+        public double LevelError(int level) => inner.LevelError(level);
+
         public SurfaceEstimate Estimate(NodeId node) => inner.Estimate(node);
 
         public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
@@ -259,7 +275,7 @@ public sealed class TerrainStreamingTests
 
         public void Write(int slot, SurfaceChunk chunk)
         {
-            Bounds[chunk.Node] = TerrainStreamer.BoundsOf(chunk, DetailView.NodeError(Radius, chunk.Node.Level));
+            Bounds[chunk.Node] = TerrainStreamer.BoundsOf(chunk, DetailView.Spacing(Radius, chunk.Node.Level));
             if (Slots.TryGetValue(slot, out var old))
             {
                 Overwritten.Add(old);

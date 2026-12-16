@@ -5,12 +5,13 @@ using CsCheck;
 namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
-/// Detail Level selection: for any camera the selected Nodes cover the sphere exactly once, meet the screen-space error
-/// unless balancing holds them back, differ from every neighbour by at most one level, flag each edge that faces a
-/// coarser or finer neighbour, leave no T-junction once the fine side drops its odd vertices on coarser edges, and at
-/// up to 4 px of error stay clear of the coarser level's morph range. A spike in a Surface's bounds makes selection by
-/// error alone unbalanced, so it tests the balancing rule. What a selector caches between selections never changes
-/// what it selects. A gate that refuses splits keeps all of that but the error target.
+/// Detail Level selection: for any camera the selected Nodes cover the sphere exactly once, lie beyond their level's
+/// reach unless balancing holds them back, reach the finest level under the camera at any pixel error, differ from
+/// every neighbour by at most one level, flag each edge that faces a coarser or finer neighbour, leave no T-junction
+/// once the fine side drops its odd vertices on coarser edges, and at up to 4 px of error stay clear of the coarser
+/// level's morph range. A spike in a Surface's bounds makes selection by error alone unbalanced, so it tests the
+/// balancing rule. What a selector caches between selections never changes what it selects. A gate that refuses splits
+/// keeps all of that but the error target.
 /// </summary>
 public sealed class DetailSelectorTests
 {
@@ -23,8 +24,8 @@ public sealed class DetailSelectorTests
         var smooth = new SmoothSurface(Radius);
         var component = Gen.Double[-1, 1];
 
-        Gen.Select(component, component, component, Gen.Double[0, 7.5], Gen.Int[0, 20], Gen.Double[3, 64], Gen.Int[0, 7]).Sample(
-            (a, b, c, altitudeLog, maxLevel, pixelError, pick) =>
+        Gen.Select(component, component, component, Gen.Double[0, 7.5], Gen.Int[0, 20], Gen.Double[3, 64], Gen.Int[0, 7], Gen.Int[0, 20]).Sample(
+            (a, b, c, altitudeLog, maxLevel, pixelError, pick, contactLevel) =>
             {
                 var length = Math.Sqrt((a * a) + (b * b) + (c * c));
                 if (length < 1e-3)
@@ -33,7 +34,7 @@ public sealed class DetailSelectorTests
                 }
 
                 var camera = new double3(a, b, c) * ((Radius + Math.Pow(10, altitudeLog)) / length);
-                var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError, maxLevel);
+                var view = DetailView.Perspective(camera, viewportHeight: 1080, verticalFov: Math.PI / 3, pixelError, maxLevel, contactLevel);
                 var selector = new DetailSelector(capacity: pick == 0 ? 64 : 8192); // CsCheck samples on many threads
 
                 // Half the samples put a spike a few kilometres from the point below the camera.
@@ -61,6 +62,20 @@ public sealed class DetailSelectorTests
                 Assert.Equal(6.0, area);
                 Assert.True(selected.Length <= selector.Capacity);
 
+                // However coarse the error, balancing never stops refinement under the camera short of its reach on
+                // smooth ground. A spike's tall bounds may put the Node under the camera within reach while its
+                // neighbours lie beyond theirs; balancing rightly holds it back then.
+                var finest = view.FinestLevel(surface);
+                Assert.InRange(finest, Math.Min(contactLevel, maxLevel), maxLevel);
+                if (gate is null && !selector.Truncated && !spiky)
+                {
+                    var under = CoveringLeaf(leaves, CubeSphere.NodeAt(below, NodeId.MaxLevel), includeSelf: true)!.Value.Node;
+                    var distance = CubeSphere.Bounds(under, Radius, surface.Bounds(under)).DistanceTo(camera);
+                    Assert.True(
+                        under.Level == finest || distance >= view.Reach(surface, under.Level),
+                        $"{under}, under the camera, {distance:f1} m away, stopped short of level {finest}.");
+                }
+
                 foreach (var node in selected)
                 {
                     Assert.Null(CoveringLeaf(leaves, node.Node, includeSelf: false));
@@ -71,14 +86,14 @@ public sealed class DetailSelectorTests
                     {
                         // CDLOD's safe condition: the coarser level next door has not started to morph anywhere here.
                         var farthest = double3.Distance(camera, bounds.Centre) + bounds.Radius;
-                        Assert.True(farthest <= view.MorphStart(Radius, node.Node.Level - 1), $"{node.Node} reaches into level {node.Node.Level - 1}'s morph range.");
+                        Assert.True(farthest <= view.MorphStart(surface, node.Node.Level - 1), $"{node.Node} reaches into level {node.Node.Level - 1}'s morph range.");
                     }
 
-                    var error = DetailView.NodeError(Radius, node.Node.Level) * view.ProjectionScale / bounds.DistanceTo(camera);
+                    var reach = view.Reach(surface, node.Node.Level);
                     var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated || gate is not null;
                     Assert.True(
-                        node.Node.Level == maxLevel || error <= pixelError || heldBack,
-                        $"{node.Node} shows {error:f2} px of error, over {pixelError:f2} px.");
+                        node.Node.Level == finest || bounds.DistanceTo(camera) >= reach || heldBack,
+                        $"{node.Node} lies {bounds.DistanceTo(camera):f1} m away, within its level's reach of {reach:f1} m.");
                 }
             },
             iter: 150);

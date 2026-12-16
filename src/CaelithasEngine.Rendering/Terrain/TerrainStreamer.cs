@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
@@ -34,15 +35,17 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // How many of its radii from the view a Node out of view may still split.
     private const double NearRadii = 2;
 
-    // The pixel error's budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below
-    // the low share, refine back by Refine a Frame. Never finer than asked, nor coarser than MaxScale times it, which
-    // keeps 1080p at the default deep enough (TerrainOptions.PixelError). The band is wide enough that one step does not
-    // cross it: the Nodes wanted fall about in proportion to the error.
+    // The budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below the low share,
+    // refine back by Refine a Frame. The scale multiplies the pixel error and divides the reach's floor, down to
+    // LeastMinReach, below which balancing stops refining short of the camera. Each step past that sheds one level from
+    // the deepest selection goes; MaxScale allows enough steps to shed every level under the Scatter's. The band is
+    // wide enough that one step does not cross it: each step drops a few levels' rings, under a tenth of the Nodes.
     private const double HighShare = 0.9;
     private const double LowShare = 0.6;
     private const double Coarsen = 1.1;
     private const double Refine = 1 / 1.05;
-    private const double MaxScale = 2;
+    private const double MaxScale = 8;
+    private const double LeastMinReach = 0.85;
 
     private readonly ISurface _surface;
     private readonly TerrainOptions _options;
@@ -50,6 +53,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly DetailSelector _selector;
     private readonly SurfaceChunkScheduler _scheduler;
     private readonly double _ground;
+    private readonly int _contactLevel;
 
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
@@ -69,6 +73,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private TerrainEye[] _eyes = new TerrainEye[4];
     private int _eyeCount;
     private TerrainEye _eye;
+    private DetailView _detail;
     private long _frame;
     private int _touched;
     private int _touchedBefore;
@@ -79,6 +84,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private long _dropped;
     private int _occluded;
     private double _scale = 1;
+    private int _shed;
     private bool _disposed;
 
     public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, TimeProvider? time = null, ILogger? logger = null)
@@ -98,6 +104,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _free[_freeCount++] = i;
         }
 
+        _contactLevel = options.ContactLevel ?? SurfaceScatter.LevelFor(surface.Radius);
         _pending = new NodeId[options.Chunks];
         _pendingWanted = new long[options.Chunks];
 
@@ -132,6 +139,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
     public double PixelError => _options.PixelError * _scale;
+
+    // What selection sees of a View this Frame; the morph ranges the draw sends must come from the same. A short pool
+    // coarsens the error, the reach's floor down to LeastMinReach, then the deepest level, one Sample more.
+    public DetailView Detail(in TerrainEye eye)
+    {
+        var view = eye.Detail(PixelError, _options.MaxLevel, _contactLevel, MinReach);
+        return _shed == 0 ? view : view with { MaxLevel = Math.Max(view.FinestLevel(_surface) - _shed, 0) };
+    }
+
+    private double MinReach => Math.Max(DetailView.DefaultMinReach / _scale, LeastMinReach);
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
     public void ClearOccluded() => _occluded = 0;
@@ -172,8 +189,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         _eyes[_eyeCount++] = eye;
-        var detail = eye.Detail(PixelError, _options.MaxLevel);
-        var selected = _selector.Select(_surface, detail, this);
+        _detail = Detail(eye);
+        var selected = _selector.Select(_surface, _detail, this);
         if (_drawn.Length < selected.Length)
         {
             Grow(selected.Length);
@@ -240,6 +257,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         {
             _scale = Math.Max(_scale * Refine, 1);
         }
+
+        // Levels shed: the Coarsen steps past the floor's least, rounded down; a small margin keeps 1.1 to the n at n.
+        _shed = Math.Max((int)((Math.Log(_scale * LeastMinReach) / Math.Log(Coarsen)) + 1e-9), 0);
     }
 
     // The selector's gate: split only Nodes in view whose four children are resident; ask for the missing ones.
@@ -263,8 +283,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return false;
         }
 
-        // Nearer and coarser first: the inverse of the children's screen-space error, up to a constant.
-        var priority = bounds.DistanceTo(_eye.Position) / DetailView.NodeError(_surface.Radius, node.Level + 1);
+        // Nearer and coarser first: the distance in units of the level's reach, where the split happens.
+        var priority = bounds.DistanceTo(_eye.Position) / _detail.Reach(_surface, node.Level);
 
         // A split Node stays resident, drawn again the moment its children merge back; one not yet loaded is wanted
         // first, as a root is before anything below it.
@@ -321,7 +341,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         _slotUsed[slot] = _frame;
-        _slotBounds[slot] = BoundsOf(chunk, DetailView.NodeError(_surface.Radius, node.Level));
+        _slotBounds[slot] = BoundsOf(chunk, DetailView.Spacing(_surface.Radius, node.Level));
         _uploads.Write(slot, chunk);
     }
 
@@ -458,18 +478,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return victim;
     }
 
-    // A resident Node's screen-space error in pixels, the most any of this Frame's Views shows it with: the error
-    // selection compares with the pixel error. With no View this Frame, all are equal and eviction is by age alone.
-    private double Priority(int slot) => Priority(_surface.Radius, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
+    // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
+    // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
+    private double Priority(int slot) =>
+        Priority(_surface, PixelError, MinReach, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
 
-    internal static double Priority(double radius, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
+    internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
-        var error = DetailView.NodeError(radius, level);
         var most = 0.0;
         foreach (ref readonly var eye in eyes)
         {
-            var scale = eye.ViewportHeight / (2 * eye.TanHalfHeight);
-            most = Math.Max(most, error * scale / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
+            var reach = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach).Reach(surface, level);
+            most = Math.Max(most, reach / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
         }
 
         return most;
