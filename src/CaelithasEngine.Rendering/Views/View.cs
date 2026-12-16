@@ -85,13 +85,16 @@ public readonly record struct ViewArea(float X, float Y, float Width, float Heig
     }
 }
 
-/// <summary>The one directional light the Views pass shades with, such as the sun.</summary>
+/// <summary>The directional light the Views pass shades with when no Atmosphere draws, such as a sun in space.</summary>
 /// <remarks>
-/// A stand-in for M2's lighting: Lambert plus a flat ambient term. <paramref name="Frame"/> is the Reference Frame whose
-/// axes <paramref name="Direction"/> is written in; the default frame means each camera's own.
+/// Lambert plus a flat ambient term. <paramref name="Frame"/> is the Reference Frame whose axes
+/// <paramref name="Direction"/> is written in; the default frame means each camera's own. While an Atmosphere draws, its
+/// sun and moon light the surfaces and its Sky Light is their ambient, so this light, <paramref name="Ambient"/> with
+/// it, is not used (docs/design/sky-ambient.md).
 /// </remarks>
 /// <param name="Frame">The Reference Frame of <paramref name="Direction"/>.</param>
 /// <param name="Direction">The direction towards the light; any length but zero.</param>
 /// <param name="Color">What a white surface facing the light shows, in Scene Target units (1.0 = Paper White).</param>
-/// <param name="Ambient">The fraction of <paramref name="Color"/> every surface gets whatever way it faces.</param>
+/// <param name="Ambient">The fraction of <paramref name="Color"/> every surface gets whatever way it faces; ignored while
+/// an Atmosphere draws.</param>
 public readonly record struct DirectionalLight(FrameId Frame, double3 Direction, float3 Color, float Ambient);
