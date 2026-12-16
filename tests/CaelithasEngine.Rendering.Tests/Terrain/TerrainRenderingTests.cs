@@ -73,10 +73,11 @@ public sealed class TerrainRenderingTests : IDisposable
         var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 12 });
         terrain.Wireframe = true;
 
-        // 300 km up, pitched down so the whole view is ground, the top corners 26 degrees down and the horizon 17: from
-        // 300 km below to 650 km out, across a level or two. A level's reach is at least one Node side, so a quad
-        // shows at most a 64th of the projection scale: 7.8 px at 576 px high, which keeps the lines apart.
-        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 300_000, Pitch = -1.15 };
+        // 300 km up, pitched down so the whole view is ground, the top edge 36 degrees down and the horizon 17: from
+        // 350 km to 650 km out, across a level or two. A level's reach is at least one Node side, so a quad shows
+        // at most a 64th of the projection scale: 21 px through a 24 degree lens at 576 px high, which keeps the lines apart.
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 300_000, Pitch = -0.838 };
+        walker.Camera.VerticalFieldOfView = Math.PI * 24 / 180;
         var view = renderer.AddView(walker.Camera);
         view.SkyColor = new float3(1, 0, 1);
         Settle(host, terrain);
