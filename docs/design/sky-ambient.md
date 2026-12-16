@@ -1,0 +1,67 @@
+# Sky ambient
+
+The light that does not come straight from the sun: the sky's, the moon's, the night's floor, and what hides each from a surface. Built in M3 slice 21. The sources are [sky-ambient.md](../research/sky-ambient.md) and [sky-ambient-sources.md](../research/sky-ambient-sources.md). The mechanics are in `SkyIrradiance` (the CPU mirror), `AtmospherePass`, `SkyRadiance`, `AmbientOcclusion`, `Canopy`, `ViewPass.Ambient` and the shaders `sky-light.slang`, `ambient.slang`, `gtao.slang` and `canopy.slang`.
+
+## Decisions at a glance
+
+| Decision | Value | Why |
+| --- | --- | --- |
+| Diffuse sky | L2 spherical harmonics per View per Frame, from the View's Sky-View Table | Nine colours; under 3% mean error for any sky (Ramamoorthi and Hanrahan) |
+| Projection | 2,048 Fibonacci directions over the upper hemisphere, one workgroup per View, bilinear reads | Equal solid angles, so no per-texel weights for the table's squared mapping |
+| Below the horizon | One ground colour: its albedo times the direct light on level ground and the sky above it | Exact in L2: `0.5 L (1 − z)` |
+| Mirror | The terms odd in the sky's local y are 0 | The table holds half a turn, mirrored about the sun's vertical |
+| Night floor | 0.002 lux × `SkyBrightness.Airglow`, isotropic, in band 0 | Starlight and airglow; the ground is never black |
+| Specular sky | An 8-mip chain on the Sky-View Table, `lod = 7 · perceptual roughness` | Free beside the table; no cube capture |
+| Split sum | Slice 14's DFG table, not the analytic fit | The table was there already, and exact |
+| Specular occlusion | Lagarde's `saturate(pow(NoV + a, exp2(−16 r − 1)) − 1 + a)`, `r` = GGX alpha | Rough surfaces fall back to `a` |
+| Horizon | Filament's `min(1 + r·n, 1)²` on the vertex normal | Normal maps do not reflect the ground |
+| Moonlight | A second directional light | Moonlit nights without a second shadow map |
+| Caster | The stronger of sun and moon after transmittance; its shadow fades in from equal light to twice the other's | Twilight swaps without a step or state |
+| Occlusion | XeGTAO (MIT) at half resolution, bent normals, multi-bounce at the diffuse colour | Contact shading; 0.5 m scale |
+| Canopy | Crowns from the CPU Scatter, splatted into a 1 km map around the first View | Forest floors shaded at scale, which GTAO cannot see |
+
+## Sky light
+
+Each Frame, after the Sky-View Tables, the Atmosphere pass projects each View's table and writes an `AmbientLight` for it into a per-slot buffer: nine coefficients with each band's `A_l / π` and basis constant folded in, the ground's radiance, and the horizon. A white Lambertian surface facing `n` shows `shWhite(sh, n)`, clamped at 0. Everything is in Scene Target units, so pre-exposed. Without an Atmosphere the Views pass writes a flat one, `DirectionalLight.Color × Ambient` in band 0 and as the ground.
+
+The same pass copies each View's table into its layer of `SkyRadiance`, a 192 × 108 RGBA16F array with 8 mips of 2 × 2 averages. Specular reads it in the mirror direction, in the table's own mapping, and blends to the ground colour below the horizon over `0.02 + 0.5 r²` radians. The mips are box filters, not GGX convolutions, and the `n = v = r` assumption is the split sum's: grazing reflections are a little sharp.
+
+The moon does not add to the Sky-View Table, which holds the sun's in-scatter only. A moonlit sky's glow is missing; the night floor covers part of it.
+
+## Moonlight and the caster
+
+The moon's light is its disc's: the sunlit part from the phase law plus earthshine, times `SkyBrightness.Moonlight`, times the air's transmittance at its altitude. The View constants carry two lights. The caster is the one whose luminance is greater in the first View. Its shadow strength is `smoothstep(1, 2, E_caster / E_other)`, so at the crossing in twilight both are unshadowed and neither steps. The other light is never shadowed. The shadow cascades follow the caster.
+
+## Occlusion
+
+**GTAO.** A port of XeGTAO's main pass. `RenderingSettings.AmbientOcclusion` picks Off, Low (1 slice × 2 steps), Medium (2 × 2, default) or High (3 × 3). The renderer is forward with no depth pre-pass, so there are no normals before shading: GTAO takes its normals from depth. It runs in the Views pass right after each View draws, before a later View draws over its area, at half resolution: 4 MIPs of view-space depth, the main pass with XeGTAO's defaults (radius 0.5 m × 1.457, falloff 0.615, final power 2.2), and one 5 × 5 depth-aware blur. It stores the bent normal and the visibility as R8G8B8A8 in an R32_UINT image.
+
+Surfaces read it the next Frame: each run writes one of two image pairs while the receivers read the other, so an inset's GTAO never changes what the View beneath it reads. Each fragment reprojects its own position into last Frame's image through last Frame's camera and takes the bilinear taps whose depth is within 6% of its own and whose depth carries its View's index (in the three lowest bits), so an inset's texels never leak into the View beneath it. So after a cut, a resize or a quality change there is one Frame without occlusion, and a single-Frame golden shows none. The bent normal turns the shading normal by as much as it turned the geometric one. Visibility goes through Jimenez's multi-bounce (2016, equation 10) at the surface's diffuse colour, and into Lagarde's specular occlusion.
+
+**Canopy.** A game gives `Renderer.AddCanopy` a crown shape per Scatter layer (`CanopyShape`: radius and top height at scale 1) and calls `CanopyLayer.Place` for each Node its Scatter places. `ScatterCanopy.Crowns` turns the placed instances into crowns, a pure function of the chunk. The renderer keeps each Node's crowns in a small buffer. In the cull pass it splats those within reach into a 512² map of 2 m texels around the first View's camera, on the plane square to the body's radius: per texel, the greatest cover and highest top. A 7 × 7 average then gives cover and top in RG16F. A crown covers its disc fully to 70% of its radius, then fades to its edge. The map is redrawn only when its centre moves a texel or a Node changes. A point `h` metres above the plane sees `exp(−1.6 · cover · saturate((top − h) / 3 m))` of the sky, fading to 1 over the map's outer 32 texels. The canopy multiplies the GTAO visibility, so multi-bounce lifts it too: full cover over ground of albedo 0.5 shows 0.35 of the open sky's light, not 0.2.
+
+One canopy at a time; a second needs the first removed.
+
+## Shading Presets
+
+Both take `ambient(s, AmbientSample, dfg)`. Photoreal shades both lobes as above. Anime uses the harmonics' mean over the sphere (`AmbientSample.average`, band 0) times the visibility, so its flat shading stays flat.
+
+## Exposure
+
+With the sky lighting the ground, the meter's low percentile drops from 0.75 to 0.6 ([exposure.md](exposure.md)).
+
+## Costs
+
+Measured on the local RTX 5090 at 2560 × 1440 (`Bench`): see [m3-results-light.md](../plans/m3-results-light.md#21-sky-ambient).
+
+## Tests
+
+- `SkyIrradianceTests`: a uniform sky lights every normal alike, a hemisphere gives `π L (1 + n·z) / 2`, and a dawn sky is within 3% mean and 9% maximum of brute force.
+- `AtmosphereTests`: the GPU's harmonics of its own table match `SkyIrradiance` within 1%; a moonlit pixel within 10%; Aerial Perspective on patches at 1, 8 and 64 km; GTAO darkens a crease and a canopy the ground beneath it.
+
+## Not done
+
+- The moon's glow in the sky and its in-scatter on the Aerial Perspective.
+- Reflection probes; a GGX-convolved specular chain.
+- Temporal accumulation of GTAO. More than eight Views share index tags, so the ninth may take the first's texels.
+- A canopy per View, and more than one canopy.
