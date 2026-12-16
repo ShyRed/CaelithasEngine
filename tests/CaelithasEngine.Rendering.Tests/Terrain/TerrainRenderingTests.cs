@@ -160,7 +160,9 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.Light = new DirectionalLight(default, new double3(0.9, 0.4, 0.8), new float3(1.3f), 0.15f);
         renderer.PostEffects = preset.PostEffects;
         var surface = Surface();
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 4 });
+        // At a cube corner the one-side floor on every level's reach wants more than the default pool: with it, selection
+        // would coarsen and never settle back to the error asked for.
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 4, PoolSlots = 2048 });
         var context = new GenContext(new GenScratch(0));
         var generator = new MaterialTextureGenerator();
         TerrainLayer Layer(MaterialTemplate template) => new(renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(template, Seed.From(16), 256), context)));
