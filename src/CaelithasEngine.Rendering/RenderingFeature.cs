@@ -57,6 +57,18 @@ public sealed record RenderingSettings
     /// <summary>How finely creases and contact shadows darken the sky's light (GTAO at half resolution). Defaults to <see cref="OcclusionQuality.Medium"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<OcclusionQuality>))]
     public OcclusionQuality AmbientOcclusion { get; init; } = OcclusionQuality.Medium;
+
+    /// <summary>
+    /// How much sooner meshes switch to their coarser Detail Levels and Impostors: each step of 1 halves the distance
+    /// every switch happens at, and −1 doubles it. 0 by default; clamped to −2 to 3.
+    /// </summary>
+    public float DetailBias { get; init; }
+
+    /// <summary>
+    /// The most steps parallax occlusion mapping takes along a grazing eye ray, a quarter of them looking straight down:
+    /// 32 by default, 0 for none. Clamped to 0 to 32.
+    /// </summary>
+    public int ParallaxSteps { get; init; } = 32;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

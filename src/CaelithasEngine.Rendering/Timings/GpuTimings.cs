@@ -65,9 +65,12 @@ public sealed record GpuTimingReport
 /// File.WriteAllText("timings.json", timings.Report().ToJson());
 /// </code>
 /// </example>
-public sealed unsafe class GpuTimings : IDisposable
+public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
 {
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
+
+    // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
+    private const int Steps = 8;
 
     private readonly Device _device;
     private readonly VkQueryPool[] _pools = new VkQueryPool[Slots];
@@ -83,6 +86,8 @@ public sealed unsafe class GpuTimings : IDisposable
     private double[] _min = [];
     private double[] _max = [];
     private double _frameSum;
+    private readonly int[] _steps = new int[Slots];
+    private readonly double[] _parts = new double[Steps - 1];
     private bool _disposed;
 
     internal GpuTimings(GpuDevice gpu, int timestampValidBits, float timestampPeriod, string driver)
@@ -115,6 +120,18 @@ public sealed unsafe class GpuTimings : IDisposable
 
     /// <summary>The last measured Frame's time of pass <paramref name="index"/>, in milliseconds.</summary>
     public double LastPassMilliseconds(int index) => _last[index];
+
+    /// <summary>
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): eight more
+    /// timestamps a Frame, between its draws. False by default.
+    /// </summary>
+    public bool MeasureViewParts { get; set; }
+
+    /// <summary>
+    /// The last measured Frame's time of one part of the first View in the Views pass, in milliseconds, while
+    /// <see cref="MeasureViewParts"/> is set; 0 for a part the Frame skipped, such as the foliage's with no foliage.
+    /// </summary>
+    public double LastViewPartMilliseconds(ViewPart part) => _parts[(int)part];
 
     /// <summary>The statistics since the plan last changed, with the GPU, driver and timestamp period.</summary>
     public GpuTimingReport Report()
@@ -175,10 +192,10 @@ public sealed unsafe class GpuTimings : IDisposable
 
         DestroyPools();
         _capacity = Math.Max(16, (count + 1) * 2);
-        _results = new ulong[_capacity * 2];
+        _results = new ulong[(_capacity + Steps) * 2];
         for (var slot = 0; slot < Slots; slot++)
         {
-            var info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = _capacity };
+            var info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = _capacity + Steps };
             VkQueryPool pool;
             GpuDevice.Check(_device.PInvoke.vkCreateQueryPool.Invoke(_device.Handle, &info, null, &pool), "vkCreateQueryPool");
             _pools[slot] = pool;
@@ -199,8 +216,60 @@ public sealed unsafe class GpuTimings : IDisposable
             Read(slot, _written[slot]);
         }
 
-        _device.PInvoke.vkCmdResetQueryPool.Invoke(commands, _pools[slot], 0, _capacity);
+        ReadSteps(slot);
+        _device.PInvoke.vkCmdResetQueryPool.Invoke(commands, _pools[slot], 0, _capacity + Steps);
         _written[slot] = 0;
+        _steps[slot] = 0;
+    }
+
+    // A step of a View in the Views pass: the first View's each Frame, while measuring its parts.
+    [HotPath]
+    void Views.IViewPassMarks.Mark(VkCommandBuffer commands, int slot, Views.ViewStep step)
+    {
+        var bit = 1 << (int)step;
+        if (!IsSupported || !MeasureViewParts || _capacity == 0 || (_steps[slot] & bit) != 0)
+        {
+            return;
+        }
+
+        _device.PInvoke.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _pools[slot], _capacity + (int)step);
+        _steps[slot] |= bit;
+    }
+
+    // The slot's last View steps, once it wrote its start and end: each part from the step before it that was written.
+    [HotPath]
+    private void ReadSteps(int slot)
+    {
+        var written = _steps[slot];
+        const int ends = (1 << (int)Views.ViewStep.Start) | (1 << (int)Views.ViewStep.End);
+        if ((written & ends) != ends)
+        {
+            return;
+        }
+
+        fixed (ulong* results = _results)
+        {
+            var result = _device.PInvoke.vkGetQueryPoolResults.Invoke(
+                _device.Handle, _pools[slot], _capacity, Steps, (nuint)(Steps * 2 * sizeof(ulong)), results, (Brutal.ByteSize64)(2 * sizeof(ulong)),
+                VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
+            if (result != VkResult.Success && result != VkResult.NotReady)
+            {
+                GpuDevice.Check(result, "vkGetQueryPoolResults");
+            }
+        }
+
+        var before = 0;
+        for (var step = 1; step < Steps; step++)
+        {
+            if ((written & (1 << step)) == 0 || _results[(step * 2) + 1] == 0)
+            {
+                _parts[step - 1] = 0;
+                continue;
+            }
+
+            _parts[step - 1] = Milliseconds(_results[before * 2], _results[step * 2]);
+            before = step;
+        }
     }
 
     [HotPath]
@@ -263,6 +332,31 @@ public sealed unsafe class GpuTimings : IDisposable
             _pools[slot] = default;
         }
     }
+}
+
+/// <summary>A part of a View in the Views pass, as <see cref="GpuTimings.LastViewPartMilliseconds"/> measures it.</summary>
+public enum ViewPart
+{
+    /// <summary>The early phase's draws: last Frame's visible solid instances, Impostors among them, and terrain Nodes.</summary>
+    EarlyDraw,
+
+    /// <summary>The Hi-Z pyramid from the early phase's depth.</summary>
+    Pyramid,
+
+    /// <summary>The late phase's cull of instances and terrain Nodes against it.</summary>
+    LateCull,
+
+    /// <summary>The late phase's draws.</summary>
+    LateDraw,
+
+    /// <summary>The pyramid again, for the foliage.</summary>
+    FoliagePyramid,
+
+    /// <summary>The foliage phase's cull: trees' leaves, shrubs and the GPU Scatter's grass.</summary>
+    FoliageCull,
+
+    /// <summary>The foliage phase's draws, then the Shading Preset's outlines and GTAO.</summary>
+    FoliageDraw,
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

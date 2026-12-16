@@ -13,7 +13,7 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 | Aliasing | Tokuyoshi–Kaplanyan specular anti-aliasing, roughness floor 0.045 | Fewer fireflies on fine normals |
 | Pipelines | Vertex kind × fragment shader (solid, faded, masked); sidedness is dynamic cull mode | Six mesh pipelines per [Shading Preset](shading-presets.md); only fades and cut-outs discard, so solid draws keep early depth |
 | Cut-outs | Coverage sharpened to a pixel: alpha-to-coverage under MSAA, dithered without it ([foliage.md](foliage.md#msaa)) | A dither is the only partial coverage one sample has |
-| Parallax | Occlusion mapping by the height map: 8 to 32 steps by n·v, faded out over its mips 2 to 3 and from 12 to 15 m, no depth write, never on foliage | Depth within arm's reach for little cost; early depth and Hi-Z stay intact |
+| Parallax | Occlusion mapping by the height map: a quarter of `RenderingSettings.ParallaxSteps` (32 by default, 0 off) to all of them by n·v, faded out over its mips 2 to 3 and from 12 to 15 m, no depth write, never on foliage | Depth within arm's reach for little cost; early depth and Hi-Z stay intact |
 
 ## Material table
 
@@ -47,13 +47,13 @@ A masked material compares alpha with its cutoff, sharpened to one pixel by `fwi
 
 ## Parallax
 
-Parallax occlusion mapping (Tatarchuk 2006) in `parallax.slang`, shared by `mesh.slang` and `terrain.slang`. A Static mesh whose material has a height map (R, 1 at the surface, as slice 5's BC5) and a `HeightScale` above 0 gets it; a Foliage pipeline never does, by its specialisation constant. The fragment takes the eye in the tangent frame, then walks the ray down through the map in `lerp(32, 8, n·v)` steps, with n·v floored at 0.15 for the ray's slope, and intersects the line through the last two samples. Every sample of the material, base colour to emission, then uses the shifted coordinates with the unshifted ones' gradients (`SampleGrad`): the shift jumps between steps, and a loop's own derivatives are undefined. The effect fades out by the height map's mip level, from full at 2 to none at 3, and by distance, from 12 to 15 m, so it costs only on surfaces near the eye. `Renderer.CreateMaterial`'s maps come with the default `HeightScale` of 0.02, so generated rock and bark get it.
+Parallax occlusion mapping (Tatarchuk 2006) in `parallax.slang`, shared by `mesh.slang` and `terrain.slang`. A Static mesh whose material has a height map (R, 1 at the surface, as slice 5's BC5) and a `HeightScale` above 0 gets it; a Foliage pipeline never does, by its specialisation constant. The fragment takes the eye in the tangent frame, then walks the ray down through the map in `lerp(most, most / 4, n·v)` steps, `most` being `RenderingSettings.ParallaxSteps` from the View's constants, with n·v floored at 0.15 for the ray's slope, and intersects the line through the last two samples. Every sample of the material, base colour to emission, then uses the shifted coordinates with the unshifted ones' gradients (`SampleGrad`): the shift jumps between steps, and a loop's own derivatives are undefined. The effect fades out by the height map's mip level, from full at 2 to none at 3, and by distance, from 12 to 15 m, so it costs only on surfaces near the eye. `Renderer.CreateMaterial`'s maps come with the default `HeightScale` of 0.02, so generated rock and bark get it.
 
 No depth is written. Meshes and terrain keep early depth: only fades and cut-outs `discard`, and no fragment writes `SV_Depth`. Silhouettes, intersections, decals, the Hi-Z pyramid, the Anime lines and later shadows see the flat surface. A depth write would force late depth testing for the whole draw, and conservative depth (`depth_greater`) is not honoured alike by every driver ([research](../research/pom-and-terrain-texturing.md#1-pom-cost-and-quality)), so it was not measured. No self-shadowing: 8 more samples per light. Tatarchuk's own mip threshold is 4; ours is 3, as the ground is seen at grazing angles.
 
-## Decided for later slices
+## Graphics Quality
 
-Quality presets set render scale, shadow size, parallax steps, Detail Level bias and Scatter density; a change recreates targets or permutations, never the graph.
+A game's Graphics Quality sets the Shadow Quality, MSAA, `RenderingSettings.ParallaxSteps` and `RenderingSettings.DetailBias` (each step of bias halves the screen height a mesh's Detail Levels and Impostor switch at), and the game's own Scatter density and reach; a change recreates targets or the forest, never the graph. The sample's five are in [sample-game.md](sample-game.md). Render scale is not built: the Scene Target would need its own extent through the Views, glare and bloom (M3 slice 23).
 
 ## Not yet
 

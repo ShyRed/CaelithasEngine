@@ -366,6 +366,13 @@ public sealed unsafe class Mesh : IDisposable
     // Its Impostor, for a mesh bundle that asked for one: baked on first use, drawn past its last level once ready.
     internal MeshImpostor? Impostor { get; }
 
+    /// <summary>
+    /// Whether what draws past its last Detail Level is settled: true for a mesh that asked for no Impostor, once its
+    /// Impostor's bake is done and both textures are on the GPU, or when the bake failed and its last level draws at
+    /// every size instead; false while the Impostor waits or bakes.
+    /// </summary>
+    public bool IsImpostorSettled => Impostor is null or { State: ImpostorState.Ready or ImpostorState.Failed };
+
     // A loaded mesh's glTF materials, until the main thread made Materials of them.
     internal CookedMaterials? Cooked;
 

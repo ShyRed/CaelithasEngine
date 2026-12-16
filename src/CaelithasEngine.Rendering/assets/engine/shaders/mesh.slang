@@ -261,7 +261,7 @@ Coords parallaxOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f)
     float3 e = float3(dot(toEye, f.t), dot(toEye, f.b), dot(toEye, f.n));
     float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), c.dx, c.dy, length(input.viewPosition));
     float2 shift = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (scale * fade);
-    c.uv = parallaxShifted(safe, c.uv, c.dx, c.dy, shift, fade > 0.0 ? parallaxSteps(e.z) : 0.0);
+    c.uv = parallaxShifted(safe, c.uv, c.dx, c.dy, shift, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
     return c;
 }
 

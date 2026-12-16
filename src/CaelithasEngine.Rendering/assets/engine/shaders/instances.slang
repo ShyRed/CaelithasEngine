@@ -38,7 +38,8 @@ struct ViewConstants
     float4 light;        // rgb: what a white surface facing it shows; w: DirectionalLight.Ambient
     float4 sky;          // rgb: the sky fill's colour; w: Scene Target units per cd/m², for emission
     float4 scatter;      // the GPU Scatter's thinning (ScatterQuality): x: the distance in metres it keeps every
-                         // instance out to; y: the distance it keeps none past; z: the widest a far instance grows
+                         // instance out to; y: the distance it keeps none past; z: the widest a far instance grows;
+                         // w: the factor on every Detail Level switch distance, 2^-DetailBias (a camera's only)
     float4 depth;        // clip z = x + y * z and clip w = z * z + w for view-space z: (near, 0, -1, 0) for a camera,
                          // reversed-Z with an infinite far plane; (offset, scale, 0, 1) for a cascade, orthographic
     float4 origin;       // xyz: added to a terrain's camera-relative point, in frame axes: 0 for a camera, the camera's
@@ -50,7 +51,9 @@ struct ViewConstants
     float4 wind;         // xyz: the Zone's Wind in frame axes, its direction times its strength (speed over 10 m/s, at
                          // most 3); 0 in a cascade that keeps the rest pose; w: its gusts (wind.slang)
     float4 windTime;     // x: seconds into WindPeriod; y: the focal length (projection.y) of the camera whose distance
-                         // calms instances near their Impostor's switch; zw: unused
+                         // calms instances near their Impostor's switch, times the Detail Level bias's factor (as
+                         // scatter.w); z: parallax's most steps
+                         // (RenderingSettings.ParallaxSteps); w: unused
     float4 toLight2;     // xyz: unit direction towards the second light, which casts no shadow, in view axes
     float4 light2;       // rgb: what a white surface facing it shows; 0 for none
     float4 local0;       // rows of the turn from view axes into the sky's local axes (z up, x towards the sun's azimuth)

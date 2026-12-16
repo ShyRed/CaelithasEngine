@@ -2,8 +2,8 @@
 // through a height map, then the intersection between the last two samples. docs/design/materials.md ("Parallax")
 // gives the reasons. Include after materials.slang.
 
-// Steps along the ray: the most at a grazing view, the fewest looking straight down (Tatarchuk's lerp by n·v).
-static const float ParallaxMinSteps = 8.0;
+// Steps along the ray: the most at a grazing view, a quarter of that looking straight down (Tatarchuk's lerp by n·v).
+// The View's most (RenderingSettings.ParallaxSteps) is at most ParallaxMaxSteps.
 static const float ParallaxMaxSteps = 32.0;
 // The height map's mip level over which the effect fades out, by its texels per pixel: full up to level 2, none from 3.
 static const float ParallaxFadeLevel = 2.0;
@@ -25,10 +25,10 @@ float parallaxFade(float2 size, float2 dx, float2 dy, float distance)
     return byLevel * byDistance;
 }
 
-// The step count for the eye's slope over the surface, n·v.
-float parallaxSteps(float noV)
+// The step count for the eye's slope over the surface, n·v, with at most most steps.
+float parallaxSteps(float noV, float most)
 {
-    return round(lerp(ParallaxMaxSteps, ParallaxMinSteps, saturate(noV)));
+    return round(lerp(most, most * 0.25, saturate(noV)));
 }
 
 // The coordinates where the eye ray meets the height map: uv moved by up to shift, which is the move at the map's

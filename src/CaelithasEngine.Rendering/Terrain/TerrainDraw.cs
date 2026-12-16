@@ -125,8 +125,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         CreateDrawPipelines(cache);
         _caster = CreateCaster(cache);
 
-        var indices = GridIndices();
-        IndexCount = indices.Length;
+        // The Views' grid, then the cascades' coarser one after it in the same buffer.
+        ushort[] indices = [.. GridIndices(1), .. GridIndices(CasterStep)];
+        IndexCount = GridIndices(1).Length;
+        CasterIndexCount = indices.Length - IndexCount;
         var bufferInfo = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(indices.Length * sizeof(ushort)), Usage = VkBufferUsageFlags.IndexBufferBit, SharingMode = VkSharingMode.Exclusive };
         var allocation = new VmaAllocationCreateInfo
         {
@@ -142,22 +144,31 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Indices in the shared grid mesh: the 64 x 64 quads and the four skirts.
     public int IndexCount { get; }
 
-    // The vertex ids terrain.slang reads as the grid, (i, j) at j * 65 + i, then the skirts. Every quad's diagonal runs
-    // from (i, j) to (i + 1, j + 1), which the morph needs; triangles wind counter-clockwise seen from outside the body,
-    // as S2's faces are right-handed. Skirt k runs along its edge so its quads face away from the Node.
-    public static ushort[] GridIndices()
+    // The cascades' grid: every other row and column of the Views', so a caster Node is a quarter of the triangles.
+    // The even vertices it keeps are the ones the morph never moves, and the receivers' normal offset covers what the
+    // coarser surface misses (M3 slice 23: the terrain cast most of the forest walk's shadow triangles).
+    internal const int CasterStep = 2;
+
+    // Indices in the cascades' grid, which follows the Views' in the index buffer.
+    internal int CasterIndexCount { get; }
+
+    // The vertex ids terrain.slang reads as the grid, (i, j) at j * 65 + i, then the skirts, using every step-th row and
+    // column (1 for the Views). Every quad's diagonal runs from (i, j) to (i + step, j + step), which the morph needs;
+    // triangles wind counter-clockwise seen from outside the body, as S2's faces are right-handed. Skirt k runs along
+    // its edge so its quads face away from the Node.
+    public static ushort[] GridIndices(int step)
     {
         const int n = SurfaceChunk.Samples;
         const int q = SurfaceChunk.Quads;
         var indices = new List<ushort>((q * q * 6) + (4 * q * 6));
-        for (var j = 0; j < q; j++)
+        for (var j = 0; j < q; j += step)
         {
-            for (var i = 0; i < q; i++)
+            for (var i = 0; i < q; i += step)
             {
                 var v00 = (ushort)((j * n) + i);
-                var v10 = (ushort)(v00 + 1);
-                var v01 = (ushort)(v00 + n);
-                var v11 = (ushort)(v01 + 1);
+                var v10 = (ushort)(v00 + step);
+                var v01 = (ushort)(v00 + (step * n));
+                var v11 = (ushort)(v01 + step);
                 indices.AddRange([v00, v10, v11, v00, v11, v01]);
             }
         }
@@ -165,21 +176,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         // Each edge's grid vertices in the order that makes (a, a', b) face outwards, and the skirt vertex below each.
         for (var edge = 0; edge < 4; edge++)
         {
-            for (var t = 0; t < q; t++)
+            for (var t = 0; t < q; t += step)
             {
+                var u = t + step;
                 var (a, b) = edge switch
                 {
-                    0 => ((0 * n) + t, (0 * n) + t + 1),                // MinY, along +i
-                    1 => ((t * n) + q, ((t + 1) * n) + q),              // MaxX, along +j
-                    2 => ((q * n) + q - t, (q * n) + q - t - 1),        // MaxY, along −i
-                    _ => ((q - t) * n, (q - t - 1) * n),                // MinX, along −j
+                    0 => ((0 * n) + t, (0 * n) + u),                    // MinY, along +i
+                    1 => ((t * n) + q, (u * n) + q),                    // MaxX, along +j
+                    2 => ((q * n) + q - t, (q * n) + q - u),            // MaxY, along −i
+                    _ => ((q - t) * n, (q - u) * n),                    // MinX, along −j
                 };
                 var (sa, sb) = edge switch
                 {
-                    0 => (t, t + 1),
-                    1 => (t, t + 1),
-                    2 => (q - t, q - t - 1),
-                    _ => (q - t, q - t - 1),
+                    0 => (t, u),
+                    1 => (t, u),
+                    2 => (q - t, q - u),
+                    _ => (q - t, q - u),
                 };
                 var skirtA = (ushort)((n * n) + (edge * n) + sa);
                 var skirtB = (ushort)((n * n) + (edge * n) + sb);
@@ -351,6 +363,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     public void PrepareShadows(SunShadows sun, ReadOnlySpan<int> drawn)
     {
         _shadowCount = 0;
+        ResetShadowCounts();
         if (_casterCount == 0 || drawn.Length == 0)
         {
             _shadowRuns.AsSpan(0, Math.Min(_shadowRuns.Length, drawn.Length * _terrains)).Clear();
@@ -426,8 +439,21 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             constants.Nodes = records + (ulong)(run.X * sizeof(NodeRecord));
             constants.View = viewConstants;
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
-            table.vkCmdDrawIndexed.Invoke(commands, IndexCount, run.Y, 0, 0, 0);
+            table.vkCmdDrawIndexed.Invoke(commands, CasterIndexCount, run.Y, IndexCount, 0, 0);
+            ShadowNodesDrawn += run.Y;
+            ShadowDraws++;
         }
+    }
+
+    // The cascades' Node draws recorded since ResetShadowCounts: direct draws, counted as they are recorded.
+    internal long ShadowNodesDrawn { get; private set; }
+
+    internal int ShadowDraws { get; private set; }
+
+    internal void ResetShadowCounts()
+    {
+        ShadowNodesDrawn = 0;
+        ShadowDraws = 0;
     }
 
     // One batch's draw in one phase: its run of the phase's visible records, as many as the cull counted. The count

@@ -112,7 +112,7 @@ Pick pick(Instance instance, MeshRow mesh, GroupView group, float grow)
 
     // Height on screen h = f r / d, as a fraction of the screen's; level i draws while h >= its switch height, tested
     // squared so there is no root or division outside a fade band.
-    float focal = view->projection.y * (mesh.sphere.w * size);
+    float focal = view->projection.y * view->scatter.w * (mesh.sphere.w * size);
     float near2 = focal * focal;
     float distance2 = dot(relative, relative);
     uint levels = mesh.info.y;

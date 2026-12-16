@@ -41,6 +41,7 @@ internal sealed unsafe partial class ViewPass
     private VkPipeline _compactPipeline;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
     private readonly Work[] _works = new Work[Swapchain.FramesInFlight];
+    private readonly StatsBuffer[] _stats = new StatsBuffer[Swapchain.FramesInFlight];
     private readonly List<(long Frame, VkBuffer Buffer, VmaAllocation Memory)> _retiredVisibility = [];
     private Visibility _visibility;
     private long _cullFrames;
@@ -143,6 +144,7 @@ internal sealed unsafe partial class ViewPass
         _content.Scatter?.Record(pass.Commands, pass.Slot);
         _cullFrames++;
         RetireVisibility();
+        ReadDrawStats(pass.Slot);
         var views = _preparedViews;
         if (views == 0)
         {
@@ -187,6 +189,16 @@ internal sealed unsafe partial class ViewPass
         var commands = pass.Commands;
         EnsureVisibility(commands, views);
         RecordFreshPyramid(commands);
+        ref var stats = ref _stats[pass.Slot];
+        if (stats.Bytes < cullViews * StatsBytes)
+        {
+            DestroyStats(stats);
+            stats = CreateStats(Math.Max(cullViews * StatsBytes, stats.Bytes * 2));
+        }
+
+        table.vkCmdFillBuffer.Invoke(commands, stats.Buffer, default, (Brutal.ByteSize64)(cullViews * StatsBytes), 0);
+        stats.Views = views;
+        stats.Cascades = cullViews - views;
 
         // Each View and cascade starts from the commands with no instances, every base and count at 0.
         for (var v = 0; v < cullViews; v++)
@@ -227,10 +239,12 @@ internal sealed unsafe partial class ViewPass
             DispatchCompact(commands, pass.Slot, v, CullMode.Early);
         }
 
-        // The compacted commands and their count to the indirect draw, the visible lists to the vertex shader.
+        // The compacted commands and their count to the indirect draw, the visible lists to the vertex shader, the
+        // draw counts to the host once the Frame is done.
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
-            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.HostBit,
+            VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.HostReadBit);
     }
 
     // A View's late or foliage phase, inside the Views pass once its pyramid is built: the cull against it, then the
@@ -257,7 +271,8 @@ internal sealed unsafe partial class ViewPass
         DispatchCompact(commands, slot, view, phase);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
-            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.HostBit,
+            VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.HostReadBit);
     }
 
     // The slices of every group but the GPU Scatter's, or with scatter only theirs, which follow the rest.
@@ -294,6 +309,7 @@ internal sealed unsafe partial class ViewPass
             Infos = _rings[slot].Address + (ulong)_ringLayout.Infos,
             BucketStarts = _rings[slot].Address + (ulong)_ringLayout.BucketStarts,
             DrawMaterials = start + (ulong)_workLayout.DrawMaterials((int)phase),
+            Stats = _stats[slot].Address + (ulong)(view * StatsBytes),
             CommandCount = (uint)_commandCount,
         };
         table.vkCmdPushConstants.Invoke(commands, _compactLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CompactPush), &push);
@@ -618,7 +634,7 @@ internal sealed unsafe partial class ViewPass
                 ToLight = lighting.ToLight,
                 Light = lighting.Light,
                 Sky = new float4(view.SkyColor, (float)_content.Exposure.Scale),
-                Scatter = ScatterDistances.Of(_content.ScatterQuality),
+                Scatter = ScatterDistances.Of(_content.ScatterQuality) with { W = _content.DetailScale },
                 Depth = new float4(camera.Projection.Z, 0, -1, 0),
                 Shadow = _receivers[v],
                 Materials = _materials.Address,
@@ -640,7 +656,7 @@ internal sealed unsafe partial class ViewPass
                 Canopy2 = lighting.Canopy2,
                 CanopyInfo = lighting.CanopyInfo,
             };
-            _cullViews[v] = new CullView(camera);
+            _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
 
         for (var k = 0; k < _preparedCascades; k++)
@@ -765,6 +781,11 @@ internal sealed unsafe partial class ViewPass
             DestroyWork(work);
         }
 
+        foreach (var stats in _stats)
+        {
+            DestroyStats(stats);
+        }
+
         _cullFrames = long.MaxValue;
         RetireVisibility();
         if (!_visibility.Buffer.IsNull())
@@ -785,6 +806,76 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _cullSetLayout, null);
         table.vkDestroyShaderModule.Invoke(handle, _compactModule, null);
         table.vkDestroyShaderModule.Invoke(handle, _cullModule, null);
+    }
+
+    // The draw counts of the slot's last Frame, which has finished: the Views' sum and the cascades' sum.
+    [HotPath]
+    private void ReadDrawStats(int slot)
+    {
+        ref var stats = ref _stats[slot];
+        if (stats.Views + stats.Cascades == 0)
+        {
+            // The slot's last Frame culled nothing.
+            LastViewDraws = default;
+            LastShadowDraws = default;
+            return;
+        }
+
+        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(stats.Memory, default, (Brutal.ByteSize)((stats.Views + stats.Cascades) * StatsBytes)), "vmaInvalidateAllocation");
+        var words = (uint*)stats.Mapped;
+        DrawStats views = default, cascades = default;
+        for (var v = 0; v < stats.Views + stats.Cascades; v++)
+        {
+            var counted = new DrawStats(words[(v * 4) + 0], words[(v * 4) + 1], words[(v * 4) + 2]);
+            if (v < stats.Views)
+            {
+                views += counted;
+            }
+            else
+            {
+                cascades += counted;
+            }
+        }
+
+        LastViewDraws = views;
+        LastShadowDraws = cascades;
+        stats.Views = 0;
+        stats.Cascades = 0;
+    }
+
+    // The instance draws of the last Frame read back, its Views' and its cascades'.
+    internal DrawStats LastViewDraws { get; private set; }
+
+    internal DrawStats LastShadowDraws { get; private set; }
+
+    private StatsBuffer CreateStats(long bytes)
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit | VkBufferUsageFlags.TransferDstBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo
+        {
+            Usage = VmaMemoryUsage.Auto,
+            Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
+        };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        return new StatsBuffer
+        {
+            Buffer = buffer, Memory = memory, Mapped = (byte*)allocated.PMappedData,
+            Address = System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), Bytes = bytes,
+        };
+    }
+
+    private void DestroyStats(in StatsBuffer stats)
+    {
+        if (!stats.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(stats.Buffer, stats.Memory);
+        }
     }
 
     private Ring CreateRing(long bytes)
@@ -865,7 +956,7 @@ internal sealed unsafe partial class ViewPass
     }
 
     // compact.slang's push constants, cbuffer Compact.
-    [StructLayout(LayoutKind.Sequential, Size = 72)]
+    [StructLayout(LayoutKind.Sequential, Size = 80)]
     private struct CompactPush
     {
         public ulong Commands;
@@ -876,6 +967,7 @@ internal sealed unsafe partial class ViewPass
         public ulong Infos;
         public ulong BucketStarts;
         public ulong DrawMaterials;
+        public ulong Stats;
         public uint CommandCount;
     }
 
@@ -951,6 +1043,21 @@ internal sealed unsafe partial class ViewPass
         public long Count(int phase) => Visible - (CountBytes * (Phases - phase));
     }
 
+    // A slot's draw counts, one uint4 per View and cascade (compact.slang's stats), host-visible; Views and Cascades
+    // name what the slot's last Frame counted, so the next Record of the slot reads them.
+    private const int StatsBytes = 4 * sizeof(uint);
+
+    private struct StatsBuffer
+    {
+        public VkBuffer Buffer;
+        public VmaAllocation Memory;
+        public byte* Mapped;
+        public ulong Address;
+        public long Bytes;
+        public int Views;
+        public int Cascades;
+    }
+
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
     {
         public VkBuffer Buffer { get; } = buffer;
@@ -1017,6 +1124,13 @@ internal readonly struct CommandInfo(uint material, uint bucket)
 
 // instances.slang's DrawCommand: VkDrawIndexedIndirectCommand.
 [StructLayout(LayoutKind.Sequential)]
+// One View's or cascade's instance draws in a Frame, as compact.slang counts them: the indirect commands with
+// instances, the instances they draw and their triangles.
+internal readonly record struct DrawStats(long Commands, long Instances, long Triangles)
+{
+    public static DrawStats operator +(DrawStats a, DrawStats b) => new(a.Commands + b.Commands, a.Instances + b.Instances, a.Triangles + b.Triangles);
+}
+
 internal struct DrawCommand
 {
     public uint IndexCount;

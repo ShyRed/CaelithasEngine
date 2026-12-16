@@ -468,7 +468,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
         float3 e = planeVector(normalize(-input.relative), dominant, s);
         float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
-        float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z) : 0.0);
+        float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
         shift = (shifted - uv) / scale;
     }
 

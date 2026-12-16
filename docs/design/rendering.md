@@ -69,7 +69,7 @@ Built in M3 slices 11 and 12; the details moved to [gpu-culling.md](gpu-culling.
 
 Selection is by projected screen size of the bounding sphere, with thresholds from the mesh's **Generator** ([procedural.md](procedural.md)). A stateless **Fade Band** 10% above each switch height draws an instance in both levels with complementary dither, so a switch fades as the camera moves, with no timer or hysteresis ([gpu-culling.md](gpu-culling.md#fade-band)). Under MSAA it still dithers ([foliage.md](foliage.md#msaa)).
 
-The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; two BC7 textures: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it on the GPU from the bundle's Level 0 on first use and stores it in the **Asset Cache**, keyed by the bake's inputs plus its version; it is relit from stored normals by the View's Shading Preset ([impostors.md](impostors.md)). It casts in the last shadow cascade as its card turned to the sun ([sun-shadows.md](sun-shadows.md)). Far proxies, one per Surface Chunk beyond a few kilometres, wait past M3 ([impostors.md](impostors.md#constraints-and-limits)).
+The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; two BC7 textures: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it on the GPU from the bundle's Level 0 on first use and stores it in the **Asset Cache**, keyed by the bake's inputs plus its version; it is relit from stored normals by the View's Shading Preset ([impostors.md](impostors.md)). It casts in the two far shadow cascades as its card turned to the sun ([sun-shadows.md](sun-shadows.md)). Far proxies, one per Surface Chunk beyond a few kilometres, wait past M3 ([impostors.md](impostors.md#constraints-and-limits)).
 
 ### Scatter rendering
 
@@ -93,7 +93,7 @@ Stylized (painterly) and Retro follow on the same interface; a game registers it
 ### Lighting
 
 - Clustered forward: froxel light lists in compute.
-- Sun: 4 sphere-fit, texel-snapped cascades in one D32_SFLOAT array, PCF with Castaño's taps, far cascades redrawn only when they change, casters culled by the cull pipeline, Impostors in the last ([sun-shadows.md](sun-shadows.md)).
+- Sun: 4 sphere-fit, texel-snapped cascades in one D32_SFLOAT array, PCF with Castaño's taps, far cascades redrawn only when they change, casters culled by the cull pipeline, Impostors in the two far ones ([sun-shadows.md](sun-shadows.md)).
 - Ambient: the sky's L2 harmonics and a mip chain on its Sky-View Table, the moon as a second light, a 0.002 lux floor, XeGTAO (MIT) at half resolution read the next Frame, and a canopy map from the Scatter ([sky-ambient.md](sky-ambient.md)). Reflection probes later.
 
 ### Surfaces

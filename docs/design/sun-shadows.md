@@ -35,9 +35,9 @@ Each cascade drawn this Frame is a cull view after the Views. It has its own con
 
 - **Levels:** Level 3 in every cascade (procedural.md: Level 3 keeps the canopy's mass). High draws Level 2 in cascade 0.
 - **Cut-outs:** tested in every cascade, at every quality. The research planned the test for cascade 0 on High only, with a solid-hull Level 3; the Generator's Level 3 has leaf cards instead, which drawn solid would cast card-shaped blocks.
-- **Impostors:** cascade 3 draws a mesh's ready Impostor instead, its card turned to the sun as to an orthographic eye, cut out as the View's card is.
+- **Impostors:** cascades 2 and 3 draw a mesh's ready Impostor instead, its card turned to the sun as to an orthographic eye, cut out as the View's card is. Cascade 2 joined in M3 slice 23: with the sun 30° up, its footprint on the ground is about 50 ha, so Level 3 trees there drew some 7 million triangles a Frame it redrew.
 - **Grass:** the GPU Scatter's instances cast nothing.
-- **Terrain:** every resident Node of the first View's selection, in view or not, draws into each cascade whose box its bounds touch, the box stretched 2 km towards the sun (`TerrainDraw.PrepareShadows`). Depth only, morphed as that View sees it. Out of view the selection stays coarse, so a ridge behind the camera casts at its coarse level.
+- **Terrain:** every resident Node of the first View's selection, in view or not, draws into each cascade whose box its bounds touch, the box stretched 2 km towards the sun (`TerrainDraw.PrepareShadows`). Depth only, morphed as that View sees it, through every other row and column of the Node's grid: a quarter of the Views' triangles (M3 slice 23), as the forest walk's terrain casters outnumbered every other triangle. Out of view the selection stays coarse, so a ridge behind the camera casts at its coarse level.
 - **Pipelines:** solid casters run no fragment shader. Cut-outs run only their coverage test. Both sides of every face draw. Where the device has `depthClamp`, a caster nearer the sun than the 2 km reach is flattened onto the near plane instead of clipped; without it, it is clipped.
 
 The shadows pass, between the cull and the Views, draws each cascade into its layer. Every indirect draw there is the counted form.
