@@ -15,7 +15,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// <remarks>
 /// <para>
 /// The skeleton, meshing, leaf merge and wind are <see cref="TreeGenerator"/>'s: the trunk is a stub at the root, so
-/// every stem is an order-1 limb that sways (docs/design/procedural-content.md, "Bushes"). Level 0 is the near mesh;
+/// every stem is an order-1 limb that sways (docs/design/flora-generators.md, "Bushes"). Level 0 is the near mesh;
 /// one far mesh, merged from Level 0's leaves to cast the same silhouette, is Levels 1, 2 and 3 alike, and the
 /// Impostor takes over from it. Bushes are small and many, so a third mesh would only cost memory
 /// (docs/research/small-flora.md).

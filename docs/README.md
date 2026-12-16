@@ -16,7 +16,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/universe-systems.md](design/universe-systems.md) | The stellar population, the Habitable Zone, Star System generation, Pins and constraint checks |
 | [design/universe-galaxy.md](design/universe-galaxy.md) | The Galaxy's shape, Star Tiers and Sector Blocks, the sky query, glow tiles, star colours |
 | [design/procedural.md](design/procedural.md) | Generators, Recipes, Seeds, determinism, building blocks |
-| [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, tree Generators, material Generators |
+| [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
+| [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, culling Nodes on the CPU and against Hi-Z, the Ground Camera |
 | [design/terrain-materials.md](design/terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting (split out of terrain-rendering.md) |

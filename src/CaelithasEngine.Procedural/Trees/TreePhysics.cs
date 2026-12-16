@@ -12,7 +12,9 @@ namespace CaelithasEngine.Procedural.Trees;
 /// The trunk gets four to six capsules, one more per 6 m of height, up to where it thins to a third of its foot. With
 /// <see cref="TreeColliders.Limbs"/>, the eight order-1 limbs with the largest <c>length · radius²</c>, each thicker
 /// than 0.2% of the height, get one capsule over their inner 60%. Mass is the wood's volume, frustum by frustum, at
-/// 750 kg/m³.
+/// 750 kg/m³. Neither the root flare nor the roots count: they are about the ground, where a capsule wide enough for
+/// the flare would hold a walker off the trunk a metre up; a foot may cross a root, as on a real forest floor, and the
+/// roots' wood stays in the ground when the tree falls.
 /// </remarks>
 [Deterministic]
 internal static class TreePhysics
@@ -25,10 +27,11 @@ internal static class TreePhysics
         var nodes = skeleton.Nodes;
         var limbs = skeleton.Limbs;
 
-        // Mass and centre of mass, frustum by frustum in node order.
+        // Mass and centre of mass, frustum by frustum in node order. Roots stay in the ground when the tree falls.
         var (volume, moment) = (0.0, Vector3.Zero);
-        foreach (var limb in limbs)
+        for (var l = 0; l < limbs.Length && !skeleton.IsRoot(l); l++)
         {
+            var limb = limbs[l];
             for (var k = 1; k < limb.Count; k++)
             {
                 var (a, b) = (nodes[limb.First + k - 1], nodes[limb.First + k]);
