@@ -44,6 +44,10 @@ struct ViewConstants
     float2* materials;   // the material table (MaterialTable): its DFG table, then a MaterialRecord per row, for the
                          // draws that push no address of it (terrain.slang)
     uint2 unused;
+    float4 wind;         // xyz: the Zone's Wind in frame axes, its direction times its strength (speed over 10 m/s, at
+                         // most 3); 0 in a cascade that keeps the rest pose; w: its gusts (wind.slang)
+    float4 windTime;     // x: seconds into WindPeriod; y: the focal length (projection.y) of the camera whose distance
+                         // calms instances near their Impostor's switch; zw: unused
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
@@ -85,6 +89,8 @@ struct MeshRow
                          // its Impostor; y: its mesh Detail Levels, 0 to 4 (0 draws none); z: its Submeshes, 1 or more;
                          // w: its Impostor's word (impostor-frames.slang), 0 while it has none ready
     float4 impostorSphere; // its Impostor's frames and card: xyz centre, w radius, around Level 0 only
+    float4 wind;         // a Foliage mesh's: x: 1 over its stiffness (0: it does not move); y: its top above its origin;
+                         // z: the most the Frame's Wind moves a vertex (windMargin), all in mesh units; 0 for a Static mesh
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

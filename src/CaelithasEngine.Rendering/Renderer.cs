@@ -9,6 +9,7 @@ using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Exposures;
@@ -307,6 +308,13 @@ public sealed unsafe partial class Renderer : IDisposable
         set => _content.Light = value;
     }
 
+    /// <summary>The wind that sways every <see cref="VertexKind.Foliage"/> mesh. Still air by default.</summary>
+    public Wind Wind
+    {
+        get => _content.Wind;
+        set => _content.Wind = value;
+    }
+
     /// <summary>The Views drawn each Frame, in the order they were added.</summary>
     public IReadOnlyList<View> Views => _viewList;
 
@@ -427,8 +435,14 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
     public GpuTimings Timings { get; } = null!;
 
-    /// <summary>The colour the scene clear pass fills the scene target with, in its units; black by default.</summary>
+    /// <summary>
+    /// The colour the scene clear pass fills the scene target with, in its units; black by default. Under an Atmosphere,
+    /// whose sky covers it, the scene clears to transparent black instead: its alpha is then the share of each pixel a
+    /// surface covers, which the sky composites behind.
+    /// </summary>
     public float4 ClearColor { get; set; } = new(0f, 0f, 0f, 1f);
+
+    private float4 SceneClear => _content.Atmosphere is null ? ClearColor : default;
 
     /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame and keeps it in <see cref="Settings"/>.</summary>
     public HdrMode Hdr
@@ -798,6 +812,19 @@ public sealed unsafe partial class Renderer : IDisposable
         return mesh;
     }
 
+    /// <summary>Puts a tree or a bush on the GPU as a <see cref="VertexKind.Foliage"/> mesh that sways in the <see cref="Wind"/> as stiffly as its Recipe asks.</summary>
+    /// <param name="tree">The tree, such as one from <c>TreeGenerator</c> or <c>BushGenerator</c>.</param>
+    /// <param name="materials">One per material slot its Submeshes name: bark, then leaves, usually <see cref="Material.Foliage"/> and <see cref="Material.DoubleSided"/>.</param>
+    /// <returns>The mesh, its <see cref="Mesh.WindStiffness"/> the tree's.</returns>
+    /// <exception cref="ArgumentException">A Submesh names a slot past <paramref name="materials"/> or shares one in a level, or the Impostor request is one the renderer can't bake.</exception>
+    public Mesh CreateMesh(TreeBundle tree, ReadOnlySpan<Material> materials)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        var mesh = CreateMesh(tree.Mesh, materials, VertexKind.Foliage);
+        mesh.WindStiffness = tree.WindStiffness;
+        return mesh;
+    }
+
     /// <summary>Puts a block-compressed texture made in code on the GPU, such as a material Generator's map.</summary>
     /// <remarks>It streams through the Staging Ring like a cooked texture: its tail at once, its larger levels while a material in use wants them.</remarks>
     /// <param name="texture">The blocks, level 0 first.</param>
@@ -1110,6 +1137,8 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             _content.ScatterQuality = _settings.Value.Scatter;
             _content.Shadows = _settings.Value.Shadows;
+            _content.Msaa = _settings.Value.Msaa;
+            _content.ClearColor = SceneClear;
             _views!.Prepare(MainSwapchain.Extent);
         }
 
@@ -1299,7 +1328,7 @@ public sealed unsafe partial class Renderer : IDisposable
             LoadOp = VkAttachmentLoadOp.Clear,
             StoreOp = VkAttachmentStoreOp.Store,
         };
-        var color = renderer.ClearColor;
+        var color = renderer.SceneClear;
         attachment.ClearValue.Color.Float32[0] = color.X;
         attachment.ClearValue.Color.Float32[1] = color.Y;
         attachment.ClearValue.Color.Float32[2] = color.Z;

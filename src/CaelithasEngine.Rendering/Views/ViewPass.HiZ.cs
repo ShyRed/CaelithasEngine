@@ -12,8 +12,10 @@ namespace CaelithasEngine.Rendering.Views;
 // The Hi-Z pyramid (engine/shaders/hiz.slang): one R32_SFLOAT image with a level per halving of the depth target, its
 // base rounded up to powers of two so Vulkan's rounded-down levels hold the pyramid's rounded-up ones, always in GENERAL, which the Views pass rebuilds over each View's area after its solid draws, between its rendering
 // scopes: after the early draws for the late phase, and after the late draws for foliage. The depth target goes to
-// SHADER_READ_ONLY for the build and back to the attachment layout, which is how the graph left it. Views run one after
-// another, so they share the pyramid. Made again when the depth target's size changes (Bind, with the GPU idle).
+// SHADER_READ_ONLY for the build and back to the attachment layout, which is how the graph left it. Under MSAA the
+// first level reduces the multisampled depth, which makes the same round trip, so the pyramid holds every sample's
+// farthest depth whatever the resolve keeps. Views run one after another, so they share the pyramid. Made again when
+// the depth target's size changes (Bind, with the GPU idle).
 internal sealed unsafe partial class ViewPass
 {
     private readonly VkDescriptorSet[] _hizSets = new VkDescriptorSet[HiZ.MaxLevels];
@@ -22,6 +24,8 @@ internal sealed unsafe partial class ViewPass
     private VkDescriptorSetLayout _hizSetLayout;
     private VkPipelineLayout _hizLayout;
     private VkPipeline _hizPipeline;
+    private VkPipeline _hizSamplesPipeline;
+    private VkDescriptorSet _hizSamplesSet;
     private VkDescriptorPool _descriptorPool;
     private VkDescriptorSet _cullSet;
     private VkImage _pyramid;
@@ -63,21 +67,42 @@ internal sealed unsafe partial class ViewPass
         writes[0] = new VkWriteDescriptorSet { DstSet = _cullSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = &infos[0] };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, writes, 0, null);
         _edges!.Bind(images.SampledView(_depth));
+        BindSamples();
+    }
+
+    // The first level's set under MSAA: the multisampled depth in, the pyramid's first level out. Rewritten when either
+    // is made again, with the GPU idle.
+    private void BindSamples()
+    {
+        if (_msaaDepthSamples.IsNull() || _pyramid.IsNull())
+        {
+            return;
+        }
+
+        var infos = stackalloc VkDescriptorImageInfo[2];
+        infos[0] = new VkDescriptorImageInfo { ImageView = _msaaDepthSamples, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+        infos[1] = new VkDescriptorImageInfo { ImageView = _pyramidLevels[0], ImageLayout = VkImageLayout.General };
+        var writes = stackalloc VkWriteDescriptorSet[2];
+        writes[0] = new VkWriteDescriptorSet { DstSet = _hizSamplesSet, DstBinding = 2, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = &infos[0] };
+        writes[1] = new VkWriteDescriptorSet { DstSet = _hizSamplesSet, DstBinding = 1, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageImage, ImageInfo = &infos[1] };
+        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 2, writes, 0, null);
     }
 
     // Between a View's rendering scopes: its solid depth so far into the pyramid, over its area.
     [HotPath]
-    private void RecordPyramid(VkCommandBuffer commands, VkImage depth, int2 offset, int2 area)
+    private void RecordPyramid(VkCommandBuffer commands, VkImage depth, bool multisampled, int2 offset, int2 area)
     {
         ref var table = ref _device.PInvoke;
 
         // The depth writes to sampling; the pyramid's last readers (an earlier cull) and writers before this build. A
         // layout covers both aspects of the depth target; the stencil keeps its ground bits through the round trip.
-        var images = stackalloc VkImageMemoryBarrier2[2];
+        var images = stackalloc VkImageMemoryBarrier2[3];
+        // Under MSAA the depth target is the scope's resolve, written in the colour output stage.
+        var resolve = Multisampled ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0;
         images[0] = new VkImageMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | resolve,
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | (Multisampled ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
             OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
@@ -100,16 +125,31 @@ internal sealed unsafe partial class ViewPass
             Image = _pyramid,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = _pyramidLevelCount, LayerCount = 1 },
         };
-        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
+        if (multisampled)
+        {
+            images[2] = images[0] with
+            {
+                SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+                SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
+                Image = _msaaDepth,
+            };
+        }
+
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = multisampled ? 3 : 2, ImageMemoryBarriers = images };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
 
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _hizPipeline);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, multisampled ? _hizSamplesPipeline : _hizPipeline);
         var levels = HiZ.Levels(area);
         var parentSize = area;
         for (var level = 0; level < levels; level++)
         {
             var size = HiZ.LevelSize(area, level);
-            var set = _hizSets[level];
+            if (multisampled && level == 1)
+            {
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _hizPipeline);
+            }
+
+            var set = multisampled && level == 0 ? _hizSamplesSet : _hizSets[level];
             table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _hizLayout, 0, 1, &set, 0, null);
             var push = new ReducePush { Offset = level == 0 ? offset : default, ParentSize = parentSize, Size = size };
             table.vkCmdPushConstants.Invoke(commands, _hizLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(ReducePush), &push);
@@ -149,20 +189,23 @@ internal sealed unsafe partial class ViewPass
 
     // After a phase's cull: depth back to the attachment it was, and the scope before's colour writes before the next's.
     [HotPath]
-    private void RecordBackToDrawing(VkCommandBuffer commands, VkImage depth)
+    private void RecordBackToDrawing(VkCommandBuffer commands, VkImage depth, bool multisampled)
     {
+        // The colour writes, and under MSAA the multisampled depth's, which stays an attachment, and its resolve's reads.
         var color = new VkMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit
+                | VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
         };
+        var resolve = Multisampled ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0;
         var image = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | resolve,
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit | (Multisampled ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
             NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
             SrcQueueFamilyIndex = -1,
@@ -170,7 +213,15 @@ internal sealed unsafe partial class ViewPass
             Image = depth,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
         };
-        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &color, ImageMemoryBarrierCount = 1, ImageMemoryBarriers = &image };
+        var images = stackalloc VkImageMemoryBarrier2[2];
+        images[0] = image;
+        images[1] = image with
+        {
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            Image = _msaaDepth,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &color, ImageMemoryBarrierCount = multisampled ? 2 : 1, ImageMemoryBarriers = images };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
@@ -179,25 +230,27 @@ internal sealed unsafe partial class ViewPass
         CheckShader(shader, "hiz", sizeof(ReducePush), "ReducePush");
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
+        var bindings = stackalloc VkDescriptorSetLayoutBinding[3];
         bindings[0] = new VkDescriptorSetLayoutBinding
         {
             Binding = 0, DescriptorType = VkDescriptorType.SampledImage, DescriptorCount = 1, StageFlags = VkShaderStageFlags.ComputeBit,
         };
         bindings[1] = bindings[0] with { Binding = 1, DescriptorType = VkDescriptorType.StorageImage };
-        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 2, Bindings = bindings };
+        bindings[2] = bindings[0] with { Binding = 2 };
+        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 3, Bindings = bindings };
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _hizSetLayout = setLayout;
         _hizModule = CreateModule(shader);
         _hizLayout = CreateComputeLayout(&setLayout, 1, sizeof(ReducePush));
-        _hizPipeline = CreateComputePipeline(cache, _hizModule, _hizLayout, "main\0"u8, null);
+        _hizPipeline = CreateComputePipeline(cache, _hizModule, _hizLayout, "reduce\0"u8, null);
+        _hizSamplesPipeline = CreateComputePipeline(cache, _hizModule, _hizLayout, "reduceSamples\0"u8, null);
 
-        // A set per level, and the cull's.
+        // A set per level, the first level's under MSAA, and the cull's.
         var sizes = stackalloc VkDescriptorPoolSize[2];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = HiZ.MaxLevels + 1 };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = HiZ.MaxLevels };
-        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = HiZ.MaxLevels + 1, PoolSizeCount = 2, PoolSizes = sizes };
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = (2 * (HiZ.MaxLevels + 1)) + 1 };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = HiZ.MaxLevels + 1 };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = HiZ.MaxLevels + 2, PoolSizeCount = 2, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
         _descriptorPool = pool;
@@ -208,6 +261,11 @@ internal sealed unsafe partial class ViewPass
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
             _hizSets[level] = set;
         }
+
+        var samplesAllocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &setLayout };
+        VkDescriptorSet samplesSet;
+        GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &samplesAllocate, &samplesSet), "vkAllocateDescriptorSets");
+        _hizSamplesSet = samplesSet;
 
         var cullLayout = _cullSetLayout;
         var cullAllocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &cullLayout };
@@ -287,6 +345,7 @@ internal sealed unsafe partial class ViewPass
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         table.vkDestroyPipeline.Invoke(handle, _hizPipeline, null);
+        table.vkDestroyPipeline.Invoke(handle, _hizSamplesPipeline, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _descriptorPool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _hizLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _hizSetLayout, null);

@@ -174,11 +174,15 @@ public sealed unsafe class Mesh : IDisposable
         Sphere = SphereAround(vertices);
         _buffer = buffer;
         var packed = new PackedVertex[vertices.Length];
+        var top = 0f;
         for (var i = 0; i < vertices.Length; i++)
         {
             var v = vertices[i];
             packed[i] = new PackedVertex(v.Position, v.Normal, v.Tangent, v.TexCoord, v.Color);
+            top = MathF.Max(top, v.Position.Y);
         }
+
+        WindHeight = top;
 
         buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices));
     }
@@ -293,6 +297,7 @@ public sealed unsafe class Mesh : IDisposable
         VertexCount = vertexCount;
         IndexCount = indexCount;
         Sphere = new float4(bundle.Sphere.X, bundle.Sphere.Y, bundle.Sphere.Z, bundle.Sphere.W);
+        WindHeight = MathF.Max(bundle.BoundsMax.Y, 0);
         _buffer = buffer;
         buffer.Create(this, MemoryMarshal.AsBytes(packed.AsSpan()), MemoryMarshal.AsBytes(indices.AsSpan()));
     }
@@ -333,6 +338,16 @@ public sealed unsafe class Mesh : IDisposable
 
     /// <summary>What its vertices carry, which picks its pipeline: <see cref="VertexKind.Static"/> for a loaded mesh.</summary>
     public VertexKind VertexKind { get; }
+
+    /// <summary>
+    /// How stiff a <see cref="VertexKind.Foliage"/> mesh is in the <see cref="Wind"/>, as a tree Recipe's
+    /// <c>WindStiffness</c>: 1 by default, higher sways less, under 0.1 sways as 0.1 does, and 0 or less does not move.
+    /// A Static mesh never moves.
+    /// </summary>
+    public float WindStiffness { get; set; } = 1;
+
+    // Its top above its origin in its own axes, at least 0: the trunk bends by a vertex's height over it.
+    internal float WindHeight { get; }
 
     /// <summary>
     /// Each Submesh's material: one for a created mesh; for a loaded mesh, one per glTF primitive, <see cref="Material.Default"/>

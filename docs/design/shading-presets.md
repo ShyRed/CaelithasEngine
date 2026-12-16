@@ -10,7 +10,7 @@ How a View changes art style without touching a material. [rendering.md](renderi
 | --- | --- | --- |
 | Choice | Per View: `View.ShadingPreset`, Photoreal by default | Splitscreen may show both; materials never change |
 | Shader | `mesh.slang` declares `extern struct ShadingModel : IShadingModel`; each preset's module exports one | Slang's link-time specialisation: one entry module, no defines; a new preset is one module and one `ShadingPreset`, with no edit to `mesh.slang` |
-| Interface | `shade`, `ambient`, `shadow` over `SurfaceData` and `LightSample`, in the imported `shading.slang` | Both sides of a link must see one interface: an import, not an include |
+| Interface | `shade`, `ambient`, `shadow`, `transmitted` over `SurfaceData` and `LightSample`, in the imported `shading.slang`; `lightSurface` sums them for every lit draw | Both sides of a link must see one interface: an import, not an include |
 | Permutations | Per preset: 6 mesh pipelines (vertex kind × solid, faded, masked), with outlines 4 hull pipelines, and 2 terrain pipelines once a terrain is added | Built up front, so switching compiles nothing |
 | Anime look | Feathered two-tone step, cool shade tint, binary highlight, rim, flat ambient, hard shadow threshold | The common core of the toon models read (Xrd, UTS, Roystan) |
 | Outlines | Inverted hull per solid bucket, plus depth-only lines per View for creases and hard-edged silhouettes, never on ground | The hull gives colour and width; the lines close the hull's gaps; on ground every gentle brow became a line across the screen |

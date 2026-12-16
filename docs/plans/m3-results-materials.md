@@ -1,6 +1,6 @@
 # M3 results: materials and shading
 
-What slices 14 to 17 of [m3-slices-rendering.md](m3-slices-rendering.md) built, measured and changed from their plan. Split out of [m3-results-rendering.md](m3-results-rendering.md), which keeps slices 11 to 13, to keep each under the size limit; each slice's plan stays in the slices file.
+What slices 14 to 16 of [m3-slices-rendering.md](m3-slices-rendering.md) built, measured and changed from their plan. Split out of [m3-results-rendering.md](m3-results-rendering.md), which keeps slices 11 to 13, to keep each under the size limit; slice 17 is in [m3-results-foliage.md](m3-results-foliage.md). Each slice's plan stays in the slices file.
 
 ## 14. PBR materials
 

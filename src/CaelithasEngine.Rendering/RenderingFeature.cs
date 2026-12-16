@@ -49,6 +49,10 @@ public sealed record RenderingSettings
     /// <summary>How sharp and how far the sun's shadows draw. Defaults to <see cref="ShadowQuality.High"/>; the software renderer draws <see cref="ShadowQuality.Minimal"/> at most.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<ShadowQuality>))]
     public ShadowQuality Shadows { get; init; } = ShadowQuality.High;
+
+    /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>; changing it rebuilds the Views' pipelines once.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<Msaa>))]
+    public Msaa Msaa { get; init; }
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

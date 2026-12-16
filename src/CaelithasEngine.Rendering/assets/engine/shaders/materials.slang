@@ -15,7 +15,8 @@ struct MaterialRecord
     float metallic;
     float roughness;                  // perceptual
     float occlusion;                  // how far the occlusion texture darkens, 0 to 1
-    uint flags;                       // bits 0-1: alpha mode; bit 2: double-sided; bits 4-15: the height map's depth,
+    uint flags;                       // bits 0-1: alpha mode; bit 2: double-sided; bit 3: foliage, lit through from
+                                      // behind (shading.slang's transmission); bits 4-15: the height map's depth,
                                       // in 1/16384 texture repeats (0: no parallax); bits 16-31: alpha cutoff, unorm16
 };
 
@@ -23,6 +24,7 @@ static const uint MaterialRecordBytes = 64;
 static const uint NoTexture = 0xFFFF;
 static const uint AlphaModeBits = 0x3;
 static const uint DoubleSidedBit = 0x4;
+static const uint FoliageBit = 0x8;
 static const uint CutoffShift = 16;
 static const uint HeightScaleShift = 4;
 static const uint HeightScaleBits = 0xFFF;

@@ -261,6 +261,7 @@ float4 impostorFragment(CardOut input) : SV_Target
     s.occlusion = 1.0;
     s.threshold = 1.0;
     s.rim = 1.0;
+    s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = float3(0.0);
     // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
     float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));

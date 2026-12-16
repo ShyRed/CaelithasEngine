@@ -22,6 +22,10 @@ internal sealed unsafe partial class ViewPass
     private const float CasterSlopeBias = -1.5f;
 
     private readonly SunShadows _sun = new();
+    // Cascades 0 and 1 sway their casters with the wind, as the Views do; the cached far ones keep the rest pose, and
+    // their receivers look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
+    internal const int SwayingCascades = 2;
+
     private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
     private readonly VkPipeline[] _casterPipelines = new VkPipeline[4];
@@ -232,6 +236,11 @@ internal sealed unsafe partial class ViewPass
             Projection = camera.Projection,
             Depth = _sun.DepthRow(cascade),
             Origin = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
+
+            // The near cascades sway with the Views; the far ones keep the rest pose, so the wind never redraws them, and
+            // their receivers undo their own sway.
+            Wind = cascade < SwayingCascades ? WindIn(camera.Frame) : default,
+            WindTime = _windTime,
         };
     }
 
@@ -327,12 +336,8 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorCaster);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorLayout, 0, 1, &set, 0, null);
         var start = _bucketStarts[ImpostorBucket];
-        var push = new ImpostorPush
-        {
-            Draw = draw with { DrawMaterials = materials + (start * sizeof(uint)) },
-            Meshes = _rings[slot].Address + (ulong)_ringLayout.Rows,
-        };
-        table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(ImpostorPush), &push);
+        var push = draw with { DrawMaterials = materials + (start * sizeof(uint)) };
+        table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(DrawPush), &push);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
             (Brutal.ByteSize64)(count + (ImpostorBucket * sizeof(uint))), (int)cards, sizeof(DrawCommand));

@@ -105,6 +105,7 @@ internal sealed unsafe partial class ViewPass
             Visible = work + (ulong)_workLayout.Visible,
             Materials = _materials.Address,
             Dfg = _materials.Address,
+            Meshes = ring + (ulong)_ringLayout.Rows,
         };
     }
 
@@ -353,6 +354,11 @@ internal sealed unsafe partial class ViewPass
         var slices = meshes.Count;
         var scatterSlices = 0;
         _foliage = 0;
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            _foliage += meshes[i].Written.IsFoliage ? 1 : 0;
+        }
+
         foreach (var group in groups)
         {
             if (group.Uploaded)
@@ -402,6 +408,9 @@ internal sealed unsafe partial class ViewPass
         var visible = 0L;
         Array.Clear(_bucketCommands);
         var fallbackMaterial = _materials.RowOf(Material.Default);
+        var wind = _content.Wind;
+        var strength = wind.Strength;
+        var gusts = wind.GustShare;
         for (var r = 0; r < rowCount; r++)
         {
             var mesh = rows[r];
@@ -503,7 +512,7 @@ internal sealed unsafe partial class ViewPass
             _meshRows[r] = new MeshRow
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
-                Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere,
+                Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere, Wind = WindRow(source, strength, gusts),
             };
         }
 
@@ -552,6 +561,21 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
+    // A Foliage mesh's wind in its row: its response, its top, and the most this Frame's wind moves a vertex, which the
+    // cull grows its sphere by; nothing for a Static mesh.
+    [HotPath]
+    private static float4 WindRow(Mesh mesh, float strength, float gusts)
+    {
+        if (mesh.VertexKind != VertexKind.Foliage)
+        {
+            return default;
+        }
+
+        var response = FoliageWind.Response(mesh.WindStiffness);
+        var height = mesh.WindHeight;
+        return new float4(response, height, FoliageWind.Margin(strength, gusts, response, height), 0);
+    }
+
     // Each View's constants at its area's aspect, the groups' transforms, the mesh table, the slices and the commands.
     [HotPath]
     private void WriteRing(in Ring ring, int2 target, int rows, int slices, int commands)
@@ -580,6 +604,8 @@ internal sealed unsafe partial class ViewPass
                 Depth = new float4(camera.Projection.Z, 0, -1, 0),
                 Shadow = _receivers[v],
                 Materials = _materials.Address,
+                Wind = _wind[v],
+                WindTime = _windTime with { Y = camera.Projection.Y },
             };
             _cullViews[v] = new CullView(camera);
         }

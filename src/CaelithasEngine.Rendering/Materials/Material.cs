@@ -128,6 +128,13 @@ public sealed class Material
     /// <summary>Whether back faces draw too, lit with their normals flipped. False by default.</summary>
     public bool DoubleSided { get; init; }
 
+    /// <summary>
+    /// Whether it is thin foliage, such as leaves and grass blades: light from behind shines through it in its base
+    /// colour, as Unreal's Two Sided Foliage does, under every Shading Preset. False by default; leaves are usually
+    /// <see cref="DoubleSided"/> too.
+    /// </summary>
+    public bool Foliage { get; init; }
+
     /// <summary>sRGB base colour and linear alpha.</summary>
     public MaterialTexture BaseColorTexture { get; init; }
 

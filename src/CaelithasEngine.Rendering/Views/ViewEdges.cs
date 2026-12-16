@@ -23,7 +23,9 @@ internal sealed unsafe class ViewEdges : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet _set;
-    private readonly VkPipeline _pipeline;
+    private readonly VkFormat _sceneFormat;
+    private VkPipeline _pipeline;
+    private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
     private bool _disposed;
 
     public ViewEdges(GpuDevice gpu, CompiledShader shader, VkPipelineCache cache, VkFormat sceneFormat)
@@ -89,6 +91,7 @@ internal sealed unsafe class ViewEdges : IDisposable
             VkDescriptorSet set;
             GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
             _set = set;
+            _sceneFormat = sceneFormat;
             _pipeline = CreatePipeline(cache, sceneFormat);
         }
         catch
@@ -104,6 +107,20 @@ internal sealed unsafe class ViewEdges : IDisposable
         var info = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depth, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         var write = new VkWriteDescriptorSet { DstSet = _set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &info };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
+    }
+
+    // The Views' samples per pixel changed: the pipeline again for them. The device is idle.
+    public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
+    {
+        if (samples == _samples)
+        {
+            return;
+        }
+
+        _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _pipeline, null);
+        _pipeline = default;
+        _samples = samples;
+        _pipeline = CreatePipeline(cache, _sceneFormat);
     }
 
     public void Dispose()
@@ -126,24 +143,28 @@ internal sealed unsafe class ViewEdges : IDisposable
 
     // Between a View's last rendering scope and the next View's first: its depth and stencil to read-only, which lets
     // the shader sample depth while the stencil test reads the ground bit, the lines over its area, then both back to an
-    // attachment and the colour writes before whatever draws next. The stencil attachment is depthView, every aspect.
+    // attachment and the colour writes before whatever draws next. Without MSAA the stencil attachment is depthView,
+    // every aspect; with it, the multisampled depth (multisampled, not null), which stays an attachment, while depth is
+    // the image its scopes resolve into, written by the resolve in the colour output stage.
     [HotPath]
     public void Record(
-        VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, VkImageView depthView, int2 offset, int2 size, float near)
+        VkCommandBuffer commands, VkRenderingAttachmentInfo* color, int2 target, VkImage depth, VkImageView depthView, VkImageView multisampled, int2 offset, int2 size, float near)
     {
         ref var table = ref _device.PInvoke;
         var range = new VkImageSubresourceRange { AspectMask = ViewPass.DepthAspects, LevelCount = 1, LayerCount = 1 };
+        var resolved = !multisampled.IsNull();
         var written = new VkMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
+            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit
+                | VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
         };
         var toSampled = new VkImageMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             DstStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             DstAccessMask = VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.DepthStencilAttachmentReadBit,
             OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
@@ -158,10 +179,10 @@ internal sealed unsafe class ViewEdges : IDisposable
 
         var stencil = new VkRenderingAttachmentInfo
         {
-            ImageView = depthView,
-            ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
+            ImageView = resolved ? multisampled : depthView,
+            ImageLayout = resolved ? VkImageLayout.DepthStencilAttachmentOptimal : VkImageLayout.DepthStencilReadOnlyOptimal,
             LoadOp = VkAttachmentLoadOp.Load,
-            StoreOp = VkAttachmentStoreOp.None,
+            StoreOp = resolved ? VkAttachmentStoreOp.Store : VkAttachmentStoreOp.None,
         };
         var rendering = new VkRenderingInfo
         {
@@ -187,8 +208,8 @@ internal sealed unsafe class ViewEdges : IDisposable
         var toAttachment = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
-            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
             OldLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
             NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
             SrcQueueFamilyIndex = -1,
@@ -216,7 +237,7 @@ internal sealed unsafe class ViewEdges : IDisposable
             {
                 PolygonMode = VkPolygonMode.Fill, CullMode = VkCullModeFlags.None, FrontFace = VkFrontFace.CounterClockwise, LineWidth = 1,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
             var skipGround = new VkStencilOpState
             {
                 FailOp = VkStencilOp.Keep,

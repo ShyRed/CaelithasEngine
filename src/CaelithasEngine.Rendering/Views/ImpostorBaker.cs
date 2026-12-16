@@ -503,6 +503,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             AlphaCutoff = ImpostorAtlas.Threshold,
             Metallic = metallic,
             Roughness = roughness,
+            // Its leaves shine through as the mesh's do; the atlas does not tell leaf from bark, so its bark does too.
+            Foliage = Array.Exists(mesh.MaterialSlots, static material => material.Foliage),
         };
         impostor.State = ImpostorState.Uploading;
     }

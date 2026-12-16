@@ -7,6 +7,7 @@
 #include "materials.slang"
 #include "shadows.slang"
 #include "parallax.slang"
+#include "wind.slang"
 import shading;
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module (photoreal.slang,
@@ -17,6 +18,10 @@ extern struct ShadingModel : IShadingModel;
 static const uint KindStatic = 0;
 static const uint KindFoliage = 1;
 [[vk::constant_id(0)]] const uint Kind = KindStatic;
+
+// A cut-out's pipeline under MSAA (RenderingSettings.Msaa): the Views' samples per pixel, 2 or 4, which its coverage
+// covers a share of; 0 when it dithers instead.
+[[vk::constant_id(1)]] const uint Coverage = 0;
 
 // One View's draws of one pipeline bucket: vkCmdDrawIndexedIndirectCount over the bucket's run of the cull's compact
 // commands. Each instance comes from the visible list by gl_InstanceIndex, which starts at its command's
@@ -31,6 +36,7 @@ static const uint KindFoliage = 1;
     MaterialRecord* materials; // the material table by row; its first rows hold the DFG table
     float2* dfg;               // the material table's address too: the DFG table (brdf.slang)
     uint* drawMaterials;       // this bucket's run
+    MeshRow* meshes;           // the mesh table: a Foliage mesh's wind
 };
 
 // A packed vertex, 32 bytes (PackedVertex).
@@ -53,6 +59,7 @@ struct MeshOut
     float4 color : COLOR;                         // vertex colour times the instance's tint
     nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
+    float3 sway : SWAY;                           // a Foliage vertex's move in the wind, view axes; 0 for any other
 };
 
 float4 clipOf(float3 p)
@@ -75,6 +82,61 @@ float3 octahedral(uint packed)
     return normalize(v);
 }
 
+// A Foliage vertex moved by the View's Wind (wind.slang), in the mesh's axes: the wind turned from the frame's axes into
+// the instance's, its phase a hash of the instance, and its strength calmed to none as the instance shrinks on the
+// camera's screen towards its Impostor's switch, so the still Impostor takes over from a still mesh.
+float3 swayed(float3 local, float3 normal, float4 word, Instance instance, GroupView group, float4 q, float3 placed, uint slot)
+{
+    float3 wind = view->wind.xyz;
+    if (dot(wind, wind) <= 0.0)
+    {
+        return local;
+    }
+
+    MeshRow mesh = meshes[instance.mesh & IndexMask];
+    if (mesh.wind.x <= 0.0)
+    {
+        return local;
+    }
+
+    // Frame axes to the group's (the transpose of its turn; its scale drops out with the length) to the mesh's.
+    float3 inGroup = (group.row0.xyz * wind.x) + (group.row1.xyz * wind.y) + (group.row2.xyz * wind.z);
+    float3 inMesh = rotate(float4(-q.xyz, q.w), inGroup);
+    float across = length(inMesh.xz);
+    float calm = 1.0;
+    uint levels = mesh.info.y;
+    if (mesh.info.w != 0 && levels > 0)
+    {
+        // The cull's measure of the mesh on the first View's screen, its sphere's height from its centre (cull.slang's
+        // pick): full wind from twice the Impostor's switch, none from the top of the fade band into it.
+        float3 centre = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
+        precise float3 relative = (((group.high.xyz + placed) + centre) + group.low.xyz) - view->origin.xyz;
+        float onScreen = view->windTime.y * mesh.sphere.w * instance.scale * group.row0.w / max(length(relative), 1e-3);
+        calm = saturate(((onScreen / mesh.switchHeight[levels - 1]) - (1.0 + FadeBand)) / (1.0 - FadeBand));
+    }
+
+    WindDrive d;
+    d.direction = across > 0.0 ? float3(inMesh.x, 0.0, inMesh.z) / across : float3(0.0);
+    d.strength = length(wind) * (across / max(length(inMesh), 1e-12)) * calm;
+    d.gusts = view->wind.w;
+    d.time = view->windTime.x;
+    d.phase = windPhase(instance, slot);
+    d.response = mesh.wind.x;
+    d.height = mesh.wind.y;
+    return windDisplaced(local, normal, word, d);
+}
+
+// An instance's own wind phase in [0, 1): its position's hash, which a Scatter instance keeps wherever the camera is,
+// and its slot's, which tells apart MeshInstances, all at their own origin.
+float windPhase(Instance instance, uint slot)
+{
+    uint h = slot * 0x9E3779B1u;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    return frac(scatterRoll(instance) + (float(h >> 8) * (1.0 / 16777216.0)));
+}
+
 MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
 {
     Visible entry = visible[drawn];
@@ -83,12 +145,19 @@ MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
     float4 q = unpackRotation(instance.rotation);
     float3 placed = turn(group, instance.position);
     float3 local = input.position;
+    float3 rest = local;
     if ((instance.mesh & FlagScatter) != 0)
     {
         // A GPU Scatter instance widens as its neighbours thin out and sinks into the ground before the cull drops it.
         precise float3 root = (group.high.xyz + placed) + group.low.xyz;
         float2 shape = scatterShape(view->scatter, length(root), scatterRoll(instance));
         local *= float3(shape.x, shape.y, shape.x);
+        rest = local;
+    }
+
+    if (Kind == KindFoliage)
+    {
+        local = swayed(local, octahedral(input.normal), input.color, instance, group, q, placed, entry.instance);
     }
 
     float3 turned = turn(group, rotate(q, local * instance.scale));
@@ -105,6 +174,7 @@ MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
     output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
     output.material = drawMaterials[draw];
     output.fade = entry.group >> FadeShift;
+    output.sway = Kind == KindFoliage ? toView(turn(group, rotate(q, (local - rest) * instance.scale))) : float3(0.0);
     return output;
 }
 
@@ -233,6 +303,7 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
     s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
     s.threshold = Kind == KindStatic ? input.color.a : 1.0;
     s.rim = 1.0;
+    s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb * view->sky.w;
     return s;
 }
@@ -240,7 +311,7 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
 float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 baseColor)
 {
     SurfaceData s = surfaceOf(m, input, c, f, baseColor);
-    return lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, input.viewPosition, f.n), dfg) + s.emitted;
+    return lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, input.viewPosition, input.sway, f.n), dfg) + s.emitted;
 }
 
 // A solid surface outside any fade: no discard and no depth written, parallax or not, so the GPU keeps its early depth
@@ -294,21 +365,45 @@ float ditherAt(float2 pixel)
     return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 }
 
-// A cut-out: coverage from alpha against the cutoff, sharpened to one pixel's width (Castaño 2010), then dithered.
+// Under MSAA, a cut-out's coverage as a mask of the pixel's Coverage samples: their dithered share, a run of them
+// turned by the fragment's depth, so two cards over one pixel tend to cover different samples. Alpha-to-coverage, done
+// by hand: the hardware's would store the coverage as alpha, which the sky reads as a surface's share of the pixel.
+uint coverageMask(float coverage, float4 position)
+{
+    uint k = min(uint((coverage * float(Coverage)) + ditherAt(position.xy)), Coverage);
+    uint run = (1u << k) - 1u;
+    uint shift = ((asuint(position.z) * 0x9E3779B1u) >> 16) & (Coverage - 1u);
+    return ((run << shift) | (run >> (Coverage - shift))) & ((1u << Coverage) - 1u);
+}
+
+struct MaskedOut
+{
+    float4 color : SV_Target;
+    uint mask : SV_Coverage;
+};
+
+// A cut-out: coverage from alpha against the cutoff, sharpened to one pixel's width (Castaño 2010), then dithered, or
+// under MSAA that share of the pixel's samples (Golus 2017). A Detail Level fade still dithers the whole pixel, so the
+// two levels' pixels stay complementary.
 [shader("fragment")]
-float4 meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
+MaskedOut meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
     TangentFrame f = frameOf(input, front);
     Coords c = parallaxOf(m, input, coordsOf(m, input), f);
     float4 baseColor = baseColorOf(m, input, c);
     float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
-    if (coverage <= ditherAt(input.position.xy) || !keeps(uint2(input.position.xy), input.fade))
+    uint mask = Coverage > 1 ? coverageMask(coverage, input.position) : 0xFFFFFFFFu;
+    bool dithered = Coverage <= 1 && coverage <= ditherAt(input.position.xy);
+    if (dithered || mask == 0 || !keeps(uint2(input.position.xy), input.fade))
     {
         discard;
     }
 
-    return stored(shade(m, input, c, f, baseColor.rgb));
+    MaskedOut o;
+    o.color = stored(shade(m, input, c, f, baseColor.rgb));
+    o.mask = mask;
+    return o;
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's own fragment shader tests it, so its

@@ -16,6 +16,7 @@ struct SurfaceData
     float occlusion;
     float threshold;              // Anime's shadow threshold: 1 neutral, 0 always in shade (a Static vertex's alpha)
     float rim;                    // Anime's rim light: 1 for objects, 0 for ground (grazing everywhere)
+    float3 transmission;          // the light a thin foliage surface passes from behind, linear; 0 for anything else
     float3 emitted;               // in Scene Target units
 };
 
@@ -40,10 +41,37 @@ interface IShadingModel
 
     // The light's visibility as the model wants it: Photoreal keeps it, a toon model thresholds it.
     static float shadow(float visibility, SurfaceData s);
+
+    // Light from the directional light that a thin foliage surface passes through from behind, by s.transmission.
+    static float3 transmitted(SurfaceData s, LightSample light);
 };
 
-// A surface lit by model M: the directional light at visibility (1 lit, 0 in shadow), through M's shadow, plus the
-// flat ambient, light.rgb times light.w; emission is not added. Every lit draw (mesh, Impostor, terrain) goes through
+// How much of the light behind a thin leaf comes through towards the eye, 0 to 1 (Unreal's Two Sided Foliage): a
+// wrapped diffuse term on the far side's normal, times a forward-scattering GGX lobe around the light's direction,
+// scaled to 1 at its peak and floored for light from the side. docs/research/foliage-shading-and-wind.md.
+static const float FoliageWrap = 0.5;
+static const float FoliageScatterA2 = 0.36;     // GGX alpha squared, as Unreal's
+static const float FoliageScatterFloor = 0.25;
+
+float foliageTransmission(SurfaceData s, float3 toLight)
+{
+    float back = saturate((FoliageWrap - dot(s.normal, toLight)) / ((1.0 + FoliageWrap) * (1.0 + FoliageWrap)));
+    float through = saturate(-dot(s.toEye, toLight));
+    float denominator = (through * through * (FoliageScatterA2 - 1.0)) + 1.0;
+    float lobe = (FoliageScatterA2 * FoliageScatterA2) / (denominator * denominator);
+    return back * lerp(FoliageScatterFloor, 1.0, lobe);
+}
+
+// A foliage material's transmission colour from its diffuse colour: as bright as it, less where reflection and
+// transmission would together pass more than the light (luminance 1).
+float3 foliageColor(float3 diffuseColor)
+{
+    float luminance = dot(diffuseColor, float3(0.2126, 0.7152, 0.0722));
+    return diffuseColor * min(1.0, (1.0 - luminance) / max(luminance, 1e-4));
+}
+
+// A surface lit by model M: the directional light at visibility (1 lit, 0 in shadow), through M's shadow, what a foliage
+// surface passes from behind, plus the flat ambient, light.rgb times light.w; emission is not added. Every lit draw (mesh, Impostor, terrain) goes through
 // here, so shadows and sky ambient change in one place.
 float3 lightSurface<M : IShadingModel>(SurfaceData s, float3 toLight, float4 light, float visibility, float2* dfg)
 {
@@ -51,5 +79,5 @@ float3 lightSurface<M : IShadingModel>(SurfaceData s, float3 toLight, float4 lig
     sample.toLight = toLight;
     sample.color = light.rgb;
     sample.visibility = M.shadow(visibility, s);
-    return M.shade(s, sample, dfg) + M.ambient(s, light.rgb * light.w, dfg);
+    return M.shade(s, sample, dfg) + M.transmitted(s, sample) + M.ambient(s, light.rgb * light.w, dfg);
 }

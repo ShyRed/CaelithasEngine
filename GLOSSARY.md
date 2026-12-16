@@ -282,7 +282,7 @@ A named art style that decides how lit surfaces look, such as Photoreal or Anime
 _Avoid_: style, look, shader set
 
 **Shading Model**:
-The Slang struct a Shading Preset's module exports as `ShadingModel`, implementing `IShadingModel` (`shade`, `ambient`, `shadow`); the Views pass's shader is linked with it.
+The Slang struct a Shading Preset's module exports as `ShadingModel`, implementing `IShadingModel` (`shade`, `ambient`, `shadow`, `transmitted`); the Views pass's shader is linked with it.
 _Avoid_: lighting model, BRDF (that is Photoreal's part of it), shader variant
 
 **Outline**:
@@ -298,12 +298,16 @@ How many Shadow Cascades draw, their map size, reach and filter, and which Detai
 _Avoid_: shadow preset (presets are Shading Presets), shadow detail
 
 **Material**:
-A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode and sidedness. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
+A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode, sidedness and whether it is thin foliage that passes light from behind. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
 _Avoid_: shader, surface (a Surface is a body's ground), material instance
 
 **Parallax**:
 Short for parallax occlusion mapping: a Material's height map moves its other textures' coordinates to where the eye ray meets the height, near the eye only, with no depth written, so silhouettes, shadows and the Hi-Z pyramid keep the flat surface. Never on foliage.
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
+
+**Wind**:
+The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the near Shadow Cascades, and calms a mesh to still before its Impostor takes over.
+_Avoid_: breeze, wind field (there is one wind, not a field), wind zone
 
 **Vertex Kind**:
 What a mesh's vertices carry beyond position, normal, tangent and texture coordinates, which picks its pipeline: Static (a colour) or Foliage (a wind word).
@@ -321,7 +325,7 @@ _Avoid_: frame graph
 What a Render Graph compiles to: the pass order, culled passes, barriers and target lifetimes. Frames walk it; it is rebuilt only when the graph changes.
 
 **Scene Target**:
-The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World.
+The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World. Under an Atmosphere its alpha is the share of each pixel a surface covers, which the sky fills the rest of.
 
 **Exposure**:
 The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.

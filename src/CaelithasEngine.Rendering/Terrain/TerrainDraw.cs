@@ -48,7 +48,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // Per preset: the stand-in colours, then the textured ground.
     private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 2];
-    private readonly VkPipeline _wire;
+    private readonly VkFormat _sceneFormat;
+    private readonly VkFormat _depthFormat;
+    private VkPipeline _wire;
+    private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -117,17 +120,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         VkPipelineLayout layout;
         GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
-        for (var preset = 0; preset < _modules.Length; preset++)
-        {
-            _pipelines[preset * 2] = CreatePipeline(cache, _modules[preset], sceneFormat, depthFormat, "terrainFragment\0"u8, wire: false);
-            _pipelines[(preset * 2) + 1] = CreatePipeline(cache, _modules[preset], sceneFormat, depthFormat, "texturedFragment\0"u8, wire: false);
-        }
-
+        _sceneFormat = sceneFormat;
+        _depthFormat = depthFormat;
+        CreateDrawPipelines(cache);
         _caster = CreateCaster(cache);
-        if ((gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
-        {
-            _wire = CreatePipeline(cache, _modules[0], sceneFormat, depthFormat, "wireFragment\0"u8, wire: true);
-        }
 
         var indices = GridIndices();
         IndexCount = indices.Length;
@@ -467,16 +463,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         _gpu.Allocator.DestroyBuffer(_indices, _indexMemory);
         ref var table = ref _device.PInvoke;
-        if (!_wire.IsNull())
-        {
-            table.vkDestroyPipeline.Invoke(_device.Handle, _wire, null);
-        }
-
-        foreach (var pipeline in _pipelines)
-        {
-            table.vkDestroyPipeline.Invoke(_device.Handle, pipeline, null);
-        }
-
+        DestroyDrawPipelines();
         table.vkDestroyPipeline.Invoke(_device.Handle, _caster, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
@@ -689,6 +676,50 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
+    // The Views pass's samples per pixel changed (RenderingSettings.Msaa): the draw pipelines again for them. The caller
+    // waited for the device to go idle.
+    public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
+    {
+        if (samples == _samples)
+        {
+            return;
+        }
+
+        DestroyDrawPipelines();
+        _samples = samples;
+        CreateDrawPipelines(cache);
+    }
+
+    private void CreateDrawPipelines(VkPipelineCache cache)
+    {
+        for (var preset = 0; preset < _modules.Length; preset++)
+        {
+            _pipelines[preset * 2] = CreatePipeline(cache, _modules[preset], _sceneFormat, _depthFormat, "terrainFragment\0"u8, wire: false);
+            _pipelines[(preset * 2) + 1] = CreatePipeline(cache, _modules[preset], _sceneFormat, _depthFormat, "texturedFragment\0"u8, wire: false);
+        }
+
+        if ((_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
+        {
+            _wire = CreatePipeline(cache, _modules[0], _sceneFormat, _depthFormat, "wireFragment\0"u8, wire: true);
+        }
+    }
+
+    private void DestroyDrawPipelines()
+    {
+        ref var table = ref _device.PInvoke;
+        if (!_wire.IsNull())
+        {
+            table.vkDestroyPipeline.Invoke(_device.Handle, _wire, null);
+            _wire = default;
+        }
+
+        for (var i = 0; i < _pipelines.Length; i++)
+        {
+            table.vkDestroyPipeline.Invoke(_device.Handle, _pipelines[i], null);
+            _pipelines[i] = default;
+        }
+    }
+
     private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, VkFormat sceneFormat, VkFormat depthFormat, ReadOnlySpan<byte> fragmentName, bool wire)
     {
         fixed (byte* vertex = "terrainVertex\0"u8)
@@ -712,7 +743,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 DepthBiasSlopeFactor = wire ? 1f : 0f,
                 LineWidth = 1,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
             // The fill sets the ground bit where it wins, so the Anime lines skip it (ViewPass.GroundStencil).
             var stencil = (RenderTargets.AspectOf(depthFormat) & VkImageAspectFlags.StencilBit) != 0;
             var depthState = new VkPipelineDepthStencilStateCreateInfo

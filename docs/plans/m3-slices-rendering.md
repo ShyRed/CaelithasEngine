@@ -1,6 +1,6 @@
 # M3 slices: GPU-driven rendering and materials
 
-Status: 11 to 16 done; 17 planned · Slices 11 to 17 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 18 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 11 to 17 done · Slices 11 to 17 of the [M3 plan](m3-procedural-core.md). Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 18 to 23 in [m3-slices-forest.md](m3-slices-forest.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 All of them live in `Rendering` and its shaders, add to `CaelithasEngine.Rendering.Tests`, keep a steady Frame allocation-free, and run their GPU tests under synchronization validation in the nightly on lavapipe. Each measures its passes on the local GPU at 2560 × 1440 and 1920 × 1080 and records them in its note.
 
@@ -105,3 +105,5 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 - Measured: wind displacement is continuous in time and bounded by the stiffness weights (a CPU mirror property); a golden with wind frozen at a fixed time; foliage cost per pixel.
 - Depends on 7 and 14.
 - Research first: MSAA against the render graph's targets and the exposure histogram (resolve before counting); the cost of 4× MSAA with dense foliage on the local GPU.
+
+**Result:** built; what it measured and how it deviated are in [m3-results-foliage.md](m3-results-foliage.md#17-foliage-rendering).

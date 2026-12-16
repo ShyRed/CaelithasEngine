@@ -112,6 +112,9 @@ jobs:
         if: always()
         run: |
           grep -hoE "[^>]*(start-up probe: |over [0-9]+ points|twin mismatches|per 2\^20 samples)[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the MSAA path the foliage goldens took
+        if: always()
+        run: grep -ho "[^>]*MSAA [0-9]x, depth resolves to the [a-z0-9 ]*" artifacts/TestResults/*.trx || true
       # The sample's screenshots in each Skin and of the morning, for a person to look at, pass or fail.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

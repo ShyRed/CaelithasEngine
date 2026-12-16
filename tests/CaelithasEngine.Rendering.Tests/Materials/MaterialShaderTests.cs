@@ -20,7 +20,7 @@ public sealed partial class MaterialShaderTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     [Fact]
-    public void The_material_record_and_the_brdf_constants_match_their_slang_twins_field_for_field()
+    public void The_material_record_and_the_brdf_wind_and_shadow_constants_match_their_slang_twins_field_for_field()
     {
         var materials = Read("engine/shaders/materials.slang");
         var body = Record().Match(materials);
@@ -47,6 +47,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(MaterialRecord.NoTexture, Convert.ToUInt32(constants["NoTexture"], 16));
         Assert.Equal(MaterialRecord.AlphaModeBits, Convert.ToUInt32(constants["AlphaModeBits"], 16));
         Assert.Equal(MaterialRecord.DoubleSidedBit, Convert.ToUInt32(constants["DoubleSidedBit"], 16));
+        Assert.Equal(MaterialRecord.FoliageBit, Convert.ToUInt32(constants["FoliageBit"], 16));
         Assert.Equal(MaterialRecord.CutoffShift, int.Parse(constants["CutoffShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleShift, int.Parse(constants["HeightScaleShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleBits, Convert.ToUInt32(constants["HeightScaleBits"], 16));
@@ -57,6 +58,23 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(Brdf.SpecularAaThreshold, float.Parse(constants["SpecularAaThreshold"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.MinNoV, float.Parse(constants["MinNoV"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.DfgSize, int.Parse(constants["DfgSize"], CultureInfo.InvariantCulture));
+
+        // FoliageWind mirrors wind.slang, and the cascades that sway are shadows.slang's.
+        var wind = Constants(Read("engine/shaders/wind.slang")).Concat(Constants(Read("engine/shaders/shadows.slang"))).ToDictionary();
+        float Float(string name) => float.Parse(wind[name], CultureInfo.InvariantCulture);
+        Assert.Equal(FoliageWind.Period, Float("WindPeriod"));
+        Assert.Equal(FoliageWind.MainBend, Float("WindMainBend"));
+        Assert.Equal(FoliageWind.MaxLean, Float("WindMaxLean"));
+        Assert.Equal(FoliageWind.BranchSway, Float("WindBranchSway"));
+        Assert.Equal(FoliageWind.Flutter, Float("WindFlutter"));
+        Assert.Equal(FoliageWind.GustA, Float("WindGustA"));
+        Assert.Equal(FoliageWind.GustB, Float("WindGustB"));
+        Assert.Equal(FoliageWind.Trunk, Float("WindTrunk"));
+        Assert.Equal(FoliageWind.BranchBig, Float("WindBranchBig"));
+        Assert.Equal(FoliageWind.BranchSmall, Float("WindBranchSmall"));
+        Assert.Equal(FoliageWind.Bob, Float("WindBob"));
+        Assert.Equal(FoliageWind.Leaf, Float("WindLeaf"));
+        Assert.Equal(ViewPass.SwayingCascades, int.Parse(wind["SwayingCascades"], CultureInfo.InvariantCulture));
     }
 
     // Every Shading Preset's model links into mesh.slang, so each preset's pipelines can be built.
@@ -78,8 +96,8 @@ public sealed partial class MaterialShaderTests : IDisposable
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
         // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
-        // for both entry points; ViewPass.DrawPush, per preset: seven device addresses,
-        // and the Impostor's the same and the mesh table; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
+        // for both entry points; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
+        // Impostor's the same; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
         Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[2].Layout.PushConstantBytes);
@@ -88,7 +106,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(32, shaders[5].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
         Assert.Equal(ShadingPreset.All.Length * 3, shaders.Count - 7);
-        Assert.All(shaders.Skip(7).Take(ShadingPreset.All.Length), shader => Assert.Equal(56, shader.Layout.PushConstantBytes));
+        Assert.All(shaders.Skip(7).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
         Assert.All(shaders.Skip(7 + ShadingPreset.All.Length).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
         Assert.All(shaders.Skip(7 + (ShadingPreset.All.Length * 2)), shader => Assert.Equal(128, shader.Layout.PushConstantBytes));
     }

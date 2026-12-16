@@ -19,6 +19,9 @@ static const float AnimeSpecularWhite = 0.9;
 // by SurfaceData.rim, so ground, seen at grazing angles throughout, takes none.
 static const float AnimeRimStart = 0.7;
 static const float AnimeRimStrength = 0.35;
+// A leaf lit from behind: a flat tone of its transmission colour, this bright, where the light's term passes the edge.
+static const float AnimeTransmit = 0.35;
+static const float AnimeTransmitEdge = 0.133;
 // A metal's base colour darkens its tones by this much, so its highlight carries it.
 static const float AnimeMetalDarken = 0.4;
 
@@ -64,6 +67,13 @@ struct Anime : IShadingModel
     static float shadow(float visibility, SurfaceData s)
     {
         return smoothstep(0.4, 0.6, visibility);
+    }
+
+    // Light through a leaf as one flat tone: on where Photoreal's term passes a fifth of its peak.
+    static float3 transmitted(SurfaceData s, LightSample light)
+    {
+        float through = featheredStep(AnimeTransmitEdge, AnimeFeather, foliageTransmission(s, light.toLight)) * light.visibility;
+        return s.transmission * (AnimeTransmit * through) * light.color;
     }
 };
 

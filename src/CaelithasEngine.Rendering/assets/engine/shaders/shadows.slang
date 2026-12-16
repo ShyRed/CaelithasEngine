@@ -89,11 +89,15 @@ float cascadeLight(ShadowConstants s, uint cascade, float3 p, float3 normal)
     return sum * (1.0 / 144.0);
 }
 
+// The cascades whose casters sway in the wind (ViewPass.SwayingCascades); the rest keep their casters' rest pose.
+static const uint SwayingCascades = 2;
+
 // The sun's light reaching a point in the View's axes, camera-relative, with its surface's geometric normal: 1 lit,
 // 0 in shadow. The first cascade whose box holds the point gives it; across that box's outer band it blends into the
 // next, or into lit where the next does not hold it, so the choice never shows as a seam. Past the last cascade, or
-// with no shadows, everything is lit.
-float sunLight(ShadowConstants s, float3 p, float3 normal)
+// with no shadows, everything is lit. A swaying Foliage point gives its move in the wind too: a cascade whose casters
+// keep the rest pose looks the point up where it rests, so its shadow sways with it instead of flickering over it.
+float sunLight(ShadowConstants s, float3 p, float3 sway, float3 normal)
 {
     uint count = uint(s.params.x);
     for (uint c = 0; c < count; c++)
@@ -104,7 +108,7 @@ float sunLight(ShadowConstants s, float3 p, float3 normal)
             continue;
         }
 
-        float light = cascadeLight(s, c, p, normal);
+        float light = cascadeLight(s, c, c < SwayingCascades ? p : p - sway, normal);
         float blend = saturate((edge - (1.0 - ShadowBand)) / ShadowBand);
         if (blend > 0.0)
         {
@@ -112,7 +116,7 @@ float sunLight(ShadowConstants s, float3 p, float3 normal)
             float nextEdge;
             if (c + 1 < count && insideCascade(s.cascades[c + 1], inCascade(s.cascades[c + 1], p), nextEdge))
             {
-                next = cascadeLight(s, c + 1, p, normal);
+                next = cascadeLight(s, c + 1, c + 1 < SwayingCascades ? p : p - sway, normal);
             }
 
             light = lerp(light, next, blend);
@@ -122,4 +126,10 @@ float sunLight(ShadowConstants s, float3 p, float3 normal)
     }
 
     return 1.0;
+}
+
+// A point that does not sway.
+float sunLight(ShadowConstants s, float3 p, float3 normal)
+{
+    return sunLight(s, p, float3(0.0), normal);
 }
