@@ -65,12 +65,14 @@ public sealed class FoliageTests : IDisposable
         renderer.AddAtmosphere(earth, new UniversePosition(frame, new double3(0, -earth.GroundRadius, 0)));
         var sky = Shoot(host, folder, "foliage-msaa-sky");
 
+        // Every golden is checked, so one run saves every screenshot that misses.
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
-        Goldens.AssertMatches(still, driver, "foliage-still");
-        Goldens.AssertMatches(windy, driver, "foliage-wind");
-        Goldens.AssertMatches(msaa, driver, "foliage-msaa");
-        Goldens.AssertMatches(anime, driver, "foliage-anime");
-        Goldens.AssertMatches(sky, driver, "foliage-msaa-sky");
+        Assert.Multiple(
+            () => Goldens.AssertMatches(still, driver, "foliage-still"),
+            () => Goldens.AssertMatches(windy, driver, "foliage-wind"),
+            () => Goldens.AssertMatches(msaa, driver, "foliage-msaa"),
+            () => Goldens.AssertMatches(anime, driver, "foliage-anime"),
+            () => Goldens.AssertMatches(sky, driver, "foliage-msaa-sky"));
 
         // The Impostor's bake allocates on its workers; it waits for this mesh's first use.
         renderer.ViewPass.WindSeconds = null;
