@@ -12,7 +12,7 @@ How the Views pass culls, picks Detail Levels and hides what is behind other geo
 | Pyramid | `R32_SFLOAT`, **MIN** reduction, levels halve rounding up | Reversed Z puts the farthest depth lowest; odd sizes stay exact |
 | Build | 4 clamped integer loads per texel, one dispatch per level | Each View's area is clamped, so a build never reads another View's depth; no min-max sampler feature needed |
 | Foliage | Culled against a second pyramid, never feeds one | Alpha-tested depth occludes falsely |
-| Terrain | Its Nodes take the same two phases in `terrain-cull.slang`, with the same sphere test (`hiz-test.slang`), and feed both pyramids ([terrain-rendering.md](terrain-rendering.md#culling)) | Ground is the largest occluder; one test for both keeps them conservative alike |
+| Terrain | Its Nodes take the same two phases in `terrain-cull.slang`, with the same sphere test (`hiz-test.slang`), and feed both pyramids ([terrain-culling.md](terrain-culling.md)) | Ground is the largest occluder; one test for both keeps them conservative alike |
 | Detail Levels | Screen size with a stateless **Fade Band** | No pop, no timer, no hysteresis state |
 
 ## Records and phases

@@ -19,7 +19,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
-| [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, culling Nodes on the CPU and against Hi-Z, the Ground Camera |
+| [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, the Ground Camera |
+| [design/terrain-culling.md](design/terrain-culling.md) | Which selected terrain Nodes each View draws: frustum and horizon on the CPU, two Hi-Z phases on the GPU (split out of terrain-rendering.md) |
 | [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, the one-side floor balancing needs, the finest level under the camera, the contact level, counts and pops |
 | [design/terrain-materials.md](design/terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting (split out of terrain-rendering.md) |
 | [design/terrain-streaming.md](design/terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |

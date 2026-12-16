@@ -2,7 +2,7 @@
 
 Status: built in M2 slice 15 (one shared grid mesh, the Tile Pool, the morph, the Ground Camera, the wireframe Debug View), M3 slice 13 (GPU Node culling with Hi-Z), M3 slice 16 (materials, in [terrain-materials.md](terrain-materials.md)) and measured error after slice 23's review ([terrain-detail.md](terrain-detail.md)); water and the move onto the shared staging ring come later · Package: `CaelithasEngine.Rendering` (`Renderer.AddTerrain`, `TerrainInstance`, `TerrainOptions`, `TerrainStats`, `GroundCamera`; internal `TerrainStreamer`, `TilePool`, `TerrainDraw`, `TerrainMorph`, `TerrainEye`)
 
-How a terrain Surface reaches the screen: which Nodes each View draws and culls, and how neighbouring Detail Levels meet without cracks or pops. How near a Node must be to split is in [terrain-detail.md](terrain-detail.md). Streaming into the Tile Pool and eviction are in [terrain-streaming.md](terrain-streaming.md), heights and Surface Chunk building in [terrain.md](terrain.md), the cube-sphere and selection in [universe-surfaces.md](universe-surfaces.md), camera-relative transforms and depth in [views-and-depth.md](views-and-depth.md), the instance cull in [gpu-culling.md](gpu-culling.md). Research: [terrain-rendering.md](../research/terrain-rendering.md), [terrain-culling.md](../research/terrain-culling.md).
+How a terrain Surface reaches the screen: how each View draws its Nodes, and how neighbouring Detail Levels meet without cracks or pops. How near a Node must be to split is in [terrain-detail.md](terrain-detail.md). Streaming into the Tile Pool and eviction are in [terrain-streaming.md](terrain-streaming.md), heights and Surface Chunk building in [terrain.md](terrain.md), the cube-sphere and selection in [universe-surfaces.md](universe-surfaces.md), camera-relative transforms and depth in [views-and-depth.md](views-and-depth.md), culling Nodes in [terrain-culling.md](terrain-culling.md), the instance cull in [gpu-culling.md](gpu-culling.md). Research: [terrain-rendering.md](../research/terrain-rendering.md), [terrain-culling.md](../research/terrain-culling.md).
 
 ## Decisions at a glance
 
@@ -14,7 +14,6 @@ How a terrain Surface reaches the screen: which Nodes each View draws and culls,
 | Morph | 3D, towards the midpoint of the two even neighbours, over the last 25 % of the range, ending 1 % early; normals morph with the same factor | CDLOD's scheme on a sphere; the early end makes the coarse grid exact before the switch |
 | Edges | Odd vertices facing a coarser Node snap fully, those facing finer Nodes stay | Shared edges match whatever the two morph factors are |
 | Skirts | Each edge hangs one vertex spacing (`DetailView.Spacing`) down, not the level's error | Hides the sub-pixel gaps at T-junctions, where a finer Node's snapped vertex meets a coarser Node's edge |
-| Culling | Selection stays on the CPU, which keeps Nodes in the frustum and above the horizon in double; the GPU culls those against the Hi-Z pyramid in two phases and draws them indirectly | The horizon test needs double near the ground; occlusion needs the pyramid; terrain then occludes terrain and instances |
 | Bounds | The box of a Surface Chunk's points, as a sphere, widened by the skirt's depth | Every vertex the shader draws, morphed or on a skirt, lies inside |
 | Streaming | [terrain-streaming.md](terrain-streaming.md): the streamer gates splits on residency, integrates 8 Surface Chunks a Frame, evicts by priority and coarsens under a full pool | |
 
@@ -40,19 +39,6 @@ Positions come first. `terrain.slang`'s `relativeOf` (mirrored by `TerrainPositi
 
 The far end of the morph band is the coarser level's switch distance, so merging never pops. Splitting may: where a level's reach is its one-side floor, a Node splits while its far vertices are still morphing, a pop of at most the coarser level's error at 3/4 of its range ([terrain-detail.md](terrain-detail.md#node-counts-and-pops)). The morph alone also pops where a coarser Node meets nothing coarser: the sphere's far side and the horizon. There the Atmosphere's Aerial Perspective covers the ground (not measured yet). The gate pops too: a Node whose children arrive after its range was reached, or one held whole out of view that turns into view, splits to full detail in one Frame once its children are resident. Streaming fast enough keeps that rare; it is not morphed. Until [ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md), Chunks stored floats relative to each Node's Origin, and neighbours drew a shared point up to |v| 2^-24 apart per Node (0.5 mm measured at level 8).
 
-## Culling
-
-Per View, `TerrainStreamer.Select` keeps the selected Nodes that are resident, in the frustum (`TerrainEye.InFrustum`) and above the horizon (`TerrainEye.BelowHorizon`), all in double. The horizon is one opaque ball per body at the lowest ground any root admits, which is strictly conservative, unlike Cesium's per-tile occluder, which a lower valley in between can break ([research §2](../research/terrain-culling.md#2-terrain-below-the-occluder)). Its test stays on the CPU: 2 m above the ground, `|C|² − 1` is about 5 float ulps.
-
-`TerrainDraw` then writes each kept Node's record and a `NodeCull` beside it: its sphere in the View's axes, widened by 1e-6 of its distance for the float rounding; its visibility bit; and its batch, one per View and terrain. `terrain-cull.slang` runs the instance cull's two phases ([gpu-culling.md](gpu-culling.md#pass-order)) on them:
-
-1. Early, for every View in one dispatch before the first rendering scope: a Node whose bit last Frame's late phase set is copied into its batch's early run and counted in the batch's early command. It is drawn with the View's early instances, so it feeds pyramid 1.
-2. Late, per View after pyramid 1: every Node is tested against the pyramid (`hiz-test.slang`, shared with `cull.slang`), its bit rewritten, and those visible now and not drawn early are drawn after the late instances, so they feed the foliage's pyramid.
-
-Each batch draws with one `vkCmdDrawIndexedIndirectCount` per phase, counted by its own instance count; the vertex shader reads the visible records by instance, as it read the ring before, and did not change. The bits are one per View, terrain and Tile Pool slot, kept across Frames; a slot reused by another Node, or a buffer grown and cleared, costs one Frame's occlusion test, never a wrong pixel. A View with Nodes builds a pyramid even without instances. After the last View the commands are copied back, so `TerrainStats.Occluded` counts the Nodes the pyramids hid, two Frames late. The wireframe Debug View draws both phases' lines after the late fill, which would otherwise cover the early lines.
-
-Selection itself still covers the whole sphere ([universe-surfaces.md](universe-surfaces.md#selection)); out of view, the gate keeps Nodes whole instead. The drawn surface can dip below its vertices onto the occluder ball: a level-0 facet sags up to 1.5e-4 of the radius, about 1 km on an Earth-sized body, which stays within the pixel error ([research §2](../research/terrain-culling.md#2-terrain-below-the-occluder)).
-
 ## Ground Camera
 
 `GroundCamera` places a `Camera` at `EyeHeight` above `ISurface.Sample` along a direction from the body's centre, looking along `Heading` pitched by `Pitch`. `Walk` moves along the great circle of the heading by the reference sphere's arc, so walking back returns to the start; `Turn` turns left about the local up. No physics: it follows the sampled ground exactly.
@@ -67,12 +53,11 @@ Selection itself still covers the whole sphere ([universe-surfaces.md](universe-
 
 ## Costs
 
-The terrain's GPU time is the Views pass with it less without it, over settled Frames on the ground, on an RTX 5090. M2 measured 0.067 ms at 1080p with the defaults (259 Nodes at 11.7 px) and 0.24 ms at 2160p and 8 px (950 Nodes), with 16-byte samples; the 24-byte encoding costs about 25 % more. The GPU Node cull (slice 13) adds one dispatch a Frame and one per View with terrain: 0.125–0.177 ms against 0.109–0.170 ms before it, on a GPU at reduced clocks. `NoContraction` costs nothing measurable. Measured error: see [terrain-detail.md](terrain-detail.md#gpu). A steady Frame allocates nothing. Integration encodes each Surface Chunk on the main thread in `TilePool.Write`: 14.7 µs per chunk at best in Release, so 8 chunks take about 0.12 ms of the 1 ms integration budget. Generation is the bottleneck on the way down: two below-normal threads build about 580 Surface Chunks a second in Release ([terrain.md](terrain.md#costs)), so settling a thousand Nodes after a teleport takes about 2 s.
+The terrain's GPU time is the Views pass with it less without it, over settled Frames on the ground, on an RTX 5090. M2 measured 0.067 ms at 1080p with the defaults (259 Nodes at 11.7 px) and 0.24 ms at 2160p and 8 px (950 Nodes), with 16-byte samples; the 24-byte encoding costs about 25 % more. The GPU Node cull's cost is in [terrain-culling.md](terrain-culling.md#costs). `NoContraction` costs nothing measurable. Measured error: see [terrain-detail.md](terrain-detail.md#gpu). A steady Frame allocates nothing. Integration encodes each Surface Chunk on the main thread in `TilePool.Write`: 14.7 µs per chunk at best in Release, so 8 chunks take about 0.12 ms of the 1 ms integration budget. Generation is the bottleneck on the way down: two below-normal threads build about 580 Surface Chunks a second in Release ([terrain.md](terrain.md#costs)), so settling a thousand Nodes after a teleport takes about 2 s.
 
 ## Tests
 
 - Streaming and eviction: [terrain-streaming.md](terrain-streaming.md#tests).
-- CPU, through `TerrainStreamer.BoundsOf` and `TerrainEye`: from random eyes, every vertex of the nearest and of random selected Nodes, unmorphed, morphed and on skirts, lies inside its Node's bounds and the sphere sent to the GPU, and none of a culled Node's vertices is in the frustum with a clear line past the ground; 12 eyes in the PR suite, 200 `Slow` (CsCheck). The GPU's Hi-Z test is the instance cull's ([gpu-culling.md](gpu-culling.md#tests)).
 - CPU, through the shader's mirror: every vertex two Nodes share is drawn with the same bits by both, morphed, and every snapped odd vertex lies within 2e-6 of its distance of the coarser edge; one pinned camera in the PR suite, 200 random ones `Slow` (CsCheck).
 - Ground textures: [terrain-materials.md](terrain-materials.md#tests).
 - CPU: walking keeps the eye at its height above the sampled ground, looking along the heading, and walking back returns (CsCheck).
@@ -82,5 +67,3 @@ The terrain's GPU time is the Views pass with it less without it, over settled F
 
 - A terrain's `Centre` frame's axes are the Surface's body-fixed axes.
 - `RemoveTerrain` waits for the GPU to go idle.
-- Terrain's indirect draws are counted, for lavapipe ([gpu-culling.md](gpu-culling.md#pass-order)).
-- A Node's visibility bit lives in its slot, so `TerrainStats.Occluded` reads back two Frames late and a slot reused by another Node is tested again rather than trusted.
