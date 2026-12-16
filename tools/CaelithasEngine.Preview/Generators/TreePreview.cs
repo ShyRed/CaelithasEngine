@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using CaelithasEngine.Core.Generation;
+using System.Collections.Concurrent;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Preview.Generators;
@@ -11,11 +13,16 @@ namespace CaelithasEngine.Preview.Generators;
 /// <param name="LowPoly">The low-poly variant: budgets one level down, flat-shaded.</param>
 internal sealed record TreeFile(string Species = "broadleaf", bool LowPoly = false);
 
-/// <summary><see cref="TreeGenerator"/> in the tool: turntables, GLBs and sheets, bark brown and leaves green, lighter where they sway.</summary>
+/// <summary>
+/// <see cref="TreeGenerator"/> in the tool: turntables, GLBs and sheets, bark brown and leaves green, lighter where they
+/// sway, each leaf card cut out by its leaf atlas's alpha at 128 texels, as the renderer cuts it at a distance.
+/// </summary>
 internal sealed class TreePreview : PreviewGenerator<TreeFile>
 {
     private static readonly TreeGenerator Generator = new();
     private static readonly JsonTypeInfo<TreeFile> File = new TreeFileJson(PreviewJson.RecipeOptions()).TreeFile;
+    private static readonly ConcurrentDictionary<UInt128, Lazy<Cutout>> Cutouts = new();
+    private const int CutoutSize = 128;
 
     public override string Id => Generator.Id;
 
@@ -43,8 +50,26 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
 
         public override PreviewOutput Generate(ulong seed, GenScratch scratch)
         {
-            var mesh = Generator.Generate(For(seed), new GenContext(scratch)).Mesh;
-            return MeshPaint.Output(mesh, () => Paint(mesh));
+            var recipe = For(seed);
+            var mesh = Generator.Generate(recipe, new GenContext(scratch)).Mesh;
+            return MeshPaint.Output(mesh, () => Paint(mesh), Leaves(recipe.Leaves));
+        }
+
+        // The leaf atlas's alpha, made once per leaf Recipe: species share it across Seeds.
+        private static Cutout Leaves(MaterialRecipe leaves)
+        {
+            var small = leaves with { Size = CutoutSize };
+            return Cutouts.GetOrAdd(new MaterialGenerator().Key(small), _ => new Lazy<Cutout>(() =>
+            {
+                var maps = new MaterialGenerator().Generate(small, new GenContext(new GenScratch(1 << 20)));
+                var mask = new bool[CutoutSize * CutoutSize];
+                for (var t = 0; t < mask.Length; t++)
+                {
+                    mask[t] = maps.Albedo[(t * 4) + 3] > 0.5f;
+                }
+
+                return new Cutout(TreeGenerator.LeafSlot, CutoutSize, mask);
+            })).Value;
         }
 
         private TreeRecipe For(ulong seed)

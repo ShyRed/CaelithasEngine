@@ -117,7 +117,7 @@ public sealed class ImpostorTests : IDisposable
         var bundle = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context).Mesh;
         var generator = new MaterialTextureGenerator();
         var bark = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(3), 64), context), textureScale: new float2(1, 4));
-        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(3), 64), context);
+        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(3), 64), context);
         var leaf = new Material
         {
             BaseColorTexture = renderer.CreateTexture(leafMaps.Albedo),

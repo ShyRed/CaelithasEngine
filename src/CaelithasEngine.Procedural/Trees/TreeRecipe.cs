@@ -133,6 +133,20 @@ public readonly record struct TreeRecipe : IRecipe
     public float ButtressChance { get; init; } = 0.1f;
 
     /// <summary>
+    /// The side of a Level 0 leaf card, in metres, from 0.05 to 4: each card shows one cluster of the leaf atlas, such
+    /// as a twig of leaves, and the cards together carry the leaf area. <see cref="Leaves"/> must then be a cluster
+    /// atlas, such as <see cref="MaterialTemplate.Twig"/> or <see cref="MaterialTemplate.Needles"/>, whose cell 3 is a
+    /// dense cluster for merged cards. 0 for single leaves, as a bush's: cards sized by the budget, one leaf a card.
+    /// </summary>
+    public float LeafCluster { get; init; } = 0.5f;
+
+    /// <summary>
+    /// Space colonisation: leaves grow on limbs up to this many times as thick as the finest twig, from 1 to 100; more
+    /// fill the crown's interior, fewer keep leaves at the tips.
+    /// </summary>
+    public float LeafLimbRadius { get; init; } = 10;
+
+    /// <summary>
     /// The triangle budget of each Detail Level: at least <see cref="TreeGenerator.MinLevelBudget"/> each, and none over
     /// the level before it.
     /// </summary>
@@ -141,8 +155,8 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>The bark material, drawn on material slot <see cref="TreeGenerator.BarkSlot"/>.</summary>
     public MaterialRecipe Bark { get; init; } = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(1), 1024);
 
-    /// <summary>The leaf material, a 2 × 2 atlas drawn on slot <see cref="TreeGenerator.LeafSlot"/>.</summary>
-    public MaterialRecipe Leaves { get; init; } = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(2), 1024);
+    /// <summary>The leaf material, a 2 × 2 atlas drawn on slot <see cref="TreeGenerator.LeafSlot"/>: clusters when <see cref="LeafCluster"/> is above 0, else single leaves.</summary>
+    public MaterialRecipe Leaves { get; init; } = MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(2), 1024);
 
     /// <inheritdoc />
     public void Write(ref RecipeWriter writer)
@@ -174,6 +188,8 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(RootRadius);
         writer.Write(RootDepth);
         writer.Write(ButtressChance);
+        writer.Write(LeafCluster);
+        writer.Write(LeafLimbRadius);
         writer.Write(Details);
         writer.Write(Bark);
         writer.Write(Leaves);
@@ -209,8 +225,9 @@ public static class TreeSpecies
         RootLength = 3.5f,
         RootRadius = 0.45f,
         ButtressChance = 0.05f,
+        LeafCluster = 0.55f,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(11), 1024),
-        Leaves = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(12), 1024),
+        Leaves = MaterialRecipe.From(MaterialTemplate.Needles, Seed.From(12), 1024),
     };
 
     /// <summary>A slender birch-like tree: a tall, narrow crown of thin, drooping limbs, about 15 m tall.</summary>
@@ -235,7 +252,8 @@ public static class TreeSpecies
         RootLength = 2.5f,
         RootRadius = 0.4f,
         ButtressChance = 0,
+        LeafCluster = 0.4f,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(21), 1024),
-        Leaves = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(22), 1024),
+        Leaves = MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(22), 1024),
     };
 }

@@ -19,27 +19,27 @@ public sealed class TreeGeneratorTests
     // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
     [Theory]
     [InlineData("broadleaf", "skeleton", "96e3db4c0cd26caa7724a518bdd6222d")]
-    [InlineData("broadleaf", "level0", "59e96a7af2d303750be9fbc8a6138ac9")]
-    [InlineData("broadleaf", "level1", "3cc896d133977e830608073ccd49b73d")]
-    [InlineData("broadleaf", "level2", "1a0453aa704cb888d3a7006a12f3bda2")]
-    [InlineData("broadleaf", "level3", "a740023cff86a24d871d91785fdabc6a")]
-    [InlineData("broadleaf", "wind", "7a3f20c1ed40d86d9c21b7b5c2686268")]
+    [InlineData("broadleaf", "level0", "4515409820fd84051a45f3556812aed5")]
+    [InlineData("broadleaf", "level1", "d0817b9d624baacbe92f40e6ff59f52e")]
+    [InlineData("broadleaf", "level2", "9bc90d60de2dac35faa7eef586481277")]
+    [InlineData("broadleaf", "level3", "4d3e384de0bbebe59421eeef24f8e7ae")]
+    [InlineData("broadleaf", "wind", "a0f93d9e7fde5f465f7586c1f5c75cc7")]
     [InlineData("conifer", "skeleton", "937952f9aa2412322db4d56d6b4b56a4")]
-    [InlineData("conifer", "level0", "0f0e51bf6edfc7518b2ba35e0c9f81ec")]
-    [InlineData("conifer", "level1", "5473536d6e899e665a432b528babc05c")]
-    [InlineData("conifer", "level2", "eaa192da2bfeb5f4c4cc57c26f380c0c")]
-    [InlineData("conifer", "level3", "483285e718cb09f4f7a69f0c16887048")]
-    [InlineData("conifer", "wind", "4a94af41305d3f36aeb0237879382736")]
+    [InlineData("conifer", "level0", "77384ea7c85f086a0b83c477ea48f73d")]
+    [InlineData("conifer", "level1", "98ad6979e2066957b92aec8ab732658e")]
+    [InlineData("conifer", "level2", "194b0794e6b9951d9f170680508312b3")]
+    [InlineData("conifer", "level3", "b19836bc5044803a2d59ccfa2800d0df")]
+    [InlineData("conifer", "wind", "9166e9f7c7ddb850ec417a192076214e")]
     [InlineData("birch", "skeleton", "37f14db8a5b216a338d91637241e983a")]
-    [InlineData("birch", "level0", "26fef214e577d3094cc815d9c0ee7fc6")]
-    [InlineData("birch", "level1", "d9207e06381fa1f23227fc4abc9f3647")]
-    [InlineData("birch", "level2", "bbfedb1b01805b267612c1d1cbc62781")]
-    [InlineData("birch", "level3", "e141015f49ddf7592522bea854a7955d")]
-    [InlineData("birch", "wind", "17a8a53934668cb744c399dd7eeb99a0")]
-    [InlineData("broadleaf-low-poly", "level1", "ceabafcfbeab64f43f95143ae1171b7f")]
+    [InlineData("birch", "level0", "e40e9074ad20fef6c0b55adfd9e23e5a")]
+    [InlineData("birch", "level1", "26b374effbe2ee524cd116bf0ef6e7a0")]
+    [InlineData("birch", "level2", "c4c2c3f5afb331d5f85b133228331b3b")]
+    [InlineData("birch", "level3", "2112f628dabf38a1c328c3fded597b12")]
+    [InlineData("birch", "wind", "87de3e834ab92dcd15edcb226fd72b5b")]
+    [InlineData("broadleaf-low-poly", "level1", "96b3ac87fd045ba2f21efe882a1f65de")]
     public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
     {
-        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 2, hash, (tree, golden) =>
+        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, (tree, golden) =>
         {
             switch (stage)
             {
@@ -91,9 +91,12 @@ public sealed class TreeGeneratorTests
     }
 
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
-    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A bush's
-    // one far mesh is Levels 1 to 3 and keeps Level 3's budget. A low-poly bush's far mesh, at 175 triangles, covers
-    // 85 to 88% of its Level 0, so its silhouette is not held to this (docs/design/flora-generators.md, "Bushes").
+    // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A
+    // tree's silhouette is what shows: each leaf card is cut out by its cluster atlas's alpha. Its cards follow its leaf
+    // area, not its budget, so a level that draws every one of Level 0's cards may land lower. A bush's single-leaf
+    // cards are held as squares, as its mesher matches them. Its one far mesh is Levels 1 to 3 and keeps Level 3's
+    // budget. A low-poly bush's far mesh, at 175 triangles, covers 85 to 88% of its Level 0, so its silhouette is not
+    // held to this (docs/design/flora-generators.md, "Bushes").
     [Theory]
     [Trait("Category", "Slow")]
     [MemberData(nameof(Species))]
@@ -102,22 +105,24 @@ public sealed class TreeGeneratorTests
     [InlineData("bush-low-poly")]
     public void Species_AnySeed_LevelsKeepTheirBudgetsAndSilhouette(string species)
     {
+        var bush = species.StartsWith("bush", StringComparison.Ordinal);
+        var leaves = bush ? null : Silhouette.LeafMask(Recipe(species, 0).Leaves);
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
         {
             scratch.Reset();
             var (tree, details) = Grow(species, (ulong)seed, scratch);
             var levels = tree.Mesh.Levels;
             var first = levels[0];
-            var bush = species.StartsWith("bush", StringComparison.Ordinal);
             for (var l = 0; l < levels.Length; l++)
             {
                 var budget = details.Of(bush && l > 0 ? 3 : l);
-                Assert.InRange(levels[l].Triangles, (int)(0.7 * budget) + 1, budget);
+                var everyCard = !bush && LeafTriangles(levels[l]) == LeafTriangles(first);
+                Assert.InRange(levels[l].Triangles, everyCard ? 1 : (int)(0.7 * budget) + 1, budget);
                 var shared = bush && l > 1 && ReferenceEquals(levels[l], levels[1]);
                 Assert.True(l == 0 || shared || levels[l].Triangles < levels[l - 1].Triangles, $"{species} Seed {seed}: Level {l} is not cheaper than Level {l - 1}.");
                 for (var axis = 0; axis < 3 && species != "bush-low-poly"; axis++)
                 {
-                    var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax);
+                    var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax, leaves) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax, leaves);
                     Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: Level {l} covers {ratio:P0} of Level 0 along axis {axis}.");
                 }
             }
@@ -303,6 +308,17 @@ public sealed class TreeGeneratorTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 
         Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
+    }
+
+    private static int LeafTriangles(DetailLevel level)
+    {
+        var triangles = 0;
+        foreach (var submesh in level.Submeshes)
+        {
+            triangles += submesh.Material == TreeGenerator.LeafSlot ? (int)submesh.IndexCount / 3 : 0;
+        }
+
+        return triangles;
     }
 
     // A tree or a bush, and its budgets.

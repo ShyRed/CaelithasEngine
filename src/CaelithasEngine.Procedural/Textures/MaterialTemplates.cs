@@ -19,7 +19,9 @@ internal static class MaterialTemplates
         MaterialTemplate.Moss => Moss(),
         MaterialTemplate.Soil => Soil(),
         MaterialTemplate.Grass => Grass(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil or Grass."),
+        MaterialTemplate.Twig => Twig(),
+        MaterialTemplate.Needles => Needles(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig or Needles."),
     };
 
     private static TextureGraph Bark()
@@ -61,6 +63,61 @@ internal static class MaterialTemplates
         var colour = g.Blend(BlendMode.Lerp, leaf, vein, lines, opacity: 0.5);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.005), height, g.Constant(0.55), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
+    }
+
+    // A broadleaf's clusters: twigs of leaves with veins on brown stems.
+    private static TextureGraph Twig()
+    {
+        var g = new TextureGraphBuilder();
+        var shape = ClusterAtlas(g, SplatShape.Twig, leaves: 12);
+        var alpha = g.Levels(shape, 0, 0.02);
+        var blade = g.Levels(shape, 0.14, 0.2);
+        var veins = g.Levels(g.Worley(WorleyKind.Edge, cells: 48, seed: 1), 0, 0.08, 1, 0, LevelsCurve.Smooth);
+        var midrib = g.Levels(shape, 0.88, 1, 0, 1, LevelsCurve.Smooth);
+        var lines = g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Max, veins, midrib, opacity: 1), blade);
+        var bulge = g.Levels(shape, 0, 1, 0.2, 0.7);
+        var height = g.Blend(BlendMode.Subtract, bulge, lines, opacity: 0.15);
+        var tint = g.Noise(NoiseKind.Fbm, cells: 12, octaves: 3, seed: 2);
+        var leaf = g.Map(tint, [ColourStop.FromSrgb(0.3, 40, 72, 22), ColourStop.FromSrgb(0.7, 74, 104, 30)]);
+        var vein = g.Map(tint, [ColourStop.FromSrgb(0, 110, 130, 60), ColourStop.FromSrgb(1, 130, 140, 70)]);
+        var stem = g.Map(tint, [ColourStop.FromSrgb(0, 70, 54, 34), ColourStop.FromSrgb(1, 92, 72, 44)]);
+        var colour = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, stem, leaf, blade), vein, lines, opacity: 0.5);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.004), height, g.Constant(0.55), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
+    }
+
+    // A conifer's clusters: sprays of dark needles on brown shoots.
+    private static TextureGraph Needles()
+    {
+        var g = new TextureGraphBuilder();
+        var shape = ClusterAtlas(g, SplatShape.Spray, leaves: 11);
+        var alpha = g.Levels(shape, 0, 0.02);
+        var needle = g.Levels(shape, 0.14, 0.2);
+        var height = g.Levels(shape, 0, 1, 0.2, 0.8);
+        var tint = g.Noise(NoiseKind.Fbm, cells: 12, octaves: 3, seed: 2);
+        var green = g.Map(g.Blend(BlendMode.Multiply, tint, shape), [ColourStop.FromSrgb(0.1, 22, 44, 26), ColourStop.FromSrgb(0.6, 48, 82, 40)]);
+        var stem = g.Map(tint, [ColourStop.FromSrgb(0, 66, 48, 30), ColourStop.FromSrgb(1, 88, 66, 40)]);
+        var colour = g.Blend(BlendMode.Lerp, stem, green, needle);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.003), height, g.Constant(0.6), g.HeightToAO(height, 0.01, 0.005), g.Constant(0), alpha));
+    }
+
+    // A 2 × 2 cluster atlas in the leaf atlas's cells: one twig or spray in cells 0 to 2, and a fan of three in cell 3,
+    // chosen by a mask that is 1 inside cell 3 and falls to 0 within its gutter.
+    private static TextureNode ClusterAtlas(TextureGraphBuilder g, SplatShape shape, int leaves)
+    {
+        var radius = (0.5 / LeafCells) - (LeafGutter / LeafCells);
+        var single = g.Splat(new SplatOptions
+        {
+            Shape = shape, Grid = LeafCells, Size = radius, SizeJitter = 0, RotationJitter = 0, HeightJitter = 0, Seed = 0, Leaves = leaves,
+        });
+        var dense = g.Splat(new SplatOptions
+        {
+            Shape = shape, Grid = LeafCells, Size = radius, SizeJitter = 0, RotationJitter = 0, HeightJitter = 0, Seed = 3, Leaves = leaves, Fan = 3,
+        });
+        var across = g.Levels(g.Gradient(GradientKind.Horizontal, 0.75, 0.75, 0.25, 0.25), 0, 0.02);
+        var down = g.Levels(g.Gradient(GradientKind.Vertical, 0.75, 0.75, 0.25, 0.25), 0, 0.02);
+        return g.Blend(BlendMode.Lerp, single, dense, g.Blend(BlendMode.Multiply, across, down));
     }
 
     private static TextureGraph Rock()

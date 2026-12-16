@@ -54,6 +54,18 @@ public enum SplatShape
 
     /// <summary>A grass blade tapering to its tip, 1 along its middle.</summary>
     Blade,
+
+    /// <summary>
+    /// A twig: a stem from the stamp's bottom edge with leaves set alternately along it and one at its tip, for a leaf
+    /// cluster card. Leaves run from 0.25 at their edge to 1 on the midrib; the stem and leaf stalks are 0.12.
+    /// </summary>
+    Twig,
+
+    /// <summary>
+    /// A conifer spray: a stem from the stamp's bottom edge with side shoots, every shoot set with needles on both
+    /// sides. Needles run from 0.25 at their tips to 1 at the shoot; the stems are 0.12.
+    /// </summary>
+    Spray,
 }
 
 /// <summary>How a Blend op combines its inputs.</summary>
@@ -129,6 +141,18 @@ public sealed record SplatOptions
 
     /// <summary>Which child of the Recipe's Seed places the stamps.</summary>
     public uint Seed { get; init; }
+
+    /// <summary>
+    /// <see cref="SplatShape.Twig"/>: the most leaves on a twig, 2 to 16; each twig has from half of them to all.
+    /// <see cref="SplatShape.Spray"/>: the side shoots. Other shapes ignore it.
+    /// </summary>
+    public int Leaves { get; init; } = 8;
+
+    /// <summary>
+    /// <see cref="SplatShape.Twig"/> and <see cref="SplatShape.Spray"/>: twigs fanned out from one base, 1 to 6, each
+    /// smaller as there are more; more than 1 makes a dense cluster. Other shapes ignore it.
+    /// </summary>
+    public int Fan { get; init; } = 1;
 }
 
 /// <summary>Which nodes of a <see cref="TextureGraph"/> become a material's maps.</summary>
