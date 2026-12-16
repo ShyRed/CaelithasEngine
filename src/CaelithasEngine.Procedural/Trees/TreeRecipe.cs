@@ -29,7 +29,9 @@ public enum TreeColliders
 
 /// <summary>The input of a <see cref="TreeGenerator"/>: a Seed, how the skeleton grows, its crown, leaves, budgets and materials.</summary>
 /// <remarks>
-/// Lengths are in metres, angles in radians. The defaults make a 12 m broadleaf; <see cref="TreeSpecies"/> holds the
+/// Lengths are in metres, angles in radians, and the roots' in trunk radii. The defaults make a 12 m broadleaf with a
+/// root flare and five surface roots; zero <see cref="FlareStrength"/>, <see cref="Roots"/> and <see cref="RootDepth"/>
+/// give a bare trunk standing on the ground. <see cref="TreeSpecies"/> holds the
 /// sample's species. Fields of one <see cref="Growth"/> are ignored by the other but still key the Recipe.
 /// </remarks>
 /// <example>
@@ -105,6 +107,31 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Which colliders to fit.</summary>
     public TreeColliders Colliders { get; init; } = TreeColliders.Limbs;
 
+    /// <summary>How much wider the trunk is at the ground than its <see cref="TrunkRadius"/>, as a share of it: 0 for none, at most 2.</summary>
+    public float FlareStrength { get; init; } = 0.5f;
+
+    /// <summary>How high the flare and the roots reach up the trunk, in trunk radii, from 0.5 to 20; at most half the trunk.</summary>
+    public float FlareHeight { get; init; } = 3;
+
+    /// <summary>The surface roots or buttresses around the trunk's foot: 0 for none, at most 16.</summary>
+    public int Roots { get; init; } = 5;
+
+    /// <summary>How far a root reaches beyond the flare, in trunk radii, from 0.5 to 20; each root varies by a quarter.</summary>
+    public float RootLength { get; init; } = 4;
+
+    /// <summary>A root's radius where it leaves the trunk, as a share of <see cref="TrunkRadius"/>, from 0.05 to 1; it tapers to a fifth of that.</summary>
+    public float RootRadius { get; init; } = 0.45f;
+
+    /// <summary>
+    /// How far below the ground the trunk's foot and every root's tip sink, in trunk radii, from 0 to 10. A Generator
+    /// cannot see the terrain, so this hides the seam on a slope: the foot covers slopes whose tangent is up to this over
+    /// 1 + <see cref="FlareStrength"/>, 34° by default, and each root's tip sinks as steeply.
+    /// </summary>
+    public float RootDepth { get; init; } = 1;
+
+    /// <summary>The chance, 0 to 1, that a root is a buttress: a tall, thin plate that climbs to the flare's top.</summary>
+    public float ButtressChance { get; init; } = 0.1f;
+
     /// <summary>
     /// The triangle budget of each Detail Level: at least <see cref="TreeGenerator.MinLevelBudget"/> each, and none over
     /// the level before it.
@@ -140,6 +167,13 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(BarkTileMetres);
         writer.Write(WindStiffness);
         writer.Write((int)Colliders);
+        writer.Write(FlareStrength);
+        writer.Write(FlareHeight);
+        writer.Write(Roots);
+        writer.Write(RootLength);
+        writer.Write(RootRadius);
+        writer.Write(RootDepth);
+        writer.Write(ButtressChance);
         writer.Write(Details);
         writer.Write(Bark);
         writer.Write(Leaves);
@@ -170,6 +204,11 @@ public static class TreeSpecies
         Droop = 0.35f,
         Twigs = 7,
         LeafAreaIndex = 4,
+        FlareStrength = 0.3f,
+        Roots = 4,
+        RootLength = 3.5f,
+        RootRadius = 0.45f,
+        ButtressChance = 0.05f,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(11), 1024),
         Leaves = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(12), 1024),
     };
@@ -190,6 +229,12 @@ public static class TreeSpecies
         Tropism = -0.15f,
         PipeExponent = 2.8f,
         LeafAreaIndex = 2,
+        FlareStrength = 0.2f,
+        FlareHeight = 2,
+        Roots = 3,
+        RootLength = 2.5f,
+        RootRadius = 0.4f,
+        ButtressChance = 0,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(21), 1024),
         Leaves = MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(22), 1024),
     };

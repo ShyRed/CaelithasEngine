@@ -9,7 +9,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// <param name="Radius">The limb's radius here, in metres.</param>
 /// <param name="Limb">The limb it belongs to.</param>
 /// <param name="Lever">
-/// The branch wind weight here, 0 to 1: 0 on the trunk, rising along each limb from its parent's weight where it
+/// The branch wind weight here, 0 to 1: 0 on the trunk and its roots, rising along each limb from its parent's weight where it
 /// grows, so a twig moves with its limb. The renderer squares it.
 /// </param>
 [StructLayout(LayoutKind.Sequential)]
@@ -19,7 +19,10 @@ public readonly record struct TreeNode(Vector3 Position, float Radius, int Limb,
 /// <param name="FirstNode">Its first node, on its parent's axis; the trunk's is at the origin.</param>
 /// <param name="NodeCount">Its nodes, at least two, in order from base to tip.</param>
 /// <param name="Parent">The limb it grows from, or −1 for the trunk.</param>
-/// <param name="Order">0 for the trunk, 1 for limbs on the trunk, 2 for their twigs, and so on.</param>
+/// <param name="Order">
+/// 0 for the trunk and its roots, which do not sway, 1 for limbs on the trunk, 2 for their twigs, and so on. A root is
+/// an order-0 limb with the trunk as its parent: it starts on the trunk's axis inside the flare and ends below ground.
+/// </param>
 /// <param name="Length">Along its axis, in metres.</param>
 /// <param name="Phase">Its wind phase, 0 to 1; a twig's is near its limb's.</param>
 [StructLayout(LayoutKind.Sequential)]
@@ -31,7 +34,7 @@ public readonly record struct TreeLimb(int FirstNode, int NodeCount, int Parent,
 /// </summary>
 /// <remarks>
 /// Limbs are stored parent first: a limb's <see cref="TreeLimb.Parent"/> is always a smaller index, and limb 0 is the
-/// trunk. Each limb's nodes are contiguous.
+/// trunk. The roots come last. Each limb's nodes are contiguous.
 /// </remarks>
 public sealed class TreeSkeleton
 {
@@ -67,6 +70,15 @@ internal ref struct SkeletonDraft
 
     public int LimbCount { get; private set; }
 
+    /// <summary>The trunk's distance from its foot at which the root flare ends and roots reach no higher, in metres; 0 before <see cref="TreeRoots.Grow"/>.</summary>
+    public float FlareTop { get; set; }
+
+    /// <summary>The first root limb; the roots run from it to the last limb.</summary>
+    public int FirstRoot { get; set; } = int.MaxValue;
+
+    /// <summary>Whether limb <paramref name="limb"/> is one of the trunk's roots.</summary>
+    public readonly bool IsRoot(int limb) => limb >= FirstRoot;
+
     public readonly Span<Node> Nodes => _nodes[..NodeCount];
 
     public readonly Span<Limb> Limbs => _limbs[..LimbCount];
@@ -83,7 +95,7 @@ internal ref struct SkeletonDraft
         }
 
         var order = parent < 0 ? 0 : _limbs[parent].Order + 1;
-        _limbs[LimbCount] = new Limb { First = NodeCount, Parent = parent, ParentNode = parentNode, Order = order };
+        _limbs[LimbCount] = new Limb { First = NodeCount, Parent = parent, ParentNode = parentNode, Order = order, Tall = 1 };
         return LimbCount++;
     }
 
@@ -127,8 +139,9 @@ internal ref struct SkeletonDraft
             limb.Length = distance;
             var hash = phases.At((ulong)l).ToUnitSingle();
             float baseLever;
-            if (limb.Parent < 0)
+            if (limb.Order == 0)
             {
+                // The trunk and its roots: still in the wind, with the trunk's word.
                 (baseLever, limb.Phase, limb.Size) = (0, 0, 1);
             }
             else
@@ -142,7 +155,7 @@ internal ref struct SkeletonDraft
             for (var k = 0; k < limb.Count; k++)
             {
                 ref var node = ref _nodes[limb.First + k];
-                node.Lever = limb.Parent < 0 ? 0 : baseLever + ((1 - baseLever) * (node.Distance / Math.Max(distance, 1e-6f)));
+                node.Lever = limb.Order == 0 ? 0 : baseLever + ((1 - baseLever) * (node.Distance / Math.Max(distance, 1e-6f)));
             }
         }
     }
@@ -188,5 +201,8 @@ internal ref struct SkeletonDraft
         public float Length;
         public float Phase;
         public float Size;
+
+        /// <summary>A root's height over its width where it leaves the trunk, 1 for a round limb; it eases to 1 at the tip.</summary>
+        public float Tall;
     }
 }

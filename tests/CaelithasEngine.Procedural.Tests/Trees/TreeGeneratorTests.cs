@@ -18,28 +18,28 @@ public sealed class TreeGeneratorTests
 
     // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "7d09d03304dc9e192a3ebc7f1b6a6425")]
-    [InlineData("broadleaf", "level0", "5e095af48a20ae32c713caacec0f1869")]
-    [InlineData("broadleaf", "level1", "17f0a5f0c6c7b156cf401d130ebdc54d")]
-    [InlineData("broadleaf", "level2", "a3a411b06828455607ca2d82a0f1ae8b")]
-    [InlineData("broadleaf", "level3", "c04b9711aace70c595e626698dc6eab4")]
-    [InlineData("broadleaf", "wind", "621150a4af40650272039a6778bf9a14")]
-    [InlineData("conifer", "skeleton", "5ad671bb2ee9f8ca50c49b9b61c1f4d7")]
-    [InlineData("conifer", "level0", "18bb3bdbff1cbd7901ce9235c467196e")]
-    [InlineData("conifer", "level1", "915be04dbe1ef7fcbacf10e087a851eb")]
-    [InlineData("conifer", "level2", "cefabb5be0a19e027720625072d2f8d7")]
-    [InlineData("conifer", "level3", "cd561071b04d29f06b4af79d57125ece")]
-    [InlineData("conifer", "wind", "6511a5baf9b59e2c01461fe0bf9330ec")]
-    [InlineData("birch", "skeleton", "8edd15c599bee3fa20acab52e9daa847")]
-    [InlineData("birch", "level0", "208fea1cba27172c6056c0a776b7c3c4")]
-    [InlineData("birch", "level1", "284099db355e3d07933812238cfa7465")]
-    [InlineData("birch", "level2", "3c111a54bbe4ac9b24caf483c7951c47")]
-    [InlineData("birch", "level3", "a90368e9634ac76af367380cd1cf694e")]
-    [InlineData("birch", "wind", "31abf18d1b0a9e6a5f74c3ac71d6921c")]
-    [InlineData("broadleaf-low-poly", "level1", "bf5d5d190593e3c79e84d4bd176649a2")]
+    [InlineData("broadleaf", "skeleton", "f2b7a9052e9ed3ad83a14a71a94a3d26")]
+    [InlineData("broadleaf", "level0", "5fad260dc84d5d7a844f09254996b9bd")]
+    [InlineData("broadleaf", "level1", "c74fc3c25bd0e34af93fba880494309f")]
+    [InlineData("broadleaf", "level2", "74620ecc1caa897b09d48cd41e233cbf")]
+    [InlineData("broadleaf", "level3", "f1d4a9a1bb6bec31c4ee4dbbea7b1b03")]
+    [InlineData("broadleaf", "wind", "04a3cdce1985ef8d15fafe570d5c7f79")]
+    [InlineData("conifer", "skeleton", "fd717606322d814f58fbf0f76cded279")]
+    [InlineData("conifer", "level0", "f5c41dd3bbb721a64b63ed12c1e0649a")]
+    [InlineData("conifer", "level1", "17c8dc2bf24323300154f4e9b4536e8d")]
+    [InlineData("conifer", "level2", "29c5486aa66ba771b7a686033418806d")]
+    [InlineData("conifer", "level3", "94a1b7c13d4795a125293e9a247a6241")]
+    [InlineData("conifer", "wind", "fb0052e5e85c94590e928b4f400db678")]
+    [InlineData("birch", "skeleton", "da7c596a4f6afdf6159beb263725de28")]
+    [InlineData("birch", "level0", "c7d08e0765c605bbbde26973f95704ac")]
+    [InlineData("birch", "level1", "e740091d29d92deec788d7974add3802")]
+    [InlineData("birch", "level2", "ed2bace049e4ffd1c37170982c79975d")]
+    [InlineData("birch", "level3", "7b6abd9ee27837c4839fbdcfcb274499")]
+    [InlineData("birch", "wind", "75242f67f8861c1ce5d76db395775078")]
+    [InlineData("broadleaf-low-poly", "level1", "cbc8ad0878d0d51545b5666e05dec86f")]
     public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
     {
-        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 1, hash, (tree, golden) =>
+        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 2, hash, (tree, golden) =>
         {
             switch (stage)
             {
@@ -93,7 +93,7 @@ public sealed class TreeGeneratorTests
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
     // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A bush's
     // one far mesh is Levels 1 to 3 and keeps Level 3's budget. A low-poly bush's far mesh, at 175 triangles, covers
-    // 85 to 88% of its Level 0, so its silhouette is not held to this (docs/design/procedural-content.md, "Bushes").
+    // 85 to 88% of its Level 0, so its silhouette is not held to this (docs/design/flora-generators.md, "Bushes").
     [Theory]
     [Trait("Category", "Slow")]
     [MemberData(nameof(Species))]
@@ -126,8 +126,8 @@ public sealed class TreeGeneratorTests
         }, _ => { });
     }
 
-    // The branch weight is 0 on the trunk and rises along every limb from its parent's weight where it grows to 1 at its
-    // tip, so a twig moves with its limb; bark never flutters and every leaf card's tip does.
+    // The branch weight is 0 on the trunk and its roots and rises along every limb from its parent's weight where it grows
+    // to 1 at its tip, so a twig moves with its limb; bark never flutters and every leaf card's tip does.
     [Theory]
     [MemberData(nameof(Species))]
     [InlineData("bush")]
@@ -147,7 +147,7 @@ public sealed class TreeGeneratorTests
                     Assert.True(nodes[limb.FirstNode + k].Lever >= nodes[limb.FirstNode + k - 1].Lever);
                 }
 
-                Assert.Equal(limb.Parent < 0 ? 0 : 1, nodes[limb.FirstNode + limb.NodeCount - 1].Lever, 1e-5f);
+                Assert.Equal(limb.Order == 0 ? 0 : 1, nodes[limb.FirstNode + limb.NodeCount - 1].Lever, 1e-5f);
             }
 
             foreach (var level in tree.Mesh.Levels)
@@ -174,6 +174,51 @@ public sealed class TreeGeneratorTests
                 Assert.All(foot, v => Assert.Equal(0u, v.Color & 0xFF));
             }
         }, iter: 4);
+    }
+
+    // Roots start on the trunk's axis inside its flare, never rise above the flare's top and end at least the Recipe's
+    // depth below the ground, inside Level 0's sphere, and every level reaches that deep too, so a slope meets bark. Turned off, the trunk stands
+    // on the ground with no roots.
+    [Theory]
+    [MemberData(nameof(Species))]
+    [InlineData("none")]
+    public void Roots_AnySeed_StartInTheTrunkAndSinkBelowTheGround(string species)
+    {
+        Gen.ULong.Sample(seed =>
+        {
+            var recipe = species == "none"
+                ? Recipe("broadleaf", seed) with { FlareStrength = 0, Roots = 0, RootDepth = 0 }
+                : Recipe(species, seed) with { ButtressChance = 0.5f };
+            var tree = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
+            var nodes = tree.Skeleton.Nodes;
+            var limbs = tree.Skeleton.Limbs;
+            var (r, depth) = (recipe.TrunkRadius, recipe.RootDepth * recipe.TrunkRadius);
+            var roots = limbs.ToArray().Where(l => l.Order == 0 && l.Parent == 0).ToArray();
+            Assert.Equal(recipe.Roots, roots.Length);
+            foreach (var root in roots)
+            {
+                var start = nodes[root.FirstNode].Position;
+                var axis = nodes.Slice(limbs[0].FirstNode, limbs[0].NodeCount).ToArray().MinBy(n => Math.Abs(n.Position.Y - start.Y)).Position;
+                Assert.True(System.Numerics.Vector2.Distance(new(start.X, start.Z), new(axis.X, axis.Z)) < r, $"Seed {seed}: a root starts outside the trunk.");
+                foreach (var node in nodes.Slice(root.FirstNode, root.NodeCount))
+                {
+                    Assert.True(node.Position.Y + node.Radius <= (recipe.FlareHeight * r) + 1e-5f, $"Seed {seed}: a root rises above the flare.");
+                }
+
+                var tip = nodes[root.FirstNode + root.NodeCount - 1];
+                Assert.True(tip.Position.Y + tip.Radius <= -depth + 1e-5f, $"Seed {seed}: a root's tip is {tip.Position.Y + tip.Radius} m high.");
+
+                // Impostors bake from Level 0's sphere, so it holds the roots down to their tips.
+                var sphere = tree.Mesh.Levels[0].Sphere;
+                Assert.True(System.Numerics.Vector3.Distance(tip.Position, new(sphere.X, sphere.Y, sphere.Z)) <= sphere.W, $"Seed {seed}: Level 0's sphere misses a root.");
+            }
+
+            // Without a foot, only the tilt of the trunk's leaning first ring dips below the ground.
+            foreach (var level in tree.Mesh.Levels)
+            {
+                Assert.InRange(level.BoundsMin.Y, species == "none" ? -0.1f * r : float.MinValue, species == "none" ? 0 : -depth + 1e-4f);
+            }
+        }, iter: 6);
     }
 
     // Colliders are capsules fitted to the skeleton: four to six up the trunk, then up to eight on limbs, none wider

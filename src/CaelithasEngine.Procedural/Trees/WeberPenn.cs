@@ -47,9 +47,8 @@ internal static class WeberPenn
                 wz += 0.002f * height * TreeMaths.Signed(wander.At((ulong)k), 1);
             }
 
-            var flare = Math.Max(0, 1 - (t * 15));
-            var radius = recipe.TrunkRadius * ((1 - (0.9f * t)) + (0.3f * flare * flare));
-            skeleton.AddNode(new Vector3((leanX * y) + wx, y, (leanZ * y) + wz), radius);
+            // The root flare is the mesher's (TreeRoots), so the skeleton's trunk is a plain taper.
+            skeleton.AddNode(new Vector3((leanX * y) + wx, y, (leanZ * y) + wz), recipe.TrunkRadius * (1 - (0.9f * t)));
         }
 
         // Tiers of limbs from the crown base up, longest at the bottom.

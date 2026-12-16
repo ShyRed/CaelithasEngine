@@ -45,6 +45,12 @@ internal ref struct TreeMesher
     private readonly Span<int> _rings;
     private readonly TreeRecipe _recipe;
     private readonly Vector3 _crownCentre;
+    private readonly TreeRoots.Flare _flare;
+    private readonly float _sink;
+    private readonly int _firstRoot;
+    private readonly int _trunkFrom;
+    private bool _skirt;
+    private int _flareSteps;
     private Span<Site> _sites;
     private Span<ulong> _siteOrder;
     private float _siteArea;
@@ -64,6 +70,25 @@ internal ref struct TreeMesher
         _rings = scratch.Take<int>(_limbs.Length);
         _cover = scratch.Take<bool>(3 * CoverCells * CoverCells);
         _barkCover = scratch.Take<bool>(3 * CoverCells * CoverCells);
+        _firstRoot = Math.Min(skeleton.FirstRoot, _limbs.Length);
+        var trunk = _limbs[0];
+        _flare = new TreeRoots.Flare(recipe.FlareStrength, skeleton.FlareTop, _nodes[trunk.First].Radius);
+        _sink = recipe.RootDepth * recipe.TrunkRadius;
+
+        // Under a flare, the trunk's own rings start a quarter of a segment above its top; its rings take the flare.
+        if (_flare.On)
+        {
+            var gap = 0.25f * trunk.Length / (trunk.Count - 1);
+            _trunkFrom = trunk.Count - 1;
+            for (var k = 0; k < trunk.Count; k++)
+            {
+                if (_nodes[trunk.First + k].Distance > _flare.Top + gap)
+                {
+                    _trunkFrom = k;
+                    break;
+                }
+            }
+        }
 
         // Limbs by base radius, thickest first and in index order on a tie: radii are positive, so their bits order
         // as they do.
@@ -80,6 +105,13 @@ internal ref struct TreeMesher
     private static ReadOnlySpan<byte> Sides => [8, 6, 4, 3];
 
     private static ReadOnlySpan<byte> Strides => [1, 2, 3, 4];
+
+    // Steps of the flare's profile by level: rings at (i / steps)² of its height for i = 0 to steps; 0 widens only the
+    // ground ring.
+    private static ReadOnlySpan<byte> FlareSteps => [4, 3, 2, 0];
+
+    // Rings per root by level; a level without them keeps only the flare.
+    private static ReadOnlySpan<byte> RootRings => [TreeRoots.NodesPerRoot, 4, 3, 0];
 
     /// <summary>A tree's four levels: each its own budget and style, handing over at half, a quarter and a seventh of the screen's height, then to the Impostor.</summary>
     public static void TreePlan(in DetailBudgets details, Span<MeshLevel> plan)
@@ -188,32 +220,63 @@ internal ref struct TreeMesher
 
     // Picks the limbs a level draws and their rings; returns their triangles. The trunk always fits: it loses rings
     // until it does.
-    private readonly int ChooseLimbs(int level, float tubeShare, int budget)
+    private int ChooseLimbs(int level, float tubeShare, int budget)
     {
         var share = (int)(tubeShare * budget);
         var stride = Strides[level];
         _included.Clear();
         var trunk = _limbs[0];
         var trunkSides = SidesOf(level, 0);
-        var trunkRings = Math.Min(RingsOf(trunk.Count, stride), Math.Max(2, (share / (2 * trunkSides)) + 1));
-        _rings[0] = trunkRings;
+        var detail = _recipe.Details.LowPoly ? Math.Min(level + 1, 3) : level;
+
+        // The trunk: its tip and foot first, then the skirt below the ground, the flare's steps and its own rings.
+        var rings = Math.Max(2, (share / (2 * trunkSides)) + 1);
+        _skirt = _sink > 0 && rings >= 3;
+        var below = _skirt ? 1 : 0;
+        if (_flare.On)
+        {
+            _flareSteps = Math.Min(FlareSteps[detail], rings - 2 - below);
+            _rings[0] = Math.Clamp(rings - below - (_flareSteps + 1), 1, RingsOf(trunk.Count - _trunkFrom, stride));
+            rings = below + _flareSteps + 1 + _rings[0];
+        }
+        else
+        {
+            _rings[0] = Math.Min(RingsOf(trunk.Count, stride), rings - below);
+            rings = below + _rings[0];
+        }
+
         _included[0] = true;
-        var used = (trunkRings - 1) * trunkSides * 2;
+        var used = (rings - 1) * trunkSides * 2;
+
+        // The roots, while they fit, before any limb: they hold the tree to the ground.
+        var rootSides = SidesOf(level, 1);
+        for (var l = _firstRoot; l < _limbs.Length && RootRings[detail] >= 2; l++)
+        {
+            var root = Math.Min((int)RootRings[detail], _limbs[l].Count);
+            var cost = (root - 1) * rootSides * 2;
+            if (used + cost <= share)
+            {
+                _included[l] = true;
+                _rings[l] = root;
+                used += cost;
+            }
+        }
+
         foreach (var key in _thickestFirst)
         {
             var l = (int)(uint)key;
             var limb = _limbs[l];
-            if (l == 0 || !_included[limb.Parent])
+            if (l == 0 || l >= _firstRoot || !_included[limb.Parent])
             {
                 continue;
             }
 
-            var rings = RingsOf(limb.Count, stride);
-            var cost = (rings - 1) * SidesOf(level, limb.Order) * 2;
+            var limbRings = RingsOf(limb.Count, stride);
+            var cost = (limbRings - 1) * SidesOf(level, limb.Order) * 2;
             if (used + cost <= share)
             {
                 _included[l] = true;
-                _rings[l] = rings;
+                _rings[l] = limbRings;
                 used += cost;
             }
         }
@@ -232,6 +295,10 @@ internal ref struct TreeMesher
     // The node index of a limb's ring, spread evenly from its base to its tip.
     private static int RingNode(int ring, int rings, int nodes) => ring >= rings ? -1 : ((ring * (nodes - 1)) + ((rings - 1) / 2)) / (rings - 1);
 
+    // The same over the nodes from `from` on; a single ring is the tip's.
+    private static int RingNode(int ring, int rings, int from, int nodes) =>
+        ring >= rings ? -1 : rings == 1 ? nodes - 1 : from + RingNode(ring, rings, nodes - from);
+
     private readonly void AddTubes(ref MeshDraft mesh, int level)
     {
         Span<float> cos = stackalloc float[8];
@@ -244,11 +311,23 @@ internal ref struct TreeMesher
             }
 
             var limb = _limbs[l];
-            var sides = SidesOf(level, limb.Order);
+            var sides = l >= _firstRoot ? SidesOf(level, 1) : SidesOf(level, limb.Order);
             for (var j = 0; j < sides; j++)
             {
                 var angle = 2 * Math.PI * j / sides;
                 (cos[j], sin[j]) = ((float)DetMath.Cos(angle), (float)DetMath.Sin(angle));
+            }
+
+            if (l >= _firstRoot)
+            {
+                AddRoot(ref mesh, limb, _rings[l], cos[..sides], sin[..sides]);
+                continue;
+            }
+
+            if (l == 0 && (_flare.On || _skirt))
+            {
+                AddTrunk(ref mesh, cos[..sides], sin[..sides]);
+                continue;
             }
 
             var repeat = Math.Max(1, (int)((2 * MathF.PI * _nodes[limb.First].Radius / _recipe.BarkTileMetres) + 0.5f));
@@ -306,6 +385,150 @@ internal ref struct TreeMesher
         }
     }
 
+    // The trunk with its foot: the skirt below the ground and the flare's steps, each placed on the segment it falls in
+    // with that segment's frame, then the trunk's own rings above the flare.
+    private readonly void AddTrunk(ref MeshDraft mesh, scoped ReadOnlySpan<float> cos, scoped ReadOnlySpan<float> sin)
+    {
+        var limb = _limbs[0];
+        Span<float> steps = stackalloc float[8];
+        var count = 0;
+        if (_skirt)
+        {
+            steps[count++] = -_sink;
+        }
+
+        for (var i = 0; _flare.On && i <= _flareSteps; i++)
+        {
+            var t = _flareSteps == 0 ? 0 : (float)i / _flareSteps;
+            steps[count++] = t * t * _flare.Top;
+        }
+
+        var repeat = Math.Max(1, (int)((2 * MathF.PI * _nodes[limb.First].Radius / _recipe.BarkTileMetres) + 0.5f));
+        var tangent = TangentAt(limb, 0);
+        var reference = TreeMaths.Perpendicular(tangent);
+        var (next, ring, laid) = (0, 0, 0);
+        var from = _flare.On ? _trunkFrom : 0;
+        for (var k = 0; k < limb.Count; k++)
+        {
+            if (k > 0)
+            {
+                var ahead = TangentAt(limb, k);
+                reference = Transport(_nodes[limb.First + k - 1].Position, _nodes[limb.First + k].Position, tangent, ahead, reference);
+                tangent = ahead;
+            }
+
+            var node = _nodes[limb.First + k];
+            var after = _nodes[limb.First + Math.Min(k + 1, limb.Count - 1)];
+            var span = after.Distance - node.Distance;
+            while (next < count && (steps[next] < after.Distance || k == limb.Count - 1))
+            {
+                var d = steps[next++];
+                var t = span > 0 ? (d - node.Distance) / span : 0;
+                var radius = node.Radius + ((after.Radius - node.Radius) * Math.Max(t, 0));
+                var centre = TreeMaths.Lerp(node.Position, after.Position, t);
+                AddRing(ref mesh, centre, tangent, reference, radius * _flare.Scale(d), radius * _flare.ScaleSlope(d), _flare.Arc(d), repeat, node.Lever, limb, cos, sin, ref laid);
+            }
+
+            if (k == RingNode(ring, _rings[0], from, limb.Count))
+            {
+                AddRing(ref mesh, node.Position, tangent, reference, node.Radius, 0, _flare.Arc(node.Distance), repeat, node.Lever, limb, cos, sin, ref laid);
+                ring++;
+            }
+        }
+    }
+
+    // One ring of a round tube, joined to the ring before it; `slope` tilts its normals where the radius changes.
+    private readonly void AddRing(
+        ref MeshDraft mesh, Vector3 centre, Vector3 tangent, Vector3 reference, float radius, float slope, float along, int repeat, float lever,
+        in SkeletonDraft.Limb limb, scoped ReadOnlySpan<float> cos, scoped ReadOnlySpan<float> sin, ref int laid)
+    {
+        var sides = cos.Length;
+        var side = TreeMaths.Cross(tangent, reference);
+        var word = WindWord(lever, limb.Phase, 0, limb.Size);
+        var first = mesh.VertexCount;
+        for (var j = 0; j <= sides; j++)
+        {
+            var (c, s) = (cos[j % sides], sin[j % sides]);
+            var radial = new Vector3((c * reference.X) + (s * side.X), (c * reference.Y) + (s * side.Y), (c * reference.Z) + (s * side.Z));
+            var around = new Vector3((c * side.X) - (s * reference.X), (c * side.Y) - (s * reference.Y), (c * side.Z) - (s * reference.Z));
+            mesh.AddVertex(new MeshFileVertex
+            {
+                Position = TreeMaths.AddScaled(centre, radial, radius),
+                Normal = slope == 0 ? radial : TreeMaths.Normalize(TreeMaths.AddScaled(radial, tangent, -slope), radial),
+                Tangent = new Vector4(around, 1),
+                TexCoord0 = new Vector2((float)repeat * j / sides, along / _recipe.BarkTileMetres),
+                Color = word,
+            });
+        }
+
+        if (laid++ > 0)
+        {
+            var below = first - (sides + 1);
+            for (var j = 0; j < sides; j++)
+            {
+                mesh.AddTriangle(below + j, below + j + 1, first + j);
+                mesh.AddTriangle(below + j + 1, first + j + 1, first + j);
+            }
+        }
+    }
+
+    // A root: elliptical rings in its vertical plane, taller than wide for a buttress. Near the trunk its normals turn
+    // towards the flare's, so the two shade alike where the root leaves it (SpeedTree welds a branch's normals so).
+    private readonly void AddRoot(ref MeshDraft mesh, in SkeletonDraft.Limb limb, int rings, scoped ReadOnlySpan<float> cos, scoped ReadOnlySpan<float> sin)
+    {
+        var sides = cos.Length;
+        var repeat = Math.Max(1, (int)((2 * MathF.PI * _nodes[limb.First].Radius / _recipe.BarkTileMetres) + 0.5f));
+        var axis = _nodes[_limbs[0].First].Position;
+        for (var ring = 0; ring < rings; ring++)
+        {
+            var k = RingNode(ring, rings, limb.Count);
+            var node = _nodes[limb.First + k];
+            var tangent = TangentAt(limb, k);
+            var up = TreeMaths.Normalize(TreeMaths.AddScaled(Vector3.UnitY, tangent, -tangent.Y), TreeMaths.Perpendicular(tangent));
+            var side = TreeMaths.Cross(tangent, up);
+            var (tall, wide) = (node.Radius * TreeRoots.TallAt(limb.Tall, k, limb.Count), node.Radius);
+            var word = WindWord(node.Lever, limb.Phase, 0, limb.Size);
+            var first = mesh.VertexCount;
+            for (var j = 0; j <= sides; j++)
+            {
+                var (c, s) = (cos[j % sides], sin[j % sides]);
+                var position = TreeMaths.AddScaled(TreeMaths.AddScaled(node.Position, up, c * tall), side, s * wide);
+                var normal = TreeMaths.Normalize(TreeMaths.AddScaled(TreeMaths.Scale(up, c * wide), side, s * tall), up);
+                var around = TreeMaths.Normalize(TreeMaths.AddScaled(TreeMaths.Scale(up, -s * tall), side, c * wide), side);
+
+                // Weld: within a radius and a half of the flared trunk's surface, lean on its normal.
+                var (dx, dz) = (position.X - axis.X, position.Z - axis.Z);
+                var reach = MathF.Sqrt((dx * dx) + (dz * dz));
+                var weld = Math.Clamp(1 - ((reach - (_flare.Foot * _flare.Scale(position.Y))) / (1.5f * wide)), 0, 1);
+                if (weld > 0 && reach > 1e-6f)
+                {
+                    var trunk = TreeMaths.Normalize(new Vector3(dx / reach, -_flare.Foot * _flare.ScaleSlope(position.Y), dz / reach), normal);
+                    normal = TreeMaths.Normalize(TreeMaths.Lerp(normal, trunk, weld), normal);
+                    around = TreeMaths.Normalize(TreeMaths.AddScaled(around, normal, -TreeMaths.Dot(around, normal)), TreeMaths.Perpendicular(normal));
+                }
+
+                mesh.AddVertex(new MeshFileVertex
+                {
+                    Position = position,
+                    Normal = normal,
+                    Tangent = new Vector4(around, 1),
+                    TexCoord0 = new Vector2((float)repeat * j / sides, node.Distance / _recipe.BarkTileMetres),
+                    Color = word,
+                });
+            }
+
+            if (ring > 0)
+            {
+                var below = first - (sides + 1);
+                for (var j = 0; j < sides; j++)
+                {
+                    mesh.AddTriangle(below + j, below + j + 1, first + j);
+                    mesh.AddTriangle(below + j + 1, first + j + 1, first + j);
+                }
+            }
+        }
+    }
+
     private readonly Vector3 TangentAt(in SkeletonDraft.Limb limb, int k)
     {
         var before = _nodes[limb.First + Math.Max(k - 1, 0)].Position;
@@ -356,7 +579,7 @@ internal ref struct TreeMesher
         _siteArea = _recipe.LeafAreaIndex * MathF.PI * crownRadius * crownRadius / count;
         var side = MathF.Sqrt(_siteArea);
         var tipRadius = float.MaxValue;
-        foreach (var node in _nodes)
+        foreach (var node in _nodes[..(_firstRoot < _limbs.Length ? _limbs[_firstRoot].First : _nodes.Length)])
         {
             tipRadius = Math.Min(tipRadius, node.Radius);
         }

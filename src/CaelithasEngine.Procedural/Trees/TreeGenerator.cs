@@ -6,15 +6,15 @@ using CaelithasEngine.Procedural.Meshes;
 namespace CaelithasEngine.Procedural.Trees;
 
 /// <summary>
-/// Grows a tree from a <see cref="TreeRecipe"/>: a Tree Skeleton, then four Detail Levels of bark tubes and leaf cards
-/// with the Wind Word in every vertex, an Impostor request and colliders fitted to the skeleton.
+/// Grows a tree from a <see cref="TreeRecipe"/>: a Tree Skeleton with its roots, then four Detail Levels of bark tubes
+/// and leaf cards with the Wind Word in every vertex, an Impostor request and colliders fitted to the skeleton.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Conifers grow by Weber–Penn and broadleaves by space colonisation, both written from the papers
 /// (docs/research/flora-generators.md). The levels are made by rule from the one skeleton, so their silhouettes and
 /// sway agree: each lands just under its budget, and every level keeps the same total leaf area
-/// (docs/design/procedural-content.md, "Trees").
+/// (docs/design/flora-generators.md, "Trees").
 /// </para>
 /// <para>
 /// Submeshes use material slot <see cref="BarkSlot"/> for the bark and <see cref="LeafSlot"/> for the alpha-tested
@@ -46,7 +46,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -55,7 +55,8 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Validate(recipe);
         var scratch = context.Scratch;
         var (nodes, limbs) = recipe.Growth == TreeGrowth.WeberPenn ? WeberPenn.Capacity(recipe) : SpaceColonisation.Capacity;
-        var skeleton = SkeletonDraft.Take(scratch, nodes, limbs);
+        var (rootNodes, roots) = TreeRoots.Capacity(recipe);
+        var skeleton = SkeletonDraft.Take(scratch, nodes + rootNodes, limbs + roots);
         if (recipe.Growth == TreeGrowth.WeberPenn)
         {
             WeberPenn.Grow(ref skeleton, recipe);
@@ -65,6 +66,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
             SpaceColonisation.Grow(ref skeleton, recipe, scratch);
         }
 
+        TreeRoots.Grow(ref skeleton, recipe);
         skeleton.Finish(recipe.Seed, recipe.Height);
         context.ThrowIfCancelled();
         var levels = new DetailLevel[MeshBundle.LevelCount];
@@ -92,6 +94,13 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.LeafAreaIndex, 0, 20, nameof(TreeRecipe.LeafAreaIndex));
         Range(recipe.WindStiffness, 0, 10, nameof(TreeRecipe.WindStiffness));
         Range(recipe.InfluenceRadius, recipe.KillDistance, 64, nameof(TreeRecipe.InfluenceRadius));
+        Range(recipe.FlareStrength, 0, 2, nameof(TreeRecipe.FlareStrength));
+        Range(recipe.FlareHeight, 0.5f, 20, nameof(TreeRecipe.FlareHeight));
+        Range(recipe.RootLength, 0.5f, 20, nameof(TreeRecipe.RootLength));
+        Range(recipe.RootRadius, 0.05f, 1, nameof(TreeRecipe.RootRadius));
+        Range(recipe.RootDepth, 0, 10, nameof(TreeRecipe.RootDepth));
+        Range(recipe.ButtressChance, 0, 1, nameof(TreeRecipe.ButtressChance));
+        Count(recipe.Roots, 0, 16, nameof(TreeRecipe.Roots));
         Count(recipe.Limbs, 1, 256, nameof(TreeRecipe.Limbs));
         Count(recipe.Twigs, 0, 32, nameof(TreeRecipe.Twigs));
         Count(recipe.AttractionPoints, 1, SpaceColonisation.MaxNodes, nameof(TreeRecipe.AttractionPoints));
