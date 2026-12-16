@@ -8,6 +8,11 @@ internal static class Goldens
     // The renderers CI must have goldens for.
     private static readonly string[] Required = ["llvmpipe"];
 
+    // CAELITHAS_GOLDENS_CAPTURE=1, set by the gpu-tests workflow's capture mode only (docs/design/ci-pipeline.md,
+    // "Capturing goldens"): a missing or differing golden is saved and logged instead of failing, so one run captures
+    // every golden of a test. Never set for a run that verifies goldens.
+    private static readonly bool Capture = Environment.GetEnvironmentVariable("CAELITHAS_GOLDENS_CAPTURE") == "1";
+
     // The test project whose goldens these are: the test host is named after it.
     private static string Project => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? "<the test project>";
 
@@ -16,11 +21,18 @@ internal static class Goldens
 
     // Passes when the screenshot matches the renderer's golden: no channel more than 16/255 off, and at most 0.1% of
     // pixels more than 2/255 off (docs/research/screenshots.md section 1). On a mismatch, or without a golden, the
-    // screenshot is saved under artifacts/screenshots/<renderer>/ for the nightly to upload.
+    // screenshot is saved under artifacts/screenshots/<renderer>/ for the nightly to upload, and again at its golden's
+    // path under artifacts/goldens/, which CI uploads as the goldens artefact. In capture mode it is recorded, not failed.
     public static void AssertMatches(string actualPath, string renderer, string name)
     {
         var golden = Path.Combine(AppContext.BaseDirectory, "Goldens", renderer, name + ".png");
         var actual = PngImage.Read(actualPath);
+        if (Capture)
+        {
+            Record(actualPath, actual, golden, renderer, name);
+            return;
+        }
+
         if (!File.Exists(golden))
         {
             var saved = Save(actualPath, renderer, name);
@@ -33,12 +45,11 @@ internal static class Goldens
 
         var expected = PngImage.Read(golden);
         var (far, worst) = Compare(actual, expected);
-        var allowed = actual.Width * actual.Height / 1000;
-        if (far > allowed || worst > 16 * (actual.Max / 255))
+        if (!Within(actual, far, worst))
         {
             var saved = Save(actualPath, renderer, name);
             Assert.Fail(
-                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {allowed} allowed), " +
+                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), " +
                 $"the worst channel by {worst} of {actual.Max}. The screenshot is at {saved}.");
         }
 
@@ -50,16 +61,56 @@ internal static class Goldens
     {
         var actual = PngImage.Read(actualPath);
         var (far, worst) = Compare(actual, PngImage.Read(expectedPath));
-        var allowed = actual.Width * actual.Height / 1000;
         Assert.True(
-            far <= allowed && worst <= 16 * (actual.Max / 255),
-            $"{what}: {far} pixels off by more than 2/255 (at most {allowed} allowed), the worst channel by {worst} of {actual.Max}.");
+            Within(actual, far, worst),
+            $"{what}: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), the worst channel by {worst} of {actual.Max}.");
     }
+
+    // Capture mode: saves a screenshot that has no golden or differs from it, as AssertMatches would fail on, and logs it.
+    private static void Record(string actualPath, PngImage actual, string golden, string renderer, string name)
+    {
+        string why;
+        if (!File.Exists(golden))
+        {
+            why = "no golden";
+        }
+        else
+        {
+            var expected = PngImage.Read(golden);
+            if (!SameShape(actual, expected))
+            {
+                why = $"the golden is {expected.Width} x {expected.Height} at {expected.BitDepth} bits";
+            }
+            else
+            {
+                var (far, worst) = Compare(actual, expected);
+                if (Within(actual, far, worst))
+                {
+                    TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {far} pixels off by more than 2/255, worst {worst}.");
+                    return;
+                }
+
+                why = $"{far} pixels off by more than 2/255, worst {worst}";
+            }
+        }
+
+        var saved = Save(actualPath, renderer, name);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Captured {renderer}/{name}.png ({why}): {saved}");
+    }
+
+    // The golden rule: at most 0.1% of pixels more than 2/255 off, and no channel more than 16/255 off.
+    private static bool Within(PngImage actual, int far, int worst) =>
+        far <= Allowed(actual) && worst <= 16 * (actual.Max / 255);
+
+    private static int Allowed(PngImage actual) => actual.Width * actual.Height / 1000;
+
+    private static bool SameShape(PngImage actual, PngImage expected) =>
+        (actual.Width, actual.Height, actual.BitDepth, actual.Channels) == (expected.Width, expected.Height, expected.BitDepth, expected.Channels);
 
     // How many pixels differ by more than 2/255 in any channel, and the largest channel difference.
     private static (int Far, int Worst) Compare(PngImage actual, PngImage expected)
     {
-        if ((actual.Width, actual.Height, actual.BitDepth, actual.Channels) != (expected.Width, expected.Height, expected.BitDepth, expected.Channels))
+        if (!SameShape(actual, expected))
         {
             Assert.Fail(
                 $"The screenshot is {actual.Width} x {actual.Height} at {actual.BitDepth} bits, " +
@@ -96,6 +147,11 @@ internal static class Goldens
         var target = Path.Combine(folder ?? Path.GetTempPath(), "screenshots", renderer, name + ".png");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.Copy(actualPath, target, overwrite: true);
+
+        // The same file at its golden's path in the repository, so `gh run download <run> -n goldens` puts it in place.
+        var inRepository = Path.Combine(folder ?? Path.GetTempPath(), "goldens", "tests", Project, "Goldens", renderer, name + ".png");
+        Directory.CreateDirectory(Path.GetDirectoryName(inRepository)!);
+        File.Copy(actualPath, inRepository, overwrite: true);
         return target;
     }
 }

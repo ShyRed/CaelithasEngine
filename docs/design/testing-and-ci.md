@@ -14,9 +14,9 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | Data-shaped contracts | One property test (CsCheck) or golden test instead of many examples | More cases in fewer tests |
 | Coverage | No percentage gate. Nightly mutation testing (Stryker.NET) on changed code is the quality signal, tracked as a trend | Coverage targets get gamed. Surviving mutants show missing behaviour tests |
 | PR suite | Small tests only, under 60 s for the whole solution, no single test over 1 s | Fast feedback keeps people and agents running the suite |
-| Slow work | `Slow`, `Gpu` and `Fuzz` traits run nightly; performance lives in the Bench tool, never in tests | PRs stay fast, and nothing is lost |
+| Slow work | `Slow` and `Fuzz` traits run nightly; `Gpu` runs sharded on PRs that can change a picture and nightly; performance lives in the Bench tool, never in tests | PRs stay fast, and nothing is lost |
 | Flaky tests | Fixed or quarantined (`Quarantine` trait plus an issue) within a day. No automatic retries | Retries hide real races. The retry extension's licence is also not MIT |
-| CI | Linux on every PR; Windows on main and when asked; full matrix, GPU, AOT and audit nightly; releases from tags | Under 5 minutes per PR without losing coverage |
+| CI | Linux on every PR; Windows on main and when asked; GPU on rendering PRs and nightly; full matrix, AOT and audit nightly; releases from tags | Under 5 minutes per PR without losing coverage |
 | Releases | Tag `v*` → pack once → attest → NuGet Trusted Publishing (OIDC, no stored API key) | No long-lived secrets, and provenance for every package |
 
 ## What we test
@@ -39,9 +39,9 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 Decided in M1 slice 12 ([research](../research/screenshots.md)):
 
 - **Per renderer, never across GPUs.** A golden lives at `tests/<Project>/Goldens/<renderer>/<name>.png`, next to the test that takes it, copied to the build output. The renderer key is the driver's first word from the timing report (`llvmpipe`, `nvidia`).
-- **CI compares lavapipe with lavapipe only.** The nightly fails when an `llvmpipe` golden is missing. A GPU without goldens saves its screenshot for a person to check and passes.
+- **CI compares lavapipe with lavapipe only.** `gpu-tests.yml` fails when an `llvmpipe` golden is missing. A GPU without goldens saves its screenshot for a person to check and passes.
 - **Rule:** decoded pixels, never PNG bytes. Fail when any channel is more than 16/255 off, or more than 0.1% of pixels are more than 2/255 off (×257 for 16-bit). Mesa's own trace CI is exact per device; we allow a little for llvmpipe's per-CPU code paths until nightlies show it is bit-exact, then tighten.
-- **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, which the nightly uploads. A golden changes in a reviewed commit; a Mesa bump updates every golden in one commit.
+- **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, and to its golden's path under `artifacts/goldens/`, which CI uploads as the `goldens` artefact. A golden changes in a reviewed commit, checked by eye; a Mesa bump updates every golden in one commit. How to capture and verify one: [ci-pipeline.md](ci-pipeline.md#capturing-goldens).
 - A test that screenshots also checks what it can compute: a known clear colour against `OutputColor`.
 
 ## What we never test
