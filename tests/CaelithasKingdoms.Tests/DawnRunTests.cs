@@ -10,7 +10,8 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasKingdoms.Tests;
 
-// Gpu: M2's exit criterion (docs/plans/m2-a-world-to-stand-on.md). The game as shipped plays the morning from the
+// Gpu: M2's and M3's exit criteria (docs/plans/m2-a-world-to-stand-on.md, m3-procedural-core.md), the forest at the
+// software renderer's Graphics Quality. The game as shipped plays the morning from the
 // cooked Pack under validation: it starts before moonrise at the Rise Search's place and time, warps Universe Time
 // through moonrise and sunrise, walks a few metres, and its screenshots at night, at moonrise and after sunrise match
 // the renderer's goldens. Time is fake, a quarter of a second a Frame (the most the morning takes from one), so
@@ -26,6 +27,16 @@ public sealed class DawnRunTests
 {
     private static readonly TimeSpan Step = TimeSpan.FromSeconds(0.25);
 
+    // SDR, reduced motion, which stills the stars' twinkle, so the screenshots repeat, and the forest at the software
+    // renderer's Graphics Quality.
+    private const string Settings = """
+        {
+          "RenderingSettings": { "Hdr": "Sdr" },
+          "UiSettings": { "ReducedMotion": true },
+          "KingdomsGraphics": { "Quality": "Lavapipe" }
+        }
+        """;
+
     [Fact]
     public void The_morning_warps_through_moonrise_and_sunrise_walks_and_matches_its_goldens()
     {
@@ -39,8 +50,7 @@ public sealed class DawnRunTests
         var night = folder.Combine("out", "night.png");
         var moonrise = folder.Combine("out", "moonrise.png");
         var sunrise = folder.Combine("out", "sunrise.png");
-        // SDR, and reduced motion, which stills the stars' twinkle, so the screenshots repeat.
-        var store = new InMemorySettingsStore { Text = """{ "RenderingSettings": { "Hdr": "Sdr" }, "UiSettings": { "ReducedMotion": true } }""" };
+        var store = new InMemorySettingsStore { Text = Settings };
         string[] args =
         [
             // Play, pause, back to the main menu, and Play again: the morning stops and starts clean.
@@ -102,6 +112,86 @@ public sealed class DawnRunTests
 
         // On the ground, Universe Time running: a Frame allocates nothing.
         app.Context.Client.RunFrame();
+        Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+    }
+
+    // M3's exit criterion on lavapipe (docs/plans/m3-procedural-core.md): Play, warp on past sunrise, face the forest's
+    // hill to the west-south-west and run into it. The screenshots at the forest's edge and inside it match the
+    // goldens, with zero validation errors and an allocation-free steady Frame. The forest is at full density, so three
+    // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
+    // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
+    // pyramid only hides less.
+    [Fact]
+    public void Play_runs_into_the_forest_matches_its_goldens_and_keeps_to_the_draw_counts()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The forest needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var edge = folder.Combine("out", "edge.png");
+        var inside = folder.Combine("out", "inside.png");
+        var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"Density\": 1", StringComparison.Ordinal) };
+        string[] args =
+        [
+            "--expect-focus", "Play", "--press", "Key/Enter",
+            "--press", "Key/T", "--until", "sunrise+150m", "--press", "Key/T",
+            "--face", "255", "--settle", "--screenshot", edge,
+            "--hold", "Key/W", "--hold", "Key/ShiftLeft", "--wait", "50", "--release", "Key/ShiftLeft", "--release", "Key/W",
+            "--settle", "--screenshot", inside,
+            "--quit",
+            "--validation", "--timeout", "1200",
+        ];
+        var time = new FakeTimeProvider();
+        var started = TimeProvider.System.GetTimestamp();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = store;
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Forest", Size = new int2(192, 108) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = folder.Combine("cache"),
+            });
+            builder.Use(new FixedStep(time));
+        });
+        var renderer = app.Context.Rendering;
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+        var took = TimeProvider.System.GetElapsedTime(started);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+        (string Path, string Name)[] shots = [(edge, "forest-edge"), (inside, "forest-inside")];
+        foreach (var (path, name) in shots)
+        {
+            Keep(path, name);
+        }
+
+        var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
+        foreach (var (path, name) in shots)
+        {
+            Goldens.AssertMatches(path, gpu, name);
+        }
+
+        // Inside the forest, settled: three Frames' counts, read back from the cull, and a Frame allocates nothing.
+        var output = TestContext.Current.TestOutputHelper;
+        output?.WriteLine($"{renderer.Gpu.Info.Name}: the forest Scripted Run took {took.TotalSeconds:F1} s, {app.Context.Client.FramesRun} Frames.");
+        for (var frame = 0; frame < 3 + 2; frame++)
+        {
+            app.Context.Client.RunFrame();
+            var counts = renderer.DrawCounts;
+            if (frame >= 2)
+            {
+                output?.WriteLine($"Frame {frame - 2}: {counts}");
+                Assert.InRange(counts.Triangles, 1, 8_000_000);
+                Assert.InRange(counts.Commands, 1, 2_000);
+                Assert.True(counts.ViewInstances > 0);
+            }
+        }
+
         Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }

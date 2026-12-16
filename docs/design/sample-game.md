@@ -1,6 +1,6 @@
 # Sample game: CaelithasKingdoms
 
-Status: the Dedicated Server runs headless (M0); nothing else built yet · Lives in `samples/CaelithasKingdoms/`
+Status: the Dedicated Server runs headless (M0); the Game plays the dawn morning (M2) and walks into the forest (M3 slice 23) · Lives in `samples/CaelithasKingdoms/`
 
 CaelithasKingdoms is the engine's showcase and its toughest test. It is a fantasy adventure in a realistic style: kingdoms, forests, rivers, castles and dungeons on a planet in a generated Star System, with a sky full of real, visitable stars. It uses every engine feature, and every engine milestone ends with something new working in it.
 
@@ -58,6 +58,22 @@ Play starts the moonrise before dawn (M2 slice 20). `DawnWorld.Generate(DawnReci
 `CaelithasKingdoms.DedicatedServer` is already a real host. Its `Program.cs` is a dozen lines: `UseServerDefaults()`, the library's `UseKingdoms()` Feature (a few Realms and a `TaxSystem` Tick System), a settings file, and signal handlers that call `RequestStop()`. `tests/CaelithasKingdoms.Tests` tests the rules through `TestHost`, the way a game would.
 
 The sample follows the engine's own rules: no allocations in hot paths, everything AOT-ready, and it publishes as NativeAOT for both Windows and Linux.
+
+## The forest (M3)
+
+`ForestRecipe` holds the forest's Recipes: three tree species of three individuals each (shares 45, 30, 25), one shrub, a boulder and a slab, grass and flowers. Trees grow from 292 m, 14 m above the dawn start, so the morning starts on a meadow and the forest stands on the hill to the west-south-west; at full density it holds about 500 trees a hectare. `Forest` generates the Assets through a Generation Scheduler and the Asset Cache, then streams the Scatter's Nodes around the player on worker threads and hands each placed Node to the renderer on the main thread, six a Frame. Shrubs and rocks sit a little below their ground points so their downhill side never floats; trees sink their own roots.
+
+The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
+
+| Graphics Quality | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lavapipe (CI) | Minimal | Low | Low | Off | 0 | 1 | 35% | 400 m |
+| Low | Low | Low | Low | Off | 8 | 1 | 60% | 1 km |
+| Medium | Medium | Medium | Medium | 2× | 16 | 0.5 | 80% | 1.5 km |
+| High (default) | High | High | High | 4× | 32 | 0 | 100% | 2 km |
+| Ultra | High | Ultra | High | 4× | 32 | −0.5 | 100% | 3 km |
+
+`--face <azimuth>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure it: [m3-results-sample.md](../plans/m3-results-sample.md).
 
 ## How it grows
 

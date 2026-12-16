@@ -162,6 +162,10 @@ jobs:
       - name: Report the dawn Scripted Run's duration
         if: always()
         run: grep -ho "[^>]*dawn Scripted Run took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the forest Scripted Run's duration and draw counts
+        if: always()
+        run: |
+          grep -hoE "[^>]*(forest Scripted Run took [0-9.]* s|Frame [0-9]: DrawCounts)[^<]*" artifacts/TestResults/*.trx || true
       - name: Report the noise parity probe and its timings
         if: always()
         run: |

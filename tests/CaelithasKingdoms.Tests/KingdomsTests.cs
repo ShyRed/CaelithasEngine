@@ -1,5 +1,10 @@
 using Arch.Core;
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe.Rails;
+using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -59,6 +64,71 @@ public sealed class KingdomsTests
         Assert.InRange(height, 40, 2_000);
         Assert.Equal(world.Sky.Radius, world.Atmosphere.GroundRadius);
         Assert.Equal(world.Sky.Radius, world.Ground.Radius);
+    }
+
+    // The sample's forest (slice 23): the morning starts on a treeless meadow, and 150 m uphill to the west-south-west,
+    // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species.
+    [Fact]
+    public void The_sample_forest_stands_over_400_trees_a_hectare_uphill_of_a_treeless_start()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var scatter = new ScatterGenerator().Generate(ForestRecipe.Sample.Scatter(world.Ground.Radius), new GenContext(new GenScratch(0)));
+        var start = world.Point / world.Point.Length();
+        var up = start;
+        var east = new double3(-up.Y, up.X, 0) / Math.Sqrt((up.X * up.X) + (up.Y * up.Y));
+        var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
+        var azimuth = 255 * Math.PI / 180;
+        var along = (east * Math.Sin(azimuth)) + (north * Math.Cos(azimuth));
+        var inside = up + (along * (150 / world.Ground.Radius));
+        inside /= inside.Length();
+
+        var (forest, species) = Trees(world.Ground, scatter, inside, Radius);
+        var (meadow, _) = Trees(world.Ground, scatter, start, Radius);
+
+        Assert.InRange(forest / (Math.PI * Radius * Radius / 10_000), 400, 1_000);
+        Assert.Equal(3, species);
+        Assert.Equal(0, meadow);
+    }
+
+    // The disc the forest test counts trees in, in metres.
+    private const double Radius = 30;
+
+    // The trees within a radius of a direction's ground point, and how many species they are, placed as the game
+    // places them: every Node of the Scatter's level around it, each with its own ground.
+    private static (int Trees, int Species) Trees(TerrainSurface ground, SurfaceScatter scatter, double3 direction, double radius)
+    {
+        var centre = direction * (ground.Radius + ground.Sample(direction).Height);
+        var node = CubeSphere.NodeAt(direction, scatter.Level);
+        var chunk = new ScatterChunk(scatter);
+        var heights = new ScatterGround();
+        var trees = 0;
+        Span<bool> species = stackalloc bool[3];
+        species.Clear();
+        for (var dy = -1; dy <= 1; dy++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                var at = node;
+                if ((dx | dy) != 0 && !ScatterGround.TryGetNeighbour(node, dx, dy, out at))
+                {
+                    continue;
+                }
+
+                heights.Build(ground, at);
+                scatter.Place(heights, chunk);
+                foreach (var tree in chunk.Layer(ForestRecipe.TreeLayer))
+                {
+                    var offset = chunk.Origin + new double3(tree.Position.X, tree.Position.Y, tree.Position.Z) - centre;
+                    if (offset.Length() <= radius)
+                    {
+                        trees++;
+                        species[tree.Variant / ForestRecipe.Sample.Individuals] = true;
+                    }
+                }
+            }
+        }
+
+        return (trees, species.Count(true));
     }
 
     private static TestHost StartHost(string? settings) => TestHost.Start(builder =>

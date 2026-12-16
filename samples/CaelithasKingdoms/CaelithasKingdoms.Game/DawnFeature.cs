@@ -23,10 +23,13 @@ internal sealed class DawnFeature : Feature
         var scene = Scene;
         game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene));
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
+        game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
+        game.ScriptedRun.AddStep("--measure", value => new MeasureStep(game, scene, value), example: "60:out/forest-walk.json");
     }
 
-    // --settle: holds Universe Time while the terrain streams and the ground textures, the model and the stars arrive,
-    // then while the exposure closes on what it meters, and lets it run again. Screenshots after it see the same Frame
+    // --settle: holds Universe Time while the terrain streams and the ground textures, the model, the stars and the
+    // forest (its Assets, Impostors and every Node in reach) arrive, then while the exposure closes on what it meters,
+    // and lets it run again. Screenshots after it see the same Frame
     // on any machine. Held still, the scene meters one target, which adaptation nears exponentially with a time
     // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame leaves the EV within
     // 0.0001 · 1.5 s / Frame time of it, 0.0006 EV at the Scripted Run's 4 Frames a second, however long streaming took.
@@ -50,7 +53,7 @@ internal sealed class DawnFeature : Feature
 
             scene.IsHeld = true;
             var terrain = scene.Terrain!;
-            _quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident(scene) ? _quiet + 1 : 0;
+            _quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident(scene) && scene.Forest is null or { IsSettled: true } ? _quiet + 1 : 0;
             var ev = game.Rendering.Exposure.Ev100;
             _still = _quiet >= 3 && Math.Abs(ev - _ev) < StillStep ? _still + 1 : 0;
             _ev = ev;
@@ -85,6 +88,33 @@ internal sealed class DawnFeature : Feature
 
         private static bool Settled(CaelithasEngine.Core.Assets.Handle<CaelithasEngine.Rendering.Streaming.Texture> texture) =>
             texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
+    }
+
+    // --face 255: turns the player to face that azimuth, in degrees clockwise from north; 255 faces the forest's hill.
+    private sealed class FaceStep : IScriptedStep
+    {
+        private readonly DawnScene _scene;
+        private readonly double _azimuth;
+
+        public FaceStep(DawnScene scene, string value)
+        {
+            _scene = scene;
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _azimuth) || !double.IsFinite(_azimuth))
+            {
+                throw new ArgumentException($"--face needs an azimuth in degrees, such as --face 255, not '{value}'.", nameof(value));
+            }
+        }
+
+        public StepStatus Advance()
+        {
+            if (!_scene.IsActive)
+            {
+                return StepStatus.Failed("--face needs the morning: Play first, as in --press Key/Enter.");
+            }
+
+            _scene.Face(_azimuth);
+            return StepStatus.Done;
+        }
     }
 
     // --until moonrise+40m: runs until Universe Time reaches that many minutes after (or before, with -) the moonrise or

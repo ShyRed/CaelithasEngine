@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Streaming;
@@ -17,9 +18,10 @@ namespace CaelithasKingdoms.Game;
 // (DawnWorld), and walks the ground by Actions while Universe Time runs. Choices from docs/research/dawn-sample.md:
 // Universe Time at 20x, time warp a toggle to 300x (60x once the sun is within 6 degrees of the horizon), eased in
 // log-rate over a second; walking at 1.4 m/s, 3 m/s running, eased in and out; turning at 90 degrees a second; no head
-// bob; the ground's height followed with a 0.12 s time constant; a 65-degree vertical field of view. Owned by the main
-// thread; a Frame on the ground allocates nothing.
-internal sealed class DawnScene : IFrameSystem
+// bob; the ground's height followed with a 0.12 s time constant; a 65-degree vertical field of view. The forest
+// (ForestRecipe) grows on the hill to the west, above the meadow the morning starts in. Owned by the main thread; a
+// Frame on the ground allocates nothing once the forest's Assets exist.
+internal sealed class DawnScene : IFrameSystem, IDisposable
 {
     // Universe Time: seconds of it per real second.
     public const double DefaultRate = 20;
@@ -33,6 +35,9 @@ internal sealed class DawnScene : IFrameSystem
 
     // The model stands this many metres ahead of the start, past the few metres the Scripted Run walks.
     private const double ModelDistance = 10;
+
+    // How deep the model's foot sits in the ground, in metres.
+    private const double ModelSink = 0.1;
 
     private const double Degree = Math.PI / 180;
     private const double TwilightAltitude = -6 * Degree;
@@ -63,6 +68,8 @@ internal sealed class DawnScene : IFrameSystem
     private TerrainInstance? _terrain;
     private AtmosphereInstance? _atmosphere;
     private MeshInstance? _model;
+    private Forest? _forest;
+    private SettingsSection<KingdomsGraphics>? _graphics;
     private StarQuery? _starQuery;
     private bool _starsSet;
     private SkyBrightness _menuBrightness;
@@ -99,6 +106,16 @@ internal sealed class DawnScene : IFrameSystem
     public bool IsHeld { get; set; }
 
     public TerrainInstance? Terrain => _terrain;
+
+    public Forest? Forest => _forest;
+
+    public View? View => _view;
+
+    // The sample's graphics settings: the Shading Preset and the Graphics Quality.
+    public SettingsSection<KingdomsGraphics> Graphics => _graphics ??= _game.Settings.Section(KingdomsGraphicsJson.Default.KingdomsGraphics);
+
+    // What the forest was placed with.
+    public QualityLevel PlacedQuality { get; private set; }
 
     public Handle<Mesh> ModelMesh { get; private set; }
 
@@ -161,11 +178,13 @@ internal sealed class DawnScene : IFrameSystem
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.GroundHeight;
         _view = renderer.AddView(_walker.Camera);
+        ApplyGraphics();
 
-        // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall.
+        // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall, its round foot a
+        // little in the ground so it stands on the slope rather than touching it at one point.
         var up = _walker.Direction;
         var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
-        var height = world.Ground.Sample(spot).Height;
+        var height = world.Ground.Sample(spot).Height - ModelSink;
         ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
         _model = renderer.AddMesh(ModelMesh, new UniversePosition(_body, spot * (world.Ground.Radius + height)));
         _model.Rotation = Turn(new double3(0, 1, 0), spot);
@@ -213,6 +232,8 @@ internal sealed class DawnScene : IFrameSystem
         renderer.RemoveTerrain(_terrain!);
         renderer.RemoveAtmosphere(_atmosphere!);
         renderer.RemoveMesh(_model!);
+        _forest?.Dispose();
+        _forest = null;
         renderer.SkyObjects.ClearStars();
         renderer.SkyObjects.Moon = null;
         renderer.SkyObjects.Brightness = _menuBrightness;
@@ -275,6 +296,56 @@ internal sealed class DawnScene : IFrameSystem
         }
 
         UpdateSky();
+        _forest?.Frame(_walker!.Direction);
+    }
+
+    // Applies the graphics settings to the morning: the Shading Preset to its View and the post passes, the Graphics
+    // Quality to the rendering settings and, when it changed, to the forest, which is placed again.
+    public void ApplyGraphics()
+    {
+        var graphics = Graphics.Value;
+        var renderer = _game.Rendering;
+        var preset = graphics.Shading == Shading.Anime ? ShadingPreset.Anime : ShadingPreset.Photoreal;
+        renderer.PostEffects = preset.PostEffects;
+        var quality = QualityLevel.Of(graphics);
+        var settings = quality.Apply(renderer.Settings);
+        if (settings != renderer.Settings)
+        {
+            renderer.Settings = settings;
+        }
+
+        if (_view is null)
+        {
+            return;
+        }
+
+        _view!.ShadingPreset = preset;
+        if (_forest is null || PlacedQuality != quality)
+        {
+            _forest?.Dispose();
+            var centre = new UniversePosition(_body, default);
+            _forest = new Forest(renderer, _game.Assets.Cache, _walker!.Surface, centre, ForestRecipe.Sample, quality, _game.Time);
+            PlacedQuality = quality;
+        }
+    }
+
+    // Turns the player to face an azimuth in degrees, clockwise from north.
+    public void Face(double azimuth)
+    {
+        var walker = _walker!;
+        var up = walker.Direction;
+        var east = Normalize(new double3(-up.Y, up.X, 0));
+        var north = Cross(up, east);
+        var heading = walker.Heading;
+        var now = Math.Atan2(double3.Dot(heading, east), double3.Dot(heading, north));
+        walker.Turn(now - (azimuth * Degree));
+        _turn = default;
+    }
+
+    public void Dispose()
+    {
+        _forest?.Dispose();
+        _forest = null;
     }
 
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.

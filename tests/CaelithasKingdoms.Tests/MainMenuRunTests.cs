@@ -56,6 +56,8 @@ public sealed class MainMenuRunTests
         Assert.Contains("\"ReducedMotion\": true", saved, StringComparison.Ordinal);
         Assert.Contains("\"PadGlyphs\": \"Xbox\"", saved, StringComparison.Ordinal);
         Assert.Contains("\"Action\": \"OnFoot/Jump\"", saved, StringComparison.Ordinal);
+        Assert.Contains("\"Shading\": \"Anime\"", saved, StringComparison.Ordinal);
+        Assert.Contains("\"Quality\": \"Medium\"", saved, StringComparison.Ordinal);
 
         // A screenshot in each Skin: the corner is the Skin's background. The nightly uploads them for a person to look at.
         AssertCorner(dark, Skin.Dark);
@@ -117,6 +119,8 @@ public sealed class MainMenuRunTests
             "--press", "PadButton/DPadDown", "--expect-focus", "HDR mode", "--press", "PadButton/DPadRight", "--press", "PadButton/DPadLeft",
             "--press", "PadButton/DPadDown", "--expect-focus", "Calibrate HDR", "--press", "PadButton/South",
             "--expect-focus", "Back", "--press", "PadButton/South", "--expect-focus", "Calibrate HDR",
+            "--press", "PadButton/DPadDown", "--expect-focus", "Art style", "--press", "PadButton/DPadRight",
+            "--press", "PadButton/DPadDown", "--expect-focus", "Graphics quality", "--press", "PadButton/DPadLeft",
 
             // Controls: rebind Jump's pad button, walk every row, cancel the reset.
             "--press", "PadButton/DPadDown", "--expect-focus", "Controls", "--press", "PadButton/South",
@@ -149,6 +153,8 @@ public sealed class MainMenuRunTests
             "--press", "Key/Down", "--expect-focus", "HDR mode", "--press", "Key/Right", "--press", "Key/Left",
             "--press", "Key/Down", "--expect-focus", "Calibrate HDR", "--press", "Key/Enter",
             "--expect-focus", "Back", "--press", "Key/Enter", "--expect-focus", "Calibrate HDR",
+            "--press", "Key/Down", "--expect-focus", "Art style", "--press", "Key/Right",
+            "--press", "Key/Down", "--expect-focus", "Graphics quality", "--press", "Key/Left",
 
             "--press", "Key/Down", "--expect-focus", "Controls", "--press", "Key/Enter",
             "--expect-focus", "Jump: keyboard", "--press", "Key/Enter", "--press", "Key/J", "--expect-focus", "Jump: keyboard",
@@ -177,6 +183,8 @@ public sealed class MainMenuRunTests
             .. Click("Reduced motion"),
             .. Click("HDR mode"), .. Click("HDR10"), .. Click("HDR mode"), .. Click("Off (SDR)"),
             .. Click("Calibrate HDR"), .. Click("Back"),
+            .. Click("Art style"), .. Click("Anime"),
+            .. Click("Graphics quality"), .. Click("Medium"),
 
             // A click on a rebinding row listens; the middle button binds Jump.
             .. Click("Controls"),

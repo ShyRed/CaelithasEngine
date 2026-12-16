@@ -10,6 +10,8 @@ What each shows, at 192 × 108:
 
 - `morning-night`: stars and the galaxy's glow over black ground, their colour faded to Night Vision's blue, about 30 min before moonrise, with a faint warm glow low in the east.
 - `morning-moonrise`: 40 min after moonrise, the 5° moon low on the eastern horizon, its thin lit edge orange from extinction.
-- `morning-sunrise`: about 8 min after sunrise and a 4 m walk: the sun just clear of the horizon with its Glare's needles, the textured ground lit warm, and the glTF model as a dark silhouette ahead.
+- `morning-sunrise`: about 8 min after sunrise and a 4 m walk: the sun just clear of the horizon with its Glare's needles, the textured ground lit warm, meadow grass and flowers, and the glTF model as a dark silhouette ahead.
+- `forest-edge`: 150 min after sunrise, facing west-south-west up the hill: the meadow's grass in front and the forest's edge across the slope, at the Lavapipe quality with full density.
+- `forest-inside`: after a 50 s run uphill: trunks, crowns and shrubs around, the canopy's shadows on the ground.
 
 To add or update one: capture it with `gpu-tests.yml -f classes=DawnRunTests -f capture=true` and download the `goldens` artefact into the checkout ([ci-pipeline.md](../../../docs/design/ci-pipeline.md#capturing-goldens)), check it by eye, and commit it here with its run in the table. A Mesa bump updates every `llvmpipe` golden in one commit.

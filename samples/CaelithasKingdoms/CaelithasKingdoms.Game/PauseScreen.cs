@@ -8,7 +8,7 @@ namespace CaelithasKingdoms.Game;
 // morning.
 internal sealed class PauseScreen(GameContext game, DawnScene dawn) : IScreen
 {
-    private readonly SettingsScreen _settings = new(game);
+    private readonly SettingsScreen _settings = new(game, dawn);
     private bool _saveOnReturn;
 
     public void Draw(Ui ui)

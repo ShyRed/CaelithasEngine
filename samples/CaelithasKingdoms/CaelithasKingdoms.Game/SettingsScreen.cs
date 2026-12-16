@@ -6,8 +6,15 @@ using CaelithasEngine.UI;
 namespace CaelithasKingdoms.Game;
 
 // Settings apply as the player changes them (docs/research/settings-menus.md); the main menu saves them on return.
-internal sealed class SettingsScreen(GameContext game) : IScreen
+// The art style and the Graphics Quality apply to the morning at once, and a new Quality places the forest again.
+internal sealed class SettingsScreen(GameContext game, DawnScene dawn) : IScreen
 {
+    // In Shading order.
+    private static readonly string[] Styles = ["Photoreal", "Anime"];
+
+    // In GraphicsQuality order.
+    private static readonly string[] Qualities = ["Software renderer", "Low", "Medium", "High", "Ultra"];
+
     // In HdrMode order.
     private static readonly string[] HdrModes = ["Automatic", "Off (SDR)", "HDR10", "scRGB"];
 
@@ -65,6 +72,22 @@ internal sealed class SettingsScreen(GameContext game) : IScreen
         }
 
         ui.Tooltip("Sets peak brightness and the brightness of menus. Needs HDR on.");
+        var graphics = dawn.Graphics;
+        var style = (int)graphics.Value.Shading;
+        if (ui.Dropdown("Art style", ref style, Styles))
+        {
+            graphics.Value = graphics.Value with { Shading = (Shading)style };
+            dawn.ApplyGraphics();
+        }
+
+        var quality = (int)graphics.Value.Quality;
+        if (ui.Dropdown("Graphics quality", ref quality, Qualities))
+        {
+            graphics.Value = graphics.Value with { Quality = (GraphicsQuality)quality };
+            dawn.ApplyGraphics();
+        }
+
+        ui.Tooltip("How far and how densely the forest draws, and how fine its shadows and detail are.");
         if (ui.Button("Controls"))
         {
             ui.Show(_controls);
