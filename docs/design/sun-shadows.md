@@ -62,7 +62,7 @@ Each View's constants carry every cascade as its receivers read it: rows from th
 ## Deferred
 
 - **Beyond 1 km:** a shadow-height pass per Surface Chunk, for relief at dawn and the far forest's canopy, is a slice of its own.
-- **Wind:** casters sway only in cascades 0 and 1 once slice 17 adds wind.
+- **Wind:** casters sway in cascades 0 and 1 as the Views do, from the same constants; cascades 2 and 3 keep the rest pose, so the wind never redraws them ([foliage.md](foliage.md)). A far tree's own shadow is then off by its sway, at most `windMargin`.
 - **Occlusion per cascade:** none for now. Casters are frustum-culled only.
 
 ## Budgets and tests

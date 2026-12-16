@@ -42,7 +42,7 @@ The cull treats a ready Impostor as Detail Level `Levels`: one command after the
 
 `impostor.slang`'s vertex shader turns the camera into the mesh's axes, faces the card to it at the sphere's centre and grows it by `d / sqrt(d² − r²)` so it covers the sphere's outline in perspective. It picks the three frames around the view and their weights. The fragment shader intersects the view ray with each frame's plane, steps once to the stored depth, samples both textures there with one gradient for all three, and blends. Coverage is sharpened to a pixel's width and dithered as a mesh cut-out's; a fading instance also keeps or drops its pixel by its fade. The normal turns back into view axes, and the Shading Preset's `shade` and `ambient` light it. Light is stored as a mesh's: NaN to 0, at most 32,768.
 
-The Impostor's metalness and roughness are Level 0's factors weighted by index count. A factor that multiplies a metallic-roughness texture counts as dielectric: a generated material's factor of 1 says nothing of its map, and an Impostor of bark lit as metal turns black.
+The Impostor's metalness and roughness are Level 0's factors weighted by index count. A factor that multiplies a metallic-roughness texture counts as dielectric: a generated material's factor of 1 says nothing of its map, and an Impostor of bark lit as metal turns black. It is `Foliage` when any of Level 0's materials is, so its leaves pass light from behind, its bark too. It does not sway; the mesh calms to still before the switch ([foliage.md](foliage.md#hand-over-to-the-impostor)).
 
 ## Constraints and limits
 

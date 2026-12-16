@@ -12,7 +12,7 @@ How a surface's data reaches the GPU and how Photoreal shades it. Built in M3 sl
 | Energy | Multi-scatter compensation from a 64 × 64 DFG table; diffuse × (1 − specular albedo) | Rough metals keep their brightness; no gain |
 | Aliasing | Tokuyoshi–Kaplanyan specular anti-aliasing, roughness floor 0.045 | Fewer fireflies on fine normals |
 | Pipelines | Vertex kind × fragment shader (solid, faded, masked); sidedness is dynamic cull mode | Six mesh pipelines per [Shading Preset](shading-presets.md); only fades and cut-outs discard, so solid draws keep early depth |
-| Cut-outs | Dithered coverage, sharpened to a pixel | Alpha-to-coverage needs MSAA (slice 17) |
+| Cut-outs | Coverage sharpened to a pixel: alpha-to-coverage under MSAA, dithered without it ([foliage.md](foliage.md#msaa)) | A dither is the only partial coverage one sample has |
 | Parallax | Occlusion mapping by the height map: 8 to 32 steps by n·v, faded out over its mips 2 to 3 and from 12 to 15 m, no depth write, never on foliage | Depth within arm's reach for little cost; early depth and Hi-Z stay intact |
 
 ## Material table
@@ -41,9 +41,9 @@ Light units: `light.rgb` is a white Lambertian's response, so direct light is `(
 
 Both vertex kinds pack into 32 bytes (`PackedVertex`): float position, octahedral snorm16 normal and tangent with the bitangent's sign in the tangent's low bit, float UV, then RGBA8 colour (`Static`) or the wind word (`Foliage`). The kind is a specialisation constant.
 
-Each Submesh has its own draw command. A fragment shader that may `discard` turns off most GPUs' early depth test for the whole draw, so a solid instance inside a Detail Level fade draws with its own shader: the cull fills each command's run of the visible list from the front with instances that do not fade and from the back with those that do, and compaction sends the back to a faded bucket. Twelve buckets (kind × solid, faded or masked × sidedness), and a thirteenth for Impostors ([impostors.md](impostors.md#draw)), each get their own run in each cull phase's list, so a View draws one `vkCmdDrawIndexedIndirectCount` per phase and bucket with commands, and sets the cull mode per bucket. A back face flips its normal. Cut-out meshes are not flagged as foliage: they draw in the early and late phases, and their discarded pixels write no depth, so the Hi-Z pyramid stays conservative.
+Each Submesh has its own draw command. A fragment shader that may `discard` turns off most GPUs' early depth test for the whole draw, so a solid instance inside a Detail Level fade draws with its own shader: the cull fills each command's run of the visible list from the front with instances that do not fade and from the back with those that do, and compaction sends the back to a faded bucket. Twelve buckets (kind × solid, faded or masked × sidedness), and a thirteenth for Impostors ([impostors.md](impostors.md#draw)), each get their own run in each cull phase's list, so a View draws one `vkCmdDrawIndexedIndirectCount` per phase and bucket with commands, and sets the cull mode per bucket. A back face flips its normal. A Static cut-out mesh is not flagged as foliage: it draws in the early and late phases, and its discarded pixels write no depth, so the Hi-Z pyramid stays conservative. A Foliage-kind mesh sways in the wind, so its instances are flagged and draw in the foliage phase ([foliage.md](foliage.md)).
 
-A masked material compares alpha with its cutoff, sharpened to one pixel by `fwidth` (Castaño 2010), against interleaved gradient noise. glTF `BLEND` draws as `Mask` until there is a transparency pass.
+A masked material compares alpha with its cutoff, sharpened to one pixel by `fwidth` (Castaño 2010), against interleaved gradient noise; under MSAA it returns that coverage as alpha and its pipeline covers the share of samples (slice 17). glTF `BLEND` draws as `Mask` until there is a transparency pass. `Material.Foliage` (flag bit 3) makes a thin surface pass light from behind ([foliage.md](foliage.md#leaves)).
 
 ## Parallax
 

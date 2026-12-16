@@ -44,6 +44,7 @@ Each slice starts from these write-ups. Its "Research first" line names what is 
 | [impostors.md](../research/impostors.md) | 1a, 12, 18 |
 | [gpu-scatter.md](../research/gpu-scatter.md) | 1b, 11, 19 |
 | [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) | 14, 15, 16, 17 |
+| [foliage-shading-and-wind.md](../research/foliage-shading-and-wind.md), [foliage-msaa-and-cards.md](../research/foliage-msaa-and-cards.md) | 17 |
 | [forest-shadows.md](../research/forest-shadows.md) | 20 |
 | [sky-ambient.md](../research/sky-ambient.md) | 21 |
 | [bloom-and-night-vision.md](../research/bloom-and-night-vision.md) | 22 |
