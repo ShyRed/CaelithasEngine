@@ -18,25 +18,25 @@ public sealed class TreeGeneratorTests
 
     // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "96e3db4c0cd26caa7724a518bdd6222d")]
-    [InlineData("broadleaf", "level0", "4515409820fd84051a45f3556812aed5")]
-    [InlineData("broadleaf", "level1", "d0817b9d624baacbe92f40e6ff59f52e")]
-    [InlineData("broadleaf", "level2", "9bc90d60de2dac35faa7eef586481277")]
-    [InlineData("broadleaf", "level3", "4d3e384de0bbebe59421eeef24f8e7ae")]
+    [InlineData("broadleaf", "skeleton", "00486eb31d7536928f6c3f351e16123d")]
+    [InlineData("broadleaf", "level0", "37f1d69ac352aaeefb11979e45963794")]
+    [InlineData("broadleaf", "level1", "dec1bed6e05380f2be8ec19dab1ff5da")]
+    [InlineData("broadleaf", "level2", "f644a06e0aff938bb3704583b8a899d8")]
+    [InlineData("broadleaf", "level3", "af681365ed5f26d1c99fbbc9bf5b5613")]
     [InlineData("broadleaf", "wind", "a0f93d9e7fde5f465f7586c1f5c75cc7")]
-    [InlineData("conifer", "skeleton", "937952f9aa2412322db4d56d6b4b56a4")]
-    [InlineData("conifer", "level0", "77384ea7c85f086a0b83c477ea48f73d")]
-    [InlineData("conifer", "level1", "98ad6979e2066957b92aec8ab732658e")]
-    [InlineData("conifer", "level2", "194b0794e6b9951d9f170680508312b3")]
-    [InlineData("conifer", "level3", "b19836bc5044803a2d59ccfa2800d0df")]
+    [InlineData("conifer", "skeleton", "61fb48e4e4de6193f00805dc4558686b")]
+    [InlineData("conifer", "level0", "eb4bdf6b6fc0d512c529d0e47f3b1fd6")]
+    [InlineData("conifer", "level1", "c17fe00ae863550f463993dbe03f1701")]
+    [InlineData("conifer", "level2", "f5f1bfb7847dfad96d66153068548de7")]
+    [InlineData("conifer", "level3", "cd4b55cf644ccfb8f53c0e80957b049a")]
     [InlineData("conifer", "wind", "9166e9f7c7ddb850ec417a192076214e")]
-    [InlineData("birch", "skeleton", "37f14db8a5b216a338d91637241e983a")]
-    [InlineData("birch", "level0", "e40e9074ad20fef6c0b55adfd9e23e5a")]
-    [InlineData("birch", "level1", "26b374effbe2ee524cd116bf0ef6e7a0")]
+    [InlineData("birch", "skeleton", "69f45c2d023196e94858b91699dcfaec")]
+    [InlineData("birch", "level0", "8323d0e77cc028c34624ac5e85e5f10a")]
+    [InlineData("birch", "level1", "f8a19985e7d2416b7335034543ef0b54")]
     [InlineData("birch", "level2", "c4c2c3f5afb331d5f85b133228331b3b")]
     [InlineData("birch", "level3", "2112f628dabf38a1c328c3fded597b12")]
     [InlineData("birch", "wind", "87de3e834ab92dcd15edcb226fd72b5b")]
-    [InlineData("broadleaf-low-poly", "level1", "96b3ac87fd045ba2f21efe882a1f65de")]
+    [InlineData("broadleaf-low-poly", "level1", "6967c7e2f4d67beb65aee97db9995293")]
     public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
     {
         GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, (tree, golden) =>
@@ -200,7 +200,8 @@ public sealed class TreeGeneratorTests
             var limbs = tree.Skeleton.Limbs;
             var (r, depth, top) = (recipe.TrunkRadius, recipe.RootDepth * recipe.TrunkRadius, recipe.FlareHeight * recipe.TrunkRadius);
             var trunk = nodes.Slice(limbs[0].FirstNode, limbs[0].NodeCount).ToArray();
-            var axis = (float y) => trunk.MinBy(n => Math.Abs(n.Position.Y - y)).Position;
+            var axisNode = (float y) => trunk.MinBy(n => Math.Abs(n.Position.Y - y));
+            var axis = (float y) => axisNode(y).Position;
             var roots = limbs.ToArray().Where(l => l.Order == 0 && l.Parent == 0).ToArray();
             Assert.Equal(recipe.Roots, roots.Length);
             foreach (var root in roots)
@@ -222,6 +223,20 @@ public sealed class TreeGeneratorTests
                 }
             }
 
+            // A root's open first ring stays inside the trunk, tall rings included, on both levels that draw roots: every
+            // open edge of still bark between the ground and the flare's top lies inside the trunk's inscribed polygon
+            // (6 sides on Level 1), so no root shows a lip where it leaves the bark, from any side.
+            for (var l = 0; l < 2 && species != "none"; l++)
+            {
+                foreach (var p in OpenStillBark(tree.Mesh.Levels[l]).Where(p => p.Y > 0.01f && p.Y < top))
+                {
+                    var trunkRadius = axisNode(p.Y).Radius;
+                    var flare = p.Y < top ? 1 + (recipe.FlareStrength * (1 - (p.Y / top)) * (1 - (p.Y / top))) : 1;
+                    var inside = 0.86f * trunkRadius * flare;
+                    Assert.True(Across(p, axis(p.Y)) <= inside, $"Seed {seed}: Level {l} has an open edge of a root {Across(p, axis(p.Y)) / inside:P0} of the way out to the trunk's surface, {p.Y} m up.");
+                }
+            }
+
             var (box, sphere) = ((level0.BoundsMin, level0.BoundsMax), level0.Sphere);
             foreach (var vertex in level0.Vertices.ToArray().Where(v => v.Position.Y >= 0))
             {
@@ -239,6 +254,38 @@ public sealed class TreeGeneratorTests
         }, iter: 6);
 
         static float Across(System.Numerics.Vector3 a, System.Numerics.Vector3 b) => System.Numerics.Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
+    }
+
+    // The ends of every edge of a level's still bark (Wind lever 0) that only one triangle uses, counting vertices at
+    // the same place as one, so a tube's seam is not an edge.
+    private static IEnumerable<System.Numerics.Vector3> OpenStillBark(DetailLevel level)
+    {
+        var vertices = level.Vertices.ToArray();
+        var key = (int v) => (MathF.Round(vertices[v].Position.X, 4), MathF.Round(vertices[v].Position.Y, 4), MathF.Round(vertices[v].Position.Z, 4));
+        var edges = new Dictionary<((float, float, float), (float, float, float)), (int Count, int A, int B)>();
+        foreach (var submesh in level.Submeshes.ToArray().Where(s => s.Material == TreeGenerator.BarkSlot))
+        {
+            var indices = level.Indices.Slice((int)submesh.FirstIndex, (int)submesh.IndexCount).ToArray();
+            for (var t = 0; t < indices.Length; t += 3)
+            {
+                for (var e = 0; e < 3; e++)
+                {
+                    var (a, b) = ((int)indices[t + e], (int)indices[t + ((e + 1) % 3)]);
+                    var (ka, kb) = (key(a), key(b));
+                    var edge = ka.CompareTo(kb) < 0 ? (ka, kb) : (kb, ka);
+                    edges[edge] = edges.TryGetValue(edge, out var seen) ? (seen.Count + 1, a, b) : (1, a, b);
+                }
+            }
+        }
+
+        foreach (var (count, a, b) in edges.Values)
+        {
+            if (count == 1 && (vertices[a].Color & 0xFF) == 0 && (vertices[b].Color & 0xFF) == 0)
+            {
+                yield return vertices[a].Position;
+                yield return vertices[b].Position;
+            }
+        }
     }
 
     // Colliders are capsules fitted to the skeleton: four to six up the trunk, then up to eight on limbs, none wider
