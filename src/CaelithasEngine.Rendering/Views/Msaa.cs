@@ -5,7 +5,7 @@ namespace CaelithasEngine.Rendering;
 /// pixel of the Scene Target keeps while meshes, terrain and Impostors draw, resolved to one before the sky and post.
 /// Cut-out leaves then cover a share of their pixel's samples by their alpha (alpha-to-coverage) instead of a dither.
 /// </summary>
-/// <remarks>A device that lacks a sample count draws the next lower one it has.</remarks>
+/// <remarks>A device that lacks the setting's count draws the other one it has, 4 for 2 first, and with neither draws one.</remarks>
 public enum Msaa
 {
     /// <summary>One sample: cut-outs dither.</summary>

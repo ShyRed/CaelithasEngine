@@ -435,8 +435,14 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
     public GpuTimings Timings { get; } = null!;
 
-    /// <summary>The colour the scene clear pass fills the scene target with, in its units; black by default.</summary>
+    /// <summary>
+    /// The colour the scene clear pass fills the scene target with, in its units; black by default. Under an Atmosphere,
+    /// whose sky covers it, the scene clears to transparent black instead: its alpha is then the share of each pixel a
+    /// surface covers, which the sky composites behind.
+    /// </summary>
     public float4 ClearColor { get; set; } = new(0f, 0f, 0f, 1f);
+
+    private float4 SceneClear => _content.Atmosphere is null ? ClearColor : default;
 
     /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame and keeps it in <see cref="Settings"/>.</summary>
     public HdrMode Hdr
@@ -1132,7 +1138,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.ScatterQuality = _settings.Value.Scatter;
             _content.Shadows = _settings.Value.Shadows;
             _content.Msaa = _settings.Value.Msaa;
-            _content.ClearColor = ClearColor;
+            _content.ClearColor = SceneClear;
             _views!.Prepare(MainSwapchain.Extent);
         }
 
@@ -1322,7 +1328,7 @@ public sealed unsafe partial class Renderer : IDisposable
             LoadOp = VkAttachmentLoadOp.Clear,
             StoreOp = VkAttachmentStoreOp.Store,
         };
-        var color = renderer.ClearColor;
+        var color = renderer.SceneClear;
         attachment.ClearValue.Color.Float32[0] = color.X;
         attachment.ClearValue.Color.Float32[1] = color.Y;
         attachment.ClearValue.Color.Float32[2] = color.Z;

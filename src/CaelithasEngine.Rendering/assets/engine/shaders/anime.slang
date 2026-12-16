@@ -21,7 +21,7 @@ static const float AnimeRimStart = 0.7;
 static const float AnimeRimStrength = 0.35;
 // A leaf lit from behind: a flat tone of its transmission colour, this bright, where the light's term passes the edge.
 static const float AnimeTransmit = 0.35;
-static const float AnimeTransmitEdge = 0.088;
+static const float AnimeTransmitEdge = 0.133;
 // A metal's base colour darkens its tones by this much, so its highlight carries it.
 static const float AnimeMetalDarken = 0.4;
 

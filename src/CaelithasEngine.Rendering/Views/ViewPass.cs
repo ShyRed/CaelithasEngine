@@ -118,7 +118,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     public static readonly ShaderRequest CompactShader = new("engine/shaders/compact.slang", "compactCommands");
 
-    public static readonly ShaderRequest HiZShader = new("engine/shaders/hiz.slang", "reduce");
+    public static readonly ShaderRequest HiZShader = new("engine/shaders/hiz.slang", "reduce", "reduceSamples");
 
     // Reversed-Z float depth and a stencil plane for the ground bit. Every Vulkan device draws into D24S8 or D32S8, and
     // AMD's lack D24S8.
@@ -327,7 +327,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y : 0);
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
-        PrepareMultisampling(target);
+        PrepareMultisampling();
         _content.Terrain?.Prepare(target, _frame);
         PrepareShadows(target, groupCount);
         _baker!.Update();
@@ -471,6 +471,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         depth.ClearValue.DepthStencil.Depth = 0f;
         var stencil = depth;
         var resolved = pass.Images.Image(_depth);
+        var size = pass.Images.Size(_scene);
+        MatchMultisampled(size);
         var multisampled = Multisampled && !_msaaColor.IsNull();
         if (multisampled)
         {
@@ -478,7 +480,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             RecordMultisampledStart(commands, resolved);
         }
 
-        var target = new ViewTarget(pass.Images.Size(_scene), resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil);
+        var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil);
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
@@ -535,7 +537,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             table.vkCmdEndRendering.Invoke(commands);
             marks?.Mark(commands, slot, ViewStep.EarlyDrawn);
-            RecordPyramid(commands, target.Depth, offset, size);
+            RecordPyramid(commands, target.Depth, !target.Multisampled.IsNull(), offset, size);
             marks?.Mark(commands, slot, ViewStep.PyramidBuilt);
             if (instances)
             {
@@ -548,7 +550,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
 
             marks?.Mark(commands, slot, ViewStep.LateCulled);
-            RecordBackToDrawing(commands, target.Depth);
+            RecordBackToDrawing(commands, target.Depth, !target.Multisampled.IsNull());
             BeginScope(commands, target, offset, size, last: !foliage);
             if (instances)
             {
@@ -564,11 +566,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
             {
                 table.vkCmdEndRendering.Invoke(commands);
                 marks?.Mark(commands, slot, ViewStep.LateDrawn);
-                RecordPyramid(commands, target.Depth, offset, size);
+                RecordPyramid(commands, target.Depth, !target.Multisampled.IsNull(), offset, size);
                 marks?.Mark(commands, slot, ViewStep.FoliagePyramidBuilt);
                 RecordCullPhase(commands, slot, index, CullMode.Foliage);
                 marks?.Mark(commands, slot, ViewStep.FoliageCulled);
-                RecordBackToDrawing(commands, target.Depth);
+                RecordBackToDrawing(commands, target.Depth, !target.Multisampled.IsNull());
                 BeginScope(commands, target, offset, size, last: true);
                 DrawPhase(commands, slot, index, draw, CullMode.Foliage, view.ShadingPreset);
             }
@@ -601,7 +603,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     {
         if (!target.Multisampled.IsNull())
         {
-            target.Color->ResolveMode = last ? VkResolveModeFlags.AverageBit : VkResolveModeFlags.None;
+            SetResolves(target, last);
         }
 
         ref var table = ref _device.PInvoke;
@@ -787,11 +789,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // A cut-out under MSAA covers its pixel's samples by its alpha instead of dithering (mesh.slang's Coverage).
+            // A cut-out under MSAA covers its share of its pixel's samples, a mask it writes itself, instead of dithering
+            // (mesh.slang's Coverage): hardware alpha-to-coverage would store its alpha, and the sky reads alpha as the
+            // share of the pixel's samples a surface covers.
             var coverage = drawn == DrawnAs.Mesh && shading == MeshShading.Masked && _samples != VkSampleCountFlags._1Bit;
             var values = stackalloc uint[2];
             values[0] = (uint)kind;
-            values[1] = coverage ? 1u : 0u;
+            values[1] = coverage ? (uint)_samples : 0u;
             var entries = stackalloc VkSpecializationMapEntry[2];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
@@ -830,7 +834,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 FrontFace = VkFrontFace.CounterClockwise,
                 LineWidth = 1,
             };
-            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples, AlphaToCoverageEnable = coverage };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
 
             // Reversed-Z: nearer is greater. The sky tests at z = 0 against the clear value and writes nothing. Meshes and
             // their hulls clear the ground bit where they win.

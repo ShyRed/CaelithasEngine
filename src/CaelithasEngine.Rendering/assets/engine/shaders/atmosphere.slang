@@ -325,9 +325,11 @@ void aerialMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// The sky and aerial perspective over the drawn scene, one full-screen triangle per View in its viewport. Blending is
-// src + dst * src.alpha: the sky replaces what is there (alpha 0); a surface keeps its light times the mean
-// transmittance and gains the in-scattered light.
+// The sky and aerial perspective over the drawn scene, two full-screen triangles per View in its viewport. The Scene
+// Target's alpha is the share of the pixel a surface covers (Renderer.ClearColor): 1 or 0, or between at an edge under
+// MSAA, where depth is the nearest sample's, the surface's. The haze blends src * dst.alpha + dst * src.alpha: a surface
+// keeps its light times the mean transmittance and gains its share of the in-scattered light. The sky then blends
+// src * (1 - dst.alpha) + dst into the rest.
 [shader("vertex")]
 float4 compositeVertex(uint vertex : SV_VertexID) : SV_Position
 {
@@ -350,7 +352,8 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
     float depth = depthTarget.Load(int3(int2(position.xy), 0));
     if (depth == 0.0)
     {
-        return float4(skyViewAt(normalize(viewToLocal(ray))), 0.0);
+        // No surface: no haze, and the pixel kept for the sky.
+        return float4(0.0, 0.0, 0.0, 1.0);
     }
 
     // Depth is near / distance along the view axis; the ray's length per unit of that axis turns it into distance.
@@ -364,4 +367,17 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
 
     // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
     return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
+}
+
+[shader("fragment")]
+float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
+{
+    if (coveredByLaterView(position.xy))
+    {
+        return float4(0.0);
+    }
+
+    Atmosphere a = *atmosphere;
+    float2 uv = (position.xy - a.area.xy) / a.area.zw;
+    return float4(skyViewAt(normalize(viewToLocal(viewRay(uv)))), 1.0);
 }

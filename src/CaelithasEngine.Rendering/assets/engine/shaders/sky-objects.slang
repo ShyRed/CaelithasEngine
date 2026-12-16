@@ -130,11 +130,12 @@ float4 skyObjectsVertex(uint vertex : SV_VertexID) : SV_Position
     return float4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// The glow, the sun and the moon, one full-screen triangle per View. Blending adds the colour and keeps alpha.
+// The glow, the sun and the moon, one full-screen triangle per View. Blending adds the colour by the share of the pixel
+// no surface covers, 1 minus the Scene Target's alpha, and keeps alpha (AtmospherePass's SkyBlend.Behind).
 [shader("fragment")]
 float4 skyObjectsFragment(float4 position : SV_Position) : SV_Target
 {
-    if (coveredByLaterView(position.xy) || depthTarget.Load(int3(int2(position.xy), 0)) != 0.0)
+    if (coveredByLaterView(position.xy))
     {
         return float4(0.0);
     }
@@ -389,7 +390,7 @@ StarOut starVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 float4 starFragment(StarOut i) : SV_Target
 {
     float2 p = floor(i.position.xy);
-    if (coveredByLaterView(i.position.xy) || depthTarget.Load(int3(int2(p), 0)) != 0.0)
+    if (coveredByLaterView(i.position.xy))
     {
         return float4(0.0);
     }

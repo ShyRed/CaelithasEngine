@@ -78,8 +78,8 @@ internal sealed unsafe partial class AtmospherePass
             _skyModule = module;
         }
 
-        _skyObjects = CreateGraphics(cache, sceneFormat, _skyModule, "skyObjectsVertex\0"u8, "skyObjectsFragment\0"u8, additive: true);
-        _stars = CreateGraphics(cache, sceneFormat, _skyModule, "starVertex\0"u8, "starFragment\0"u8, additive: true);
+        _skyObjects = CreateGraphics(cache, sceneFormat, _skyModule, "skyObjectsVertex\0"u8, "skyObjectsFragment\0"u8, SkyBlend.Behind);
+        _stars = CreateGraphics(cache, sceneFormat, _skyModule, "starVertex\0"u8, "starFragment\0"u8, SkyBlend.Behind);
         _glow = CreateGlow();
         _started = _content.Time.GetTimestamp();
     }

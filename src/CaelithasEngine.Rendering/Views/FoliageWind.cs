@@ -9,6 +9,7 @@ internal static class FoliageWind
 {
     public const float Period = 64;
     public const float MainBend = 0.03f;
+    public const float MaxLean = 0.5f;
     public const float BranchSway = 0.04f;
     public const float Flutter = 0.03f;
 
@@ -19,14 +20,16 @@ internal static class FoliageWind
     // Stiffness under this sways as this does: no tree is ten times as limp as the default.
     public const float MinStiffness = 0.1f;
 
+    // The waves' cycles per period.
+    public const float GustA = 3;
+    public const float GustB = 5;
+    public const float Trunk = 20;
+    public const float BranchBig = 64;
+    public const float BranchSmall = 96;
+    public const float Bob = 80;
+    public const float Leaf = 224;
+
     private const float Tau = MathF.PI * 2;
-    private const float GustA = 3;
-    private const float GustB = 5;
-    private const float Trunk = 20;
-    private const float BranchBig = 64;
-    private const float BranchSmall = 96;
-    private const float Bob = 80;
-    private const float Leaf = 224;
 
     // A Wind's speed in m/s as the shader's strength.
     public static float Strength(float speed) => float.IsFinite(speed) ? Math.Clamp(speed / SpeedUnit, 0, MaxStrength) : 0;
@@ -39,7 +42,8 @@ internal static class FoliageWind
     public static float Margin(float strength, float gusts, float response, float height)
     {
         var gust = 1 + gusts;
-        return response * gust * ((2 * MainBend * strength * strength * height) + (1.05f * BranchSway * strength * height) + (Flutter * strength));
+        var lean = MathF.Min(MainBend * response * strength * strength * gust, MaxLean);
+        return (2 * lean * height) + (response * gust * ((1.05f * BranchSway * strength * height) + (Flutter * strength)));
     }
 
     // windDisplaced: direction unit and horizontal, word (lever, phase, flutter, size) in [0, 1], time in [0, Period).
@@ -53,7 +57,7 @@ internal static class FoliageWind
 
         var gust = 1 + (gusts * 0.5f * (Wave(GustA, time, phase) + Wave(GustB, time, 0.37f + (2 * phase))));
         height = MathF.Max(height, 1e-3f);
-        var lean = MainBend * response * (strength * strength) * gust * (0.875f + (0.125f * Wave(Trunk, time, phase)));
+        var lean = MathF.Min(MainBend * response * (strength * strength) * gust, MaxLean) * (0.875f + (0.125f * Wave(Trunk, time, phase)));
         var y = MathF.Max(p.Y, 0) / height;
         var bent = p + (direction * (lean * y * y * height));
         var reach = Length(p);
@@ -72,7 +76,11 @@ internal static class FoliageWind
         return bent + branch + flutter;
     }
 
-    private static float Wave(float cycles, float time, float phase) => MathF.Sin(Tau * ((cycles * time / Period) + phase));
+    private static float Wave(float cycles, float time, float phase)
+    {
+        var turns = (cycles * time / Period) + phase;
+        return MathF.Sin(Tau * (turns - MathF.Floor(turns)));
+    }
 
     private static float Length(float3 v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
 }

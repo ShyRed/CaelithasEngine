@@ -16,8 +16,9 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // - "atmosphere" (compute, before the Views pass): rebuilds a body's transmittance and multi-scattering tables when its
 //   description changed, then for each View the sky-view table and the aerial-perspective froxels of the body nearest
 //   its camera, each View in its own tile of the two graph targets.
-// - "sky" (after the Views pass): per View, a full-screen triangle that reads depth, draws the sky where nothing was
-//   drawn and blends the froxels' haze over what was.
+// - "sky" (after the Views pass): per View, two full-screen triangles. The first reads depth and blends the froxels'
+//   haze over what was drawn, the second the sky behind it, each by the share of the pixel the Scene Target's alpha
+//   says a surface covers: all or none without MSAA, a part at an edge with it.
 // - "sky objects" (after "sky", AtmospherePass.SkyObjects.cs): the sun disc, the moon, the glow and the stars.
 // A body's two tables are its own images, outside the graph, kept in GENERAL: they live across Frames and change only
 // with the description, which a plan fixed per Frame cannot express (as UI textures). Prepare runs before the Frame
@@ -26,7 +27,8 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 internal sealed unsafe partial class AtmospherePass : IDisposable
 {
     public static readonly ShaderRequest Shader = new(
-        "engine/shaders/atmosphere.slang", "transmittanceMain", "multiScatteringMain", "skyViewMain", "aerialMain", "compositeVertex", "compositeFragment");
+        "engine/shaders/atmosphere.slang", "transmittanceMain", "multiScatteringMain", "skyViewMain", "aerialMain", "compositeVertex", "compositeFragment",
+        "compositeSkyFragment");
 
     // The per-View tables hold this many Views, tiled: the sky-view table downwards, the froxels across.
     public const int MaxViews = 8;
@@ -62,6 +64,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private readonly VkPipeline _skyView;
     private readonly VkPipeline _aerial;
     private readonly VkPipeline _composite;
+    private readonly VkPipeline _compositeSky;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
     private readonly int[] _bodyOf = new int[MaxViews];
     private readonly Record[] _views = new Record[MaxViews];
@@ -151,7 +154,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _multiScattering = CreateCompute(cache, "multiScatteringMain\0"u8);
         _skyView = CreateCompute(cache, "skyViewMain\0"u8);
         _aerial = CreateCompute(cache, "aerialMain\0"u8);
-        _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, additive: false);
+        _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, SkyBlend.Haze);
+        _compositeSky = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeSkyFragment\0"u8, SkyBlend.Behind);
         CreateSkyObjects(skyObjectsShader, cache, sceneFormat);
     }
 
@@ -320,6 +324,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         table.vkDestroyPipeline.Invoke(handle, _composite, null);
+        table.vkDestroyPipeline.Invoke(handle, _compositeSky, null);
         table.vkDestroyPipeline.Invoke(handle, _aerial, null);
         table.vkDestroyPipeline.Invoke(handle, _skyView, null);
         table.vkDestroyPipeline.Invoke(handle, _multiScattering, null);
@@ -502,7 +507,6 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             ColorAttachments = &color,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _composite);
         var bound = -1;
         for (var v = 0; v < _preparedViews; v++)
         {
@@ -520,6 +524,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
             var push = new Push { Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews };
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
+
+            // The haze over the surfaces first, then the sky behind them, which the haze must not dim.
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _composite);
+            table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _compositeSky);
             table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
         }
 
@@ -623,9 +632,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         }
     }
 
-    // A full-screen or instanced draw into the Scene Target. The composite blends src + dst * src.alpha; additive draws
-    // add their colour and keep alpha.
-    private VkPipeline CreateGraphics(VkPipelineCache cache, VkFormat sceneFormat, VkShaderModule module, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool additive)
+    // A full-screen or instanced draw into the Scene Target, whose alpha is the share of each pixel a surface covers
+    // (Renderer.ClearColor): 1 on a surface, 0 on the sky, between at an edge under MSAA. Every draw keeps it.
+    private VkPipeline CreateGraphics(VkPipelineCache cache, VkFormat sceneFormat, VkShaderModule module, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, SkyBlend mode)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -642,13 +651,13 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags._1Bit };
 
-            // Composite: colour = src + dst * src.alpha, so alpha 0 replaces (the sky) and alpha T keeps T of the surface (the
-            // haze). Additive: colour = src + dst.
+            // Haze: colour = src * dst.alpha + dst * src.alpha, the surfaces' share of the haze's light and T of their own.
+            // Behind: colour = src * (1 - dst.alpha) + dst, the sky's share of the sky's light.
             var blendAttachment = new VkPipelineColorBlendAttachmentState
             {
                 BlendEnable = true,
-                SrcColorBlendFactor = VkBlendFactor.One,
-                DstColorBlendFactor = additive ? VkBlendFactor.One : VkBlendFactor.SrcAlpha,
+                SrcColorBlendFactor = mode == SkyBlend.Haze ? VkBlendFactor.DstAlpha : VkBlendFactor.OneMinusDstAlpha,
+                DstColorBlendFactor = mode == SkyBlend.Haze ? VkBlendFactor.SrcAlpha : VkBlendFactor.One,
                 ColorBlendOp = VkBlendOp.Add,
                 SrcAlphaBlendFactor = VkBlendFactor.Zero,
                 DstAlphaBlendFactor = VkBlendFactor.One,
@@ -829,4 +838,14 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _device.DestroyImageView(image.View, null);
         _gpu.Allocator.DestroyImage(image.Image, image.Memory);
     }
+}
+
+// How an Atmosphere's draw blends into the Scene Target (AtmospherePass.CreateGraphics).
+internal enum SkyBlend
+{
+    // The haze over the surfaces: in-scattered light by their share of the pixel, their own light by the transmittance.
+    Haze,
+
+    // The sky and the bodies in it, by the share of the pixel no surface covers.
+    Behind,
 }

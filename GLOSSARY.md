@@ -325,7 +325,7 @@ _Avoid_: frame graph
 What a Render Graph compiles to: the pass order, culled passes, barriers and target lifetimes. Frames walk it; it is rebuilt only when the graph changes.
 
 **Scene Target**:
-The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World.
+The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World. Under an Atmosphere its alpha is the share of each pixel a surface covers, which the sky fills the rest of.
 
 **Exposure**:
 The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.

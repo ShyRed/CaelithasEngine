@@ -9,6 +9,8 @@ static const float WindTau = 6.28318530718;
 
 // The tree's lean at the top, as a fraction of its height, per unit of strength squared: drag grows as speed squared.
 static const float WindMainBend = 0.03;
+// The most the top leans, as a fraction of the height: a limp tree in a gale bends over, it does not fold.
+static const float WindMaxLean = 0.5;
 // A limb's sway at its tip, as a fraction of the tree's height times its size byte, per unit of strength.
 static const float WindBranchSway = 0.04;
 // A leaf's flutter along its normal at its tip, in mesh units, per unit of strength.
@@ -37,9 +39,11 @@ struct WindDrive
     float height;        // the mesh's top above its origin, mesh units
 };
 
+// The wave's angle wrapped to one turn before it reaches sin: the leaves' 224 cycles in a period would otherwise hand it
+// some 1,400 radians, where a GPU's sin loses its precision.
 float windWave(float cycles, float time, float phase)
 {
-    return sin(WindTau * ((cycles * time / WindPeriod) + phase));
+    return sin(WindTau * frac((cycles * time / WindPeriod) + phase));
 }
 
 // The gusts' factor on the mean wind: 1 +- gusts.
@@ -63,7 +67,7 @@ float3 windDisplaced(float3 p, float3 n, float4 word, WindDrive d)
     float height = max(d.height, 1e-3);
 
     // Main bend: a lean of 0.75 to 1 times the mean, a fraction of the height at the top.
-    float lean = WindMainBend * d.response * (d.strength * d.strength) * gust
+    float lean = min(WindMainBend * d.response * (d.strength * d.strength) * gust, WindMaxLean)
         * (0.875 + (0.125 * windWave(WindTrunk, d.time, d.phase)));
     float y = max(p.y, 0.0) / height;
     float3 bent = p + (d.direction * (lean * y * y * height));
@@ -84,11 +88,11 @@ float3 windDisplaced(float3 p, float3 n, float4 word, WindDrive d)
     return bent + branch + flutter;
 }
 
-// The most any vertex moves, mesh units: twice the lean at the top (keeping the root distance can move a point at most
+// The most any vertex moves, mesh units: twice the capped lean at the top (keeping the root distance can move a point at most
 // that far), the limb's full sway and bob at lever, size and flutter 1. The cull grows a Foliage mesh's sphere by it.
 float windMargin(float strength, float gusts, float response, float height)
 {
     float gust = 1.0 + gusts;
-    return response * gust * ((2.0 * WindMainBend * strength * strength * height)
-        + (1.05 * WindBranchSway * strength * height) + (WindFlutter * strength));
+    float lean = min(WindMainBend * response * strength * strength * gust, WindMaxLean);
+    return (2.0 * lean * height) + (response * gust * ((1.05 * WindBranchSway * strength * height) + (WindFlutter * strength)));
 }

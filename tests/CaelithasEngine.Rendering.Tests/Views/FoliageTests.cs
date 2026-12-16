@@ -10,13 +10,15 @@ using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Views;
 
 // Gpu: foliage on the real device (lavapipe under Xvfb in the nightly job), under synchronization validation: a tree
 // whose leaves the low sun shines through, swayed by a wind held at one moment, then under MSAA, where its cut-outs
-// cover samples, and under the Anime preset.
+// cover samples, under the Anime preset, and under MSAA against an Atmosphere's sky, which must fill the share of each
+// edge pixel the leaves leave open.
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
 public sealed class FoliageTests : IDisposable
@@ -27,10 +29,10 @@ public sealed class FoliageTests : IDisposable
 
     public void Dispose() => _log.Dispose();
 
-    // The wind moves the tree from its still pose and matches its golden at a held moment; 4x MSAA and the Anime preset
-    // match theirs; a swaying, multisampled Frame allocates nothing.
+    // The tree matches its golden still and, at a held moment, in the wind, which moves it; 4x MSAA, the Anime preset and
+    // 4x MSAA under an Atmosphere match theirs; a swaying, multisampled Frame allocates nothing.
     [Fact]
-    public void A_backlit_tree_in_a_held_wind_matches_its_goldens_still_and_under_MSAA_and_Anime_and_allocates_nothing()
+    public void A_backlit_tree_in_a_held_wind_matches_its_goldens_still_and_under_MSAA_Anime_and_a_sky_and_allocates_nothing()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(folder);
@@ -52,16 +54,25 @@ public sealed class FoliageTests : IDisposable
 
         renderer.Settings = renderer.Settings with { Msaa = Msaa.X4 };
         var msaa = Shoot(host, folder, "foliage-msaa");
+        Assert.Equal(4, renderer.ViewPass.Samples);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{renderer.Gpu.Info.Name}: MSAA {renderer.ViewPass.Samples}x, depth resolves to the {renderer.ViewPass.DepthResolve}");
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Shoot(host, folder, "foliage-anime");
 
+        // The Earth's ground at the tree's root.
+        view.ShadingPreset = ShadingPreset.Photoreal;
+        var earth = AtmosphereDesc.Earth;
+        renderer.AddAtmosphere(earth, new UniversePosition(frame, new double3(0, -earth.GroundRadius, 0)));
+        var sky = Shoot(host, folder, "foliage-msaa-sky");
+
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
+        Goldens.AssertMatches(still, driver, "foliage-still");
         Goldens.AssertMatches(windy, driver, "foliage-wind");
         Goldens.AssertMatches(msaa, driver, "foliage-msaa");
         Goldens.AssertMatches(anime, driver, "foliage-anime");
+        Goldens.AssertMatches(sky, driver, "foliage-msaa-sky");
 
         // The Impostor's bake allocates on its workers; it waits for this mesh's first use.
-        view.ShadingPreset = ShadingPreset.Photoreal;
         renderer.ViewPass.WindSeconds = null;
         Eventually.Until(
             () =>

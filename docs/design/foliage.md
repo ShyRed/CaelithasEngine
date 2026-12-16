@@ -12,20 +12,22 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 | Time | Every wave a whole number of cycles per 64 s; the clock wraps there in double on the CPU | Seamless wrap, and float keeps its precision forever |
 | Culling | A Foliage mesh's sphere grows by the most this Frame's wind moves a vertex (`windMargin`) | The frustum and Hi-Z never drop a leaf that shows |
 | Hi-Z | Foliage-kind instances draw in the foliage phase and never feed the pyramid | Animated depth would occlude falsely ([gpu-culling.md](gpu-culling.md)) |
-| Shadows | Cascades 0 and 1 sway as the Views do; cascades 2 and 3 keep the rest pose | Far cascades are cached; the wind must not redraw them |
-| Impostor hand-over | The wind calms an instance to still between twice its Impostor's switch height and the switch | The still Impostor takes over from a still mesh |
+| Shadows | Cascades 0 and 1 sway as the Views do; cascades 2 and 3 keep the rest pose, and a swaying receiver looks them up where it rests | Far cascades are cached; the wind must not redraw them, nor flicker over the leaves |
+| Impostor hand-over | The wind calms an instance to still between twice its Impostor's switch height and the top of the fade band into it | The still Impostor fades in over a still mesh |
 | Leaves | `Material.Foliage`: wrapped transmission on the far side's normal, times a forward GGX lobe | Unreal's Two Sided Foliage; a material flag, under every Shading Preset |
 | Anti-aliasing | `RenderingSettings.Msaa`: off, 2× or 4×, resolved at the end of the Views pass | Cut-outs get alpha-to-coverage; every later pass reads one sample |
-| Cut-outs | Alpha-to-coverage under MSAA; the dither without it; fades always dither | Coverage patterns are the vendor's and need not be complementary |
+| Sky behind MSAA | The Scene Target's alpha is a surface's share of the pixel; the Atmosphere blends its haze and sky by it | A leaf's edge keeps its share against the sky |
+| Cut-outs | Alpha-to-coverage by hand under MSAA: the shader writes the sample mask; the dither without it; fades always dither | The hardware's would store coverage as alpha, which the sky reads |
 
 ## Wind
 
 `Wind(Frame, Direction, Speed, Gusts)` sets the air for every View. Its strength is the speed over 10 m/s, capped at 3. Each View's constants carry it in the camera frame's axes. The vertex shader turns it into the mesh's axes through the group's turn and the instance's rotation, keeps its part across the mesh's up axis, and moves the vertex in the mesh's own units before the instance's scale.
 
-- **Trunk:** the lean at the top is 3% of the height per unit of strength squared, drag growing with speed squared, between 0.75 and 1 times the mean as the trunk sways. A vertex bends by its height over the mesh's top, squared, and then goes back to its old distance from the root, so the tree does not stretch.
+- **Trunk:** the lean at the top is 3% of the height per unit of strength squared, drag growing with speed squared, at most half the height, between 0.75 and 1 times the mean as the trunk sways. A vertex bends by its height over the mesh's top, squared, and then goes back to its old distance from the root, so the tree does not stretch.
 - **Limbs:** sway downwind and back by 4% of the height times the Wind Word's size and lever squared per unit of strength; a big limb's wave is slower than a small one's; a vertical bob of 0.3 of that.
 - **Leaves:** 3 cm of flutter along the normal at the card's tip per unit of strength, on a phase from the leaf's position.
 - **Gusts:** two slow waves scale everything by 1 ± gusts.
+- **Waves:** each wave's angle wraps to one turn before `sin`, as the leaves' 224 cycles a period would hand it 1,400 radians.
 - **Stiffness:** `Mesh.WindStiffness` (a Recipe's, through `Renderer.CreateMesh(TreeBundle, ...)`) divides the response: 1 by default, 1.5 for the sample's bushes, and 0 means still.
 - **Phase:** each instance's is a hash of its position's bits, which a Scatter instance keeps wherever the camera is, plus its pool slot's, which tells MeshInstances apart.
 
@@ -33,16 +35,18 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 
 Normals do not turn with the bend. At these angles the lighting change is below what the cards' own noise shows.
 
+**Shadows:** cascades 0 and 1 draw their casters swayed, from the same constants. Cascades 2 and 3 are cached and redraw only when their content changes, so their casters keep the rest pose. A Foliage vertex hands its fragments its move in the wind, and in those cascades a receiver looks its shadow up where it rests. Caster and receiver then agree, and a leaf's shadow sways with it instead of flickering over it. A leaf's lighting in them is its rest pose's, shifted with it.
+
 ## Hand-over to the Impostor
 
-An Impostor does not move. A mesh with one is calmed by its height on the camera's screen: full wind at twice its Impostor's switch height, none at the switch. In the shadow cascades the first View's camera decides. So the mesh is already still when the Impostor fades in. The Impostor's material takes `Foliage` when any of its mesh's materials has it. Its atlas cannot tell leaf from bark, so its bark shines through too. Seen backlit, that is the colour gap at the switch.
+An Impostor does not move. A mesh with one is calmed by its height on the camera's screen, measured as the cull measures it, from its sphere's centre: full wind at twice its Impostor's switch height, none at the top of the fade band into the Impostor (1.1 times the switch). In the shadow cascades the first View's camera decides. So the mesh is already still when the Impostor starts to fade in. The Impostor's material takes `Foliage` when any of its mesh's materials has it. Its atlas cannot tell leaf from bark, so its bark shines through too. Seen backlit, that is the colour gap at the switch.
 
 ## Leaves
 
 `Material.Foliage` sets bit 3 of the record's flags. A lit surface then carries a transmission colour in `SurfaceData.transmission`: its diffuse colour, dimmed where reflection and transmission together would pass more than the light. `IShadingModel.transmitted` returns what the light behind passes through. `lightSurface` adds it beside `shade` and `ambient`, so slice 21's sky light changes the same one place.
 
-- **Photoreal:** `foliageTransmission`, Unreal's wrap `(0.5 − n·l) / 2.25` on the flipped normal, times Unreal's GGX lobe (alpha squared 0.36) around the light's direction through the leaf. The lobe is scaled to 1 at its peak and floored at 0.25, so it is bounded at 0.44 of the light.
-- **Anime:** one flat tone, 0.35 of the transmission colour, where Photoreal's term passes a fifth of its peak.
+- **Photoreal:** `foliageTransmission`, Unreal's wrap `(0.5 − n·l) / 2.25` on the flipped normal, times Unreal's GGX lobe (alpha squared 0.36) around the light's direction through the leaf. The lobe is scaled to 1 at its peak and floored at 0.25, so the term is bounded at 1.5 / 2.25 = 2/3 of the light, with the light straight behind the leaf.
+- **Anime:** one flat tone, 0.35 of the transmission colour, where Photoreal's term passes a fifth of its peak (0.133).
 - Back faces already flip their normal ([materials.md](materials.md#vertices-and-pipelines)). Shadows dim the transmitted light as they dim the reflected.
 - Not done: specular occlusion. The foliage vertex has no ambient occlusion byte, as the Wind Word took the colour slot.
 
@@ -50,12 +54,14 @@ An Impostor does not move. A mesh with one is calmed by its height on the camera
 
 With more than one sample per pixel, the Views pass draws into its own multisampled colour and depth. It owns these outside the render graph, so changing the setting never rebuilds the graph. The pass resolves them into the graph's Scene Target and depth target. The sky, sky objects, Glare, bloom, local exposure and the exposure histogram all read one sample, as before.
 
-- **Depth** resolves at the end of every rendering scope, because the Hi-Z pyramid and the Anime lines read it between scopes. It keeps the farthest sample (`MIN` under reversed-Z) where the device offers that with independent stencil resolve, otherwise sample 0. `MIN` keeps the pyramid conservative, and it lets the Atmosphere see sky through a partly covered pixel.
+- **Hi-Z:** the pyramid's first level reduces the multisampled depth itself, every sample of each 2 × 2 pixels, so it stays conservative whatever the resolve keeps.
+- **Depth** resolves at each View's last scope, for the lines and the passes after. It keeps the nearest sample (`MAX` under reversed-Z) where the device offers that with independent stencil resolve, otherwise sample 0. A pixel a surface covers only in part then keeps that surface's depth, which the Atmosphere hazes it by.
 - **Colour** resolves, with the hardware average, at each View's last scope and again after its Anime lines.
+- **Sky:** the Scene Target's alpha is the share of a pixel a surface covers. Under an Atmosphere the scene clears to transparent black, every surface writes alpha 1, and the resolve averages it. The Atmosphere then draws twice per View: its haze, `src · dst.alpha + dst · T`, then its sky, `src · (1 − dst.alpha) + dst`. The sun, moon and stars add by `1 − dst.alpha` too. Without MSAA alpha is 1 or 0 and the result is the one-draw composite's, bit for bit. A pixel half leaf, half sky is half each, hazed for the leaf's depth; with the sample-0 resolve its leaf share may go unhazed.
 - **Pipelines:** changing the setting waits for the device once, then rebuilds every pipeline that draws into the Views' targets: meshes, hulls, sky fill, Impostors, lines and terrain. Shadow casters stay single-sampled.
-- **Cut-outs:** under MSAA, a cut-out returns its sharpened coverage as alpha, and its pipeline turns alpha into sample coverage. Without MSAA it dithers as before. A Detail Level fade dithers in both cases.
-- **Samples:** a device gets the most it offers, up to the setting's: the attachment limits and both formats' image properties decide.
-- **Deviations from the research:** the colour resolve is the hardware average, not a luminance-weighted compute pass. Every Scene Target writer already caps light at 32,768, and MJP found custom resolves slower. Against the sky, a part-covered pixel resolves as sky, so silhouettes against it stay as sharp as without MSAA.
+- **Cut-outs:** under MSAA, a cut-out writes its own sample mask: its sharpened coverage times the samples, dithered to whole samples, a run turned by a hash of its depth so two cards over a pixel tend to cover different samples. It writes alpha 1. Hardware alpha-to-coverage would write the coverage as alpha, which the sky reads. Without MSAA it dithers as before. A Detail Level fade dithers in both cases.
+- **Samples:** a device gets the setting's count, or the other one it offers (4× for 2× on lavapipe, which has no 2×), or none. The attachment limits, the sampled-depth limit and both formats' image properties decide.
+- **Deviations from the research:** the colour resolve is the hardware average, not a luminance-weighted compute pass. Every Scene Target writer already caps light at 32,768, and MJP found custom resolves slower.
 
 ## Measured
 

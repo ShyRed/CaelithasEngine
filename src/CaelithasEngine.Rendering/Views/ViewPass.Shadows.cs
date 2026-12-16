@@ -22,8 +22,9 @@ internal sealed unsafe partial class ViewPass
     private const float CasterSlopeBias = -1.5f;
 
     private readonly SunShadows _sun = new();
-    // Cascades 0 and 1 sway their casters with the wind (docs/design/sun-shadows.md).
-    private const int SwayingCascades = 2;
+    // Cascades 0 and 1 sway their casters with the wind, as the Views do; the cached far ones keep the rest pose, and
+    // their receivers look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
+    internal const int SwayingCascades = 2;
 
     private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
@@ -236,7 +237,8 @@ internal sealed unsafe partial class ViewPass
             Depth = _sun.DepthRow(cascade),
             Origin = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
 
-            // The near cascades sway with the Views; the far ones keep the rest pose, so the wind never redraws them.
+            // The near cascades sway with the Views; the far ones keep the rest pose, so the wind never redraws them, and
+            // their receivers undo their own sway.
             Wind = cascade < SwayingCascades ? WindIn(camera.Frame) : default,
             WindTime = _windTime,
         };

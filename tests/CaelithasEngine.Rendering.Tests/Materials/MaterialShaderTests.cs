@@ -20,7 +20,7 @@ public sealed partial class MaterialShaderTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     [Fact]
-    public void The_material_record_and_the_brdf_constants_match_their_slang_twins_field_for_field()
+    public void The_material_record_and_the_brdf_wind_and_shadow_constants_match_their_slang_twins_field_for_field()
     {
         var materials = Read("engine/shaders/materials.slang");
         var body = Record().Match(materials);
@@ -58,6 +58,23 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(Brdf.SpecularAaThreshold, float.Parse(constants["SpecularAaThreshold"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.MinNoV, float.Parse(constants["MinNoV"], CultureInfo.InvariantCulture));
         Assert.Equal(Brdf.DfgSize, int.Parse(constants["DfgSize"], CultureInfo.InvariantCulture));
+
+        // FoliageWind mirrors wind.slang, and the cascades that sway are shadows.slang's.
+        var wind = Constants(Read("engine/shaders/wind.slang")).Concat(Constants(Read("engine/shaders/shadows.slang"))).ToDictionary();
+        float Float(string name) => float.Parse(wind[name], CultureInfo.InvariantCulture);
+        Assert.Equal(FoliageWind.Period, Float("WindPeriod"));
+        Assert.Equal(FoliageWind.MainBend, Float("WindMainBend"));
+        Assert.Equal(FoliageWind.MaxLean, Float("WindMaxLean"));
+        Assert.Equal(FoliageWind.BranchSway, Float("WindBranchSway"));
+        Assert.Equal(FoliageWind.Flutter, Float("WindFlutter"));
+        Assert.Equal(FoliageWind.GustA, Float("WindGustA"));
+        Assert.Equal(FoliageWind.GustB, Float("WindGustB"));
+        Assert.Equal(FoliageWind.Trunk, Float("WindTrunk"));
+        Assert.Equal(FoliageWind.BranchBig, Float("WindBranchBig"));
+        Assert.Equal(FoliageWind.BranchSmall, Float("WindBranchSmall"));
+        Assert.Equal(FoliageWind.Bob, Float("WindBob"));
+        Assert.Equal(FoliageWind.Leaf, Float("WindLeaf"));
+        Assert.Equal(ViewPass.SwayingCascades, int.Parse(wind["SwayingCascades"], CultureInfo.InvariantCulture));
     }
 
     // Every Shading Preset's model links into mesh.slang, so each preset's pipelines can be built.
