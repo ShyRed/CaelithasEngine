@@ -84,7 +84,9 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     Instance instance = instances[entry.instance];
     GroupView g = groups[entry.group & IndexMask];
     MeshRow mesh = meshes[instance.mesh & IndexMask];
-    float4 q = unpackRotation(instance.rotation);
+    // Exact, as the frames' vectors are (impostor-frames.slang, unitExact): the camera in the mesh's axes picks them.
+    float4 q = unpackRotationParts(instance.rotation);
+    q = q / sqrt(dot(q, q));
     float r = mesh.impostorSphere.w;
 
     // The camera in the mesh's axes, from the sphere's centre: the centre's offset from the camera turned back
@@ -200,7 +202,7 @@ void sampleFrames(CardOut input, MaterialRecord m, out float4 albedo, out float4
 {
     uint albedoSlot = lowSlot(m.baseColorNormal);
     uint normalSlot = highSlot(m.baseColorNormal);
-    float3 ray = normalize(input.card - input.eye);
+    float3 ray = unitExact(input.card - input.eye);
 
     // One mip for all three frames, from the card's own footprint in a cell.
     float cellScale = input.sphere.z / input.sphere.y;
