@@ -9,6 +9,7 @@
 #include "impostor-frames.slang"
 #include "shadows.slang"
 import shading;
+#include "ambient.slang"
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module, as mesh.slang.
 extern struct ShadingModel : IShadingModel;
@@ -265,5 +266,8 @@ float4 impostorFragment(CardOut input) : SV_Target
     s.emitted = float3(0.0);
     // The shadow at the stored surface, not the card through the centre: its own caster card leaves its sunlit half lit.
     float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));
-    return stored(lightSurface<ShadingModel>(s, view->toLight.xyz, view->light, sunLight(view->shadow, surface, n), dfg));
+    LightSample first;
+    LightSample second;
+    lightsAt(view, sunLight(view->shadow, surface, n), first, second);
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, surface, n), dfg));
 }

@@ -29,6 +29,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
 | [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
+| [design/sky-ambient.md](design/sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax (split out of rendering.md) |
 | [design/foliage.md](design/foliage.md) | Wind from the Wind Word, foliage transmission, MSAA and alpha-to-coverage for cut-outs, the Impostor hand-over |
 | [design/impostors.md](design/impostors.md) | Baking an Impostor Atlas on the GPU from a Mesh Bundle, its schedule, cache key and finishing, the Impostor Detail Level in the cull, the card and its three-frame blend, lighting (split out of rendering.md) |

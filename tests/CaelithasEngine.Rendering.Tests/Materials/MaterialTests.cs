@@ -127,18 +127,23 @@ public sealed class MaterialTests : IDisposable
             runs: 10);
         Assert.Equal(graph, renderer.Graph.Version);
 
-        // An inset in the other preset, over the top right: the main View's lines come from its own depth before the
-        // inset draws, so its pixels around the inset stay as they were, and the inset's pixels do not depend on the
-        // main View's preset. No Post Effects, so every step after the Views pass works per pixel.
+        // An inset in the other preset, over the top right: the main View's lines and ambient occlusion come from its
+        // own depth before the inset draws, so its pixels around the inset stay as they were, and the inset's pixels do
+        // not depend on the main View's preset. No Post Effects, so every step after the Views pass works per pixel.
+        // The inset's left and bottom edges are off the occlusion's grid of 8 half-resolution texels, just past the
+        // spheres' creases, which the grid's band beside the inset covers. The main View's pixels next to the inset's
+        // edge are left out: their occlusion's bilinear taps reach a texel under the inset, which is the inset's.
         renderer.PostEffects = PostEffects.None;
         var alone = Shoot("alone");
-        var inset = renderer.AddView(new Camera { Position = view.Camera.Position, VerticalFieldOfView = 0.4 }, new ViewArea(0.5f, 0f, 0.5f, 0.5f));
+        var inset = renderer.AddView(new Camera { Position = view.Camera.Position, VerticalFieldOfView = 0.4 }, new ViewArea(0.555f, 0f, 0.445f, 0.5125f));
         inset.ShadingPreset = other;
+        // A new View's ambient occlusion is its last Frame's, so it has none in its first: let it draw one first.
+        host.Client.RunFrame();
         var over = Shoot("inset");
         view.ShadingPreset = other;
         var swapped = Shoot("inset under the other preset");
         var (offset, size) = inset.Area.Pixels(new int2(over.Width, over.Height));
-        Assert.Equal(0, Differing(alone, over, offset, size, inside: false));
+        Assert.Equal(0, Differing(alone, over, offset - new int2(1, 1), size + new int2(2, 2), inside: false));
         Assert.Equal(0, Differing(over, swapped, offset, size, inside: true));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
 

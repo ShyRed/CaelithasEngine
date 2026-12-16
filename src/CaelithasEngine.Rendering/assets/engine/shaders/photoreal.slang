@@ -10,9 +10,9 @@ struct Photoreal : IShadingModel
         return photorealDirect(s, light.toLight, light.color * light.visibility, dfg);
     }
 
-    static float3 ambient(SurfaceData s, float3 ambientColor, float2* dfg)
+    static float3 ambient(SurfaceData s, AmbientSample ambient, float2* dfg)
     {
-        return photorealAmbient(s, ambientColor, dfg);
+        return photorealAmbient(s, ambient, dfg);
     }
 
     static float shadow(float visibility, SurfaceData s)

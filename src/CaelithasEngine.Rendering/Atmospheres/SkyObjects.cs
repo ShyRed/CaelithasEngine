@@ -252,9 +252,11 @@ public readonly record struct SkyMoon(FrameId Frame, double3 Direction, double A
 /// <remarks>
 /// The light stays in lux and cd/m², scaled, so exposure and HDR keep working. <see cref="GalaxyGlow"/> multiplies the
 /// glow a query wrote, which <see cref="SkyParameters.GlowStrength"/> may already have scaled; this one costs nothing
-/// to change per Frame.
+/// to change per Frame. <c>default(SkyBrightness)</c> has every multiplier at 0, <see cref="Airglow"/> too: no moon,
+/// stars, glow or night floor. Start from <see cref="Physical"/> or the constructor instead.
 /// </remarks>
-/// <param name="Moonlight">On the moon's disc, sunlit and earthshine alike; at 0 the moon is not drawn and hides nothing.</param>
+/// <param name="Moonlight">On the moon's disc, sunlit and earthshine alike, and on its light on surfaces; at 0 the moon is
+/// not drawn, hides nothing and lights nothing.</param>
 /// <param name="Starlight">On every star.</param>
 /// <param name="GalaxyGlow">On the Glow Tiles.</param>
 public readonly record struct SkyBrightness(double Moonlight, double Starlight, double GalaxyGlow)
@@ -262,9 +264,15 @@ public readonly record struct SkyBrightness(double Moonlight, double Starlight, 
     /// <summary>Physical light: every multiplier 1.</summary>
     public static SkyBrightness Physical => new(1, 1, 1);
 
+    /// <summary>
+    /// On the night's isotropic floor: airglow and unresolved starlight, 0.002 lux on level ground under a clear
+    /// moonless sky, which lights every surface as sky ambient does. 1 from the constructor, 0 in <c>default</c>.
+    /// </summary>
+    public double Airglow { get; init; } = 1;
+
     internal void Validate()
     {
-        if (!Valid(Moonlight) || !Valid(Starlight) || !Valid(GalaxyGlow))
+        if (!Valid(Moonlight) || !Valid(Starlight) || !Valid(GalaxyGlow) || !Valid(Airglow))
         {
             throw new ArgumentOutOfRangeException(nameof(SkyObjects.Brightness), this, "Brightness multipliers are finite and zero or more.");
         }

@@ -347,6 +347,14 @@ _Avoid_: SDR white level (Windows' name for the same value), reference white
 A View's small image of the sky's light in every direction, from its altitude and sun, rebuilt each Frame and sampled where no surface was drawn.
 _Avoid_: skybox, sky LUT (name the table)
 
+**Sky Light**:
+What a View's sky gives a surface from no one direction: L2 spherical harmonics of its Sky-View Table with one ground colour below the horizon and the night floor, plus the table's mip chain for reflections. Rebuilt each Frame per View; the moon is a light of its own.
+_Avoid_: skylight probe, IBL, environment map (there is no cube)
+
+**Canopy**:
+The crowns of a body's Scatter seen from above, placed a Node at a time, which hide the sky from the ground and whatever stands beneath them. One per renderer.
+_Avoid_: foliage cover, tree shadow (it hides the sky, not the sun)
+
 **Star Splat**:
 How a star is drawn: a small Gaussian integrated over each pixel it covers and normalised over its block, so the star gives exactly its light wherever it falls within a pixel, and grows wider rather than brighter past a set peak. A sun or moon too small for its disc is drawn as one too.
 _Avoid_: star sprite, point sprite, billboard

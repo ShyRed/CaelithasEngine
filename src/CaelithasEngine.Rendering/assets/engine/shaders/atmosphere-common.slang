@@ -4,6 +4,8 @@
 // Bruneton's transmittance mapping: BSD-3-Clause, (c) 2017 Eric Bruneton; see the notices shipped with
 // CaelithasEngine.Procedural.
 
+#include "sky-light.slang"
+
 static const float Pi = 3.14159265358979;
 static const uint TransmittanceWidth = 256;
 static const uint TransmittanceHeight = 64;
@@ -18,6 +20,7 @@ static const uint AerialSlices = 32;
 static const uint AerialSteps = 2;
 static const float AerialDistance = 128000.0;   // 32 slices of 4 km, squared towards the viewer
 static const uint MaxViews = 8;                 // per-View tables are tiled: sky-view down, froxels across
+static const uint SkyMips = 8;                  // the sky radiance image's mips: 192 x 108 down to 1 x 1
 
 // One record in the frame slot's ring: an Atmosphere's medium, plus a View's camera when it is a View's record.
 struct Atmosphere
@@ -38,6 +41,8 @@ struct Atmosphere
     float4 view2;
     float4 projection;      // x = f / aspect, y = f, z = near
     float4 area;            // the View's viewport: offset xy and size zw in pixels
+    float4 ambient;         // rgb: the sun's and the moon's light on level ground over pi, after transmittance and
+                            // pre-exposed; w: the night floor's radiance, pre-exposed (AtmospherePass.Prepare)
 };
 
 // A star or Glow Tile as GalaxySky writes it (CaelithasEngine.Universe.Galaxy.SkyObject): a direction along the
@@ -78,6 +83,9 @@ struct Sky
     uint view;              // this View's index: its tile in the per-View tables
     uint viewCount;
     Sky* sky;               // the first View's Sky Objects record: Views follow one another
+    AmbientLight* ambientOut; // the first View's sky light, which the sky-ambient pass writes: Views follow one another
+    uint mip;               // the sky radiance mip skyMipMain writes
+    uint pad;
 };
 
 [[vk::binding(0, 0)]] [format("rgba32f")] RWTexture2D<float4> transmittanceOut;
@@ -90,6 +98,8 @@ struct Sky
 [[vk::binding(7, 0)]] Sampler3D<float4> aerialTable;
 [[vk::binding(8, 0)]] Sampler2D<float> depthTarget;
 [[vk::binding(9, 0)]] SamplerCube<float4> glowTable;   // Glow Tiles in GlowUnit cd/m², rgb
+[[vk::binding(10, 0)]] [format("rgba16f")] RWTexture2DArray<float4> skyMipOut[SkyMips]; // the sky radiance image, a view per mip
+[[vk::binding(11, 0)]] Sampler2DArray<float4> skyMips;  // the same, every mip, read with Load
 
 // Bruneton's rule: texel i of n holds unit value i / (n - 1).
 float fromUnit(float x, float n) { return (0.5 / n) + (x * (1.0 - (1.0 / n))); }
@@ -192,9 +202,8 @@ bool coveredByLaterView(float2 pixel)
     return false;
 }
 
-// The sky-view table's luminance in a local direction from the View's altitude, pre-exposed: the sky behind
-// everything, as the composite draws it.
-float3 skyViewAt(float3 direction)
+// The sky-view table's coordinates of a local direction from the View's altitude, 0 to 1 across its tile.
+float2 skyViewCoordinates(float3 direction)
 {
     Atmosphere a = *atmosphere;
     float h = a.radii.z;
@@ -209,6 +218,13 @@ float3 skyViewAt(float3 direction)
     float flat = length(direction.xy);
     float cosAzimuth = flat > 1e-6 ? direction.x / flat : 1.0;
     float x = sqrt(saturate(0.5 - (0.5 * cosAzimuth)));
-    float2 table = float2(fromUnit(x, SkyViewWidth), (view + fromUnit(y, SkyViewHeight)) / MaxViews);
-    return skyViewTable.SampleLevel(table, 0).rgb;
+    return float2(fromUnit(x, SkyViewWidth), fromUnit(y, SkyViewHeight));
+}
+
+// The sky-view table's luminance in a local direction from the View's altitude, pre-exposed: the sky behind
+// everything, as the composite draws it.
+float3 skyViewAt(float3 direction)
+{
+    float2 tile = skyViewCoordinates(direction);
+    return skyViewTable.SampleLevel(float2(tile.x, (view + tile.y) / MaxViews), 0).rgb;
 }

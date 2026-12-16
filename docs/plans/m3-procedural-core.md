@@ -1,6 +1,6 @@
 # M3 plan: Procedural core
 
-Status: in progress; spikes 1a and 1b and slices 2, 3, 4, 11 and 22 done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: in progress; spikes 1a and 1b and slices 2, 3, 4, 11, 21 and 22 done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 

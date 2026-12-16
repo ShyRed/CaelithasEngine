@@ -38,6 +38,16 @@ internal sealed class ViewContent
     // The Atmosphere pass while there is an Atmosphere and a View: it lights each View's meshes and draws its sky.
     public AtmospherePass? Atmosphere;
 
+    // The sky as specular ambient reads it, once a View or an Atmosphere was added: the Atmosphere writes it, the
+    // receivers' set names it either way.
+    public SkyRadiance? SkyRadiance;
+
+    // The forest canopy map, likewise: Renderer.AddCanopy's layer places its crowns.
+    public Canopy? Canopy;
+
+    // How finely GTAO searches, from the settings each Frame.
+    public OcclusionQuality Occlusion = OcclusionQuality.Medium;
+
     // The terrain draw once a terrain was added: it streams in Prepare and draws inside each View after its meshes.
     public TerrainDraw? Terrain;
 
@@ -157,9 +167,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly InstancePool _pool;
     private readonly MaterialTable _materials;
 
-    // What Prepare worked out for this Frame: per View the direction to the light, and per View and group its
-    // camera-relative transform, MeshInstances first.
-    private float3[] _toLight = [];
+    // What Prepare worked out for this Frame: per View its lights and what its ambient reads, and per View and group
+    // its camera-relative transform, MeshInstances first.
+    private ViewLighting[] _lighting = [];
     private float4[] _wind = [];
     private float4 _windTime;
     private long _windStarted = -1;
@@ -171,7 +181,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
@@ -218,8 +228,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 _modules[i] = CreateModule(shaders[i]);
             }
 
-            // Set 0 the material table, set 1 the shadow maps.
+            // Set 0 the material table, set 1 the receivers' set: the shadow maps and the ambient's images.
             _shadowMaps = new ShadowMaps(gpu);
+            _occlusion = new AmbientOcclusion(gpu, occlusionShader, cache);
             var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
             var setLayouts = stackalloc VkDescriptorSetLayout[2];
             setLayouts[0] = materials.SetLayout;
@@ -267,7 +278,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var meshes = _content.Meshes;
         var groups = _content.Groups;
         var groupCount = meshes.Count + groups.Count;
-        if (_toLight.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxCascades) * groupCount)
+        if (_lighting.Length < views.Count || _groupViews.Length < (views.Count + ShadowSettings.MaxCascades) * groupCount)
         {
             Grow(views.Count, groupCount);
         }
@@ -312,14 +323,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
         }
 
-        var light = _content.Light;
         for (var v = 0; v < views.Count; v++)
         {
             // The aspect only sets the projection, which recording works out for the View's area.
             var camera = new CameraView(views[v].Camera, 1);
-            _toLight[v] = light.Frame == default
-                ? camera.Direction(FrameTransform.Identity, light.Direction)
-                : camera.Direction(_content.ToCamera(light.Frame, camera.Frame), light.Direction);
+            PrepareLights(v, camera);
             WriteGroupViews(camera, v * groupCount);
             _wind[v] = WindIn(camera.Frame);
         }
@@ -330,7 +338,45 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareMultisampling();
         _content.Terrain?.Prepare(target, _frame);
         PrepareShadows(target, groupCount);
+        PrepareOcclusion();
+        PrepareCanopy();
         _baker!.Update();
+    }
+
+    // A View's two lights in its view axes and its sky's local axes: the Atmosphere's sun and moon, the stronger one
+    // casting; without one, the DirectionalLight alone, its ambient a flat colour.
+    [HotPath]
+    private void PrepareLights(int v, in CameraView camera)
+    {
+        ref var lighting = ref _lighting[v];
+        if (_content.Atmosphere is { } atmosphere)
+        {
+            var lights = atmosphere.Lights(v);
+            var identity = FrameTransform.Identity;
+            lighting.ToLight = new float4(camera.Direction(identity, lights.Caster), lights.Strength);
+            lighting.Light = new float4(lights.CasterColor, _content.Light.Ambient);
+            var second = lights.SecondColor;
+            lighting.ToLight2 = second.X > 0 || second.Y > 0 || second.Z > 0 ? new float4(camera.Direction(identity, lights.Second), 0) : default;
+            lighting.Light2 = new float4(second, 0);
+            lighting.Local0 = new float4(camera.Direction(identity, lights.LocalX), 0);
+            lighting.Local1 = new float4(camera.Direction(identity, lights.LocalY), 0);
+            lighting.Local2 = new float4(camera.Direction(identity, lights.Up), 0);
+            return;
+        }
+
+        var light = _content.Light;
+        var toLight = light.Frame == default
+            ? camera.Direction(FrameTransform.Identity, light.Direction)
+            : camera.Direction(_content.ToCamera(light.Frame, camera.Frame), light.Direction);
+        lighting.ToLight = new float4(toLight, 1);
+        lighting.Light = new float4(light.Color, light.Ambient);
+        lighting.ToLight2 = default;
+        lighting.Light2 = default;
+
+        // The flat ambient's harmonics are band 0 alone, so any axes serve: the view's own.
+        lighting.Local0 = new float4(1, 0, 0, 0);
+        lighting.Local1 = new float4(0, 1, 0, 0);
+        lighting.Local2 = new float4(0, 0, 1, 0);
     }
 
     // The Wind in a camera frame's axes, its direction times its strength, and its gusts: what ViewConstants.wind holds.
@@ -440,6 +486,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DisposeHiZ();
         DisposeCull();
         _edges?.Dispose();
+        _occlusion?.Dispose();
         ref var table = ref _device.PInvoke;
         DestroyDrawPipelines();
         DestroyMultisampled();
@@ -481,6 +528,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil);
+        _occlusionDepthView = pass.Images.SampledView(_depth);
+        _occlusionResolved = multisampled;
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
@@ -491,6 +540,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             RecordMultisampledEnd(commands, resolved);
         }
 
+        FinishOcclusion();
         _content.Terrain?.Finish(commands, pass.Slot);
     }
 
@@ -593,6 +643,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _edges!.Record(commands, target.Color, target.Size, target.Depth, target.DepthView, target.Multisampled, offset, size, (float)view.Camera.Near);
         }
 
+        // Its GTAO from its own depth too, for the next Frame.
+        RecordOcclusion(commands, slot, index, target.Depth);
         marks?.Mark(commands, slot, ViewStep.End);
     }
 
@@ -708,10 +760,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     private void Grow(int views, int groups)
     {
-        _toLight = new float3[Math.Max(views * 2, _toLight.Length)];
-        _wind = new float4[_toLight.Length];
-        _cullViews = new CullView[_toLight.Length];
-        _receivers = new ShadowConstants[_toLight.Length];
+        _lighting = new ViewLighting[Math.Max(views * 2, _lighting.Length)];
+        _wind = new float4[_lighting.Length];
+        _cullViews = new CullView[_lighting.Length];
+        _receivers = new ShadowConstants[_lighting.Length];
         _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
     }
 
@@ -922,9 +974,61 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Origin;
         public ShadowConstants Shadow;
         public ulong Materials;
-        public ulong Unused;
+        public ulong Ambient;
         public float4 Wind;
         public float4 WindTime;
+        public float4 ToLight2;
+        public float4 Light2;
+        public float4 Local0;
+        public float4 Local1;
+        public float4 Local2;
+        public float4 History0;
+        public float4 History1;
+        public float4 History2;
+        public float4 HistoryProjection;
+        public float4 HistoryArea;
+        public float4 Canopy0;
+        public float4 Canopy1;
+        public float4 Canopy2;
+        public float4 CanopyInfo;
+    }
+
+    // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
+    // names.
+    private struct ViewLighting
+    {
+        public float4 ToLight;
+        public float4 Light;
+        public float4 ToLight2;
+        public float4 Light2;
+        public float4 Local0;
+        public float4 Local1;
+        public float4 Local2;
+        public float4 History0;
+        public float4 History1;
+        public float4 History2;
+        public float4 HistoryProjection;
+        public float4 HistoryArea;
+        public float4 Canopy0;
+        public float4 Canopy1;
+        public float4 Canopy2;
+        public float4 CanopyInfo;
+    }
+
+    // sky-light.slang's AmbientLight, 176 bytes: the Atmosphere's sky-ambient pass writes it on the GPU, or the cull
+    // pass a flat one into the ring when no Atmosphere draws.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AmbientLight
+    {
+        public Harmonics Sh;
+        public float4 Ground;
+        public float4 Horizon;
+    }
+
+    [System.Runtime.CompilerServices.InlineArray(9)]
+    internal struct Harmonics
+    {
+        private float4 _first;
     }
 
     // What every View of the pass draws into: the target's size, the depth target's image and view, the multisampled

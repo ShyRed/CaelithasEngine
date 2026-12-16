@@ -95,9 +95,12 @@ internal sealed unsafe partial class ViewPass
         var aspect = size.X > 0 && size.Y > 0 ? size.X / (double)size.Y : 1;
         var camera = new CameraView(first.Camera, aspect);
         var tanY = Math.Tan(first.Camera.VerticalFieldOfView * 0.5);
+        // The light that casts: the sun, or the moon when the Atmosphere finds it the stronger. The snap grid stays
+        // anchored at the DirectionalLight's frame either way.
         var light = _content.Light;
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
-        _sun.Prepare(settings, camera, tanY * aspect, tanY, toCamera.ApplyDirection(light.Direction), toCamera.Apply(default), ContentStamp(camera.Frame));
+        var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
+        _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default), ContentStamp(camera.Frame));
 
         var drawn = _sun.Drawn;
         for (var k = 0; k < drawn.Length; k++)

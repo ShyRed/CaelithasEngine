@@ -1,6 +1,6 @@
 # M3 slices: Impostors, Scatter, light and the forest sample
 
-Status: 18, 19, 20 and 22 done; the rest planned · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) from 20 on, except slice 22's, which stays below. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 18 to 22 done; 23 planned · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) from 20 on, except slice 22's, which stays below. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 18. Impostor baking and drawing
 
@@ -58,6 +58,8 @@ The carried-over rows from M2 slices 17 to 20 and 19, as [sky-ambient.md](../res
 - Measured: an SH reference theory (a hemisphere sky gives `π L (1 + n·z) / 2`); a moonlit pixel within 10% of the expected luminance; ambient cost under 0.2 ms at 1440p without GTAO.
 - Depends on 15 (the hook) and 20 (the shadowing light); touches terrain shaders, so never beside 13 or 16.
 - Research first: Hillaire's EGSR 2020 paper and Karis 2013 (the write-up read them only as summaries); the multi-bounce GTAO constants.
+
+**Result:** built; what it measured and how it deviated are in [m3-results-light.md](m3-results-light.md#21-sky-ambient).
 
 ### 22. Bloom, glare, local exposure and night vision
 

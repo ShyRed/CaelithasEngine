@@ -1,6 +1,6 @@
 # Exposure
 
-Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19); night vision's adapted luminance (M3 slice 22) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
+Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19); night vision's adapted luminance (M3 slice 22); the metering band retuned (M3 slice 21) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
 
 How the camera's **Exposure** is chosen each Frame: fixed, or metered from the scene and adapted over time as an eye does. Pre-exposure itself, the FP16 cap and the final pass are in [hdr-output.md](hdr-output.md#exposure); the physical units the sky is drawn in are in [atmosphere-and-sky.md](atmosphere-and-sky.md#units-and-exposure). Research: [auto-exposure.md](../research/auto-exposure.md).
 
@@ -12,7 +12,7 @@ How the camera's **Exposure** is chosen each Frame: fixed, or metered from the s
 | Where it runs | The GPU counts a histogram; the CPU meters it two Frames late and adapts | The CPU already pre-exposes lights and sky in doubles (slice 17); the adaptation runs on the app's clock, so tests use fake time |
 | Histogram | 128 bins of log2 pre-exposed luminance, −14 to +6, each pixel split between two bins; bin 0 is black | Pre-exposed values sit near Middle Grey whatever the EV, so the range follows the scene; the split stops flat scenes from hunting |
 | Cost | One pixel of each 2 × 2, shared-memory atomics, counted in device memory and copied (512 B) to a host buffer per frame slot | 0.013 ms at 1440p on an RTX 5090; atomics straight into host memory cost 0.16 ms |
-| Metering | The mean log luminance between the 75th and 95th percentile goes to Middle Grey (0.18), less `Compensation` | Epic's suggested band: it exposes for the sky over unlit ground and leaves out the sun |
+| Metering | The mean log luminance between the 60th and 95th percentile goes to Middle Grey (0.18), less `Compensation` (0) | Since the sky lights the ground (slice 21), the band takes in the lit ground and still leaves out the sun; 60 is the low end the research tried |
 | Adaptation | A steady speed, then exponential within 1.5 EV; 3 EV/s towards light, 1 EV/s towards dark | Unreal's transition; eyes adapt to light in seconds and to dark in minutes, compressed for play |
 | Clamp | `MinEv100` to `MaxEv100` per scene, −6 to 17 by default | Without it a night is metered up to day |
 
@@ -40,18 +40,18 @@ The final pass fades colour towards a blue night tint as rods take over from con
 
 ## Dawn tuning
 
-The Dawn sample's scene, a 5° moon rising before the sun over a generated terrain, is tuned with `AutoExposure { MinEv100 = −4, MaxEv100 = 15 }` and the night golden's `SkyBrightness(0.002, 10, 20)`; twinkle stays a reduced-motion choice. Measured on the goldens below: night and moonrise start on the EV100 −4 clamp and stay there, so the meter asks for −4 or less; those two goldens show the clamp, not a metered value. The stars and the reddened moon stay visible: near new moon its disc is earthshine-lit, with a thin sunlit crescent on the lower limb; sunrise settles at EV100 12.96, where the horizon glow keeps its colour and the only white pixels are the sun's own splat. That is how the tests read "the sun not clipping": all three channels clip only inside a box of at most 17 px around the sun. The far ridges are paler than the near ones, which is the composite's aerial perspective on terrain; only the goldens show that, and no test measures it. In HDR the sun stays below peak by construction: AgX saturates at the headroom; the checklist's dawn scene is where a person checks it on a panel ([hdr-checklist.md](hdr-checklist.md)).
+The Dawn sample's scene, a 5° moon rising before the sun over a generated terrain, is tuned with `AutoExposure { MinEv100 = −4, MaxEv100 = 15 }` and the night golden's `SkyBrightness(0.002, 10, 20)`; twinkle stays a reduced-motion choice. Measured on the goldens below: night and moonrise start on the EV100 −4 clamp and stay there, so the meter asks for −4 or less; those two goldens show the clamp, not a metered value. The stars and the reddened moon stay visible: near new moon its disc is earthshine-lit, with a thin sunlit crescent on the lower limb; sunrise settles at EV100 12.67 (12.96 with the old 75th percentile), where the horizon glow keeps its colour and the only white pixels are the sun's own splat. That is how the tests read "the sun not clipping": all three channels clip only inside a box of at most 17 px around the sun. The far ridges are paler than the near ones, which is the composite's aerial perspective on terrain; `AtmosphereTests` measures it on patches at 1, 8 and 64 km. In HDR the sun stays below peak by construction: AgX saturates at the headroom; the checklist's dawn scene is where a person checks it on a panel ([hdr-checklist.md](hdr-checklist.md)).
 
 ## Tests
 
 - `ExposureMeterTests` (headless): the trimmed mean at Middle Grey ignores a sun, dark ground and broken pixels, the clamp bounds it, and a black Frame meters nothing; adapting is frame-rate independent and never overshoots (CsCheck); an 8-stop step converges at 60 Frames a second in 212 Frames towards light and 634 towards dark.
 - `ExposureTests` (Gpu, synchronization validation): an 8-stop light step at noon on 10 Frames a second of fake time, with an allocation-free Frame; and the dawn over terrain at night, moonrise and sunrise against lavapipe goldens, allocation-free, with the sun the only white.
 
-Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. The light step settles at EV100 15.90 at noon and 7.92 with the sun 256 times dimmer (−7.97 EV, so the metering is linear); darker takes 94 Frames and lighter 33 at 10 Frames a second, readback included.
+Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. The light step settles at EV100 15.70 at noon and 7.76 with the sun 256 times dimmer (−7.94 EV, so the metering is linear); darker takes 95 Frames and lighter 33 at 10 Frames a second, readback included (slice 21, with sky ambient and the 60th percentile).
 
 ## Not done
 
 - A slower rod adaptation than the exposure's, as a Shading Preset option; and the Purkinje brightening of blues, whose rod matrices are not published ([research](../research/bloom-and-night-vision-sources.md#2-kirk-2011-and-patry-2021)).
 - An exposure per View: splitscreen Views share one histogram.
 - A debug view of the histogram.
-- The percentile default: 75 to 95 stands in for the sky ambient the ground lacks. Revisit it when ambient lands; a band nearer the mean may suit a lit scene better.
+- The percentile band was retuned in slice 21, once the sky lit the ground: 75, 70, 65 and 60 were tried on the dawn goldens. Each step of 5 brightened sunrise by 0.1 to 0.15 EV, the sun stayed the only clipped area, and night and moonrise stayed on the EV100 −4 clamp. 60 keeps the ground readable against the glow, so `Compensation` stays 0 and the −4 floor stays. A band below 60 is untried.

@@ -1,5 +1,5 @@
 // The Anime Shading Preset (ShadingPreset.Anime), linked into mesh.slang as its ShadingModel: a lit and a shaded tone
-// split by a feathered step on half-Lambert, a cool shade tint, a binary highlight, a rim, flat ambient and a hard
+// split by a feathered step on half-Lambert, a cool shade tint, a binary highlight, a rim, flat sky ambient and a hard
 // shadow threshold. Constants and reasons: docs/design/shading-presets.md and docs/research/shading-presets.md.
 
 import shading;
@@ -59,9 +59,10 @@ struct Anime : IShadingModel
         return (tone + specular + (rim * ((albedo * 0.5) + 0.5))) * light.color;
     }
 
-    static float3 ambient(SurfaceData s, float3 ambientColor, float2* dfg)
+    // Flat: the sky's mean over every way a surface could face, so a toon tone stays one colour across a form.
+    static float3 ambient(SurfaceData s, AmbientSample ambient, float2* dfg)
     {
-        return animeAlbedo(s) * ambientColor * s.occlusion;
+        return animeAlbedo(s) * ambient.average * (s.occlusion * ambient.visibility);
     }
 
     static float shadow(float visibility, SurfaceData s)

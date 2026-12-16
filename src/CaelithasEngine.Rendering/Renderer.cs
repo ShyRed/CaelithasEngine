@@ -81,6 +81,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _scatterShader = null!;
     private readonly AssetCache _cache = null!;
     private readonly CompiledShader _edgeShader = null!;
+    private readonly CompiledShader _occlusionShader = null!;
+    private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
     private readonly CompiledShader _hizShader = null!;
@@ -146,7 +148,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -163,9 +165,11 @@ public sealed unsafe partial class Renderer : IDisposable
         _bakeShader = shaders[13];
         _resolveShader = shaders[14];
         _scatterShader = shaders[15];
-        _meshShaders = [.. shaders.Skip(16).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(16 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
+        _occlusionShader = shaders[16];
+        _canopyShader = shaders[17];
+        _meshShaders = [.. shaders.Skip(18).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(18 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(18 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -254,6 +258,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The cull and Views passes' state once a View was added, for tests that read the cull back.
     internal ViewPass? ViewPass => _views;
+
+    // The Atmosphere pass once an Atmosphere was added, for tests that read its sky light back.
+    internal AtmospherePass? AtmospherePass => _atmosphere;
 
     // The GPU Scatter once a layer was added, for tests that wait for its placements.
     internal GpuScatter? Scatter => _content.Scatter;
@@ -596,8 +603,9 @@ public sealed unsafe partial class Renderer : IDisposable
         ArgumentNullException.ThrowIfNull(camera);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var view = new View(camera, area ?? ViewArea.Full);
+        EnsureAmbientParts();
         _views ??= new ViewPass(
-            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
             new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger));
         _content.Views.Add(view);
         UpdateScenePasses();
@@ -652,8 +660,10 @@ public sealed unsafe partial class Renderer : IDisposable
                 "sky view", AtmospherePass.TableFormat, new int3(Procedural.Atmospheres.AtmosphereReference.SkyViewWidth, Procedural.Atmospheres.AtmosphereReference.SkyViewHeight * AtmospherePass.MaxViews, 1));
             var slices = Procedural.Atmospheres.AtmosphereReference.AerialPerspectiveSlices;
             var aerial = Graph.CreateTarget("aerial perspective", AtmospherePass.TableFormat, new int3(slices * AtmospherePass.MaxViews, slices, slices));
+            EnsureAmbientParts();
             _atmosphere = new AtmospherePass(
-                Gpu, _atmosphereShader, _skyObjectsShader, _pipelineCache.Handle, _content, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, skyView, aerial);
+                Gpu, _atmosphereShader, _skyObjectsShader, _pipelineCache.Handle, _content, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, skyView, aerial,
+                _content.SkyRadiance!);
         }
 
         _atmosphere.Add(instance);
@@ -974,6 +984,60 @@ public sealed unsafe partial class Renderer : IDisposable
         return new GpuScatterLayer(_content.Scatter, scatter, layer, centre, variants.ToArray());
     }
 
+    /// <summary>
+    /// Shades the ground beneath a body's forest from the sky: the crowns of its CPU Scatter's layers, placed Node by
+    /// Node as <see cref="CanopyLayer.Place"/> gives them, dim the sky's light below their tops by their cover, within
+    /// about 500 m of the first View's camera (docs/design/sky-ambient.md).
+    /// </summary>
+    /// <param name="centre">The body's centre: chunk origins are offsets from it in its frame's axes.</param>
+    /// <param name="shapes">Per layer of the Scatter, in its order, its crown at scale 1; a zero radius for a layer with none.</param>
+    /// <returns>The canopy, to place Nodes on.</returns>
+    /// <exception cref="InvalidOperationException">The renderer draws a canopy already: remove it first.</exception>
+    /// <example>
+    /// <code>
+    /// var canopy = renderer.AddCanopy(new UniversePosition(body, default), [new CanopyShape(3.5f, 18), default, default]);
+    /// scatter.Place(ground, chunk);
+    /// canopy.Place(chunk);
+    /// </code>
+    /// </example>
+    public CanopyLayer AddCanopy(UniversePosition centre, ReadOnlySpan<CanopyShape> shapes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureAmbientParts();
+        var canopy = _content.Canopy!;
+        if (canopy.Layer is not null)
+        {
+            throw new InvalidOperationException("The renderer draws one canopy at a time: remove the one it draws first.");
+        }
+
+        var layer = new CanopyLayer(canopy, centre, shapes.ToArray());
+        canopy.Layer = layer;
+        return layer;
+    }
+
+    /// <summary>Stops shading the ground beneath <paramref name="layer"/>'s crowns.</summary>
+    /// <returns>Whether it was drawn.</returns>
+    public bool RemoveCanopy(CanopyLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (layer.Removed || _content.Canopy?.Layer != layer)
+        {
+            return false;
+        }
+
+        layer.Removed = true;
+        _content.Canopy.RemoveAll();
+        _content.Canopy.Layer = null;
+        return true;
+    }
+
+    // What the receivers' set names whether or not their owners draw: the sky radiance image and the canopy map.
+    private void EnsureAmbientParts()
+    {
+        _content.SkyRadiance ??= new SkyRadiance(Gpu);
+        _content.Canopy ??= new Canopy(Gpu, _canopyShader, _pipelineCache.Handle);
+    }
+
     /// <summary>Stops drawing <paramref name="layer"/> on every Node and frees its instances.</summary>
     /// <returns>Whether it was drawn.</returns>
     public bool RemoveScatter(GpuScatterLayer layer)
@@ -1083,6 +1147,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _content.Terrain?.Dispose();
         _content.Scatter?.Dispose();
+        _content.Canopy?.Dispose();
+        _content.SkyRadiance?.Dispose();
         Streaming.Dispose();
         _ring.Dispose();
         foreach (var mesh in _meshes)
@@ -1138,6 +1204,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.ScatterQuality = _settings.Value.Scatter;
             _content.Shadows = _settings.Value.Shadows;
             _content.Msaa = _settings.Value.Msaa;
+            _content.Occlusion = _settings.Value.AmbientOcclusion;
             _content.ClearColor = SceneClear;
             _views!.Prepare(MainSwapchain.Extent);
         }

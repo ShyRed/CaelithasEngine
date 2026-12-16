@@ -39,8 +39,8 @@ public sealed record AutoExposure
     /// <summary>How fast the exposure follows a darker scene, in EV per second: 1 by default, slower, as an eye adapts to dark.</summary>
     public double DarkAdaptationSpeed { get; init; } = 1;
 
-    /// <summary>The darkest share of pixels the meter ignores, from 0 to 1: 0.75 by default, so the meter exposes for the bright quarter, such as the sky over unlit ground.</summary>
-    public double LowPercentile { get; init; } = 0.75;
+    /// <summary>The darkest share of pixels the meter ignores, from 0 to 1: 0.6 by default, so the meter exposes for the bright 40%, the sky and the lit ground, not the shadows.</summary>
+    public double LowPercentile { get; init; } = 0.6;
 
     /// <summary>The share of pixels below the brightest the meter ignores: 0.95 by default, so the brightest 5% (a sun, a lamp) don't count.</summary>
     public double HighPercentile { get; init; } = 0.95;
@@ -68,7 +68,7 @@ public sealed record AutoExposure
         if (!(LowPercentile >= 0) || !(HighPercentile <= 1) || !(LowPercentile < HighPercentile))
         {
             throw new ArgumentOutOfRangeException(
-                nameof(LowPercentile), LowPercentile, $"The percentiles are shares of pixels with 0 ≤ LowPercentile < HighPercentile ≤ 1, such as 0.75 and 0.95; HighPercentile is {HighPercentile}.");
+                nameof(LowPercentile), LowPercentile, $"The percentiles are shares of pixels with 0 ≤ LowPercentile < HighPercentile ≤ 1, such as 0.6 and 0.95; HighPercentile is {HighPercentile}.");
         }
     }
 }

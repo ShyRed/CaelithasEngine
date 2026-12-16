@@ -9,7 +9,8 @@ namespace CaelithasEngine.Rendering.Views;
 // The sun's shadow maps on the GPU (engine/shaders/shadows.slang): one D32_SFLOAT array image, a layer per cascade,
 // kept across Frames so a cascade that is not redrawn keeps its map; a view per layer to draw into and one of the
 // whole array to sample with a GREATER_OR_EQUAL compare sampler; and one descriptor set per frame slot, set 1 of every
-// receiver's pipeline layout. The image waits in SHADER_READ_ONLY between Frames; the shadows pass turns it into a
+// receiver's pipeline layout, which also names what the ambient reads (ambient.slang): the sky radiance image, the last
+// Frame's GTAO and its depth, and the canopy map, as ReceiverImages gives them. The image waits in SHADER_READ_ONLY between Frames; the shadows pass turns it into a
 // depth attachment and back, with its own barriers, as the graph does not track it. A new size retires the old image
 // once the Frames in flight are done with it.
 internal sealed unsafe class ShadowMaps : IDisposable
@@ -22,6 +23,8 @@ internal sealed unsafe class ShadowMaps : IDisposable
     private readonly VkDescriptorPool _pool;
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Swapchain.FramesInFlight];
     private readonly int[] _written = new int[Swapchain.FramesInFlight];
+    private readonly ReceiverImages[] _writtenImages = new ReceiverImages[Swapchain.FramesInFlight];
+    private ReceiverImages _images;
     private readonly VkImageView[] _layers = new VkImageView[ShadowSettings.MaxCascades];
     private readonly List<(long Frame, Maps Maps)> _retired = [];
     private VkImage _image;
@@ -52,7 +55,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
         _sampler = sampler;
         SetLayout = CreateSetLayout(_device);
-        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = _sets.Length };
+        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = ReceiverBindings * _sets.Length };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 1, PoolSizes = &size };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -83,23 +86,41 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // For tests that read a map back: the image, in SHADER_READ_ONLY between Frames.
     internal VkImage Image => _image;
 
-    // The receivers' set 1, made to name the current maps before the slot records.
+    // The bindings of set 1: the maps, then ambient.slang's four.
+    public const int ReceiverBindings = 5;
+
+    // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.
+    public void Use(in ReceiverImages images) => _images = images;
+
+    // The receivers' set 1, made to name the current maps and images before the slot records.
     [HotPath]
     public VkDescriptorSet Set(int slot)
     {
-        if (_written[slot] != _generation)
+        if (_written[slot] != _generation || !_writtenImages[slot].Same(_images))
         {
-            var info = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = _array, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
-            var write = new VkWriteDescriptorSet
+            var images = _images;
+            var infos = stackalloc VkDescriptorImageInfo[ReceiverBindings];
+            infos[0] = new VkDescriptorImageInfo { Sampler = _sampler, ImageView = _array, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+            infos[1] = new VkDescriptorImageInfo { Sampler = images.SkySampler, ImageView = images.Sky, ImageLayout = VkImageLayout.General };
+            infos[2] = new VkDescriptorImageInfo { Sampler = images.OcclusionSampler, ImageView = images.Occlusion, ImageLayout = VkImageLayout.General };
+            infos[3] = new VkDescriptorImageInfo { Sampler = images.OcclusionSampler, ImageView = images.OcclusionDepth, ImageLayout = VkImageLayout.General };
+            infos[4] = new VkDescriptorImageInfo { Sampler = images.CanopySampler, ImageView = images.Canopy, ImageLayout = VkImageLayout.General };
+            var writes = stackalloc VkWriteDescriptorSet[ReceiverBindings];
+            for (var i = 0; i < ReceiverBindings; i++)
             {
-                DstSet = _sets[slot],
-                DstBinding = 0,
-                DescriptorCount = 1,
-                DescriptorType = VkDescriptorType.CombinedImageSampler,
-                ImageInfo = &info,
-            };
-            _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 1, &write, 0, null);
+                writes[i] = new VkWriteDescriptorSet
+                {
+                    DstSet = _sets[slot],
+                    DstBinding = i,
+                    DescriptorCount = 1,
+                    DescriptorType = VkDescriptorType.CombinedImageSampler,
+                    ImageInfo = infos + i,
+                };
+            }
+
+            _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, ReceiverBindings, writes, 0, null);
             _written[slot] = _generation;
+            _writtenImages[slot] = images;
         }
 
         return _sets[slot];
@@ -108,14 +129,20 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // A layer's view, to draw a cascade into.
     public VkImageView Layer(int layer) => _layers[layer];
 
-    // A set layout with the one binding receivers read the maps through, for any pipeline layout that samples them.
+    // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: five combined
+    // image samplers.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {
-        var binding = new VkDescriptorSetLayoutBinding
+        var bindings = stackalloc VkDescriptorSetLayoutBinding[ReceiverBindings];
+        for (var i = 0; i < ReceiverBindings; i++)
         {
-            Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit,
-        };
-        var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = 1, Bindings = &binding };
+            bindings[i] = new VkDescriptorSetLayoutBinding
+            {
+                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit,
+            };
+        }
+
+        var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = ReceiverBindings, Bindings = bindings };
         VkDescriptorSetLayout layout;
         GpuDevice.Check(device.PInvoke.vkCreateDescriptorSetLayout.Invoke(device.Handle, &info, null, &layout), "vkCreateDescriptorSetLayout");
         return layout;
@@ -313,4 +340,39 @@ internal sealed unsafe class ShadowMaps : IDisposable
     }
 
     private readonly record struct Maps(VkImage Image, VmaAllocation Memory, VkImageView Array, VkImageView[] Layers);
+}
+
+// What the receivers' set names beside the shadow maps (ShadowMaps.Use): the sky radiance image, the last Frame's GTAO
+// and its depth, and the canopy map, each with its sampler. The GTAO images are remade on a resize, and their generation
+// tells new views from old ones that the driver gave the same handles; the sky and canopy images live as long as the pass.
+internal readonly struct ReceiverImages(
+    VkImageView sky,
+    VkSampler skySampler,
+    VkImageView occlusion,
+    VkImageView occlusionDepth,
+    VkSampler occlusionSampler,
+    VkImageView canopy,
+    VkSampler canopySampler,
+    int occlusionGeneration)
+{
+    public VkImageView Sky { get; } = sky;
+    public VkSampler SkySampler { get; } = skySampler;
+    public VkImageView Occlusion { get; } = occlusion;
+    public VkImageView OcclusionDepth { get; } = occlusionDepth;
+    public VkSampler OcclusionSampler { get; } = occlusionSampler;
+    public VkImageView Canopy { get; } = canopy;
+    public VkSampler CanopySampler { get; } = canopySampler;
+
+    public int OcclusionGeneration { get; } = occlusionGeneration;
+
+    // Whether both name the same handles, compared as bits: the handles' own Equals boxes.
+    public bool Same(in ReceiverImages other) =>
+        OcclusionGeneration == other.OcclusionGeneration && Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
+        && Bits(Occlusion) == Bits(other.Occlusion) && Bits(OcclusionDepth) == Bits(other.OcclusionDepth)
+        && Bits(OcclusionSampler) == Bits(other.OcclusionSampler)
+        && Bits(Canopy) == Bits(other.Canopy) && Bits(CanopySampler) == Bits(other.CanopySampler);
+
+    public static ulong Bits(VkImageView view) => System.Runtime.CompilerServices.Unsafe.BitCast<VkImageView, ulong>(view);
+
+    public static ulong Bits(VkSampler sampler) => System.Runtime.CompilerServices.Unsafe.BitCast<VkSampler, ulong>(sampler);
 }
