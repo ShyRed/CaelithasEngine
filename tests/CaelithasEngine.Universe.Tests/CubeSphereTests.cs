@@ -7,7 +7,8 @@ namespace CaelithasEngine.Universe.Tests;
 /// <summary>
 /// The cube-sphere: Nodes on one edge of a face see the Nodes across it as neighbours and back, shared edge and corner
 /// vertices have the same bits from every Node and face that touches them, and directions round-trip through face
-/// coordinates.
+/// coordinates, which stretch and bend them within <see cref="CubeSphere.FaceStretch"/> and
+/// <see cref="CubeSphere.FaceBend"/>.
 /// </summary>
 public sealed class CubeSphereTests
 {
@@ -78,7 +79,7 @@ public sealed class CubeSphereTests
     }
 
     [Fact]
-    public void Directions_RoundTripThroughFaceCoordinates_AndLandInTheirNode()
+    public void Directions_RoundTripThroughFaceCoordinates_LandInTheirNode_AndBendWithinBounds()
     {
         var component = Gen.Double[-1, 1];
         Gen.Select(component, component, component, Gen.Int[0, NodeId.MaxLevel]).Sample((a, b, c, level) =>
@@ -99,6 +100,16 @@ public sealed class CubeSphereTests
             var scale = (double)(1L << level);
             Assert.InRange(s * scale, node.X, node.X + 1);
             Assert.InRange(t * scale, node.Y, node.Y + 1);
+
+            // Finite differences along a line in face coordinates, kept on one side of the face's centre lines.
+            const double Step = 1e-4;
+            var (ds, dt) = (Math.Cos(level * 0.7), Math.Sin(level * 0.7));
+            ds = (s < 0.5) == (s + (2 * Step * ds) < 0.5) && s + (2 * Step * ds) is >= 0 and <= 1 ? ds : -ds;
+            dt = (t < 0.5) == (t + (2 * Step * dt) < 0.5) && t + (2 * Step * dt) is >= 0 and <= 1 ? dt : -dt;
+            var d1 = CubeSphere.Direction(face, s + (Step * ds), t + (Step * dt));
+            var d2 = CubeSphere.Direction(face, s + (2 * Step * ds), t + (2 * Step * dt));
+            Assert.True(double3.Distance(again, d1) / Step <= CubeSphere.FaceStretch, "stretch");
+            Assert.True(((again - (2 * d1)) + d2).Length() / (Step * Step) <= CubeSphere.FaceBend, "bend");
         }, iter: 20_000);
     }
 

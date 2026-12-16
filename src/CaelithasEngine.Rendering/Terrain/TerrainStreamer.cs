@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
@@ -50,6 +51,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly DetailSelector _selector;
     private readonly SurfaceChunkScheduler _scheduler;
     private readonly double _ground;
+    private readonly int _contactLevel;
 
     private readonly Dictionary<NodeId, int> _resident;
     private readonly NodeId[] _slotNode;
@@ -69,6 +71,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private TerrainEye[] _eyes = new TerrainEye[4];
     private int _eyeCount;
     private TerrainEye _eye;
+    private DetailView _detail;
     private long _frame;
     private int _touched;
     private int _touchedBefore;
@@ -98,6 +101,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             _free[_freeCount++] = i;
         }
 
+        _contactLevel = options.ContactLevel ?? SurfaceScatter.LevelFor(surface.Radius);
         _pending = new NodeId[options.Chunks];
         _pendingWanted = new long[options.Chunks];
 
@@ -132,6 +136,10 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // The pixel error selection uses: the options' unless the Tile Pool ran short, coarser then until it fits.
     public double PixelError => _options.PixelError * _scale;
+
+    // What selection sees of a View this Frame; the morph ranges the draw sends must come from the same. A short pool
+    // coarsens the reach's floor as it does the error.
+    public DetailView Detail(in TerrainEye eye) => eye.Detail(PixelError, _options.MaxLevel, _contactLevel, DetailView.DefaultMinReach / _scale);
 
     // What the GPU cull's pyramids hid of the Nodes in view, read back by TerrainDraw two Frames late.
     public void ClearOccluded() => _occluded = 0;
@@ -172,8 +180,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         _eyes[_eyeCount++] = eye;
-        var detail = eye.Detail(PixelError, _options.MaxLevel);
-        var selected = _selector.Select(_surface, detail, this);
+        _detail = Detail(eye);
+        var selected = _selector.Select(_surface, _detail, this);
         if (_drawn.Length < selected.Length)
         {
             Grow(selected.Length);
@@ -263,8 +271,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return false;
         }
 
-        // Nearer and coarser first: the inverse of the children's screen-space error, up to a constant.
-        var priority = bounds.DistanceTo(_eye.Position) / DetailView.NodeError(_surface.Radius, node.Level + 1);
+        // Nearer and coarser first: the distance in units of the level's reach, where the split happens.
+        var priority = bounds.DistanceTo(_eye.Position) / _detail.Reach(_surface, node.Level);
 
         // A split Node stays resident, drawn again the moment its children merge back; one not yet loaded is wanted
         // first, as a root is before anything below it.
@@ -321,7 +329,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _resident.Add(node, slot);
         _slotNode[slot] = node;
         _slotUsed[slot] = _frame;
-        _slotBounds[slot] = BoundsOf(chunk, DetailView.NodeError(_surface.Radius, node.Level));
+        _slotBounds[slot] = BoundsOf(chunk, DetailView.Spacing(_surface.Radius, node.Level));
         _uploads.Write(slot, chunk);
     }
 
@@ -458,18 +466,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         return victim;
     }
 
-    // A resident Node's screen-space error in pixels, the most any of this Frame's Views shows it with: the error
-    // selection compares with the pixel error. With no View this Frame, all are equal and eviction is by age alone.
-    private double Priority(int slot) => Priority(_surface.Radius, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
+    // How much any of this Frame's Views wants a resident Node split: its level's reach over its distance, the most any
+    // View gives. Selection splits it above 1. With no View this Frame, all are equal and eviction is by age alone.
+    private double Priority(int slot) =>
+        Priority(_surface, PixelError, DetailView.DefaultMinReach / _scale, _slotNode[slot].Level, _slotBounds[slot], _eyes.AsSpan(0, _eyeCount));
 
-    internal static double Priority(double radius, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
+    internal static double Priority(ISurface surface, double pixelError, double minReach, int level, in NodeBounds bounds, ReadOnlySpan<TerrainEye> eyes)
     {
-        var error = DetailView.NodeError(radius, level);
         var most = 0.0;
         foreach (ref readonly var eye in eyes)
         {
-            var scale = eye.ViewportHeight / (2 * eye.TanHalfHeight);
-            most = Math.Max(most, error * scale / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
+            var reach = eye.Detail(pixelError, NodeId.MaxLevel, 0, minReach).Reach(surface, level);
+            most = Math.Max(most, reach / Math.Max(bounds.DistanceTo(eye.Position), 1e-3));
         }
 
         return most;

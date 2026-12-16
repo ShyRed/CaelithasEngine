@@ -28,6 +28,29 @@ public interface ISurface
     /// sphere.</remarks>
     HeightRange Bounds(NodeId node);
 
+    /// <summary>
+    /// A bound on how far any point of a level's drawn grid lies from the ground, in metres: the grid's points joined by
+    /// flat triangles, each quad split from vertex <c>(i, j)</c> to <c>(i + 1, j + 1)</c>, as terrain draws them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Selection splits a Node while this shows more than the pixel error (<see cref="DetailView.Reach"/>), so a smaller
+    /// bound draws coarser Nodes. It is one value per level, not per Node: Nodes of one level must morph alike, or the
+    /// vertices two of them share would part. It must not grow with the level.
+    /// </para>
+    /// <para>
+    /// The default is the level's nominal vertex spacing, <see cref="DetailView.Spacing"/>: a proxy, exact for no
+    /// ground but far above the deviation of any smooth one.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="level"/> is outside 0 to
+    /// <see cref="NodeId.MaxLevel"/>.</exception>
+    double LevelError(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)level, (uint)NodeId.MaxLevel, nameof(level));
+        return DetailView.Spacing(Radius, level);
+    }
+
     /// <summary>What a far Detail Level shows of a Node, without generating it.</summary>
     SurfaceEstimate Estimate(NodeId node);
 

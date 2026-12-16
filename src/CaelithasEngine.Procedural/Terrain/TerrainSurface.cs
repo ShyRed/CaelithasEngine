@@ -20,7 +20,8 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// <para>
 /// <see cref="Bounds"/> samples each layer once at the Node's centre and bounds the rest of the Node by the noise's
 /// curvature (<see cref="Fbm.Range"/>), so it is conservative and shrinks with the Node, at about the cost of one
-/// <see cref="Sample"/>. Immutable: every member may run on any thread at once, and none allocates.
+/// <see cref="Sample"/>. <see cref="LevelError"/> bounds each level's drawn grid from the noise's spectrum, so flat ground
+/// refines less than rough ground. Immutable: every member may run on any thread at once, and none allocates.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -32,6 +33,7 @@ public sealed class TerrainSurface : ISurface
     private readonly Fbm _continents;
     private readonly Fbm _detail;
     private readonly double _base;
+    private readonly double[] _errors = new double[NodeId.MaxLevel + 1];
 
     internal TerrainSurface(in TerrainRecipe recipe)
     {
@@ -42,6 +44,10 @@ public sealed class TerrainSurface : ISurface
         _detail = new Fbm(recipe.Seed.Derive("detail"), recipe.DetailOctaves, recipe.Radius / recipe.DetailWavelength, recipe.DetailHeight);
         var reach = _continents.Bound + _detail.Bound;
         Relief = new HeightRange(_base - reach, _base + reach);
+        for (var level = 0; level < _errors.Length; level++)
+        {
+            _errors[level] = BoundError(level);
+        }
     }
 
     /// <summary>The Recipe this Surface was made from.</summary>
@@ -74,6 +80,31 @@ public sealed class TerrainSurface : ISurface
 
         // Heights are stored as floats, which round by up to half a float ulp.
         return new HeightRange(min - FloatRounding(min), max + FloatRounding(max));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <para>
+    /// From the Recipe alone, the same for every Node of a level. A drawn point is <c>Σ λᵢ S(θᵢ)</c> over a triangle's
+    /// corners and the ground there is <c>S(θ)</c>, with <c>S = (R + h(d)) · d</c> and <c>d</c> the direction at face
+    /// coordinates <c>θ</c>. Taylor's bound gives <c>ρ² / 2</c> times the largest second derivative of <c>S</c> along a
+    /// line, with <c>ρ</c> the radius of the smallest circle around the triangle in face coordinates: half its
+    /// diagonal. <c>S</c> is a sum, <c>(R + BaseHeight) · d</c> plus <c>hₖ · d</c> per noise octave, so the bound is
+    /// too. An octave of amplitude <c>Aₖ</c> and <c>Fₖ</c> cells per radian adds the smaller of
+    /// <c>ρ² / 2 · Aₖ (MaxCurvature Fₖ² J² + MaxSlope Fₖ (B + 2 J²) + MaxValue B)</c> and <c>2 · MaxValue · Aₖ</c>, the
+    /// range of its values, where <c>J</c> and <c>B</c> are <see cref="CubeSphere.FaceStretch"/> and
+    /// <see cref="CubeSphere.FaceBend"/>. Octaves much finer than the grid add their whole range, and coarse ones
+    /// fall by four each level.
+    /// </para>
+    /// <para>
+    /// The bound is 5 to 14 times the largest deviation found near a sampled point, as the noise rarely reaches its
+    /// worst slope and curvature together.
+    /// </para>
+    /// </remarks>
+    public double LevelError(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)level, (uint)NodeId.MaxLevel, nameof(level));
+        return _errors[level];
     }
 
     /// <inheritdoc/>
@@ -131,6 +162,35 @@ public sealed class TerrainSurface : ISurface
     {
         var height = Height(direction, out var normal);
         return new SurfaceSample(height, normal);
+    }
+
+    private double BoundError(int level)
+    {
+        // Half the squared radius of the circle around a triangle of the lattice, in face coordinates: its diagonal,
+        // a lattice step times the square root of 2, is the circle's diameter.
+        var step = 1.0 / ((double)SurfaceChunk.Quads * (1L << level));
+        var half = step * step * 0.25;
+        const double Stretch = CubeSphere.FaceStretch * CubeSphere.FaceStretch;
+        const double Bend = CubeSphere.FaceBend;
+        var error = half * Math.Abs(Radius + _base) * Bend;
+        error += OctaveErrors(_continents, half, Stretch, Bend) + OctaveErrors(_detail, half, Stretch, Bend);
+        return error;
+    }
+
+    private static double OctaveErrors(Fbm layer, double half, double stretch, double bend)
+    {
+        var error = 0.0;
+        for (var k = 0; k < layer.Octaves; k++)
+        {
+            var cells = layer.Frequency * (1L << k);
+            var amplitude = layer.Amplitude / (1L << k);
+            var curvature = (GradientNoise.MaxCurvature * cells * cells * stretch)
+                + (GradientNoise.MaxSlope * cells * (bend + (2 * stretch)))
+                + (GradientNoise.MaxValue * bend);
+            error += Math.Min(half * amplitude * curvature, 2 * GradientNoise.MaxValue * amplitude);
+        }
+
+        return error;
     }
 
     private static double FloatRounding(double height) => (Math.Abs(height) * (1.0 / (1 << 23))) + 1e-9;

@@ -20,6 +20,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |
 | [design/terrain-rendering.md](design/terrain-rendering.md) | Drawing terrain: the shared grid mesh, the Tile Pool, the morph and skirts, culling Nodes on the CPU and against Hi-Z, the Ground Camera |
+| [design/terrain-detail.md](design/terrain-detail.md) | How near a terrain Node must be to split: each level's measured error, the one-side floor balancing needs, the finest level under the camera, the contact level, counts and pops |
 | [design/terrain-materials.md](design/terrain-materials.md) | Ground layers by height and slope with height blending, Body-fixed Triplanar coordinates without a seam, whiteout normals, parallax on the dominant plane, preset lighting (split out of terrain-rendering.md) |
 | [design/terrain-streaming.md](design/terrain-streaming.md) | Streaming terrain: the selector's gate, integration, eviction by priority, budget scaling, pool sizes, the force-split trial |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |

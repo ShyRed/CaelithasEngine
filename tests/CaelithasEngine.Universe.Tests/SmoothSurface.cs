@@ -14,7 +14,7 @@ internal sealed class SmoothSurface(double radius, double3? spike = null) : ISur
 
     public HeightRange Bounds(NodeId node)
     {
-        var relief = 0.02 * DetailView.NodeError(radius, node.Level) * SurfaceChunk.Quads;
+        var relief = 0.02 * DetailView.Spacing(radius, node.Level) * SurfaceChunk.Quads;
         var peak = spike is { } at && CubeSphere.NodeAt(at, node.Level) == node ? 50_000 : 0;
         return new HeightRange(-relief, relief + peak);
     }

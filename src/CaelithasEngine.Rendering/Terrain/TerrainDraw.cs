@@ -506,9 +506,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _culls = GrowCulls(_culls, _records.Length, _recordCount);
         }
 
-        var options = terrain.Options;
-        var detail = eye.Detail(streamer.PixelError, options.MaxLevel);
-        var radius = terrain.Surface.Radius;
+        var detail = streamer.Detail(eye);
+        var surface = terrain.Surface;
         var first = _recordCount;
         foreach (var node in drawn)
         {
@@ -519,7 +518,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = RecordOf(node, detail, radius, layers);
+            _records[_recordCount++] = RecordOf(node, detail, surface, layers);
         }
 
         // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
@@ -537,7 +536,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var id = node.Node;
                 _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
                 _casterBounds[_casterCount] = node.Bounds;
-                _casterRecords[_casterCount++] = RecordOf(node, detail, radius, layers);
+                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers);
             }
         }
 
@@ -549,7 +548,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         return new Batch(
             new DrawConstants
             {
-                Model0 = new float4(axes.Row0, (float)radius),
+                Model0 = new float4(axes.Row0, (float)surface.Radius),
                 Model1 = new float4(axes.Row1, offset.LowScale),
                 Model2 = new float4(axes.Row2, origin.X),
                 EyeHigh = new float4(offset.High, origin.Y),
@@ -569,13 +568,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // A Node's record: its morph range at this View's detail, its slot and edges, and its terrain's layers' material rows.
-    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, double radius, uint4 layers)
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers)
     {
         var level = node.Node.Level;
-        var range = TerrainMorph.Range(detail, radius, level);
+        var range = TerrainMorph.Range(detail, surface, level);
         return new NodeRecord
         {
-            Morph = new float4(range.X, range.Y, (float)DetailView.NodeError(radius, level), 0),
+            // The Skirt hangs one vertex spacing down, whatever the level's error.
+            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), 0),
             Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
             Layers = layers,
         };

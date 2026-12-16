@@ -52,7 +52,7 @@ internal sealed class SurfaceSelect20Levels(bool terrain) : Benchmark
 
         public HeightRange Bounds(NodeId node)
         {
-            var relief = 0.02 * DetailView.NodeError(Radius, node.Level) * SurfaceChunk.Quads;
+            var relief = 0.02 * DetailView.Spacing(Radius, node.Level) * SurfaceChunk.Quads;
             return new HeightRange(-relief, relief);
         }
 

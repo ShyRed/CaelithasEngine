@@ -5,16 +5,22 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// <summary>How a terrain Surface is drawn and streamed: <see cref="Renderer.AddTerrain"/>.</summary>
 public sealed record TerrainOptions
 {
-    /// <summary>The largest screen-space error to accept, in pixels: a Node splits while its vertex spacing shows more.</summary>
-    /// <remarks>Halving it about doubles the Nodes near the ground. The default 8 needs about 1,300 slots at 1080p on
-    /// the ground; with fewer, selection coarsens up to twice this until what the Views keep fits
-    /// (<see cref="TerrainStats.PixelError"/>), and past that refines no further where the pool is full. The View's
-    /// projection scale over the error in use needs to be 50 or more for selection to reach the finest level under the
-    /// camera: 1080p at a 60 degree field of view allows up to 18 px.</remarks>
+    /// <summary>The largest screen-space error to accept, in pixels: a Node splits while its level's measured error,
+    /// <see cref="ISurface.LevelError"/>, shows more.</summary>
+    /// <remarks>Every level's range is also at least one of its Node sides wide (<see cref="DetailView.MinReach"/>),
+    /// which balancing needs, so on smooth ground the error decides only how deep selection goes under the camera. The
+    /// default 8 needs about 900 slots at 1080p on the ground; with fewer, selection coarsens the error up to twice
+    /// this until what the Views keep fits (<see cref="TerrainStats.PixelError"/>), and past that refines no further
+    /// where the pool is full.</remarks>
     public double PixelError { get; init; } = 8;
 
     /// <summary>The finest Detail Level to select.</summary>
     public int MaxLevel { get; init; } = 20;
+
+    /// <summary>The level selection refines to at least under a camera near the ground, so objects placed on that
+    /// level's ground stand on the drawn terrain (<see cref="DetailView.ContactLevel"/>); null for the Scatter's
+    /// placing level on the Surface's body, <c>SurfaceScatter.LevelFor</c>, and 0 for none.</summary>
+    public int? ContactLevel { get; init; }
 
     /// <summary>Slots in the Tile Pool: Surface Chunks resident on the GPU at once, 107,736 bytes each. The default
     /// 1,024 takes 105 MiB.</summary>
@@ -41,6 +47,10 @@ public sealed record TerrainOptions
         }
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)MaxLevel, (uint)NodeId.MaxLevel, nameof(MaxLevel));
+        if (ContactLevel is { } contact)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)contact, (uint)NodeId.MaxLevel, nameof(ContactLevel));
+        }
 
         // Six roots stay resident, and a split needs its four children: fewer slots could never refine.
         ArgumentOutOfRangeException.ThrowIfLessThan(PoolSlots, 32, nameof(PoolSlots));

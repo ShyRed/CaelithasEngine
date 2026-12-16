@@ -16,7 +16,7 @@ internal static class TerrainMorph
 
     // A level's morph band in metres from the camera: from where its vertices start to slide to where they reach the
     // coarser grid. Level 0 has nothing coarser, so it never morphs.
-    public static float2 Range(in DetailView view, double radius, int level)
+    public static float2 Range(in DetailView view, ISurface surface, int level)
     {
         if (level == 0)
         {
@@ -24,8 +24,8 @@ internal static class TerrainMorph
             return new float2(float.MaxValue * 0.5f, float.MaxValue);
         }
 
-        var start = view.MorphStart(radius, level);
-        var end = view.MorphEnd(radius, level);
+        var start = view.MorphStart(surface, level);
+        var end = view.MorphEnd(surface, level);
         return new float2((float)start, (float)(end - ((end - start) * EarlyEnd)));
     }
 

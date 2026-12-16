@@ -26,6 +26,21 @@ public static class CubeSphere
 {
     private const double Third = 1.0 / 3.0;
 
+    /// <summary>
+    /// Bounds the first derivative of <see cref="Direction"/> along any unit step in face coordinates: a direction
+    /// moves at most this many radians per unit of <c>(s, t)</c>.
+    /// </summary>
+    /// <remarks>Measured by finite differences at 1.7244, at a face's corners; with the next constant it bounds how
+    /// far a Surface's drawn grid bends away from its ground (<see cref="ISurface.LevelError"/>).</remarks>
+    public const double FaceStretch = 1.73;
+
+    /// <summary>
+    /// Bounds the second derivative of <see cref="Direction"/> along any straight line in face coordinates, per unit of
+    /// <c>(s, t)</c> squared, on either side of the face's centre lines, where the projection's curvature jumps.
+    /// </summary>
+    /// <remarks>Measured by finite differences at 3.343.</remarks>
+    public const double FaceBend = 3.4;
+
     /// <summary>The unit direction at face coordinates <paramref name="s"/>, <paramref name="t"/> (0 to 1) of a face.</summary>
     public static double3 Direction(int face, double s, double t) => FaceToSphere(face, SToU(s), SToU(t));
 

@@ -48,11 +48,12 @@ They come from a random search refined by hill climbing, not a proof. A property
 
   Coarse octaves are sampled; octaves finer than the Node are not. The range is padded by about one float ulp of the height (`|h| · 2⁻²³`, plus 1 nm), because chunk heights are floats. On the Bench camera it selects as many Nodes as the bare Bench sphere's ±2 % bounds: 3,999.
 - **`Build(node, chunk)`.** The 67 × 67 directions continue `CubeSphere.LatticeDirection`'s exact fractions past the Node's edges. The border may cross a face edge; there the face's projection is extrapolated. Inner samples equal `Sample(LatticeDirection(...))` to the bit, and each point is the direction times the radius plus the height in double, so neighbours agree on shared edges.
+- **`LevelError(level)`.** A bound on how far a level's drawn triangles lie from the ground, one per level from the Recipe's octaves, which selection compares with the pixel error ([terrain-detail.md](terrain-detail.md)). It is not part of the golden output.
 - **`Estimate(node)`.** It takes a 3 × 3 grid of samples: the mean height, the share below 0 as water, and albedo 0.25 for land or 0.06 for water by that share.
 
 Tested:
 - golden Surface Chunk hashes for two Recipes, three chunks each, with their bounds and estimates, equal on Windows and Linux CI;
-- a CsCheck property over Nodes at levels 0 to 24: every lattice sample equals `Sample` and lies inside `Bounds`;
+- a CsCheck property over Nodes at levels 0 to 24 of two Recipes: every lattice sample equals `Sample` and lies inside `Bounds`, and random points of the drawn triangles lie within `LevelError` of the ground;
 - normals match the ground's finite-difference slope;
 - `Build`, `Bounds`, `Estimate` and `Sample` allocate nothing.
 

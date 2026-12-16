@@ -391,8 +391,8 @@ public sealed class TerrainRenderingTests : IDisposable
 
         protected override void Start(GameContext game)
         {
-            // 1 px at 108 px high asks as much as 4 px at 430 px: deep enough to reach the finest level under the eye
-            // (TerrainOptions.PixelError). The pool is large enough that selection never coarsens, which would make
+            // 1 px at 108 px high asks as much as 8 px at 864 px, so the golden shows ground about as fine as the
+            // default draws it. The pool is large enough that selection never coarsens, which would make
             // what is drawn depend on how fast the Generation threads ran. Lavapipe takes the CPU too, so the Generation
             // threads run at normal priority, four of them.
             var renderer = game.Rendering;

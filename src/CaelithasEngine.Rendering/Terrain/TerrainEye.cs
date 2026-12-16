@@ -39,8 +39,8 @@ internal readonly struct TerrainEye
     public int ViewportHeight { get; }
 
     // What Detail Level selection sees: the same projection scale as DetailView.Perspective, from the half-angle's tangent.
-    public DetailView Detail(double pixelError, int maxLevel) =>
-        new(Position, ViewportHeight / (2 * TanHalfHeight), pixelError, maxLevel);
+    public DetailView Detail(double pixelError, int maxLevel, int contactLevel = 0, double minReach = DetailView.DefaultMinReach) =>
+        new(Position, ViewportHeight / (2 * TanHalfHeight), pixelError, maxLevel, contactLevel, minReach);
 
     // Whether any of a sphere lies inside the frustum's side planes and in front of the camera. Conservative: a sphere
     // near a frustum corner may pass.

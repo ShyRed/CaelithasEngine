@@ -75,11 +75,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             }
         }
 
-        var level = 1;
-        while (Math.PI / 2 * radius / (1L << level) > SurfaceScatter.MaxNodeSide)
-        {
-            level++;
-        }
+        var level = SurfaceScatter.LevelFor(radius);
 
         // Metres per unit of s at the lattice's smallest stretch anywhere around a Node, as SurfaceScatter bounds it.
         var scale = 1.0 / (1L << level);

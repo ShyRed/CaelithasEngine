@@ -49,7 +49,7 @@ public sealed class TerrainCullTests
                 foreach (var node in nodes)
                 {
                     surface.Build(node, chunk);
-                    var skirt = DetailView.NodeError(Radius, node.Level);
+                    var skirt = DetailView.Spacing(Radius, node.Level);
                     var bounds = TerrainStreamer.BoundsOf(chunk, skirt);
                     var sphere = eye.Cull(bounds);
                     var kept = eye.InFrustum(bounds.Centre, bounds.Radius) && !eye.BelowHorizon(bounds.Centre, bounds.Radius, ground);
