@@ -9,7 +9,7 @@ on:
       fuzz:
         description: >-
           Run the fuzz job (about 40 minutes). Turn it off to check a branch's Gpu tests, goldens and AOT run in about
-          ten minutes (the dawn Scripted Run takes four), unless the branch changes a parser.
+          ten minutes, unless the branch changes a parser. Gpu tests alone: gpu-tests.yml.
         type: boolean
         default: true
 
@@ -57,80 +57,12 @@ jobs:
           path: artifacts/TestResults/**
           retention-days: 14
 
-  # GPU tests and Scripted Runs on Mesa lavapipe (software Vulkan). A missing Vulkan adapter is a failure, never a skip.
+  # GPU tests and Scripted Runs on Mesa lavapipe, sharded across jobs: gpu-tests.yml, which pull requests and a person
+  # capturing goldens also run. On main it also warms the Mesa shader cache that pull requests restore.
   gpu-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-      - name: Install Mesa lavapipe and the Khronos validation layer
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools vulkan-validationlayers xvfb
-          vulkaninfo --summary | tee vulkaninfo.txt
-          grep -qi "llvmpipe\|lavapipe" vulkaninfo.txt
-          vulkaninfo | grep -q VK_LAYER_KHRONOS_validation
-      - run: dotnet restore --locked-mode
-      - run: dotnet build --no-restore -c Release
-      # The dawn Scripted Run (DawnRunTests) plays the morning from the sample's cooked Pack in artifacts/packs. The LFS
-      # cache is the lfs-assets job's, so it costs no extra download.
-      - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/lfs
-          key: lfs-${{ hashFiles('.lfs-assets-id') }}
-      - run: git lfs pull
-      - name: Cook the sample's Pack for the dawn Scripted Run
-        run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
-      # Every test project runs, so a Gpu test anywhere runs here (full-tests excludes them). Projects without Gpu tests
-      # exit with code 8, so the job instead fails when the TRX files count no Gpu test at all. One project at a time:
-      # they share one Xvfb display with no window manager, where one project's windows mapping over another's send it
-      # pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
-      - name: Run the Gpu tests under validation
-        run: |
-          xvfb-run -a dotnet test --no-build -c Release ${{ env.RESULTS }} --filter-trait Category=Gpu --ignore-exit-code 8 --max-parallel-test-modules 1
-          total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
-          echo "Gpu tests run: ${total:-0}"
-          [ "${total:-0}" -gt 0 ]
-      - name: Report the time to first present
-        if: always()
-        run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the main menu Scripted Runs' durations
-        if: always()
-        run: grep -ho "[^>]*main menu Scripted Run by [A-Za-z]* took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the dawn Scripted Run's duration
-        if: always()
-        run: grep -ho "[^>]*dawn Scripted Run took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the noise parity probe and its timings
-        if: always()
-        run: |
-          grep -hoE "[^>]*(start-up probe: |over [0-9]+ points|twin mismatches|per 2\^20 samples)[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the MSAA path the foliage goldens took
-        if: always()
-        run: grep -ho "[^>]*MSAA [0-9]x, depth resolves to the [a-z0-9 ]*" artifacts/TestResults/*.trx || true
-      # The sample's screenshots in each Skin and of the morning, for a person to look at, pass or fail.
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kingdoms-screenshots
-          path: artifacts/screenshots/kingdoms/**
-          if-no-files-found: ignore
-          retention-days: 14
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: gpu-tests
-          path: |
-            artifacts/TestResults/**
-            artifacts/screenshots/**
-          retention-days: 14
+    uses: ./.github/workflows/gpu-tests.yml
+    permissions:
+      contents: read
 
   # The samples must stay NativeAOT-publishable on both OSes (ADR 0009).
   aot-publish:

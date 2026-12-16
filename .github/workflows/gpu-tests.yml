@@ -1,0 +1,213 @@
+# Gpu tests and Scripted Runs on Mesa lavapipe, sharded (docs/design/ci-pipeline.md, "Gpu tests and goldens").
+# Runs on pull requests that can change a picture, inside the nightly, and by hand to capture goldens:
+#   gh workflow run gpu-tests.yml --ref <branch> -f classes="FoliageTests" -f capture=true
+#   gh run download <run> -n goldens -D .    # every new or changed golden, at its path in the repository
+name: GPU tests
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'samples/**'
+      - 'tests/Common/**'
+      - 'tests/CaelithasEngine.Rendering.Tests/**'
+      - 'tests/CaelithasEngine.UI.Tests/**'
+      - 'tests/CaelithasEngine.Platform.Tests/**'
+      - 'tests/CaelithasKingdoms.Tests/**'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - '.github/workflows/gpu-tests.yml'
+      - '!**/*.md'
+  workflow_call:
+    inputs:
+      classes:
+        type: string
+        default: ''
+      capture:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      classes:
+        description: >-
+          Test classes to run, by short name, space-separated, such as "FoliageTests MaterialTests" (one job, about
+          four minutes). Empty runs every Gpu test across the shards (about ten minutes).
+        type: string
+        default: ''
+      capture:
+        description: >-
+          Capture goldens: a missing or differing golden is saved to the goldens artefact instead of failing the test.
+          A capture run never verifies; verify with a run without it.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Called from the nightly, github.workflow is the nightly's name, so this group never matches the nightly's own.
+concurrency:
+  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}-${{ inputs.classes }}-${{ inputs.capture }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
+
+jobs:
+  # The shards to run: every Gpu test split by namespace into jobs of about five to eight minutes, or one job for the
+  # classes asked for.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        env:
+          CLASSES: ${{ inputs.classes }}
+        run: |
+          if [ -z "$CLASSES" ]; then
+            echo 'shards=["views","exposures","rest","kingdoms"]' >> "$GITHUB_OUTPUT"
+          elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
+            echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::classes takes short class names separated by spaces, such as \"FoliageTests MaterialTests\"."
+            exit 1
+          fi
+
+  # A missing Vulkan adapter is a failure, never a skip.
+  gpu:
+    needs: plan
+    name: gpu (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Mesa's on-disk shader cache: llvmpipe keeps the machine code it JIT-compiles, so a warm cache skips LLVM.
+      MESA_SHADER_CACHE_DIR: ${{ github.workspace }}/../mesa-shader-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - name: Install Mesa lavapipe and the Khronos validation layer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools vulkan-validationlayers xvfb
+          vulkaninfo --summary | tee vulkaninfo.txt
+          grep -qi "llvmpipe\|lavapipe" vulkaninfo.txt
+          vulkaninfo | grep -q VK_LAYER_KHRONOS_validation
+          echo "MESA_VERSION=$(dpkg-query -W -f '${Version}' mesa-vulkan-drivers)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.MESA_SHADER_CACHE_DIR }}
+          key: mesa-shaders-${{ env.MESA_VERSION }}-${{ matrix.shard }}-${{ hashFiles('src/**/*.slang') }}
+          restore-keys: |
+            mesa-shaders-${{ env.MESA_VERSION }}-${{ matrix.shard }}-
+            mesa-shaders-${{ env.MESA_VERSION }}-
+      - run: dotnet restore --locked-mode
+      - run: dotnet build --no-restore -c Release
+      # The dawn Scripted Run (DawnRunTests) plays the morning from the sample's cooked Pack in artifacts/packs. The LFS
+      # cache is ci.yml's lfs-assets job's, so it costs no extra download.
+      - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-assets-id') }}
+      - run: git lfs pull
+      - name: Cook the sample's Pack for the dawn Scripted Run
+        if: matrix.shard == 'kingdoms' || matrix.shard == 'selected'
+        run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
+      # Shards split by namespace; rest takes every Gpu test the others do not, in any project, so a new one always runs.
+      # One project at a time: they share one Xvfb display with no window manager, where one project's windows mapping
+      # over another's send it pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
+      # The job fails when the TRX files count no Gpu test at all.
+      - name: Run the Gpu tests under validation
+        env:
+          SHARD: ${{ matrix.shard }}
+          CLASSES: ${{ inputs.classes }}
+          CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
+        run: |
+          ns=CaelithasEngine.Rendering.Tests
+          case "$SHARD" in
+            views)     args=(--project tests/$ns --filter-namespace $ns.Views) ;;
+            exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
+            kingdoms)  args=(--project tests/CaelithasKingdoms.Tests) ;;
+            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise
+                             --filter-not-namespace $ns.Materials --filter-not-namespace CaelithasKingdoms.Tests) ;;
+            selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
+          esac
+          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
+          echo "Gpu tests run: ${total:-0}"
+          [ "${total:-0}" -gt 0 ]
+      - name: List the goldens to commit
+        if: always()
+        run: |
+          if [ -d artifacts/goldens ]; then
+            echo "Goldens captured or differing (gh run download ${{ github.run_id }} -n goldens -D .):" | tee -a "$GITHUB_STEP_SUMMARY"
+            (cd artifacts/goldens && find . -name '*.png' | sort) | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Report the time to first present
+        if: always()
+        run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the main menu Scripted Runs' durations
+        if: always()
+        run: grep -ho "[^>]*main menu Scripted Run by [A-Za-z]* took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the dawn Scripted Run's duration
+        if: always()
+        run: grep -ho "[^>]*dawn Scripted Run took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the noise parity probe and its timings
+        if: always()
+        run: |
+          grep -hoE "[^>]*(start-up probe: |over [0-9]+ points|twin mismatches|per 2\^20 samples)[^<]*" artifacts/TestResults/*.trx || true
+      - name: Report the Mesa shader cache's size
+        if: always()
+        run: du -sh "$MESA_SHADER_CACHE_DIR" || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goldens-${{ matrix.shard }}
+          path: artifacts/goldens/
+          if-no-files-found: ignore
+          retention-days: 14
+      # The sample's screenshots in each Skin and of the morning, for a person to look at, pass or fail.
+      - if: always() && (matrix.shard == 'kingdoms' || matrix.shard == 'selected')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kingdoms-screenshots
+          path: artifacts/screenshots/kingdoms/**
+          if-no-files-found: ignore
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-tests-${{ matrix.shard }}
+          path: |
+            artifacts/TestResults/**
+            artifacts/screenshots/**
+          retention-days: 14
+
+  # One goldens artefact laid out as the repository, so one download puts every golden of the run in place. Nothing to
+  # merge (every golden matched) is not an error.
+  goldens:
+    needs: gpu
+    if: always() && needs.gpu.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goldens
+          pattern: goldens-*
+          retention-days: 14
