@@ -77,6 +77,9 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [flora-wind.md](flora-wind.md) | SpeedTree and Pivot Painter 2 wind data, Crysis and Unity vertex wind, whether a 4-byte Wind Word is enough, the word as built |
 | [foliage-msaa-and-cards.md](foliage-msaa-and-cards.md) | Alpha-to-coverage in Vulkan, hashed alpha and its patent, `fwidth` sharpening, MSAA sample counts and lavapipe, Karis-weighted HDR resolve, Hi-Z from multisampled depth |
 | [foliage-shading-and-wind.md](foliage-shading-and-wind.md) | Unreal's Two Sided Foliage and Crysis translucency, bounded transmission, specular occlusion, Crysis bend and gusts, wind padding of culling spheres, shadows of moving foliage |
+| [forest-review-foliage.md](forest-review-foliage.md) | Grass density and shadows in Ghost of Tsushima, Horizon and Unreal; why the trees look sparse; leaf clusters as SpeedTree advises; what makes the foliage pixelated, and TAA |
+| [forest-review-terrain.md](forest-review-terrain.md) | Spacing against measured terrain error (clipmaps, CDLOD, chunked LOD, Cesium, Nanite landscape), a CPU probe of each level's real deviation, and keeping objects on ground whose detail changes |
+| [forest-review.md](forest-review.md) | Slice 23's forest: five concerns triaged into fix-before-measuring, soon after M3, or later, with effort, gain and briefs |
 | [forest-shadows-sources.md](forest-shadows-sources.md) | Slice 20's sources: Valient's sphere fit and texel snapping, Castaño's PCF taps, depth bias with D32_SFLOAT, Horizon Zero Dawn's casters, cached far cascades in Unreal and Unity, Impostor casters |
 | [forest-shadows.md](forest-shadows.md) | Stable cascades, PCF and bias, foliage casters, cached far cascades, far forest shadows |
 | [generation-scheduler.md](generation-scheduler.md) | How Unreal's DDC, Houdini and PDG, Godot and Unity merge duplicate requests, cancel them and avoid partial cache entries; one scheduler or two |
