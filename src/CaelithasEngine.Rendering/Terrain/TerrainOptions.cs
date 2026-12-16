@@ -9,9 +9,9 @@ public sealed record TerrainOptions
     /// <see cref="ISurface.LevelError"/>, shows more.</summary>
     /// <remarks>Every level's range is also at least one of its Node sides wide (<see cref="DetailView.MinReach"/>),
     /// which balancing needs, so on smooth ground the error decides only how deep selection goes under the camera. The
-    /// default 8 needs about 900 slots at 1080p on the ground; with fewer, selection coarsens the error up to twice
-    /// this until what the Views keep fits (<see cref="TerrainStats.PixelError"/>), and past that refines no further
-    /// where the pool is full.</remarks>
+    /// default 8 needs about 900 slots at 1080p on the ground. With fewer, selection coarsens until what the Views keep
+    /// fits: the error and the floor first, the floor down to 0.85 sides, then by shedding the deepest levels, up to
+    /// eight times this (<see cref="TerrainStats.PixelError"/>).</remarks>
     public double PixelError { get; init; } = 8;
 
     /// <summary>The finest Detail Level to select.</summary>

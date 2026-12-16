@@ -13,7 +13,7 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 | Integration | At most 8 Surface Chunks a Frame, none while the pool's uploads wait for a recorded Frame | Bounded upload per Frame; a skipped Frame never loses data |
 | Eviction | Among Nodes no View touched this Frame or held: the least wanted in any View, its level's reach over its distance, then the least recently used; never a root | Trades far detail for near; split Nodes stay touched, so merging back never shows a hole |
 | Hold | A Node selected but culled, or a resident child of a Node held whole out of view, stays safe one Frame more | A View turning back or a Node at the frustum's edge does not thrash |
-| Budget | Above 90 % of the pool in use, the pixel error coarsens 10 % a Frame, up to twice the option, and the reach's side floor shrinks by the same factor; below 60 % both refine back 5 % a Frame | Uniform quality instead of missing detail under the camera; on smooth ground the floor sets most of the reach ([terrain-detail.md](terrain-detail.md)) |
+| Budget | Above 90 % of the pool in use, the scale coarsens 10 % a Frame, up to eight times; below 60 % it refines back 5 % a Frame. It multiplies the pixel error and divides the reach's side floor, down to 0.85 sides; each step past that sheds the deepest level selection goes to | Uniform quality instead of missing detail under the camera. On smooth ground the floor sets the reach, and below about 0.8 sides balancing stops short of the camera, so depth gives way instead ([terrain-detail.md](terrain-detail.md)) |
 | Balance | Refuse a split whose neighbours are missing; forced splits tried and not adopted (below) | The side floor keeps every neighbour a split needs inside the reach |
 | Upload | A per-frame-slot host-visible staging buffer per terrain, copied in the Views pass before its rendering scope | Not the Staging Ring, which uploads into fresh resources through an ownership transfer; the pool is updated in place under Frames reading its other slots. Moving it needs slot retirement two Frames late |
 
@@ -21,7 +21,7 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 
 `TerrainStreamer` belongs to the main thread. Per Frame, `TerrainDraw.Prepare` (before the image is acquired) runs `BeginFrame`, then `Select` once per View, then `EndFrame`:
 
-- **Select** runs `DetailSelector.Select` with the streamer as gate. Each selected Node that is resident and in the frustum and above the horizon goes to the GPU cull ([terrain-rendering.md](terrain-rendering.md#culling)); one that is not resident is wanted.
+- **Select** runs `DetailSelector.Select` with the streamer as gate. Each selected Node that is resident and in the frustum and above the horizon goes to the GPU cull ([terrain-culling.md](terrain-culling.md)); one that is not resident is wanted.
 - **MaySplit** wants the Node itself and its missing children, at priority distance over the Node's reach, and touches what is resident. It refuses unless all four children are resident.
 - **EndFrame** cancels what no View wanted this Frame, integrates up to 8 Surface Chunks through `SurfaceChunkScheduler`, then adjusts the budget.
 
@@ -51,7 +51,7 @@ Slots needed on the ground at 1.7 m, settled with a pool large enough that the b
 | 1440p | 8 | 544 | 1,188 | 1,702 |
 | 2160p | 8 | 950 | 1,833 | 2,618 |
 
-Halving the error about doubles the Nodes near the ground. About a quarter of what is resident is split Nodes kept for merging back, and over half of what is selected lies just outside the view. That table is M2's. Slice 13 widened each Node's bounds by its skirt ([terrain-rendering.md](terrain-rendering.md#culling)), which brings Nodes nearer and adds 6 to 13 %:
+Halving the error about doubles the Nodes near the ground. About a quarter of what is resident is split Nodes kept for merging back, and over half of what is selected lies just outside the view. That table is M2's. Slice 13 widened each Node's bounds by its skirt ([terrain-culling.md](terrain-culling.md)), which brings Nodes nearer and adds 6 to 13 %:
 
 | View | Pixel error | Pool | Drawn | Selected | Resident | Settled error |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,14 +70,14 @@ Forcing a coarser neighbour to split, instead of refusing, lifts the projection-
 - At 8 px, at 1080p, 1440p and 2160p, with 8,192 or 1,024 slots, forcing changed nothing: the same Nodes were drawn, selected and resident, within 2 slots. Above the floor every neighbour a split needs already passes the error test, so nothing is refused.
 - At 1440p and 32 px, below the floor, it lifted selection from level 10 to the finest, level 20: 164 Nodes drawn and 614 resident instead of 59 and 234. That fits the default pool.
 
-It fits the default pool at 1440p, the plan's condition, but it is **not adopted**: at the default 8 px it does nothing, and the budget, capped at twice the option, never coarsens 8 px to the floor (about 18 px at 1080p, 25 px at 1440p). It only helps a View whose option is set near or past the floor, and it costs one more selection pass per round on the main thread. The refusal rule stays, and the gotcha below stands. Adopt it when a small View or a coarse option needs the depth; the trial's form is enough, though saturation would avoid the repeated passes.
+It fits the default pool at 1440p, the plan's condition, but it is **not adopted**: at the default 8 px it does nothing, and the budget, then capped at twice the option, never coarsened 8 px to the floor (about 18 px at 1080p, 25 px at 1440p). It only helps a View whose option is set near or past the floor, and it costs one more selection pass per round on the main thread. The refusal rule stays, and the gotcha below stands. Adopt it when a small View or a coarse option needs the depth; the trial's form is enough, though saturation would avoid the repeated passes.
 
 ## Tests
 
 - CPU, a real terrain Surface and real Generation threads, faking only the upload: streaming draws only resident Nodes that never overlap, integrates at most 8 a Frame and settles on the error target and on the depth an ungated selection reaches.
-- The same, with a small pool: selection coarsens, and every evicted Node was neither drawn nor an ancestor of a drawn Node, nor a root, and showed no more error than any resident Node kept but not in use.
+- The same, with a small pool: selection coarsens, and every evicted Node was neither drawn nor an ancestor of a drawn Node, nor a root, and showed no more error than any resident Node kept but not in use; settled, selection still refines to the finest level it keeps under the camera.
 
 ## Gotchas
 
-- Under a full pool the side floor shrinks below the 0.8 sides balancing needs, and refinement may stop short of the camera, as small windows did under the spacing rule.
+- Under a full pool the ground under the camera draws coarser than the Scatter's level once levels are shed, so objects may float or sink there. The side floor never goes below 0.85 sides, as balancing needs about 0.8.
 - The ground golden depends on the Generation threads only through what settles; tests use a pool large enough that budget scaling never acts.

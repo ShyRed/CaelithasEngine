@@ -97,8 +97,9 @@ public sealed class TerrainSurface : ISurface
     /// fall by four each level.
     /// </para>
     /// <para>
-    /// The bound is 5 to 14 times the largest deviation found near a sampled point, as the noise rarely reaches its
-    /// worst slope and curvature together.
+    /// Its inputs are estimates: the noise's <c>MaxSlope</c> and <c>MaxCurvature</c> come from a hill-climb, and
+    /// <c>J</c> and <c>B</c> from finite differences. It ran 5 to 14 times the largest deviation found near a sampled
+    /// point, as the noise rarely reaches its worst slope and curvature together.
     /// </para>
     /// </remarks>
     public double LevelError(int level)

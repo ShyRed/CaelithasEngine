@@ -27,12 +27,13 @@ namespace CaelithasEngine.Universe.Surfaces;
 /// <c>2 tan(fov / 2)</c>.</param>
 /// <param name="PixelError">The largest screen-space error to accept, in pixels.</param>
 /// <param name="MaxLevel">The finest Detail Level to select.</param>
-/// <param name="ContactLevel">Selection refines at least this deep under a camera near the ground, so objects placed on
-/// that level's ground stand on what is drawn; at most <paramref name="MaxLevel"/> is used. 0 for none.</param>
+/// <param name="ContactLevel">The least <see cref="FinestLevel"/>, so objects placed on that level's ground stand on
+/// what is drawn. A level still splits only within its <see cref="Reach"/>, so the contact level is drawn only near the
+/// camera; at most <paramref name="MaxLevel"/> is used. 0 for none.</param>
 /// <param name="MinReach">The shortest a level's <see cref="Reach"/> gets, in sides of its Nodes. Balancing splits a
 /// Node only beside four same-level Nodes, so their parents must split too: below about 0.8 Node sides, refinement
-/// stops short of the camera. The default, <see cref="DefaultMinReach"/>, leaves a margin; a renderer short of memory
-/// may go lower.</param>
+/// stops short of the camera. The default, <see cref="DefaultMinReach"/>, leaves a margin. A renderer short of memory
+/// should shed depth through <paramref name="MaxLevel"/> instead of going below the 0.8.</param>
 [Deterministic]
 public readonly record struct DetailView(
     double3 Camera, double ProjectionScale, double PixelError, int MaxLevel, int ContactLevel = 0, double MinReach = DetailView.DefaultMinReach)
