@@ -58,7 +58,7 @@ jobs:
           retention-days: 14
 
   # GPU tests and Scripted Runs on Mesa lavapipe, sharded across jobs: gpu-tests.yml, which pull requests and a person
-  # capturing goldens also run. On main it also warms the Mesa shader cache that pull requests restore.
+  # capturing goldens also run.
   gpu-tests:
     uses: ./.github/workflows/gpu-tests.yml
     permissions:
