@@ -89,6 +89,7 @@ That is 55 % fewer triangles in view, 46 % fewer casters, and about half the ter
 ## Gotchas
 
 - A Surface that does not override `LevelError` keeps the spacing. That is conservative, and still floored at one Node side.
+- The floor does not scale with the window. A quad near its level's reach shows at most a 64th of the projection scale: 14.6 px at 1080p and 60°, 3.9 px at 288 px high. Small windows therefore draw more Nodes than their pixel error asks, and need more slots. A 256 × 160 View at a cube corner wants about 900. Debug Views need about 576 px high for wireframe lines to stay apart.
 - A full Tile Pool coarsens the floor with the error, down to half a side at twice the error. Refinement then may stop short of the camera, as below 18 px did before.
 - `FinestLevel` samples the ground below the camera once a selection. A cliff beside a camera standing on flat ground can be nearer than its clearance, and drawn coarser than the error asks.
 
