@@ -14,7 +14,7 @@ internal sealed record ImpostorAtlasLevels(int Side, byte[][] Albedo, byte[][] N
 internal static class ImpostorAtlas
 {
     // Bump whenever the finished bytes or the GPU half's output change: the cache key carries it.
-    public const int Version = 2;
+    public const int Version = 3;
 
     // The coverage a pixel must reach to draw (impostor.slang's threshold).
     public const float Threshold = 0.5f;

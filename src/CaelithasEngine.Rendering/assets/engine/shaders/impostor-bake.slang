@@ -1,6 +1,6 @@
 // The Impostor bake's raster (CaelithasEngine.Rendering.Views.ImpostorBaker): Level 0 of a mesh drawn orthographically
-// into one frame of a strip of the atlas at twice its resolution, with its materials: linear albedo and coverage into
-// an sRGB target, the object-space normal and the depth along the view, both as unorm, into a second. A strip is one
+// into one frame of a strip of the atlas at twice its resolution, with its materials: albedo, encoded to sRGB here,
+// and coverage into a unorm target, the object-space normal and the depth along the view, both as unorm, into a second. A strip is one
 // row of frames; impostor-resolve.slang then halves it into the atlas. docs/design/impostors.md gives the reasons.
 
 #include "materials.slang"
@@ -9,6 +9,13 @@
 // wind word, which the bake ignores: an Impostor is the mesh at rest.
 static const uint KindStatic = 0;
 [[vk::constant_id(0)]] const uint Kind = KindStatic;
+
+// Linear to sRGB by the formula, in the shader: a target's own sRGB conversion may round differently by CPU on
+// llvmpipe, and its bakes must match on every CI runner (ImpostorBaker's AlbedoFormat).
+float linearToSrgb(float c)
+{
+    return c <= 0.0031308 ? c * 12.92 : (1.055 * pow(c, 1.0 / 2.4)) - 0.055;
+}
 
 // One frame and one Submesh.
 [[vk::push_constant]] cbuffer Bake
@@ -109,7 +116,8 @@ BakeTargets bakeFragment(BakeOut input, bool front : SV_IsFrontFace)
 
     float height = dot(input.local, direction.xyz) / sphere.w;
     BakeTargets targets;
-    targets.albedo = float4(baseColor.rgb, 1.0);
+    float3 linearColour = saturate(baseColor.rgb);
+    targets.albedo = float4(linearToSrgb(linearColour.r), linearToSrgb(linearColour.g), linearToSrgb(linearColour.b), 1.0);
     targets.normalDepth = float4((shading * 0.5) + 0.5, (height * 0.5) + 0.5);
     return targets;
 }

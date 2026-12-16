@@ -3,7 +3,8 @@
 // the mesh covered (albedo in linear light, the normal renormalised, the depth) and keeps the share it covered as its
 // coverage. ImpostorAtlas.Finish then dilates, mips and encodes on a worker. docs/design/impostors.md.
 
-// The strip's two targets: sRGB albedo, read back to linear, with 1 where the mesh drew; the normal and depth.
+// The strip's two targets: albedo as sRGB values in a unorm target, decoded here, with 1 where the mesh drew; the
+// normal and depth.
 [[vk::binding(0, 0)]] Texture2D<float4> albedoStrip;
 [[vk::binding(1, 0)]] Texture2D<float4> normalStrip;
 
@@ -20,6 +21,11 @@
 float linearToSrgb(float c)
 {
     return c <= 0.0031308 ? c * 12.92 : (1.055 * pow(c, 1.0 / 2.4)) - 0.055;
+}
+
+float srgbToLinear(float c)
+{
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 }
 
 uint pack(float4 v)
@@ -49,7 +55,7 @@ void bakeResolve(uint3 id : SV_DispatchThreadID)
         {
             float4 n = normalStrip.Load(at);
             covered += 1.0;
-            colour += a.rgb;
+            colour += float3(srgbToLinear(a.r), srgbToLinear(a.g), srgbToLinear(a.b));
             normal += (n.xyz * 2.0) - 1.0;
             depth += n.w;
         }

@@ -82,7 +82,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     public const int RowsPerFrame = 1;
 
     private const VkShaderStageFlags GraphicsStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
-    private const VkFormat AlbedoFormat = VkFormat.R8G8B8A8SRGB;
+    // UNorm, not SRGB: impostor-bake.slang encodes sRGB itself. llvmpipe's own conversion on an sRGB store rounds some
+    // colours one step apart on Intel and AMD CPUs, and BC7 carries that into a texel's coverage, flipping cut-out edge
+    // pixels between CI runners (docs/research/reference-image-ci.md section 5).
+    private const VkFormat AlbedoFormat = VkFormat.R8G8B8A8UNorm;
     private const VkFormat NormalFormat = VkFormat.R8G8B8A8UNorm;
     private const VkFormat DepthFormat = VkFormat.D32SFloat;
 
