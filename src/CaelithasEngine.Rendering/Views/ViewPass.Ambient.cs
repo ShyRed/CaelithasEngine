@@ -90,13 +90,19 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordAmbientParts(VkCommandBuffer commands, int slot, int2 target)
     {
-        _occlusion.Match(target);
+        if (_occlusion.Match(target))
+        {
+            // Runs starts again from 0, so no View's last Frame may match one of the new images' runs.
+            Array.Clear(_lastViews);
+        }
+
         _occlusion.EnsureReady(commands);
         var sky = _content.SkyRadiance!;
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;
         canopy.Record(commands, slot);
-        _shadowMaps.Use(new ReceiverImages(sky.Sampled, sky.Sampler, _occlusion.History, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler));
+        _shadowMaps.Use(new ReceiverImages(
+            sky.Sampled, sky.Sampler, _occlusion.History, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation));
     }
 
     // In WriteRing, for View v drawn with this camera over this area: the turn and move from its view axes to those of
@@ -142,7 +148,8 @@ internal sealed unsafe partial class ViewPass
             Row1 = camera.ViewRow1,
             Row2 = camera.ViewRow2,
             Projection = camera.Projection,
-            Area = new float4(offset.X * 0.5f, offset.Y * 0.5f, size.X * 0.5f, size.Y * 0.5f),
+            // The area GTAO wrote, in whole half-resolution texels.
+            Area = new float4(offset.X / 2, offset.Y / 2, half.X, half.Y),
         };
         _occlusionViews[v] = new OcclusionView(
             new float4(camera.Projection.X, camera.Projection.Y, camera.Projection.Z, v),

@@ -167,19 +167,24 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     // Half the Scene Target's size, rounded up.
     public static int2 HalfOf(int2 target) => new((target.X + 1) / 2, (target.Y + 1) / 2);
 
+    // Bumped each time the images are made, so a descriptor set naming the old ones is rewritten even when the driver
+    // hands the new views the old handles.
+    public int Generation => _generation;
+
     // In the cull pass, before the Views pass binds the receivers' set: images for this Scene Target. A new size waits
-    // for the Frames in flight, then has no history.
-    public void Match(int2 target)
+    // for the Frames in flight, then has no history, and Runs starts again: true then.
+    public bool Match(int2 target)
     {
         var size = HalfOf(target);
         if (size == Size || size.X <= 0 || size.Y <= 0)
         {
-            return;
+            return false;
         }
 
         _device.WaitIdle();
         Destroy();
         Create(size);
+        return true;
     }
 
     // Before the receivers' set is first read: the images in GENERAL, the depth cleared to 0, which no point matches.

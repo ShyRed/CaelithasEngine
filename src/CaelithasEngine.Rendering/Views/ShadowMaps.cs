@@ -343,9 +343,17 @@ internal sealed unsafe class ShadowMaps : IDisposable
 }
 
 // What the receivers' set names beside the shadow maps (ShadowMaps.Use): the sky radiance image, the last Frame's GTAO
-// and its depth, and the canopy map, each with its sampler.
+// and its depth, and the canopy map, each with its sampler. The GTAO images are remade on a resize, and their generation
+// tells new views from old ones that the driver gave the same handles; the sky and canopy images live as long as the pass.
 internal readonly struct ReceiverImages(
-    VkImageView sky, VkSampler skySampler, VkImageView occlusion, VkImageView occlusionDepth, VkSampler occlusionSampler, VkImageView canopy, VkSampler canopySampler)
+    VkImageView sky,
+    VkSampler skySampler,
+    VkImageView occlusion,
+    VkImageView occlusionDepth,
+    VkSampler occlusionSampler,
+    VkImageView canopy,
+    VkSampler canopySampler,
+    int occlusionGeneration)
 {
     public VkImageView Sky { get; } = sky;
     public VkSampler SkySampler { get; } = skySampler;
@@ -355,9 +363,11 @@ internal readonly struct ReceiverImages(
     public VkImageView Canopy { get; } = canopy;
     public VkSampler CanopySampler { get; } = canopySampler;
 
+    public int OcclusionGeneration { get; } = occlusionGeneration;
+
     // Whether both name the same handles, compared as bits: the handles' own Equals boxes.
     public bool Same(in ReceiverImages other) =>
-        Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
+        OcclusionGeneration == other.OcclusionGeneration && Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
         && Bits(Occlusion) == Bits(other.Occlusion) && Bits(OcclusionDepth) == Bits(other.OcclusionDepth)
         && Bits(OcclusionSampler) == Bits(other.OcclusionSampler)
         && Bits(Canopy) == Bits(other.Canopy) && Bits(CanopySampler) == Bits(other.CanopySampler);
