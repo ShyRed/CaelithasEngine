@@ -73,7 +73,7 @@ The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; 
 
 ### Scatter rendering
 
-Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) come from the GPU Scatter: a compute pass per Node from the same integer hash and the CPU Surface Chunks' heights, appending into the instance pool, clear of the CPU layers' instances; they never feed gameplay ([procedural-content.md](procedural-content.md#gpu-scatter), [Grass](procedural-content.md#grass)). Wind phase is a per-instance position hash ([foliage.md](foliage.md#wind)).
+Two paths, one rule ([procedural.md](procedural-content.md#scatter)). **Anything with collision or gameplay meaning** (trees, blocking rocks, harvestables) comes from the authoritative CPU Scatter; the renderer draws those instances from the CPU result, uploaded per Surface Chunk. **Visual-only instances** (grass, flowers, small debris, ground cover) come from the GPU Scatter: a compute pass per Node from the same integer hash and the CPU Surface Chunks' heights, appending into the instance pool, clear of the CPU layers' instances; they never feed gameplay ([procedural-content.md](procedural-content.md#gpu-scatter), [Grass](flora-generators.md#grass)). Wind phase is a per-instance position hash ([foliage.md](foliage.md#wind)).
 
 ### Materials
 
