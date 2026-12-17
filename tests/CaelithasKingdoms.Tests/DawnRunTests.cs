@@ -3,7 +3,6 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering;
-using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.UI;
 using CaelithasKingdoms.Game;
 using Microsoft.Extensions.Time.Testing;
@@ -11,16 +10,17 @@ using Microsoft.Extensions.Time.Testing;
 namespace CaelithasKingdoms.Tests;
 
 // Gpu: M2's and M3's exit criteria (docs/plans/m2-a-world-to-stand-on.md, m3-procedural-core.md), the forest at the
-// software renderer's Graphics Quality. The game as shipped plays the morning from the
-// cooked Pack under validation: it starts before moonrise at the Rise Search's place and time, warps Universe Time
-// through moonrise and sunrise, walks a few metres, and its screenshots at night, at moonrise and after sunrise match
-// the renderer's goldens. Time is fake, a quarter of a second a Frame (the most the morning takes from one), so
+// software renderer's Graphics Quality. The game as shipped plays the morning from the cooked Pack under validation: it
+// starts before moonrise at the Rise Search's place and time, warps Universe Time through moonrise and sunrise, walks a
+// few metres, and keeps its screenshots at night, at moonrise and after sunrise for a person to look at. Time is fake, a quarter of a second a Frame (the most the morning takes from one), so
 // Universe Time, the eased warp and the exposure reach the same Frames on any machine; --settle waits for streaming
 // before each screenshot, with fake time standing still, so the 600 s --timeout counts deterministic Frames only and
 // a fast panel's Frame rate during a slow stream spends none of it. The window is as small as ExposureTests', because
 // lavapipe draws this scene at well under a Frame a second at 640 x 360. Lfs: it reads the Pack cooked from the
-// sample's LFS sources, which the nightly's gpu-tests job cooks first. LocalGpu: whole-game walks run on a real GPU
-// only, never on CI's lavapipe, which takes most of the shard's hang limit to settle the morning.
+// sample's LFS sources. LocalGpu: whole-game walks run on a real GPU only, never on CI's lavapipe, where settling the
+// morning takes most of a shard's hang limit; they are the local smoke run a rendering or sample PR reports
+// (docs/design/testing-and-ci.md, "Which tier a test runs in"). They have no goldens since then: the maintainer retired
+// the walks' goldens with them, a requirement change.
 [Trait("Category", "Gpu")]
 [Trait("Category", "LocalGpu")]
 [Trait("Category", "Lfs")]
@@ -40,7 +40,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         """;
 
     [Fact]
-    public void The_morning_warps_through_moonrise_and_sunrise_walks_and_matches_its_goldens()
+    public void The_morning_warps_through_moonrise_and_sunrise_and_walks_without_a_validation_error()
     {
         var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
         Assert.True(
@@ -99,18 +99,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{renderer.Gpu.Info.Name}: the dawn Scripted Run took {took.TotalSeconds:F1} s, {app.Context.Client.FramesRun} Frames.");
 
-        // Every screenshot is kept for a person to look at before any is compared, so one missing golden still shows all three.
-        (string Path, string Name)[] shots = [(night, "morning-night"), (moonrise, "morning-moonrise"), (sunrise, "morning-sunrise")];
-        foreach (var (path, name) in shots)
-        {
-            Keep(path, name);
-        }
-
-        var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
-        foreach (var (path, name) in shots)
-        {
-            Goldens.AssertMatches(path, gpu, name);
-        }
+        // Every screenshot is kept for a person to look at.
+        Keep(night, "morning-night");
+        Keep(moonrise, "morning-moonrise");
+        Keep(sunrise, "morning-sunrise");
 
         // On the ground, Universe Time running: a Frame allocates nothing.
         app.Context.Client.RunFrame();
@@ -118,17 +110,15 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    // M3's exit criterion on lavapipe (docs/plans/m3-procedural-core.md): Play, warp on past sunrise, face the forest's
-    // hill to the west-south-west and go 150 m into it at once, as lavapipe draws the forest at about 4 s a Frame
-    // under validation (the walk itself is measured on a hardware GPU, docs/plans/m3-results-sample.md). Slow: it can
-    // take most of an hour there, so only the nightly's full Gpu run has it (docs/design/ci-pipeline.md). The screenshots at the forest's edge and inside it match the
-    // goldens, with zero validation errors and an allocation-free steady Frame. The forest is at full density, so three
+    // M3's exit criterion (docs/plans/m3-procedural-core.md): Play, warp on past sunrise, face the forest's hill to the
+    // west-south-west and go 150 m into it at once (the walk itself is measured with --measure,
+    // docs/plans/m3-results-sample.md). Its screenshots at the forest's edge and inside it are kept for a person, with
+    // zero validation errors and an allocation-free steady Frame. The forest is at full density, so three
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
     // pyramid only hides less.
     [Fact]
-    [Trait("Category", "Slow")]
-    public void Play_reaches_the_forest_matches_its_goldens_and_keeps_to_the_draw_counts()
+    public void Play_reaches_the_forest_and_keeps_to_the_draw_counts()
     {
         var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
         Assert.True(File.Exists(pack), $"The forest needs the sample's cooked Pack at {pack}, as the morning does.");
@@ -168,17 +158,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
-        (string Path, string Name)[] shots = [(edge, "forest-edge"), (inside, "forest-inside")];
-        foreach (var (path, name) in shots)
-        {
-            Keep(path, name);
-        }
-
-        var gpu = Goldens.RendererOf(renderer.Timings.Report().Driver);
-        foreach (var (path, name) in shots)
-        {
-            Goldens.AssertMatches(path, gpu, name);
-        }
+        Keep(edge, "forest-edge");
+        Keep(inside, "forest-inside");
 
         // Inside the forest, settled: three Frames' counts, read back from the cull, and a Frame allocates nothing.
         var output = TestContext.Current.TestOutputHelper;
@@ -202,8 +183,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
     /// <summary>One Asset Cache for both runs: the forest's Generators and Impostor bakes take minutes on lavapipe, and
     /// their output depends only on the Recipes (ADR 0006), so a later run reads what an earlier one made. Within a
-    /// process the class's runs share a temporary folder; across processes, as gpu-tests.yml runs the Slow forest run
-    /// after the others, CAELITHAS_TEST_ASSET_CACHE names a folder they all use.</summary>
+    /// process the class's runs share a temporary folder; across processes, CAELITHAS_TEST_ASSET_CACHE names a folder
+    /// they all use.</summary>
     public sealed class SharedCache : IDisposable
     {
         private readonly TemporaryFolder _folder = new();
@@ -227,7 +208,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         return folder ?? throw new InvalidOperationException($"No artifacts folder above {AppContext.BaseDirectory}.");
     }
 
-    // Copies a screenshot to artifacts/screenshots/kingdoms/, which the nightly uploads for a person to look at.
+    // Copies a screenshot to artifacts/screenshots/kingdoms/, for a person to look at.
     private static void Keep(string path, string name)
     {
         var target = Path.Combine(Artifacts(), "screenshots", "kingdoms", name + ".png");
