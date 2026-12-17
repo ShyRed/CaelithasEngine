@@ -36,6 +36,9 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
 
     public override int LookRevision => Generator.LookRevision;
 
+    // Ground heights are Gameplay Output: their picture must match exactly.
+    public override bool ExactPictures => true;
+
     public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any TerrainRecipe field)""";
 
     private static readonly JsonTypeInfo<TerrainFile> File = new TerrainFileJson(PreviewJson.RecipeOptions()).TerrainFile;

@@ -21,7 +21,7 @@ public sealed class GoldenTestTests
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void Check_FailsWithAFixHint_UnlessVersionAndHashMatch(int generatorVersion, int goldenVersion, string? hash, bool pure, string? failure)
+    public void Check_FailsWithAFixHint_UnlessPureAndPinned(int generatorVersion, int goldenVersion, string? hash, bool pure, string? failure)
     {
         var generator = new SquaresGenerator(generatorVersion, pure);
         var recipe = new SquaresRecipe(Seed.From(3), 16);

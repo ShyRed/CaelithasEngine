@@ -18,6 +18,12 @@ internal abstract class PreviewGenerator
     /// <summary>The Generator's Look Revision, which the lock file records beside its pictures (ADR 0029).</summary>
     public virtual int LookRevision => 0;
 
+    /// <summary>
+    /// True for a Generator whose output is all Gameplay Output, such as terrain: its pictures must match the lock
+    /// exactly, with no Drift Bound (ADR 0029).
+    /// </summary>
+    public virtual bool ExactPictures => false;
+
     /// <summary>One line for <c>--list</c>: what it makes and its Recipe file's fields.</summary>
     public abstract string Summary { get; }
 

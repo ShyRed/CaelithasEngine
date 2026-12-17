@@ -43,7 +43,7 @@ internal static class PreviewCommand
         try
         {
             return options.Check || options.Update
-                ? new LockRunner(catalog, output, error).Run(options.Lock ?? Options.DefaultLock, options.Update)
+                ? new LockRunner(catalog, output, error).Run(options.Lock ?? Options.DefaultLock, options.Update, options.Redraw)
                 : Generate(options, catalog, output, error);
         }
         catch (UsageException exception)

@@ -2,7 +2,7 @@
 
 Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, erosion, rivers and biomes designed · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
 
-Split out of [procedural.md](procedural.md), which keeps the Generator contract. This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm`, `FloatNoise`, `NoiseProbe` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
+Split out of [procedural.md](procedural.md); the Generator contract is in [generator-contract.md](generator-contract.md). This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm`, `FloatNoise`, `NoiseProbe` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
 
 ## Decisions at a glance
 

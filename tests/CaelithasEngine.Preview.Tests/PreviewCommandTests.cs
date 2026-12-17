@@ -17,6 +17,9 @@ public sealed class PreviewCommandTests
         { "drawn a pixel apart", ExitCode.Done },
         { "look changed", ExitCode.Stale },
         { "look revision moved", ExitCode.Stale },
+        { "look changed, then updated", ExitCode.Stale },
+        { "look changed, then redrawn", ExitCode.Done },
+        { "mesh file a byte apart", ExitCode.Stale },
         { "over budget", ExitCode.Stale },
         { "unknown flag", ExitCode.BadUsage },
         { "unknown generator", ExitCode.BadUsage },
@@ -29,8 +32,9 @@ public sealed class PreviewCommandTests
 
     // Each scenario records a single output and a sheet in a lock file, changes one thing, then runs the command
     // whose exit code it names: --check for changes after recording, the command itself for bad commands. A sheet
-    // recorded a pixel apart, as another machine's float maths might draw it, stays within the FLIP drift bound; one
-    // with every pixel greener is a look change without a Look Revision.
+    // recorded a pixel apart, as another machine's float maths might draw it, stays within the FLIP Drift Bound; one
+    // with every pixel greener is a look change without a Look Revision, which --update refuses to lock unless told
+    // that Preview's own drawing changed. A GLB has no bound.
     [Theory]
     [MemberData(nameof(Scenarios))]
     public void Run_ReturnsTheDocumentedExitCode(string scenario, int expected)
@@ -49,6 +53,9 @@ public sealed class PreviewCommandTests
             "file edited" => Copy(folder.Combine("rock.png"), folder.Combine("rocks.png"), () => Run("--check", "--lock", lockFile)),
             "drawn a pixel apart" => Drift(folder.Combine("rocks.png"), lockFile, image => image.Set(300, 128, Greener(image.Get(300, 128), 2))),
             "look changed" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12)),
+            "look changed, then updated" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update"),
+            "look changed, then redrawn" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update", "--redraw"),
+            "mesh file a byte apart" => Mesh(folder.Combine("rock.glb"), recipe, lockFile),
             "look revision moved" => Edit(lockFile, File.ReadAllText(lockFile).Replace("\"sheet\": \"2x1\"", "\"sheet\": \"2x1\", \"lookRevision\": 3", StringComparison.Ordinal), () => Run("--check", "--lock", lockFile)),
             "over budget" => Edit(recipe, """{"subdivisions": 5}""", () => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("big.glb"))),
             "unknown flag" => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png"), "--colour"),
@@ -109,13 +116,26 @@ public sealed class PreviewCommandTests
 
     // Redraws a checked-in picture with a change and locks the result, as if it had been recorded so: the picture the
     // Generator draws now then differs from the lock by exactly that change.
-    private static int Drift(string png, string lockFile, Action<RgbaImage> change)
+    private static int Drift(string png, string lockFile, Action<RgbaImage> change, params string[] command)
     {
         var image = PngFiles.Decode(File.ReadAllBytes(png));
         var locked = ContentHash.Of(image);
         change(image);
         File.WriteAllBytes(png, PngFiles.Encode(image));
         File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(image), StringComparison.Ordinal));
+        string[] then = command.Length == 0 ? ["--check"] : command;
+        return Run([.. then, "--lock", lockFile]);
+    }
+
+    // Records a GLB, then changes its last byte and locks that, as if another machine had written it.
+    private static int Mesh(string glb, string recipe, string lockFile)
+    {
+        Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", glb, "--lock", lockFile);
+        var bytes = File.ReadAllBytes(glb);
+        var locked = ContentHash.Of(bytes);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(glb, bytes);
+        File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(bytes), StringComparison.Ordinal));
         return Run("--check", "--lock", lockFile);
     }
 
