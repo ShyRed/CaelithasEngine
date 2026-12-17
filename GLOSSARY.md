@@ -199,7 +199,7 @@ A Surface Root whose rings are much taller than wide near the trunk, a plate who
 _Avoid_: plank root, buttress root (in prose; fine as the botanical term)
 
 **Leaf Cluster**:
-A twig of several leaves, or a spray of needles, drawn as one cell of a leaf atlas, so one tree leaf card shows many leaves. A tree's cards each hold one Leaf Cluster, as many as its leaf area needs, and the merged cards of its coarser Detail Levels show a dense cell of several. Bushes keep one leaf per card.
+A twig of several leaves, or a spray of needles, drawn as one cell of a leaf atlas, so one tree leaf card shows many leaves. A tree's cards each hold one Leaf Cluster, as many as its leaf area needs, and the merged cards of its coarser Detail Levels show a dense cell of several. Bushes keep one leaf per card. The Twig Generator grows real twigs from a species' leaves and bakes them into the atlas's cells.
 _Avoid_: cluster (alone: that is a Meshlet or an Instance Group), leaf clump (a Clump is grass), foliage cluster
 
 **Clump**:

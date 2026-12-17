@@ -46,7 +46,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N4a | Per-pass tripwires and the Quality table | Core | 2–3 | N2c, N0b | M, L |
 | N4b | Scene goldens at the camera stops | Core | 1–2 | N3c, N4a | – |
 | N5a | Leaf Generator | Content | 3–4 | N3a, N0a | – |
-| N5b | Twig Generator and baked atlas | Content | 3–4 | N5a | – |
+| N5b | Twig Generator and baked atlas. Done: twigs baked on the CPU, 1.3 to 1.7 s a species, about 20 to 35% coverage at true size ([write-up](../research/nature-twig-generator.md)) | Content | 3–4 | N5a | – |
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |
 | N5d | The sample's species, Close-stop approval | Content | 2 | N5b, N5c, N2b, N4a | C |
 | N6a | Grass Field. Done: thins under crowns, bare at trunks and rocks, seamless between Nodes; 7.3 ms a Surface Chunk on a laptop CPU ([results](nature-results-grass.md#n6a-grass-field)) | Content | 3 | N3a | – |

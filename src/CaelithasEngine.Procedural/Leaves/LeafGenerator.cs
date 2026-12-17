@@ -6,7 +6,7 @@ namespace CaelithasEngine.Procedural.Leaves;
 
 /// <summary>
 /// The Leaf Generator: an atlas of one species' leaves, each with its own contour, margin, veins and colour, as the
-/// maps a leaf card or a baked Leaf Cluster needs (docs/design/flora-generators.md).
+/// maps a leaf card or a baked Leaf Cluster needs (docs/design/flora-surfaces.md, "Leaves").
 /// </summary>
 /// <remarks>
 /// <para>

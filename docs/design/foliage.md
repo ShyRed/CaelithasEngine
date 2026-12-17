@@ -73,6 +73,6 @@ On the RTX 5090: see [m3-results-foliage.md](../plans/m3-results-foliage.md#17-f
 
 - Wind from the Atmosphere, and gust fronts that travel across a forest. Gusts are per instance in time, not in space.
 - Normals that turn with the bend; a second vertex stream for rigid limb rotation ([flora-wind.md](../research/flora-wind.md)).
-- Specular occlusion for leaves; a separate transmission colour per material.
+- Specular occlusion for leaves; a separate transmission colour per material. The Twig Generator's baked Leaf Cluster atlas already carries thickness and transmittance through every layer ([flora-surfaces.md](flora-surfaces.md#twigs-and-the-leaf-cluster-atlas)), which a material cannot pass yet; its overlap shading rides in the occlusion channel and its normals are unified, so cards light as one dome.
 - An Impostor that sways or tells leaf from bark.
 - A luminance-weighted colour resolve; MSAA for Impostor cards' cut-outs, which still dither; TAA.
