@@ -91,13 +91,13 @@ What the Recipes must hit at 512 texels on a 0.8 m tile. `BarkGeneratorTests.Spe
 
 | Statistic | Beech | Birch, eye height | Birch, base | Spruce | Oak |
 | --- | --- | --- | --- | --- | --- |
-| Furrow spacing, cm | none | none | 5.6 to 5.9 | 3.1 to 3.2 | 4.6 to 5.0 |
-| Plate length, cm | none | none | 7.5 to 8.3 | 3.7 to 3.9 | 7.3 to 8.3 |
-| Furrow depth, mm | none | none | 14.9 to 16.6 | 3.8 to 4.1 | 11.3 to 12.4 |
-| Lenticel length, mm | 3.5 to 3.7 | 20.8 to 21.1 | up to 28, mostly hidden | none | none |
-| sRGB luma | 108 | 163 to 164 | 62 to 77 | 103 to 106 | 104 to 105 |
+| Furrow spacing, cm | none | none | 5.6 to 5.9 | 3.3 to 3.4 | 4.6 to 5.0 |
+| Plate length, cm | none | none | 6.9 to 7.5 | 3.3 to 3.5 | 6.5 to 7.1 |
+| Furrow depth, mm | none | none | 14.9 to 16.6 | 3.7 to 4.0 | 11.3 to 12.4 |
+| Lenticel length, mm | 3.5 to 3.7 | 20.8 to 21.1 | 27 to 29, mostly hidden | none | none |
+| sRGB luma | 109 to 110 | 163 to 164 | 76 to 87 | 111 to 113 | 101 |
 
-The sheet's own read: beech and the birch's white stem are close to the photographs; oak reads as furrowed bark with plates; spruce's scales are flatter and more regular than the photographs' flaking ones, and the old birch base's white remnants are softer patches than the photographs' torn layers. Both are for the maintainer's verdict.
+**Maintainer's verdict, 2026-12-17:** "Yes, one more round". Birch, the birch base and oak as they were. Beech's lichens were perfect circles, the most generated-looking thing on the sheet: real ones are irregular lobed blotches with soft, frayed edges, varied in size, merging, pale grey-white or greenish, mostly large and low in contrast. Spruce was flatter, more regular and redder than the photographs: real spruce is mostly grey to grey-brown, with thin scales that curl and lift at their edges, varying more in height and tone, and fresh red-brown only where a scale has flaked off. The second round answers both: lobed, frayed colonies with their own tint and density; spruce scales grey with curled rims, more tone and height per scale, and red-brown only in flakes.
 
 ## 3. Decisions [A]
 

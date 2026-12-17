@@ -42,8 +42,10 @@ public static class BarkSpecies
         Stain = new double3(0.12, 0.15, 0.08),
         StainCover = 0.3,
         Mottle = 0.08,
-        LichenCover = 0.06,
-        PatchSize = 0.06,
+        Lichen = new double3(0.36, 0.37, 0.33),
+        LichenTint = new double3(0.17, 0.21, 0.12),
+        LichenCover = 0.15,
+        PatchSize = 0.08,
     };
 
     /// <summary>
@@ -91,6 +93,7 @@ public static class BarkSpecies
         Furrow = new double3(0.03, 0.025, 0.02),
         Lenticel = new double3(0.05, 0.045, 0.04),
         Lichen = new double3(0.3, 0.33, 0.27),
+        LichenTint = new double3(0.3, 0.33, 0.27),
         Moss = new double3(0.05, 0.075, 0.02),
         Mottle = 0.15,
         LichenCover = 0.05,
@@ -107,8 +110,8 @@ public static class BarkSpecies
     };
 
     /// <summary>
-    /// A spruce-like conifer's: thin, reddish grey-brown bark broken into small roundish scales whose lower edges lift
-    /// and flake off to show the red-brown layer below; greyer with age.
+    /// A spruce-like conifer's: thin, grey to grey-brown bark broken into small scales of varied height and tone, whose
+    /// thin edges curl and lift; fresh red-brown shows only where a scale has flaked off.
     /// </summary>
     public static BarkRecipe Conifer(Seed seed) => new()
     {
@@ -119,29 +122,31 @@ public static class BarkSpecies
         WeaknessStretch = 1.6,
         Interlace = 0.8,
         PlateAspect = 1.3,
-        FurrowWidth = 0.004,
+        FurrowWidth = 0.003,
         FurrowDepth = 0.005,
         BreakShare = 0.8,
-        PlateRounding = 0.002,
-        PlateCrown = 0.0015,
+        PlateRounding = 0.0015,
+        PlateCrown = 0,
+        EdgeCurl = 0.0025,
         EdgeJitter = 0.002,
-        Crust = 0.0012,
+        Crust = 0.0004,
         CrustSize = 0.006,
-        PlateVariation = 0.45,
-        ScaleLift = 0.003,
+        PlateVariation = 0.5,
+        ScaleLift = 0.004,
         FibreSpacing = 0.003,
         FibreDepth = 0.0001,
         Wrinkles = 0,
         Grain = 0.0002,
-        FlakeCover = 0.25,
-        FlakeSize = 0.01,
-        FlakeDepth = 0.001,
-        Outer = new double3(0.15, 0.135, 0.125),
-        Aged = new double3(0.2, 0.195, 0.185),
-        AgedCover = 0.55,
-        Under = new double3(0.16, 0.1, 0.07),
-        Furrow = new double3(0.07, 0.04, 0.03),
+        FlakeCover = 0.12,
+        FlakeSize = 0.012,
+        FlakeDepth = 0.0012,
+        Outer = new double3(0.148, 0.139, 0.131),
+        Aged = new double3(0.198, 0.194, 0.185),
+        AgedCover = 0.6,
+        Under = new double3(0.15, 0.085, 0.055),
+        Furrow = new double3(0.055, 0.048, 0.044),
         Lichen = new double3(0.3, 0.32, 0.28),
+        LichenTint = new double3(0.26, 0.3, 0.2),
         Mottle = 0.12,
         LichenCover = 0.08,
         MossCover = 0.03,
@@ -182,6 +187,7 @@ public static class BarkSpecies
         Under = new double3(0.12, 0.08, 0.05),
         Furrow = new double3(0.11, 0.07, 0.045),
         Lichen = new double3(0.19, 0.22, 0.18),
+        LichenTint = new double3(0.19, 0.22, 0.18),
         Mottle = 0.1,
         LichenCover = 0.35,
         PatchSize = 0.04,

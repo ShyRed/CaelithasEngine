@@ -88,6 +88,7 @@ public sealed class BarkGenerator : Generator<BarkRecipe, BarkBundle>
         Range(r.Crust, 0, 0.02, nameof(BarkRecipe.Crust));
         Range(r.CrustSize, 0.002, 0.2, nameof(BarkRecipe.CrustSize));
         Range(r.PlateVariation, 0, 0.5, nameof(BarkRecipe.PlateVariation));
+        Range(r.EdgeCurl, 0, 0.01, nameof(BarkRecipe.EdgeCurl));
         Range(r.ScaleLift, 0, 0.02, nameof(BarkRecipe.ScaleLift));
         if (!Enum.IsDefined(r.Fibres))
         {
@@ -107,7 +108,7 @@ public sealed class BarkGenerator : Generator<BarkRecipe, BarkBundle>
         Range(r.LenticelLength.Max, r.LenticelLength.Min, 0.1, nameof(BarkRecipe.LenticelLength));
         Range(r.LenticelHeight, 0.0002, 0.01, nameof(BarkRecipe.LenticelHeight));
         Range(r.LenticelStretch, 0, 8, nameof(BarkRecipe.LenticelStretch));
-        foreach (var colour in (ReadOnlySpan<double3>)[r.Outer, r.Aged, r.Stain, r.Under, r.Furrow, r.Lenticel, r.Lichen, r.Moss])
+        foreach (var colour in (ReadOnlySpan<double3>)[r.Outer, r.Aged, r.Stain, r.Under, r.Furrow, r.Lenticel, r.Lichen, r.LichenTint, r.Moss])
         {
             Range(Math.Min(colour.X, Math.Min(colour.Y, colour.Z)), 0, 1, "a colour");
             Range(Math.Max(colour.X, Math.Max(colour.Y, colour.Z)), 0, 1, "a colour");

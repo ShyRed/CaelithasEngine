@@ -121,6 +121,9 @@ public readonly record struct BarkRecipe : IRecipe
     /// <summary>How much each plate's tone and height differ from its neighbours', 0 to 0.5.</summary>
     public double PlateVariation { get; init; } = 0.15;
 
+    /// <summary>How far a thin scale's edges curl up above its middle, in metres, all round it.</summary>
+    public double EdgeCurl { get; init; }
+
     /// <summary>How far a scale's lower edge lifts off the trunk at a cross break, in metres, as a spruce's scales do.</summary>
     public double ScaleLift { get; init; }
 
@@ -190,8 +193,11 @@ public readonly record struct BarkRecipe : IRecipe
     /// <summary>The lenticels' albedo.</summary>
     public double3 Lenticel { get; init; } = new(0.06, 0.05, 0.045);
 
-    /// <summary>Crustose lichen's albedo.</summary>
+    /// <summary>Crustose lichen's albedo: each colony takes its own mix of this and <see cref="LichenTint"/>.</summary>
     public double3 Lichen { get; init; } = new(0.34, 0.35, 0.31);
+
+    /// <summary>A second lichen colour: each colony takes its own mix of <see cref="Lichen"/> and this.</summary>
+    public double3 LichenTint { get; init; } = new(0.2, 0.24, 0.16);
 
     /// <summary>Moss's albedo.</summary>
     public double3 Moss { get; init; } = new(0.05, 0.075, 0.02);
@@ -246,6 +252,7 @@ public readonly record struct BarkRecipe : IRecipe
         writer.Write(Crust);
         writer.Write(CrustSize);
         writer.Write(PlateVariation);
+        writer.Write(EdgeCurl);
         writer.Write(ScaleLift);
         writer.Write((int)Fibres);
         writer.Write(FibreSpacing);
@@ -261,7 +268,7 @@ public readonly record struct BarkRecipe : IRecipe
         writer.Write(LenticelLength.Max);
         writer.Write(LenticelHeight);
         writer.Write(LenticelStretch);
-        foreach (var colour in (ReadOnlySpan<double3>)[Outer, Aged, Stain, Under, Furrow, Lenticel, Lichen, Moss])
+        foreach (var colour in (ReadOnlySpan<double3>)[Outer, Aged, Stain, Under, Furrow, Lenticel, Lichen, LichenTint, Moss])
         {
             writer.Write(colour.X);
             writer.Write(colour.Y);

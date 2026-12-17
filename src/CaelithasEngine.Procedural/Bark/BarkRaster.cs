@@ -63,7 +63,7 @@ internal static class BarkRaster
             Fracture(r, fractured, spacing, carveV, carveH, lift, open, context);
             context.ThrowIfCancelled();
             var plateLength = spacing * Math.Max(r.PlateAspect, 1);
-            var barrier = -Math.Max(0.0002, 0.15 * r.FurrowDepth * Math.Max(r.BreakShare, 0.3) * fractured);
+            var barrier = -0.0002;
             var labels = Plates(carveV, carveH, open, n, barrier);
             plateA = PlateRanks(labels, BarkField.Noise(seed.At(16), Coarse, Cells(tile / spacing), Cells(tile / plateLength), 2), n);
             plateB = PlateRanks(labels, BarkField.Noise(seed.At(17), Coarse, Cells(tile / spacing), Cells(tile / plateLength), 2), n);
@@ -127,6 +127,12 @@ internal static class BarkRaster
                 var a = plateA is null ? 0.5 : plateA[t];
                 var b = plateB is null ? 0.5 : plateB[t];
                 var h = carve + (fractured > 0 ? r.PlateCrown * (1 - (rise * rise)) : 0) + (lift[t] * plate);
+                if (r.EdgeCurl > 0 && fractured > 0)
+                {
+                    // A thin scale's rim curls up from the crack, over the outer third of a spacing.
+                    h += r.EdgeCurl * fractured * plate * (1 - BarkField.Smooth(rounding, rounding + (0.3 * spacing), e));
+                }
+
                 h += (r.PlateCrown + crust) * 2 * r.PlateVariation * (a - 0.5) * plate;
                 if (fibres is not null)
                 {
@@ -174,8 +180,12 @@ internal static class BarkRaster
         }
 
         context.ThrowIfCancelled();
-        var lichen = Cover(r.LichenCover, seed.At(11), r, furrowT, exposed: true);
-        var moss = Cover(r.MossCover, seed.At(12), r, furrowT, exposed: false);
+        // Lichen grows in lobed colonies on the exposed bark, each its own tint and density; moss in cushions, in the
+        // furrows first.
+        var patchCells = Cells(tile / r.PatchSize);
+        var (colonies, kinds) = BarkField.Colonies(seed.At(11).At(0), Patches, patchCells);
+        var lichen = Cover(r.LichenCover, colonies, seed.At(11).At(1), r, furrowT, exposed: true);
+        var moss = Cover(r.MossCover, BarkField.Noise(seed.At(12).At(0), Patches, patchCells, patchCells, 3), seed.At(12).At(1), r, furrowT, exposed: false);
 
         var albedo = new float[texels * 3];
         var roughness = new float[texels];
@@ -192,7 +202,7 @@ internal static class BarkRaster
                 var g = grain.Values[t];
                 var mossT = moss is null ? 0 : moss[t];
                 var lichenT = lichen is null ? 0 : lichen[t];
-                height[t] = (float)(height[t] + (0.002 * mossT * (0.5 + g)) + (0.0002 * lichenT));
+                height[t] = (float)(height[t] + (0.002 * mossT * (0.5 + g)) + (0.0001 * lichenT));
 
                 var m = mottle.At(u, v);
                 var colour = Lerp(r.Outer, r.Aged, agedMask[t]) * tone[t];
@@ -206,7 +216,13 @@ internal static class BarkRaster
                 colour = Lerp(colour, r.Furrow * (0.75 + (0.5 * m)), BarkField.Smooth(0.1, 1, furrowT[t]));
                 colour *= 1 + (0.35 * (g - 0.5));
                 colour = Lerp(colour, r.Lenticel, lenticel[t]);
-                colour = Lerp(colour, r.Lichen * (0.8 + (0.4 * g)), 0.75 * lichenT);
+                if (lichenT > 0)
+                {
+                    var kind = kinds.At(u, v);
+                    // Each colony takes its own mix of the two colours and its own density, thinner in patches inside.
+                    var density = (0.3 + (0.5 * ((kind * 3.7) - Math.Floor(kind * 3.7)))) * (0.55 + (0.9 * g));
+                    colour = Lerp(colour, Lerp(r.Lichen, r.LichenTint, kind) * (0.85 + (0.3 * g)), Math.Min(1, density) * lichenT);
+                }
                 colour = Lerp(colour, r.Moss * (0.7 + (0.6 * g)), 0.9 * mossT);
                 albedo[t * 3] = (float)Math.Clamp(colour.X, 0, 1);
                 albedo[(t * 3) + 1] = (float)Math.Clamp(colour.Y, 0, 1);
@@ -256,7 +272,7 @@ internal static class BarkRaster
         var cracked = fractured > 0 ? 1 : 0;
         var crust = r.Crust * fractured;
         var variation = cracked * (r.PlateCrown + crust) * r.PlateVariation;
-        var top = (cracked * (r.PlateCrown + r.ScaleLift)) + crust + variation + (0.5 * r.FibreDepth) + (0.5 * r.Wrinkles) + r.Grain + (r.MossCover > 0 ? 0.003 : 0) + (r.LichenCover > 0 ? 0.0002 : 0) + 0.0001;
+        var top = (cracked * (r.PlateCrown + r.ScaleLift + (r.EdgeCurl * fractured))) + crust + variation + (0.5 * r.FibreDepth) + (0.5 * r.Wrinkles) + r.Grain + (r.MossCover > 0 ? 0.003 : 0) + (r.LichenCover > 0 ? 0.0002 : 0) + 0.0001;
         var bottom = -((1.25 * r.FurrowDepth * fractured) + (2.5 * crust) + variation + r.FlakeDepth + (0.4 * r.LenticelHeight) + (0.5 * r.FibreDepth) + (0.5 * r.Wrinkles) + r.Grain);
         return (top, bottom);
     }
@@ -437,7 +453,7 @@ internal static class BarkRaster
                 for (var x = 0; x < m; x++)
                 {
                     strengthT[(x * m) + y] = (float)(1 - (r.Weakness * weakH.Values[(y * m) + x]));
-                    blockedT[(x * m) + y] = furrows.Distance[(y * m) + x] <= 1;
+                    blockedT[(x * m) + y] = furrows.Distance[(y * m) + x] < 1;
                 }
             }
 
@@ -714,8 +730,9 @@ internal static class BarkRaster
         return placed;
     }
 
-    // Lichen on the most exposed bark or moss in the furrows first, in patches, over the given share of the tile.
-    private static float[]? Cover(double share, Seed seed, in BarkRecipe r, float[] furrowT, bool exposed)
+    // Lichen on the most exposed bark or moss in the furrows first, from a field of patches, over the given share of the
+    // tile. Lichen's edges are wider and more frayed than moss's.
+    private static float[]? Cover(double share, BarkField patches, Seed seed, in BarkRecipe r, float[] furrowT, bool exposed)
     {
         if (share <= 0)
         {
@@ -723,10 +740,8 @@ internal static class BarkRaster
         }
 
         var n = r.Size;
-        // Lichen grows in round colonies on the exposed bark; moss in cushions, in the furrows first.
         var cells = Cells(r.TileMetres / r.PatchSize);
-        var patches = exposed ? BarkField.Colonies(seed.At(0), Patches, cells) : BarkField.Noise(seed.At(0), Patches, cells, cells, 3);
-        var fine = BarkField.Noise(seed.At(1), Patches, 3 * cells, 3 * cells, 2);
+        var fine = BarkField.Noise(seed, Patches, 3 * cells, 3 * cells, 2);
         var score = new float[n * n];
         for (var y = 0; y < n; y++)
         {
@@ -741,10 +756,32 @@ internal static class BarkRaster
             }
         }
 
-        // A soft edge between the scores that leave a quarter more and a quarter less than the share, so the mask's
-        // mean stays at the share however the scores bunch there.
-        var low = BarkField.Quantile(score, 1 - Math.Min(1, 1.25 * share));
-        var high = BarkField.Quantile(score, 1 - (0.75 * share));
+        // A soft edge across a band of scores around the share, lichen's wider; the band's centre is found by bisection
+        // so the mask's mean is the share however the scores bunch there.
+        var spread = exposed ? 0.7 : 0.25;
+        double lowShare = 0, highShare = Math.Min(1, 2 * share);
+        float low = 0, high = 1;
+        for (var step = 0; step < 14; step++)
+        {
+            var centre = 0.5 * (lowShare + highShare);
+            low = BarkField.Quantile(score, 1 - Math.Min(1, centre * (1 + spread)));
+            high = BarkField.Quantile(score, 1 - (centre * (1 - spread)));
+            var mean = 0.0;
+            foreach (var value in score)
+            {
+                mean += BarkField.Smooth(low, high, value);
+            }
+
+            if (mean / score.Length < share)
+            {
+                lowShare = centre;
+            }
+            else
+            {
+                highShare = centre;
+            }
+        }
+
         for (var t = 0; t < score.Length; t++)
         {
             score[t] = (float)BarkField.Smooth(low, high, score[t]);

@@ -74,40 +74,51 @@ internal sealed class BarkField
     }
 
     /// <summary>
-    /// Round colonies, as lichens grow, on a grid of <paramref name="size"/>²: one disc a cell at most, on a jittered grid of
-    /// <paramref name="cells"/> × <paramref name="cells"/> cells, of radius 0.12 to 0.57 cells, most of them small, its edge wavering a
-    /// little. A value is 0.5 plus half of one minus the distance to the nearest disc's centre over its radius, at
-    /// least 0: 1 at a centre, 0.5 on an edge.
+    /// Lichen colonies on a grid of <paramref name="size"/>²: at most one a cell of a jittered grid of
+    /// <paramref name="cells"/> × <paramref name="cells"/>, most small and a few large (0.22 to 0.9 cells across), each
+    /// outline pushed into lobes by a displacement field and frayed by a finer one, so neighbours merge into blotches.
+    /// A value is 0.5 plus half of one minus the distance to the nearest colony's centre over its radius, at least 0:
+    /// 1 at a centre, 0.5 on an edge, falling outside. <c>Kind</c> is that colony's own value, 0 to 1, for its tint and
+    /// density, carried out past its edge so a soft edge keeps its colour.
     /// </summary>
-    public static BarkField Colonies(Seed seed, int size, int cells)
+    public static (BarkField Cover, BarkField Kind) Colonies(Seed seed, int size, int cells)
     {
         var values = new float[size * size];
-        var edge = Noise(seed.At(0), size, 4 * cells, 4 * cells, 2);
+        var kinds = new float[size * size];
+        var lobeX = Noise(seed.At(0), size, 2 * cells, 2 * cells, 2);
+        var lobeY = Noise(seed.At(1), size, 2 * cells, 2 * cells, 2);
+        var fray = Noise(seed.At(2), size, 8 * cells, 8 * cells, 2);
         var x0 = new double[cells * cells];
         var y0 = new double[cells * cells];
         var radius = new double[cells * cells];
+        var kind = new double[cells * cells];
         for (var c = 0; c < cells * cells; c++)
         {
-            var s = seed.At((ulong)c + 1);
+            var s = seed.At((ulong)c + 3);
             x0[c] = ((c % cells) + s.At(0).ToUnitDouble()) / cells;
             y0[c] = ((c / cells) + s.At(1).ToUnitDouble()) / cells;
             var q = s.At(2).ToUnitDouble();
-            radius[c] = s.At(3).ToUnitDouble() < 0.6 ? (0.12 + (0.45 * q * q * q)) / cells : 0;
+            radius[c] = s.At(3).ToUnitDouble() < 0.55 ? (0.22 + (0.68 * q * q * q)) * 0.5 / cells : 0;
+            kind[c] = s.At(4).ToUnitDouble();
         }
 
         for (var y = 0; y < size; y++)
         {
-            var v = (y + 0.5) / size;
-            var cy = (int)Math.Floor(v * cells);
             for (var x = 0; x < size; x++)
             {
-                var u = (x + 0.5) / size;
+                var t = (y * size) + x;
+
+                // Lobes: the point is displaced by up to about a fifth of a cell before measuring.
+                var u = ((x + 0.5) / size) + ((lobeX.Values[t] - 0.5) * 0.6 / cells);
+                var v = ((y + 0.5) / size) + ((lobeY.Values[t] - 0.5) * 0.6 / cells);
                 var cx = (int)Math.Floor(u * cells);
-                var wobble = 1 + (0.5 * (edge.Values[(y * size) + x] - 0.5));
-                var best = 0.0;
-                for (var j = -1; j <= 1; j++)
+                var cy = (int)Math.Floor(v * cells);
+                var frayed = 1 + (0.6 * (fray.Values[t] - 0.5));
+                var best = double.NegativeInfinity;
+                var which = 0.5;
+                for (var j = -2; j <= 2; j++)
                 {
-                    for (var i = -1; i <= 1; i++)
+                    for (var i = -2; i <= 2; i++)
                     {
                         var c = (Wrap(cy + j, cells) * cells) + Wrap(cx + i, cells);
                         if (radius[c] <= 0)
@@ -115,19 +126,24 @@ internal sealed class BarkField
                             continue;
                         }
 
-                        // The disc's centre in this cell's copy of the tile, so discs wrap across the edges.
+                        // The colony's centre in this cell's copy of the tile, so colonies wrap across the edges.
                         var dx = u - (x0[c] + Math.Floor((double)(cx + i) / cells));
                         var dy = v - (y0[c] + Math.Floor((double)(cy + j) / cells));
-                        var d = Math.Sqrt((dx * dx) + (dy * dy)) / (radius[c] * wobble);
-                        best = Math.Max(best, 1 - d);
+                        var d = Math.Sqrt((dx * dx) + (dy * dy)) / (radius[c] * frayed);
+                        if (1 - d > best)
+                        {
+                            best = 1 - d;
+                            which = kind[c];
+                        }
                     }
                 }
 
-                values[(y * size) + x] = (float)(0.5 + (0.5 * best));
+                values[t] = (float)(0.5 + (0.5 * Math.Max(best, -1)));
+                kinds[t] = (float)which;
             }
         }
 
-        return new BarkField(size, values);
+        return (new BarkField(size, values), new BarkField(size, kinds));
     }
 
     /// <summary>The value at tile coordinates (<paramref name="u"/>, <paramref name="v"/>), 0 to 1 across and down, wrapped.</summary>

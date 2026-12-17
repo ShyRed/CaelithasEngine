@@ -71,7 +71,7 @@ public sealed class BarkGeneratorTests
             var bark = new BarkGenerator().Generate(recipe, Context);
             var texels = bark.Size * bark.Size;
             var lightest = 0.0;
-            foreach (var c in (ReadOnlySpan<Brutal.Numerics.double3>)[recipe.Outer, recipe.Aged, recipe.Stain, recipe.Under, recipe.Furrow, recipe.Lenticel, recipe.Lichen, recipe.Moss])
+            foreach (var c in (ReadOnlySpan<Brutal.Numerics.double3>)[recipe.Outer, recipe.Aged, recipe.Stain, recipe.Under, recipe.Furrow, recipe.Lenticel, recipe.Lichen, recipe.LichenTint, recipe.Moss])
             {
                 lightest = Math.Max(lightest, Math.Max(c.X, Math.Max(c.Y, c.Z)));
             }
