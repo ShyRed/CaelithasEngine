@@ -185,6 +185,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
         Frames = 0;
         DroppedFrames = 0;
         Array.Clear(_written);
+        Array.Clear(_steps);
         if (!IsSupported || count + 1 <= _capacity)
         {
             return;
