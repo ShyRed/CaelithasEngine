@@ -6,6 +6,7 @@ Part of the [research index](README.md). Claims tagged [M] still need checking a
 | --- | --- |
 | [bloom-and-night-vision-sources.md](bloom-and-night-vision-sources.md) | Larson's scotopic luminance, Durand and Dorsey's tint, Kirk's and Patry's night models, Jimenez's bloom in his own words, Spencer's PSF, CIE 191's MES2 |
 | [bloom-and-night-vision.md](bloom-and-night-vision.md) | Energy-conserving bloom, sun glare, local exposure, scotopic and mesopic vision, flash limits |
+| [ci-tiers.md](ci-tiers.md) | How Mesa, Bevy, wgpu, Godot, Chromium and LLVM split pre-merge from post-merge CI and revert first, GitHub required-check and cron mechanics, what synchronization validation costs the lavapipe walks, our PR tier's time |
 | [cpu-scatter.md](cpu-scatter.md) | Matérn hard-core processes and their density cap, Horizon Zero Dawn's and Ghost of Tsushima's placement, neighbourhood reach, Scatter across cube-face edges and corners, and slice 10's measurements |
 | [flora-generators.md](flora-generators.md) | ProcThreeTree, space colonisation, Weber–Penn and L-systems; frames by double reflection; Detail Levels from one skeleton and the measured leaf-merge silhouette; colliders, cost, grass blades |
 | [flora-wind.md](flora-wind.md) | SpeedTree and Pivot Painter 2 wind data, Crysis and Unity vertex wind, whether a 4-byte Wind Word is enough, the word as built |
