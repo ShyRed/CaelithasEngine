@@ -27,6 +27,9 @@ on:
       capture:
         type: boolean
         default: false
+      full:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       classes:
@@ -41,13 +44,19 @@ on:
           A capture run never verifies; verify with a run without it.
         type: boolean
         default: false
+      full:
+        description: >-
+          Also run the Gpu tests marked Slow, as the nightly does: M3's full-density forest Scripted Run, which can take
+          most of an hour on its own.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # Called from the nightly, github.workflow is the nightly's name, so this group never matches the nightly's own.
 concurrency:
-  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}-${{ inputs.classes }}-${{ inputs.capture }}
+  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}-${{ inputs.classes }}-${{ inputs.capture }}-${{ inputs.full }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -87,7 +96,8 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # A full run's kingdoms shard adds the forest's Scripted Run.
+    timeout-minutes: ${{ inputs.full && 90 || 30 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,6 +142,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           CLASSES: ${{ inputs.classes }}
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
+          FULL: ${{ inputs.full && '1' || '' }}
         run: |
           ns=CaelithasEngine.Rendering.Tests
           case "$SHARD" in
@@ -142,7 +153,14 @@ jobs:
                              --filter-not-namespace $ns.Materials --filter-not-namespace CaelithasKingdoms.Tests) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
-          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=Slow --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          # Slow Gpu tests run only in a full run, on their own with a longer hang limit: M3's full-density forest Scripted
+          # Run (DawnRunTests), which pull requests skip (docs/design/ci-pipeline.md, "Gpu tests and goldens"). The 60-minute
+          # limit is a generous first bound: tighten it to the nightly's recorded duration plus headroom.
+          if [ -n "$FULL" ] && { [ "$SHARD" = kingdoms ] || [ "$SHARD" = selected ]; }; then
+            [ "$SHARD" = kingdoms ] && args+=(--filter-class "*.DawnRunTests")
+            xvfb-run -a dotnet test --no-build -c Release ${RESULTS/15m/60m} --filter-trait Category=Slow --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          fi
           total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
           echo "Gpu tests run: ${total:-0}"
           [ "${total:-0}" -gt 0 ]

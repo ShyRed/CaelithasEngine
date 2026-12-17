@@ -118,12 +118,14 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
     // M3's exit criterion on lavapipe (docs/plans/m3-procedural-core.md): Play, warp on past sunrise, face the forest's
     // hill to the west-south-west and go 150 m into it at once, as lavapipe draws the forest at about 4 s a Frame
-    // under validation (the walk itself is measured on a hardware GPU, docs/plans/m3-results-sample.md). The screenshots at the forest's edge and inside it match the
+    // under validation (the walk itself is measured on a hardware GPU, docs/plans/m3-results-sample.md). Slow: it can
+    // take most of an hour there, so only the nightly's full Gpu run has it (docs/design/ci-pipeline.md). The screenshots at the forest's edge and inside it match the
     // goldens, with zero validation errors and an allocation-free steady Frame. The forest is at full density, so three
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
     // pyramid only hides less.
     [Fact]
+    [Trait("Category", "Slow")]
     public void Play_reaches_the_forest_matches_its_goldens_and_keeps_to_the_draw_counts()
     {
         var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
@@ -140,7 +142,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--face", "255", "--settle", "--screenshot", edge,
             "--advance", "150", "--settle", "--screenshot", inside,
             "--quit",
-            "--validation", "--timeout", "840",
+            "--validation", "--timeout", "3300",
         ];
         var time = new FakeTimeProvider();
         var started = TimeProvider.System.GetTimestamp();
