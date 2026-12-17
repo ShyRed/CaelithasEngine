@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Leaves;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -112,6 +113,25 @@ public readonly record struct ColourStop(double Position, double R, double G, do
         new(position, Srgb.ToLinear(r), Srgb.ToLinear(g), Srgb.ToLinear(b));
 }
 
+/// <summary>Which of a leaf atlas's maps a Leaf op reads (<see cref="LeafGenerator"/>).</summary>
+public enum LeafChannel
+{
+    /// <summary>The upper face's albedo, 3 channels.</summary>
+    Albedo,
+
+    /// <summary>Coverage, 1 channel: the alpha of a cut-out.</summary>
+    Coverage,
+
+    /// <summary>The upper face's relief, 1 channel, 0.5 flat.</summary>
+    Height,
+
+    /// <summary>The upper face's tangent-space normal, 3 channels.</summary>
+    Normal,
+
+    /// <summary>The upper face's roughness, 1 channel.</summary>
+    Roughness,
+}
+
 /// <summary>How a Splat op scatters its stamps over the tile. Sizes are in tile widths.</summary>
 public sealed record SplatOptions
 {
@@ -196,11 +216,13 @@ public sealed class TextureGraph
 {
     private readonly GraphNode[] _nodes;
     private readonly ColourStop[] _stops;
+    private readonly LeafRecipe[] _leaves;
 
-    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, MaterialChannels outputs)
+    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, MaterialChannels outputs)
     {
         _nodes = nodes;
         _stops = stops;
+        _leaves = leaves;
         Outputs = outputs;
     }
 
@@ -230,6 +252,9 @@ public sealed class TextureGraph
     }
 
     internal ReadOnlySpan<ColourStop> Stops => _stops;
+
+    // The leaf atlases Leaf ops draw, without their Seed and size: the run gives both.
+    internal ReadOnlySpan<LeafRecipe> Leaves => _leaves;
 
     /// <summary>Writes every node, its inputs and parameters, then the outputs, in node order.</summary>
     public void Write(ref RecipeWriter writer)
@@ -268,6 +293,20 @@ public sealed class TextureGraph
         writer.Write(Outputs.Occlusion.Index);
         writer.Write(Outputs.Metallic.Index);
         writer.Write(Outputs.Alpha?.Index ?? -1);
+
+        // Only a graph that draws leaves writes them, with the Leaf Generator's Version and Look Revision, so a change
+        // in the leaves changes the material's key and every other graph keeps its key.
+        if (_leaves.Length > 0)
+        {
+            writer.Write(LeafGenerator.CurrentVersion);
+            writer.Write(LeafGenerator.CurrentLookRevision);
+            writer.Write(_leaves.Length);
+            foreach (var leaf in _leaves)
+            {
+                writer.Write(leaf.Cells);
+                leaf.WriteShape(ref writer);
+            }
+        }
     }
 }
 
@@ -287,6 +326,7 @@ internal enum TextureOp : byte
     HeightToNormal,
     Curvature,
     HeightToAO,
+    Leaf,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

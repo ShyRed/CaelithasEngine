@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Noise;
 
 namespace CaelithasEngine.Procedural.Textures;
@@ -27,6 +28,7 @@ internal sealed class TextureGraphRunner : IDisposable
     private readonly int _originX;
     private readonly int _originY;
     private readonly float[]?[] _tiles;
+    private readonly LeafBundle?[] _leaves;
 
     private TextureGraphRunner(TextureGraph graph, int size, Seed seed, int originX, int originY)
     {
@@ -36,6 +38,7 @@ internal sealed class TextureGraphRunner : IDisposable
         _size = size;
         _seed = seed;
         _tiles = new float[]?[graph.NodeCount];
+        _leaves = new LeafBundle?[graph.Leaves.Length];
     }
 
     /// <summary>Runs every node; the output nodes' tiles stay until <see cref="Dispose"/>.</summary>
@@ -143,6 +146,9 @@ internal sealed class TextureGraphRunner : IDisposable
                 case TextureOp.Curvature:
                     Curvature(node, output);
                     break;
+                case TextureOp.Leaf:
+                    Leaf(node, output, context);
+                    break;
                 default:
                     HeightToAO(node, output);
                     break;
@@ -244,6 +250,46 @@ internal sealed class TextureGraphRunner : IDisposable
                     _ => Math.Sqrt((dx * dx) + (dy * dy)),
                 };
                 output[(y * _size) + x] = (float)Math.Max(0, 1 - distance);
+            }
+        }
+    }
+
+    // A map of a leaf atlas drawn at this run's size and Seed, once per species, read with the run's origin.
+    private void Leaf(in GraphNode node, Span<float> output, in GenContext context)
+    {
+        var leaves = _leaves[node.I1] ??= new LeafGenerator().Generate(_graph.Leaves[node.I1] with { Seed = _seed, Size = _size }, context);
+        var channels = node.Channels;
+        for (var y = 0; y < _size; y++)
+        {
+            var row = WrapIndex(y + _originY) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                var from = row + WrapIndex(x + _originX);
+                var to = ((y * _size) + x) * channels;
+                switch ((LeafChannel)node.I0)
+                {
+                    case LeafChannel.Albedo:
+                        output[to] = leaves.Albedo[from * 4];
+                        output[to + 1] = leaves.Albedo[(from * 4) + 1];
+                        output[to + 2] = leaves.Albedo[(from * 4) + 2];
+                        break;
+                    case LeafChannel.Coverage:
+                        output[to] = leaves.Albedo[(from * 4) + 3];
+                        break;
+                    case LeafChannel.Height:
+                        output[to] = leaves.Height[from];
+                        break;
+                    case LeafChannel.Normal:
+                        var nx = leaves.Normal[from * 2];
+                        var ny = leaves.Normal[(from * 2) + 1];
+                        output[to] = nx;
+                        output[to + 1] = ny;
+                        output[to + 2] = (float)Math.Sqrt(Math.Max(0, 1 - ((nx * nx) + (ny * ny))));
+                        break;
+                    default:
+                        output[to] = leaves.Roughness[from * 2];
+                        break;
+                }
             }
         }
     }

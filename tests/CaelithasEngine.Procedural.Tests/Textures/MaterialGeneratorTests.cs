@@ -1,6 +1,7 @@
 using System.Buffers;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Textures;
 using CsCheck;
 
@@ -67,48 +68,62 @@ public sealed class MaterialGeneratorTests
         });
     }
 
-    // Every map of every template tiles: the tile started k texels across and j down is the tile rolled by (k, j), so
-    // its opposite edges continue, for any Seed. Every op is in a template, so this covers each op's wrapping. Only
-    // rounding differs where noise is read a whole tile further on.
+    // Every map of every template, and of a leaf atlas, tiles: the tile started k texels across and j down is the tile
+    // rolled by (k, j), so its opposite edges continue, for any Seed. Every op is in one of them, so this covers each
+    // op's wrapping; two Seeds each. Only rounding differs where noise is read a whole tile further on. The leaf
+    // atlas's material is the Leaf Generator's own leaves.
     [Fact]
     public void Template_AnySeed_EveryMapTilesAcrossItsEdges()
     {
         const int size = 64;
-        Gen.Select(Gen.ULong, Gen.Enum<MaterialTemplate>(), Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, template, k, j) =>
+        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves"];
+        Gen.Select(Gen.ULong, Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, k, j) =>
         {
-            var recipe = MaterialRecipe.From(template, Seed.From(seed), size);
-            var tile = new MaterialGenerator().Generate(recipe, Context);
-            var moved = new MaterialGenerator().Generate(recipe, Context, k, j);
-            foreach (var map in (string[])["albedo", "normal", "height", "orm"])
+            foreach (var template in templates)
             {
-                var (texels, channels) = Map(tile, map);
-                var (shifted, _) = Map(moved, map);
-                for (var y = 0; y < size; y++)
+                var recipe = Atlas(template, Seed.From(seed), size);
+                var tile = new MaterialGenerator().Generate(recipe, Context);
+                var moved = new MaterialGenerator().Generate(recipe, Context, k, j);
+                foreach (var map in (string[])["albedo", "normal", "height", "orm"])
                 {
-                    for (var x = 0; x < size; x++)
+                    var (texels, channels) = Map(tile, map);
+                    var (shifted, _) = Map(moved, map);
+                    for (var y = 0; y < size; y++)
                     {
-                        for (var c = 0; c < channels; c++)
+                        for (var x = 0; x < size; x++)
                         {
-                            var expected = texels[((((((y + j) % size) * size) + ((x + k) % size)) * channels) + c)];
-                            var actual = shifted[((((y * size) + x) * channels) + c)];
-                            Assert.True(Math.Abs(expected - actual) <= 1e-4, $"{template} {map}[{c}] seed {seed} moved ({k}, {j}) at ({x}, {y}): {actual} for {expected}");
+                            for (var c = 0; c < channels; c++)
+                            {
+                                var expected = texels[((((((y + j) % size) * size) + ((x + k) % size)) * channels) + c)];
+                                var actual = shifted[((((y * size) + x) * channels) + c)];
+                                Assert.True(Math.Abs(expected - actual) <= 1e-4, $"{template} {map}[{c}] seed {seed} moved ({k}, {j}) at ({x}, {y}): {actual} for {expected}");
+                            }
                         }
                     }
                 }
             }
-        }, iter: 12);
+        }, iter: 2);
+
+        // A leaf atlas's material is the Leaf Generator's own upper face wherever a leaf covers it.
+        var leaves = new LeafGenerator().Generate(LeafAtlas("birch-leaves", Seed.From(5), size), Context);
+        var maps = new MaterialGenerator().Generate(Atlas("birch-leaves", Seed.From(5), size), Context);
+        for (var t = 0; t < size * size * 4; t++)
+        {
+            Assert.True(leaves.Albedo[t - (t % 4) + 3] <= 0 || leaves.Albedo[t] == maps.Albedo[t], $"albedo float {t}: {maps.Albedo[t]} for {leaves.Albedo[t]}");
+        }
     }
 
     // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
     // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
     // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes.
     [Theory]
-    [InlineData(MaterialTemplate.Leaf, 0.2, 0.8)]
-    [InlineData(MaterialTemplate.Twig, 0.4, 0.5)]
-    [InlineData(MaterialTemplate.Needles, 0.4, 0.5)]
-    public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(MaterialTemplate template, double least, double most)
+    [InlineData("Leaf", 0.2, 0.8)]
+    [InlineData("Twig", 0.4, 0.5)]
+    [InlineData("Needles", 0.4, 0.5)]
+    [InlineData("birch-leaves", 0.15, 0.5)]
+    public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(string template, double least, double most)
     {
-        var recipe = MaterialRecipe.From(template, Seed.From(3), 256);
+        var recipe = Atlas(template, Seed.From(3), 256);
         var bundle = new MaterialGenerator().Generate(recipe, Context);
         var textures = new MaterialTextureGenerator().Generate(recipe, Context);
 
@@ -142,6 +157,14 @@ public sealed class MaterialGeneratorTests
         Assert.Equal(textures.Albedo.Levels, cached.Albedo.Levels);
         Assert.Equal(textures.OcclusionRoughnessMetallic.Levels, cached.OcclusionRoughnessMetallic.Levels);
     }
+
+    // A built-in template by name, or a Leaf Generator atlas: "broadleaf-leaves" or "birch-leaves", 2 × 2.
+    private static MaterialRecipe Atlas(string template, Seed seed, int size) => template.EndsWith("-leaves", StringComparison.Ordinal)
+        ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
+        : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(template), seed, size);
+
+    private static LeafRecipe LeafAtlas(string template, Seed seed, int size) =>
+        (template == "birch-leaves" ? LeafSpecies.Birch(seed) : LeafSpecies.Broadleaf(seed)) with { Size = size, Cells = 2 };
 
     private static (float[] Texels, int Channels) Map(MaterialBundle bundle, string map) => map switch
     {

@@ -1,3 +1,5 @@
+using CaelithasEngine.Procedural.Leaves;
+
 namespace CaelithasEngine.Procedural.Textures;
 
 /// <summary>
@@ -23,6 +25,17 @@ internal static class MaterialTemplates
         MaterialTemplate.Needles => Needles(),
         _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig or Needles."),
     };
+
+    // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
+    // thickness and transmittance stay in the LeafBundle, for a bake or a shader that reads them.
+    public static TextureGraph Leaves(in LeafRecipe leaves)
+    {
+        var g = new TextureGraphBuilder();
+        var height = g.Leaves(leaves, LeafChannel.Height);
+        return g.Build(new MaterialChannels(
+            g.Leaves(leaves, LeafChannel.Albedo), g.Leaves(leaves, LeafChannel.Normal), height, g.Leaves(leaves, LeafChannel.Roughness),
+            g.HeightToAO(height, 0.01, 0.005), g.Constant(0), g.Leaves(leaves, LeafChannel.Coverage)));
+    }
 
     private static TextureGraph Bark()
     {
