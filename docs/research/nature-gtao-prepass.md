@@ -42,7 +42,7 @@ Date: 2026-12-17. Part of the [nature foundation index](index-nature-foundation.
 ## Recommendation for N1b [A]
 
 1. Feed `XeGTAO_MainPass` the pre-pass normal, decoded to a unit view-space vector, and drop the `XE_GTAO_GENERATE_NORMALS_INPLACE` path and its edge weights. Keep the half-res prefilter MIP chain unchanged.
-2. Build the half-res normal from the same full-res texel the depth MIP0 takes (the nearest of the 2x2), so a texel's normal and depth agree wherever possible. Do not average octahedral codes.
+2. Build the half-res normal from the same full-res texel the depth MIP0 takes (the top-left of the 2x2), so a texel's normal and depth agree wherever possible. Do not average octahedral codes.
 3. Guard the decode: a cleared code becomes the camera-facing normal. No compute resolve for AO.
 4. Run the pass after the pre-pass and before shading, per View. Shading reads the result at its own pixel with a 2x2 depth-weighted upsample from the half-res target, not last Frame's reprojection.
 5. Expect little time saved (extra loads are about zero, section 2). Report the Frame time and a before and after of silhouette edges and creases, not a speed-up.
