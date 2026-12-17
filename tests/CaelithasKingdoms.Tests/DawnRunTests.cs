@@ -199,12 +199,16 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     }
 
     /// <summary>One Asset Cache for both runs: the forest's Generators and Impostor bakes take minutes on lavapipe, and
-    /// their output depends only on the Recipes (ADR 0006), so the second run reads what the first made.</summary>
+    /// their output depends only on the Recipes (ADR 0006), so a later run reads what an earlier one made. Within a
+    /// process the class's runs share a temporary folder; across processes, as gpu-tests.yml runs the Slow forest run
+    /// after the others, CAELITHAS_TEST_ASSET_CACHE names a folder they all use.</summary>
     public sealed class SharedCache : IDisposable
     {
         private readonly TemporaryFolder _folder = new();
 
-        public string Directory => _folder.Combine("cache");
+        public string Directory => Environment.GetEnvironmentVariable("CAELITHAS_TEST_ASSET_CACHE") is { Length: > 0 } shared
+            ? Path.GetFullPath(shared)
+            : _folder.Combine("cache");
 
         public void Dispose() => _folder.Dispose();
     }

@@ -8,6 +8,7 @@ The sample's goldens for `DawnRunTests`, one folder per renderer, named by the d
 
 What each shows, at 192 × 108:
 
+- The `morning-*` goldens play at the Lavapipe Graphics Quality since slice 23: Minimal shadows (one cascade), no parallax steps, a Detail Level bias of 1 and the forest at 35% density, not only the meadow's sparse grass.
 - `morning-night`: stars and the galaxy's glow over black ground, their colour faded to Night Vision's blue, about 30 min before moonrise, with a faint warm glow low in the east.
 - `morning-moonrise`: 40 min after moonrise, the 5° moon low on the eastern horizon, its thin lit edge orange from extinction.
 - `morning-sunrise`: about 8 min after sunrise and a 4 m walk: the sun just clear of the horizon with its Glare's needles, the textured ground lit warm, meadow grass and flowers, and the glTF model as a dark silhouette ahead.

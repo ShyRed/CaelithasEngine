@@ -143,6 +143,8 @@ jobs:
           CLASSES: ${{ inputs.classes }}
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
           FULL: ${{ inputs.full && '1' || '' }}
+          # One Asset Cache for the kingdoms runs in both dotnet test processes: the forest's Assets generate once.
+          CAELITHAS_TEST_ASSET_CACHE: artifacts/test-asset-cache
         run: |
           ns=CaelithasEngine.Rendering.Tests
           case "$SHARD" in
