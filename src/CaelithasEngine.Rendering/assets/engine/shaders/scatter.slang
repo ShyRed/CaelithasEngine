@@ -83,10 +83,13 @@ uint64_t layerSeed()
     return uint64_t(words[6]) | (uint64_t(words[7]) << 32);
 }
 
-// Which third of the 3 x 3 Nodes a cell coordinate falls in: -1, 0 or 1.
-int third(int cell, int cells)
+// Which third of the 3 x 3 Nodes a cell coordinate falls in, from the low side: 0, 1 or 2. Non-negative on purpose,
+// whatever the type: from the signed form, -1, 0 or 1, AMD's Windows shader compiler (driver 26.11.2) split the slot's
+// constant into the load's immediate offset and left a negative 32-bit offset, which it zero-extends, so the rows above
+// the Node read 4 GiB too far and the device was lost (#144).
+uint third(int cell, int cells)
 {
-    return cell < 0 ? -1 : cell >= cells ? 1 : 0;
+    return cell < 0 ? 0u : cell >= cells ? 2u : 1u;
 }
 
 // The fold's turn: four 2-bit fields, each -1, 0 or 1 plus one.
@@ -102,6 +105,8 @@ int2 toCaller(uint frame, int u, int v)
     return int2((frame & 2u) != 0 ? One - p.x : p.x, (frame & 4u) != 0 ? One - p.y : p.y);
 }
 
+// i and j are never -1 here (each caller's cell lies in its owning Node): the +1 border would fold into the immediate
+// offset and leave a negative register offset, as in #144.
 int chunkIndex(int i, int j)
 {
     return ((j + 1) * Stride) + i + 1;
@@ -161,7 +166,7 @@ void scatterCandidates(uint3 id : SV_DispatchThreadID)
     result.slot = 0;
     int cx = int(id.x % uint(side)) - origin;
     int cy = int(id.x / uint(side)) - origin;
-    uint slot = uint(((third(cy, cells) + 1) * 3) + third(cx, cells) + 1);
+    uint slot = (third(cy, cells) * 3u) + third(cx, cells);
     uint s = SlotWords + (slot * SlotStride);
     if (word(s) == 0)
     {

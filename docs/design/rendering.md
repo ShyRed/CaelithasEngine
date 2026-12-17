@@ -162,6 +162,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 - POM breaks shadows and decals: undisplaced surface for both.
 - Dither fade with TAA or MSAA: one blue-noise source and jitter sequence for all.
 - Foreign pipeline cache crashes some drivers: validate header and SHA first.
+- AMD's shader compiler splits a constant off a device-address index into the load's immediate offset and zero-extends the 32-bit rest: a negative rest reads 4 GiB away and loses the device (#144). Build such indices from non-negative terms.
 - Implicit overlay layers cause false validation errors: scripted runs disable them.
 
 ## Debug Views and tests
