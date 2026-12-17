@@ -14,13 +14,17 @@ public sealed class ScriptedRunTests
     // while it stays down after that; a
     // capture records "<name>@<Frame>" when it finishes, and --break makes the Frame it finishes in throw. After
     // --stop-on-jump, a jump stops the app, as a menu's Quit does: a last --press may end the run. Every Frame moves fake
-    // time by one second, so a 5 s timeout ends the run at F5, the first Frame that starts at 5 s.
+    // time by one second, so a 5 s timeout ends the run at F5, the first Frame that starts at 5 s; --stream N waits on
+    // work outside the Frames for N of them, during which fake time stands still, as a test's fixed-step clock does, so
+    // a wait as long as a slow machine's streaming spends none of the timeout.
     [Theory]
     [InlineData("--press Key/Down --press Key/Space --capture a --wait 2 --capture b --quit --timeout 60", ExitCode.Passed, "F0, F1, F2 jump, F3, F4, a@5, F5, F6, F7, b@8, F8")]
     [InlineData("--capture a --capture fail --capture b --quit", ExitCode.StepFailed, "F0, a@1, F1, F2")]
     [InlineData("--capture a --capture throw --quit", ExitCode.Crashed, "F0, a@1, F1")]
     [InlineData("--capture a --break --quit", ExitCode.Crashed, "F0, a@1")]
     [InlineData("--wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4, F5")]
+    [InlineData("--stream 8 --quit --timeout 5", ExitCode.Passed, "F0, F1, F2, F3, F4, F5, F6, F7, F8")]
+    [InlineData("--stream 3 --wait 100 --quit --timeout 5", ExitCode.TimedOut, "F0, F1, F2, F3, F4, F5, F6, F7, F8")]
     [InlineData("--frames 2 --wait 1 --capture a", ExitCode.StepFailed, "F0, F1")]
     [InlineData("--wait 1 --frames 3", ExitCode.Passed, "F0, F1, F2")]
     [InlineData("--frames 2", ExitCode.Passed, "F0, F1")]
@@ -105,6 +109,7 @@ public sealed class ScriptedRunTests
             game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
             game.ScriptedRun.AddStep("--break", () => new BreakStep(broken));
             game.ScriptedRun.AddStep("--stop-on-jump", () => new BreakStep(stopOnJump));
+            game.ScriptedRun.AddStep("--stream", frames => new StreamStep(int.Parse(frames, System.Globalization.CultureInfo.InvariantCulture)));
         }
     }
 
@@ -123,8 +128,19 @@ public sealed class ScriptedRunTests
                 frame.Game.RequestStop();
             }
 
-            ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
+            if (!frame.Game.ScriptedRun.IsWaiting)
+            {
+                ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
+            }
         }
+    }
+
+    // Waits on work outside the Frames, as streaming does, for a number of them.
+    private sealed class StreamStep(int frames) : IScriptedStep
+    {
+        private int _waited;
+
+        public StepStatus Advance() => _waited++ < frames ? StepStatus.Waiting : StepStatus.Done;
     }
 
     // Sets a flag and is done.

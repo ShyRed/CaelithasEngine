@@ -24,14 +24,22 @@ public enum ExitCode
 /// <summary>Where a Scripted Run step stands after one Frame or Tick: still running, done, or failed with a reason.</summary>
 public readonly record struct StepStatus
 {
-    private StepStatus(bool isFinished, string? failure)
+    private StepStatus(bool isFinished, string? failure, bool isWaiting = false)
     {
         IsFinished = isFinished;
         Failure = failure;
+        IsWaiting = isWaiting;
     }
 
     /// <summary>The step needs more Frames or Ticks.</summary>
     public static StepStatus Running => default;
+
+    /// <summary>
+    /// The step needs more Frames or Ticks, and waits on work outside them, such as streaming or a worker thread: how
+    /// many Frames that takes depends on the machine. <see cref="ScriptedRun.IsWaiting"/> reports it, so a test's fake
+    /// clock that moves a fixed step each Frame can stand still and leave the <c>--timeout</c> to deterministic Frames.
+    /// </summary>
+    public static StepStatus Waiting => new(false, null, isWaiting: true);
 
     /// <summary>The step finished; the next one starts in the same Frame or Tick.</summary>
     public static StepStatus Done => new(true, null);
@@ -41,6 +49,9 @@ public readonly record struct StepStatus
 
     /// <summary>Why the step failed; <see langword="null"/> unless it did.</summary>
     public string? Failure { get; }
+
+    /// <summary>Whether the step is <see cref="Waiting"/>: running, and waiting on work outside the Frames or Ticks.</summary>
+    public bool IsWaiting { get; }
 
     /// <summary>The step failed: the run stops and exits with <see cref="ExitCode.StepFailed"/>, logging <paramref name="reason"/>.</summary>
     public static StepStatus Failed(string reason)
@@ -70,8 +81,11 @@ public interface IScriptedStep
 /// the step runs before until the release, to walk or steer for a number of Frames), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
 /// the app's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
-/// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). Features add their own in <c>Start</c>, such
-/// as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
+/// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). A step that waits on work outside the Frames,
+/// such as streaming, returns <see cref="StepStatus.Waiting"/>: on the real clock its Frames spend the timeout like any
+/// other, so a stuck wait still ends the run, but a test's fake clock that moves a fixed step each Frame stands still
+/// while <see cref="IsWaiting"/>, so the timeout covers deterministic Frames only. Features add their own in
+/// <c>Start</c>, such as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
 /// </para>
 /// <para>
 /// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an
@@ -96,6 +110,7 @@ public sealed partial class ScriptedRun
     private bool _parsed;
     private bool _started;
     private int _current;
+    private bool _waiting;
     private int _exitCode = -1;
     private long _startTimestamp;
 
@@ -118,6 +133,13 @@ public sealed partial class ScriptedRun
 
     /// <summary>The index of the step running now; <see cref="Steps"/>' count once all finished.</summary>
     public int CurrentStep => Volatile.Read(ref _current);
+
+    /// <summary>
+    /// Whether the step running now returned <see cref="StepStatus.Waiting"/> before this Frame or Tick: it waits on
+    /// work outside them, so a fake clock that moves a fixed step each Frame should stand still for this one.
+    /// </summary>
+    /// <remarks>Read on the steps' thread, as a Frame System does.</remarks>
+    public bool IsWaiting => _waiting;
 
     /// <summary>The <c>--timeout</c>; zero for none.</summary>
     public TimeSpan Timeout { get; private set; }
@@ -225,11 +247,13 @@ public sealed partial class ScriptedRun
             TimedOut();
         }
 
+        _waiting = false;
         while (_current < _steps.Length && Volatile.Read(ref _exitCode) < 0)
         {
             var status = _steps[_current].Advance();
             if (!status.IsFinished)
             {
+                _waiting = status.IsWaiting;
                 return;
             }
 

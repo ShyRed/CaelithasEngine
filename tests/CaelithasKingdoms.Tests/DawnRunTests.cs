@@ -15,9 +15,10 @@ namespace CaelithasKingdoms.Tests;
 // through moonrise and sunrise, walks a few metres, and its screenshots at night, at moonrise and after sunrise match
 // the renderer's goldens. Time is fake, a quarter of a second a Frame (the most the morning takes from one), so
 // Universe Time, the eased warp and the exposure reach the same Frames on any machine; --settle waits for streaming
-// before each screenshot. The window is as small as ExposureTests', because lavapipe draws this scene at well under a
-// Frame a second at 640 x 360. Lfs: it reads the Pack cooked from the sample's LFS sources, which the nightly's
-// gpu-tests job cooks first.
+// before each screenshot, with fake time standing still, so the 600 s --timeout counts deterministic Frames only and
+// a fast panel's Frame rate during a slow stream spends none of it. The window is as small as ExposureTests', because
+// lavapipe draws this scene at well under a Frame a second at 640 x 360. Lfs: it reads the Pack cooked from the
+// sample's LFS sources, which the nightly's gpu-tests job cooks first.
 [Trait("Category", "Gpu")]
 [Trait("Category", "Lfs")]
 [Collection(SerialTests.Name)]
@@ -125,14 +126,21 @@ public sealed class DawnRunTests
         File.Copy(path, target, overwrite: true);
     }
 
-    // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it.
+    // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except
+    // while a step waits on streaming: those Frames depend on the machine, so they spend none of the --timeout.
     private sealed class FixedStep(FakeTimeProvider time) : Feature, IFrameSystem
     {
         public override string UseCall => "Use(new FixedStep(time))";
 
         public override ProcessRoles Roles => ProcessRoles.Client;
 
-        public void Frame(in FrameContext frame) => time.Advance(Step);
+        public void Frame(in FrameContext frame)
+        {
+            if (!frame.Game.ScriptedRun.IsWaiting)
+            {
+                time.Advance(Step);
+            }
+        }
 
         protected override void Start(GameContext game) => game.Client.Add(this);
     }

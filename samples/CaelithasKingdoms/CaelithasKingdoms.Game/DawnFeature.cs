@@ -30,6 +30,9 @@ internal sealed class DawnFeature : Feature
     // on any machine. Held still, the scene meters one target, which adaptation nears exponentially with a time
     // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame leaves the EV within
     // 0.0001 · 1.5 s / Frame time of it, 0.0006 EV at the Scripted Run's 4 Frames a second, however long streaming took.
+    // While streaming or the stars hold it, it is Waiting: how many Frames that takes depends on the machine (about 13 s
+    // of Generation at a 165 Hz panel's Frame rate on an RTX 3070 laptop), so a test's fixed-step clock stands still
+    // and only the exposure's Frames spend the run's --timeout.
     private sealed class SettleStep(GameContext game, DawnScene scene) : IScriptedStep
     {
         private const double StillStep = 0.0001;
@@ -51,7 +54,12 @@ internal sealed class DawnFeature : Feature
             var ev = game.Rendering.Exposure.Ev100;
             _still = _quiet >= 3 && Math.Abs(ev - _ev) < StillStep ? _still + 1 : 0;
             _ev = ev;
-            if (_quiet < 3 || _still < 10 || !scene.HasStars)
+            if (_quiet < 3 || !scene.HasStars)
+            {
+                return StepStatus.Waiting;
+            }
+
+            if (_still < 10)
             {
                 return StepStatus.Running;
             }
