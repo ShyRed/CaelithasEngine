@@ -61,10 +61,12 @@ internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer co
     }
 
     [HotPath]
-    public PassContext BeginPass(in PlannedPass pass) => new(commands, device, images, pass, slot);
+    public PassContext BeginPass(in PlannedPass pass)
+    {
+        Devices.DiagMarkers.Mark(commands, Devices.DiagMarkers.Current, transfer: false, end: false);
+        return new(commands, device, images, pass, slot);
+    }
 
     [HotPath]
-    public void EndPass(in PlannedPass pass)
-    {
-    }
+    public void EndPass(in PlannedPass pass) => Devices.DiagMarkers.Mark(commands, Devices.DiagMarkers.Current, transfer: false, end: true);
 }

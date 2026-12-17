@@ -1357,9 +1357,14 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
         // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
+        Devices.DiagMarkers.BeginFrame(FramesPresented);
+        Devices.DiagMarkers.Name(254, "frame uploads (graphics)");
+        Devices.DiagMarkers.Name(253, "frame start");
+        Devices.DiagMarkers.Mark(frame.Commands, 253, transfer: false, end: true);
         _ring.BeginFrame(frame.Slot, frame.Commands);
         Streaming.Update();
         var uploaded = _ring.EndFrame();
+        Devices.DiagMarkers.Mark(frame.Commands, 254, transfer: false, end: true);
 
         // Then the meshes and instance records that changed, which the cull and the draws read.
         _meshBuffer.Record(frame.Commands);

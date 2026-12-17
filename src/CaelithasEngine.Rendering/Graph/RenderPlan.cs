@@ -117,6 +117,8 @@ public sealed class RenderPlan
                 recorder.Barriers(barriers);
             }
 
+            Devices.DiagMarkers.Current = i + 1;
+            Devices.DiagMarkers.Name(i + 1, planned.Pass.Name);
             var context = recorder.BeginPass(planned);
             planned.Pass.Record(context);
             recorder.EndPass(planned);

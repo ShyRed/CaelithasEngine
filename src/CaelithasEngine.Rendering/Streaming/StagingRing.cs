@@ -352,6 +352,7 @@ internal sealed unsafe class StagingRing : IDisposable
 
         ref var table = ref _device.PInvoke;
         var commands = _commands[_slot];
+        DiagMarkers.Mark(commands, 252, transfer: true, end: true);
         GpuDevice.Check(table.vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
         var signal = new VkSemaphoreSubmitInfo { Semaphore = _timeline, Value = (nint)(++_submitted), StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var buffer = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
@@ -438,6 +439,8 @@ internal sealed unsafe class StagingRing : IDisposable
             GpuDevice.Check(table.vkResetCommandPool.Invoke(_device.Handle, _pools[_slot], 0), "vkResetCommandPool");
             var begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
             GpuDevice.Check(table.vkBeginCommandBuffer.Invoke(_commands[_slot], &begin), "vkBeginCommandBuffer");
+            DiagMarkers.Name(252, "transfer batch");
+            DiagMarkers.Mark(_commands[_slot], 252, transfer: true, end: false);
             _begun = true;
         }
 

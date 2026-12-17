@@ -84,6 +84,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         MaxImageDimensionCube = (int)Math.Min((uint)limits.MaxImageDimensionCube, int.MaxValue);
         MaxImageArrayLayers = (int)Math.Min((uint)limits.MaxImageArrayLayers, int.MaxValue);
         Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
+        DiagMarkers.Init(this);
         try
         {
             Queue = Device.GetQueue(queueFamily, 0);
@@ -419,6 +420,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         {
             _lost = true;
             LogLost(_logger, Info.Name, call);
+            DiagMarkers.Log(_logger);
         }
     }
 
@@ -502,6 +504,18 @@ public sealed unsafe partial class GpuDevice : IDisposable
     private static Device CreateDevice(PhysicalDevice physical, int family, int transferFamily, DeviceFeatures optional, string? maintenanceExtension)
     {
         var extensions = new HashSet<string>(StringComparer.Ordinal) { "VK_KHR_swapchain", "VK_EXT_memory_budget" };
+        var fault = new VkPhysicalDeviceFaultFeaturesEXT { DeviceFault = true, DeviceFaultVendorBinary = false };
+        if (DiagMarkers.WantMarkers && physical.SupportsExtension("VK_AMD_buffer_marker"u8))
+        {
+            extensions.Add("VK_AMD_buffer_marker");
+            DiagMarkers.MarkersOn = true;
+        }
+
+        if (DiagMarkers.WantFault && physical.SupportsExtension("VK_EXT_device_fault"u8))
+        {
+            extensions.Add("VK_EXT_device_fault");
+            DiagMarkers.FaultOn = true;
+        }
         if ((optional & DeviceFeatures.HdrMetadata) != 0)
         {
             extensions.Add("VK_EXT_hdr_metadata");
@@ -532,7 +546,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
             ShaderSampledImageArrayNonUniformIndexing = true,
         };
         var v11 = new VkPhysicalDeviceVulkan11Features { Next = &v12, Multiview = true, ShaderDrawParameters = true };
+        if (DiagMarkers.FaultOn)
+        {
+            fault.Next = v11.Next;
+            v11.Next = &fault;
+        }
+
         var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };
+        features.Features.RobustBufferAccess = DiagMarkers.WantRobust;
         features.Features.MultiDrawIndirect = true;
         features.Features.DrawIndirectFirstInstance = true;
         features.Features.SamplerAnisotropy = true;
