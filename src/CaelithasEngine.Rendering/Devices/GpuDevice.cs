@@ -75,9 +75,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
         TransferFamily = transferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
         TransferGranularityHeight = granularityHeight;
         var limits = physical.GetProperties().Limits;
-        MaxImageDimension2D = (int)limits.MaxImageDimension2D;
-        MaxImageDimensionCube = (int)limits.MaxImageDimensionCube;
-        MaxImageArrayLayers = (int)limits.MaxImageArrayLayers;
+        // Vulkan's limits are uint32, which the bindings expose as signed ints: 0xFFFFFFFF ("no limit") would read as -1.
+        MaxImageDimension2D = (int)Math.Min((uint)limits.MaxImageDimension2D, int.MaxValue);
+        MaxImageDimensionCube = (int)Math.Min((uint)limits.MaxImageDimensionCube, int.MaxValue);
+        MaxImageArrayLayers = (int)Math.Min((uint)limits.MaxImageArrayLayers, int.MaxValue);
         Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
         try
         {

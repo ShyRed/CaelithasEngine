@@ -74,7 +74,7 @@ internal sealed unsafe class MaterialTable : IDisposable
                 _changed.Add(unit);
             }
 
-            Capacity = Math.Min(MaxTextures, DescriptorLimit(gpu));
+            Capacity = DescriptorLimit(gpu);
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
             var anisotropic = (gpu.EnabledFeatures & DeviceFeatures.SamplerAnisotropy) != 0;
@@ -511,15 +511,23 @@ internal sealed unsafe class MaterialTable : IDisposable
         };
     }
 
+    // The texture slots a set holds: MaxTextures, within the device's update-after-bind limits for one stage and one set.
+    // Vulkan's limits are uint32, which the bindings expose as signed ints, and a driver may report 0xFFFFFFFF for "no
+    // limit" (AMD's Windows driver does): read as -1, the table asked for -1 slots and the pool failed. So they are
+    // compared as unsigned.
+    internal static int TextureCapacity(uint perStageSampledImages, uint perStageSamplers, uint setSampledImages, uint setSamplers) =>
+        (int)Math.Min(
+            Math.Min(Math.Min(perStageSampledImages, perStageSamplers), Math.Min(setSampledImages, setSamplers)),
+            Math.Min((uint)MaxTextures, MaterialRecord.NoTexture));
+
     private static int DescriptorLimit(GpuDevice gpu)
     {
         var v12 = new VkPhysicalDeviceVulkan12Properties();
         var properties = new VkPhysicalDeviceProperties2 { Next = &v12 };
         gpu.Physical.PInvoke.vkGetPhysicalDeviceProperties2.Invoke(gpu.Physical.Handle, &properties);
-        var limit = Math.Min(
-            Math.Min(v12.MaxPerStageDescriptorUpdateAfterBindSampledImages, v12.MaxPerStageDescriptorUpdateAfterBindSamplers),
-            Math.Min(v12.MaxDescriptorSetUpdateAfterBindSampledImages, v12.MaxDescriptorSetUpdateAfterBindSamplers));
-        return (int)Math.Min(limit, (uint)MaterialRecord.NoTexture);
+        return TextureCapacity(
+            (uint)v12.MaxPerStageDescriptorUpdateAfterBindSampledImages, (uint)v12.MaxPerStageDescriptorUpdateAfterBindSamplers,
+            (uint)v12.MaxDescriptorSetUpdateAfterBindSampledImages, (uint)v12.MaxDescriptorSetUpdateAfterBindSamplers);
     }
 
     private Staging CreateStaging(long bytes)
