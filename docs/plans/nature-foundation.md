@@ -80,7 +80,7 @@ The local GPU is the bottleneck. After N4a every look slice that measures joins 
 4. **Then:** N3c, N5b and N7b as their parents merge; N2b, then N2c.
 5. **After N2c:** N4a, then N4b, N5d and N8b, then the GPU queue. N7c follows N5d, N6d follows N6b.
 
-The orchestrator runs at most four sessions at once (D2), only one of them M. Runs on the integrated GPU are M too: it shares the CPU, so no build, test or other heavy job runs beside them. The laptop queue runs beside the desktop's: N0b's and N4a's laptop runs, the HDR checks, and from N4a on, each look slice's laptop measurement, one at a time. The laptop has no validation layer until the maintainer approves the Vulkan SDK.
+The orchestrator runs at most four sessions at once (D2), only one of them M. Runs on the integrated GPU are M too: it shares the CPU, so no build, test or other heavy job runs beside them. The laptop queue runs beside the desktop's: N0b's and N4a's laptop runs, the HDR checks, and from N4a on, each look slice's laptop measurement, one at a time. The laptop has the Vulkan SDK and its validation layer since 2026-12-17.
 
 **Shared files, merged one at a time:**
 
@@ -99,7 +99,7 @@ The orchestrator runs at most four sessions at once (D2), only one of them M. Ru
 | --- | --- | --- |
 | D1 | ADR 0029 | Accepted on 2026-12-17 ("Yes, accept"), as worded with grass as Visual Output and bending and trampling from an interaction field that reads replicated contacts (N6d). FLIP bounds and lock images as proposed; N3a names the `CE0003` opt-out ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)) |
 | D2 | Sessions at once | At most four, only one M |
-| D3 | Mid-range card | A laptop RTX 3070 (115 W), reached through Remote Control, is the measured mid-range point; an AMD integrated GPU (RDNA) is the low-spec point; the locked-clock 5090 is only a cross-check (N0b). HDR checks run on the laptop's panel |
+| D3 | Mid-range card | A laptop RTX 3070 (115 W), reached through Remote Control, is the measured mid-range point; an AMD integrated GPU (RDNA) is the low-spec point (N0b). The RTX 5090, that iGPU and the laptop are the only test points: no session changes any GPU's clocks, power limits or driver settings, or emulates another GPU class (maintainer's rule, 2026-12-17). HDR checks run on the laptop's panel |
 | D4 | Approval artefacts | Shown in the session, sent to the maintainer through the orchestrator, verdict in the pull request body |
 | D5 | FSR 3.1 | Inside the phase, as N2d; our TAAU stays the default and fallback |
 
