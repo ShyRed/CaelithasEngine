@@ -297,6 +297,36 @@
       "recipeKey": "441cace62a7b72ff4b43ca801eddcca7",
       "hash": "92b9b3eee03617b991d9fd68e4727ba0",
       "seed": 1
+    },
+    {
+      "out": "twigs/birch.png",
+      "generator": "twig",
+      "generatorVersion": 1,
+      "recipe": "twigs/birch.json",
+      "recipeKey": "6b1a9b2d8c1740252b58e8a3ff3bdd98",
+      "hash": "edba9f3413267752fee228993096fdc8",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "twigs/broadleaf.png",
+      "generator": "twig",
+      "generatorVersion": 1,
+      "recipe": "twigs/broadleaf.json",
+      "recipeKey": "2082ef0d600d80fe5994be1323d07a89",
+      "hash": "1bc11f4177506e3ab134ec66b8d114ac",
+      "seeds": "0..3",
+      "sheet": "2x2"
+    },
+    {
+      "out": "twigs/conifer.png",
+      "generator": "twig",
+      "generatorVersion": 1,
+      "recipe": "twigs/conifer.json",
+      "recipeKey": "9401da3145cbc699e5bd0cdd7b03986c",
+      "hash": "fdabba39cd410678d07e5805b73503bd",
+      "seeds": "0..3",
+      "sheet": "2x2"
     }
   ]
 }
