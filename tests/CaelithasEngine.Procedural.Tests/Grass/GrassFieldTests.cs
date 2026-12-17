@@ -1,0 +1,258 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Grass;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Tests.Grass;
+
+/// <summary>The Grass Field of a Node: thinner under crowns, bare at trunks and rocks, seamless between Nodes, allocation-free.</summary>
+[Collection(SerialTests.Name)]
+public sealed class GrassFieldTests
+{
+    // The Scatter tests' small hilly body: level 12, 77 m Nodes.
+    private static readonly TerrainSurface Ground = new TerrainGenerator().Generate(
+        new TerrainRecipe { Seed = Seed.From(5), Radius = 200_000, BaseHeight = 400, ContinentWavelength = 200_000, DetailWavelength = 3_000, DetailHeight = 200, DetailOctaves = 8 },
+        new GenContext(new GenScratch(0)));
+
+    public static TheoryData<string> Patches => ["interior", "edge", "corner"];
+
+    // Across Seeds: shade only ever lowers the density, and to under half within 0.6 of a tree's crown radius; open
+    // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights sum to 1.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Build_AnySeed_ThinsUnderCrownsAndBaresFootprints(int seed)
+    {
+        var scatter = Scatter(seed, out var grass);
+        var open = new GrassFieldGenerator().Generate(Field(seed) with { Layers = [.. Field(seed).Layers.Select(l => l with { Opacity = 0 })] }, Context);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("interior"));
+        var placed = new ScatterChunk(scatter);
+        scatter.Place(ground, placed);
+        var shaded = new GrassField();
+        var unshaded = new GrassField();
+        grass.Build(ground, placed, shaded);
+        open.Build(ground, placed, unshaded);
+
+        var layers = grass.Recipe.Layers;
+        var instances = Instances(placed);
+        var points = TexelPoints(ground);
+        double under = 0, underOpen = 0;
+        var underCount = 0;
+        var bareCount = 0;
+        for (var t = 0; t < points.Length; t++)
+        {
+            var a = shaded.Texels[t];
+            var b = unshaded.Texels[t];
+            Assert.True(a.DensityByte <= b.DensityByte, $"Shade raised texel {t}'s density from {b.DensityByte} to {a.DensityByte}.");
+            Assert.Equal(255u, (a.Weights & 0xFF) + ((a.Weights >> 8) & 0xFF) + ((a.Weights >> 16) & 0xFF) + (a.Weights >> 24));
+
+            var shadedHere = false;
+            var deep = false;
+            foreach (var (layer, position, scale) in instances)
+            {
+                var shape = layers[layer];
+                var d = Horizontal(points[t], position);
+                if (d < (shape.Footprint * scale) + shaded.TexelSize)
+                {
+                    Assert.True(a.DensityByte == 0 && a.FlowersByte == 0, $"Texel {t} is {d:0.00} m from a layer-{layer} instance of scale {scale}, inside its footprint, but has density {a.DensityByte} and flowers {a.FlowersByte}.");
+                    bareCount++;
+                }
+
+                shadedHere |= shape.Opacity > 0 && d < (shape.Crown * scale) + grass.Recipe.CrownSoftness;
+                deep |= layer == 0 && d < 0.6 * shape.Crown * scale;
+            }
+
+            if (!shadedHere)
+            {
+                Assert.Equal(b.DensityByte, a.DensityByte);
+            }
+
+            if (deep)
+            {
+                under += a.DensityByte;
+                underOpen += b.DensityByte;
+                underCount++;
+            }
+        }
+
+        Assert.True(bareCount > 100, $"Only {bareCount} texels lie in footprints.");
+        Assert.True(underCount > 1_000 && underOpen > 0, $"Only {underCount} texels lie deep under crowns.");
+        Assert.True(under < 0.5 * underOpen, $"Under crowns the density is {under / underOpen:P0} of the open's; expected under 50 %.");
+    }
+
+    // Two Nodes' fields hold the same texels where they meet: inside a face, across a face edge, around a cube corner.
+    [Theory]
+    [MemberData(nameof(Patches))]
+    public void Build_NeighbouringNodes_AgreeOnSharedEdges(string patch)
+    {
+        var scatter = Scatter(4, out var grass);
+        var ground = new ScatterGround();
+        var placed = new ScatterChunk(scatter);
+        var field = new GrassField();
+        var edges = new Dictionary<(long, long, long), (NodeId Node, GrassFieldTexel Texel)>();
+        var compared = 0;
+        foreach (var node in Patch(patch))
+        {
+            ground.Build(Ground, node);
+            scatter.Place(ground, placed);
+            grass.Build(ground, placed, field);
+            var points = TexelPoints(ground);
+            for (var k = 0; k < GrassField.Side; k++)
+            {
+                var sides = new[] { (0, k), (GrassField.Side - 1, k), (k, 0), (k, GrassField.Side - 1) };
+                foreach (var (i, j) in sides)
+                {
+                    var p = points[(j * GrassField.Side) + i];
+                    var key = ((long)Math.Round(p.X * 1_000), (long)Math.Round(p.Y * 1_000), (long)Math.Round(p.Z * 1_000));
+                    var texel = field[i, j];
+                    if (!edges.TryGetValue(key, out var other))
+                    {
+                        edges[key] = (node, texel);
+                        continue;
+                    }
+
+                    if (other.Node == node)
+                    {
+                        continue;
+                    }
+
+                    compared++;
+                    var o = other.Texel;
+                    var where = $"at {p} between {other.Node} and {node}";
+                    Assert.True(Math.Abs(texel.DensityByte - o.DensityByte) <= 2, $"Density {texel.DensityByte} against {o.DensityByte} {where}.");
+                    Assert.True(Math.Abs(texel.HeightByte - o.HeightByte) <= 2, $"Height {texel.HeightByte} against {o.HeightByte} {where}.");
+                    Assert.True(Math.Abs(texel.FlowersByte - o.FlowersByte) <= 2, $"Flowers {texel.FlowersByte} against {o.FlowersByte} {where}.");
+                    for (var kind = 0; kind < GrassFieldTexel.Kinds; kind++)
+                    {
+                        Assert.True(Math.Abs(texel.Weight(kind) - o.Weight(kind)) <= 2.5f / 255, $"Kind {kind}'s weight {texel.Weight(kind)} against {o.Weight(kind)} {where}.");
+                    }
+                }
+            }
+        }
+
+        Assert.True(compared > 300, $"Only {compared} edge texels were shared.");
+    }
+
+    // Built for every Node a camera passes, on a Generation thread.
+    [Fact]
+    public void Build_PlacedNode_AllocatesNothing()
+    {
+        var scatter = Scatter(5, out var grass);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("corner"));
+        var placed = new ScatterChunk(scatter);
+        var field = new GrassField();
+        scatter.Place(ground, placed);
+
+        Allocations.AssertNone(() => grass.Build(ground, placed, field), runs: 5);
+
+        Assert.Equal(Centre("corner"), field.Node);
+        Assert.Contains(field.Texels.ToArray(), texel => texel.DensityByte > 0);
+    }
+
+    private static readonly GenContext Context = new(new GenScratch(0));
+
+    // Trees with gaps between them, bushes and rocks; the field's layers shade and bare them.
+    private static SurfaceScatter Scatter(int seed, out SurfaceGrass grass)
+    {
+        var forest = new ScatterRecipe(Seed.From((ulong)seed), Ground.Radius,
+        [
+            new ScatterLayer("trees", 4) { Density = 0.5, MaxSlope = 35, MinAltitude = 0, MinScale = 0.8f, MaxScale = 1.2f },
+            new ScatterLayer("bushes", 1.5) { Density = 0.2, Clearance = 1, MaxSlope = 40 },
+            new ScatterLayer("rocks", 3) { Density = 0.15, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
+        ]);
+        var scatter = new ScatterGenerator().Generate(forest, Context);
+        grass = new GrassFieldGenerator().Generate(Field(seed), Context);
+        return scatter.WithMargin(grass.MarginFor(scatter));
+    }
+
+    private static GrassFieldRecipe Field(int seed) => new()
+    {
+        Seed = Seed.From((ulong)seed + 100),
+        Layers = [new(Footprint: 0.5f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+    };
+
+    // Every CPU instance the Node knows of: its own and those around it, by layer, at their ground points.
+    private static List<(int Layer, double3 Position, float Scale)> Instances(ScatterChunk placed)
+    {
+        var all = new List<(int, double3, float)>();
+        for (var layer = 0; layer < placed.Scatter.CpuLayers; layer++)
+        {
+            foreach (var instance in placed.Layer(layer).ToArray().Concat(placed.Around(layer).ToArray()))
+            {
+                all.Add((layer, placed.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z), instance.Scale));
+            }
+        }
+
+        return all;
+    }
+
+    // Each texel's ground point: lattice point (i, j) / 4 of the centre chunk, on its triangles.
+    private static double3[] TexelPoints(ScatterGround ground)
+    {
+        Assert.True(ground.TryGetChunk(0, 0, out var chunk));
+        var points = new double3[GrassField.Side * GrassField.Side];
+        for (var j = 0; j < GrassField.Side; j++)
+        {
+            for (var i = 0; i < GrassField.Side; i++)
+            {
+                var qi = Math.Min(i / GrassField.TexelsPerQuad, SurfaceChunk.Quads - 1);
+                var qj = Math.Min(j / GrassField.TexelsPerQuad, SurfaceChunk.Quads - 1);
+                var tx = (i - (qi * GrassField.TexelsPerQuad)) / (double)GrassField.TexelsPerQuad;
+                var ty = (j - (qj * GrassField.TexelsPerQuad)) / (double)GrassField.TexelsPerQuad;
+                var p00 = chunk.Points[SurfaceChunk.IndexOf(qi, qj)];
+                var p10 = chunk.Points[SurfaceChunk.IndexOf(qi + 1, qj)];
+                var p01 = chunk.Points[SurfaceChunk.IndexOf(qi, qj + 1)];
+                var p11 = chunk.Points[SurfaceChunk.IndexOf(qi + 1, qj + 1)];
+                points[(j * GrassField.Side) + i] = tx >= ty
+                    ? p00 + ((p10 - p00) * tx) + ((p11 - p10) * ty)
+                    : p00 + ((p11 - p01) * tx) + ((p01 - p00) * ty);
+            }
+        }
+
+        return points;
+    }
+
+    // The distance between two ground points seen from above: square to the first's up.
+    private static double Horizontal(double3 a, double3 b)
+    {
+        var up = a / Length(a);
+        var d = b - a;
+        var along = (d.X * up.X) + (d.Y * up.Y) + (d.Z * up.Z);
+        return Length(d - (up * along));
+    }
+
+    private static double Length(double3 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
+
+    private static NodeId Centre(string patch)
+    {
+        var last = (1 << 12) - 1;
+        return patch switch
+        {
+            "interior" => new NodeId(2, 12, 3_000, 1_000),
+            "edge" => new NodeId(1, 12, last, 1_500),
+            _ => new NodeId(4, 12, 0, last),
+        };
+    }
+
+    private static List<NodeId> Patch(string patch)
+    {
+        var nodes = new List<NodeId>();
+        for (var dy = -1; dy <= 1; dy++)
+        {
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                if (ScatterGround.TryGetNeighbour(Centre(patch), dx, dy, out var node))
+                {
+                    nodes.Add(node);
+                }
+            }
+        }
+
+        return nodes;
+    }
+}

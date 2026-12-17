@@ -36,6 +36,8 @@ internal static class BenchmarkCatalog
         new SurfaceTerrainBounds(),
         new ScatterForestNode(corner: false),
         new ScatterForestNode(corner: true),
+        new GrassFieldNode(place: false),
+        new GrassFieldNode(place: true),
         .. NoiseSample.All(),
         .. LeafGenerate.All(),
         .. MaterialGenerate.All(),
