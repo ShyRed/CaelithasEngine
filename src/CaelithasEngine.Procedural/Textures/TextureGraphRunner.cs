@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Noise;
 
@@ -29,6 +30,7 @@ internal sealed class TextureGraphRunner : IDisposable
     private readonly int _originY;
     private readonly float[]?[] _tiles;
     private readonly LeafBundle?[] _leaves;
+    private readonly BarkBundle?[] _barks;
 
     private TextureGraphRunner(TextureGraph graph, int size, Seed seed, int originX, int originY)
     {
@@ -39,6 +41,7 @@ internal sealed class TextureGraphRunner : IDisposable
         _seed = seed;
         _tiles = new float[]?[graph.NodeCount];
         _leaves = new LeafBundle?[graph.Leaves.Length];
+        _barks = new BarkBundle?[graph.Barks.Length];
     }
 
     /// <summary>Runs every node; the output nodes' tiles stay until <see cref="Dispose"/>.</summary>
@@ -148,6 +151,9 @@ internal sealed class TextureGraphRunner : IDisposable
                     break;
                 case TextureOp.Leaf:
                     Leaf(node, output, context);
+                    break;
+                case TextureOp.Bark:
+                    Bark(node, output, context);
                     break;
                 default:
                     HeightToAO(node, output);
@@ -288,6 +294,55 @@ internal sealed class TextureGraphRunner : IDisposable
                         break;
                     default:
                         output[to] = leaves.Roughness[from * 2];
+                        break;
+                }
+            }
+        }
+    }
+
+    // A map of a bark tile drawn at this run's size and Seed, once per Recipe, read with the run's origin.
+    private void Bark(in GraphNode node, Span<float> output, in GenContext context)
+    {
+        if (_size < 16)
+        {
+            throw new ArgumentOutOfRangeException(nameof(node), _size, "A material that draws bark needs a size of 16 or more, such as 1024 or 64.");
+        }
+
+        var bark = _barks[node.I1] ??= new BarkGenerator().Generate(_graph.Barks[node.I1] with { Seed = _seed, Size = _size }, context);
+        var channels = node.Channels;
+        var channel = (BarkChannel)node.I0;
+        for (var y = 0; y < _size; y++)
+        {
+            var row = WrapIndex(y + _originY) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                var from = row + WrapIndex(x + _originX);
+                var to = ((y * _size) + x) * channels;
+                switch (channel)
+                {
+                    case BarkChannel.Albedo:
+                        output[to] = bark.Albedo[from * 3];
+                        output[to + 1] = bark.Albedo[(from * 3) + 1];
+                        output[to + 2] = bark.Albedo[(from * 3) + 2];
+                        break;
+                    case BarkChannel.Height:
+                        output[to] = bark.Height[from];
+                        break;
+                    case BarkChannel.Moss:
+                        output[to] = bark.Moss[from];
+                        break;
+                    case BarkChannel.Lichen:
+                        output[to] = bark.Lichen[from];
+                        break;
+                    case BarkChannel.Normal:
+                        var nx = bark.Normal[from * 2];
+                        var ny = bark.Normal[(from * 2) + 1];
+                        output[to] = nx;
+                        output[to + 1] = ny;
+                        output[to + 2] = (float)Math.Sqrt(Math.Max(0, 1 - ((nx * nx) + (ny * ny))));
+                        break;
+                    default:
+                        output[to] = bark.Roughness[from];
                         break;
                 }
             }

@@ -67,3 +67,4 @@ A game's Graphics Quality sets the Shadow Quality, MSAA, `RenderingSettings.Para
 - Of `KHR_texture_transform`, only the base colour's scale; glTF per-texture samplers are ignored.
 - Clearcoat, sheen, transmission and the other extensions listed in [rendering.md](rendering.md#materials).
 - A leaf's lower-face albedo, thickness and transmittance: the Leaf Generator makes them ([flora-generators.md](flora-generators.md#leaves)), but a material carries only the upper face, so foliage still lights both faces alike. N5b bakes them into the Leaf Cluster atlas.
+- A bark tile's moss and lichen masks and its parallax depth: the Bark Generator makes them ([flora-generators.md](flora-generators.md#bark)), but a material carries neither, so a tree on `BarkMaterials.Tile` sets its height scale from `BarkMaterials.DepthMetres` and gets moss only as albedo until a shader reads the masks by height.

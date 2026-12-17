@@ -1,6 +1,6 @@
-# Flora Generators: trees, bushes, grass and leaves
+# Flora Generators: trees, bushes, grass, leaves and bark
 
-Status: trees built (M3 slice 7), bushes and grass built (M3 slice 8), tree roots and leaf clusters built (before M3 slice 23), leaves built (nature foundation N5a) · Part of [procedural.md](procedural.md); Detail Levels, Mesh Bundles and Impostor requests are in [procedural-content.md](procedural-content.md#detail-levels-and-impostors), the renderer's side in [foliage.md](foliage.md). Package: `CaelithasEngine.Procedural`.
+Status: trees built (M3 slice 7), bushes and grass built (M3 slice 8), tree roots and leaf clusters built (before M3 slice 23), leaves built (nature foundation N5a), bark built (N5c) · Part of [procedural.md](procedural.md); Detail Levels, Mesh Bundles and Impostor requests are in [procedural-content.md](procedural-content.md#detail-levels-and-impostors), the renderer's side in [foliage.md](foliage.md). Package: `CaelithasEngine.Procedural`.
 
 ## Trees
 A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecipe` and returns a `TreeBundle`: the Mesh Bundle, the skeleton and the tree's wind stiffness. `TreeSpecies` holds named Recipes (broadleaf, conifer, birch).
@@ -53,3 +53,13 @@ A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecip
 - **Visual Output** (ADR 0029): nothing simulated reads a leaf, so a change bumps its Look Revision and refreshes its Contact Sheets. It still uses exact arithmetic, so Preview's checked-in sheets match on every OS until FLIP checks them (N3b).
 - **As a material:** `LeafMaterials.Atlas` wraps a Recipe as a `MaterialRecipe` whose Texture Graph reads the atlas through a Leaf op, so a bush's or tree's single-leaf cards can use it as they use `MaterialTemplate.Leaf`. The lower face, thickness and transmittance stay in the `LeafBundle` for N5b's bake. The sample's bushes switch when N5d recaptures the walk's goldens.
 - **Cost:** a 2 × 2 atlas at 1,024² takes 0.57 s (birch) to 0.69 s (broadleaf) on one worker thread, less than `MaterialTemplate.Leaf`'s 0.79 s, and allocates about 100 MB, its maps and their scratch (`Leaf.*` in the Bench). Growing the veins is an eighth to a sixth of it.
+
+## Bark
+`BarkGenerator` draws a `BarkRecipe` as a `BarkBundle`: one square tile of a species' bark at an age, tileable, with the furrow spacing, plate length, furrow depth and lenticels it measures (`BarkStatistics`). `BarkSpecies` holds a beech-like broadleaf, a birch (eye height and old base), a spruce-like conifer and an oak-like furrowed bark, each with its targets (`BarkTargets`), which Preview prints beside the measured ones. Research and Reference Set: [nature-bark-generator.md](../research/nature-bark-generator.md).
+
+- **Fracture,** after Lefebvre and Neyret 2002: strips around the trunk break where stress over strength is greatest, stress growing with the distance to the nearest crack (shear lag) and strength falling with a weakness map; cracks run on along the weak lines, turn, join and interlace. The first cracks open widest and deepest. A second pass across the trunk, blocked by the furrows, cuts ridges into plates or scales. Furrow spacing is one Recipe number, by age.
+- **Age, not position:** `Age` runs from a young limb's smooth skin to an old trunk's bark, and furrows appear past `CrackOnset` (never for beech). A tiling tile cannot know where it sits on the tree, so a trunk and its limbs take two Recipes, and a birch's black base is its own (`BirchBase`).
+- **Square on the trunk:** 0.8 m a tile, 1,280 texels a metre at 1,024, as dense as the near Leaf Cluster cards. A tree using it sets `BarkTileMetres` to `TileMetres` and a `TextureScale` of (1, 1). Rows run up the trunk, as the tree mesher's v does, so a scale's lifted lower edge faces down the tree; `BarkMaterials.DepthMetres` gives the parallax depth.
+- **Moss and lichen** are masks in the bundle, applied to the albedo at the Recipe's shares. Varying them by height and aspect needs the position on the tree: a shader's or vertex mask's job, left for later.
+- **Cost:** 0.30 s (birch) to 0.67 s (conifer) a 1,024² tile on one worker thread, allocating 86 to 154 MB (`Bark.*` in the Bench); today's `MaterialTemplate.Bark` takes 0.80 s.
+- **Visual Output** (ADR 0029), exact arithmetic, as the Leaf Generator. **As a material:** `BarkMaterials.Tile` wraps a Recipe as a `MaterialRecipe` whose Texture Graph reads the tile through a Bark op, with occlusion from its relief at true depth. The sample's trees switch in N5d.
