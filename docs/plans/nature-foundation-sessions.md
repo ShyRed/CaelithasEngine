@@ -6,7 +6,7 @@ Status: **accepted**, runs before M4 · The working rules for every session of t
 
 As in M3, each session is one slice and one pull request:
 
-1. **Research first.** The brief's "Research first" line names what is still open. Research it with the `research` skill, against primary sources, tagged [V], [S], [M], [calc] or [A] as in [visual-foundation.md](../research/visual-foundation.md). Add the write-up to `docs/research/` as one row of [index-nature-foundation.md](../research/index-nature-foundation.md), or extend the write-up the brief names. Then write a short plan in the session's notes.
+1. **Research first.** The brief's "Research first" line names what is still open. Research it with the `research` skill, against primary sources, tagged [V], [S], [M], [calc] or [A] as in [visual-foundation.md](../research/visual-foundation.md). Add the write-up to `docs/research/` as one row of [index-nature-foundation.md](../research/index-nature-foundation.md), or extend the write-up the brief names. Every Generator or look slice also gathers its [Reference Set](../research/README.md#reference-sets): photographs, measured numbers and targets. Then write a short plan in the session's notes.
 2. **Build test-first** where the behaviour is headless, under [AGENTS.md](../../AGENTS.md) and [testing-and-ci.md](../design/testing-and-ci.md).
 3. **Measure** what the brief's "Done when" names. GPU numbers come from the local RTX 5090 and only while the session holds the GPU (below).
 4. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
@@ -56,7 +56,7 @@ Until N4b fixes them as named poses in the measuring run, a session reaches them
 
 **The approval artefact:**
 
-- **Sheet:** one PNG per stop, before on the left, after on the right, at 1920 × 1080 each, same Seed, same time of day, same exposure. A Close-stop sheet adds the CC0 reference beside them when the slice has one. Labels name the slice, the branch's commit and the settings.
+- **Sheet:** one PNG per stop, before on the left, after on the right, at 1920 × 1080 each, same Seed, same time of day, same exposure. Every sheet adds the Reference Set's photographs beside them. Labels name the slice, the branch's commit and the settings.
 - **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops.
 - **Contact Sheets** from Preview for Generator slices, across at least eight Seeds.
 - **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores. The session shows it, then sends it to the maintainer through the orchestrator (D4). Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date.
