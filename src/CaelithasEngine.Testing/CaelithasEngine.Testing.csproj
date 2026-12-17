@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Headless test host, fake clocks, condition waits, allocation assertions and scripted runs.</Description>
+    <Description>Headless test host, fake clocks, condition waits, allocation assertions, scripted runs, Generator goldens and a perceptual image comparer (FLIP).</Description>
   </PropertyGroup>
 
   <ItemGroup>
