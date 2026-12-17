@@ -11,7 +11,7 @@ As in M3, each session is one slice and one pull request:
 3. **Measure** what the brief's "Done when" names. GPU numbers come from the local RTX 5090 and only while the session holds the GPU (below).
 4. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
 5. **Review** by an Opus session at high effort, adversarially, then fix what it names.
-6. **Merge on green CI.** One full nightly with `-f fuzz=false` runs on the final head only.
+6. **Merge on a green PR tier** (`ci-gate`), with no nightly before merge: the nightly is the safety net, and a red one is fixed or reverted the next morning ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)). A slice that changes rendering or the sample reports one local real-GPU smoke run in its PR body ([the command](../design/ci-pipeline.md#local-real-gpu-runs)).
 
 Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/README.md](../README.md).
 
@@ -28,7 +28,7 @@ M3's lessons.
   The pull request's `gpu (…)` shards then verify. A slice that rebases over another slice's golden change recaptures its own classes rather than merging PNGs by hand.
 - **Lavapipe bakes are byte-identical** on Intel and AMD runners. Encode sRGB explicitly, never through a format conversion the driver chooses ([PR #125](https://github.com/ShyRed/CaelithasEngine/pull/125)).
 - **Point-placing shaders** (Scatter, Grass Field reads, anything a CPU twin checks) compile with `ShaderFloats.Precise`.
-- **Every indirect draw in the Views pass is counted** in the draw and triangle counts that the nightly asserts.
+- **Every indirect draw in the Views pass is counted** in the draw and triangle counts that the forest walk asserts on the local GPU (`LocalGpu`).
 - **`discard` only in cut-out or fade draws.** After N1a, shading draws test depth `EQUAL` and never discard.
 - **The Scene Target** keeps its FP16 cap, turns NaN into 0 before it can spread through history or bloom, and treats alpha as coverage.
 - **The depth target is D32S8.** The stencil carries Anime's line mask. A new target that needs depth shares it.

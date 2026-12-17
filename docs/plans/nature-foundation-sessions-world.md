@@ -29,7 +29,7 @@ The Tree Skeleton and colliders stay Gameplay Output with exact hashes. The skel
 
 - **Goal:** the sample's CPU Scatter gives each tree a light context from the stand's density around it, at most three contexts per species, and the forest takes N5's leaves and N7's species together.
 - **Scope:** `Procedural/Scatter` (the context class), the sample's forest Recipe. Docs: `procedural-content.md`, `sample-game.md`.
-- **Done when:** the maintainer approves the Edge and Interior sheets and a walk capture; the nightly's triangle and command counts hold or are re-budgeted with a reason.
+- **Done when:** the maintainer approves the Edge and Interior sheets and a walk capture; the forest walk's triangle and command counts (local GPU, `LocalGpu`) hold or are re-budgeted with a reason.
 - **Tests:** the CPU Scatter's golden hash; a property that context follows local density.
 - **Goldens:** scene goldens.
 - **Depends on:** N7b, N5d · **GPU:** C, plus one measuring run · **Effort:** 2 days.

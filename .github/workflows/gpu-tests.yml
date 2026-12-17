@@ -1,24 +1,11 @@
 # Gpu tests and Scripted Runs on Mesa lavapipe, sharded (docs/design/ci-pipeline.md, "Gpu tests and goldens").
-# Runs on pull requests that can change a picture, inside the nightly, and by hand to capture goldens:
+# ci.yml calls it on pull requests that can change a picture (the PR tier), the nightly calls it as a safety net, and a
+# person dispatches it to capture goldens. LocalGpu tests (whole-game Scripted Runs) never run here, only on real GPUs:
 #   gh workflow run gpu-tests.yml --ref <branch> -f classes="FoliageTests" -f capture=true
 #   gh run download <run> -n goldens -D .    # every new or changed golden, at its path in the repository
 name: GPU tests
 
 on:
-  pull_request:
-    paths:
-      - 'src/**'
-      - 'samples/**'
-      - 'tests/Common/**'
-      - 'tests/CaelithasEngine.Rendering.Tests/**'
-      - 'tests/CaelithasEngine.UI.Tests/**'
-      - 'tests/CaelithasEngine.Platform.Tests/**'
-      - 'tests/CaelithasKingdoms.Tests/**'
-      - 'Directory.Build.props'
-      - 'Directory.Packages.props'
-      - 'global.json'
-      - '.github/workflows/gpu-tests.yml'
-      - '!**/*.md'
   workflow_call:
     inputs:
       classes:
@@ -27,15 +14,12 @@ on:
       capture:
         type: boolean
         default: false
-      full:
-        type: boolean
-        default: false
   workflow_dispatch:
     inputs:
       classes:
         description: >-
           Test classes to run, by short name, space-separated, such as "FoliageTests MaterialTests" (one job, about
-          four minutes). Empty runs every Gpu test across the shards (about ten minutes).
+          four minutes). Empty runs every Gpu test across the shards (about seven minutes).
         type: string
         default: ''
       capture:
@@ -44,19 +28,13 @@ on:
           A capture run never verifies; verify with a run without it.
         type: boolean
         default: false
-      full:
-        description: >-
-          Also run the Gpu tests marked Slow, as the nightly does: M3's full-density forest Scripted Run, which can take
-          most of an hour on its own.
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 # Called from the nightly, github.workflow is the nightly's name, so this group never matches the nightly's own.
 concurrency:
-  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}-${{ inputs.classes }}-${{ inputs.capture }}-${{ inputs.full }}
+  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}-${{ inputs.classes }}-${{ inputs.capture }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -65,8 +43,8 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # The shards to run: every Gpu test split by namespace into jobs of about five to eight minutes, or one job for the
-  # classes asked for.
+  # The shards to run: every Gpu test but the LocalGpu ones, split by namespace and class into jobs of about four to six
+  # minutes, so the PR tier stays within 10 (docs/design/ci-pipeline.md). Or one job for the classes asked for.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -78,7 +56,7 @@ jobs:
           CLASSES: ${{ inputs.classes }}
         run: |
           if [ -z "$CLASSES" ]; then
-            echo 'shards=["views","exposures","rest","kingdoms"]' >> "$GITHUB_OUTPUT"
+            echo 'shards=["views","impostors","terrain","exposures","rest"]' >> "$GITHUB_OUTPUT"
           elif [[ "$CLASSES" =~ ^[A-Za-z0-9_\ ]+$ ]]; then
             echo 'shards=["selected"]' >> "$GITHUB_OUTPUT"
           else
@@ -96,8 +74,8 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     runs-on: ubuntu-latest
-    # A full run's kingdoms shard adds the forest's Scripted Run.
-    timeout-minutes: ${{ inputs.full && 90 || 30 }}
+    # A PR shard that hangs must not hold the gate long.
+    timeout-minutes: ${{ matrix.shard == 'selected' && 30 || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,18 +100,8 @@ jobs:
           echo "AVX-512: $(grep -m1 -o 'avx512[a-z0-9_]*' /proc/cpuinfo | sort -u | tr '\n' ' ' || true)"
       - run: dotnet restore --locked-mode
       - run: dotnet build --no-restore -c Release
-      # The dawn Scripted Run (DawnRunTests) plays the morning from the sample's cooked Pack in artifacts/packs. The LFS
-      # cache is ci.yml's lfs-assets job's, so it costs no extra download.
-      - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/lfs
-          key: lfs-${{ hashFiles('.lfs-assets-id') }}
-      - run: git lfs pull
-      - name: Cook the sample's Pack for the dawn Scripted Run
-        if: matrix.shard == 'kingdoms' || matrix.shard == 'selected'
-        run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --out artifacts/packs/caelithaskingdoms.cpack --no-cache
-      # Shards split by namespace; rest takes every Gpu test the others do not, in any project, so a new one always runs.
+      # Shards split by namespace and class; rest takes every Gpu test the others do not, in any project, so a new one
+      # always runs.
       # One project at a time: they share one Xvfb display with no window manager, where one project's windows mapping
       # over another's send it pointer crossings and motion, which end a Scripted Run's pointer and make its clicks miss.
       # The job fails when the TRX files count no Gpu test at all.
@@ -142,27 +110,19 @@ jobs:
           SHARD: ${{ matrix.shard }}
           CLASSES: ${{ inputs.classes }}
           CAELITHAS_GOLDENS_CAPTURE: ${{ inputs.capture && '1' || '' }}
-          FULL: ${{ inputs.full && '1' || '' }}
-          # One Asset Cache for the kingdoms runs in both dotnet test processes: the forest's Assets generate once.
-          CAELITHAS_TEST_ASSET_CACHE: artifacts/test-asset-cache
         run: |
           ns=CaelithasEngine.Rendering.Tests
           case "$SHARD" in
-            views)     args=(--project tests/$ns --filter-namespace $ns.Views) ;;
+            views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
+                             --filter-not-class $ns.Views.GpuScatterTests) ;;
+            impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-class $ns.Views.GpuScatterTests) ;;
+            terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-namespace $ns.Atmospheres) ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise --filter-namespace $ns.Materials) ;;
-            kingdoms)  args=(--project tests/CaelithasKingdoms.Tests) ;;
-            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise
-                             --filter-not-namespace $ns.Materials --filter-not-namespace CaelithasKingdoms.Tests) ;;
+            rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Atmospheres
+                             --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
-          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=Slow --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
-          # Slow Gpu tests run only in a full run, on their own with a longer hang limit: M3's full-density forest Scripted
-          # Run (DawnRunTests), which pull requests skip (docs/design/ci-pipeline.md, "Gpu tests and goldens"). The 60-minute
-          # limit is a generous first bound: tighten it to the nightly's recorded duration plus headroom.
-          if [ -n "$FULL" ] && { [ "$SHARD" = kingdoms ] || [ "$SHARD" = selected ]; }; then
-            [ "$SHARD" = kingdoms ] && args+=(--filter-class "*.DawnRunTests")
-            xvfb-run -a dotnet test --no-build -c Release ${RESULTS/15m/60m} --filter-trait Category=Slow --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
-          fi
+          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
           total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
           echo "Gpu tests run: ${total:-0}"
           [ "${total:-0}" -gt 0 ]
@@ -173,19 +133,26 @@ jobs:
             echo "Goldens captured or differing (gh run download ${{ github.run_id }} -n goldens -D .):" | tee -a "$GITHUB_STEP_SUMMARY"
             (cd artifacts/goldens && find . -name '*.png' | sort) | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Report the ten slowest tests
+        if: always()
+        shell: python3 {0}
+        run: |
+          import glob, xml.etree.ElementTree as ET
+          ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          rows = []
+          for path in glob.glob("artifacts/TestResults/*.trx"):
+              for result in ET.parse(path).getroot().iter(ns + "UnitTestResult"):
+                  h, m, s = result.get("duration", "0:0:0").split(":")
+                  rows.append((int(h) * 3600 + int(m) * 60 + float(s), result.get("outcome"), result.get("testName")))
+          for seconds, outcome, name in sorted(rows, reverse=True)[:10]:
+              print(f"{seconds:6.1f} s  {outcome:7}  {name}")
+          print(f"{len(rows)} tests, {sum(r[0] for r in rows) / 60:.1f} min in all")
       - name: Report the time to first present
         if: always()
         run: grep -ho "[^>]*first present after [0-9]* ms[^<]*" artifacts/TestResults/*.trx || true
       - name: Report the main menu Scripted Runs' durations
         if: always()
         run: grep -ho "[^>]*main menu Scripted Run by [A-Za-z]* took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the dawn Scripted Run's duration
-        if: always()
-        run: grep -ho "[^>]*dawn Scripted Run took [0-9.]* s[^<]*" artifacts/TestResults/*.trx || true
-      - name: Report the forest Scripted Run's duration and draw counts
-        if: always()
-        run: |
-          grep -hoE "[^>]*(forest Scripted Run took [0-9.]* s|Frame [0-9]: DrawCounts)[^<]*" artifacts/TestResults/*.trx || true
       - name: Report the noise parity probe and its timings
         if: always()
         run: |
@@ -200,11 +167,11 @@ jobs:
           path: artifacts/goldens/
           if-no-files-found: ignore
           retention-days: 14
-      # The sample's screenshots in each Skin and of the morning, for a person to look at, pass or fail.
-      - if: always() && (matrix.shard == 'kingdoms' || matrix.shard == 'selected')
+      # The sample's screenshots in each Skin, for a person to look at, pass or fail.
+      - if: always() && (matrix.shard == 'rest' || matrix.shard == 'selected')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kingdoms-screenshots
+          name: kingdoms-screenshots-${{ matrix.shard }}
           path: artifacts/screenshots/kingdoms/**
           if-no-files-found: ignore
           retention-days: 14

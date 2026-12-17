@@ -28,8 +28,8 @@ Status: **accepted**, N3a done · Session briefs N3a to N5d, the start of the co
 
 ### N3c. Renderer goldens on fixture content
 
-- **Goal:** renderer goldens draw fixture content (a fixed tree mesh and atlas under `tests/`, flat materials), so art changes stop moving them. Scene goldens of sample content compare by FLIP.
-- **Scope:** `tests/CaelithasEngine.Rendering.Tests` (`FoliageTests`, `ImpostorTests`, `GpuScatterTests`, `Goldens/`); `tests/CaelithasKingdoms.Tests` (the `morning-*` and slice 23's forest goldens); the golden comparer. Docs: `testing-and-ci.md`.
+- **Goal:** renderer goldens draw fixture content (a fixed tree mesh and atlas under `tests/`, flat materials), so art changes stop moving them. Scene goldens of sample content, single-Frame fixed scenes, compare by FLIP.
+- **Scope:** `tests/CaelithasEngine.Rendering.Tests` (`FoliageTests`, `ImpostorTests`, `GpuScatterTests`, `Goldens/`); the golden comparer (the walks' `morning-*` and forest goldens are already retired with the CI tiers). Docs: `testing-and-ci.md`.
 - **Research first:** none.
 - **Done when:** a Generator's Look Revision bump moves no renderer golden.
 - **Tests:** existing golden tests, re-pointed.

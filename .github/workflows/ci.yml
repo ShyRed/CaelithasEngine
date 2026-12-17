@@ -1,4 +1,5 @@
-# Pull requests and main: fast feedback (docs/design/ci-pipeline.md, "CI and CD").
+# Pull requests and main: the PR tier, all a merge waits for, in 10 minutes or less (docs/design/ci-pipeline.md, "CI
+# tiers").
 name: CI
 
 on:
@@ -34,6 +35,9 @@ jobs:
     # which rejects this repository's 64-character SHA-256 commit ids. On pull requests it asks the GitHub API instead.
     outputs:
       code: ${{ github.event_name == 'pull_request' && steps.filter.outputs.code || 'true' }}
+      # Pull requests that can change a picture run the PR tier's Gpu tests; merge groups always do, pushes to main never
+      # (the nightly runs them all there).
+      gpu: ${{ github.event_name == 'pull_request' && steps.gpu.outputs.gpu || github.event_name == 'merge_group' && 'true' || 'false' }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -60,6 +64,16 @@ jobs:
               # The native block encoders and the binaries built from them.
               - 'src/CaelithasEngine.Procedural/native/**'
               - 'src/CaelithasEngine.Procedural/runtimes/**'
+      # A file counts when it matches every pattern: inside a path below, and not Markdown.
+      - id: gpu
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            gpu:
+              - '{src/**,samples/**,tests/Common/**,tests/CaelithasEngine.Rendering.Tests/**,tests/CaelithasEngine.UI.Tests/**,tests/CaelithasEngine.Platform.Tests/**,tests/CaelithasKingdoms.Tests/**,Directory.Build.props,Directory.Packages.props,global.json,.github/workflows/ci.yml,.github/workflows/gpu-tests.yml}'
+              - '!**/*.md'
 
   build-test:
     needs: changes
@@ -128,14 +142,24 @@ jobs:
       - if: needs.changes.outputs.code == 'true'
         run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs
 
-  # The only required status check: passes when build-test passed or was skipped by the path filter.
+  # The PR tier's Gpu tests on lavapipe under validation: fixed scenes over a few Frames, sharded. Whole-game walks
+  # (LocalGpu) run on real GPUs only; goldens are captured by dispatching gpu-tests.yml (docs/design/ci-pipeline.md).
+  gpu:
+    needs: changes
+    if: needs.changes.outputs.gpu == 'true'
+    uses: ./.github/workflows/gpu-tests.yml
+    permissions:
+      contents: read
+
+  # The only required status check: passes when build-test and gpu passed or were skipped by the path filter.
   ci-gate:
     if: always()
-    needs: [changes, build-test, lfs-assets]
+    needs: [changes, build-test, lfs-assets, gpu]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: |
           if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
           if [ "${{ needs.lfs-assets.result }}" != "success" ]; then exit 1; fi
-          case "${{ needs.build-test.result }}" in success|skipped) exit 0 ;; *) exit 1 ;; esac
+          case "${{ needs.build-test.result }}" in success|skipped) ;; *) exit 1 ;; esac
+          case "${{ needs.gpu.result }}" in success|skipped) exit 0 ;; *) exit 1 ;; esac
