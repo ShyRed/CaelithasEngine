@@ -28,3 +28,19 @@ What the rendering core sessions of the [nature foundation](nature-foundation.md
 **Follow-ups:**
 - **Fade bands shade twice** where two Detail Levels' triangles coincide: both pass `EQUAL` in shading. For N2b, which reworks the fades' dither ([depth-prepass.md](../design/depth-prepass.md#known-limits)).
 - **Reroll the MSAA mask:** so that a few units in the last place of depth do not move it, roll it from the pixel and the instance instead. Its own golden change.
+
+## N1c. Motion vectors
+
+**Result:** Built ([depth-prepass.md](../design/depth-prepass.md#motion); research [nature-motion-vectors.md](../research/nature-motion-vectors.md)). The pre-pass writes a third target, motion in `R16G16_SFLOAT`: the surface's place on the last Frame's screen less its place on this one, in View widths and heights. Every vertex path places each vertex again through its own placing function with the last Frame's camera, group transforms, wind clock and terrain eye; an Impostor's pixel moves as the surface its frames' depth puts on the ray. No measured runs (GPU class –); each pre-pass vertex that moved is now placed twice.
+
+**Tested** (`MotionTests`, RTX 5090 and lavapipe): a still scene of every path (a MeshInstance, a swaying tree, its Impostor, terrain, Anime's hulls under 4x MSAA) holds motion +0 or −0 in every pixel over three Seeds and three stops, and a still Frame allocates nothing. Against a CPU twin of the vertex shaders, rasterised at the pixel centres, a moving camera and cube, a swaying tree and morphing terrain Nodes match within the half-float's rounding, the floats' placement and Vulkan's guaranteed 4 sub-pixel bits: at worst 0.34, 0.08 and 0.57 of that bound over 1,577, 1,714 and 11,239 pixels. 1,035 terrain pixels differ from a twin that keeps this Frame's morph by more than the bound, so the morph is checked.
+
+**Changed from the plan:**
+- **Exact 0 by input, not by arithmetic.** The 5090 compiles the `Invariant` position and the second placement differently, so equal inputs left 1 to 2 half steps in about 600 swaying, 4,000 terrain and 100 other pixels of a still scene. A vertex whose camera, group transform, and for a swaying one wind and clock, are the same bits as the last Frame's now takes this Frame's position as the last, which also skips the second placement where nothing moved.
+- **Centroid interpolation** of both clip positions: at a 4x MSAA edge the pixel's centre lies outside the triangle, where they extrapolated towards w = 0 and one sample clamped at 64 widths.
+- **Motion resolves by average under MSAA:** Vulkan has no sample-0 resolve for a float target. TAA turns MSAA off.
+
+**Follow-ups:**
+- **Measure the second placement** in N2a's or N4a's walk: the pre-pass's vertex work doubles while the camera moves.
+- **Cuts and pops have motion of their own:** a View keeps its last pose by index, and a Detail Level or Node change is placed by the last pose ([depth-prepass.md](../design/depth-prepass.md#known-limits)). N2a resets history on cuts.
+
