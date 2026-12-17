@@ -178,9 +178,10 @@ public sealed class SurfaceGrass
         Across(ground, centre, output);
         Terrain(ground, centre, output);
 
-        // How far past a footprint the field stays bare, so a bilinear read anywhere inside it is 0: two mean texels,
-        // more than any texel's diagonal, the same on every Node so neighbours agree at the rim.
-        var pad = (float)(Math.PI * scatter.Radius / (1L << scatter.Level) / (Side - 1));
+        // How far past a footprint the field stays bare, so a bilinear read anywhere inside it is 0: the longest texel
+        // diagonal anywhere on the Surface (the lattice's largest stretch, across a cell skewed to 60 degrees at a cube
+        // corner), the same on every Node so neighbours agree at the rim. About 0.57 m on Earth.
+        var pad = (float)(Math.Sqrt(3) * CubeSphere.FaceStretch * scatter.Radius / (1L << scatter.Level) / (Side - 1));
         NoisePoints(centre, output);
 
         output.Light.AsSpan().Fill(1);

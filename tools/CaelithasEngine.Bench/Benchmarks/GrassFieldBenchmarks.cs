@@ -31,7 +31,7 @@ internal sealed class GrassFieldNode(bool place) : Benchmark
         _grass = new GrassFieldGenerator().Generate(new GrassFieldRecipe
         {
             Seed = Seed.From(7),
-            Layers = [new(Footprint: 0.9f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+            Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 3.5f, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
         }, new GenContext(new GenScratch(0)));
         _scatter = forest.WithMargin(_grass.MarginFor(forest));
         _field = new GrassField();

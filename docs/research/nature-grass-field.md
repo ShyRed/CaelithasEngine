@@ -147,9 +147,9 @@ What N6a built (`SurfaceGrass`, [procedural-content.md](../design/procedural-con
 | --- | --- | --- |
 | Texels | 4 per quad, 257 per side, 0.3 m on Earth | Ghost's 0.39 m [S] |
 | Light | Density `((L − 0.03) / 0.67)^0.6`: 0.81 at 50 %, 0.44 at 20 %, 0.26 at 10 %, 0 at 3 % | Section 2's table |
-| Crowns | Each stops its opacity (0.9 broadleaf) inside its radius, fading over 1.5 m; overlaps multiply; distances seen from above the tree | 5 to 10 % under closed beech |
+| Crowns | Each stops its opacity (0.65 broadleaf: the sky still reaches under one; three overlapping leave 5 %) inside its radius, fading over 1.5 m; overlaps multiply; distances seen from above the tree | 5 to 10 % under closed beech |
 | Sun offset | None, so the field needs no body axis or season; a Look Revision can add one | Section 2 |
-| Footprints | Bare inside the footprint plus two mean texels (more than a diagonal), back to full over the fade | Section 3 |
+| Footprints | Bare inside the footprint plus the longest texel diagonal (0.57 m on Earth), back to full over the fade: trunks 0.3 m and 0.5 m, rocks their radius and 0.4 m, near the photographs' rings | Section 3, Reference Set |
 | Edge | From the crowns: open past the last rim, forest-floor density under closed canopy | Section 4 |
 | Moisture | 30 m noise as a rank plus 5 × the height's Laplacian; dry ground keeps 0.8 of the cover | Section 5 |
 | Kinds | Meadow 0.55 m, wet 0.75 m, dry 0.38 m, woodland 0.3 m, by light and moisture niches | Sections 1, 5, 7 |

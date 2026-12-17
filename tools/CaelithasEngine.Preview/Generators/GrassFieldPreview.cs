@@ -21,7 +21,7 @@ internal sealed record GrassFieldFile(
     float? DriftScale = null);
 
 /// <summary>
-/// <see cref="GrassFieldGenerator"/>: one Node's Grass Field seen from above, 77 m across on a small hilly body, among
+/// <see cref="GrassFieldGenerator"/>: one Node's Grass Field seen from above, 77 m across at 0.6 m a pixel on a small hilly body, among
 /// trees 4 m apart, bushes and rocks. Soil shows through as the density falls, the grass is tinted by its kinds (meadow
 /// green, wet blue-green, dry straw, woodland dark green) and lightened by its height, and flowers are drawn in their
 /// kinds' colours: yellow, white and violet. Each Seed picks the Scatter, the field's noise and the Node.
@@ -84,8 +84,11 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
             var field = new GrassField();
             grass.Build(ground, placed, field);
 
+            // Every texel counts in the metrics; the picture averages 2 × 2 texels, 0.6 m a pixel, and the sheet
+            // doubles it back, which keeps the sheet's PNG small.
             const int Size = GrassField.Side - 1;
-            var image = new RgbaImage(Size, Size);
+            const int Half = Size / 2;
+            var image = new RgbaImage(Half, Half);
             double cover = 0, flowers = 0;
             var bare = 0;
             var drifts = 0;
@@ -98,7 +101,23 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
                     flowers += texel.Flowers;
                     bare += texel.DensityByte == 0 ? 1 : 0;
                     drifts += texel.Flowers > 0.5f * recipe.DriftFlowers ? 1 : 0;
-                    image.Set(i, Size - 1 - j, Colour(texel));
+                }
+            }
+
+            for (var y = 0; y < Half; y++)
+            {
+                for (var x = 0; x < Half; x++)
+                {
+                    int r = 0, g = 0, b = 0;
+                    for (var k = 0; k < 4; k++)
+                    {
+                        var c = Colour(field[(2 * x) + (k & 1), (2 * y) + (k >> 1)]);
+                        r += c.R;
+                        g += c.G;
+                        b += c.B;
+                    }
+
+                    image.Set(x, Half - 1 - y, new Rgba((byte)((r + 2) / 4), (byte)((g + 2) / 4), (byte)((b + 2) / 4)));
                 }
             }
 
@@ -122,7 +141,7 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
             var recipe = new GrassFieldRecipe
             {
                 Seed = Seed.From(seed),
-                Layers = [new(Footprint: 0.9f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+                Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 3.5f, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
             };
             return recipe with
             {

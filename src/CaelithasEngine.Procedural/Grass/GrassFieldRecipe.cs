@@ -52,12 +52,12 @@ public readonly record struct GrassKind(float Height)
 /// the litter at its base, or a rock.</param>
 /// <param name="Fade">The metres past <paramref name="Footprint"/> over which the grass comes back to full, from 0.</param>
 /// <param name="Crown">The radius in metres of the crown seen from above, from 0; 0 for a layer that casts no shade.</param>
-/// <param name="Opacity">The share of daylight one crown stops at its middle, from 0 to 1: about 0.9 for a broadleaf
-/// tree, whose closed canopy lets 5 to 10 % through.</param>
+/// <param name="Opacity">The share of daylight one crown stops at its middle, from 0 to 1: about 0.65 for a broadleaf
+/// tree, which alone leaves the sky around it, while three overlapping let 5 % through, as a closed beech canopy does.</param>
 /// <example>
 /// <code>
-/// var trees = new GrassFieldLayer(Footprint: 0.8f, Fade: 1, Crown: 4, Opacity: 0.9f);
-/// var rocks = new GrassFieldLayer(Footprint: 0.6f, Fade: 0.6f, Crown: 0, Opacity: 0);
+/// var trees = new GrassFieldLayer(Footprint: 0.4f, Fade: 0.6f, Crown: 4, Opacity: 0.65f);
+/// var rocks = new GrassFieldLayer(Footprint: 0.6f, Fade: 0.4f, Crown: 0, Opacity: 0);
 /// </code>
 /// </example>
 [VisualOutput]
@@ -89,7 +89,7 @@ public readonly record struct GrassFieldLayer(float Footprint, float Fade, float
 /// var field = new GrassFieldRecipe
 /// {
 ///     Seed = Seed.From(3),
-///     Layers = [new GrassFieldLayer(0.8f, 1, 4, 0.9f), default, new GrassFieldLayer(0.6f, 0.6f, 0, 0)],
+///     Layers = [new GrassFieldLayer(0.4f, 0.6f, 4, 0.65f), default, new GrassFieldLayer(0.6f, 0.4f, 0, 0)],
 /// };
 /// SurfaceGrass grass = new GrassFieldGenerator().Generate(field, context);
 /// </code>
