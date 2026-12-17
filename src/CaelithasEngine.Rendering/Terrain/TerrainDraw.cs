@@ -62,6 +62,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     private NodeRecord[] _records = new NodeRecord[256];
     private Batch[] _batches = new Batch[8];
+    private TerrainMotion[] _motion = new TerrainMotion[8];
+    private long _frame;
     private int _recordCount;
 
     // The sun's casters: each terrain's resident Nodes the first View selected, in view or not, with their bounds in
@@ -206,9 +208,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // Before the Frame acquires its image: streams every terrain and works out each View's drawn Nodes. frame: the
-    // Views pass's Frame count, which the material table keys its once-per-Frame updates by.
+    // Views pass's Frame count, which the material table keys its once-per-Frame updates by. Per View, whether it has a
+    // last Frame and its camera then (ViewPass.Follows), for the terrain's motion.
     [HotPath]
-    public void Prepare(int2 target, long frame)
+    public void Prepare(int2 target, long frame, ReadOnlySpan<bool> follows, ReadOnlySpan<CameraView> lastCameras)
     {
         var terrains = _content.Terrains;
         var views = _content.Views;
@@ -218,6 +221,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _shadowCount = 0;
         _shadowStamp = terrains.Count;
         _batchCount = views.Count * terrains.Count;
+        _frame = frame;
         if (_batches.Length < _batchCount)
         {
             GrowBatches(_batchCount);
@@ -249,9 +253,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var index = (v * terrains.Count) + t;
                 ref var batch = ref _batches[index];
                 batch = default;
+                _motion[index] = default;
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target, textured, layers, index, (uint)(((v * _words) + _wordBase[t]) * 32));
+                    batch = Prepare(terrain, views[v], target, textured, layers, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
                 }
             }
 
@@ -505,7 +510,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
     // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, int batch, uint firstBit)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, int batch, uint firstBit, bool follows, in CameraView last)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -547,7 +552,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = RecordOf(node, detail, surface, layers);
+            _records[_recordCount++] = RecordOf(node, detail, surface, layers, batch % _terrains);
         }
 
         // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
@@ -565,7 +570,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var id = node.Node;
                 _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
                 _casterBounds[_casterCount] = node.Bounds;
-                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers);
+                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers, batch % _terrains);
             }
         }
 
@@ -574,6 +579,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
+        _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         return new Batch(
             new DrawConstants
             {
@@ -596,15 +602,56 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             terrain);
     }
 
-    // A Node's record: its morph range at this View's detail, its slot and edges, and its terrain's layers' material rows.
-    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers)
+    // Every terrain's last Frame in every View, View by View, which the Views' constants name (terrain.slang's
+    // TerrainMotion); a terrain not drawn in a View has none.
+    internal ReadOnlySpan<TerrainMotion> Motion => _motion.AsSpan(0, _batchCount);
+
+    // The terrains Prepare drew for, which every View has a TerrainMotion each of.
+    internal int TerrainCount => _terrains;
+
+    // A terrain's last Frame in View v: its turn into the camera frame's axes then, and the eye's move since, in body
+    // axes. In a View with no last Frame, this Frame's turn and no move; new to a View that has one, as the last camera
+    // saw it, standing still. This Frame's then become the last.
+    [HotPath]
+    private TerrainMotion MotionOf(TerrainInstance terrain, int v, in CameraRelative axes, double3 eye, bool follows, in CameraView camera)
+    {
+        ref var seen = ref terrain.Seen;
+        if (seen.Length <= v)
+        {
+            // Made for four Views; grows only past them.
+            Array.Resize(ref seen, Math.Max(v + 1, _content.Views.Count));
+        }
+
+        ref var last = ref seen[v];
+        var now = new SeenEye(_frame, eye, axes.Row0, axes.Row1, axes.Row2);
+        var before = now;
+        if (follows && last.Frame == _frame - 1)
+        {
+            before = last;
+        }
+        else if (follows)
+        {
+            var centre = terrain.Centre;
+            var toCamera = _content.ToCamera(centre.Frame, camera.Frame);
+            var lastAxes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
+            before = new SeenEye(_frame - 1, toCamera.Inverse().Apply(camera.Origin) - centre.Offset, lastAxes.Row0, lastAxes.Row1, lastAxes.Row2);
+        }
+
+        last = now;
+        var shift = eye - before.Eye;
+        return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));
+    }
+
+    // A Node's record: its morph range at this View's detail, its slot and edges, its terrain's index among the Views'
+    // (its TerrainMotion), and its terrain's layers' material rows.
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, int terrain)
     {
         var level = node.Node.Level;
         var range = TerrainMorph.Range(detail, surface, level);
         return new NodeRecord
         {
             // The Skirt hangs one vertex spacing down, whatever the level's error.
-            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), 0),
+            Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), terrain),
             Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
             Layers = layers,
         };
@@ -656,7 +703,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         static bool Resident(MaterialTexture slot) => !slot.Exists || slot.Current is { IsResident: true };
     }
 
-    private void GrowBatches(int batches) => _batches = new Batch[batches * 2];
+    private void GrowBatches(int batches)
+    {
+        _batches = new Batch[batches * 2];
+        _motion = new TerrainMotion[batches * 2];
+    }
 
     private void GrowSources(int terrains)
     {
@@ -795,7 +846,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Front = ViewPass.StencilWrite(ground: true),
                 Back = ViewPass.StencilWrite(ground: true),
             };
-            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[ThinGBuffer.Targets];
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = prepass
@@ -803,15 +854,17 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
             blendAttachments[1] = blendAttachments[0];
-            var colorCount = prepass ? 2 : 1;
+            blendAttachments[2] = blendAttachments[0];
+            var colorCount = prepass ? ThinGBuffer.Targets : 1;
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[2];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
-            var colorFormats = stackalloc VkFormat[2];
+            var colorFormats = stackalloc VkFormat[ThinGBuffer.Targets];
             colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
             colorFormats[1] = ThinGBuffer.MaterialFormat;
+            colorFormats[2] = ThinGBuffer.MotionFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
                 ColorAttachmentCount = colorCount,
@@ -906,3 +959,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public long Bytes { get; } = bytes;
     }
 }
+
+// terrain.slang's TerrainMotion, 48 bytes: one terrain's last Frame in one View. xyz of each row: the turn from body
+// axes into the camera frame's axes then; w of the three: this Frame's eye less the last's, in body axes, metres.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct TerrainMotion(float4 Row0, float4 Row1, float4 Row2);
+
+// Where a View's eye stood over a terrain in a Frame, and the terrain's turn into its camera frame's axes then
+// (TerrainDraw.MotionOf).
+internal readonly record struct SeenEye(long Frame, double3 Eye, float3 Row0, float3 Row1, float3 Row2);

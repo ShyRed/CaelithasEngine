@@ -23,7 +23,8 @@ extern struct ShadingModel : IShadingModel;
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
 struct NodeRecord
 {
-    float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth
+    float4 morph;        // x: where the morph starts, metres; y: where it ends; z: skirt depth; w: its terrain's index
+                         // among the View's, a whole number, which names its TerrainMotion
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
 };
@@ -53,6 +54,16 @@ struct TileSample
     uint2* poolLow;      // its fractions, by the same index
     NodeRecord* nodes;   // this View's drawn Nodes, by instance
     ViewConstants* view;
+};
+
+// One terrain's last Frame in one View (TerrainDraw.MotionOf), which the pre-pass places every vertex with again for
+// its motion: xyz of each row, the last Frame's turn from body axes into its camera frame's axes, as model0 to model2;
+// w of the three, how far the eye moved since then, this Frame's eye less the last's, in body axes, metres.
+struct TerrainMotion
+{
+    float4 row0;
+    float4 row1;
+    float4 row2;
 };
 
 static const uint Samples = 65;      // SurfaceChunk.Samples
@@ -144,7 +155,25 @@ bool before(float3 x, float3 y)
 // give it the same bits, which depth EQUAL needs; each passes on only what its fragment shader reads.
 TerrainOut placedTerrain(uint vertex, uint instance)
 {
+    return placedTerrainWith(vertex, instance, false);
+}
+
+// last: placed as the last Frame placed it, for the pre-pass's motion. The samples are where the last Frame's eye saw
+// them, the eye's move added to each, so the morph takes the distance the last Frame's took; then the last Frame's turn
+// into the camera frame's axes and its camera's view. Where nothing moved, the same bits as this Frame's.
+TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
+{
     NodeRecord node = nodes[instance];
+    TerrainMotion motion = {};
+    if (last)
+    {
+        uint at = uint(node.morph.w) * 3u;
+        motion.row0 = view->terrainMotion[at];
+        motion.row1 = view->terrainMotion[at + 1u];
+        motion.row2 = view->terrainMotion[at + 2u];
+    }
+
+    float3 shift = float3(motion.row0.w, motion.row1.w, motion.row2.w);
     uint tile = node.info.x * Stride * Stride;
 
     bool skirt = vertex >= GridVertices;
@@ -166,6 +195,10 @@ TerrainOut placedTerrain(uint vertex, uint instance)
 
     TileSample own = sampleAt(tile, i, j);
     float3 v = relativeOf(own);
+    if (last)
+    {
+        v += shift;
+    }
 
     // The morph factor by the unmorphed vertex's distance, then the edge rules: odd vertices facing a coarser Node
     // snap fully, those facing finer Nodes stay (TerrainMorph.EdgeFactor).
@@ -182,6 +215,12 @@ TerrainOut placedTerrain(uint vertex, uint instance)
     TileSample b = sampleAt(tile, i + di, j + dj);
     float3 ra = relativeOf(a);
     float3 rb = relativeOf(b);
+    if (last)
+    {
+        ra += shift;
+        rb += shift;
+    }
+
     float3 first = before(rb, ra) ? rb : ra;
     float3 second = before(rb, ra) ? ra : rb;
     float3 middle = (first + second) * 0.5;
@@ -201,11 +240,22 @@ TerrainOut placedTerrain(uint vertex, uint instance)
 
     // A cascade's origin moves the point from the camera to the cascade's centre after the morph, which the camera's
     // distance set.
-    float3 relative = turned(p) + view->origin.xyz;
-    float3 viewPosition = toView(relative);
-
+    float3 relative;
+    float3 viewPosition;
     TerrainOut output;
-    output.position = clipOf(viewPosition);
+    if (last)
+    {
+        relative = float3(dot(motion.row0.xyz, p), dot(motion.row1.xyz, p), dot(motion.row2.xyz, p)) + view->origin.xyz;
+        viewPosition = toViewOf(poseBefore(view), relative);
+        output.position = clipWith(view->previousProjection, view->depth, viewPosition);
+    }
+    else
+    {
+        relative = turned(p) + view->origin.xyz;
+        viewPosition = toView(relative);
+        output.position = clipOf(viewPosition);
+    }
+
     output.viewPosition = viewPosition;
     output.normal = toView(turned(normal));
     output.relative = p;
@@ -246,7 +296,8 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     return o;
 }
 
-// What the pre-pass reads: the normal, and for the textured ground its layers' rules.
+// What the pre-pass reads: the normal, its clip position's x, y and w in this Frame and the last for its motion (at the
+// centroid, as mesh.slang's), and for the textured ground its layers' rules.
 struct GroundOut
 {
     float4 position : SV_Position;
@@ -254,7 +305,23 @@ struct GroundOut
     float height : HEIGHT;
     float slope : SLOPE;
     nointerpolation uint4 layers : LAYERS;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
 };
+
+// A Node's vertex in the last Frame: this Frame's where the camera, the eye and the body's turn are the same bits as
+// then (sameBits), so a still pixel's motion is exactly 0; otherwise placed again as the last Frame placed it.
+float3 terrainBefore(uint vertex, uint instance, float4 now)
+{
+    uint at = uint(nodes[instance].morph.w) * 3u;
+    float4 row0 = view->terrainMotion[at];
+    float4 row1 = view->terrainMotion[at + 1u];
+    float4 row2 = view->terrainMotion[at + 2u];
+    bool still = poseStill(view, false) && sameBits(float4(row0.xyz, 0.0), float4(model0.xyz, 0.0))
+        && sameBits(float4(row1.xyz, 0.0), float4(model1.xyz, 0.0)) && sameBits(float4(row2.xyz, 0.0), float4(model2.xyz, 0.0))
+        && all(asuint(float3(row0.w, row1.w, row2.w)) == 0u);
+    return still ? now.xyw : placedTerrainWith(vertex, instance, true).position.xyw;
+}
 
 [shader("vertex")]
 GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
@@ -266,6 +333,8 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     o.height = p.height;
     o.slope = p.slope;
     o.layers = p.layers;
+    o.now = p.position.xyw;
+    o.before = terrainBefore(vertex, instance, p.position);
     return o;
 }
 
@@ -273,6 +342,8 @@ struct PlainOut
 {
     float4 position : SV_Position;
     float3 normal : NORMAL;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
 };
 
 [shader("vertex")]
@@ -282,6 +353,8 @@ PlainOut standInPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_Inst
     PlainOut o;
     o.position = p.position;
     o.normal = p.normal;
+    o.now = p.position.xyw;
+    o.before = terrainBefore(vertex, instance, p.position);
     return o;
 }
 
@@ -353,7 +426,7 @@ uint groundByte()
 [shader("fragment")]
 PrepassOut standInPrepass(PlainOut input)
 {
-    return prepassOf(normalize(input.normal), 1.0, groundByte());
+    return prepassOf(normalize(input.normal), 1.0, groundByte(), motionOf(input.now, input.before));
 }
 
 // A layer's colour is tinted to break up the repeat: the same texture turned a quarter and MacroRepeats times larger,
@@ -653,7 +726,7 @@ PrepassOut texturedPrepass(GroundOut input)
         roughness += materialAt(rowOf(input.layers, i)).roughness * weightOf(rules, i);
     }
 
-    return prepassOf(normalize(input.normal), roughness, groundByte());
+    return prepassOf(normalize(input.normal), roughness, groundByte(), motionOf(input.now, input.before));
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.

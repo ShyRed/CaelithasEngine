@@ -158,6 +158,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 - Barrier bugs: barriers come only from declarations; CI runs sync validation.
 - Bindless slots reused too early: free after 3 frames.
 - Hi-Z from alpha-tested or animated depth occludes falsely: foliage is culled and drawn after the pyramid is finished and never feeds it.
+- A path that skips the pre-pass breaks TAA and GTAO: **every vertex path writes motion and normals**, placing each vertex again by the last Frame's pose through its own placing function ([depth-prepass.md](depth-prepass.md#motion)). M4's skinned bodies keep last Frame's bones, Vehicles their last transform.
 - POM breaks shadows and decals: undisplaced surface for both.
 - Dither fade with TAA or MSAA: one blue-noise source and jitter sequence for all.
 - Foreign pipeline cache crashes some drivers: validate header and SHA first.

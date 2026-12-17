@@ -31,6 +31,8 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 - **Stiffness:** `Mesh.WindStiffness` (a Recipe's, through `Renderer.CreateMesh(TreeBundle, ...)`) divides the response: 1 by default, 1.5 for the sample's bushes, and 0 means still.
 - **Phase:** each instance's is a hash of its position's bits, which a Scatter instance keeps wherever the camera is, plus its pool slot's, which tells MeshInstances apart.
 
+**Motion:** the pre-pass sways each vertex again at the last Frame's clock and wind, and with the last camera's distance in the calm, so TAA sees the leaves where they were ([depth-prepass.md](depth-prepass.md#motion)). A held clock (`ViewPass.WindSeconds`) has none.
+
 `FoliageWind` mirrors the shader's maths, and two CsCheck properties on it are the slice's bars. No vertex moves further than `windMargin`, the amount the cull grows the mesh's sphere by. A vertex moves no faster than its fastest wave allows, across the clock's wrap too.
 
 Normals do not turn with the bend. At these angles the lighting change is below what the cards' own noise shows.

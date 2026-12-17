@@ -563,6 +563,9 @@ public sealed class MeshInstance
     // one, at the group's origin, so its transform keeps the precision of a lone draw.
     internal long Slot = -1;
     internal InstanceRecord Written;
+
+    // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
+    internal SeenGroup[] Seen = new SeenGroup[4];
 }
 
 // A Cooked Mesh's materials as the file holds them, read on a Streaming worker: per Submesh its material, or -1 for

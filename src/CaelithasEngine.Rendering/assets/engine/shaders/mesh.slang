@@ -1,7 +1,7 @@
 // The Views pass (CaelithasEngine.Rendering.Views.ViewPass): the instances the cull left, drawn camera-relative with
-// reversed-Z, infinite-far depth, first into the depth pre-pass's thin G-buffer, where cut-outs and fades discard, then
-// shaded into the Scene Target with depth EQUAL and a Shading Preset's model, with the Anime preset's outlines, then the
-// sky fill where nothing was drawn. CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement,
+// reversed-Z, infinite-far depth, first into the depth pre-pass's thin G-buffer and motion, where cut-outs and fades
+// discard, then shaded into the Scene Target with depth EQUAL and a Shading Preset's model, with the Anime preset's
+// outlines, then the sky fill where nothing was drawn. CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement,
 // Brdf of Photoreal's shading; docs/design/views-and-depth.md, materials.md and shading-presets.md give the reasons.
 
 #include "instances.slang"
@@ -84,7 +84,9 @@ struct MeshOut
     float3 sway : SWAY;
 };
 
-// What a cut-out's pre-pass reads: its coverage, by parallax on a Static mesh, and its fade.
+// What a cut-out's pre-pass reads: its coverage, by parallax on a Static mesh, its fade, and as every pre-pass its
+// clip position's x, y and w in this Frame and the last, for its motion: at the centroid, as at a multisampled edge
+// the pixel's centre lies outside the triangle, where the two extrapolate towards w = 0.
 struct CutoutOut
 {
     float4 position : SV_Position;
@@ -95,14 +97,19 @@ struct CutoutOut
     float4 color : COLOR;
     nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
 };
 
-// What a solid surface's or a hull's pre-pass reads: its normal and material, and inside a Detail Level fade its fade.
+// What a solid surface's or a hull's pre-pass reads: its normal, material and motion, and inside a Detail Level fade
+// its fade.
 struct SolidOut
 {
     float4 position : SV_Position;
     float3 normal : NORMAL;
     nointerpolation uint material : MATERIAL;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
 };
 
 struct FadedOut
@@ -111,6 +118,8 @@ struct FadedOut
     float3 normal : NORMAL;
     nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
+    centroid float3 now : NOW;
+    centroid float3 before : BEFORE;
 };
 
 // What a hull's shading and a cut-out shadow caster read: its base colour and coverage.
@@ -122,16 +131,6 @@ struct ColourOut
     nointerpolation uint material : MATERIAL;
 };
 
-float4 clipOf(float3 p)
-{
-    return clipFor(view, p);
-}
-
-float3 toView(float3 p)
-{
-    return float3(dot(view->view0.xyz, p), dot(view->view1.xyz, p), dot(view->view2.xyz, p));
-}
-
 // PackedVertex's octahedral pair back to a unit vector.
 float3 octahedral(uint packed)
 {
@@ -142,12 +141,13 @@ float3 octahedral(uint packed)
     return normalize(v);
 }
 
-// A Foliage vertex moved by the View's Wind (wind.slang), in the mesh's axes: the wind turned from the frame's axes into
+// A Foliage vertex moved by the pose's Wind (wind.slang), in the mesh's axes: the wind turned from the frame's axes into
 // the instance's, its phase a hash of the instance, and its strength calmed to none as the instance shrinks on the
-// camera's screen towards its Impostor's switch, so the still Impostor takes over from a still mesh.
-float3 swayed(float3 local, float3 normal, float4 word, Instance instance, GroupView group, float4 q, float3 placed, uint slot)
+// camera's screen towards its Impostor's switch, so the still Impostor takes over from a still mesh. The last Frame's
+// pose gives where the wind had it then: its clock, its wind and its camera's distance.
+float3 swayed(float3 local, float3 normal, float4 word, Instance instance, GroupView group, float4 q, float3 placed, uint slot, Pose pose)
 {
-    float3 wind = view->wind.xyz;
+    float3 wind = pose.wind.xyz;
     if (dot(wind, wind) <= 0.0)
     {
         return local;
@@ -171,15 +171,15 @@ float3 swayed(float3 local, float3 normal, float4 word, Instance instance, Group
         // pick): full wind from twice the Impostor's switch, none from the top of the fade band into it.
         float3 centre = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
         precise float3 relative = (((group.high.xyz + placed) + centre) + group.low.xyz) - view->origin.xyz;
-        float onScreen = view->windTime.y * mesh.sphere.w * instance.scale * group.row0.w / max(length(relative), 1e-3);
+        float onScreen = pose.windTime.y * mesh.sphere.w * instance.scale * group.row0.w / max(length(relative), 1e-3);
         calm = saturate(((onScreen / mesh.switchHeight[levels - 1]) - (1.0 + FadeBand)) / (1.0 - FadeBand));
     }
 
     WindDrive d;
     d.direction = across > 0.0 ? float3(inMesh.x, 0.0, inMesh.z) / across : float3(0.0);
     d.strength = length(wind) * (across / max(length(inMesh), 1e-12)) * calm;
-    d.gusts = view->wind.w;
-    d.time = view->windTime.x;
+    d.gusts = pose.wind.w;
+    d.time = pose.windTime.x;
     d.phase = windPhase(instance, slot);
     d.response = mesh.wind.x;
     d.height = mesh.wind.y;
@@ -197,11 +197,19 @@ float windPhase(Instance instance, uint slot)
     return frac(scatterRoll(instance) + (float(h >> 8) * (1.0 / 16777216.0)));
 }
 
+// A vertex placed by this Frame's pose (placedWith).
 Placed placedVertex(MeshIn input, uint drawn, uint draw)
+{
+    return placedWith(input, drawn, draw, poseNow(view, groups));
+}
+
+// A vertex placed by a pose: the shading draws and the pre-pass place it by this Frame's, the pre-pass again by the
+// last Frame's for its motion. Only the pose differs, so a vertex nothing moved gets the same bits from both.
+Placed placedWith(MeshIn input, uint drawn, uint draw, Pose pose)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
-    GroupView group = groups[entry.group & IndexMask];
+    GroupView group = pose.groups[entry.group & IndexMask];
     float4 q = unpackRotation(instance.rotation);
     float3 placed = turn(group, instance.position);
     float3 local = input.position;
@@ -217,24 +225,24 @@ Placed placedVertex(MeshIn input, uint drawn, uint draw)
 
     if (Kind == KindFoliage)
     {
-        local = swayed(local, octahedral(input.normal), input.color, instance, group, q, placed, entry.instance);
+        local = swayed(local, octahedral(input.normal), input.color, instance, group, q, placed, entry.instance, pose);
     }
 
     float3 turned = turn(group, rotate(q, local * instance.scale));
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
-    float3 viewPosition = toView(relative);
+    float3 viewPosition = toViewOf(pose, relative);
 
     Placed output;
-    output.position = clipOf(viewPosition);
+    output.position = clipWith(pose.projection, view->depth, viewPosition);
     output.viewPosition = viewPosition;
-    output.normal = toView(turn(group, rotate(q, octahedral(input.normal))));
-    output.tangent = float4(toView(turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
+    output.normal = toViewOf(pose, turn(group, rotate(q, octahedral(input.normal))));
+    output.tangent = float4(toViewOf(pose, turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
     output.uv = input.uv;
     float4 color = Kind == KindStatic ? input.color : float4(1.0, 1.0, 1.0, 1.0);
     output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
     output.material = drawMaterials[draw];
     output.fade = entry.group >> FadeShift;
-    output.sway = Kind == KindFoliage ? toView(turn(group, rotate(q, (local - rest) * instance.scale))) : float3(0.0);
+    output.sway = Kind == KindFoliage ? toViewOf(pose, turn(group, rotate(q, (local - rest) * instance.scale))) : float3(0.0);
     return output;
 }
 
@@ -252,7 +260,7 @@ MeshOut shadedOf(Placed p)
     return o;
 }
 
-CutoutOut cutoutOf(Placed p)
+CutoutOut cutoutOf(Placed p, float4 before)
 {
     CutoutOut o;
     o.position = p.position;
@@ -263,25 +271,31 @@ CutoutOut cutoutOf(Placed p)
     o.color = p.color;
     o.material = p.material;
     o.fade = p.fade;
+    o.now = p.position.xyw;
+    o.before = before.xyw;
     return o;
 }
 
-SolidOut solidOf(Placed p)
+SolidOut solidOf(Placed p, float4 before)
 {
     SolidOut o;
     o.position = p.position;
     o.normal = p.normal;
     o.material = p.material;
+    o.now = p.position.xyw;
+    o.before = before.xyw;
     return o;
 }
 
-FadedOut fadedOf(Placed p)
+FadedOut fadedOf(Placed p, float4 before)
 {
     FadedOut o;
     o.position = p.position;
     o.normal = p.normal;
     o.material = p.material;
     o.fade = p.fade;
+    o.now = p.position.xyw;
+    o.before = before.xyw;
     return o;
 }
 
@@ -302,23 +316,40 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : S
     return shadedOf(placedVertex(input, drawn, draw));
 }
 
-// The pre-pass's vertices, by its fragment shaders below.
+// The pre-pass's vertices, by its fragment shaders below: each placed by this Frame's pose, and again by the last
+// Frame's for its motion, unless nothing it depends on moved (sameBits): then this Frame's position is the last.
+bool stillAt(uint drawn)
+{
+    Visible entry = visible[drawn];
+    uint row = entry.group & IndexMask;
+    bool sways = Kind == KindFoliage && meshes[instances[entry.instance].mesh & IndexMask].wind.x > 0.0;
+    return poseStill(view, sways) && groupStill(groups[row], view->previousGroups[row]);
+}
+
+float4 placedBefore(MeshIn input, uint drawn, uint draw, Placed now)
+{
+    return stillAt(drawn) ? now.position : placedWith(input, drawn, draw, poseBefore(view)).position;
+}
+
 [shader("vertex")]
 SolidOut prepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return solidOf(placedVertex(input, drawn, draw));
+    Placed now = placedVertex(input, drawn, draw);
+    return solidOf(now, placedBefore(input, drawn, draw, now));
 }
 
 [shader("vertex")]
 FadedOut prepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return fadedOf(placedVertex(input, drawn, draw));
+    Placed now = placedVertex(input, drawn, draw);
+    return fadedOf(now, placedBefore(input, drawn, draw, now));
 }
 
 [shader("vertex")]
 CutoutOut prepassVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return cutoutOf(placedVertex(input, drawn, draw));
+    Placed now = placedVertex(input, drawn, draw);
+    return cutoutOf(now, placedBefore(input, drawn, draw, now));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): what its coverage reads.
@@ -337,11 +368,17 @@ static const float OutlineMinPixels = 1.0;
 static const float OutlineShade = 0.15;
 
 // The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
-// the outline's width, in clip space so the width is the same in pixels everywhere it holds.
+// the outline's width, in clip space so the width is the same in pixels everywhere it holds. Placed by a pose, as
+// placedWith.
 Placed outlined(MeshIn input, uint drawn, uint draw)
 {
-    Placed output = placedVertex(input, drawn, draw);
-    float4 projection = view->projection;
+    return outlinedWith(input, drawn, draw, poseNow(view, groups));
+}
+
+Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose)
+{
+    Placed output = placedWith(input, drawn, draw, pose);
+    float4 projection = pose.projection;
     float2 direction = float2(output.normal.x, -output.normal.y);
     direction *= rsqrt(max(dot(direction, direction), 1e-12));
     float w = output.position.w;
@@ -356,16 +393,23 @@ ColourOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint dra
     return colourOf(outlined(input, drawn, draw));
 }
 
+float4 outlinedBefore(MeshIn input, uint drawn, uint draw, Placed now)
+{
+    return stillAt(drawn) ? now.position : outlinedWith(input, drawn, draw, poseBefore(view)).position;
+}
+
 [shader("vertex")]
 SolidOut outlinePrepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return solidOf(outlined(input, drawn, draw));
+    Placed now = outlined(input, drawn, draw);
+    return solidOf(now, outlinedBefore(input, drawn, draw, now));
 }
 
 [shader("vertex")]
 FadedOut outlinePrepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return fadedOf(outlined(input, drawn, draw));
+    Placed now = outlined(input, drawn, draw);
+    return fadedOf(now, outlinedBefore(input, drawn, draw, now));
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
@@ -528,7 +572,7 @@ uint materialByte(uint surface, bool fading)
 PrepassOut prepassFragment(SolidOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, false));
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, false), motionOf(input.now, input.before));
 }
 
 // A solid surface inside a Detail Level fade: this level keeps only its side of the dither.
@@ -541,13 +585,15 @@ PrepassOut prepassFragmentFaded(FadedOut input, bool front : SV_IsFrontFace)
     }
 
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, input.fade != 0));
+    return prepassOf(
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, input.fade != 0), motionOf(input.now, input.before));
 }
 
 struct CutoutPrepass
 {
     uint2 normal : SV_Target0;
     uint2 material : SV_Target1;
+    float2 motion : SV_Target2;
     uint mask : SV_Coverage;
 };
 
@@ -570,10 +616,11 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
         discard;
     }
 
-    PrepassOut g = prepassOf(f.n, m.roughness, materialByte(SurfaceCutout, input.fade != 0));
+    PrepassOut g = prepassOf(f.n, m.roughness, materialByte(SurfaceCutout, input.fade != 0), motionOf(input.now, input.before));
     CutoutPrepass o;
     o.normal = g.normal;
     o.material = g.material;
+    o.motion = g.motion;
     o.mask = mask;
     return o;
 }
@@ -583,7 +630,7 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
 PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false));
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false), motionOf(input.now, input.before));
 }
 
 // The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
@@ -596,7 +643,8 @@ PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
     }
 
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0));
+    return prepassOf(
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0), motionOf(input.now, input.before));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's pre-pass tests it, so its shadow has

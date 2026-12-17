@@ -35,7 +35,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N0b | Spike: laptop and integrated GPU calibration | Spike | 1–2 | – | M, L |
 | N1a | Depth pre-pass with `EQUAL` shading. Done: foliage draw 1.88 to 1.24 ms p50 ([results](nature-results-core.md#n1a-depth-pre-pass-with-equal-shading)) | Core | 3–4 | – | M |
 | N1b | GTAO on the pre-pass | Core | 2–3 | N1a | C |
-| N1c | Motion vectors | Core | 3 | N1a | – |
+| N1c | Motion vectors. Done: every pre-pass path writes RG16F motion, exactly 0 when still ([results](nature-results-core.md#n1c-motion-vectors)) | Core | 3 | N1a | – |
 | N2a | TAA: jitter, history, resolve | Core | 4 | N1b, N1c | M |
 | N2b | Temporal dither, fades and GTAO | Core | 2–3 | N2a | C |
 | N2c | Render Scale and the upscaler seam | Core | 3–4 | N2b | M |

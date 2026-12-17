@@ -75,4 +75,7 @@ public sealed class TerrainInstance
     internal Material[]? Layers { get; private set; }
 
     internal TilePool Pool { get; }
+
+    // Where each View's eye stood over it in a Frame, for the pre-pass's motion (TerrainDraw.MotionOf).
+    internal SeenEye[] Seen = new SeenEye[4];
 }

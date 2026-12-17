@@ -197,10 +197,18 @@ struct ShadedCard
     nointerpolation uint material : MATERIAL;
 };
 
-// What the pre-pass reads: the frames, the axes for the normal, and the fade.
+// What the pre-pass reads: the frames, the axes for the normal, the fade, and for its motion the card's point (at the
+// centroid, as mesh.slang's), its scale and how the mesh's placement in view axes moved since the last Frame. 20
+// locations, past the 16 Vulkan guarantees (maxFragmentInputComponents 64) but within every desktop driver's 32, as
+// ShadedCard already was.
 struct PrepassCard
 {
     float4 position : SV_Position;
+    centroid float3 viewPosition : POSITION;
+    nointerpolation float3 moveX : MOVEX;
+    nointerpolation float3 moveY : MOVEY;
+    nointerpolation float3 moveZ : MOVEZ;
+    nointerpolation float4 move : MOVE;          // xyz: the centre's move; w: metres in the View per unit of the mesh
     float3 card : CARD;
     float2 cardUv : CARDUV;
     nointerpolation float3 eye : EYE;
@@ -263,12 +271,50 @@ ShadedCard impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint d
     return o;
 }
 
+// The mesh's placement in a pose's view axes, around its Impostor sphere's centre: a point s from the centre, in the
+// mesh's units and axes, is at x * s.x + y * s.y + z * s.z + centre.
+struct CardFrame
+{
+    float3 x;
+    float3 y;
+    float3 z;
+    float3 centre;
+};
+
+CardFrame cardFrameOf(Instance instance, GroupView g, float4 q, float3 centre, Pose pose)
+{
+    CardFrame f;
+    f.x = toViewOf(pose, turn(g, rotate(q, float3(instance.scale, 0.0, 0.0))));
+    f.y = toViewOf(pose, turn(g, rotate(q, float3(0.0, instance.scale, 0.0))));
+    f.z = toViewOf(pose, turn(g, rotate(q, float3(0.0, 0.0, instance.scale))));
+    f.centre = toViewOf(pose, placed(instance, g, q, centre));
+    return f;
+}
+
 [shader("vertex")]
 PrepassCard impostorPrepassVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     CardOut c = placedCard(input, drawn, draw);
+
+    // The card turns to face each Frame's camera, which is no motion of the tree it shows: its motion is its surface's,
+    // the mesh placed by the last Frame's pose less by this one's. Where nothing moved the difference is exactly 0.
+    Visible entry = visible[drawn];
+    Instance instance = instances[entry.instance];
+    float4 q = unpackRotation(instance.rotation);
+    float3 centre = meshes[instance.mesh & IndexMask].impostorSphere.xyz;
+    // Where nothing moved (sameBits) it is 0 by its inputs, not by two placements' arithmetic agreeing.
+    uint row = entry.group & IndexMask;
+    CardFrame now = cardFrameOf(instance, groups[row], q, centre, poseNow(view, groups));
+    CardFrame before = cardFrameOf(instance, view->previousGroups[row], q, centre, poseBefore(view));
+    bool still = poseStill(view, false) && groupStill(groups[row], view->previousGroups[row]);
+
     PrepassCard o;
     o.position = c.position;
+    o.viewPosition = c.viewPosition;
+    o.moveX = still ? float3(0.0) : before.x - now.x;
+    o.moveY = still ? float3(0.0) : before.y - now.y;
+    o.moveZ = still ? float3(0.0) : before.z - now.z;
+    o.move = float4(still ? float3(0.0) : before.centre - now.centre, c.scale);
     o.card = c.card;
     o.cardUv = c.cardUv;
     o.eye = c.eye;
@@ -414,8 +460,19 @@ void impostorShadowFragment(CasterCard input)
     }
 }
 
-// The card's pre-pass: its coverage and fade discard here, and it writes the frames' blended normal and the
-// material's roughness.
+// The motion of a card's pixel: of the surface the frames' blended depth puts on the pixel's ray, as the shading draw
+// places it for its shadow, placed by this Frame's pose and by the last one's.
+float2 cardMotion(PrepassCard input, float4 normalDepth)
+{
+    float depth = ((normalDepth.a * 2.0) - 1.0) * input.sphere.w;
+    float3 now = input.viewPosition + (normalize(-input.viewPosition) * (depth * input.move.w));
+    float3 s = input.card + (normalize(input.eye - input.card) * depth);
+    float3 before = now + ((input.moveX * s.x) + (input.moveY * s.y) + (input.moveZ * s.z) + input.move.xyz);
+    return motionOf(clipWith(view->projection, view->depth, now).xyw, clipWith(view->previousProjection, view->depth, before).xyw);
+}
+
+// The card's pre-pass: its coverage and fade discard here, and it writes the frames' blended normal, the material's
+// roughness and its motion (cardMotion).
 [shader("fragment")]
 PrepassOut impostorPrepass(PrepassCard input)
 {
@@ -431,7 +488,7 @@ PrepassOut impostorPrepass(PrepassCard input)
     }
 
     uint material = Preset | (SurfaceImpostor << 2) | (input.fade != 0 ? FadingBit : 0u);
-    return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material);
+    return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material, cardMotion(input, normalDepth));
 }
 
 // The card's shading where the pre-pass kept it, depth EQUAL: no discard.

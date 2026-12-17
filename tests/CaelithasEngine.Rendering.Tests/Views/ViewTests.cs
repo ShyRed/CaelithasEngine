@@ -1008,7 +1008,7 @@ public sealed unsafe class ViewTests : IDisposable
     // Copies the whole of a target, the depth target's depth or a colour target, into a host-visible buffer each Frame,
     // or once armed only the next Frame, so Frames in flight never write the buffer together; made visible to the host
     // after the copy.
-    private sealed class TargetReadback : IDisposable
+    internal sealed class TargetReadback : IDisposable
     {
         private readonly GpuDevice _gpu;
         private readonly int2 _size;

@@ -8,6 +8,7 @@ using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Terrain;
 
 namespace CaelithasEngine.Rendering.Views;
 
@@ -158,7 +159,7 @@ internal sealed unsafe partial class ViewPass
         var cullViews = views + _preparedCascades;
         _commandCount = commandCount;
         _sliceCount = sliceCount;
-        _ringLayout = new RingLayout(cullViews, cullViews * _preparedGroups, rows, sliceCount, commandCount);
+        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, rows, sliceCount, commandCount);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -626,7 +627,7 @@ internal sealed unsafe partial class ViewPass
                 ((AmbientLight*)(ring.Mapped + layout.Ambient))[v] = flat;
             }
 
-            ((ViewConstants*)ring.Mapped)[v] = new ViewConstants
+            var constants = new ViewConstants
             {
                 View0 = new float4(camera.ViewRow0, 0),
                 View1 = new float4(camera.ViewRow1, 0),
@@ -658,16 +659,31 @@ internal sealed unsafe partial class ViewPass
                 Canopy2 = lighting.Canopy2,
                 CanopyInfo = lighting.CanopyInfo,
             };
+            WritePrevious(
+                v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
+                ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
+            ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
 
         for (var k = 0; k < _preparedCascades; k++)
         {
-            ((ViewConstants*)ring.Mapped)[_preparedViews + k] = CascadeConstants(_cascadeOf[k]);
+            var constants = CascadeConstants(_cascadeOf[k]);
+            WriteNoPrevious(ref constants, ring.Address + (ulong)(layout.Groups + ((_preparedViews + k) * _preparedGroups * (long)sizeof(GroupView))));
+            ((ViewConstants*)ring.Mapped)[_preparedViews + k] = constants;
         }
 
         var groupViews = (_preparedViews + _preparedCascades) * _preparedGroups;
         _groupViews.AsSpan(0, groupViews).CopyTo(new Span<GroupView>(ring.Mapped + layout.Groups, groupViews));
+        var previousGroups = _preparedViews * _preparedGroups;
+        _previousGroupViews.AsSpan(0, previousGroups).CopyTo(new Span<GroupView>(ring.Mapped + layout.PreviousGroups, previousGroups));
+        if (layout.TerrainsPerView > 0)
+        {
+            var motion = _content.Terrain!.Motion;
+            motion.CopyTo(new Span<TerrainMotion>(ring.Mapped + layout.TerrainMotion, motion.Length));
+        }
+
+        RecordedViews();
         _meshRows.AsSpan(0, rows).CopyTo(new Span<MeshRow>(ring.Mapped + layout.Rows, rows));
         _slices.AsSpan(0, slices).CopyTo(new Span<CullSlice>(ring.Mapped + layout.Slices, slices));
         _commandTemplate.AsSpan(0, commands + 1).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands + 1));
@@ -975,15 +991,20 @@ internal sealed unsafe partial class ViewPass
         public uint Outlines;
     }
 
-    // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's constants, every
-    // View's group transforms, the mesh table, the slices, the commands with no instances, each command's material and
-    // bucket, and each bucket's first entry in the compact lists.
+    // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's and cascade's
+    // constants, their group transforms, the Views' group transforms in the last Frame, the Views' terrains' last
+    // Frames, the mesh table, the slices, the commands with no instances, each command's material and bucket, and each
+    // bucket's first entry in the compact lists.
     private readonly struct RingLayout
     {
-        public RingLayout(int views, int groupViews, int rows, int slices, int commands)
+        // views: the Views' and cascades' constants; cameras: the Views alone, which write motion.
+        public RingLayout(int views, int cameras, int groups, int terrains, int rows, int slices, int commands)
         {
             Groups = Align16(views * (long)sizeof(ViewConstants));
-            Rows = Groups + Align16(groupViews * (long)sizeof(GroupView));
+            PreviousGroups = Groups + Align16(views * (long)groups * sizeof(GroupView));
+            TerrainMotion = PreviousGroups + Align16(cameras * (long)groups * sizeof(GroupView));
+            TerrainsPerView = terrains;
+            Rows = TerrainMotion + Align16(cameras * (long)terrains * sizeof(TerrainMotion));
             Slices = Rows + Align16(rows * (long)sizeof(MeshRow));
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
@@ -996,6 +1017,13 @@ internal sealed unsafe partial class ViewPass
         public long Ambient { get; }
 
         public long Groups { get; }
+
+        public long PreviousGroups { get; }
+
+        public long TerrainMotion { get; }
+
+        // The terrains each View's constants name a TerrainMotion for.
+        public int TerrainsPerView { get; }
 
         public long Rows { get; }
 
