@@ -1,6 +1,6 @@
 # M3 results: Impostors and Scatter
 
-What slices 18 and 19 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there. Slices 20 to 23: [m3-results-light.md](m3-results-light.md).
+What slices 18 and 19 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan. Split out of that file to keep it under the size limit; each slice's plan stays there. Slices 20 to 22: [m3-results-light.md](m3-results-light.md); 23: [m3-results-sample.md](m3-results-sample.md).
 
 ## 18. Impostor baking and drawing
 

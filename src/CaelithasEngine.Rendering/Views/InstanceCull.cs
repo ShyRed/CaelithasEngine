@@ -128,9 +128,13 @@ internal readonly struct CullView
     // Right and left planes (+-x, z) . (Planes.X, Planes.Y); top and bottom (+-y, z) . (Planes.Z, Planes.W).
     public readonly float4 Planes;
 
+    // RenderingSettings.DetailBias as the factor on every switch distance (instances.slang's scatter.w).
+    public readonly float Detail;
+
     [HotPath]
-    public CullView(in CameraView camera)
+    public CullView(in CameraView camera, float detail = 1)
     {
+        Detail = detail;
         ViewRow0 = camera.ViewRow0;
         ViewRow1 = camera.ViewRow1;
         ViewRow2 = camera.ViewRow2;
@@ -192,7 +196,7 @@ internal static class InstanceCull
             return new CullPick(-1, 0, v, radius);
         }
 
-        var focal = view.Projection.Y * (mesh.Sphere.W * size);
+        var focal = view.Projection.Y * view.Detail * (mesh.Sphere.W * size);
         var near2 = focal * focal;
         var distance2 = Dot(relative, relative);
         for (var level = 0; level < mesh.Levels; level++)

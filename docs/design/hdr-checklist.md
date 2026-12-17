@@ -64,10 +64,17 @@ Tick each box, or write down what you saw instead.
 - [ ] The scene brightens smoothly over a few seconds as the sun comes up: no pumping, no flicker.
 - [ ] SDR fallback: turn HDR off in the OS after sunrise. After a focus change the sun is still the only white, the glow keeps its colour, and the UI still matches the second app's white.
 
-**8. Validation (developers only).** Start the game with `--validation`. After steps 2 to 7, the log has no Vulkan validation error.
+**8. Forest at noon.** Still with HDR on, Play, time-warp on to noon, turn west-south-west and walk uphill into the forest (M3 slice 23), at the High Quality preset in Photoreal, then once more in Anime.
+
+- [ ] Sunlit leaves and grass stay below the sun's own brightness; only specular glints off rock and leaves reach towards the peak, and none flicker.
+- [ ] Shade under the canopy reads as dark green and brown, not grey or black: sky light and the sun's bounce reach it.
+- [ ] Looking from the forest out at the bright meadow and back, exposure follows within a few seconds with no pumping.
+- [ ] Anime: flat bands of light and shade, highlights no brighter than in Photoreal, the UI still at paper white.
+
+**9. Validation (developers only).** Start the game with `--validation`. After steps 2 to 8, the log has no Vulkan validation error.
 
 ## Results
 
 | Date | Who | OS and build | GPU and driver | Display, specified peak | Steps that passed | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-13 | An agent (M2 slice 20), steps 7 and 8 only | Windows 11, Debug and Release | RTX 5090, 617.14 | OS HDR off, so SDR only (encoding `Srgb`) | 7 in SDR, by screenshots at 640 × 360 and 1280 × 720: night (stars on a dark sky, black ground), moonrise (a reddened disc with its lit crescent, faint earthshine), sunrise (the sun the only white, its glow orange, no banding seen). 8: zero validation errors through Play, pause, Main menu, Play, both warps and the walk | Needs a person at an HDR panel: steps 1 to 6, and in step 7 the UI against the second app's white, the sun's core against the calibration block at peak, how smoothly the scene brightens, and the SDR fallback after turning HDR off. The pause Screen is opaque, so the scene can't be seen behind it |
+| 2026-12-13 | An agent (M2 slice 20), steps 7 and 9 only | Windows 11, Debug and Release | RTX 5090, 617.14 | OS HDR off, so SDR only (encoding `Srgb`) | 7 in SDR, by screenshots at 640 × 360 and 1280 × 720: night (stars on a dark sky, black ground), moonrise (a reddened disc with its lit crescent, faint earthshine), sunrise (the sun the only white, its glow orange, no banding seen). 9: zero validation errors through Play, pause, Main menu, Play, both warps and the walk | Needs a person at an HDR panel: steps 1 to 6, and in step 7 the UI against the second app's white, the sun's core against the calibration block at peak, how smoothly the scene brightens, and the SDR fallback after turning HDR off. The pause Screen is opaque, so the scene can't be seen behind it |

@@ -13,7 +13,7 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasEngine.Rendering.Views;
 
 /// <summary>
-/// One visual-only Scatter Layer, such as grass, placed on the GPU per Node (<see cref="Renderer.AddScatter"/>): the
+/// One visual-only Scatter Layer, such as grass, placed on the GPU per Node (<see cref="Renderer.AddScatter(SurfaceScatter, int, UniversePosition, ReadOnlySpan{Mesh})"/>): the
 /// same cells and priorities as <see cref="SurfaceScatter.PlaceMirror"/> on the CPU, drawn as Instance Groups that the
 /// cull thins by distance (<see cref="RenderingSettings.Scatter"/>).
 /// </summary>
@@ -587,7 +587,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         + Align16(input.Points.Length * 3L * sizeof(float));
 
     // The turn from a mesh's axes into the body's: x east, y up, z east × up, as a unit quaternion (x, y, z, w).
-    private static float4 BaseOf(double3 east, double3 up)
+    internal static float4 BaseOf(double3 east, double3 up)
     {
         var z = double3.Cross(east, up);
         double m00 = east.X, m10 = east.Y, m20 = east.Z;

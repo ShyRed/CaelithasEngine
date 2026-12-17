@@ -92,13 +92,13 @@ public sealed partial class MaterialShaderTests : IDisposable
             Assert.True(shader.Succeeded, shader.Diagnostics);
         }
 
-        // CompactPush: eight addresses and the command count; CullPush: nine, the area, the planes and three counts,
+        // CompactPush: nine addresses and the command count, padded; CullPush: nine, the area, the planes and three counts,
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
         // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
         // for both entry points; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
         // Impostor's the same; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
-        Assert.Equal(72, shaders[0].Layout.PushConstantBytes);
+        Assert.Equal(80, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[2].Layout.PushConstantBytes);
         Assert.Equal(32, shaders[3].Layout.PushConstantBytes);

@@ -317,6 +317,10 @@ _Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, 
 How many Shadow Cascades draw, their map size, reach and filter, and which Detail Level the nearest casts: Off, Minimal, Low, Medium or High, set in the rendering settings.
 _Avoid_: shadow preset (presets are Shading Presets), shadow detail
 
+**Graphics Quality**:
+A game's one choice of how much it draws and how finely, which sets several rendering settings at once, such as the Shadow Quality, the GPU Scatter's reach, MSAA, parallax steps and the Detail Level bias, plus the game's own Scatter density and reach. The sample's run from Lavapipe (the software renderer in CI) through Low, Medium and High to Ultra.
+_Avoid_: graphics preset (presets are Shading Presets), detail setting
+
 **Material**:
 A surface's data for shading, apart from any Shading Preset: glTF 2.0's base colour, metalness, roughness, emission, normal and occlusion, each a factor and an optional texture, plus an alpha mode, sidedness and whether it is thin foliage that passes light from behind. Immutable; each Submesh has one. On the GPU it is a 64-byte record in the material table.
 _Avoid_: shader, surface (a Surface is a body's ground), material instance

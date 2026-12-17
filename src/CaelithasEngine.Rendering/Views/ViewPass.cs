@@ -57,6 +57,11 @@ internal sealed class ViewContent
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
 
+    // RenderingSettings.DetailBias as the factor on every switch distance, 2^-bias, and ParallaxSteps, clamped.
+    public float DetailScale = 1;
+
+    public int ParallaxSteps = 32;
+
     // How the sun's shadows draw, from the settings each Frame.
     public ShadowQuality Shadows = ShadowQuality.High;
 
@@ -332,7 +337,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _wind[v] = WindIn(camera.Frame);
         }
 
-        PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y : 0);
+        PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
@@ -396,7 +401,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
     }
 
     // The wind's clock, wrapped at its period in double so the shader's float keeps its precision, and the first
-    // View's focal length, which calms far instances in the shadow cascades as that View sees them. Each Foliage mesh's
+    // View's focal length times the Detail Level bias's factor, which calms far instances as the cull picks their
+    // Impostor, in the shadow cascades as that View sees them. Each Foliage mesh's
     // row then grows by the most this wind moves it.
     [HotPath]
     private void PrepareWind(double focal)
@@ -417,7 +423,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var wrapped = seconds % FoliageWind.Period;
-        _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, 0, 0);
+        _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 0);
     }
 
     // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on.

@@ -29,21 +29,22 @@ public sealed class InstanceCullTests
         from levels in Gen.Int[1, InstanceCull.MaxLevels]
         from heights in Gen.Float[0f, 1f].Array[InstanceCull.MaxLevels]
         from impostor in Gen.Bool
+        from bias in Gen.Float[-2f, 3f]
         select new Scene(camera, Rotation.Normalize(new doubleQuat(turn[0], turn[1], turn[2], turn[3] + 1e-3)), fov, aspect,
             groupOffset, position, new doubleQuat(rotation[0], rotation[1], rotation[2], rotation[3] + 1e-3), scale, centre, radius,
-            Math.Pow(10, distance), levels, heights, impostor);
+            Math.Pow(10, distance), levels, heights, impostor, bias);
 
     // The first scene is CsCheck seed bW_O-O6rreBd. It failed when the cull added the instance's origin, 537 m from its
     // group's, to its sphere's centre in float before the group's offset cancelled it: that sum's rounding, 3e-5 m, moved
     // a sphere 1 m away by a fade step. The cull now sums as the mesh places a vertex.
     [Fact]
-    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_its_fade_or_the_Impostor_by_height_on_screen_from_1_m_to_1e9_m()
+    public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_its_fade_or_the_Impostor_by_height_on_screen_and_bias_from_1_m_to_1e9_m()
     {
         AssertPicks(new Scene(
             new double3(-907813963.3586994, 0, 971181170.4375055), new doubleQuat(-4.241780735903554E-58, 0, 0, -1), 1.8055295291953968,
             2.192946325812762, new double3(6.842000000000001E-23, -1.89E-75, -9.564E-59), new double3(2.609664E-27, -153.6, -512),
             new doubleQuat(-0.015151515151515152, 0, 9.099E-20, 1.001), 1.2928411f, new double3(0, 0.28658369763918046, 0), 1, 1, 1,
-            [0.3f, 0.29803002f, 0.9661017f, 3.302E-10f], true));
+            [0.3f, 0.29803002f, 0.9661017f, 3.302E-10f], true, 0));
         Scenes.Sample(AssertPicks, iter: 20_000);
     }
 
@@ -56,7 +57,7 @@ public sealed class InstanceCullTests
             VerticalFieldOfView = scene.Fov,
         };
         var view = new CameraView(camera, scene.Aspect);
-        var cull = new CullView(view);
+        var cull = new CullView(view, MathF.Pow(2, -scene.Bias));
 
         // The group's origin is placed so the instance's sphere lies about Distance in front of the camera, at a
         // random bearing: half of the cases land outside the frustum.
@@ -76,7 +77,7 @@ public sealed class InstanceCullTests
         };
 
         var actual = InstanceCull.Pick(cull, group, record, mesh);
-        var (expected, fade, margin) = Oracle(view, groupOrigin, record, mesh);
+        var (expected, fade, margin) = Oracle(view, groupOrigin, record, mesh, scene.Bias);
 
         // Within a part in 1e5 of a plane, a switch, a band's top or a fade step, float rounding may land either way.
         if (margin > 1e-5)
@@ -89,7 +90,7 @@ public sealed class InstanceCullTests
 
     // The same tests in double, on the instance as the record stores it, with the planes worked exactly; and how far
     // the nearest decision was from going the other way, relative to the sphere's distance.
-    private static (int Level, byte Fade, double Margin) Oracle(in CameraView view, double3 groupOrigin, in InstanceRecord record, in MeshRow mesh)
+    private static (int Level, byte Fade, double Margin) Oracle(in CameraView view, double3 groupOrigin, in InstanceRecord record, in MeshRow mesh, float bias)
     {
         var q = record.Rotation();
         var sphere = new double3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
@@ -125,8 +126,8 @@ public sealed class InstanceCullTests
             return (-1, 0, margin);
         }
 
-        // Height on screen as a fraction of the screen's: f r / d.
-        var height = y * radius / distance;
+        // Height on screen as a fraction of the screen's, f r / d, which a Detail Level bias of b scales by 2^-b.
+        var height = y * Math.Pow(2, -bias) * radius / distance;
         for (var level = 0; level < mesh.Levels; level++)
         {
             var s = level switch { 0 => mesh.SwitchHeight.X, 1 => mesh.SwitchHeight.Y, 2 => mesh.SwitchHeight.Z, _ => mesh.SwitchHeight.W };
@@ -311,5 +312,5 @@ public sealed class InstanceCullTests
 
     private sealed record Scene(
         double3 Camera, doubleQuat Turn, double Fov, double Aspect, double3 GroupOffset, double3 Position, doubleQuat Rotation,
-        float Scale, double3 Centre, float Radius, double Distance, int Levels, float[] Heights, bool Impostor);
+        float Scale, double3 Centre, float Radius, double Distance, int Levels, float[] Heights, bool Impostor, float Bias);
 }

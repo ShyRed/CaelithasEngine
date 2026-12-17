@@ -36,6 +36,8 @@ uint fadedBucket(uint bucket)
     CommandInfo* infos;    // per command
     uint* bucketStarts;    // per bucket, its run's first entry in compact and drawMaterials
     uint* drawMaterials;   // this phase's: the material row of each entry of compact
+    uint* stats;           // this View's or cascade's draw counts this Frame (ViewPass.DrawStats): indirect commands,
+                           // instances and triangles, summed over its phases and read back once the Frame is done
     uint commandCount;
 };
 
@@ -46,6 +48,9 @@ void emit(DrawCommand command, uint bucket, uint material)
     uint at = bucketStarts[bucket] + slot;
     compact[at] = command;
     drawMaterials[at] = material;
+    InterlockedAdd(stats[0], 1u);
+    InterlockedAdd(stats[1], command.instanceCount);
+    InterlockedAdd(stats[2], (command.indexCount / 3u) * command.instanceCount);
 }
 
 [shader("compute")]

@@ -259,6 +259,46 @@ public sealed unsafe partial class Renderer : IDisposable
     // The cull and Views passes' state once a View was added, for tests that read the cull back.
     internal ViewPass? ViewPass => _views;
 
+    /// <summary>
+    /// How long the last Frame waited on the main thread at the swapchain: to begin, for its slot's earlier commands to
+    /// finish and for the next image, and to submit and present, where a driver may block for the display (vsync with
+    /// FIFO presentation). A Frame's main-thread work is the time between Frames less this.
+    /// </summary>
+    public TimeSpan FrameWait { get; private set; }
+
+    /// <summary>
+    /// What the latest Frame the GPU has finished drew: instances, triangles and draws, in the Views and in the shadow
+    /// cascades. Zero until a View has drawn.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var counts = renderer.DrawCounts;
+    /// log.LogInformation("{Triangles} triangles in {Commands} draws", counts.Triangles, counts.Commands);
+    /// </code>
+    /// </example>
+    public DrawCounts DrawCounts
+    {
+        get
+        {
+            if (_views is null)
+            {
+                return default;
+            }
+
+            var views = _views.LastViewDraws;
+            var cascades = _views.LastShadowDraws;
+            var terrain = _content.Terrain;
+            var perNode = terrain is null ? 0 : terrain.IndexCount / 3;
+            var perCaster = terrain is null ? 0 : terrain.CasterIndexCount / 3;
+            var nodes = terrain?.LastNodesDrawn ?? 0;
+            var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
+            return new DrawCounts(
+                views.Instances, views.Triangles + (nodes * perNode), views.Commands + (terrain?.LastCommands ?? 0),
+                cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
+                (nodes * perNode) + (shadowNodes * perCaster));
+        }
+    }
+
     // The Atmosphere pass once an Atmosphere was added, for tests that read its sky light back.
     internal AtmospherePass? AtmospherePass => _atmosphere;
 
@@ -606,7 +646,7 @@ public sealed unsafe partial class Renderer : IDisposable
         EnsureAmbientParts();
         _views ??= new ViewPass(
             Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
-            new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger));
+            new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger)) { Marks = Timings };
         _content.Views.Add(view);
         UpdateScenePasses();
         return view;
@@ -985,6 +1025,73 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>
+    /// Draws every CPU layer of <paramref name="scatter"/>, such as trees, bushes and rocks, Node by Node as
+    /// <see cref="CpuScatterLayers.Place"/> gives them: one Instance Group per Node, culled and drawn like any other.
+    /// </summary>
+    /// <param name="scatter">The Scatter, from the Surface's radius and Detail Level.</param>
+    /// <param name="centre">The body's centre: chunk origins are offsets from it in its frame's axes.</param>
+    /// <param name="variants">
+    /// One mesh per variant of every CPU layer, layer by layer in the Recipe's order: a tree's from
+    /// <see cref="CreateMesh(TreeBundle, ReadOnlySpan{Material})"/>, so it sways and draws with the foliage. Every mesh
+    /// must have arrived (<see cref="Mesh.IsResident"/>).
+    /// </param>
+    /// <returns>The layers, to place Nodes on.</returns>
+    /// <exception cref="ArgumentException">There is not one mesh per variant, or a mesh has not arrived.</exception>
+    /// <exception cref="ObjectDisposedException">A mesh was disposed of.</exception>
+    /// <example>
+    /// <code>
+    /// var forest = renderer.AddScatter(scatter, new UniversePosition(body, default), [oak, spruce, birch, shrub, boulder]);
+    /// scatter.Place(ground, chunk);
+    /// forest.Place(chunk);
+    /// </code>
+    /// </example>
+    public CpuScatterLayers AddScatter(SurfaceScatter scatter, UniversePosition centre, ReadOnlySpan<Mesh> variants)
+    {
+        ArgumentNullException.ThrowIfNull(scatter);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var layers = scatter.Recipe.Layers;
+        var first = new int[scatter.CpuLayers];
+        var total = 0;
+        for (var layer = 0; layer < scatter.CpuLayers; layer++)
+        {
+            first[layer] = total;
+            total += layers[layer].Weights.Length;
+        }
+
+        if (variants.Length != total)
+        {
+            throw new ArgumentException($"The CPU layers have {total} variants and {variants.Length} meshes were given.", nameof(variants));
+        }
+
+        foreach (var mesh in variants)
+        {
+            ArgumentNullException.ThrowIfNull(mesh, nameof(variants));
+            mesh.ThrowIfDisposed();
+            if (mesh.Row < 0)
+            {
+                throw new ArgumentException("A variant's mesh has not arrived: add the layers once it is resident.", nameof(variants));
+            }
+        }
+
+        return new CpuScatterLayers(this, scatter, centre, variants.ToArray(), first);
+    }
+
+    /// <summary>Stops drawing <paramref name="layers"/> on every Node and frees their instances.</summary>
+    /// <returns>Whether they were drawn.</returns>
+    public bool RemoveScatter(CpuScatterLayers layers)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        if (layers.Removed)
+        {
+            return false;
+        }
+
+        layers.Removed = true;
+        layers.RemoveAll();
+        return true;
+    }
+
+    /// <summary>
     /// Shades the ground beneath a body's forest from the sky: the crowns of its CPU Scatter's layers, placed Node by
     /// Node as <see cref="CanopyLayer.Place"/> gives them, dim the sky's light below their tops by their cover, within
     /// about 500 m of the first View's camera (docs/design/sky-ambient.md).
@@ -1202,6 +1309,8 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_viewsPass is not null)
         {
             _content.ScatterQuality = _settings.Value.Scatter;
+            _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
+            _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.Shadows = _settings.Value.Shadows;
             _content.Msaa = _settings.Value.Msaa;
             _content.Occlusion = _settings.Value.AmbientOcclusion;
@@ -1217,7 +1326,10 @@ public sealed unsafe partial class Renderer : IDisposable
             _glare.Prepare(_atmosphere!, MainSwapchain.Extent);
         }
 
-        if (!MainSwapchain.TryBeginFrame(out var frame))
+        var waitStart = _content.Time.GetTimestamp();
+        var begun = MainSwapchain.TryBeginFrame(out var frame);
+        FrameWait = _content.Time.GetElapsedTime(waitStart);
+        if (!begun)
         {
             return;
         }
@@ -1267,7 +1379,9 @@ public sealed unsafe partial class Renderer : IDisposable
         CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
         _plan.Execute(ref recorder);
+        var presentStart = _content.Time.GetTimestamp();
         MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
+        FrameWait += _content.Time.GetElapsedTime(presentStart);
         if (FramesPresented++ == 0)
         {
             FirstPresentTime = TimeProvider.System.GetElapsedTime(_started);

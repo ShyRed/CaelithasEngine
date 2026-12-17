@@ -175,6 +175,8 @@ internal sealed unsafe partial class TerrainDraw
     private void ReadOccluded(int slot)
     {
         ref var read = ref _readbacks[slot];
+        LastNodesDrawn = 0;
+        LastCommands = 0;
         if (read.Batches == 0)
         {
             return;
@@ -185,6 +187,10 @@ internal sealed unsafe partial class TerrainDraw
         for (var b = 0; b < read.Batches; b++)
         {
             read.Terrains[b]?.Streamer.ClearOccluded();
+            var early = counts[2 * b].InstanceCount;
+            var late = counts[(2 * b) + 1].InstanceCount;
+            LastNodesDrawn += early + late;
+            LastCommands += (early > 0 ? 1 : 0) + (late > 0 ? 1 : 0);
         }
 
         for (var b = 0; b < read.Batches; b++)
@@ -199,6 +205,11 @@ internal sealed unsafe partial class TerrainDraw
 
         read.Batches = 0;
     }
+
+    // The Views' Node draws of the last Frame read back: the Nodes drawn in both phases and the indirect draws that drew any.
+    internal long LastNodesDrawn { get; private set; }
+
+    internal int LastCommands { get; private set; }
 
     private static void GrowReadback(ref Readback read, int batches)
     {

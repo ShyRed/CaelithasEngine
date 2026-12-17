@@ -31,6 +31,10 @@ Spacing caps density at about 1/(π · spacing²): 3 m trees reach 377 a hectare
 
 **Spike result (M3 slice 1b):** placement per Surface Chunk in compute with `Seed.At` in 64-bit integers and only `precise` float adds and multiplies gave its C# twin's bits for every candidate compared (RTX 5090, lavapipe), so the parity probe can demand equality and GPU grass can recompute the CPU's trees. On the 5090 it took 0.05 ms per 1M candidates; culling into indirect draws per species and Detail Level stayed under 0.03 ms at 10M. Instances take 16 B relative to their chunk, under a hi/lo chunk offset. Drawing dominates: a forest walk of 0.82M instances drew 11.3M proxy triangles in 0.78 ms, about 5.5 ms on an RTX 4060, without shadows, leaf cards or wind. Details: [gpu-scatter.md](../research/gpu-scatter.md#5-spike-results-run-2026-12-14).
 
+### Drawing the CPU Scatter
+
+`Renderer.AddScatter(scatter, centre, variants)` takes one resident mesh per CPU variant, layer by layer, and returns `CpuScatterLayers`: `Place(chunk)` on the main thread turns a placed Node into one Instance Group, each instance turned and scaled as placed and sunk by its layer's `SetSink`; `Remove(node)` frees it. Placing stays on worker threads (M3 slice 23).
+
 ### GPU Scatter
 
 A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: it keeps its clearance from the CPU layers' instances, and nothing keeps clear of it. `Place` leaves it empty. `Renderer.AddScatter` returns a `GpuScatterLayer` whose `Place(ground, chunk)` takes a Node's CPU result and queues the Node. `scatter.slang` places it straight into the instance pool, and the cull thins it by distance as `RenderingSettings.Scatter` asks ([gpu-culling.md](gpu-culling.md#pass-order)). `SurfaceScatter.PlaceMirror` is its CPU twin with the same cells, priorities and variants, which the parity probe checks across a face edge; positions agree within float rounding. Every device must offer `shaderInt64`. Results: [grass-rendering.md](../research/grass-rendering.md#design-and-results-slice-19).

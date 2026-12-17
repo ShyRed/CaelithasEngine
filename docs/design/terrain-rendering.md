@@ -19,7 +19,7 @@ How a terrain Surface reaches the screen: how each View draws its Nodes, and how
 
 ## Mesh and Tile Pool
 
-`TerrainDraw.GridIndices` is 26,112 16-bit indices: the grid's 8,192 triangles and 512 skirt triangles. Vertex ids below 4,225 are the grid, row by row; the next 260 are the skirt vertices, 65 per edge in the order MinY, MaxX, MaxY, MinX. A skirt vertex reads its edge vertex and drops it along the local up.
+`TerrainDraw.GridIndices(1)` is 26,112 16-bit indices: the grid's 8,192 triangles and 512 skirt triangles. `GridIndices(2)` follows it in the same buffer for the shadow casters: every other row and column, a quarter of the triangles, on the even vertices the morph never moves. Vertex ids below 4,225 are the grid, row by row; the next 260 are the skirt vertices, 65 per edge in the order MinY, MaxX, MaxY, MinX. A skirt vertex reads its edge vertex and drops it along the local up.
 
 Each slot holds a Surface Chunk's 67 × 67 samples in `SurfaceChunk.IndexOf` order, border included. A sample is 24 bytes, split so both loads are aligned: every slot's 16-byte halves (the point's whole units as floats, the octahedral normal), then every slot's 8-byte fractions (`TilePool`, `TerrainPosition`). The unit is 1 m up to bodies of 8,388 km radius and a larger power of two beyond, so whole units are exact floats; a fraction step is 1/65,536 of it: 15 µm on bodies up to 8,388 km, 244 µm for a 70,000 km giant, about 2 mm at `TerrainGenerator.MaxRadius`. A storage buffer beat an array texture for this layout: no format conversion, and the border is read directly ([research §1](../research/terrain-rendering.md#1-tile-pool-layout)). Heights alone would shrink the pool but need the cube-sphere maths in the shader, in float.
 

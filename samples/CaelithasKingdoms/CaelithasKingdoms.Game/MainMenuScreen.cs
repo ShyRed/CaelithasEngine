@@ -13,7 +13,7 @@ internal sealed class MainMenuScreen(GameContext game, DawnScene dawn) : IScreen
         IsDestructive = true,
     };
 
-    private readonly SettingsScreen _settings = new(game);
+    private readonly SettingsScreen _settings = new(game, dawn);
     private readonly CreditsScreen _credits = new(Credits.Load());
     private bool _saveOnReturn;
 

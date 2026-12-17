@@ -26,6 +26,9 @@ internal sealed unsafe partial class ViewPass
     // their receivers look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
     internal const int SwayingCascades = 2;
 
+    // The first cascade whose casters draw their ready Impostor instead of a mesh level: the far, cached ones.
+    private const int ImpostorCascade = 2;
+
     private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
     private readonly VkPipeline[] _casterPipelines = new VkPipeline[4];
@@ -197,14 +200,15 @@ internal sealed unsafe partial class ViewPass
     }
 
     // cull.slang's shadow mode for one cascade: its box, its casters' Detail Level, and whether Impostors cast in it.
-    // Only the nearest cascade may ask for a finer level than the last; only the farthest of four casts Impostors.
+    // Only the nearest cascade may ask for a finer level than the last; cascades from the third on cast Impostors, as
+    // a far cascade's footprint holds tens of thousands of trees (M3 slice 23).
     private CullPush CascadePushFor(ulong ring, ulong work, int cullView, int cascade)
     {
         var start = work + (ulong)(cullView * _workLayout.Stride);
         var settings = _sun.Settings;
         var extent = (float)_sun[cascade].Extent(settings.Size);
         var level = cascade == 0 ? settings.NearLevel : ShadowSettings.LastLevel;
-        var impostors = cascade == ShadowSettings.MaxCascades - 1 ? 1u << 8 : 0u;
+        var impostors = cascade >= ImpostorCascade ? 1u << 8 : 0u;
         return new CullPush
         {
             Instances = _pool.Address,

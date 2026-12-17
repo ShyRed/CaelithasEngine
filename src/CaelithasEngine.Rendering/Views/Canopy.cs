@@ -251,7 +251,12 @@ internal sealed unsafe class Canopy : IDisposable
             target[i] = new float4(c.Top, c.Radius);
         }
 
-        GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * sizeof(float4))), "vmaFlushAllocation");
+        // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.
+        if (crowns.Length > 0)
+        {
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * sizeof(float4))), "vmaFlushAllocation");
+        }
+
         entry.Origin = origin;
         entry.Count = crowns.Length;
         _nodes[node] = entry;

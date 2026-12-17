@@ -1,6 +1,6 @@
 # M3 slices: Impostors, Scatter, light and the forest sample
 
-Status: 18 to 22 done; 23 planned · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) from 20 on, except slice 22's, which stays below. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
+Status: 18 to 23 done · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md). Results: [m3-results-forest.md](m3-results-forest.md) for 18 and 19, [m3-results-light.md](m3-results-light.md) for 20 to 22, except slice 22's, which stays below, and [m3-results-sample.md](m3-results-sample.md) for 23. Other slices: 1a to 6 in [m3-slices.md](m3-slices.md), 7 to 10 in [m3-slices-content.md](m3-slices-content.md), and 11 to 17 in [m3-slices-rendering.md](m3-slices-rendering.md). "Research first" names what the slice session researches with the `research` skill before coding, beyond the write-ups in `docs/research/`.
 
 ### 18. Impostor baking and drawing
 
@@ -92,3 +92,5 @@ The carried-over row from M2 slice 19, as [bloom-and-night-vision.md](../researc
 - The HDR checklist gains a forest scene at noon (bloom and glare below peak).
 - Depends on every slice before it.
 - Research first: how open-world games pace a first walk into a forest (sight lines, clearings); forest density and species mixes in temperate woods, so the Recipe reads as a real forest.
+
+**Result:** built; what it measured, the exit criterion and how it deviated are in [m3-results-sample.md](m3-results-sample.md#23-forest-sample).

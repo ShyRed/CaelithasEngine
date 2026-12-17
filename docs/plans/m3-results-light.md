@@ -1,6 +1,6 @@
-# M3 results: light, shadows and the forest sample
+# M3 results: light and shadows
 
-What slices 20 to 23 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan, split from [m3-results-forest.md](m3-results-forest.md) to keep both under the size limit; each slice's plan stays in the slices file.
+What slices 20 to 22 of [m3-slices-forest.md](m3-slices-forest.md) built, measured and changed from their plan, split from [m3-results-forest.md](m3-results-forest.md) to keep both under the size limit; each slice's plan stays in the slices file. Slice 23: [m3-results-sample.md](m3-results-sample.md).
 
 ## 20. Sun shadows
 

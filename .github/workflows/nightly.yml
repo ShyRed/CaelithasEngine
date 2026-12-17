@@ -58,9 +58,11 @@ jobs:
           retention-days: 14
 
   # GPU tests and Scripted Runs on Mesa lavapipe, sharded across jobs: gpu-tests.yml, which pull requests and a person
-  # capturing goldens also run.
+  # capturing goldens also run. Full: with the Slow ones, M3's full-density forest Scripted Run.
   gpu-tests:
     uses: ./.github/workflows/gpu-tests.yml
+    with:
+      full: true
     permissions:
       contents: read
 

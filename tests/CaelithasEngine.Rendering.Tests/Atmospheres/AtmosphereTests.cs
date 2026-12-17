@@ -443,6 +443,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
         // One crown 20 m across with its top 10 m up, 60 m east, on a body whose centre is 6,400 km down.
         const double Radius = 6_400_000;
         var canopy = renderer.AddCanopy(new UniversePosition(zone, new double3(0, -Radius, 0)), [new CanopyShape(20, 10)]);
+        // A Node without trees first, as a forest's edge places one: it has nothing to draw (M3 slice 23 crashed on it).
+        canopy.PlaceCrowns(new NodeId(1, 0, 0, 0), new double3(0, Radius, 0), []);
         canopy.PlaceCrowns(new NodeId(0, 0, 0, 0), new double3(0, Radius, 0), [new CanopyCrown(new float3(60, 10, 0), 20)]);
 
         const double Pitch = -0.4;
