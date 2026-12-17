@@ -58,7 +58,7 @@ Measured on GitHub's `ubuntu-latest` (4 vCPUs) with Mesa 26.2.4 lavapipe, from j
 
 | Option | PR wait | Coverage | Verdict |
 | --- | --- | --- | --- |
-| Gpu tests (not `LocalGpu`) in the required gate, five shards, path-filtered | PR_TIER for the whole PR tier (section 6) | Every fixture test on every rendering PR, now blocking | **Take** |
+| Gpu tests (not `LocalGpu`) in the required gate, five shards, path-filtered | 6 min 52 s for the whole PR tier (section 6) | Every fixture test on every rendering PR, now blocking | **Take** |
 | Scene walks nightly only | Saves the dawn run's 7 to 9 min | The nightly's Gpu tests take 32 min, and a walk near its hang limit on a slow runner still fails runs | Superseded: walks leave CI (section 7) |
 | A small fixed scene of the sample in the PR tier | 4 to 7 min for one shard (section 7) | Streaming, cut-out foliage, Impostors, shadows, both presets | Reject: too slow on lavapipe, and near the budget on a slow runner |
 | Whole-game walks on real GPUs only (`LocalGpu`), a smoke run reported in each rendering PR | None | Lavapipe keeps fixed scenes over a few Frames; walk checks that are not pictures go headless | **Take** (the maintainer's decision) |
@@ -71,7 +71,7 @@ Measured on GitHub's `ubuntu-latest` (4 vCPUs) with Mesa 26.2.4 lavapipe, from j
 
 ## 6. The PR tier as built
 
-Measured on PR #132's first run (run 50055651862), from the pull request event to `ci-gate`: **7 min 33 s**. [V]
+Measured on PR #132's first run with five shards (run 50055651862), the `rest` shard then holding the sample's morning walk no longer: **7 min 33 s** from the pull request event to `ci-gate`. [V]
 
 | Job | Wall | Tests |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ Measured on PR #132's first run (run 50055651862), from the pull request event t
 
 Each Gpu job spends about 2.4 min before its tests: checkout, .NET, Mesa from apt, restore and build. The `changes` job before and `goldens` and `ci-gate` after add about 20 s. [V]
 
-The nightly's Gpu tests as built (`full`, run 50057113657) took **32 min 24 s**, all of it the `walks` job: the forest 1173 s and the morning 521 s on an EPYC 9V45, then 2.5 min of headless `Slow` tests; the five other shards were done within 7.2 min. Before, main's nightly Gpu tests took 9 to 12 min (runs 50010310548 and 49807994992), without the forest; with M3 slice 23's forest in its `kingdoms` shard they took about 44 min (capture run 50032252621, an EPYC 9V74). The tiers do not make the nightly faster: the forest walk sets it either way. They take it off a merge's path. [V]
+Without the walks (run 50086076108, `main` with #135), the PR tier took **6 min 52 s**: shards 5.1 to 5.6 min, `build-test` 2.9 min. The nightly took **6 min 24 s** (run 50086072112), its Gpu tests 5.8 min and the Linux AOT job 6.3 min. With the walks in its `full` run it had taken 32 min 24 s (run 50057113657), and before the tiers, with the forest, about 44 min (run 50032252621). [V]
 
 ## 7. Scene runs on lavapipe
 
