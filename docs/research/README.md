@@ -21,3 +21,4 @@ Work on a Generator or on what a player sees starts from a **Reference Set**, ga
 - **Targets:** a table of the numbers the Recipe must hit, which the slice's tests or Preview statistics check.
 - **Where:** the photographs live in the reference library outside the repository, laid out `<area>/<subject>/`. `CLAUDE.local.md` names its folder on each machine. The write-up's Reference Set section lists each photograph's source, author and licence, and holds the numbers and targets. No photograph is committed.
 - **Done-check:** the slice's sheet sets the generated result beside the photographs at the same distances, as N0a's did. The session checks itself against the sheet before the maintainer sees it.
+- **Tooling:** the `reference-set` skill (`.claude/skills/reference-set/`) searches Wikimedia Commons for CC0 and public-domain photographs, fetches them into the library with a `sources.md`, scaffolds the write-up's section and composes the sheet.

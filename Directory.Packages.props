@@ -56,6 +56,15 @@
     <PackageVersion Include="NVorbis" Version="0.10.5" />
   </ItemGroup>
 
+  <!--
+    Tooling only, never shipped: the reference-set skill's sheet.cs composes comparison sheets with it (MIT; Skia is
+    BSD-3-Clause). The Linux native assets are not pulled in by SkiaSharp itself.
+  -->
+  <ItemGroup Label="Reference sheets">
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+  </ItemGroup>
+
   <ItemGroup Label="Logging">
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
   </ItemGroup>
