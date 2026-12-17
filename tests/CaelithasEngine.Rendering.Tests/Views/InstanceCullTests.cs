@@ -33,50 +33,58 @@ public sealed class InstanceCullTests
             groupOffset, position, new doubleQuat(rotation[0], rotation[1], rotation[2], rotation[3] + 1e-3), scale, centre, radius,
             Math.Pow(10, distance), levels, heights, impostor);
 
+    // The first scene is CsCheck seed bW_O-O6rreBd. It failed when the cull added the instance's origin, 537 m from its
+    // group's, to its sphere's centre in float before the group's offset cancelled it: that sum's rounding, 3e-5 m, moved
+    // a sphere 1 m away by a fade step. The cull now sums as the mesh places a vertex.
     [Fact]
     public void The_cull_keeps_what_the_frustum_holds_and_picks_the_Detail_Level_its_fade_or_the_Impostor_by_height_on_screen_from_1_m_to_1e9_m()
     {
-        Scenes.Sample(
-            scene =>
-            {
-                var camera = new Camera
-                {
-                    Position = new UniversePosition(Frame, scene.Camera),
-                    Orientation = scene.Turn,
-                    VerticalFieldOfView = scene.Fov,
-                };
-                var view = new CameraView(camera, scene.Aspect);
-                var cull = new CullView(view);
+        AssertPicks(new Scene(
+            new double3(-907813963.3586994, 0, 971181170.4375055), new doubleQuat(-4.241780735903554E-58, 0, 0, -1), 1.8055295291953968,
+            2.192946325812762, new double3(6.842000000000001E-23, -1.89E-75, -9.564E-59), new double3(2.609664E-27, -153.6, -512),
+            new doubleQuat(-0.015151515151515152, 0, 9.099E-20, 1.001), 1.2928411f, new double3(0, 0.28658369763918046, 0), 1, 1, 1,
+            [0.3f, 0.29803002f, 0.9661017f, 3.302E-10f], true));
+        Scenes.Sample(AssertPicks, iter: 20_000);
+    }
 
-                // The group's origin is placed so the instance's sphere lies about Distance in front of the camera, at a
-                // random bearing: half of the cases land outside the frustum.
-                var record = new InstanceRecord(Narrow(scene.Position), scene.Rotation, scene.Scale, 0, default);
-                var q = record.Rotation();
-                var sphereCentre = Narrow(scene.Centre);
-                var offset = Add(new double3(scene.Position.X, scene.Position.Y, scene.Position.Z), Rotate(q, Widen(sphereCentre) * scene.Scale));
-                var ahead = Add(Scale(view.AxisZ, -scene.Distance), Scale(scene.GroupOffset, scene.Distance * 1e-4));
-                var groupOrigin = Add(Subtract(scene.Camera, offset), ahead);
-                var group = new GroupView(view.Relative(FrameTransform.Identity, groupOrigin, doubleQuat.Identity, 1), 1);
-                var mesh = new MeshRow
-                {
-                    Sphere = new float4(sphereCentre, scene.Radius),
-                    SwitchHeight = Descending(scene.Heights),
-                    Levels = (uint)scene.Levels,
-                    Impostor = scene.Impostor ? 0x10C0Cu : 0,
-                };
+    private static void AssertPicks(Scene scene)
+    {
+        var camera = new Camera
+        {
+            Position = new UniversePosition(Frame, scene.Camera),
+            Orientation = scene.Turn,
+            VerticalFieldOfView = scene.Fov,
+        };
+        var view = new CameraView(camera, scene.Aspect);
+        var cull = new CullView(view);
 
-                var actual = InstanceCull.Pick(cull, group, record, mesh);
-                var (expected, fade, margin) = Oracle(view, groupOrigin, record, mesh);
+        // The group's origin is placed so the instance's sphere lies about Distance in front of the camera, at a
+        // random bearing: half of the cases land outside the frustum.
+        var record = new InstanceRecord(Narrow(scene.Position), scene.Rotation, scene.Scale, 0, default);
+        var q = record.Rotation();
+        var sphereCentre = Narrow(scene.Centre);
+        var offset = Add(new double3(scene.Position.X, scene.Position.Y, scene.Position.Z), Rotate(q, Widen(sphereCentre) * scene.Scale));
+        var ahead = Add(Scale(view.AxisZ, -scene.Distance), Scale(scene.GroupOffset, scene.Distance * 1e-4));
+        var groupOrigin = Add(Subtract(scene.Camera, offset), ahead);
+        var group = new GroupView(view.Relative(FrameTransform.Identity, groupOrigin, doubleQuat.Identity, 1), 1);
+        var mesh = new MeshRow
+        {
+            Sphere = new float4(sphereCentre, scene.Radius),
+            SwitchHeight = Descending(scene.Heights),
+            Levels = (uint)scene.Levels,
+            Impostor = scene.Impostor ? 0x10C0Cu : 0,
+        };
 
-                // Within a part in 1e5 of a plane, a switch, a band's top or a fade step, float rounding may land either way.
-                if (margin > 1e-5)
-                {
-                    Assert.True(
-                        expected == actual.Level && fade == actual.Fade,
-                        $"Level {actual.Level} fade {actual.Fade}, expected {expected} fade {fade}, for a sphere of {scene.Radius * scene.Scale:F2} m at {scene.Distance:E2} m with the camera {Length(scene.Camera):E2} m from its frame's origin.");
-                }
-            },
-            iter: 20_000);
+        var actual = InstanceCull.Pick(cull, group, record, mesh);
+        var (expected, fade, margin) = Oracle(view, groupOrigin, record, mesh);
+
+        // Within a part in 1e5 of a plane, a switch, a band's top or a fade step, float rounding may land either way.
+        if (margin > 1e-5)
+        {
+            Assert.True(
+                expected == actual.Level && fade == actual.Fade,
+                $"Level {actual.Level} fade {actual.Fade}, expected {expected} fade {fade}, for a sphere of {scene.Radius * scene.Scale:F2} m at {scene.Distance:E2} m with the camera {Length(scene.Camera):E2} m from its frame's origin.");
+        }
     }
 
     // The same tests in double, on the instance as the record stores it, with the planes worked exactly; and how far

@@ -85,8 +85,11 @@ struct Pick
 Pick pick(Instance instance, MeshRow mesh, GroupView group, float grow)
 {
     float4 q = unpackRotation(instance.rotation);
-    float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
-    precise float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
+    // The sphere's centre placed as mesh.slang places a vertex: the instance's origin first meets the group's offset,
+    // which cancels most of it, so a sphere 1 m from the camera is not off by a rounding of the origin's metres.
+    float3 placed = turn(group, instance.position);
+    float3 turned = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
+    precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     Pick result;
     result.level = -1;
     result.fade = 0;
@@ -187,8 +190,9 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     }
 
     float4 q = unpackRotation(instance.rotation);
-    float3 centre = instance.position + rotate(q, mesh.sphere.xyz * instance.scale);
-    precise float3 relative = (group.high.xyz + turn(group, centre)) + group.low.xyz;
+    float3 placed = turn(group, instance.position);
+    float3 turned = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
+    precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     float radius = (mesh.sphere.w + mesh.wind.z) * instance.scale * group.row0.w;
     float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
     if (abs(v.x) - radius > planes.x || abs(v.y) - radius > planes.x || v.z + radius < -planes.y || v.z - radius > planes.z)
