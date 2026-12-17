@@ -640,7 +640,8 @@ internal sealed unsafe partial class ViewPass
                 Materials = _materials.Address,
                 Ambient = ambient,
                 Wind = _wind[v],
-                WindTime = _windTime with { Y = camera.Projection.Y },
+                // The calm follows the Detail Level bias as the switches do, and as the cascades' casters get it (PrepareWind).
+                WindTime = _windTime with { Y = camera.Projection.Y * _content.DetailScale },
                 ToLight2 = lighting.ToLight2,
                 Light2 = lighting.Light2,
                 Local0 = lighting.Local0,
@@ -1122,8 +1123,6 @@ internal readonly struct CommandInfo(uint material, uint bucket)
     public readonly uint Bucket = bucket;
 }
 
-// instances.slang's DrawCommand: VkDrawIndexedIndirectCommand.
-[StructLayout(LayoutKind.Sequential)]
 // One View's or cascade's instance draws in a Frame, as compact.slang counts them: the indirect commands with
 // instances, the instances they draw and their triangles.
 internal readonly record struct DrawStats(long Commands, long Instances, long Triangles)
@@ -1131,6 +1130,8 @@ internal readonly record struct DrawStats(long Commands, long Instances, long Tr
     public static DrawStats operator +(DrawStats a, DrawStats b) => new(a.Commands + b.Commands, a.Instances + b.Instances, a.Triangles + b.Triangles);
 }
 
+// instances.slang's DrawCommand: VkDrawIndexedIndirectCommand.
+[StructLayout(LayoutKind.Sequential)]
 internal struct DrawCommand
 {
     public uint IndexCount;
