@@ -30,6 +30,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime (split out of rendering.md and asset-streaming.md) |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
+| [design/water.md](design/water.md) | Oceans, lakes, rivers and underwater, from the body's liquid layer; not built (split out of rendering.md) |
+| [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
 | [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
 | [design/sky-ambient.md](design/sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
