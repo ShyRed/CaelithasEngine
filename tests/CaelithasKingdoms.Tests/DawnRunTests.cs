@@ -19,8 +19,10 @@ namespace CaelithasKingdoms.Tests;
 // before each screenshot, with fake time standing still, so the 600 s --timeout counts deterministic Frames only and
 // a fast panel's Frame rate during a slow stream spends none of it. The window is as small as ExposureTests', because
 // lavapipe draws this scene at well under a Frame a second at 640 x 360. Lfs: it reads the Pack cooked from the
-// sample's LFS sources, which the nightly's gpu-tests job cooks first.
+// sample's LFS sources, which the nightly's gpu-tests job cooks first. LocalGpu: whole-game walks run on a real GPU
+// only, never on CI's lavapipe, which takes most of the shard's hang limit to settle the morning.
 [Trait("Category", "Gpu")]
+[Trait("Category", "LocalGpu")]
 [Trait("Category", "Lfs")]
 [Collection(SerialTests.Name)]
 public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture<DawnRunTests.SharedCache>
