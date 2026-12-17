@@ -37,8 +37,10 @@ uint fadedBucket(uint bucket)
     uint* bucketStarts;    // per bucket, its run's first entry in compact and drawMaterials
     uint* drawMaterials;   // this phase's: the material row of each entry of compact
     uint* stats;           // this View's or cascade's draw counts this Frame (ViewPass.DrawStats): indirect commands,
-                           // instances and triangles, summed over its phases and read back once the Frame is done
+                           // instances and triangles, then the Anime hulls' commands and triangles, summed over its
+                           // phases and read back once the Frame is done
     uint commandCount;
+    uint outlines;         // 1 when the View's Shading Preset draws each solid and faded command again as its hull
 };
 
 void emit(DrawCommand command, uint bucket, uint material)
@@ -51,6 +53,11 @@ void emit(DrawCommand command, uint bucket, uint material)
     InterlockedAdd(stats[0], 1u);
     InterlockedAdd(stats[1], command.instanceCount);
     InterlockedAdd(stats[2], (command.indexCount / 3u) * command.instanceCount);
+    if (outlines != 0 && bucket < MeshBuckets && (bucket % 6) < 4)
+    {
+        InterlockedAdd(stats[3], 1u);
+        InterlockedAdd(stats[4], (command.indexCount / 3u) * command.instanceCount);
+    }
 }
 
 [shader("compute")]

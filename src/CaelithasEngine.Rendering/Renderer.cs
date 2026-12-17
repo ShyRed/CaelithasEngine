@@ -293,11 +293,13 @@ public sealed unsafe partial class Renderer : IDisposable
             var perCaster = terrain is null ? 0 : terrain.CasterIndexCount / 3;
             var nodes = terrain?.LastNodesDrawn ?? 0;
             var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
-            // The Views draw every command twice, into the depth pre-pass and then shading.
+            // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
+            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode);
+            var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0);
             return new DrawCounts(
-                views.Instances, 2 * (views.Triangles + (nodes * perNode)), 2 * (views.Commands + (terrain?.LastCommands ?? 0)),
+                views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                (2 * nodes * perNode) + (shadowNodes * perCaster));
+                (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands);
         }
     }
 
