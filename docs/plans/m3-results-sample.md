@@ -54,7 +54,7 @@ M3 closes on these numbers as an **interim baseline**; the [nature foundation](n
 | Criterion | Result | Met? |
 | --- | --- | --- |
 | Forest of ≥ 400 trees a hectare, three species, shrubs, two rocks, grass and flowers | about 500 a hectare (`KingdomsTests`) | Yes |
-| Scripted Run on lavapipe: goldens, exit 0, no validation errors, allocation-free Frame | `DawnRunTests`, forest edge and inside, in the nightly | Yes |
+| Scripted Run on lavapipe: goldens, exit 0, no validation errors, allocation-free Frame | `DawnRunTests`, forest edge and inside, in the nightly (since the CI tiers a local real-GPU run, its goldens retired) | Yes |
 | ≤ 8M triangles and ≤ 2,000 indirect commands, shadows included, lavapipe | 5.44M triangles, 216 commands | Yes |
 | Preview sheets checked by `preview --check` | unchanged sheets, checked in PR CI | Yes |
 | HDR checklist gains the forest at noon | step 8 | Yes |

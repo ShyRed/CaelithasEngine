@@ -99,8 +99,8 @@ Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, 
 
 ### N4b. Scene goldens at the camera stops
 
-- **Goal:** the Meadow, Edge and Interior stops as named poses in a Scripted Run, captured on lavapipe and compared by FLIP.
-- **Scope:** `tests/CaelithasKingdoms.Tests` and its `Goldens/`; the sample's Scripted Run.
+- **Goal:** the Meadow, Edge and Interior stops as named poses: single-Frame fixed scenes, pre-placed with no streaming wait, captured on lavapipe and compared by FLIP; or, where a stop needs the whole game, captures on the local real GPU, outside CI ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)).
+- **Scope:** `tests/CaelithasKingdoms.Tests` and its `Goldens/`; a way to pre-place the sample's scene at a stop without streaming.
 - **Done when:** the maintainer approves the three goldens; their FLIP bounds are recorded.
 - **Goldens:** `scene-meadow`, `scene-edge`, `scene-interior` (new).
 - **Depends on:** N3c, N4a · **GPU:** – (CI capture) · **Effort:** 1 to 2 days.
