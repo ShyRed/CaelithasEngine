@@ -73,15 +73,12 @@ public sealed class LeafGenerator : Generator<LeafRecipe, LeafBundle>
     // The leaf's outline and veins in atlas coordinates, and its measurements.
     private static LeafShape Shape(LeafOutline outline, LeafVenation veins, LeafRaster raster, double length)
     {
-        // Every fourth point of the outline, closed by repeating the first.
+        // Every point of the outline, closed by repeating the first: thinning it could cut across a hooked tooth.
         var outlinePoints = outline.Contour;
-        var contour = new List<double2>(outlinePoints.Length / 4 + 2);
-        for (var k = 0; k < outlinePoints.Length; k++)
+        var contour = new List<double2>(outlinePoints.Length + 1);
+        foreach (var point in outlinePoints)
         {
-            if (k % 4 == 0 || k == outlinePoints.Length - 1 || outlinePoints[k].X == 0)
-            {
-                contour.Add(raster.ToAtlas(outlinePoints[k].X, outlinePoints[k].Y));
-            }
+            contour.Add(raster.ToAtlas(point.X, point.Y));
         }
 
         contour.Add(contour[0]);
