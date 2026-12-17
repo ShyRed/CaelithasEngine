@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 
 namespace CaelithasEngine.Procedural.Textures;
@@ -113,6 +114,28 @@ public readonly record struct ColourStop(double Position, double R, double G, do
         new(position, Srgb.ToLinear(r), Srgb.ToLinear(g), Srgb.ToLinear(b));
 }
 
+/// <summary>Which of a bark tile's maps a Bark op reads (<see cref="BarkGenerator"/>).</summary>
+public enum BarkChannel
+{
+    /// <summary>The albedo, 3 channels.</summary>
+    Albedo,
+
+    /// <summary>The relief, 1 channel, 0 the deepest furrow and 1 the plates' tops.</summary>
+    Height,
+
+    /// <summary>The tangent-space normal, 3 channels.</summary>
+    Normal,
+
+    /// <summary>The roughness, 1 channel.</summary>
+    Roughness,
+
+    /// <summary>The moss cover, 1 channel: for a mask a material does not carry, such as a shader's moss by height.</summary>
+    Moss,
+
+    /// <summary>The lichen cover, 1 channel.</summary>
+    Lichen,
+}
+
 /// <summary>Which of a leaf atlas's maps a Leaf op reads (<see cref="LeafGenerator"/>).</summary>
 public enum LeafChannel
 {
@@ -217,12 +240,14 @@ public sealed class TextureGraph
     private readonly GraphNode[] _nodes;
     private readonly ColourStop[] _stops;
     private readonly LeafRecipe[] _leaves;
+    private readonly BarkRecipe[] _barks;
 
-    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, MaterialChannels outputs)
+    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, BarkRecipe[] barks, MaterialChannels outputs)
     {
         _nodes = nodes;
         _stops = stops;
         _leaves = leaves;
+        _barks = barks;
         Outputs = outputs;
     }
 
@@ -255,6 +280,9 @@ public sealed class TextureGraph
 
     // The leaf atlases Leaf ops draw, without their Seed and size: the run gives both.
     internal ReadOnlySpan<LeafRecipe> Leaves => _leaves;
+
+    // The bark tiles Bark ops draw, without their Seed and size: the run gives both.
+    internal ReadOnlySpan<BarkRecipe> Barks => _barks;
 
     /// <summary>Writes every node, its inputs and parameters, then the outputs, in node order.</summary>
     public void Write(ref RecipeWriter writer)
@@ -307,6 +335,19 @@ public sealed class TextureGraph
                 leaf.WriteShape(ref writer);
             }
         }
+
+        // Only a graph that draws bark writes it, with the Bark Generator's Version and Look Revision, so a change in
+        // the bark changes the material's key and every other graph keeps its key.
+        if (_barks.Length > 0)
+        {
+            writer.Write(BarkGenerator.CurrentVersion);
+            writer.Write(BarkGenerator.CurrentLookRevision);
+            writer.Write(_barks.Length);
+            foreach (var bark in _barks)
+            {
+                bark.WriteShape(ref writer);
+            }
+        }
     }
 }
 
@@ -327,6 +368,7 @@ internal enum TextureOp : byte
     Curvature,
     HeightToAO,
     Leaf,
+    Bark,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

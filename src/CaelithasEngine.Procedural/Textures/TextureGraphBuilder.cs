@@ -1,3 +1,4 @@
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 
 namespace CaelithasEngine.Procedural.Textures;
@@ -13,6 +14,7 @@ public sealed class TextureGraphBuilder
     private readonly List<GraphNode> _nodes = [];
     private readonly List<ColourStop> _stops = [];
     private readonly List<LeafRecipe> _leaves = [];
+    private readonly List<BarkRecipe> _barks = [];
 
     /// <summary>The same value everywhere.</summary>
     public TextureNode Constant(double value) => Add(new GraphNode(TextureOp.Constant, 1, -1, -1, -1, 0, 0, 0, Finite(value, nameof(value)), 0, 0, 0, 0, 0));
@@ -254,6 +256,35 @@ public sealed class TextureGraphBuilder
         return Add(new GraphNode(TextureOp.Leaf, channels, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
     }
 
+    /// <summary>
+    /// One map of a <see cref="BarkGenerator"/> tile of <paramref name="bark"/>, drawn at the graph's size with its Seed:
+    /// the same tile the generator makes for that Recipe at that size and Seed. Every Bark op of one Recipe reads one
+    /// tile, drawn once per run.
+    /// </summary>
+    /// <param name="bark">The species and age; its Seed, size and targets are ignored.</param>
+    /// <param name="channel">Which map.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The bark's Recipe is out of range, or the channel is not a
+    /// <see cref="BarkChannel"/>. Running the graph at a size under 16 throws too.</exception>
+    public TextureNode Bark(in BarkRecipe bark, BarkChannel channel)
+    {
+        if (!Enum.IsDefined(channel))
+        {
+            throw new ArgumentOutOfRangeException(nameof(channel), channel, "Pick a BarkChannel: Albedo, Height, Normal, Roughness, Moss or Lichen.");
+        }
+
+        var shape = bark with { Seed = default, Size = 16, Targets = default };
+        BarkGenerator.Check(shape);
+        var index = _barks.IndexOf(shape);
+        if (index < 0)
+        {
+            index = _barks.Count;
+            _barks.Add(shape);
+        }
+
+        var channels = channel is BarkChannel.Albedo or BarkChannel.Normal ? 3 : 1;
+        return Add(new GraphNode(TextureOp.Bark, channels, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
+    }
+
     /// <summary>The graph, with the nodes that become the material's maps.</summary>
     /// <exception cref="ArgumentException">An output is not a node of this builder or has the wrong channel count.</exception>
     public TextureGraph Build(MaterialChannels outputs)
@@ -269,7 +300,7 @@ public sealed class TextureGraphBuilder
             Grey(alpha, "Alpha");
         }
 
-        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], outputs);
+        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], [.. _barks], outputs);
     }
 
     private static void CheckCells(int cells)

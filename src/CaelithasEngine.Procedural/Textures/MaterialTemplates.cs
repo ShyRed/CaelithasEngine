@@ -1,3 +1,4 @@
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 
 namespace CaelithasEngine.Procedural.Textures;
@@ -35,6 +36,20 @@ internal static class MaterialTemplates
         return g.Build(new MaterialChannels(
             g.Leaves(leaves, LeafChannel.Albedo), g.Leaves(leaves, LeafChannel.Normal), height, g.Leaves(leaves, LeafChannel.Roughness),
             g.HeightToAO(height, 0.01, 0.005), g.Constant(0), g.Leaves(leaves, LeafChannel.Coverage)));
+    }
+
+    // A Bark Generator tile as a material: albedo, relief and roughness, with occlusion from the relief at its true
+    // depth. The moss and lichen masks stay in the BarkBundle, for a shader that varies them by height and aspect.
+    public static TextureGraph Bark(in BarkRecipe bark)
+    {
+        var g = new TextureGraphBuilder();
+        var height = g.Bark(bark, BarkChannel.Height);
+        var (top, bottom) = BarkRaster.Relief(bark);
+        var rise = (top - bottom) / bark.TileMetres;
+        var reach = Math.Min(0.25, 0.5 * bark.FurrowSpacing.Old / bark.TileMetres);
+        return g.Build(new MaterialChannels(
+            g.Bark(bark, BarkChannel.Albedo), g.Bark(bark, BarkChannel.Normal), height, g.Bark(bark, BarkChannel.Roughness),
+            g.HeightToAO(height, reach, rise), g.Constant(0)));
     }
 
     private static TextureGraph Bark()

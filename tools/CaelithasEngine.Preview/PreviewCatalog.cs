@@ -12,6 +12,7 @@ internal static class PreviewCatalog
 {
     public static IReadOnlyList<PreviewGenerator> Create() =>
     [
+        new BarkPreview(),
         new BushPreview(),
         new GrassPreview(),
         new LeafPreview(),

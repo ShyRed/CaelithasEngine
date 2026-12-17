@@ -561,7 +561,7 @@ A branching conversation with a non-player character, whether written or generat
 _Avoid_: conversation tree, chat (chat is player-to-player)
 
 **Bark**:
-A short line a character says without a conversation, such as a greeting in passing or a shout in a fight.
+A short line a character says without a conversation, such as a greeting in passing or a shout in a fight. Tree bark keeps its plain meaning in flora code (`BarkGenerator`, `MaterialTemplate.Bark`).
 _Avoid_: one-liner, ambient line
 
 ## Sound

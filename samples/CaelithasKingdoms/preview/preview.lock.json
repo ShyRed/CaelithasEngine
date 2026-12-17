@@ -2,6 +2,36 @@
   "schema": 1,
   "previews": [
     {
+      "out": "bark/birch.png",
+      "generator": "bark",
+      "generatorVersion": 1,
+      "recipe": "bark/birch.json",
+      "recipeKey": "5ef39b8d0ac319a9b9aa10a40500edcd",
+      "hash": "abbfb6ab3cacb11d8238734e0c23568a",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
+      "out": "bark/broadleaf.png",
+      "generator": "bark",
+      "generatorVersion": 1,
+      "recipe": "bark/broadleaf.json",
+      "recipeKey": "79f81be535cc0045e977eae7643cc77a",
+      "hash": "b1a8ce1fa256552d3c75459046b1af0c",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
+      "out": "bark/conifer.png",
+      "generator": "bark",
+      "generatorVersion": 1,
+      "recipe": "bark/conifer.json",
+      "recipeKey": "c768d5192ba8700b72f373b4987e080f",
+      "hash": "e42b3c4a46f6bef8a304abafa9d2b076",
+      "seeds": "0..1",
+      "sheet": "2x1"
+    },
+    {
       "out": "flora/birch.png",
       "generator": "tree",
       "generatorVersion": 3,
@@ -77,9 +107,9 @@
       "generatorVersion": 1,
       "recipe": "leaves/birch.json",
       "recipeKey": "f5d4b562f725f4cd76b04e3ab1bc9328",
-      "hash": "1270d1f28076508db1e7d5982a322c61",
-      "seeds": "0..7",
-      "sheet": "4x2"
+      "hash": "d96a9adde9e8889a162f780e176576bd",
+      "seeds": "0..3",
+      "sheet": "2x2"
     },
     {
       "out": "leaves/broadleaf.png",
@@ -87,9 +117,9 @@
       "generatorVersion": 1,
       "recipe": "leaves/broadleaf.json",
       "recipeKey": "5831ada118b0c1d5d49405570f3b9d85",
-      "hash": "9bf62cf2fda7fafd5ddbb80a9297b3e1",
-      "seeds": "0..7",
-      "sheet": "4x2"
+      "hash": "46db3a54a8ec6b48e591c5d52f93be87",
+      "seeds": "0..3",
+      "sheet": "2x2"
     },
     {
       "out": "leaves/needle.png",
@@ -97,9 +127,9 @@
       "generatorVersion": 1,
       "recipe": "leaves/needle.json",
       "recipeKey": "e6c8ebf78b91e133c39ad36d06484855",
-      "hash": "5c6f7737a863ab324943a6593e03e083",
-      "seeds": "0..7",
-      "sheet": "4x2"
+      "hash": "e189387db92fd7c199f04c9dfff453bb",
+      "seeds": "0..3",
+      "sheet": "2x2"
     },
     {
       "out": "materials/bark.png",

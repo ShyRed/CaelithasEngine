@@ -1,6 +1,7 @@
 using System.Buffers;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Textures;
 using CsCheck;
@@ -68,7 +69,7 @@ public sealed class MaterialGeneratorTests
         });
     }
 
-    // Every map of every template, and of a leaf atlas, tiles: the tile started k texels across and j down is the tile
+    // Every map of every template, of a leaf atlas and of a bark tile, tiles: the tile started k texels across and j down is the tile
     // rolled by (k, j), so its opposite edges continue, for any Seed. Every op is in one of them, so this covers each
     // op's wrapping; two Seeds each. Only rounding differs where noise is read a whole tile further on. The leaf
     // atlas's material is the Leaf Generator's own leaves.
@@ -76,7 +77,7 @@ public sealed class MaterialGeneratorTests
     public void Template_AnySeed_EveryMapTilesAcrossItsEdges()
     {
         const int size = 64;
-        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves"];
+        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark"];
         Gen.Select(Gen.ULong, Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, k, j) =>
         {
             foreach (var template in templates)
@@ -158,9 +159,11 @@ public sealed class MaterialGeneratorTests
         Assert.Equal(textures.OcclusionRoughnessMetallic.Levels, cached.OcclusionRoughnessMetallic.Levels);
     }
 
-    // A built-in template by name, or a Leaf Generator atlas: "broadleaf-leaves" or "birch-leaves", 2 × 2.
-    private static MaterialRecipe Atlas(string template, Seed seed, int size) => template.EndsWith("-leaves", StringComparison.Ordinal)
-        ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
+    // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2) or the
+    // furrowed Bark Generator tile ("furrowed-bark").
+    private static MaterialRecipe Atlas(string template, Seed seed, int size) =>
+        template == "furrowed-bark" ? BarkMaterials.Tile(BarkSpecies.Furrowed(seed) with { Size = size })
+        : template.EndsWith("-leaves", StringComparison.Ordinal) ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
         : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(template), seed, size);
 
     private static LeafRecipe LeafAtlas(string template, Seed seed, int size) =>
