@@ -31,7 +31,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 
 | # | Session | Lane | Days | Depends on | GPU |
 | --- | --- | --- | --- | --- | --- |
-| N0a | Spike: leaf and bark comparison sheet | Spike | 1 | – | C |
+| N0a | Spike: leaf and bark comparison sheet. Done: content, not renderer ([nature-leaf-reference.md](../research/nature-leaf-reference.md)) | Spike | 1 | – | C |
 | N0b | Spike: laptop and integrated GPU calibration | Spike | 1–2 | – | M, L |
 | N1a | Depth pre-pass with `EQUAL` shading | Core | 3–4 | – | M |
 | N1b | GTAO on the pre-pass | Core | 2–3 | N1a | C |
