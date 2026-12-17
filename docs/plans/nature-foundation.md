@@ -33,7 +33,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | --- | --- | --- | --- | --- | --- |
 | N0a | Spike: leaf and bark comparison sheet. Done: content, not renderer ([nature-leaf-reference.md](../research/nature-leaf-reference.md)) | Spike | 1 | – | C |
 | N0b | Spike: laptop and integrated GPU calibration | Spike | 1–2 | – | M, L |
-| N1a | Depth pre-pass with `EQUAL` shading | Core | 3–4 | – | M |
+| N1a | Depth pre-pass with `EQUAL` shading. Done: foliage draw 1.88 to 1.24 ms p50 ([results](nature-results-core.md#n1a-depth-pre-pass-with-equal-shading)) | Core | 3–4 | – | M |
 | N1b | GTAO on the pre-pass | Core | 2–3 | N1a | C |
 | N1c | Motion vectors | Core | 3 | N1a | – |
 | N2a | TAA: jitter, history, resolve | Core | 4 | N1b, N1c | M |

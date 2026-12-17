@@ -1,0 +1,30 @@
+# Nature foundation results: the rendering core
+
+What the rendering core sessions of the [nature foundation](nature-foundation.md) built and measured, N1 to N4 ([briefs](nature-foundation-sessions-core.md)).
+
+## N1a. Depth pre-pass with `EQUAL` shading
+
+**Result:** Built ([depth-prepass.md](../design/depth-prepass.md); research [nature-depth-prepass.md](../research/nature-depth-prepass.md)). Each View draws its early, late and foliage phases, the Anime hulls, Impostors and terrain into depth, the ground bit and a thin G-buffer (an octahedral view normal in `R16G16_UINT`, roughness and a material byte in `R8G8_UINT`). Cut-outs and fades discard only there. One shading scope then replays every phase's commands with depth `EQUAL`, writes off and no `discard`. `ShaderFloats.Precise` decorates the vertex position `Invariant`. Each vertex entry point passes on only what its fragment shader reads, and each pipeline gives only the attributes its vertex shader reads, so the validation layer is quiet: a 10 s walk under validation on an RTX 5090 logged no warning.
+
+**Measured** (RTX 5090, driver 617.14, slice 23's 60 s walk at 1920 × 1080, Photoreal, High, MSAA off, warm cache; before is main at 0391e98; ms, median of the runs, p50 / p95):
+
+| | Before (3 runs) | After (2 runs) |
+| --- | --- | --- |
+| GPU Frame | 3.81 / 5.19 | 2.76–2.80 / 3.87–3.99 |
+| `views` pass | 2.73 / 3.39 | 1.64–1.69 / 1.95–2.28 |
+| Foliage: draw before; pre-pass + shading + finish after | 1.88 / 2.41 | 0.52–0.55 + 0.67 + 0.04 = 1.24 / 1.5–2.0 |
+| Solid instances, Impostors and terrain, early and late phases: draws before; pre-pass + solid shading after | 0.67 / 1.01 | 0.08 + 0.19–0.22 = 0.27–0.30 / 0.37–0.52 |
+| `shadows` pass | 0.83 / 1.86 | 0.76–0.84 / 1.69–1.84 |
+
+- **The foliage draw's GPU time falls by a third at equal content:** 235,460 visible instances both ways. The solid work falls by more than half: its shading no longer runs for pixels the foliage covers.
+- **Counts:** `DrawCounts` keeps the Views' triangles and draws as the shading's, each command once, and reports the pre-pass apart; under Anime the hulls now count too. Walk p50, Views and cascades: 5.25M + 5.08M triangles and 208 + 64 draws before; the same after, with the pre-pass's 5.3M triangles and 209 draws besides (measured while the counts were doubled: 10.6M and 418 for the Views).
+- **A third after run was void:** frame intervals p95 70 ms and 821 slow Frames. Something else loaded the machine; every pass's p95 rose with it.
+- **Pixels:** without the `Invariant` decoration the new path matched every old foliage golden on the 5090 to 2/255. With it, swaying vertices' depth moves by a few units in the last place. The MSAA cut-out mask is turned by depth's bits, so foliage-msaa, -anime and -msaa-sky move 458 to 1,173 pixels with their means within 0.01 of 255, and foliage-wind one pixel. Those four lavapipe goldens were recaptured. Every other golden holds.
+
+**Changed from the plan:**
+- The pre-pass writes the interpolated vertex normal and the material's roughness factor, not normal-mapped values. The cut-out pre-pass costs one alpha fetch (research, section 5).
+- Under MSAA the G-buffer resolves to sample 0, not the nearest sample. N1b decides whether GTAO needs a compute resolve.
+
+**Follow-ups:**
+- **Fade bands shade twice** where two Detail Levels' triangles coincide: both pass `EQUAL` in shading. For N2b, which reworks the fades' dither ([depth-prepass.md](../design/depth-prepass.md#known-limits)).
+- **Reroll the MSAA mask:** so that a few units in the last place of depth do not move it, roll it from the pixel and the instance instead. Its own golden change.

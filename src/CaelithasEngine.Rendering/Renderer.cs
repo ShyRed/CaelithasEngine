@@ -218,6 +218,7 @@ public sealed unsafe partial class Renderer : IDisposable
             SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
             DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat);
+            GBuffer = new ThinGBuffer(Graph.CreateTarget("normals", ThinGBuffer.NormalFormat), Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat));
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
             GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
@@ -292,10 +293,13 @@ public sealed unsafe partial class Renderer : IDisposable
             var perCaster = terrain is null ? 0 : terrain.CasterIndexCount / 3;
             var nodes = terrain?.LastNodesDrawn ?? 0;
             var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
+            // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
+            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode);
+            var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0);
             return new DrawCounts(
-                views.Instances, views.Triangles + (nodes * perNode), views.Commands + (terrain?.LastCommands ?? 0),
+                views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                (nodes * perNode) + (shadowNodes * perCaster));
+                (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands);
         }
     }
 
@@ -333,6 +337,10 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <see cref="Brutal.VulkanApi.VkImageAspectFlags.DepthBit"/>, while barriers name both.
     /// </remarks>
     public GraphResource DepthTarget { get; }
+
+    // The depth pre-pass's thin G-buffer beside the depth target: its normal and material targets, allocated while the
+    // Views pass draws.
+    internal ThinGBuffer GBuffer { get; }
 
     /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
@@ -645,7 +653,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var view = new View(camera, area ?? ViewArea.Full);
         EnsureAmbientParts();
         _views ??= new ViewPass(
-            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
             new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger)) { Marks = Timings };
         _content.Views.Add(view);
         UpdateScenePasses();
@@ -1434,7 +1442,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _shadowsPass = Graph.AddPass("shadows", RenderPhase.Scene, ViewPass.RecordShadows, _views).KeepAlive();
         _viewsPass = Graph.AddPass("views", RenderPhase.Scene, ViewPass.Record, _views)
             .Use(SceneTarget, ResourceAccess.ColorBlend)
-            .Use(DepthTarget, ResourceAccess.DepthWrite);
+            .Use(DepthTarget, ResourceAccess.DepthWrite)
+            .Use(GBuffer.Normals, ResourceAccess.ColorWrite)
+            .Use(GBuffer.Materials, ResourceAccess.ColorWrite);
         if (sky is not null)
         {
             _skyPass = Graph.AddPass("sky", RenderPhase.Scene, AtmospherePass.RecordComposite, sky)

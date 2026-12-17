@@ -311,6 +311,7 @@ internal sealed unsafe partial class ViewPass
             DrawMaterials = start + (ulong)_workLayout.DrawMaterials((int)phase),
             Stats = _stats[slot].Address + (ulong)(view * StatsBytes),
             CommandCount = (uint)_commandCount,
+            Outlines = view < _preparedViews && _content.Views[view].ShadingPreset.Outlines ? 1u : 0u,
         };
         table.vkCmdPushConstants.Invoke(commands, _compactLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CompactPush), &push);
         table.vkCmdDispatch.Invoke(commands, (_commandCount + GroupSize - 1) / GroupSize, 1, 1);
@@ -827,7 +828,8 @@ internal sealed unsafe partial class ViewPass
         DrawStats views = default, cascades = default;
         for (var v = 0; v < stats.Views + stats.Cascades; v++)
         {
-            var counted = new DrawStats(words[(v * 4) + 0], words[(v * 4) + 1], words[(v * 4) + 2]);
+            var at = v * (StatsBytes / sizeof(uint));
+            var counted = new DrawStats(words[at], words[at + 1], words[at + 2], words[at + 3], words[at + 4]);
             if (v < stats.Views)
             {
                 views += counted;
@@ -970,6 +972,7 @@ internal sealed unsafe partial class ViewPass
         public ulong DrawMaterials;
         public ulong Stats;
         public uint CommandCount;
+        public uint Outlines;
     }
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's constants, every
@@ -1044,9 +1047,9 @@ internal sealed unsafe partial class ViewPass
         public long Count(int phase) => Visible - (CountBytes * (Phases - phase));
     }
 
-    // A slot's draw counts, one uint4 per View and cascade (compact.slang's stats), host-visible; Views and Cascades
+    // A slot's draw counts, eight words per View and cascade (compact.slang's stats), host-visible; Views and Cascades
     // name what the slot's last Frame counted, so the next Record of the slot reads them.
-    private const int StatsBytes = 4 * sizeof(uint);
+    private const int StatsBytes = 8 * sizeof(uint);
 
     private struct StatsBuffer
     {
@@ -1124,10 +1127,12 @@ internal readonly struct CommandInfo(uint material, uint bucket)
 }
 
 // One View's or cascade's instance draws in a Frame, as compact.slang counts them: the indirect commands with
-// instances, the instances they draw and their triangles.
-internal readonly record struct DrawStats(long Commands, long Instances, long Triangles)
+// instances, the instances they draw and their triangles; then, under a Shading Preset with outlines, the solid and
+// fading commands it draws again as hulls, and their triangles.
+internal readonly record struct DrawStats(long Commands, long Instances, long Triangles, long OutlineCommands, long OutlineTriangles)
 {
-    public static DrawStats operator +(DrawStats a, DrawStats b) => new(a.Commands + b.Commands, a.Instances + b.Instances, a.Triangles + b.Triangles);
+    public static DrawStats operator +(DrawStats a, DrawStats b) => new(
+        a.Commands + b.Commands, a.Instances + b.Instances, a.Triangles + b.Triangles, a.OutlineCommands + b.OutlineCommands, a.OutlineTriangles + b.OutlineTriangles);
 }
 
 // instances.slang's DrawCommand: VkDrawIndexedIndirectCommand.

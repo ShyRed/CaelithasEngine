@@ -1,5 +1,6 @@
 // Terrain (CaelithasEngine.Rendering.Terrain.TerrainDraw): one shared 65 x 65 grid mesh with skirts, instanced once
-// per drawn Node, its vertices read from the Tile Pool by the Node's slot. TerrainMorph is the CPU mirror of the morph,
+// per drawn Node, its vertices read from the Tile Pool by the Node's slot, drawn into the depth pre-pass and then
+// shaded with depth EQUAL, as mesh.slang's surfaces are. TerrainMorph is the CPU mirror of the morph,
 // TerrainPosition of the camera-relative position and of the texture coordinates; docs/design/terrain-rendering.md
 // gives the reasons. Lit by a Shading Preset's model, as mesh.slang is: TerrainDraw compiles this module once per preset,
 // linked with the preset's module.
@@ -14,6 +15,9 @@ import shading;
 #include "ambient.slang"
 
 extern struct ShadingModel : IShadingModel;
+
+// The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
+[[vk::constant_id(0)]] const uint Preset = 0;
 
 // One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
@@ -136,9 +140,9 @@ bool before(float3 x, float3 y)
 }
 
 // Vertex ids below GridVertices are the grid, row by row; the next 4 x 65 are skirts, one per edge vertex, by edge
-// MinY, MaxX, MaxY, MinX.
-[shader("vertex")]
-TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+// MinY, MaxX, MaxY, MinX. Every vertex entry point below places its vertex here, so the pre-pass and the shading draws
+// give it the same bits, which depth EQUAL needs; each passes on only what its fragment shader reads.
+TerrainOut placedTerrain(uint vertex, uint instance)
 {
     NodeRecord node = nodes[instance];
     uint tile = node.info.x * Stride * Stride;
@@ -212,6 +216,82 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     return output;
 }
 
+// The textured ground's shading draw, and the shadow caster's vertices.
+[shader("vertex")]
+TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    return placedTerrain(vertex, instance);
+}
+
+// What the stand-in colours' shading reads.
+struct StandInOut
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 normal : NORMAL;
+    float height : HEIGHT;
+    float slope : SLOPE;
+};
+
+[shader("vertex")]
+StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    TerrainOut p = placedTerrain(vertex, instance);
+    StandInOut o;
+    o.position = p.position;
+    o.viewPosition = p.viewPosition;
+    o.normal = p.normal;
+    o.height = p.height;
+    o.slope = p.slope;
+    return o;
+}
+
+// What the pre-pass reads: the normal, and for the textured ground its layers' rules.
+struct GroundOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    float height : HEIGHT;
+    float slope : SLOPE;
+    nointerpolation uint4 layers : LAYERS;
+};
+
+[shader("vertex")]
+GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    TerrainOut p = placedTerrain(vertex, instance);
+    GroundOut o;
+    o.position = p.position;
+    o.normal = p.normal;
+    o.height = p.height;
+    o.slope = p.slope;
+    o.layers = p.layers;
+    return o;
+}
+
+struct PlainOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+};
+
+[shader("vertex")]
+PlainOut standInPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    TerrainOut p = placedTerrain(vertex, instance);
+    PlainOut o;
+    o.position = p.position;
+    o.normal = p.normal;
+    return o;
+}
+
+// The wireframe Debug View's lines read nothing but where they are.
+[shader("vertex")]
+float4 wireVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID) : SV_Position
+{
+    return placedTerrain(vertex, instance).position;
+}
+
 // A stand-in for M3's materials: sand by the sea, grass, rock on steep ground, snow up high, a dark sea floor.
 float3 groundAlbedo(float height, float slope)
 {
@@ -227,16 +307,16 @@ float3 groundAlbedo(float height, float slope)
 }
 
 // The ground's surface for the View's Shading Preset: a dielectric, as no layer is metal.
-SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, float roughness, float occlusion)
+SurfaceData groundSurface(float3 viewPosition, float3 normal, float3 shading, float3 baseColor, float roughness, float occlusion)
 {
     SurfaceData s;
     s.normal = shading;
-    s.toEye = normalize(-input.viewPosition);
+    s.toEye = normalize(-viewPosition);
     s.baseColor = baseColor;
     s.diffuseColor = baseColor;
     s.f0 = float3(0.04, 0.04, 0.04);
     s.metallic = 0.0;
-    s.perceptualRoughness = filteredPerceptualRoughness(roughness, normalize(input.normal));
+    s.perceptualRoughness = filteredPerceptualRoughness(roughness, normalize(normal));
     s.occlusion = occlusion;
     s.threshold = 1.0;
     s.rim = 0.0;
@@ -247,20 +327,33 @@ SurfaceData groundSurface(TerrainOut input, float3 shading, float3 baseColor, fl
 
 // Lit as mesh.slang lights a mesh: the preset's direct and ambient terms, stored with the Scene Target's cap. The
 // geometric normal gives the ambient's bent normal and horizon.
-float4 lit(TerrainOut input, SurfaceData s, float visibility)
+float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
 {
     LightSample first;
     LightSample second;
     lightsAt(view, visibility, first, second);
-    float3 normal = normalize(input.normal);
-    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, normal), view->materials));
+    return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials));
 }
 
 [shader("fragment")]
-float4 terrainFragment(TerrainOut input) : SV_Target
+float4 terrainFragment(StandInOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
-    return lit(input, groundSurface(input, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0), sunLight(view->shadow, input.viewPosition, normal));
+    SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0);
+    return lit(input.viewPosition, input.normal, s, sunLight(view->shadow, input.viewPosition, normal));
+}
+
+// The pre-pass's material byte for terrain.
+uint groundByte()
+{
+    return Preset | (SurfaceTerrain << 2);
+}
+
+// The stand-in colours' pre-pass: the ground's normal, fully rough.
+[shader("fragment")]
+PrepassOut standInPrepass(PlainOut input)
+{
+    return prepassOf(normalize(input.normal), 1.0, groundByte());
 }
 
 // A layer's colour is tinted to break up the repeat: the same texture turned a quarter and MacroRepeats times larger,
@@ -396,6 +489,16 @@ float weightOf(float4 weights, uint i)
     return i == 0 ? weights.x : i == 1 ? weights.y : i == 2 ? weights.z : weights.w;
 }
 
+// The rule weights of the layers Shore, Flat, Slope and Steep, summing to 1.
+float4 rulesOf(float height, float slope)
+{
+    float steep = smoothstep(0.93, 0.80, slope);
+    float shore = (1.0 - smoothstep(4.0, 40.0, height)) * (1.0 - steep);
+    float rest = 1.0 - steep - shore;
+    float gentle = smoothstep(0.985, 0.95, slope);
+    return float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
@@ -415,11 +518,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     planes /= max(planes.x + planes.y + planes.z, 1e-12);
     uint dominant = planes.x >= planes.y && planes.x >= planes.z ? 0u : planes.y >= planes.z ? 1u : 2u;
 
-    float steep = smoothstep(0.93, 0.80, input.slope);
-    float shore = (1.0 - smoothstep(4.0, 40.0, input.height)) * (1.0 - steep);
-    float rest = 1.0 - steep - shore;
-    float gentle = smoothstep(0.985, 0.95, input.slope);
-    float4 rules = float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
+    float4 rules = rulesOf(input.height, input.slope);
 
     // The two largest, less the third largest, normalised.
     uint first = 0;
@@ -539,12 +638,27 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 normal = normalize(input.normal);
     float3 shading = normalize(toView(turned(bent)));
     float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal);
-    return lit(input, groundSurface(input, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
+    return lit(input.viewPosition, input.normal, groundSurface(input.viewPosition, input.normal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
+}
+
+// The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
+// the textures, the height blend or the snow.
+[shader("fragment")]
+PrepassOut texturedPrepass(GroundOut input)
+{
+    float4 rules = rulesOf(input.height, input.slope);
+    float roughness = 0.0;
+    for (uint i = 0; i < 4; i++)
+    {
+        roughness += materialAt(rowOf(input.layers, i)).roughness * weightOf(rules, i);
+    }
+
+    return prepassOf(normalize(input.normal), roughness, groundByte());
 }
 
 // The wireframe Debug View's lines: as bright as lit white ground.
 [shader("fragment")]
-float4 wireFragment(TerrainOut input) : SV_Target
+float4 wireFragment() : SV_Target
 {
     return float4(view->light.rgb * (1.0 + view->light.w), 1.0);
 }

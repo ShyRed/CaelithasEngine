@@ -1,5 +1,6 @@
-// The Views pass (CaelithasEngine.Rendering.Views.ViewPass): the instances the cull left, drawn camera-relative into the
-// Scene Target with reversed-Z, infinite-far depth and a Shading Preset's model, the Anime preset's outlines, then the
+// The Views pass (CaelithasEngine.Rendering.Views.ViewPass): the instances the cull left, drawn camera-relative with
+// reversed-Z, infinite-far depth, first into the depth pre-pass's thin G-buffer, where cut-outs and fades discard, then
+// shaded into the Scene Target with depth EQUAL and a Shading Preset's model, with the Anime preset's outlines, then the
 // sky fill where nothing was drawn. CameraView, CameraRelative and InstanceCull are the CPU mirror of the placement,
 // Brdf of Photoreal's shading; docs/design/views-and-depth.md, materials.md and shading-presets.md give the reasons.
 
@@ -23,6 +24,9 @@ static const uint KindFoliage = 1;
 // A cut-out's pipeline under MSAA (RenderingSettings.Msaa): the Views' samples per pixel, 2 or 4, which its coverage
 // covers a share of; 0 when it dithers instead.
 [[vk::constant_id(1)]] const uint Coverage = 0;
+
+// The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
+[[vk::constant_id(2)]] const uint Preset = 0;
 
 // One View's draws of one pipeline bucket: vkCmdDrawIndexedIndirectCount over the bucket's run of the cull's compact
 // commands. Each instance comes from the visible list by gl_InstanceIndex, which starts at its command's
@@ -50,7 +54,11 @@ struct MeshIn
     [[vk::location(4)]] float4 color : COLOR;     // unorm8 x 4: linear colour, or the wind word
 };
 
-struct MeshOut
+// A placed vertex: everything any of the fragment shaders below reads. Each vertex entry point passes on only what its
+// pipeline's fragment shader reads, since Slang drops a fragment input it does not read and the validation layer warns
+// of a vertex output nothing reads. All of them place the vertex by the same placedVertex, so the pre-pass and the
+// shading draws give each vertex the same bits, which depth EQUAL needs (Invariant: SpirvInvariance).
+struct Placed
 {
     float4 position : SV_Position;
     float3 viewPosition : POSITION;
@@ -61,6 +69,57 @@ struct MeshOut
     nointerpolation uint material : MATERIAL;
     nointerpolation uint fade : FADE;
     float3 sway : SWAY;                           // a Foliage vertex's move in the wind, view axes; 0 for any other
+};
+
+// What the shading draws read: a placed vertex but its fade, which only the pre-pass tests.
+struct MeshOut
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 normal : NORMAL;
+    float4 tangent : TANGENT;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR;
+    nointerpolation uint material : MATERIAL;
+    float3 sway : SWAY;
+};
+
+// What a cut-out's pre-pass reads: its coverage, by parallax on a Static mesh, and its fade.
+struct CutoutOut
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 normal : NORMAL;
+    float4 tangent : TANGENT;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation uint fade : FADE;
+};
+
+// What a solid surface's or a hull's pre-pass reads: its normal and material, and inside a Detail Level fade its fade.
+struct SolidOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    nointerpolation uint material : MATERIAL;
+};
+
+struct FadedOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation uint fade : FADE;
+};
+
+// What a hull's shading and a cut-out shadow caster read: its base colour and coverage.
+struct ColourOut
+{
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR;
+    nointerpolation uint material : MATERIAL;
 };
 
 float4 clipOf(float3 p)
@@ -138,7 +197,7 @@ float windPhase(Instance instance, uint slot)
     return frac(scatterRoll(instance) + (float(h >> 8) * (1.0 / 16777216.0)));
 }
 
-MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
+Placed placedVertex(MeshIn input, uint drawn, uint draw)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
@@ -165,7 +224,7 @@ MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
     precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
     float3 viewPosition = toView(relative);
 
-    MeshOut output;
+    Placed output;
     output.position = clipOf(viewPosition);
     output.viewPosition = viewPosition;
     output.normal = toView(turn(group, rotate(q, octahedral(input.normal))));
@@ -179,10 +238,94 @@ MeshOut placedVertex(MeshIn input, uint drawn, uint draw)
     return output;
 }
 
+MeshOut shadedOf(Placed p)
+{
+    MeshOut o;
+    o.position = p.position;
+    o.viewPosition = p.viewPosition;
+    o.normal = p.normal;
+    o.tangent = p.tangent;
+    o.uv = p.uv;
+    o.color = p.color;
+    o.material = p.material;
+    o.sway = p.sway;
+    return o;
+}
+
+CutoutOut cutoutOf(Placed p)
+{
+    CutoutOut o;
+    o.position = p.position;
+    o.viewPosition = p.viewPosition;
+    o.normal = p.normal;
+    o.tangent = p.tangent;
+    o.uv = p.uv;
+    o.color = p.color;
+    o.material = p.material;
+    o.fade = p.fade;
+    return o;
+}
+
+SolidOut solidOf(Placed p)
+{
+    SolidOut o;
+    o.position = p.position;
+    o.normal = p.normal;
+    o.material = p.material;
+    return o;
+}
+
+FadedOut fadedOf(Placed p)
+{
+    FadedOut o;
+    o.position = p.position;
+    o.normal = p.normal;
+    o.material = p.material;
+    o.fade = p.fade;
+    return o;
+}
+
+ColourOut colourOf(Placed p)
+{
+    ColourOut o;
+    o.position = p.position;
+    o.uv = p.uv;
+    o.color = p.color;
+    o.material = p.material;
+    return o;
+}
+
+// The shading draws, after the pre-pass: every surface, solid, cut-out or fading, shaded where its depth is EQUAL.
 [shader("vertex")]
 MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
-    return placedVertex(input, drawn, draw);
+    return shadedOf(placedVertex(input, drawn, draw));
+}
+
+// The pre-pass's vertices, by its fragment shaders below.
+[shader("vertex")]
+SolidOut prepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return solidOf(placedVertex(input, drawn, draw));
+}
+
+[shader("vertex")]
+FadedOut prepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return fadedOf(placedVertex(input, drawn, draw));
+}
+
+[shader("vertex")]
+CutoutOut prepassVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return cutoutOf(placedVertex(input, drawn, draw));
+}
+
+// A cut-out shadow caster (ViewPass.Shadows): what its coverage reads.
+[shader("vertex")]
+ColourOut shadowVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return colourOf(placedVertex(input, drawn, draw));
 }
 
 // The Anime outline's width in NDC units of the View's height (1.5 pixels at 1080p), held out to this distance in
@@ -195,10 +338,9 @@ static const float OutlineShade = 0.15;
 
 // The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
 // the outline's width, in clip space so the width is the same in pixels everywhere it holds.
-[shader("vertex")]
-MeshOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+Placed outlined(MeshIn input, uint drawn, uint draw)
 {
-    MeshOut output = placedVertex(input, drawn, draw);
+    Placed output = placedVertex(input, drawn, draw);
     float4 projection = view->projection;
     float2 direction = float2(output.normal.x, -output.normal.y);
     direction *= rsqrt(max(dot(direction, direction), 1e-12));
@@ -206,6 +348,24 @@ MeshOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw 
     float width = max(OutlineWidth * min(1.0, OutlineFullDistance / max(w, 1e-6)), OutlineMinPixels * projection.w);
     output.position.xy += direction * float2(width * projection.x / projection.y, width) * w;
     return output;
+}
+
+[shader("vertex")]
+ColourOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return colourOf(outlined(input, drawn, draw));
+}
+
+[shader("vertex")]
+SolidOut outlinePrepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return solidOf(outlined(input, drawn, draw));
+}
+
+[shader("vertex")]
+FadedOut outlinePrepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    return fadedOf(outlined(input, drawn, draw));
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
@@ -217,10 +377,10 @@ struct Coords
     float2 dy;
 };
 
-Coords coordsOf(MaterialRecord m, MeshOut input)
+Coords coordsOf(MaterialRecord m, float2 uv)
 {
     Coords c;
-    c.uv = input.uv * unpackHalf2(m.textureScale);
+    c.uv = uv * unpackHalf2(m.textureScale);
     c.dx = ddx(c.uv);
     c.dy = ddy(c.uv);
     return c;
@@ -234,21 +394,21 @@ struct TangentFrame
     float3 n;
 };
 
-TangentFrame frameOf(MeshOut input, bool front)
+TangentFrame frameOf(float3 normal, float4 tangent, bool front)
 {
     float side = front ? 1.0 : -1.0;
     TangentFrame f;
-    f.n = normalize(input.normal) * side;
-    float3 t = input.tangent.xyz - (f.n * dot(f.n, input.tangent.xyz));
+    f.n = normalize(normal) * side;
+    float3 t = tangent.xyz - (f.n * dot(f.n, tangent.xyz));
     f.t = t * rsqrt(max(dot(t, t), 1e-12));
-    f.b = cross(f.n, f.t) * (input.tangent.w * side);
+    f.b = cross(f.n, f.t) * (tangent.w * side);
     return f;
 }
 
 // Parallax occlusion mapping by the material's height map, on Static meshes only: foliage never gets it. The map's
 // +Y (the bitangent) runs against v, as glTF's normal maps do, so the shift's v turns with it. The steps and the
 // fades by the map's level and the distance are parallax.slang's.
-Coords parallaxOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f)
+Coords parallaxOf(MaterialRecord m, float3 viewPosition, Coords c, TangentFrame f)
 {
     uint slot = highSlot(m.emissiveHeight);
     float scale = heightScale(m);
@@ -257,18 +417,18 @@ Coords parallaxOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f)
     uint width;
     uint height;
     textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
-    float3 toEye = normalize(-input.viewPosition);
+    float3 toEye = normalize(-viewPosition);
     float3 e = float3(dot(toEye, f.t), dot(toEye, f.b), dot(toEye, f.n));
-    float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), c.dx, c.dy, length(input.viewPosition));
+    float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), c.dx, c.dy, length(viewPosition));
     float2 shift = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (scale * fade);
     c.uv = parallaxShifted(safe, c.uv, c.dx, c.dy, shift, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
     return c;
 }
 
 // Base colour and alpha: the factor, the texture, the vertex colour and the instance's tint.
-float4 baseColorOf(MaterialRecord m, MeshOut input, Coords c)
+float4 baseColorOf(MaterialRecord m, float4 color, Coords c)
 {
-    return m.baseColor * sampleSlotGrad(lowSlot(m.baseColorNormal), c.uv, c.dx, c.dy, 1.0) * input.color;
+    return m.baseColor * sampleSlotGrad(lowSlot(m.baseColorNormal), c.uv, c.dx, c.dy, 1.0) * color;
 }
 
 // Everything but the light: the normal map in the tangent frame, metalness, roughness after specular anti-aliasing,
@@ -318,48 +478,24 @@ float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 b
     return lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, f.n), dfg) + s.emitted;
 }
 
-// A solid surface outside any fade: no discard and no depth written, parallax or not, so the GPU keeps its early depth
-// test.
+// Every surface's shading, solid, cut-out or fading alike: the pre-pass has decided which pixels it shows, so it
+// neither discards nor writes depth, and the GPU tests depth EQUAL early.
 [shader("fragment")]
 float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    TangentFrame f = frameOf(input, front);
-    Coords c = parallaxOf(m, input, coordsOf(m, input), f);
-    float4 baseColor = baseColorOf(m, input, c);
+    TangentFrame f = frameOf(input.normal, input.tangent, front);
+    Coords c = parallaxOf(m, input.viewPosition, coordsOf(m, input.uv), f);
+    float4 baseColor = baseColorOf(m, input.color, c);
     return stored(shade(m, input, c, f, baseColor.rgb));
-}
-
-// A solid surface inside a Detail Level fade: this level shows only its side of the dither.
-[shader("fragment")]
-float4 meshFragmentFaded(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
-{
-    if (!keeps(uint2(input.position.xy), input.fade))
-    {
-        discard;
-    }
-
-    return meshFragment(input, front);
 }
 
 // The Anime outline: the hull's back faces, in a dark shade of the lit base colour.
 [shader("fragment")]
-float4 outlineFragment(MeshOut input) : SV_Target
+float4 outlineFragment(ColourOut input) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    return stored(baseColorOf(m, input, coordsOf(m, input)).rgb * view->light.rgb * OutlineShade);
-}
-
-// The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
-[shader("fragment")]
-float4 outlineFragmentFaded(MeshOut input) : SV_Target
-{
-    if (!keeps(uint2(input.position.xy), input.fade))
-    {
-        discard;
-    }
-
-    return outlineFragment(input);
+    return stored(baseColorOf(m, input.color, coordsOf(m, input.uv)).rgb * view->light.rgb * OutlineShade);
 }
 
 // Interleaved gradient noise (Jimenez 2014): a threshold per pixel that varies quickly, so a dithered edge reads as
@@ -380,23 +516,53 @@ uint coverageMask(float coverage, float4 position)
     return ((run << shift) | (run >> (Coverage - shift))) & ((1u << Coverage) - 1u);
 }
 
-struct MaskedOut
+// The pre-pass's material byte for a mesh surface: its preset, what it is, whether it sways and whether it fades.
+uint materialByte(uint surface, bool fading)
 {
-    float4 color : SV_Target;
+    return Preset | (surface << 2) | (Kind == KindFoliage ? SwaysBit : 0u) | (fading ? FadingBit : 0u);
+}
+
+// The pre-pass of a solid surface outside any fade: no discard and no depth written, so its depth test stays early.
+// Its normal is the interpolated one, flipped on a back face; its roughness the material's factor.
+[shader("fragment")]
+PrepassOut prepassFragment(SolidOut input, bool front : SV_IsFrontFace)
+{
+    MaterialRecord m = materials[input.material];
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, false));
+}
+
+// A solid surface inside a Detail Level fade: this level keeps only its side of the dither.
+[shader("fragment")]
+PrepassOut prepassFragmentFaded(FadedOut input, bool front : SV_IsFrontFace)
+{
+    if (!keeps(uint2(input.position.xy), input.fade))
+    {
+        discard;
+    }
+
+    MaterialRecord m = materials[input.material];
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, input.fade != 0));
+}
+
+struct CutoutPrepass
+{
+    uint2 normal : SV_Target0;
+    uint2 material : SV_Target1;
     uint mask : SV_Coverage;
 };
 
-// A cut-out: coverage from alpha against the cutoff, sharpened to one pixel's width (Castaño 2010), then dithered, or
-// under MSAA that share of the pixel's samples (Golus 2017). A Detail Level fade still dithers the whole pixel, so the
-// two levels' pixels stay complementary.
+// A cut-out's pre-pass: coverage from alpha against the cutoff, sharpened to one pixel's width (Castaño 2010), then
+// dithered, or under MSAA that share of the pixel's samples (Golus 2017). A Detail Level fade still dithers the whole
+// pixel, so the two levels' pixels stay complementary. Only the alpha is fetched; the shading draw that follows covers
+// exactly the samples this one kept, by their depth.
 [shader("fragment")]
-MaskedOut meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace)
+CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    TangentFrame f = frameOf(input, front);
-    Coords c = parallaxOf(m, input, coordsOf(m, input), f);
-    float4 baseColor = baseColorOf(m, input, c);
-    float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
+    TangentFrame f = frameOf(input.normal, input.tangent, front);
+    Coords c = parallaxOf(m, input.viewPosition, coordsOf(m, input.uv), f);
+    float alpha = baseColorOf(m, input.color, c).a;
+    float coverage = saturate(((alpha - alphaCutoff(m)) / max(fwidth(alpha), 1e-4)) + 0.5);
     uint mask = Coverage > 1 ? coverageMask(coverage, input.position) : 0xFFFFFFFFu;
     bool dithered = Coverage <= 1 && coverage <= ditherAt(input.position.xy);
     if (dithered || mask == 0 || !keeps(uint2(input.position.xy), input.fade))
@@ -404,20 +570,43 @@ MaskedOut meshFragmentMasked(MeshOut input, bool front : SV_IsFrontFace)
         discard;
     }
 
-    MaskedOut o;
-    o.color = stored(shade(m, input, c, f, baseColor.rgb));
+    PrepassOut g = prepassOf(f.n, m.roughness, materialByte(SurfaceCutout, input.fade != 0));
+    CutoutPrepass o;
+    o.normal = g.normal;
+    o.material = g.material;
     o.mask = mask;
     return o;
 }
 
-// A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's own fragment shader tests it, so its
-// shadow has the holes its surface has. Solid casters draw with no fragment shader at all.
+// The Anime hull's pre-pass: its depth, so the shading draws test against it, and the line's material byte.
 [shader("fragment")]
-void shadowFragmentMasked(MeshOut input)
+PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    float4 baseColor = baseColorOf(m, input, coordsOf(m, input));
-    float coverage = saturate(((baseColor.a - alphaCutoff(m)) / max(fwidth(baseColor.a), 1e-4)) + 0.5);
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false));
+}
+
+// The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
+[shader("fragment")]
+PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
+{
+    if (!keeps(uint2(input.position.xy), input.fade))
+    {
+        discard;
+    }
+
+    MaterialRecord m = materials[input.material];
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0));
+}
+
+// A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's pre-pass tests it, so its shadow has
+// the holes its surface has. Solid casters draw with no fragment shader at all.
+[shader("fragment")]
+void shadowFragmentMasked(ColourOut input)
+{
+    MaterialRecord m = materials[input.material];
+    float alpha = baseColorOf(m, input.color, coordsOf(m, input.uv)).a;
+    float coverage = saturate(((alpha - alphaCutoff(m)) / max(fwidth(alpha), 1e-4)) + 0.5);
     if (coverage <= ditherAt(input.position.xy))
     {
         discard;

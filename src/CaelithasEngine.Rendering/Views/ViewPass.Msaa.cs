@@ -9,7 +9,8 @@ namespace CaelithasEngine.Rendering.Views;
 // MSAA in the Views pass (RenderingSettings.Msaa, docs/design/foliage.md#msaa): with more than one sample per pixel the
 // pass draws into its own multisampled colour and depth, which it owns outside the render graph, and resolves them into
 // the graph's Scene Target and depth target, so every later pass, the sky, Glare, bloom and the exposure histogram,
-// reads one sample as before. Colour, depth and stencil resolve at a View's last scope. The Hi-Z pyramid reads the
+// reads one sample as before. Colour, depth and stencil resolve at a View's last scope, the shading scope; the thin
+// G-buffer, integer targets, resolves sample 0 at its last pre-pass scope, as the stencil does. The Hi-Z pyramid reads the
 // multisampled depth itself, every sample, so it stays conservative. The depth resolve keeps the nearest sample (MAX
 // under reversed-Z) where the device offers it, so a pixel a surface covers only part of keeps that surface's depth,
 // which the sky's composite hazes it by; sample 0 otherwise. The share of the pixel the surface covers is the Scene
@@ -26,6 +27,12 @@ internal sealed unsafe partial class ViewPass
     private VkImageView _msaaDepthView;
     private VkImageView _msaaDepthSamples;
     private VmaAllocation _msaaDepthMemory;
+    private VkImage _msaaNormals;
+    private VkImageView _msaaNormalsView;
+    private VmaAllocation _msaaNormalsMemory;
+    private VkImage _msaaMaterials;
+    private VkImageView _msaaMaterialsView;
+    private VmaAllocation _msaaMaterialsMemory;
     private int2 _msaaSize;
 
     // How many samples the Views keep this Frame.
@@ -50,7 +57,9 @@ internal sealed unsafe partial class ViewPass
         var offered = limits.FramebufferColorSampleCounts & limits.FramebufferDepthSampleCounts & limits.FramebufferStencilSampleCounts
             & limits.SampledImageDepthSampleCounts;
         offered &= FormatSamples(_sceneFormat, VkImageUsageFlags.ColorAttachmentBit)
-            & FormatSamples(DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit);
+            & FormatSamples(DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit)
+            & FormatSamples(ThinGBuffer.NormalFormat, VkImageUsageFlags.ColorAttachmentBit)
+            & FormatSamples(ThinGBuffer.MaterialFormat, VkImageUsageFlags.ColorAttachmentBit);
         _offeredSamples = offered;
 
         var resolve = new VkPhysicalDeviceDepthStencilResolveProperties();
@@ -125,6 +134,8 @@ internal sealed unsafe partial class ViewPass
         (_msaaDepth, _msaaDepthView, _msaaDepthMemory) = CreateMultisampled(
             DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit, DepthAspects, target);
         _msaaDepthSamples = CreateView(_msaaDepth, DepthFormat, VkImageAspectFlags.DepthBit);
+        (_msaaNormals, _msaaNormalsView, _msaaNormalsMemory) = CreateMultisampled(ThinGBuffer.NormalFormat, VkImageUsageFlags.ColorAttachmentBit, VkImageAspectFlags.ColorBit, target);
+        (_msaaMaterials, _msaaMaterialsView, _msaaMaterialsMemory) = CreateMultisampled(ThinGBuffer.MaterialFormat, VkImageUsageFlags.ColorAttachmentBit, VkImageAspectFlags.ColorBit, target);
         _msaaSize = target;
         BindSamples();
     }
@@ -171,6 +182,14 @@ internal sealed unsafe partial class ViewPass
         _device.DestroyImageView(_msaaDepthView, null);
         _device.DestroyImageView(_msaaDepthSamples, null);
         _gpu.Allocator.DestroyImage(_msaaDepth, _msaaDepthMemory);
+        _device.DestroyImageView(_msaaNormalsView, null);
+        _gpu.Allocator.DestroyImage(_msaaNormals, _msaaNormalsMemory);
+        _device.DestroyImageView(_msaaMaterialsView, null);
+        _gpu.Allocator.DestroyImage(_msaaMaterials, _msaaMaterialsMemory);
+        _msaaNormals = default;
+        _msaaNormalsView = default;
+        _msaaMaterials = default;
+        _msaaMaterialsView = default;
         _msaaColor = default;
         _msaaDepth = default;
         _msaaColorView = default;
@@ -179,10 +198,18 @@ internal sealed unsafe partial class ViewPass
         _msaaSize = default;
     }
 
-    // The attachments of a multisampled Frame: drawn into the pass's own targets, resolving into the graph's depth target
-    // and the Scene Target when a scope sets its resolves (BeginScope).
-    private void Multisample(ref VkRenderingAttachmentInfo color, ref VkRenderingAttachmentInfo depth, ref VkRenderingAttachmentInfo stencil, float4 clear)
+    // The attachments of a multisampled Frame: drawn into the pass's own targets, resolving into the graph's depth target,
+    // the Scene Target and the thin G-buffer when a scope sets its resolves (BeginPrepass, BeginShading).
+    private void Multisample(
+        ref VkRenderingAttachmentInfo color, ref VkRenderingAttachmentInfo depth, ref VkRenderingAttachmentInfo stencil, VkRenderingAttachmentInfo* gbuffer, float4 clear)
     {
+        for (var i = 0; i < 2; i++)
+        {
+            gbuffer[i].ResolveImageView = gbuffer[i].ImageView;
+            gbuffer[i].ResolveImageLayout = VkImageLayout.ColorAttachmentOptimal;
+            gbuffer[i].ImageView = i == 0 ? _msaaNormalsView : _msaaMaterialsView;
+        }
+
         color.ResolveImageView = color.ImageView;
         color.ResolveImageLayout = VkImageLayout.ColorAttachmentOptimal;
         color.ImageView = _msaaColorView;
@@ -198,13 +225,23 @@ internal sealed unsafe partial class ViewPass
         stencil = depth;
     }
 
-    // A scope's resolves under MSAA: all of them at a View's last scope, which its lines and the passes after read;
-    // none before it, as the pyramid reads the multisampled depth.
-    private void SetResolves(in ViewTarget target, bool last)
+    // A pre-pass scope's resolves under MSAA: the G-buffer's, sample 0, at the View's last pre-pass scope; never depth's,
+    // as the pyramid reads the multisampled depth.
+    private static void SetPrepassResolves(in ViewTarget target, bool last)
     {
-        target.Color->ResolveMode = last ? VkResolveModeFlags.AverageBit : VkResolveModeFlags.None;
-        target.DepthAttachment->ResolveMode = last ? _depthResolve : VkResolveModeFlags.None;
-        target.StencilAttachment->ResolveMode = last ? VkResolveModeFlags.SampleZeroBit : VkResolveModeFlags.None;
+        target.GBuffer[0].ResolveMode = last ? VkResolveModeFlags.SampleZeroBit : VkResolveModeFlags.None;
+        target.GBuffer[1].ResolveMode = target.GBuffer[0].ResolveMode;
+        target.DepthAttachment->ResolveMode = VkResolveModeFlags.None;
+        target.StencilAttachment->ResolveMode = VkResolveModeFlags.None;
+    }
+
+    // The shading scope's resolves under MSAA: all of the rest, as it is a View's last scope, which its lines and the
+    // passes after read.
+    private void SetResolves(in ViewTarget target)
+    {
+        target.Color->ResolveMode = VkResolveModeFlags.AverageBit;
+        target.DepthAttachment->ResolveMode = _depthResolve;
+        target.StencilAttachment->ResolveMode = VkResolveModeFlags.SampleZeroBit;
     }
 
     // Before a multisampled Frame's first scope: its targets start undefined, as the first scope clears them, after the
@@ -213,7 +250,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordMultisampledStart(VkCommandBuffer commands, VkImage resolved)
     {
-        var barriers = stackalloc VkImageMemoryBarrier2[3];
+        var barriers = stackalloc VkImageMemoryBarrier2[5];
         barriers[0] = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
@@ -245,7 +282,9 @@ internal sealed unsafe partial class ViewPass
             resolved,
             VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentWriteBit,
             VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit);
-        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 3, ImageMemoryBarriers = barriers };
+        barriers[3] = barriers[0] with { Image = _msaaNormals };
+        barriers[4] = barriers[0] with { Image = _msaaMaterials };
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 5, ImageMemoryBarriers = barriers };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 

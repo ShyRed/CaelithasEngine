@@ -115,7 +115,9 @@ public sealed partial class MaterialShaderTests : IDisposable
     // multiplies as written. One free to reassociate or fuse rounds them at the scale of the body or the group's origin:
     // on an RTX 5090 terrain.slang added a point's fraction to its whole units, where floats step by half a metre, and
     // the ground near the eye rose into a grid of pyramids. Slang emits no NoContraction for `precise`, so each request
-    // that places points asks for ShaderFloats.Precise and the compiler decorates every float operation itself.
+    // that places points asks for ShaderFloats.Precise and the compiler decorates every float operation itself. A
+    // vertex shader's position is Invariant too: the depth pre-pass and the shading draws place a vertex in different
+    // pipelines, and their depth EQUAL test needs the same bits from both.
     [Theory]
     [InlineData("terrain")]
     [InlineData("terrain-cull")]
@@ -150,9 +152,23 @@ public sealed partial class MaterialShaderTests : IDisposable
             var floats = new HashSet<uint>();
             var decorated = new HashSet<uint>();
             var results = new List<uint>();
+            var positions = new HashSet<(uint, uint)>();
+            var invariant = new HashSet<(uint, uint)>();
             for (var at = 5; at < words.Length; at += (int)(words[at] >> 16))
             {
                 var op = (int)(words[at] & 0xFFFF);
+
+                // OpDecorate and OpMemberDecorate with BuiltIn Position (11, 0) or Invariant (18).
+                var (target, decoration) = op == 71 ? ((words[at + 1], uint.MaxValue), at + 2) : op == 72 ? ((words[at + 1], words[at + 2]), at + 3) : (default, 0);
+                if (decoration > 0 && words[decoration] == 11 && words[decoration + 1] == 0)
+                {
+                    positions.Add(target);
+                }
+                else if (decoration > 0 && words[decoration] == 18)
+                {
+                    invariant.Add(target);
+                }
+
                 if (op == 22 || (op == 23 && floats.Contains(words[at + 2])))
                 {
                     floats.Add(words[at + 1]);
@@ -170,6 +186,8 @@ public sealed partial class MaterialShaderTests : IDisposable
             Assert.NotEmpty(results);
             var bare = results.Count(result => !decorated.Contains(result));
             Assert.True(bare == 0, $"{request.Module}: {bare} of {results.Count} float operations may be fused or reordered.");
+            Assert.True(name is not ("terrain" or "mesh" or "impostor") || positions.Count > 0, $"{request.Module}: no vertex position.");
+            Assert.True(positions.IsSubsetOf(invariant), $"{request.Module}: a vertex position is not Invariant.");
         }
     }
 

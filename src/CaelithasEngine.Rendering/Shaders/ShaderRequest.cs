@@ -16,7 +16,8 @@ public enum ShaderFloats
 
     /// <summary>
     /// <c>-fp-mode precise</c>: every float add, subtract, multiply and negate carries <c>NoContraction</c>, so no
-    /// driver fuses or reorders it. For code that must match a CPU twin bit for bit, such as noise.
+    /// driver fuses or reorders it, and a vertex shader's position is <c>Invariant</c>. For code that must match a CPU
+    /// twin bit for bit, such as noise, and for vertices that two pipelines must place alike, as depth EQUAL needs.
     /// </summary>
     Precise,
 

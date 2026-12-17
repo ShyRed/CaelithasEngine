@@ -30,7 +30,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Precise: every float operation carries NoContraction, so no driver reassociates or fuses relativeOf's exact
     // differences into sums at the body's scale (TerrainPosition).
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/terrain.slang", "terrainVertex", "terrainFragment", "wireFragment", "texturedFragment")
+        new ShaderRequest(
+            "engine/shaders/terrain.slang", "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass",
+            "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -46,8 +48,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkPipeline _caster;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
-    // Per preset: the stand-in colours, then the textured ground.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 2];
+    // Per preset, preset * 4 + prepass * 2 + textured: the shading draws of the stand-in colours and the textured ground,
+    // then their depth pre-pass.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkPipeline _wire;
@@ -305,11 +308,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw, lit by the
-    // View's Shading Preset through the shadow maps' set. The wireframe Debug View draws both phases' lines after the
-    // late fill, which would otherwise cover early lines.
+    // Inside a rendering scope: each terrain's Nodes the phase's cull kept, in one indirect instanced draw, into the depth
+    // pre-pass, or lit by the View's Shading Preset through the shadow maps' set where its depth is EQUAL. The wireframe
+    // Debug View draws both phases' lines after the late shading, which would otherwise cover early lines.
     [HotPath]
-    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late, ShadingPreset preset)
+    public void Draw(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late, ShadingPreset preset, bool prepass)
     {
         ref var table = ref _device.PInvoke;
         var sets = stackalloc VkDescriptorSet[2];
@@ -328,11 +331,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 continue;
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (batch.Textured ? 1 : 0)]);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 4) + (prepass ? 2 : 0) + (batch.Textured ? 1 : 0)]);
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
-            wire |= late && batch.Wireframe && !_wire.IsNull();
+            wire |= late && !prepass && batch.Wireframe && !_wire.IsNull();
         }
 
         if (!wire)
@@ -720,13 +723,15 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         for (var preset = 0; preset < _modules.Length; preset++)
         {
-            _pipelines[preset * 2] = CreatePipeline(cache, _modules[preset], _sceneFormat, _depthFormat, "terrainFragment\0"u8, wire: false);
-            _pipelines[(preset * 2) + 1] = CreatePipeline(cache, _modules[preset], _sceneFormat, _depthFormat, "texturedFragment\0"u8, wire: false);
+            _pipelines[preset * 4] = CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading);
+            _pipelines[(preset * 4) + 1] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading);
+            _pipelines[(preset * 4) + 2] = CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass);
+            _pipelines[(preset * 4) + 3] = CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass);
         }
 
         if ((_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
         {
-            _wire = CreatePipeline(cache, _modules[0], _sceneFormat, _depthFormat, "wireFragment\0"u8, wire: true);
+            _wire = CreatePipeline(cache, _modules[0], 0, "wireVertex\0"u8, "wireFragment\0"u8, TerrainPipeline.Wire);
         }
     }
 
@@ -746,14 +751,23 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, VkFormat sceneFormat, VkFormat depthFormat, ReadOnlySpan<byte> fragmentName, bool wire)
+    // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
+    // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
+    // lines over it.
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind)
     {
-        fixed (byte* vertex = "terrainVertex\0"u8)
+        var wire = kind == TerrainPipeline.Wire;
+        var prepass = kind == TerrainPipeline.Prepass;
+        var depthFormat = _depthFormat;
+        fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
+            var presetValue = (uint)preset;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -770,31 +784,38 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 LineWidth = 1,
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
-            // The fill sets the ground bit where it wins, so the Anime lines skip it (ViewPass.GroundStencil).
+            // The pre-pass sets the ground bit where it wins, so the Anime lines skip it (ViewPass.GroundStencil).
             var stencil = (RenderTargets.AspectOf(depthFormat) & VkImageAspectFlags.StencilBit) != 0;
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
-                DepthWriteEnable = !wire,
-                DepthCompareOp = wire ? VkCompareOp.GreaterOrEqual : VkCompareOp.Greater,
-                StencilTestEnable = stencil && !wire,
+                DepthWriteEnable = prepass,
+                DepthCompareOp = wire ? VkCompareOp.GreaterOrEqual : prepass ? VkCompareOp.Greater : VkCompareOp.Equal,
+                StencilTestEnable = stencil && prepass,
                 Front = ViewPass.StencilWrite(ground: true),
                 Back = ViewPass.StencilWrite(ground: true),
             };
-            var blendAttachment = new VkPipelineColorBlendAttachmentState
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
-                ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+                ColorWriteMask = prepass
+                    ? VkColorComponentFlags.RBit | VkColorComponentFlags.GBit
+                    : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
-            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &blendAttachment };
+            blendAttachments[1] = blendAttachments[0];
+            var colorCount = prepass ? 2 : 1;
+            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[2];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
-            var colorFormat = sceneFormat;
+            var colorFormats = stackalloc VkFormat[2];
+            colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
+            colorFormats[1] = ThinGBuffer.MaterialFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
-                ColorAttachmentCount = 1,
-                ColorAttachmentFormats = &colorFormat,
+                ColorAttachmentCount = colorCount,
+                ColorAttachmentFormats = colorFormats,
                 DepthAttachmentFormat = depthFormat,
                 StencilAttachmentFormat = stencil ? depthFormat : VkFormat.Undefined,
             };
@@ -828,6 +849,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             return ViewPass.CreateDepthOnlyPipeline(_gpu, cache, _layout, &stage, 1, &vertexInput);
         }
+    }
+
+    // What a draw pipeline draws: the shading, the depth pre-pass or the wireframe's lines.
+    private enum TerrainPipeline
+    {
+        Shading,
+        Prepass,
+        Wire,
     }
 
     // terrain.slang's NodeRecord.

@@ -372,6 +372,9 @@ internal enum ViewStep
     LateDrawn,
     FoliagePyramidBuilt,
     FoliageCulled,
+    FoliageDrawn,
+    SolidShaded,
+    FoliageShaded,
     End,
 }
 

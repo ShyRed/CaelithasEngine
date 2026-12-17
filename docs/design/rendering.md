@@ -10,7 +10,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 | --- | --- | --- |
 | API | Vulkan 1.3 floor, 1.4 when present, nothing else ([ADR 0003](../adr/0003-vulkan-gpu-driven-renderer.md)) | A second API doubles every feature |
 | Descriptors | One global update-after-bind set, buffer device addresses, push constants | Bindless enables GPU-driven draws. `descriptor_buffer`/`heap` too new |
-| Shading | Clustered forward, depth pre-pass | Presets, MSAA, transparency and VR stay simple |
+| Shading | Forward: a thin G-buffer pre-pass, then `EQUAL` shading; clustered lights later | Presets, MSAA, transparency and VR stay simple |
 | Frame | Render graph, built rarely, zero-allocation recording | Barriers from declarations, GPU timing |
 | Culling | Compute frustum, two-pass Hi-Z, indirect-count draws; meshlets later | Works on every GPU |
 | Depth | Reverse-Z, D32_SFLOAT (S8 stencil beside it), infinite far, near 0.1 m | Range from hand to horizon |
@@ -57,7 +57,7 @@ Transforms are worked in double relative to the View's camera and reach the GPU 
 
 1. Persistent instance buffers per Zone and per Surface Chunk, updated only for changes.
 2. Compute frustum cull per View, with Detail Level selection on the GPU.
-3. Two-pass Hi-Z per View: `cull-early` → `draw-early` (solid, terrain) → `hiz-build` → `cull-late` → `draw-late` → `hiz-build` → `cull-foliage` → `draw-foliage`. Foliage never feeds the pyramid ([gpu-culling.md](gpu-culling.md#pass-order)).
+3. Two-pass Hi-Z per View, into the depth pre-pass: `cull-early` → `draw-early` (solid, terrain) → `hiz-build` → `cull-late` → `draw-late` → `hiz-build` → `cull-foliage` → `draw-foliage`, then all shaded `EQUAL` ([pre-pass](depth-prepass.md)). Foliage never feeds the pyramid ([gpu-culling.md](gpu-culling.md#pass-order)).
 4. Compaction into indirect arguments, `vkCmdDrawIndexedIndirectCount`.
 5. One suballocated vertex/index mega-buffer with per-mesh Detail Level ranges.
 
@@ -69,7 +69,7 @@ Built in M3 slices 11 and 12; the details moved to [gpu-culling.md](gpu-culling.
 
 Selection is by projected screen size of the bounding sphere, with thresholds from the mesh's **Generator** ([procedural.md](procedural.md)). A stateless **Fade Band** 10% above each switch height draws an instance in both levels with complementary dither, so a switch fades as the camera moves, with no timer or hysteresis ([gpu-culling.md](gpu-culling.md#fade-band)). Under MSAA it still dithers ([foliage.md](foliage.md#msaa)).
 
-The last level is an octahedral Impostor (hemi-octahedral 12x12 views, 2048 px; two BC7 textures: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it on the GPU from the bundle's Level 0 on first use and stores it in the **Asset Cache**, keyed by the bake's inputs plus its version; it is relit from stored normals by the View's Shading Preset ([impostors.md](impostors.md)). It casts in the two far shadow cascades as its card turned to the sun ([sun-shadows.md](sun-shadows.md)). Far proxies, one per Surface Chunk beyond a few kilometres, wait past M3 ([impostors.md](impostors.md#constraints-and-limits)).
+The last level is an octahedral Impostor (two BC7 atlases: albedo with coverage, normal with depth), blending the 3 nearest views, each with one parallax step from its depth, and writing no pixel depth so early-Z holds. It replaces Level 3 at about 100 px of tree height at 1080p ([impostors.md](../research/impostors.md#6-results-slice-1a)). The renderer bakes it on the GPU from the bundle's Level 0 on first use and stores it in the **Asset Cache**, keyed by the bake's inputs plus its version; it is relit from stored normals by the View's Shading Preset ([impostors.md](impostors.md)). It casts in the two far shadow cascades as its card turned to the sun ([sun-shadows.md](sun-shadows.md)). Far proxies wait ([impostors.md](impostors.md#constraints-and-limits)).
 
 ### Scatter rendering
 
@@ -110,12 +110,7 @@ Collision comes from the same samples as the visuals.
 
 ### Water
 
-Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
-
-- **Ocean and lakes**: an FFT spectrum ocean near the camera or Gerstner sums on weaker GPUs, cascaded and blended to a flat plane with distance. Wave parameters come from `Wind`; the CPU evaluates the same wave function for buoyancy ([gameplay.md](gameplay.md)).
-- **Look**: Fresnel, planar reflection for small lakes, screen-space reflection plus the sky probe elsewhere, refraction from a copy of the opaque colour and depth, depth-based absorption and foam at the shoreline and on wave crests.
-- **Rivers**: flow maps baked per Surface Chunk from the terrain Generator's river network ([procedural.md](procedural.md#terrain-generator)) scroll normals and foam along the flow.
-- **Underwater**: volume fog and caustics below the surface; audio switches to its underwater snapshot.
+Planned: oceans, lakes, rivers and underwater, from the body's liquid layer ([water.md](water.md)).
 
 ### Atmosphere and Sky Objects
 

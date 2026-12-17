@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
+using System.Text;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
@@ -105,15 +106,17 @@ internal sealed class ViewContent
 // Detail Level and Submesh into the frame slot's ring; then per View one compute dispatch culls every instance and
 // appends the visible ones to their commands' runs of the View's visible list, and a second compacts the commands that
 // drew any into their pipeline bucket's run (vertex kind, fragment shader, sidedness).
-// The Views pass is one dynamic-rendering scope over the Scene Target, which it keeps, and the depth target, which it
-// clears to 0 (reversed-Z, D32_SFLOAT). Each View sets its viewport and scissor, clears depth over its area so Views
-// may overlap, draws its instances with one vkCmdDrawIndexedIndirectCount per bucket that has commands, shading them
-// from the material table (MaterialTable) with the View's Shading Preset's pipelines (one shader module per preset,
-// linked with its model), then, if the preset has outlines, each solid bucket again as an inverted hull, then every
-// terrain (TerrainDraw), and the sky fill last at clip z = 0 with GREATER_OR_EQUAL and depth writes off, unless an
-// Atmosphere draws the sky after it and lights its meshes. A preset with outlines then gets its lines from the View's
-// own depth (ViewEdges) before the next View draws. Views share the passes and their targets (docs/design/views-and-depth.md,
-// docs/design/rendering.md#gpu-driven-pipeline).
+// The Views pass draws each View twice. First the depth pre-pass, in dynamic-rendering scopes over the depth target,
+// which the first clears to 0 (reversed-Z, D32_SFLOAT), and the thin G-buffer (ThinGBuffer): each View sets its
+// viewport and scissor, clears its area so Views may overlap, and draws its instances with one
+// vkCmdDrawIndexedIndirectCount per bucket that has commands, then, if its preset has outlines, each solid bucket again as
+// an inverted hull, then every terrain (TerrainDraw); cut-outs and Detail Level fades discard here and nowhere else.
+// Then one shading scope over the Scene Target, which it keeps, replays the same commands with depth EQUAL and writes
+// off, shading each pixel once from the material table (MaterialTable) with the View's Shading Preset's pipelines (one
+// shader module per preset, linked with its model), and draws the sky fill last at clip z = 0 with GREATER_OR_EQUAL,
+// unless an Atmosphere draws the sky after it and lights its meshes. A preset with outlines then gets its lines from the
+// View's own depth (ViewEdges) before the next View draws. Views share the passes and their targets
+// (docs/design/views-and-depth.md, docs/design/rendering.md#gpu-driven-pipeline).
 // Prepare runs before the Frame acquires its image and does everything a user's mistake can make throw; recording only
 // reads what it prepared, so it cannot leave the frame slot's fence reset and unsubmitted. Neither allocates once the
 // arrays, the ring and the work buffer have grown.
@@ -123,7 +126,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // Impostors and terrain: a driver that reorders the camera-relative sum (hi + M · local) + lo rounds at the scale of
     // the group's origin.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/mesh.slang", "meshVertex", "meshFragment", "meshFragmentFaded", "meshFragmentMasked", "shadowFragmentMasked", "skyVertex", "skyFragment", "outlineVertex", "outlineFragment", "outlineFragmentFaded")
+        new ShaderRequest(
+            "engine/shaders/mesh.slang", "meshVertex", "meshFragment", "prepassVertex", "prepassFragment", "prepassVertexFaded", "prepassFragmentFaded",
+            "prepassVertexMasked", "prepassFragmentMasked", "shadowVertexMasked", "shadowFragmentMasked", "skyVertex", "skyFragment", "outlineVertex",
+            "outlineFragment", "outlinePrepassVertex", "outlinePrepass", "outlinePrepassVertexFaded", "outlinePrepassFaded")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -154,14 +160,22 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly ViewContent _content;
     private readonly GraphResource _scene;
     private readonly GraphResource _depth;
+    private readonly GraphResource _gbufferNormals;
+    private readonly GraphResource _gbufferMaterials;
     // One per Shading Preset, by its Index.
     private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
-    // Per preset, vertex kind and fragment shader, preset * 6 + kind * 3 + shader (MeshShading): a bucket's pipeline
-    // in its preset's six is bucket / 2.
-    private readonly VkPipeline[] _meshPipelines = new VkPipeline[ShadingPreset.All.Length * MeshBuckets / 2];
-    // Per preset with outlines, vertex kind and solid or faded, preset * 4 + kind * 2 + faded; none for the rest.
-    private readonly VkPipeline[] _outlinePipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    // The mesh module's SPIR-V, whose vertex entry points say which attributes each pipeline gives (SpirvInterface).
+    private readonly ReadOnlyMemory<byte> _meshSpirv;
+    // The pre-pass's, per preset, vertex kind and fragment shader, preset * 6 + kind * 3 + shader (MeshShading): a
+    // bucket's pipeline in its preset's six is bucket / 2.
+    private readonly VkPipeline[] _prepassPipelines = new VkPipeline[ShadingPreset.All.Length * MeshBuckets / 2];
+    // The shading draws', per preset and vertex kind, preset * 2 + kind: every bucket of a kind shares one.
+    private readonly VkPipeline[] _meshPipelines = new VkPipeline[ShadingPreset.All.Length * 2];
+    // Per preset with outlines: the hulls' pre-pass by vertex kind and solid or faded, preset * 4 + kind * 2 + faded,
+    // and their shading by vertex kind, preset * 2 + kind; none for the rest.
+    private readonly VkPipeline[] _outlinePrepassPipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    private readonly VkPipeline[] _outlinePipelines = new VkPipeline[ShadingPreset.All.Length * 2];
     private VkPipeline _skyPipeline;
     private readonly VkPipelineCache _cache;
     private readonly ViewEdges? _edges;
@@ -187,7 +201,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     public ViewPass(
         GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
-        GraphResource depth, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
+        GraphResource depth, ThinGBuffer gbuffer, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
         foreach (var shader in shaders)
@@ -224,6 +238,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _scene = scene;
         _sceneFormat = sceneFormat;
         _depth = depth;
+        _gbufferNormals = gbuffer.Normals;
+        _gbufferMaterials = gbuffer.Materials;
+        _meshSpirv = shaders[0].Spirv;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         try
@@ -523,17 +540,28 @@ internal sealed unsafe partial class ViewPass : IDisposable
         };
         depth.ClearValue.DepthStencil.Depth = 0f;
         var stencil = depth;
+
+        // The thin G-buffer, cleared to 0 by the first pre-pass scope: no surface.
+        var gbuffer = stackalloc VkRenderingAttachmentInfo[2];
+        gbuffer[0] = new VkRenderingAttachmentInfo
+        {
+            ImageView = pass.Images.View(_gbufferNormals),
+            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
+            LoadOp = VkAttachmentLoadOp.Clear,
+            StoreOp = VkAttachmentStoreOp.Store,
+        };
+        gbuffer[1] = gbuffer[0] with { ImageView = pass.Images.View(_gbufferMaterials) };
         var resolved = pass.Images.Image(_depth);
         var size = pass.Images.Size(_scene);
         MatchMultisampled(size);
         var multisampled = Multisampled && !_msaaColor.IsNull();
         if (multisampled)
         {
-            Multisample(ref color, ref depth, ref stencil, _content.ClearColor);
+            Multisample(ref color, ref depth, ref stencil, gbuffer, _content.ClearColor);
             RecordMultisampledStart(commands, resolved);
         }
 
-        var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil);
+        var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil, gbuffer);
         _occlusionDepthView = pass.Images.SampledView(_depth);
         _occlusionResolved = multisampled;
         for (var v = 0; v < _culledViews; v++)
@@ -550,9 +578,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _content.Terrain?.Finish(commands, pass.Slot);
     }
 
-    // One View: its early instances and terrain Nodes, then, while there are either, the pyramid, the late culls and
-    // draws, and for foliage the pyramid again, its cull and draws; the sky last, then its preset's lines if it has
-    // outlines. Each draw step is a rendering scope.
+    // One View. The pre-pass: its early instances and terrain Nodes, then, while there are either, the pyramid, the late
+    // culls and draws, and for foliage the pyramid again, its cull and draws. Then the shading draws of every phase in
+    // one scope, the sky last, then its preset's lines if it has outlines, and its GTAO. Each draw step is a rendering
+    // scope.
     [HotPath]
     private void RecordView(VkCommandBuffer commands, View view, int index, in ViewTarget target, int slot)
     {
@@ -564,36 +593,41 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var terrain = _content.Terrain;
         var nodes = terrain is not null && terrain.Draws(index);
         var foliage = instances && HasFoliagePhase;
-        BeginScope(commands, target, offset, size, last: !(instances || nodes));
+        var preset = view.ShadingPreset;
+        var multisampled = !target.Multisampled.IsNull();
+        BeginPrepass(commands, target, offset, size, last: !(instances || nodes));
         if (index > 0)
         {
-            // The first scope cleared the whole depth target for the first View; a later one may overlap it, so it
-            // starts from clear depth over its own area. Clears inside the rendering scope run in rasterization order.
-            var clear = new VkClearAttachment { AspectMask = DepthAspects };
-            clear.ClearValue.DepthStencil.Depth = 0f;
+            // The first scope cleared the whole of the targets for the first View; a later one may overlap it, so it
+            // starts from clear depth and no surface over its own area. Clears inside the rendering scope run in
+            // rasterization order.
+            var clears = stackalloc VkClearAttachment[3];
+            clears[0] = new VkClearAttachment { AspectMask = DepthAspects };
+            clears[0].ClearValue.DepthStencil.Depth = 0f;
+            clears[1] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = 0 };
+            clears[2] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = 1 };
             var rect = new VkClearRect { Rect = Scissor(offset, size), LayerCount = 1 };
-            table.vkCmdClearAttachments.Invoke(commands, 1, &clear, 1, &rect);
+            table.vkCmdClearAttachments.Invoke(commands, 3, clears, 1, &rect);
         }
 
         var address = ViewAddress(slot, index);
-        var draw = new DrawPush { View = address };
+        var draw = instances ? DrawPushFor(slot, index) : new DrawPush { View = address };
         if (instances)
         {
-            draw = DrawPushFor(slot, index);
-            DrawPhase(commands, slot, index, draw, CullMode.Early, view.ShadingPreset);
+            DrawPhase(commands, slot, index, draw, CullMode.Early, preset, prepass: true);
         }
 
         // Terrain is solid: its early Nodes feed the pyramid with the early instances, its late ones the foliage's.
         if (nodes)
         {
-            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, view.ShadingPreset);
+            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
         }
 
+        table.vkCmdEndRendering.Invoke(commands);
         if (instances || nodes)
         {
-            table.vkCmdEndRendering.Invoke(commands);
             marks?.Mark(commands, slot, ViewStep.EarlyDrawn);
-            RecordPyramid(commands, target.Depth, !target.Multisampled.IsNull(), offset, size);
+            RecordPyramid(commands, target.Depth, multisampled, offset, size);
             marks?.Mark(commands, slot, ViewStep.PyramidBuilt);
             if (instances)
             {
@@ -606,30 +640,63 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
 
             marks?.Mark(commands, slot, ViewStep.LateCulled);
-            RecordBackToDrawing(commands, target.Depth, !target.Multisampled.IsNull());
-            BeginScope(commands, target, offset, size, last: !foliage);
+            RecordBackToDrawing(commands, target.Depth, multisampled);
+            BeginPrepass(commands, target, offset, size, last: !foliage);
             if (instances)
             {
-                DrawPhase(commands, slot, index, draw, CullMode.Late, view.ShadingPreset);
+                DrawPhase(commands, slot, index, draw, CullMode.Late, preset, prepass: true);
             }
 
             if (nodes)
             {
-                terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, view.ShadingPreset);
+                terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
             }
 
+            table.vkCmdEndRendering.Invoke(commands);
+            marks?.Mark(commands, slot, ViewStep.LateDrawn);
             if (foliage)
             {
-                table.vkCmdEndRendering.Invoke(commands);
-                marks?.Mark(commands, slot, ViewStep.LateDrawn);
-                RecordPyramid(commands, target.Depth, !target.Multisampled.IsNull(), offset, size);
+                RecordPyramid(commands, target.Depth, multisampled, offset, size);
                 marks?.Mark(commands, slot, ViewStep.FoliagePyramidBuilt);
                 RecordCullPhase(commands, slot, index, CullMode.Foliage);
                 marks?.Mark(commands, slot, ViewStep.FoliageCulled);
-                RecordBackToDrawing(commands, target.Depth, !target.Multisampled.IsNull());
-                BeginScope(commands, target, offset, size, last: true);
-                DrawPhase(commands, slot, index, draw, CullMode.Foliage, view.ShadingPreset);
+                RecordBackToDrawing(commands, target.Depth, multisampled);
+                BeginPrepass(commands, target, offset, size, last: true);
+                DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: true);
+                table.vkCmdEndRendering.Invoke(commands);
+                marks?.Mark(commands, slot, ViewStep.FoliageDrawn);
             }
+        }
+
+        // The shading draws: every phase's commands again, each pixel shaded once where its depth is EQUAL to the
+        // pre-pass's, then the solid instances' share of the time is marked apart from the foliage's.
+        RecordPrepassToShading(commands);
+        BeginShading(commands, target, offset, size);
+        if (instances)
+        {
+            DrawPhase(commands, slot, index, draw, CullMode.Early, preset, prepass: false);
+        }
+
+        if (nodes)
+        {
+            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: false);
+        }
+
+        if (instances)
+        {
+            DrawPhase(commands, slot, index, draw, CullMode.Late, preset, prepass: false);
+        }
+
+        if (nodes)
+        {
+            terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: false);
+        }
+
+        marks?.Mark(commands, slot, ViewStep.SolidShaded);
+        if (foliage)
+        {
+            DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: false);
+            marks?.Mark(commands, slot, ViewStep.FoliageShaded);
         }
 
         // An Atmosphere draws the sky in its own pass, after this one. Otherwise the sky goes last, so it fills only
@@ -644,7 +711,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         table.vkCmdEndRendering.Invoke(commands);
 
         // The preset's lines from this View's own depth, before a later View draws over part of its area.
-        if (view.ShadingPreset.Outlines)
+        if (preset.Outlines)
         {
             _edges!.Record(commands, target.Color, target.Size, target.Depth, target.DepthView, target.Multisampled, offset, size, (float)view.Camera.Near);
         }
@@ -654,17 +721,44 @@ internal sealed unsafe partial class ViewPass : IDisposable
         marks?.Mark(commands, slot, ViewStep.End);
     }
 
-    // A rendering scope over the whole target with the View's viewport and scissor. The first clears depth, and under
-    // MSAA colour; the rest load what the scopes before left. Under MSAA a View's last scope resolves colour too.
+    // A pre-pass scope over the whole target with the View's viewport and scissor: the thin G-buffer and depth. The first
+    // clears them; the rest load what the scopes before left. Under MSAA a View's last pre-pass scope resolves the
+    // G-buffer.
     [HotPath]
-    private void BeginScope(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size, bool last)
+    private void BeginPrepass(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size, bool last)
     {
         if (!target.Multisampled.IsNull())
         {
-            SetResolves(target, last);
+            SetPrepassResolves(target, last);
         }
 
-        ref var table = ref _device.PInvoke;
+        var rendering = new VkRenderingInfo
+        {
+            RenderArea = new VkRect2D { Extent = new VkExtent2D(target.Size.X, target.Size.Y) },
+            LayerCount = 1,
+            ColorAttachmentCount = 2,
+            ColorAttachments = target.GBuffer,
+            DepthAttachment = target.DepthAttachment,
+            StencilAttachment = target.StencilAttachment,
+        };
+        _device.PInvoke.vkCmdBeginRendering.Invoke(commands, &rendering);
+        target.GBuffer[0].LoadOp = VkAttachmentLoadOp.Load;
+        target.GBuffer[1].LoadOp = VkAttachmentLoadOp.Load;
+        target.DepthAttachment->LoadOp = VkAttachmentLoadOp.Load;
+        target.StencilAttachment->LoadOp = VkAttachmentLoadOp.Load;
+        SetArea(commands, offset, size);
+    }
+
+    // The shading scope over the whole target with the View's viewport and scissor: the Scene Target, and depth, which it
+    // only tests. Under MSAA the first clears colour, and it resolves colour, depth and stencil: it is the View's last.
+    [HotPath]
+    private void BeginShading(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size)
+    {
+        if (!target.Multisampled.IsNull())
+        {
+            SetResolves(target);
+        }
+
         var rendering = new VkRenderingInfo
         {
             RenderArea = new VkRect2D { Extent = new VkExtent2D(target.Size.X, target.Size.Y) },
@@ -674,22 +768,43 @@ internal sealed unsafe partial class ViewPass : IDisposable
             DepthAttachment = target.DepthAttachment,
             StencilAttachment = target.StencilAttachment,
         };
-        table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        _device.PInvoke.vkCmdBeginRendering.Invoke(commands, &rendering);
         target.Color->LoadOp = VkAttachmentLoadOp.Load;
-        target.DepthAttachment->LoadOp = VkAttachmentLoadOp.Load;
-        target.StencilAttachment->LoadOp = VkAttachmentLoadOp.Load;
+        SetArea(commands, offset, size);
+    }
+
+    private void SetArea(VkCommandBuffer commands, int2 offset, int2 size)
+    {
+        ref var table = ref _device.PInvoke;
         var viewport = new VkViewport { X = offset.X, Y = offset.Y, Width = size.X, Height = size.Y, MinDepth = 0, MaxDepth = 1 };
         var scissor = Scissor(offset, size);
         table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
         table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
     }
 
-    // Every instance a phase culled into the View, of every mesh, Detail Level and Submesh, in one draw per bucket with
-    // the preset's pipelines: the cull left each bucket's non-empty commands, their materials and their count in the
-    // View's work. A preset with outlines then draws each solid and faded bucket again as its inverted hull, front faces
-    // culled; cut-outs get none, since the hull of a card is the card.
+    // Between a View's pre-pass and its shading: the depth and stencil the pre-pass wrote, which the shading draws test,
+    // and the G-buffer's writes and resolves before the next View's pre-pass writes them again.
     [HotPath]
-    private void DrawPhase(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase, ShadingPreset preset)
+    private void RecordPrepassToShading(VkCommandBuffer commands)
+    {
+        var barrier = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | VkAccessFlags2.ColorAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit
+                | VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
+        _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+    }
+
+    // Every instance a phase culled into the View, of every mesh, Detail Level and Submesh, in one draw per bucket, with
+    // the preset's pre-pass or shading pipelines: the cull left each bucket's non-empty commands, their materials and
+    // their count in the View's work. A preset with outlines then draws each solid and faded bucket again as its
+    // inverted hull, front faces culled; cut-outs get none, since the hull of a card is the card.
+    [HotPath]
+    private void DrawPhase(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase, ShadingPreset preset, bool prepass)
     {
         ref var table = ref _device.PInvoke;
         BindReceiverSets(commands, _layout, slot);
@@ -698,7 +813,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         table.vkCmdBindVertexBuffers.Invoke(commands, 0, 1, &buffer, &zero);
         table.vkCmdBindIndexBuffer.Invoke(commands, buffer, zero, VkIndexType.UInt32);
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
-        var first = preset.Index * (MeshBuckets / 2);
         var bound = -1;
         for (var b = 0; b < MeshBuckets; b++)
         {
@@ -708,17 +822,20 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 continue;
             }
 
-            if (b / 2 != bound)
+            // bucket = kind * 6 + shading * 2 + doubleSided: the pre-pass's pipeline is bucket / 2 of its preset's six,
+            // the shading draws' the vertex kind's.
+            var pipeline = prepass ? (preset.Index * (MeshBuckets / 2)) + (b / 2) : (preset.Index * 2) + (b / 6);
+            if (pipeline != bound)
             {
-                bound = b / 2;
-                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _meshPipelines[first + bound]);
+                bound = pipeline;
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, prepass ? _prepassPipelines[pipeline] : _meshPipelines[pipeline]);
             }
 
             table.vkCmdSetCullMode.Invoke(commands, (b & 1) != 0 ? VkCullModeFlags.None : VkCullModeFlags.BackBit);
             DrawBucket(commands, draw, b, work, compact, count, materials);
         }
 
-        DrawImpostors(commands, slot, view, draw, phase, preset);
+        DrawImpostors(commands, slot, view, draw, phase, preset, prepass);
         if (!preset.Outlines)
         {
             return;
@@ -736,11 +853,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 continue;
             }
 
-            var outline = (preset.Index * 4) + (b / 6 * 2) + (shading == MeshShading.Faded ? 1 : 0);
+            var outline = prepass ? (preset.Index * 4) + (b / 6 * 2) + (shading == MeshShading.Faded ? 1 : 0) : (preset.Index * 2) + (b / 6);
             if (outline != bound)
             {
                 bound = outline;
-                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _outlinePipelines[outline]);
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, prepass ? _outlinePrepassPipelines[outline] : _outlinePipelines[outline]);
                 table.vkCmdSetCullMode.Invoke(commands, VkCullModeFlags.FrontBit);
             }
 
@@ -784,24 +901,37 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
     }
 
-    // Every pipeline that draws into the Views' targets but the Impostors' and terrain's: the meshes', the hulls' and the
-    // sky's, for the current samples per pixel.
+    // Every pipeline that draws into the Views' targets but the Impostors' and terrain's: the meshes' and the hulls',
+    // pre-pass and shading, and the sky's, for the current samples per pixel.
     private void CreateDrawPipelines()
     {
+        for (var i = 0; i < _prepassPipelines.Length; i++)
+        {
+            _prepassPipelines[i] = CreatePipeline(_cache, i / 6, DrawnAs.Mesh, (VertexKind)(i / 3 % 2), (MeshShading)(i % 3), prepass: true);
+        }
+
         for (var i = 0; i < _meshPipelines.Length; i++)
         {
-            _meshPipelines[i] = CreatePipeline(_cache, _modules[i / 6], DrawnAs.Mesh, (VertexKind)(i / 3 % 2), (MeshShading)(i % 3));
+            _meshPipelines[i] = CreatePipeline(_cache, i / 2, DrawnAs.Mesh, (VertexKind)(i % 2), MeshShading.Solid, prepass: false);
+        }
+
+        for (var i = 0; i < _outlinePrepassPipelines.Length; i++)
+        {
+            if (ShadingPreset.All[i / 4].Outlines)
+            {
+                _outlinePrepassPipelines[i] = CreatePipeline(_cache, i / 4, DrawnAs.Outline, (VertexKind)(i / 2 % 2), (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid, prepass: true);
+            }
         }
 
         for (var i = 0; i < _outlinePipelines.Length; i++)
         {
-            if (ShadingPreset.All[i / 4].Outlines)
+            if (ShadingPreset.All[i / 2].Outlines)
             {
-                _outlinePipelines[i] = CreatePipeline(_cache, _modules[i / 4], DrawnAs.Outline, (VertexKind)(i / 2 % 2), (i & 1) != 0 ? MeshShading.Faded : MeshShading.Solid);
+                _outlinePipelines[i] = CreatePipeline(_cache, i / 2, DrawnAs.Outline, (VertexKind)(i % 2), MeshShading.Solid, prepass: false);
             }
         }
 
-        _skyPipeline = CreatePipeline(_cache, _modules[0], DrawnAs.Sky, VertexKind.Static, MeshShading.Solid);
+        _skyPipeline = CreatePipeline(_cache, 0, DrawnAs.Sky, VertexKind.Static, MeshShading.Solid, prepass: false);
     }
 
     private void DestroyDrawPipelines()
@@ -809,74 +939,84 @@ internal sealed unsafe partial class ViewPass : IDisposable
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _skyPipeline, null);
         _skyPipeline = default;
-        for (var i = 0; i < _meshPipelines.Length; i++)
+        foreach (var pipelines in (VkPipeline[][])[_prepassPipelines, _meshPipelines, _outlinePrepassPipelines, _outlinePipelines])
         {
-            table.vkDestroyPipeline.Invoke(_device.Handle, _meshPipelines[i], null);
-            _meshPipelines[i] = default;
-        }
-
-        for (var i = 0; i < _outlinePipelines.Length; i++)
-        {
-            table.vkDestroyPipeline.Invoke(_device.Handle, _outlinePipelines[i], null);
-            _outlinePipelines[i] = default;
+            for (var i = 0; i < pipelines.Length; i++)
+            {
+                table.vkDestroyPipeline.Invoke(_device.Handle, pipelines[i], null);
+                pipelines[i] = default;
+            }
         }
     }
 
-    // The sky's pipeline, or a mesh or outline pipeline from a preset's module for one vertex kind (a specialisation
-    // constant) and fragment entry, with the cull mode dynamic so double-sided materials share it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, DrawnAs drawn, VertexKind kind, MeshShading shading)
+    // The entry points a pipeline draws with: the sky's, or a mesh's or a hull's for the pre-pass or the shading draws.
+    private static (string Vertex, string Fragment) EntryPoints(DrawnAs drawn, MeshShading shading, bool prepass) => (drawn, prepass, shading) switch
+    {
+        (DrawnAs.Sky, _, _) => ("skyVertex", "skyFragment"),
+        (DrawnAs.Outline, false, _) => ("outlineVertex", "outlineFragment"),
+        (DrawnAs.Outline, true, MeshShading.Faded) => ("outlinePrepassVertexFaded", "outlinePrepassFaded"),
+        (DrawnAs.Outline, true, _) => ("outlinePrepassVertex", "outlinePrepass"),
+        (_, false, _) => ("meshVertex", "meshFragment"),
+        (_, true, MeshShading.Faded) => ("prepassVertexFaded", "prepassFragmentFaded"),
+        (_, true, MeshShading.Masked) => ("prepassVertexMasked", "prepassFragmentMasked"),
+        _ => ("prepassVertex", "prepassFragment"),
+    };
+
+    // The sky's pipeline, or a mesh or outline pipeline from a preset's module for one vertex kind and preset
+    // (specialisation constants) and fragment entry, with the cull mode dynamic so double-sided materials share it. The
+    // pre-pass's draw into the thin G-buffer and write depth and the ground bit; the shading draws' into the Scene
+    // Target, testing depth EQUAL and writing neither.
+    private VkPipeline CreatePipeline(VkPipelineCache cache, int preset, DrawnAs drawn, VertexKind kind, MeshShading shading, bool prepass)
     {
         var sky = drawn == DrawnAs.Sky;
-        var vertexName = drawn switch
+        var (vertexName, fragmentName) = EntryPoints(drawn, shading, prepass);
+
+        // PackedVertex: position, octahedral normal and tangent, texture coordinates, then colour or wind word. A
+        // pipeline gives exactly the attributes its vertex entry point reads.
+        var inputs = sky ? 0u : SpirvInterface.InputLocations(_meshSpirv.Span, vertexName);
+        var vertex = Encoding.UTF8.GetBytes(vertexName + "\0");
+        var fragment = Encoding.UTF8.GetBytes(fragmentName + "\0");
+        fixed (byte* vertexEntry = vertex)
+        fixed (byte* fragmentEntry = fragment)
         {
-            DrawnAs.Sky => "skyVertex\0"u8,
-            DrawnAs.Outline => "outlineVertex\0"u8,
-            _ => "meshVertex\0"u8,
-        };
-        var fragmentName = drawn switch
-        {
-            DrawnAs.Sky => "skyFragment\0"u8,
-            DrawnAs.Outline => shading == MeshShading.Faded ? "outlineFragmentFaded\0"u8 : "outlineFragment\0"u8,
-            _ => shading switch
-            {
-                MeshShading.Faded => "meshFragmentFaded\0"u8,
-                MeshShading.Masked => "meshFragmentMasked\0"u8,
-                _ => "meshFragment\0"u8,
-            },
-        };
-        fixed (byte* vertex = vertexName)
-        fixed (byte* fragment = fragmentName)
-        {
-            // A cut-out under MSAA covers its share of its pixel's samples, a mask it writes itself, instead of dithering
-            // (mesh.slang's Coverage): hardware alpha-to-coverage would store its alpha, and the sky reads alpha as the
-            // share of the pixel's samples a surface covers.
-            var coverage = drawn == DrawnAs.Mesh && shading == MeshShading.Masked && _samples != VkSampleCountFlags._1Bit;
-            var values = stackalloc uint[2];
+            // A cut-out under MSAA covers its share of its pixel's samples, a mask it writes itself in the pre-pass,
+            // instead of dithering (mesh.slang's Coverage): hardware alpha-to-coverage would store its alpha, and the sky
+            // reads alpha as the share of the pixel's samples a surface covers.
+            var coverage = prepass && drawn == DrawnAs.Mesh && shading == MeshShading.Masked && _samples != VkSampleCountFlags._1Bit;
+            var values = stackalloc uint[3];
             values[0] = (uint)kind;
             values[1] = coverage ? (uint)_samples : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[2];
-            entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 2, MapEntries = entries, DataSize = (Brutal.ByteSize64)(2 * sizeof(uint)), Data = values };
-            var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            values[2] = (uint)preset;
+            var entries = stackalloc VkSpecializationMapEntry[3];
+            for (var i = 0; i < 3; i++)
+            {
+                entries[i] = new VkSpecializationMapEntry { ConstantID = i, Offset = (Brutal.ByteSize32)(i * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            }
 
-            // PackedVertex: position, octahedral normal and tangent, texture coordinates, then colour or wind word.
+            var specialization = new VkSpecializationInfo { MapEntryCount = 3, MapEntries = entries, DataSize = (Brutal.ByteSize64)(3 * sizeof(uint)), Data = values };
+            var module = _modules[sky ? 0 : preset];
+            var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertexEntry, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragmentEntry, SpecializationInfo = &specialization };
+
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[5];
-            attributes[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
-            attributes[1] = new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)12 };
-            attributes[2] = new VkVertexInputAttributeDescription { Location = 2, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)16 };
-            attributes[3] = new VkVertexInputAttributeDescription { Location = 3, Binding = 0, Format = VkFormat.R32G32SFloat, Offset = (Brutal.ByteSize32)20 };
-            attributes[4] = new VkVertexInputAttributeDescription { Location = 4, Binding = 0, Format = VkFormat.R8G8B8A8UNorm, Offset = (Brutal.ByteSize32)28 };
+            var attributeCount = 0;
+            for (var location = 0; location < 5; location++)
+            {
+                if ((inputs & (1u << location)) != 0)
+                {
+                    attributes[attributeCount++] = Attribute(location);
+                }
+            }
+
             var vertexInput = sky
                 ? new VkPipelineVertexInputStateCreateInfo()
                 : new VkPipelineVertexInputStateCreateInfo
                 {
                     VertexBindingDescriptionCount = 1,
                     VertexBindingDescriptions = &binding,
-                    VertexAttributeDescriptionCount = 5,
+                    VertexAttributeDescriptionCount = attributeCount,
                     VertexAttributeDescriptions = attributes,
                 };
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
@@ -894,32 +1034,39 @@ internal sealed unsafe partial class ViewPass : IDisposable
             };
             var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
 
-            // Reversed-Z: nearer is greater. The sky tests at z = 0 against the clear value and writes nothing. Meshes and
-            // their hulls clear the ground bit where they win.
+            // Reversed-Z: nearer is greater. The pre-pass's meshes and hulls write depth and clear the ground bit where
+            // they win; the shading draws test EQUAL and write neither; the sky tests at z = 0 against the clear value.
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
-                DepthWriteEnable = !sky,
-                DepthCompareOp = sky ? VkCompareOp.GreaterOrEqual : VkCompareOp.Greater,
-                StencilTestEnable = !sky,
+                DepthWriteEnable = prepass,
+                DepthCompareOp = sky ? VkCompareOp.GreaterOrEqual : prepass ? VkCompareOp.Greater : VkCompareOp.Equal,
+                StencilTestEnable = prepass,
                 Front = StencilWrite(ground: false),
                 Back = StencilWrite(ground: false),
             };
-            var blendAttachment = new VkPipelineColorBlendAttachmentState
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
-                ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+                ColorWriteMask = prepass
+                    ? VkColorComponentFlags.RBit | VkColorComponentFlags.GBit
+                    : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
-            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &blendAttachment };
+            blendAttachments[1] = blendAttachments[0];
+            var colorCount = prepass ? 2 : 1;
+            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[3];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             dynamicStates[2] = VkDynamicState.CullMode;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = sky ? 2 : 3, DynamicStates = dynamicStates };
-            var colorFormat = _sceneFormat;
+            var colorFormats = stackalloc VkFormat[2];
+            colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
+            colorFormats[1] = ThinGBuffer.MaterialFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
-                ColorAttachmentCount = 1,
-                ColorAttachmentFormats = &colorFormat,
+                ColorAttachmentCount = colorCount,
+                ColorAttachmentFormats = colorFormats,
                 DepthAttachmentFormat = DepthFormat,
                 StencilAttachmentFormat = DepthFormat,
             };
@@ -943,6 +1090,17 @@ internal sealed unsafe partial class ViewPass : IDisposable
             return pipeline;
         }
     }
+
+    // PackedVertex's attribute at a location: position, octahedral normal and tangent, texture coordinates, then colour
+    // or wind word.
+    internal static VkVertexInputAttributeDescription Attribute(int location) => location switch
+    {
+        0 => new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 },
+        1 => new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)12 },
+        2 => new VkVertexInputAttributeDescription { Location = 2, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)16 },
+        3 => new VkVertexInputAttributeDescription { Location = 3, Binding = 0, Format = VkFormat.R32G32SFloat, Offset = (Brutal.ByteSize32)20 },
+        _ => new VkVertexInputAttributeDescription { Location = 4, Binding = 0, Format = VkFormat.R8G8B8A8UNorm, Offset = (Brutal.ByteSize32)28 },
+    };
 
     // The stencil state of a pipeline that writes a View's depth: it always passes, and where the fragment wins the depth
     // test it sets the ground bit for ground and clears it for anything else.
@@ -1043,8 +1201,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // resolving into the depth target.
     private readonly struct ViewTarget(
         int2 size, VkImage depth, VkImageView depthView, VkImageView multisampled, VkRenderingAttachmentInfo* color, VkRenderingAttachmentInfo* depthAttachment,
-        VkRenderingAttachmentInfo* stencilAttachment)
+        VkRenderingAttachmentInfo* stencilAttachment, VkRenderingAttachmentInfo* gbuffer)
     {
+        // The thin G-buffer's two attachments, normal then material.
+        public readonly VkRenderingAttachmentInfo* GBuffer = gbuffer;
+
         public readonly int2 Size = size;
         public readonly VkImage Depth = depth;
         public readonly VkImageView DepthView = depthView;
