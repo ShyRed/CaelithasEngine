@@ -19,6 +19,13 @@ public sealed record GpuOptions
     /// <summary>Part of the name of the device to prefer, ignoring case, such as "RTX"; empty for the best device.</summary>
     public string PreferredDevice { get; init; } = "";
 
+    /// <summary>
+    /// Part of the name of the device to render with, ignoring case, such as "Radeon"; empty for none. Unlike
+    /// <see cref="PreferredDevice"/>, it never falls back: creation fails, naming every device, when no acceptable device's
+    /// name contains it. It wins over <see cref="PreferredDevice"/>.
+    /// </summary>
+    public string RequiredDevice { get; init; } = "";
+
     /// <summary>The app's name, as drivers and tools see it.</summary>
     public string AppName { get; init; } = "CaelithasEngine";
 
@@ -270,10 +277,11 @@ public sealed unsafe partial class GpuDevice : IDisposable
                     devices[i] = DeviceQuery.Read(instance.PhysicalDevices[i], surface, out families[i]);
                 }
 
-                var chosen = DeviceChoice.Choose(devices, options.PreferredDevice);
+                var required = options.RequiredDevice;
+                var chosen = string.IsNullOrWhiteSpace(required) ? DeviceChoice.Choose(devices, options.PreferredDevice) : DeviceChoice.Find(devices, required);
                 if (chosen < 0)
                 {
-                    throw new NotSupportedException(NoDeviceMessage(devices));
+                    throw new NotSupportedException(string.IsNullOrWhiteSpace(required) ? NoDeviceMessage(devices) : NoMatchMessage(devices, required));
                 }
 
                 for (var i = 0; i < devices.Length; i++)
@@ -621,6 +629,22 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
 
         return text.Append(" Update the GPU driver; rendering.md lists what the renderer requires.").ToString();
+    }
+
+    private static string NoMatchMessage(DeviceInfo[] devices, string required)
+    {
+        var text = new StringBuilder($"No acceptable Vulkan device's name contains '{required}', which RenderingOptions.RequiredDevice (--device) asked for.");
+        if (devices.Length == 0)
+        {
+            text.Append(" Vulkan lists no device.");
+        }
+
+        foreach (var device in devices)
+        {
+            text.Append(' ').Append(device.Name).Append(": ").Append(DeviceChoice.Gap(device) ?? "acceptable").Append('.');
+        }
+
+        return text.ToString();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Rendering on {Device} ({Kind}, Vulkan {Version}, {MiB} MiB device-local), features {Features}, uploads on {Uploads}, validation {Validation}")]

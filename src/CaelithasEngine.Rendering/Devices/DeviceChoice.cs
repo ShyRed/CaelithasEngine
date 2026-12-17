@@ -55,6 +55,24 @@ public static class DeviceChoice
         return text.Length == 0 ? null : text.Insert(0, "needs ").ToString();
     }
 
+    /// <summary>The index of the first acceptable device whose name contains <paramref name="name"/>, ignoring case, or -1 when none does.</summary>
+    /// <param name="devices">Every Vulkan device, in the order the driver lists them.</param>
+    /// <param name="name">Part of a device's name, such as "Radeon".</param>
+    public static int Find(IReadOnlyList<DeviceInfo> devices, string name)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        for (var i = 0; i < devices.Count; i++)
+        {
+            if (Gap(devices[i]) is null && devices[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>The index of the device to render with, or -1 when none is acceptable.</summary>
     /// <param name="devices">Every Vulkan device, in the order the driver lists them.</param>
     /// <param name="preferred">Part of the name of the device the player chose, ignoring case; empty for none.</param>

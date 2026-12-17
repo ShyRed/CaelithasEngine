@@ -9,7 +9,7 @@ How the renderer picks a GPU, opens the main window and presents into its swapch
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Device check | `DeviceChoice.Gap` is a pure function over a `DeviceInfo`; it names every missing requirement | Testable without a GPU; the player's log says what to upgrade |
-| Device order | A device named in `RenderingSettings.Device`, then discrete, integrated, virtual, CPU; ties go to more device-local memory | The strongest GPU by default, a manual override for laptops |
+| Device order | A device named in `RenderingSettings.Device`, then discrete, integrated, virtual, CPU; ties go to more device-local memory. `--device <name>` (`RenderingOptions.RequiredDevice`) requires a match and fails at start without one | The strongest GPU by default, a manual override for laptops; a measuring run on a machine with two GPUs never falls back to the other one unnoticed |
 | Memory | VMA with `VK_EXT_memory_budget`; `GpuMemoryBudget.Fits` keeps use within 90% of the budget | The OS evicts or fails beyond the budget |
 | Main window | `UseRendering()` opens it through the Platform and asks the window for its surface | The renderer knows the swapchain it needs; Platform stays free of Vulkan types |
 | Present | FIFO, 2 Frames in flight, acquire semaphores and fences per Frame slot, render-finished semaphores per swapchain image | The Khronos rule for semaphore reuse; FIFO is the only mode every device offers |

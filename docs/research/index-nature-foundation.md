@@ -5,6 +5,7 @@ Part of the [research index](README.md). Claims tagged [M] still need checking a
 | Write-up | Covers |
 | --- | --- |
 | [nature-bark-generator.md](nature-bark-generator.md) | N5c: fracture bark after Lefebvre and Neyret 2002; the bark Reference Set (beech, birch, spruce, oak): thickness, albedo, photo-measured plate and lenticel sizes, and the targets the tests check |
+| [nature-calibration.md](nature-calibration.md) | N0b: the walk on a laptop RTX 3070 (115 W) against the RTX 5090, per pass (a factor of 5.2 to 5.3, not under 5.0), start-up, and the AMD integrated GPU blocked (#144) with a provisional Low target |
 | [nature-depth-prepass.md](nature-depth-prepass.md) | N1a's depth pre-pass: what Horizon, Godot, Bevy and HDRP put in it, `EQUAL` shading with cut-outs and MSAA, position invariance (SPIR-V, Slang `[vk::invariant]`, DXC), early-Z and Hi-Z, XeGTAO's normals, resolving a multisampled G-buffer |
 | [nature-leaf-generator.md](nature-leaf-generator.md) | N5a: what a Leaf Generator draws: Runions venation (open and closed, Murray exponent), Bilsborough serration, beech and birch margin, vein and optics ranges (front and back albedo, transmittance, roughness), colour variation, and a per-species parameter table |
 | [nature-leaf-reference.md](nature-leaf-reference.md) | N0a: the close-range leaves are content, not renderer (16 spp changes ~2% of pixels); beech, spruce and birch leaf, needle and bark statistics against the Generators' |
