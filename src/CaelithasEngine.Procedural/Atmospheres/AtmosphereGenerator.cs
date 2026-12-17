@@ -320,6 +320,7 @@ public enum AtmosphereClamps
 }
 
 /// <summary>An Atmosphere the Atmosphere Generator derived: its description and which values were clamped.</summary>
+[GameplayOutput]
 public sealed class GeneratedAtmosphere : IAtmosphere
 {
     internal GeneratedAtmosphere(AtmosphereDesc desc, AtmosphereClamps clamped, AtmosphereClamps clampedPins)

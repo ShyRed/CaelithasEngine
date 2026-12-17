@@ -78,6 +78,7 @@ public sealed class AtmosphereTablesGenerator : Generator<AtmosphereTablesRecipe
 
 /// <summary>The reference Atmosphere tables for one viewer: transmittance, multi-scattering and sky-view, in double precision.</summary>
 /// <remarks>Layouts, units and parametrisations: <see cref="AtmosphereReference"/>. Immutable and thread-safe.</remarks>
+[VisualOutput]
 public sealed class AtmosphereTables
 {
     private readonly double3[] _transmittance;

@@ -32,6 +32,7 @@ public readonly record struct GlareRecipe(Seed Seed, int Size, double RadiusDegr
 /// <param name="Size">Texels along each side.</param>
 /// <param name="RadiusDegrees">The angle from the centre to an edge.</param>
 /// <param name="Texels">RGBA, row by row from the top, alpha 0: the density in sr⁻¹ at each texel.</param>
+[VisualOutput]
 public sealed record GlarePsf(int Size, double RadiusDegrees, float[] Texels)
 {
     /// <summary>The solid angle of one texel, in steradians: the texture is small enough to treat as flat.</summary>

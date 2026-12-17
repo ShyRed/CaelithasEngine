@@ -1,6 +1,6 @@
 # Visual foundation: where exact determinism should apply
 
-Date: 2026-12-17. Part of [visual-foundation.md](visual-foundation.md). This is the reasoning behind the proposed [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), and its classification of today's Generators and tests. Tags: [V] read this session (the repository counts), [M] memory, [A] analysis.
+Date: 2026-12-17. Part of [visual-foundation.md](visual-foundation.md). This is the reasoning behind [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), and its classification of today's Generators and tests. Tags: [V] read this session (the repository counts), [M] memory, [A] analysis.
 
 ## What ADR 0006 asks today
 
@@ -79,3 +79,18 @@ Screenshot goldens split in two [A]:
   - Two version fields per mixed Generator.
   - An architecture test, so that no Gameplay type reads Visual Output.
   - Cache entries made from Visual Output are no longer portable across OSes. They never needed to be: the Asset Cache is per machine.
+
+## How shipped engines mark visual-only output (N3a)
+
+Checked for slice N3a against the engines' own documentation [V]:
+
+- **Unreal PCG** marks runtime generation by a mode, not by type. A PCG component's Generation Trigger can be "Generate at Runtime", which generates and cleans up near Generation Sources ([generation modes](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-pcg-generation-modes-in-unreal-engine)). Collision is a per-component setting on the spawned instanced meshes ([`UPCGStaticMeshSpawnerSettings`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/PCG/UPCGStaticMeshSpawnerSettings)). PCG itself has no gameplay-or-visual type marker.
+- **Unreal's Gameplay Ability System** names a cosmetic-only channel: "Gameplay Cues should be used for cosmetic feedback only", because they are not replicated reliably ([GAS overview](https://dev.epicgames.com/documentation/en-us/unreal-engine/understanding-the-unreal-engine-gameplay-ability-system)). Peers need not agree on them, which is the Look Revision's case.
+- **Bevy** flags data, not types. `RenderAssetUsages` says whether a mesh or image stays in the main (simulation) world, the render world, or both. A render-world-only asset is "removed from the cpu-side asset once it's been extracted and prepared" ([`RenderAssetUsages`](https://docs.rs/bevy/latest/bevy/asset/struct.RenderAssetUsages.html)). Extraction runs one way, from the main app to the render sub-app ([`ExtractComponent`](https://docs.rs/bevy/latest/bevy/render/extract_component/trait.ExtractComponent.html)). Render entities keep only a back-reference, `MainEntity`.
+- **Bevy's maths** routes floating-point operations "with unspecified precision" through an optional `libm` path ([`bevy_math::ops`](https://docs.rs/bevy_math/latest/bevy_math/ops/index.html)). That is a restricted-arithmetic path like `DetMath`, opted into, with no cross-platform promise.
+
+What N3a takes from this [A]:
+
+- Neither engine has a type-level visual marker, so `[VisualOutput]` and `[GameplayOutput]` are this engine's own. Bevy's one-way extraction is the closest precedent for "Visual may read Gameplay, never the reverse". Here an architecture test enforces it over fields, signatures and method bodies, since there is no second world to keep the data apart.
+- Neither engine versions looks separately. A Cue that peers may miss, and a render asset that simulation never sees, both support keeping the Look Revision out of the handshake. That is a design inference, not a documented practice.
+- Collision in PCG is a property of the output, as in a Mesh Bundle that holds levels and colliders. Such mixed holders carry neither mark. Only their parts do: Detail Levels are Visual, and the Physics description is Gameplay.

@@ -25,6 +25,7 @@ namespace CaelithasEngine.Procedural.Terrain;
 /// </para>
 /// </remarks>
 [Deterministic]
+[GameplayOutput]
 public sealed class TerrainSurface : ISurface
 {
     private const float WaterAlbedo = 0.06f;

@@ -108,6 +108,7 @@ public readonly record struct ConstraintResult(ConstraintKind Kind, CheckOutcome
 /// check that did not hold, the sample accepts what its Pins break.
 /// </remarks>
 [Deterministic]
+[GameplayOutput]
 public sealed class StarSystem
 {
     private readonly OrbitalBodyDesc[] _bodies;

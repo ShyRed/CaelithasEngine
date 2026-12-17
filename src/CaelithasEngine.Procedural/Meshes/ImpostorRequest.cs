@@ -1,4 +1,5 @@
 using System.Numerics;
+using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Procedural.Meshes;
 
@@ -43,6 +44,7 @@ public enum ImpostorChannels
 /// <param name="AtlasSize">The atlas's side in texels.</param>
 /// <param name="Channels">What each view stores.</param>
 /// <param name="Pivot">Where the card turns, such as the base of a trunk.</param>
+[VisualOutput]
 public readonly record struct ImpostorRequest(ImpostorLayout Layout, int Views, int AtlasSize, ImpostorChannels Channels, Vector3 Pivot)
 {
     /// <summary>

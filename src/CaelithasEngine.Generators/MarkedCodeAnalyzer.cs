@@ -7,14 +7,22 @@ namespace CaelithasEngine.Generators;
 
 /// <summary>
 /// Base of the rules that apply to code marked with an attribute: it finds the marked method bodies and hands their
-/// operations to the rule. A mark on a member or on any containing type counts.
+/// operations to the rule. A mark on a member or on any containing type counts. A rule may also name an opt-out
+/// attribute: then the nearest of the two marks, walking out from the member, decides.
 /// </summary>
 public abstract class MarkedCodeAnalyzer : DiagnosticAnalyzer
 {
     private readonly string _attributeMetadataName;
+    private readonly string? _optOutMetadataName;
 
     /// <summary>Creates the analyzer for code marked with the attribute of this metadata name.</summary>
-    protected MarkedCodeAnalyzer(string attributeMetadataName) => _attributeMetadataName = attributeMetadataName;
+    /// <param name="attributeMetadataName">The mark that turns the rule on.</param>
+    /// <param name="optOutMetadataName">A mark that turns it off again for a member or nested type, or none.</param>
+    protected MarkedCodeAnalyzer(string attributeMetadataName, string? optOutMetadataName = null)
+    {
+        _attributeMetadataName = attributeMetadataName;
+        _optOutMetadataName = optOutMetadataName;
+    }
 
     /// <inheritdoc />
     public sealed override void Initialize(AnalysisContext context)
@@ -29,9 +37,10 @@ public abstract class MarkedCodeAnalyzer : DiagnosticAnalyzer
                 return; // The compilation does not reference CaelithasEngine.Core: nothing can be marked.
             }
 
+            var optOut = _optOutMetadataName is null ? null : start.Compilation.GetTypeByMetadataName(_optOutMetadataName);
             start.RegisterOperationBlockAction(block =>
             {
-                if (IsMarked(block.OwningSymbol, attribute))
+                if (IsMarked(block.OwningSymbol, attribute, optOut))
                 {
                     AnalyzeMarkedBlock(block);
                 }
@@ -77,12 +86,17 @@ public abstract class MarkedCodeAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsMarked(ISymbol symbol, INamedTypeSymbol attribute)
+    // The nearest mark wins. On one symbol the opt-out wins, since it is the narrower statement.
+    private static bool IsMarked(ISymbol symbol, INamedTypeSymbol attribute, INamedTypeSymbol? optOut)
     {
         for (ISymbol? current = symbol; current is not null; current = current.ContainingSymbol)
         {
-            if (HasAttribute(current, attribute)
-                || (current is IMethodSymbol { AssociatedSymbol: { } associated } && HasAttribute(associated, attribute)))
+            if (optOut is not null && Carries(current, optOut))
+            {
+                return false;
+            }
+
+            if (Carries(current, attribute))
             {
                 return true;
             }
@@ -90,6 +104,11 @@ public abstract class MarkedCodeAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    // An accessor carries the marks of its property or event too.
+    private static bool Carries(ISymbol symbol, INamedTypeSymbol attribute) =>
+        HasAttribute(symbol, attribute)
+        || (symbol is IMethodSymbol { AssociatedSymbol: { } associated } && HasAttribute(associated, attribute));
 
     private static bool HasAttribute(ISymbol symbol, INamedTypeSymbol attribute)
     {

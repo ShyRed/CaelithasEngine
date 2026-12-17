@@ -155,7 +155,7 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
 
         if (now.RecipeKey != locked.RecipeKey)
         {
-            return $"the Recipe changed: key {now.RecipeKey}, the lock has {locked.RecipeKey}.";
+            return $"the Recipe or the Generator's Look Revision changed: key {now.RecipeKey}, the lock has {locked.RecipeKey}.";
         }
 
         if (now.Hash != locked.Hash)

@@ -19,6 +19,7 @@ public sealed record CompressedTexture(Ktx2Format Format, int Width, int Height,
 /// <param name="Normal">BC5 unorm: the normal's X and Y.</param>
 /// <param name="Height">BC5 unorm: height in R, G zero.</param>
 /// <param name="OcclusionRoughnessMetallic">BC7 unorm: occlusion, roughness and metalness in R, G and B.</param>
+[VisualOutput]
 public sealed record MaterialTextures(int Size, CompressedTexture Albedo, CompressedTexture Normal, CompressedTexture Height, CompressedTexture OcclusionRoughnessMetallic)
 {
     /// <summary>Stores these in the Asset Cache, for <see cref="GenerationScheduler.Add{TRecipe, TOutput}"/>.</summary>
@@ -56,6 +57,9 @@ public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, Materia
     // Bump for a change here or in TextureMips; MaterialGenerator and caelithas_texenc bump their own.
     private const int OwnVersion = 1;
 
+    // Bump for a change in the look of the blocks made here, such as a mip filter.
+    private const int OwnLookRevision = 0;
+
     private readonly MaterialGenerator _maps = new();
 
     /// <inheritdoc/>
@@ -67,6 +71,13 @@ public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, Materia
     /// never serves blocks made from older maps or by an older encoder.
     /// </remarks>
     public override int Version => (OwnVersion * 1_000_000) + (MaterialGenerator.CurrentVersion * 1_000) + Texenc.ExpectedVersion;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Its own Look Revision plus <see cref="MaterialGenerator"/>'s: both only grow, so a bump of either changes the sum,
+    /// and the Asset Cache never serves blocks made from maps of an older look.
+    /// </remarks>
+    public override int LookRevision => OwnLookRevision + MaterialGenerator.CurrentLookRevision;
 
     /// <inheritdoc/>
     public override MaterialTextures Generate(in MaterialRecipe recipe, in GenContext context)

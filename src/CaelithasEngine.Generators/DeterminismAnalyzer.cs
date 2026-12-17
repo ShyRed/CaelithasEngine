@@ -7,7 +7,8 @@ namespace CaelithasEngine.Generators;
 
 /// <summary>
 /// <c>CE0003</c>: an API whose result can differ between runs, threads, machines or runtimes in code marked
-/// <c>[Deterministic]</c> (ADR 0006). Rule page: <c>docs/analyzers/CE0003.md</c>.
+/// <c>[Deterministic]</c> (ADR 0006), except where a nearer <c>[VisualOutput]</c> opts out (ADR 0029). Rule page:
+/// <c>docs/analyzers/CE0003.md</c>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DeterminismAnalyzer : MarkedCodeAnalyzer
@@ -69,7 +70,7 @@ public sealed class DeterminismAnalyzer : MarkedCodeAnalyzer
 
     /// <summary>Creates the analyzer.</summary>
     public DeterminismAnalyzer()
-        : base("CaelithasEngine.Core.Analysis.DeterministicAttribute")
+        : base("CaelithasEngine.Core.Analysis.DeterministicAttribute", "CaelithasEngine.Core.Analysis.VisualOutputAttribute")
     {
     }
 

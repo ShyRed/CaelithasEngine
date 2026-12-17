@@ -1,4 +1,5 @@
 using System.Numerics;
+using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Physics;
 
@@ -130,6 +131,7 @@ public sealed class MeshBundle
 /// One Detail Level of a <see cref="MeshBundle"/>: a mesh in the Cooked Mesh layout, with Submeshes and Meshlets, its
 /// cost, its error and when to switch to the next level. Made by <see cref="MeshDraft.ToDetailLevel"/>.
 /// </summary>
+[VisualOutput]
 public sealed class DetailLevel
 {
     private readonly MeshFileVertex[] _vertices;

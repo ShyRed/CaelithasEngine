@@ -12,6 +12,7 @@ namespace CaelithasEngine.Procedural.Textures;
 /// <param name="OcclusionRoughnessMetallic">Ambient occlusion, roughness and metalness, 0 to 1, 3 floats per texel, in
 /// glTF's ORM order.</param>
 /// <param name="HasAlpha">Whether the albedo's alpha is coverage for an alpha-tested cut-out.</param>
+[VisualOutput]
 public sealed record MaterialBundle(int Size, float[] Albedo, float[] Normal, float[] Height, float[] OcclusionRoughnessMetallic, bool HasAlpha);
 
 /// <summary>
@@ -41,11 +42,17 @@ public sealed class MaterialGenerator : Generator<MaterialRecipe, MaterialBundle
     /// <summary><see cref="Version"/> as a constant, which <see cref="MaterialTextureGenerator.Version"/> is built from.</summary>
     internal const int CurrentVersion = 1;
 
+    /// <summary><see cref="LookRevision"/> as a constant, which <see cref="MaterialTextureGenerator.LookRevision"/> adds.</summary>
+    internal const int CurrentLookRevision = 0;
+
     /// <inheritdoc/>
     public override string Id => "material";
 
     /// <inheritdoc/>
     public override int Version => CurrentVersion;
+
+    /// <inheritdoc/>
+    public override int LookRevision => CurrentLookRevision;
 
     /// <inheritdoc/>
     public override MaterialBundle Generate(in MaterialRecipe recipe, in GenContext context) => Generate(recipe, context, 0, 0);
