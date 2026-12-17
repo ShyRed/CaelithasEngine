@@ -69,9 +69,11 @@ The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphi
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Lavapipe (CI) | Minimal | Low | Low | Off | 0 | 1 | 35% | 400 m |
 | Low | Low | Low | Low | Off | 8 | 1 | 60% | 1 km |
-| Medium | Medium | Medium | Medium | 2× | 16 | 0.5 | 80% | 1.5 km |
-| High (default) | High | High | High | 4× | 32 | 0 | 100% | 2 km |
+| Medium | Medium | Medium | Medium | Off | 16 | 0.5 | 80% | 1.5 km |
+| High (default) | High | High | High | Off | 32 | 0 | 100% | 2 km |
 | Ultra | High | Ultra | High | 4× | 32 | −0.5 | 100% | 3 km |
+
+High and Medium draw without MSAA. On the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU, and 2× cost as much as 4×, as the multisampled targets cost more than the samples. Most of the forest's edges are cut-out leaves and blades, which alpha-to-coverage gives only a few levels of coverage, and MSAA does nothing for their shimmer in motion, which needs temporal AA. So foliage aliases on these presets until TAA, a known gap; Ultra keeps 4×. Grass Clumps stand 0.2 m apart, about 8 a square metre before thinning, which reads as a meadow rather than planted tufts at no measurable GPU cost.
 
 `--face <azimuth>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure it: [m3-results-sample.md](../plans/m3-results-sample.md).
 

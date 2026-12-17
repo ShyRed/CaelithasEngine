@@ -71,9 +71,9 @@ public readonly record struct QualityLevel(
     {
         GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, Msaa.Off, 0, 1f, 0.35, 400),
         GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Low, Msaa.Off, 8, 1f, 0.6, 1_000),
-        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, Msaa.X2, 16, 0.5f, 0.8, 1_500),
+        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, Msaa.Off, 16, 0.5f, 0.8, 1_500),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, Msaa.X4, 32, -0.5f, 1, 3_000),
-        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, Msaa.X4, 32, 0f, 1, 2_000),
+        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, Msaa.Off, 32, 0f, 1, 2_000),
     };
 
     /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density if it sets one.</summary>

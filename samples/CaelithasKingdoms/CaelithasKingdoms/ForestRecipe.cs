@@ -142,7 +142,7 @@ public sealed record ForestRecipe
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
             },
-            new ScatterLayer("grass", 0.3)
+            new ScatterLayer("grass", 0.2)
             {
                 MaxSlope = 40,
                 Clearance = 0.8,
