@@ -13,10 +13,10 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | Mocks | State assertions and recording fakes. `Received()` only when an outbound effect is itself the behaviour | Interaction tests break on every refactor |
 | Data-shaped contracts | One property test (CsCheck) or golden test instead of many examples | More cases in fewer tests |
 | Coverage | No percentage gate. Nightly mutation testing (Stryker.NET) on changed code is the quality signal, tracked as a trend | Coverage targets get gamed. Surviving mutants show missing behaviour tests |
-| PR suite | Small tests only, under 60 s for the whole solution, no single test over 1 s | Fast feedback keeps people and agents running the suite |
-| Slow work | `Slow` and `Fuzz` traits run nightly; `Gpu` runs sharded on PRs that can change a picture and nightly; performance lives in the Bench tool, never in tests | PRs stay fast, and nothing is lost |
+| PR suite | Small tests only, under 60 s for the whole solution, no single test over 1 s. `Gpu` fixture tests run beside it in their own sharded job | Fast feedback keeps people and agents running the suite |
+| Slow work | `Gpu` tests in CI render single-digit Frames of fixed scenes, in the required PR tier; whole-game Scripted Runs are `LocalGpu`, real GPUs only; headless `Slow` runs nightly, `Fuzz` weekly; performance lives in the Bench tool, never in tests | A merge waits 10 min at most, and nothing is lost ([which tier](#which-tier-a-test-runs-in)) |
 | Flaky tests | Fixed or quarantined (`Quarantine` trait plus an issue) within a day. No automatic retries | Retries hide real races. The retry extension's licence is also not MIT |
-| CI | Linux on every PR; Windows on main and when asked; GPU on rendering PRs and nightly; full matrix, AOT and audit nightly; releases from tags | Under 5 minutes per PR without losing coverage |
+| CI | Tiers ([ci-pipeline.md](ci-pipeline.md#ci-tiers)): a required PR tier of 10 min or less (Linux, Gpu tests on rendering PRs); Windows when asked; full matrix, AOT and audit nightly; fuzz weekly; whole-game runs, budgets and visual approval on local GPUs; releases from tags | Merge on a green PR tier; a red nightly is fixed or reverted the next morning |
 | Releases | Tag `v*` → pack once → attest → NuGet Trusted Publishing (OIDC, no stored API key) | No long-lived secrets, and provenance for every package |
 
 ## What we test
@@ -31,15 +31,33 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | **Scenario test** | Deterministic multi-tick simulations: a Session with bots on loopback, a Vehicle replayed against the Authority with lag | `Slow` if over 1 s |
 | **Analyzer test** | A rule flags what it should and nothing else: rows of source strings compiled against `Core`, one theory per rule (`CaelithasEngine.Generators.Tests`) | `tests/CaelithasEngine.Generators.Tests/` |
 | **Layering test** | Package references follow [architecture.md](architecture.md#package-layers) | `CaelithasEngine.Architecture.Tests` |
-| **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | Nightly `Gpu` job |
-| **Fuzz** (SharpFuzz) | Parsers and network message readers: today the Pack table of contents, the KTX2 header, Ogg pages, cooked meshes (`MeshFile`), and glTF models (GLB, JSON and accessors) through Cook's importer (`tools/CaelithasEngine.Fuzz`) | Nightly `Fuzz` job, crashes become regression tests |
+| **Scripted Run** | The sample game on a real GPU: screenshots, GPU timings, exit codes | `LocalGpu` for a whole-game walk; the menu's short runs are `Gpu` tests |
+| **Fuzz** (SharpFuzz) | Parsers and network message readers: today the Pack table of contents, the KTX2 header, Ogg pages, cooked meshes (`MeshFile`), and glTF models (GLB, JSON and accessors) through Cook's importer (`tools/CaelithasEngine.Fuzz`) | Weekly `fuzz` job, crashes become regression tests |
+
+### Which tier a test runs in
+
+Traits decide it ([ci-pipeline.md](ci-pipeline.md#ci-tiers)). A test carries `[Trait("Category", …)]` on its class or method.
+
+| Traits | Runs in | For |
+| --- | --- | --- |
+| none | PR tier, `build-test` | Small tests: under 1 s, no GPU |
+| `Lfs` | PR tier, `lfs-assets` | Tests that read Git LFS content |
+| `Gpu` | PR tier, `gpu` (sharded, when the path filter fires), and nightly | **Fixture tests** on lavapipe: a fixed scene built for the test, single-digit Frames (an allocation check's runs aside), a small window (64 × 48 to 320 × 320), under validation with synchronization validation; and the sample's short menu Scripted Runs |
+| `Slow` | Nightly | A headless test over 1 s |
+| `Gpu` + `LocalGpu` | A real GPU only, never CI | **Whole-game Scripted Runs** that stream a scene over many Frames, such as the morning and the forest walks (`DawnRunTests`); no goldens, screenshots for a person. A rendering or sample PR reports one ([smoke run](ci-pipeline.md#local-real-gpu-runs)) |
+| `Fuzz` | Weekly | Fuzz-derived tests and AFL++ |
+| `Quarantine` | Nightly report, never fails | A flaky test, with an issue, for a day at most |
+
+- A new `Gpu` test is a fixture test: it builds its scene in place, without waiting for streaming, and draws a few Frames. When one grows past about 90 s on lavapipe, make it smaller (fewer Frames, a smaller window, a shared fixture). A test that has to play the game is `LocalGpu`.
+- Moving a test between tiers is fine; deleting coverage is not, and neither is moving a test out because it fails.
+- What a walk checks that is not a picture belongs in a headless test where the logic allows, such as the forest's density and streaming (`KingdomsTests`). The walks' goldens are retired (2026-12-17): a requirement change, the maintainer's, not a loosened test.
 
 ### Screenshot goldens
 
 Decided in M1 slice 12 ([research](../research/screenshots.md)):
 
 - **Per renderer, never across GPUs.** A golden lives at `tests/<Project>/Goldens/<renderer>/<name>.png`, next to the test that takes it, copied to the build output. The renderer key is the driver's first word from the timing report (`llvmpipe`, `nvidia`).
-- **CI compares lavapipe with lavapipe only.** `gpu-tests.yml` fails when an `llvmpipe` golden is missing. A GPU without goldens saves its screenshot for a person to check and passes.
+- **CI compares lavapipe with lavapipe only.** The Gpu tests fail when an `llvmpipe` golden is missing. A GPU without goldens saves its screenshot for a person to check and passes.
 - **Rule:** decoded pixels, never PNG bytes. Fail when any channel is more than 16/255 off, or more than 0.1% of pixels are more than 2/255 off (×257 for 16-bit). Mesa's own trace CI is exact per device; we allow a little for llvmpipe's per-CPU code paths until nightlies show it is bit-exact, then tighten.
 - **On failure** the screenshot goes to `artifacts/screenshots/<renderer>/`, and to its golden's path under `artifacts/goldens/`, which CI uploads as the `goldens` artefact. A golden changes in a reviewed commit, checked by eye; a Mesa bump updates every golden in one commit. How to capture and verify one: [ci-pipeline.md](ci-pipeline.md#capturing-goldens).
 - A test that screenshots also checks what it can compute: a known clear colour against `OutputColor`.
@@ -66,7 +84,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 
 ## Keeping it fast
 
-- **Small tests only in the PR suite:** one process, no sleeps, no real network, files only in a per-test temp folder, no GPU or audio device. Over 1 s means the `Slow` trait.
+- **Small tests only in the PR suite:** one process, no sleeps, no real network, files only in a per-test temp folder, no GPU or audio device. Over 1 s means the `Slow` trait. `Gpu` tests are the exception, in their own job ([which tier](#which-tier-a-test-runs-in)).
 - **No clock:** `Stopwatch`, `Thread.Sleep` and `DateTime.Now` are banned in tests by analyzer (`tests/BannedSymbols.txt`). Use `Eventually.Until(condition)` and fake time.
 - **Share expensive fixtures** (a generated Surface, a compiled shader set) through xUnit collection or assembly fixtures. Results that are pure can be cached on disk under `artifacts/test-cache/`, keyed like the Asset Cache.
 - **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection.
@@ -74,7 +92,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 
 ## CI and CD
 
-The workflows, their triggers and budgets, the pipeline rules (build once, pinned actions, audit, LFS, SourceLink) and the open questions are in [ci-pipeline.md](ci-pipeline.md). In short: Linux on every PR, the slow traits, the full matrix and the audit nightly, releases from tags.
+The tiers, workflows, their triggers and budgets, the pipeline rules (build once, pinned actions, audit, LFS, SourceLink), the merge and nightly-failure rules and the open questions are in [ci-pipeline.md](ci-pipeline.md). In short: a required PR tier of 10 min or less is all a merge waits for; scene walks, the full matrix and the audit nightly; fuzz weekly; budgets and visual approval on local GPUs; releases from tags.
 
 ## Sources
 
