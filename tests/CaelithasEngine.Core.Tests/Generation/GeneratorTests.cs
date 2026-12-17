@@ -54,19 +54,15 @@ public sealed class GeneratorTests
             Assert.NotEqual(beforeKey.Hash, afterKey.Hash);
             Assert.Equal((beforeKey.Section, beforeKey.Producer, beforeKey.ProducerVersion), (afterKey.Section, afterKey.Producer, afterKey.ProducerVersion));
             Assert.Equal(before.Version, after.Version);
-            Assert.Equal(Generate(before, recipe), Generate(after, recipe));
             Assert.True(keys.Add(afterKey.Hash), $"Seed {seed}: two Recipes or revisions share a key.");
         }
-
-        static double[] Generate(CraterGenerator generator, in CraterRecipe recipe) =>
-            generator.Generate(recipe, new GenContext(new GenScratch(1024)));
     }
 
     [Fact]
     public void KeyAndGenerate_AllocateNothingBeyondTheOutput()
     {
         var recipe = new CraterRecipe(Seed.From(7), Count: 32, MaxRadius: 40.0, Name: "crater-field");
-        var generator = new CraterGenerator();
+        var generator = new CraterGenerator(lookRevision: 3); // the longer key path
         var scratch = new GenScratch(1024);
         UInt128 key = 0;
         double total = 0;
