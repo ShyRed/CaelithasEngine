@@ -104,6 +104,13 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [terrain-culling.md](terrain-culling.md) | Cesium's horizon point with relief and below the ellipsoid, Proland's horizon plane, CDLOD's culling, forced splits against error saturation, eviction order in Cesium, cesium-native, id Tech and Unreal |
 | [tree-roots.md](tree-roots.md) | Root flare, surface roots and buttresses: real trees and procedural tools |
 | [two-pass-hi-z.md](two-pass-hi-z.md) | Two-phase occlusion in the RedLynx deck, niagara and Nanite, pyramid builds for odd sizes, Vulkan's MIN reduction, projected sphere bounds, dither fades and the band width |
+| [visual-foundation-assets.md](visual-foundation-assets.md) | Vegetation asset licences (Megascans on Fab, Poly Haven, ambientCG, SpeedTree, The Grove, Blender's output) and perceptual goldens for art (FLIP, Unity, Unreal, Filament, Bevy) |
+| [visual-foundation-budget.md](visual-foundation-budget.md) | What photoreal nature costs on a 3060-class GPU, why the 2.5 ms bar misleads, a visual target and budget per preset |
+| [visual-foundation-content.md](visual-foundation-content.md) | Grass system against scattered clumps, procedural against authored tree surfaces, terrain look and far field, art iteration |
+| [visual-foundation-determinism.md](visual-foundation-determinism.md) | Where exact determinism pays, and today's Generators and tests sorted into Gameplay and Visual Output |
+| [visual-foundation-look.md](visual-foundation-look.md) | A photoreal meadow and forest broken down: Ghost of Tsushima, Horizon, Far Cry 5, Frostbite, Book of the Dead, Unreal 5, SpeedTree, clouds |
+| [visual-foundation-rendering.md](visual-foundation-rendering.md) | TAA and upscaling (Karis, Salvi, hashed alpha, FSR, XeSS, DLSS, TSR), a depth and motion pre-pass, shadows, lighting, why not a visibility buffer yet |
+| [visual-foundation.md](visual-foundation.md) | What to strengthen before M4: recommendations, F/P/R classification, target and budget, the determinism boundary |
 
 ## Humans (M4 to M7)
 
