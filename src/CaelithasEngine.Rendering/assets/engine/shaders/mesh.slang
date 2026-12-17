@@ -320,8 +320,10 @@ MeshOut meshVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : S
 // Frame's for its motion, unless nothing it depends on moved (sameBits): then this Frame's position is the last.
 bool stillAt(uint drawn)
 {
-    uint row = visible[drawn].group & IndexMask;
-    return poseStill(view, Kind == KindFoliage) && groupStill(groups[row], view->previousGroups[row]);
+    Visible entry = visible[drawn];
+    uint row = entry.group & IndexMask;
+    bool sways = Kind == KindFoliage && meshes[instances[entry.instance].mesh & IndexMask].wind.x > 0.0;
+    return poseStill(view, sways) && groupStill(groups[row], view->previousGroups[row]);
 }
 
 float4 placedBefore(MeshIn input, uint drawn, uint draw, Placed now)

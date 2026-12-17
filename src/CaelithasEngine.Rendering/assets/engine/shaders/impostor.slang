@@ -198,16 +198,17 @@ struct ShadedCard
 };
 
 // What the pre-pass reads: the frames, the axes for the normal, the fade, and for its motion the card's point (at the
-// centroid, as mesh.slang's), its scale and how the mesh's placement in view axes moved since the last Frame.
+// centroid, as mesh.slang's), its scale and how the mesh's placement in view axes moved since the last Frame. 20
+// locations, past the 16 Vulkan guarantees (maxFragmentInputComponents 64) but within every desktop driver's 32, as
+// ShadedCard already was.
 struct PrepassCard
 {
     float4 position : SV_Position;
     centroid float3 viewPosition : POSITION;
-    nointerpolation float scale : SCALE;
     nointerpolation float3 moveX : MOVEX;
     nointerpolation float3 moveY : MOVEY;
     nointerpolation float3 moveZ : MOVEZ;
-    nointerpolation float3 move : MOVE;
+    nointerpolation float4 move : MOVE;          // xyz: the centre's move; w: metres in the View per unit of the mesh
     float3 card : CARD;
     float2 cardUv : CARDUV;
     nointerpolation float3 eye : EYE;
@@ -301,17 +302,19 @@ PrepassCard impostorPrepassVertex(CardIn input, uint drawn : SV_VulkanInstanceID
     Instance instance = instances[entry.instance];
     float4 q = unpackRotation(instance.rotation);
     float3 centre = meshes[instance.mesh & IndexMask].impostorSphere.xyz;
-    CardFrame now = cardFrameOf(instance, groups[entry.group & IndexMask], q, centre, poseNow(view, groups));
-    CardFrame before = cardFrameOf(instance, view->previousGroups[entry.group & IndexMask], q, centre, poseBefore(view));
+    // Where nothing moved (sameBits) it is 0 by its inputs, not by two placements' arithmetic agreeing.
+    uint row = entry.group & IndexMask;
+    CardFrame now = cardFrameOf(instance, groups[row], q, centre, poseNow(view, groups));
+    CardFrame before = cardFrameOf(instance, view->previousGroups[row], q, centre, poseBefore(view));
+    bool still = poseStill(view, false) && groupStill(groups[row], view->previousGroups[row]);
 
     PrepassCard o;
     o.position = c.position;
     o.viewPosition = c.viewPosition;
-    o.scale = c.scale;
-    o.moveX = before.x - now.x;
-    o.moveY = before.y - now.y;
-    o.moveZ = before.z - now.z;
-    o.move = before.centre - now.centre;
+    o.moveX = still ? float3(0.0) : before.x - now.x;
+    o.moveY = still ? float3(0.0) : before.y - now.y;
+    o.moveZ = still ? float3(0.0) : before.z - now.z;
+    o.move = float4(still ? float3(0.0) : before.centre - now.centre, c.scale);
     o.card = c.card;
     o.cardUv = c.cardUv;
     o.eye = c.eye;
@@ -462,9 +465,9 @@ void impostorShadowFragment(CasterCard input)
 float2 cardMotion(PrepassCard input, float4 normalDepth)
 {
     float depth = ((normalDepth.a * 2.0) - 1.0) * input.sphere.w;
-    float3 now = input.viewPosition + (normalize(-input.viewPosition) * (depth * input.scale));
+    float3 now = input.viewPosition + (normalize(-input.viewPosition) * (depth * input.move.w));
     float3 s = input.card + (normalize(input.eye - input.card) * depth);
-    float3 before = now + ((input.moveX * s.x) + (input.moveY * s.y) + (input.moveZ * s.z) + input.move);
+    float3 before = now + ((input.moveX * s.x) + (input.moveY * s.y) + (input.moveZ * s.z) + input.move.xyz);
     return motionOf(clipWith(view->projection, view->depth, now).xyw, clipWith(view->previousProjection, view->depth, before).xyw);
 }
 

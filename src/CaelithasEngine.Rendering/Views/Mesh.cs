@@ -565,7 +565,7 @@ public sealed class MeshInstance
     internal InstanceRecord Written;
 
     // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
-    internal SeenGroup[] Seen = [];
+    internal SeenGroup[] Seen = new SeenGroup[4];
 }
 
 // A Cooked Mesh's materials as the file holds them, read on a Streaming worker: per Submesh its material, or -1 for

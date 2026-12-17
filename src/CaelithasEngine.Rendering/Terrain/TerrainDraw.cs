@@ -208,9 +208,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // Before the Frame acquires its image: streams every terrain and works out each View's drawn Nodes. frame: the
-    // Views pass's Frame count, which the material table keys its once-per-Frame updates by.
+    // Views pass's Frame count, which the material table keys its once-per-Frame updates by. Per View, whether it has a
+    // last Frame and its camera then (ViewPass.Follows), for the terrain's motion.
     [HotPath]
-    public void Prepare(int2 target, long frame)
+    public void Prepare(int2 target, long frame, ReadOnlySpan<bool> follows, ReadOnlySpan<CameraView> lastCameras)
     {
         var terrains = _content.Terrains;
         var views = _content.Views;
@@ -255,7 +256,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _motion[index] = default;
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target, textured, layers, index, (uint)(((v * _words) + _wordBase[t]) * 32));
+                    batch = Prepare(terrain, views[v], target, textured, layers, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
                 }
             }
 
@@ -509,7 +510,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
     // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, int batch, uint firstBit)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, int batch, uint firstBit, bool follows, in CameraView last)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -569,7 +570,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 var id = node.Node;
                 _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
                 _casterBounds[_casterCount] = node.Bounds;
-                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers, batch);
+                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers, batch % _terrains);
             }
         }
 
@@ -578,7 +579,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
-        _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position);
+        _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         return new Batch(
             new DrawConstants
             {
@@ -609,20 +610,33 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     internal int TerrainCount => _terrains;
 
     // A terrain's last Frame in View v: its turn into the camera frame's axes then, and the eye's move since, in body
-    // axes; on its first Frame in the View, this Frame's turn and no move. This Frame's then become the last.
+    // axes. In a View with no last Frame, this Frame's turn and no move; new to a View that has one, as the last camera
+    // saw it, standing still. This Frame's then become the last.
     [HotPath]
-    private TerrainMotion MotionOf(TerrainInstance terrain, int v, in CameraRelative axes, double3 eye)
+    private TerrainMotion MotionOf(TerrainInstance terrain, int v, in CameraRelative axes, double3 eye, bool follows, in CameraView camera)
     {
         ref var seen = ref terrain.Seen;
         if (seen.Length <= v)
         {
-            // Once per terrain and View count.
+            // Made for four Views; grows only past them.
             Array.Resize(ref seen, Math.Max(v + 1, _content.Views.Count));
         }
 
         ref var last = ref seen[v];
         var now = new SeenEye(_frame, eye, axes.Row0, axes.Row1, axes.Row2);
-        var before = last.Frame > 0 && last.Frame == _frame - 1 ? last : now;
+        var before = now;
+        if (follows && last.Frame == _frame - 1)
+        {
+            before = last;
+        }
+        else if (follows)
+        {
+            var centre = terrain.Centre;
+            var toCamera = _content.ToCamera(centre.Frame, camera.Frame);
+            var lastAxes = camera.Relative(toCamera, centre.Offset, doubleQuat.Identity, 1);
+            before = new SeenEye(_frame - 1, toCamera.Inverse().Apply(camera.Origin) - centre.Offset, lastAxes.Row0, lastAxes.Row1, lastAxes.Row2);
+        }
+
         last = now;
         var shift = eye - before.Eye;
         return new TerrainMotion(new float4(before.Row0, (float)shift.X), new float4(before.Row1, (float)shift.Y), new float4(before.Row2, (float)shift.Z));

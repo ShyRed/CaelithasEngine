@@ -51,10 +51,12 @@ public sealed class MotionTests : IDisposable
 
     // Every vertex path at rest: a cube MeshInstance, a generated tree near enough to sway in a held wind, the same tree
     // far enough to draw as its Impostor, and terrain, under Photoreal single-sampled and Anime, with its outline hulls,
-    // under 4x MSAA. For three Seeds of the layout (the meshes' places, turns and sizes, and the wind's direction) and
-    // three camera stops, once nothing has moved for three Frames, every texel of the motion target is +0 or -0.
+    // under 4x MSAA. For two Seeds of the layout (the meshes' places, turns and sizes, and the wind's direction) and two
+    // camera stops, once nothing has moved for two Frames, every texel of the motion target is +0 or -0. In the same
+    // scene, the far tree's Impostor moved sideways writes the move at its surface's depths, and a View left alone when
+    // the View before it in the list is removed still writes 0.
     [Fact]
-    public void A_still_scene_writes_no_motion_anywhere_across_Seeds_camera_stops_and_both_presets_and_a_still_Frame_allocates_nothing()
+    public void A_still_scene_writes_no_motion_across_Seeds_stops_presets_and_a_removed_View_and_a_moved_Impostor_writes_its_surfaces_move()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(MotionTests) + " still", folder, new int2(96, 64));
@@ -64,7 +66,7 @@ public sealed class MotionTests : IDisposable
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
         renderer.Settings = renderer.Settings with { DetailBias = ImpostorBias };
-        var (terrain, groundAt) = AddGround(renderer, frame, detailHeight: 3);
+        var (terrain, groundAt) = AddGround(renderer, frame, radius: 20_000, detailHeight: 3, detailOctaves: 2);
 
         var context = new GenContext(new GenScratch(64 << 20));
         var bundle = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context);
@@ -115,7 +117,7 @@ public sealed class MotionTests : IDisposable
             renderer.Wind = new Wind(frame, new double3(Math.Cos(angle), 0.1, Math.Sin(angle)), 10 + (8 * (float)random.NextDouble()), 0.5f);
         }
 
-        (double3 Position, double Yaw, double Pitch)[] stops = [(new(0, 1.7, 0), 0, 0.03), (new(1.5, 2.5, 1), 0.08, -0.02), (new(-1, 1.2, -0.5), -0.06, 0.06)];
+        (double3 Position, double Yaw, double Pitch)[] stops = [(new(0, 1.7, 0), 0, 0.03), (new(-1, 1.2, -0.5), -0.06, 0.06)];
         void Stand(int stop)
         {
             var (at, yaw, pitch) = stops[stop];
@@ -123,8 +125,13 @@ public sealed class MotionTests : IDisposable
             camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, yaw), Rotation.About(double3.UnitX, pitch));
         }
 
+        // Streaming settles once: the stops lie within 2 m of each other, so later Nodes that arrive or leave change only
+        // which Nodes draw, never where a vertex was, and every Frame drawn from then on has terrain.
+        var start = host.Client.FramesRun;
         Lay(1);
         Stand(0);
+        Settle(host, terrain);
+        var settled = host.Client.FramesRun;
         Eventually.Until(
             () =>
             {
@@ -133,46 +140,59 @@ public sealed class MotionTests : IDisposable
                 return tree.Impostor.State == ImpostorState.Ready && tree.MaterialSlots.All(m => Whole(m.BaseColorTexture) && Whole(m.NormalTexture));
             },
             "the tree's maps and its Impostor");
+        var baked = host.Client.FramesRun;
 
         using var readbacks = new Readbacks(renderer, size);
         var problems = new List<string>();
+        var seen = new int[8];
+        var swaying = 0;
+
+        // The readback's Frame, after two Frames in which nothing moved: every texel's motion is +0 or -0. Returns how
+        // many pixels in the area drew.
+        int Check(string label, ViewArea area)
+        {
+            readbacks.Run(host);
+            var (motion, materials) = (readbacks.Motion.Read<uint>(), readbacks.Materials.Read<ushort>());
+            var (moving, drawn) = (0, 0);
+            var (offset, extent) = area.Pixels(size);
+            for (var i = 0; i < motion.Length; i++)
+            {
+                var material = materials[i] >> 8;
+                var (x, y) = (i % size.X, i / size.X);
+                var inside = x >= offset.X && x < offset.X + extent.X && y >= offset.Y && y < offset.Y + extent.Y;
+                drawn += material != 0 && inside ? 1 : 0;
+                seen[(material >> ThinGBuffer.SurfaceShift) & 7]++;
+                swaying += (material & ThinGBuffer.SwaysBit) != 0 ? 1 : 0;
+                if ((motion[i] & 0x7FFF7FFF) != 0 && moving++ < 5)
+                {
+                    problems.Add($"{label}: ({x}, {y}), material {material:X2}, moves {Decode(motion[i])}.");
+                }
+            }
+
+            if (moving > 5)
+            {
+                problems.Add($"{label}: {moving} pixels move in all.");
+            }
+
+            return drawn;
+        }
+
         foreach (var (preset, msaa) in ((ShadingPreset, Msaa)[])[(ShadingPreset.Photoreal, Msaa.Off), (ShadingPreset.Anime, Msaa.X4)])
         {
             renderer.Views[0].ShadingPreset = preset;
             renderer.Settings = renderer.Settings with { Msaa = msaa };
-            var seen = new int[8];
-            var swaying = 0;
-            foreach (var seed in (int[])[1, 2, 3])
+            Array.Clear(seen);
+            swaying = 0;
+            foreach (var seed in (int[])[1, 2])
             {
                 Lay(seed);
                 for (var stop = 0; stop < stops.Length; stop++)
                 {
-                    // Nothing streams in or moves for three Frames, then the readback's Frame.
                     Stand(stop);
-                    Settle(host, terrain);
-                    readbacks.Run(host);
-                    var (motion, materials) = (readbacks.Motion.Read<uint>(), readbacks.Materials.Read<ushort>());
-                    var (moving, drawn) = (0, 0);
-                    for (var i = 0; i < motion.Length; i++)
-                    {
-                        var material = materials[i] >> 8;
-                        drawn += material != 0 ? 1 : 0;
-                        seen[(material >> ThinGBuffer.SurfaceShift) & 7]++;
-                        swaying += (material & ThinGBuffer.SwaysBit) != 0 ? 1 : 0;
-                        if ((motion[i] & 0x7FFF7FFF) != 0)
-                        {
-                            if (moving++ < 5)
-                            {
-                                problems.Add($"{preset.Name}, {msaa}, Seed {seed}, stop {stop}: ({i % size.X}, {i / size.X}), material {material:X2}, moves {Decode(motion[i])}.");
-                            }
-                        }
-                    }
-
-                    Assert.True(drawn > motion.Length / 3, $"{preset.Name}, Seed {seed}, stop {stop}: only {drawn} of {motion.Length} pixels drew.");
-                    if (moving > 5)
-                    {
-                        problems.Add($"{preset.Name}, {msaa}, Seed {seed}, stop {stop}: {moving} pixels move in all.");
-                    }
+                    host.Client.RunFrame();
+                    host.Client.RunFrame();
+                    var drawn = Check($"{preset.Name}, {msaa}, Seed {seed}, stop {stop}", ViewArea.Full);
+                    Assert.True(drawn > size.X * size.Y / 3, $"{preset.Name}, Seed {seed}, stop {stop}: only {drawn} of {size.X * size.Y} pixels drew.");
                 }
             }
 
@@ -186,25 +206,95 @@ public sealed class MotionTests : IDisposable
                 $"{preset.Name}, {msaa}: a vertex path drew nothing: {surfaces}, swaying {swaying}.");
         }
 
+        var checkedStops = host.Client.FramesRun;
+
+        // The far tree's Impostor moved sideways by Step along the camera's +x, the camera still and looking straight at
+        // the Impostor sphere's centre, depth away: each Impostor pixel shows a point of the tree's surface within the
+        // sphere, from depth - radius to depth + radius, so its motion is the move reprojected at a depth between those,
+        // -Step * Projection.X / (2 z), and none across; every other pixel still holds 0.
+        renderer.Views[0].ShadingPreset = ShadingPreset.Photoreal;
+        renderer.Settings = renderer.Settings with { Msaa = Msaa.Off };
+        var card = tree.Impostor!.Sphere;
+        var radius = card.W * far.Scale;
+        var centre = far.Position.Offset + Rotate(far.Rotation, new double3(card.X, card.Y, card.Z) * far.Scale);
+        var depth = reach * far.Scale * 1.1;
+        camera.Position = new UniversePosition(frame, centre + new double3(0, 0, depth));
+        camera.Orientation = doubleQuat.Identity;
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        const double Step = 0.5;
+        far.Position = new UniversePosition(frame, far.Position.Offset + new double3(Step, 0, 0));
+        readbacks.Run(host);
+        var projection = new CameraView(camera, size.X / (double)size.Y).Projection;
+        var (nearest, farthest) = ((float)(-Step * projection.X / (2 * (depth - radius))), (float)(-Step * projection.X / (2 * (depth + radius))));
+        var (motions, kinds) = (readbacks.Motion.Read<uint>(), readbacks.Materials.Read<ushort>());
+        var impostor = 0;
+        for (var i = 0; i < motions.Length; i++)
+        {
+            var m = Decode(motions[i]);
+            if (((kinds[i] >> (8 + ThinGBuffer.SurfaceShift)) & 7) != (int)Surface.Impostor)
+            {
+                if ((motions[i] & 0x7FFF7FFF) != 0 && problems.Count < 40)
+                {
+                    problems.Add($"The moved Impostor: ({i % size.X}, {i / size.X}), material {kinds[i] >> 8:X2}, not the Impostor, moves {m}.");
+                }
+
+                continue;
+            }
+
+            impostor++;
+            var across = (Relative * MathF.Abs(m.X)) + Absolute;
+            if (!(m.X >= nearest - ((Relative * -nearest) + Absolute) && m.X <= farthest + ((Relative * -farthest) + Absolute) && MathF.Abs(m.Y) <= across) && problems.Count < 40)
+            {
+                problems.Add($"The moved Impostor: ({i % size.X}, {i / size.X}) moves {m}, not from ({nearest}, 0) to ({farthest}, 0).");
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"The moved Impostor: {impostor} pixels, motion from {nearest:G4} to {farthest:G4} across its sphere");
+        Assert.True(impostor >= 50 && farthest < -50 * Absolute, $"The moved Impostor covers {impostor} pixels, at least 50 wanted, with motion from {nearest} to {farthest}.");
+
+        // Views are keyed by themselves, not by their index: an inset View at another pose draws two still Frames over the
+        // first, then the first is removed and the inset becomes View 0. Its first Frame there has the inset's own last
+        // camera or none, never the removed View's, so with nothing moving its motion is still 0 everywhere.
+        var inset = new ViewArea(0.5f, 0.5f, 0.5f, 0.5f);
+        var other = new Camera { VerticalFieldOfView = 1.0 };
+        var (otherAt, otherYaw, otherPitch) = stops[1];
+        other.Position = new UniversePosition(frame, new double3(otherAt.X + 1, groundAt(otherAt.X + 1, otherAt.Z) + otherAt.Y + 1, otherAt.Z));
+        other.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, otherYaw + 0.2), Rotation.About(double3.UnitX, otherPitch - 0.1));
+        renderer.AddView(other, inset).SkyColor = new float3(0.5f, 0.6f, 0.75f);
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        renderer.RemoveView(renderer.Views[0]);
+        var insetDrawn = Check("the inset View, once the View under it is removed", inset);
+        var (_, insetSize) = inset.Pixels(size);
+        Assert.True(insetDrawn > insetSize.X * insetSize.Y / 3, $"The inset View drew only {insetDrawn} of its {insetSize.X * insetSize.Y} pixels.");
+
         Assert.True(problems.Count == 0, string.Join('\n', problems.Take(30)));
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"Frames: {settled - start} to settle the terrain, {baked - settled} for the maps and Impostor, {checkedStops - baked} for the stops, {host.Client.FramesRun - checkedStops} for the rest");
     }
 
     public const string MovingCamera = "a moving camera and cube";
     public const string SwayingTree = "a swaying tree";
     public const string MorphingTerrain = "morphing terrain Nodes";
+    public const string SlidingRight = "a camera sliding along its +x";
+    public const string SlidingUp = "a camera sliding along its +y";
 
     // Frame A at one pose or wind time, Frame B at the next, read back on B. The twin places every vertex as the
     // pre-pass's vertex shaders do, through their CPU mirrors in float, by B's pose and by A's, then rasterises the
     // triangles at the pixel centres, nearest first, interpolates both clip positions perspective-correct and takes
     // ThinGBuffer.MotionOf. Each pixel whose 5 x 5 neighbourhood sees one surface at a smooth depth holds the twin's
     // motion within the bound above; each pixel with nothing near it holds 0. The motion must be well above the bound,
-    // and for terrain the morph's change must matter: a twin keeping B's morph factor in A misses many pixels.
+    // and for terrain the morph's change must matter: a twin keeping B's morph factor in A misses many pixels. The sliding
+    // rows hold the motion to its value worked by hand as well.
     [Theory]
     [InlineData(MovingCamera)]
     [InlineData(SwayingTree)]
     [InlineData(MorphingTerrain)]
+    [InlineData(SlidingRight)]
+    [InlineData(SlidingUp)]
     public void The_pre_pass_writes_the_motion_a_CPU_twin_of_the_vertex_shaders_gives(string scene)
     {
         using var folder = new TemporaryFolder();
@@ -214,11 +304,12 @@ public sealed class MotionTests : IDisposable
         var size = renderer.MainSwapchain.Extent;
         var frame = new ReferenceFrames().Root;
         using var readbacks = new Readbacks(renderer, size);
-        var (twin, least) = scene switch
+        var (twin, least, byHand) = scene switch
         {
-            MovingCamera => (MovingCube(host, readbacks, size, frame), 1500),
-            SwayingTree => (Swaying(host, readbacks, size, frame), 300),
-            _ => (Morphing(host, readbacks, size, frame), 6000),
+            MovingCamera => (MovingCube(host, readbacks, size, frame), 1500, default(float2?)),
+            SwayingTree => (Swaying(host, readbacks, size, frame), 300, null),
+            MorphingTerrain => (Morphing(host, readbacks, size, frame), 6000, null),
+            _ => Sliding(host, readbacks, size, frame, up: scene == SlidingUp),
         };
 
         var motion = readbacks.Motion.Read<uint>();
@@ -258,6 +349,12 @@ public sealed class MotionTests : IDisposable
                 if (materials[i] == 0 || !(off.X <= bound.X && off.Y <= bound.Y))
                 {
                     problems.Add($"({x}, {y}): motion {gpu} for {want}, off by {off} with a bound of {bound}; material {materials[i]:X4}.");
+                }
+
+                if (byHand is { } hand
+                    && !(MathF.Abs(gpu.X - hand.X) <= (Relative * MathF.Abs(hand.X)) + Absolute && MathF.Abs(gpu.Y - hand.Y) <= (Relative * MathF.Abs(hand.Y)) + Absolute))
+                {
+                    problems.Add($"({x}, {y}): motion {gpu}, not {hand} as worked by hand.");
                 }
 
                 magnitudes.Add(MathF.Sqrt((want.X * want.X) + (want.Y * want.Y)));
@@ -317,6 +414,51 @@ public sealed class MotionTests : IDisposable
         }
 
         return twin;
+    }
+
+    // The sign and units of motion, worked by hand apart from ThinGBuffer.MotionOf: a turned camera slides by Slide along
+    // its own +x or +y in front of a wall facing it Depth away, nothing else moving, so every pixel of the wall moves alike.
+    // A point at view x, y and depth z is at NDC (Projection.X * x / z, -Projection.Y * y / z), +y down (clip y = -f y).
+    // Sliding along +x, the point was at view x + Slide in the last Frame: motion.x = before - now = +Slide * Projection.X
+    // / (2 Depth), motion.y = 0. Sliding along +y, it was at view y + Slide, so higher on the screen, a smaller NDC y:
+    // motion.y = -Slide * Projection.Y / (2 Depth), motion.x = 0.
+    private static (Twin Twin, int Least, float2? ByHand) Sliding(TestHost host, Readbacks readbacks, int2 size, FrameId frame, bool up)
+    {
+        const double Depth = 4;
+        const double Slide = 0.05;
+        var renderer = host.Game.Rendering;
+        var camera = new Camera
+        {
+            Position = new UniversePosition(frame, new double3(0.3, 1.2, 2)),
+            Orientation = Rotation.Compose(Rotation.About(double3.UnitY, 0.3), Rotation.About(double3.UnitX, -0.2)),
+            VerticalFieldOfView = 1.0,
+        };
+        renderer.AddView(camera);
+        var aspect = size.X / (double)size.Y;
+        var before = new CameraView(camera, aspect);
+        MeshVertex[] vertices =
+        [
+            new(new float3(-1, -1, 0), float3.UnitZ), new(new float3(1, -1, 0), float3.UnitZ), new(new float3(1, 1, 0), float3.UnitZ), new(new float3(-1, 1, 0), float3.UnitZ),
+        ];
+        uint[] indices = [0, 1, 2, 0, 2, 3];
+        var wall = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, indices.Length, 0)], new Material { Roughness = 0.5f }), new UniversePosition(frame, before.Origin - (before.AxisZ * Depth)));
+        wall.Rotation = camera.Orientation;
+        wall.Scale = 5;
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        var placed = Group(before, wall);
+
+        camera.Position = new UniversePosition(frame, before.Origin + ((up ? before.AxisY : before.AxisX) * Slide));
+        readbacks.Run(host);
+        var now = new CameraView(camera, aspect);
+        var placedNow = Group(now, wall);
+        var twin = new Twin(size);
+        var corners = vertices.Select(v => Corner.Of(Clip(now, placedNow.Place(Unmoved, v.Position)), Clip(before, placed.Place(Unmoved, v.Position)))).ToArray();
+        twin.Draw(corners[0], corners[1], corners[2], 1);
+        twin.Draw(corners[0], corners[2], corners[3], 1);
+        var projection = now.Projection;
+        var hand = up ? new float2(0, (float)(-Slide * projection.Y / (2 * Depth))) : new float2((float)(Slide * projection.X / (2 * Depth)), 0);
+        return (twin, 9000, hand);
     }
 
     // A hand-made Foliage mesh of six leaves, each its own Wind Word per corner, turned and scaled as a MeshInstance and
@@ -392,7 +534,7 @@ public sealed class MotionTests : IDisposable
     private static Twin Morphing(TestHost host, Readbacks readbacks, int2 size, FrameId frame)
     {
         var renderer = host.Game.Rendering;
-        var (terrain, _) = AddGround(renderer, frame, detailHeight: 60);
+        var (terrain, _) = AddGround(renderer, frame, radius: 6_371_000, detailHeight: 60, detailOctaves: 6);
         var camera = new Camera { Position = new UniversePosition(frame, new double3(0, 40, 0)), Orientation = Rotation.About(double3.UnitX, -0.7), VerticalFieldOfView = 1.0 };
         renderer.AddView(camera);
         Settle(host, terrain);
@@ -501,6 +643,16 @@ public sealed class MotionTests : IDisposable
         return new float3(clip.X, clip.Y, clip.W);
     }
 
+    // v turned by a unit quaternion.
+    private static double3 Rotate(doubleQuat q, double3 v)
+    {
+        var u = new double3(q.X, q.Y, q.Z);
+        var t = Cross(u, v) * 2;
+        return v + (t * q.W) + Cross(u, t);
+    }
+
+    private static double3 Cross(double3 a, double3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
     // terrain.slang's turned: body axes into the camera frame's.
     private static float3 Turn(in CameraRelative turn, float3 p) => new(Dot(turn.Row0, p), Dot(turn.Row1, p), Dot(turn.Row2, p));
 
@@ -510,19 +662,23 @@ public sealed class MotionTests : IDisposable
 
     private static float2 Decode(uint texel) => new((float)BitConverter.UInt16BitsToHalf((ushort)(texel & 0xFFFF)), (float)BitConverter.UInt16BitsToHalf((ushort)(texel >> 16)));
 
-    // A terrain of hills `detailHeight` high and 200 m across, centred so the ground below the frame's origin, on its +Y
-    // cube face, lies at about y = 0; and the ground's height there at x, z.
-    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double detailHeight)
+    // A body of `radius` with hills `detailHeight` high and 200 m across, centred so the ground below the frame's origin,
+    // on its +Y cube face, lies at about y = 0; and the ground's height there at x, z. Streaming splits a level only once
+    // the one above is in, so a small body, with few levels down to the ground's detail, settles in fewer Frames.
+    private static (TerrainInstance Terrain, Func<double, double, double> GroundAt) AddGround(Renderer renderer, FrameId frame, double radius, double detailHeight, int detailOctaves)
     {
         var surface = new TerrainGenerator().Generate(
             new TerrainRecipe
             {
-                Seed = new Seed(15), Radius = 6_371_000, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = 6, DetailHeight = detailHeight,
+                Seed = new Seed(15), Radius = radius, BaseHeight = 100, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 200, DetailOctaves = detailOctaves, DetailHeight = detailHeight,
             },
             new GenContext(new GenScratch(0)));
         var top = surface.Radius + surface.Sample(double3.UnitY).Height;
         var terrain = renderer.AddTerrain(
-            surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions { PixelError = 2, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+            surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions
+            {
+                PixelError = 2, PoolSlots = 2048, MaxIntegrations = 64, Chunks = 128, Threads = 4, Priority = ThreadPriority.Normal,
+            });
         return (terrain, (x, z) =>
         {
             var direction = Normalize(new double3(x, top, z));

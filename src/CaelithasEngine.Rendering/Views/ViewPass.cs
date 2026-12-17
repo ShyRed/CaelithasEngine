@@ -352,6 +352,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             // The aspect only sets the projection, which recording works out for the View's area.
             var camera = new CameraView(views[v].Camera, 1);
             PrepareLights(v, camera);
+            PrepareFollows(v, views[v], camera);
             WriteGroupViews(camera, v * groupCount);
             PreparePreviousGroups(v, v * groupCount);
             _wind[v] = WindIn(camera.Frame);
@@ -361,7 +362,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
-        _content.Terrain?.Prepare(target, _frame);
+        _content.Terrain?.Prepare(target, _frame, Follows, LastCameras);
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
         PrepareCanopy();
@@ -897,6 +898,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _wind = new float4[_lighting.Length];
         _cullViews = new CullView[_lighting.Length];
         _receivers = new ShadowConstants[_lighting.Length];
+        GrowMotion(_lighting.Length);
         _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
         _previousGroupViews = new GroupView[_groupViews.Length];
     }

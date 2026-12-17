@@ -160,12 +160,13 @@ bool sameBits(float4 a, float4 b)
 }
 
 // Whether a View's camera, wind and clock are as in the last Frame: its view and projection always; for a swaying
-// vertex its wind and clock too.
+// vertex its wind and clock too, unless there was no wind in either Frame, as its clock runs on in still air.
 bool poseStill(ViewConstants* view, bool sways)
 {
     bool camera = sameBits(view->view0, view->previous0) && sameBits(view->view1, view->previous1)
         && sameBits(view->view2, view->previous2) && sameBits(view->projection, view->previousProjection);
-    return camera && (!sways || (sameBits(view->wind, view->previousWind) && sameBits(view->windTime, view->previousWindTime)));
+    bool calm = dot(view->wind.xyz, view->wind.xyz) <= 0.0 && dot(view->previousWind.xyz, view->previousWind.xyz) <= 0.0;
+    return camera && (!sways || calm || (sameBits(view->wind, view->previousWind) && sameBits(view->windTime, view->previousWindTime)));
 }
 
 // Whether a group's transform from this View is as in the last Frame.

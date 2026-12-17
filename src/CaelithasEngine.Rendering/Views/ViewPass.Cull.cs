@@ -682,6 +682,8 @@ internal sealed unsafe partial class ViewPass
             var motion = _content.Terrain!.Motion;
             motion.CopyTo(new Span<TerrainMotion>(ring.Mapped + layout.TerrainMotion, motion.Length));
         }
+
+        RecordedViews();
         _meshRows.AsSpan(0, rows).CopyTo(new Span<MeshRow>(ring.Mapped + layout.Rows, rows));
         _slices.AsSpan(0, slices).CopyTo(new Span<CullSlice>(ring.Mapped + layout.Slices, slices));
         _commandTemplate.AsSpan(0, commands + 1).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands + 1));

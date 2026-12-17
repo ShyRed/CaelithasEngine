@@ -42,7 +42,7 @@ internal sealed class InstanceGroup
     internal bool Removed;
 
     // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
-    internal SeenGroup[] Seen = [];
+    internal SeenGroup[] Seen = new SeenGroup[4];
 
     // Starts it afresh, with no rows and no last Frame.
     internal void Reset(UniversePosition origin, long start, int count, int foliage, bool scatter)
