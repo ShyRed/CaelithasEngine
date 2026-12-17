@@ -18,7 +18,7 @@ Slice 23 measured 5.1 to 5.2 ms p95 with MSAA off in its final 60 s walks (4.3 m
 1. **It has no visual target.** It says how fast, not how good, so the cheapest way to pass is to show less, and the forest shows that.
 2. **It gives the whole frame to M3's scene.** M4 to M7 add characters, skinning, Vehicles, water, effects, the UI and more lights. None of them has a share.
 3. **It assumes native 1080p.** Shipped games on this class of GPU mostly render below output resolution and upscale (below).
-4. **The ratio is a guess.** At 1080p an RTX 5090 is under-occupied: small dispatches, barriers and fixed costs do not shrink with its size. So 5090 milliseconds times 5 probably *over*-states a 3060's time, and the 25% margin compounds that. Nobody has measured the walk on a mid-range card.
+4. **The ratio is a guess.** At 1080p an RTX 5090 is under-occupied: small dispatches, barriers and fixed costs do not shrink with its size. So 5090 milliseconds times 5 probably *over*-states a 3060's time, and the 25% margin compounds that. Nobody has measured the walk on a mid-range card. (N0b measured it: the guess was wrong the other way, [below](#calibration-n0b).)
 
 ## What shipped games cost on a 3060 class GPU
 
@@ -58,7 +58,7 @@ How the 5090 tripwires come out [calc]:
 - High: 11.5 ms ÷ 5.0 = 2.3 ms.
 - Medium and Low: the same way, from 8.5 and 5 ms.
 - Ultra: a 4070 is taken as about 1.5 times a 3060 [M], so 11.5 × 1.5 ÷ 5.0 ≈ 3.5 ms.
-- None of them takes off the old 25% margin. The ratio already errs on the safe side (problem 4).
+- None of them takes off the old 25% margin. The ratio was meant to err on the safe side (problem 4). It does not: N0b measured 5.3 and proposes 0.94, 1.6 and 2.2 ms, which N4a fixes with the maintainer ([below](#calibration-n0b)).
 
 [A] The tripwires catch regressions on the local GPU. They are not the budget. The budget is the reference GPU's column, so:
 
@@ -81,3 +81,12 @@ Rough expected gains toward the High tripwire, from the A3 run at MSAA off [calc
 - Cheaper shadow casters cut part of the 1.4 ms p95 shadow cost.
 - TAA adds about 0.1 ms.
 - Net: about 2.2 to 2.8 ms p95 before any new content. The new grass, clouds and contact shadows must then fit in what is left under 2.3 ms. That is tight but plausible, and the reason the plan orders performance work before look work.
+
+## Calibration (N0b)
+
+[V] Measured on 2026-12-17 at M3's close (main 0391e98), slice 23's 60 s walk, High, 1080p: [nature-calibration.md](nature-calibration.md).
+
+- **A laptop RTX 3070 (115 W) stands for the 3060 class** ([S] 0.85 to 1.09 of a desktop 3060 per game). The walk costs it 21.7 ms p50 and 29.2 ms p95, against the 5090's 4.15 and 5.52: **a factor of 5.2 at p50 and 5.3 at p95**, not under 5.0 as problem 4 expected.
+- **Per pass:** the draws 5.8 at p50 and 4.3 to 5.0 at p95, shadows 6.2 to 6.8, small dispatches 1.6 to 4 (under 0.3 ms together on the laptop). GPU-size-independent costs exist, but at 1080p they are a small share.
+- **Proposed tripwires** at 5.3: Low 0.94 ms, Medium 1.6 ms, High **2.2 ms** p95 on the 5090, for N4a to fix with the maintainer; the plans keep 2.3 ms until then. N4a checks each pass by its own p95 factor, and the laptop's own time is the exit criterion's real test.
+- **The AMD integrated GPU (RDNA)**, the low-spec point, is blocked: a descriptor-limit bug kept the Renderer from starting there (fixed, #147), then the device is lost a few seconds after Play (#144). Its class, 2 compute units, is far below the GTX 1650 and RTX 3050 of the Low row above. Low's target stays **provisional** until it runs. On the laptop, this table's Low (50% Render Scale at 1080p) is estimated at 7.0 ms p50 and 8.2 ms p95 from M3's Low at 720p and 1080p: the "about 7 ms" above, and 64% over its 5 ms World share.
