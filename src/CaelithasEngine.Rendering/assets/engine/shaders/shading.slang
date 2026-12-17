@@ -43,7 +43,7 @@ struct AmbientSample
 
 #include "brdf.slang"
 
-// The depth pre-pass's thin G-buffer (ThinGBuffer, docs/design/views-and-depth.md#depth-pre-pass): every lit draw
+// The depth pre-pass's thin G-buffer (ThinGBuffer, docs/design/depth-prepass.md): every lit draw
 // writes it once per pixel before any shading, which then tests depth EQUAL. Integer targets, so a multisampled one
 // resolves to sample 0 as the stencil does.
 struct PrepassOut

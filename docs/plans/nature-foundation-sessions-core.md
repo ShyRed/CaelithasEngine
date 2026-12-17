@@ -50,6 +50,7 @@ Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, 
 ### N2b. Temporal dither, fades and GTAO
 
 - **Goal:** under TAA, cut-out dither and Detail Level fades use a per-Frame threshold offset, and GTAO accumulates through the same reprojection. Without TAA, the dither thresholds at one sample.
+- **Also (from N1a):** inside a fade band both Detail Levels shade where their triangles coincide, as the shading draws test `EQUAL` without the dither ([depth-prepass.md](../design/depth-prepass.md#known-limits)). Remove the double shading if the reworked fade allows it cheaply, or measure and keep it.
 - **Scope:** `mesh.slang`, `impostor.slang`, `gtao.slang`, `Views/AmbientOcclusion.cs`. Docs: `foliage.md`, `sky-ambient.md`.
 - **Research first:** Wyman and McGuire's hashed alpha; blue-noise against hashed thresholds under TAA.
 - **Done when:** the Close stop's leaves read as soft coverage, not pixel noise, in motion; GTAO's resolution or cost can drop at equal look.

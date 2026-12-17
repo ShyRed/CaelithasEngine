@@ -57,7 +57,7 @@ Transforms are worked in double relative to the View's camera and reach the GPU 
 
 1. Persistent instance buffers per Zone and per Surface Chunk, updated only for changes.
 2. Compute frustum cull per View, with Detail Level selection on the GPU.
-3. Two-pass Hi-Z per View, into the depth pre-pass: `cull-early` → `draw-early` (solid, terrain) → `hiz-build` → `cull-late` → `draw-late` → `hiz-build` → `cull-foliage` → `draw-foliage`, then all shaded `EQUAL` ([pre-pass](views-and-depth.md#depth-pre-pass)). Foliage never feeds the pyramid ([gpu-culling.md](gpu-culling.md#pass-order)).
+3. Two-pass Hi-Z per View, into the depth pre-pass: `cull-early` → `draw-early` (solid, terrain) → `hiz-build` → `cull-late` → `draw-late` → `hiz-build` → `cull-foliage` → `draw-foliage`, then all shaded `EQUAL` ([pre-pass](depth-prepass.md)). Foliage never feeds the pyramid ([gpu-culling.md](gpu-culling.md#pass-order)).
 4. Compaction into indirect arguments, `vkCmdDrawIndexedIndirectCount`.
 5. One suballocated vertex/index mega-buffer with per-mesh Detail Level ranges.
 
@@ -110,12 +110,7 @@ Collision comes from the same samples as the visuals.
 
 ### Water
 
-Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
-
-- **Ocean and lakes**: an FFT spectrum ocean near the camera or Gerstner sums on weaker GPUs, cascaded and blended to a flat plane with distance. Wave parameters come from `Wind`; the CPU evaluates the same wave function for buoyancy ([gameplay.md](gameplay.md)).
-- **Look**: Fresnel, planar reflection for small lakes, screen-space reflection plus the sky probe elsewhere, refraction from a copy of the opaque colour and depth, depth-based absorption and foam at the shoreline and on wave crests.
-- **Rivers**: flow maps baked per Surface Chunk from the terrain Generator's river network ([procedural.md](procedural.md#terrain-generator)) scroll normals and foam along the flow.
-- **Underwater**: volume fog and caustics below the surface; audio switches to its underwater snapshot.
+Planned: oceans, lakes, rivers and underwater, from the body's liquid layer ([water.md](water.md)).
 
 ### Atmosphere and Sky Objects
 

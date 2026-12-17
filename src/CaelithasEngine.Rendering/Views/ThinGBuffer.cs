@@ -4,7 +4,7 @@ using CaelithasEngine.Rendering.Graph;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The depth pre-pass's thin G-buffer (docs/design/views-and-depth.md#depth-pre-pass): beside the depth target, a normal
+// The depth pre-pass's thin G-buffer (docs/design/depth-prepass.md): beside the depth target, a normal
 // target and a material target, which every surface the Views draw writes once per pixel before shading. shading.slang's
 // PrepassOut and prepassOf write them; this is their CPU mirror. Both are integer formats, so a multisampled pre-pass
 // resolves them to sample 0, as it does the stencil: Vulkan allows only an average for a normalised one.

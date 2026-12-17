@@ -1,6 +1,6 @@
 # Views and depth
 
-Status: built in M2 slice 12 (Camera, View, camera-relative transforms, reversed-Z depth); per-View frustum cull and indirect mesh draws in M3 slice 11; depth pre-pass with a thin G-buffer in N1a; windows and VR eyes come later · Package: `CaelithasEngine.Rendering` (`Camera`, `View`, `CameraView`, `CameraRelative`, `Mesh`, `MeshInstance`, `Renderer.DepthTarget`)
+Status: built in M2 slice 12 (Camera, View, camera-relative transforms, reversed-Z depth); per-View frustum cull and indirect mesh draws in M3 slice 11; depth pre-pass with a thin G-buffer in N1a ([depth-prepass.md](depth-prepass.md)); windows and VR eyes come later · Package: `CaelithasEngine.Rendering` (`Camera`, `View`, `CameraView`, `CameraRelative`, `Mesh`, `MeshInstance`, `Renderer.DepthTarget`)
 
 A **View** is one **Camera** rendering into one target. The camera stands at a Universe Position, so every transform the GPU sees is relative to it and worked out in double first. Depth is one reversed-Z float range from 10 cm to infinity. Moved here from [rendering.md](rendering.md). Research: [views-and-depth.md](../research/views-and-depth.md), [precision-and-rebasing.md](../research/precision-and-rebasing.md#6-spike-p-results-and-depth-state-slice-1a).
 
@@ -11,7 +11,7 @@ A **View** is one **Camera** rendering into one target. The camera stands at a U
 | Camera | Universe Position + `doubleQuat`, glTF axes (looks down −Z, +Y up), vertical field of view, near 0.1 m | Assets are glTF; no far plane to tune |
 | Transforms | Draw origin − camera in double, in the camera frame's axes, sent as a hi/lo float pair; rotation-only view matrix applied on the GPU last | 2.5e-3 px at 4K from 0.1 m to 1 AU, up to 4 km from a mesh's origin (slice 1a) |
 | Depth | One `D32_SFLOAT_S8_UINT` target, reversed-Z, infinite far, clear 0, `GREATER`, depth clamp off; stencil bit 0 marks ground | Constant relative precision; no order swaps at 1e-6 from 0.2 m to 2e11 m |
-| Pre-pass | Every surface draws first into depth, stencil and a thin G-buffer (normal, roughness, material byte), discarding there only; shading draws then test `EQUAL`, writes off, no `discard` | Each pixel shaded once; screen-space effects read this Frame's surface ([below](#depth-pre-pass)) |
+| Pre-pass | Every surface draws first into depth, stencil and a thin G-buffer (normal, roughness, material byte), discarding there only; shading draws then test `EQUAL`, writes off, no `discard` | Each pixel shaded once; screen-space effects read this Frame's surface ([depth-prepass.md](depth-prepass.md)) |
 | Sky | Without an Atmosphere, a flat colour drawn last at clip z = 0, w = 1, `GREATER_OR_EQUAL`, writes off; with one, the `sky` pass composites sky and aerial perspective over every View | Covers exactly the pixels left at the clear value |
 | Per-draw data | 32-byte instance records in one pool and a per-View group transform, read by instance through a 32-byte push block of device addresses; per-View constants in a per-frame-slot ring | One indirect draw per View; no descriptor set per draw |
 | Sharing | One Views pass, one Scene Target and one depth target; each View sets its viewport | Splitscreen without extra targets or passes |
@@ -49,21 +49,10 @@ M2's stand-in, one CPU draw per `MeshInstance` with a 112-byte push block, is go
 
 Terrain draws in the same pass, after each View's meshes and before its sky fill: one instanced draw per terrain with an 80-byte push block, its per-Node records in a per-frame-slot ring of their own, and its Tile Pool copies recorded before the rendering scope ([terrain-rendering.md](terrain-rendering.md)).
 
-## Depth pre-pass
-
-Built in N1a ([research](../research/nature-depth-prepass.md)). Each View's early, late and foliage draws, the Anime hulls and terrain go first into the **depth pre-pass**: depth, the ground bit and the **thin G-buffer** (`ThinGBuffer`), two targets the `views` pass writes beside the depth target:
-
-- **Normal target** (`R16G16_UINT`): the surface's normal in view axes, octahedral, each half a unorm16. It is the interpolated vertex normal, flipped on a back face, without normal maps: an Impostor's is its frames' stored normal, terrain's its ground normal.
-- **Material target** (`R8G8_UINT`): perceptual roughness in 255ths, the material's factor without textures (terrain's layers by their rule weights), and the material byte: the Shading Preset's index, what drew the pixel (solid, cut-out, terrain, Impostor, outline), whether it sways in the wind, whether it is inside a Detail Level fade. 0 where nothing drew.
-
-Cut-outs fetch only their alpha in the pre-pass, and cut-outs and fades `discard` only there; under MSAA a cut-out writes its sample mask there. Then one shading scope replays every phase's compacted indirect commands and terrain's Node lists with depth `EQUAL`, writes off and no stencil, so every pixel, or every covered sample, is shaded once. The sky fill and the terrain wireframe stay `GREATER_OR_EQUAL`. `EQUAL` needs the same bits from both draws of a vertex: every vertex entry point places its vertex through one function, and every placing shader compiles with `ShaderFloats.Precise`, which now also decorates the SPIR-V position `Invariant` (`SpirvInvariance`), as the pinned Slang cannot. Each entry point passes on only what its fragment shader reads, and each pipeline gives only the attributes its vertex shader reads (`SpirvInterface`), so the validation layer warns of no unused interface.
-
-Under MSAA the G-buffer is multisampled with the pre-pass and resolves to sample 0, as integer targets must; depth resolves to the nearest sample where the device can, so at an edge the two may name different surfaces. Its readers (GTAO in N1b, motion in N1c, TAA in N2) come later. The draw counts count both draws of each command.
-
 ## Tests
 
 - Headless: the camera path against the `Int128` oracle (CsCheck), the cull mirror against a double oracle from 1 m to 1e9 m, the reversed-Z depth at 0.1 m to 1 AU and the near-plane clip, and the depth accesses' stages, access and layout.
-- `Gpu` (nightly on lavapipe): two Views of lit cubes with their frames 1 m, 6,400 km and 1 AU from the origin match one golden and each other within the screenshot tolerance, and a steady Frame allocates nothing. The GPU cull's visible list, read back, puts each of 20,000 grouped and 64 single instances in the Detail Level the CPU mirror picks. A G-buffer readback of a turned cube under a turned camera, Photoreal single-sampled and Anime under 4x MSAA, matches a CPU ray cast's face normal in view axes, the material's roughness and the material byte, and 0 where nothing drew. A depth readback over eight bands from 0.2 m to 1 AU finds the nearer of two quads 1e-5 apart in front whatever the draw order, and the clear value 0 where nothing drew, also under an inset View. A View that cannot draw (no frame chain, a disposed mesh, a camera in a Sector, a removed frame) throws, and once mended the next Frames present.
+- `Gpu` (nightly on lavapipe): two Views of lit cubes with their frames 1 m, 6,400 km and 1 AU from the origin match one golden and each other within the screenshot tolerance, and a steady Frame allocates nothing. The GPU cull's visible list, read back, puts each of 20,000 grouped and 64 single instances in the Detail Level the CPU mirror picks. A depth readback over eight bands from 0.2 m to 1 AU finds the nearer of two quads 1e-5 apart in front whatever the draw order, and the clear value 0 where nothing drew, also under an inset View. A View that cannot draw (no frame chain, a disposed mesh, a camera in a Sector, a removed frame) throws, and once mended the next Frames present.
 
 ## Sources
 

@@ -67,7 +67,7 @@ These come in later Versions. Everything that decides collision or gameplay stay
    - hydraulic: stream-power incision along flow, deposition downstream.
 
    GPU erosion may add visual-only detail and never feeds heights or collision.
-3. **Rivers and lakes.** Flow accumulation after depression filling gives the river network, and discharge sets its width. Filled depressions become lakes. Both are exposed through `ISurface.Liquid` ([rendering.md](rendering.md#water)).
+3. **Rivers and lakes.** Flow accumulation after depression filling gives the river network, and discharge sets its width. Filled depressions become lakes. Both are exposed through `ISurface.Liquid` ([water.md](water.md)).
 4. **Biomes.** Temperature (latitude, altitude lapse, star flux), humidity and altitude select a biome from a Whittaker-style table. The biome sets the `MaterialId` and the Scatter rules.
 5. **Far estimates.** `Estimate` will read the body map.
 
