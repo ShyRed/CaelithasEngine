@@ -252,6 +252,7 @@ public sealed class LeafGenerator : Generator<LeafRecipe, LeafBundle>
         Range(r.BaseRoundness, 0.5, 8, nameof(LeafRecipe.BaseRoundness));
         Range(r.TipShoulder, 0.5, 8, nameof(LeafRecipe.TipShoulder));
         Range(r.TipAcumen, 0.5, 4, nameof(LeafRecipe.TipAcumen));
+        Range(r.TipPoint, 0, 4, nameof(LeafRecipe.TipPoint));
         Range(r.Petiole.Min, 0, 2, nameof(LeafRecipe.Petiole));
         Range(r.Petiole.Max, r.Petiole.Min, 2, nameof(LeafRecipe.Petiole));
         Range(r.Asymmetry, 0, 0.2, nameof(LeafRecipe.Asymmetry));

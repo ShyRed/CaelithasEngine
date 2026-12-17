@@ -92,6 +92,13 @@ public readonly record struct LeafRecipe : IRecipe
     /// <summary>How drawn out the tip is: 1 plain, above 1 acuminate, its sides curving in to a long point.</summary>
     public double TipAcumen { get; init; } = 1.3;
 
+    /// <summary>
+    /// How far the tip is drawn out into a long point beyond the shoulder's curve, 0 to 4: 0 leaves the sides as
+    /// <see cref="TipShoulder"/> and <see cref="TipAcumen"/> make them; above 0 they stay convex for most of their
+    /// length and curve in only near the tip, as a birch's do.
+    /// </summary>
+    public double TipPoint { get; init; }
+
     /// <summary>The petiole's length as a share of the blade's, a range.</summary>
     public (double Min, double Max) Petiole { get; init; } = (0.08, 0.15);
 
@@ -194,6 +201,7 @@ public readonly record struct LeafRecipe : IRecipe
         writer.Write(BaseRoundness);
         writer.Write(TipShoulder);
         writer.Write(TipAcumen);
+        writer.Write(TipPoint);
         writer.Write(Petiole.Min);
         writer.Write(Petiole.Max);
         writer.Write(Asymmetry);

@@ -26,6 +26,13 @@ internal sealed class LeafOutline
     private readonly double[] _offsetRight = new double[Samples + 1];
     private readonly double[] _offsetLeft = new double[Samples + 1];
 
+    // Each sample's shift along the margin, in blade lengths of arc, and the margin's arc length: a tooth's point leans
+    // towards the leaf's tip, which an offset across the margin alone cannot draw.
+    private readonly double[] _shiftRight = new double[Samples + 1];
+    private readonly double[] _shiftLeft = new double[Samples + 1];
+    private readonly double[] _arcRight = new double[Samples + 1];
+    private readonly double[] _arcLeft = new double[Samples + 1];
+
     public LeafOutline(in LeafRecipe recipe, Seed seed)
     {
         Aspect = Between(recipe.Aspect.Min, recipe.Aspect.Max, seed.At(0));
@@ -49,6 +56,12 @@ internal sealed class LeafOutline
                 var v = (t - widest) / (1 - widest);
                 var shoulder = 1 - Power(v, recipe.TipShoulder);
                 h = shoulder <= 0 ? 0 : HalfWidth * DetMath.Pow(shoulder, recipe.TipAcumen / recipe.TipShoulder);
+
+                // A drawn-out point: the sides curve in near the tip only.
+                if (recipe.TipPoint > 0)
+                {
+                    h *= Power(1 - v, recipe.TipPoint * v * v * v);
+                }
             }
 
             _smooth[k] = h;
@@ -100,8 +113,8 @@ internal sealed class LeafOutline
         var depth = (lobe + tooth) * HalfWidth;
         var keptRight = Sharp(rightTips, ref veined.Right, depth);
         var keptLeft = Sharp(leftTips, ref veined.Left, depth);
-        Offsets(_offsetRight, keptRight, veined.Right, lobe, tooth, minor, minorDepth, seed.At(0));
-        Offsets(_offsetLeft, keptLeft, veined.Left, lobe, tooth, minor, minorDepth, seed.At(1));
+        Offsets(true, keptRight, veined.Right, lobe, tooth, minor, minorDepth, seed.At(0));
+        Offsets(false, keptLeft, veined.Left, lobe, tooth, minor, minorDepth, seed.At(1));
         for (var k = 0; k <= Samples; k++)
         {
             var right = _smooth[k] * RightScale;
@@ -219,34 +232,60 @@ internal sealed class LeafOutline
     }
 
     // One side's margin, base to tip on the right and tip to base on the left: the smooth outline moved in along its
-    // normal by the offset, so teeth keep their shape where the margin runs at a slant. Below the blade's width
-    // the petiole's edge runs up into it.
+    // normal by the offset and along itself by the shift, so teeth keep their shape where the margin runs at a slant
+    // and lean towards the tip. Below the blade's width the petiole's edge runs up into it.
     private void Side(List<double2> points, bool right)
     {
         var scale = right ? RightScale : LeftScale;
-        var offset = right ? _offsetRight : _offsetLeft;
+        var (offset, shift, arc) = right ? (_offsetRight, _shiftRight, _arcRight) : (_offsetLeft, _shiftLeft, _arcLeft);
         var sign = right ? 1.0 : -1.0;
         var first = points.Count - 1;
         for (var i = 1; i < Samples; i++)
         {
             var k = right ? i : Samples - i;
             var t = (double)k / Samples;
-            var h = _smooth[k] * scale;
-            if (t < 0.2 && h <= StalkRadius)
+            if (t < 0.2 && _smooth[k] * scale <= StalkRadius)
             {
                 points.Add(new double2(sign * StalkRadius, t));
                 continue;
             }
 
-            var slope = (_smooth[k + 1] - _smooth[k - 1]) * scale * Samples / 2;
+            // Where on the smooth outline this sample's point sits, after its shift along the margin.
+            var at = shift[k] == 0 ? t : Along(arc, arc[k] + shift[k]);
+            var n = Math.Clamp((int)Math.Round(at * Samples), 1, Samples - 1);
+            var h = Sample(_smooth, at) * scale;
+            var slope = (_smooth[n + 1] - _smooth[n - 1]) * scale * Samples / 2;
             var norm = Math.Sqrt(1 + (slope * slope));
 
             // An inward offset past the outline's radius of curvature would fold it over at a sharp corner.
-            var bend = Math.Abs(_smooth[k + 1] - (2 * _smooth[k]) + _smooth[k - 1]) * scale * Samples * Samples;
+            var bend = Math.Abs(_smooth[n + 1] - (2 * _smooth[n]) + _smooth[n - 1]) * scale * Samples * Samples;
             var radius = bend > 0 ? norm * norm * norm / bend : double.MaxValue;
             var o = Math.Min(Math.Min(offset[k], 0.85 * h), 0.8 * radius);
-            AddUnlooped(points, new double2(sign * Math.Max(h - (o / norm), t < 0.2 ? StalkRadius : 0), t + (o * slope / norm)), first);
+            AddUnlooped(points, new double2(sign * Math.Max(h - (o / norm), at < 0.2 ? StalkRadius : 0), at + (o * slope / norm)), first);
         }
+    }
+
+    // The blade position at arc length s along one side's smooth margin.
+    private static double Along(double[] arc, double s)
+    {
+        if (s <= 0)
+        {
+            return 0;
+        }
+
+        if (s >= arc[Samples])
+        {
+            return 1;
+        }
+
+        var (low, high) = (0, Samples);
+        while (high - low > 1)
+        {
+            var mid = (low + high) / 2;
+            (low, high) = arc[mid] <= s ? (mid, high) : (low, mid);
+        }
+
+        return (low + ((s - arc[low]) / (arc[high] - arc[low]))) / Samples;
     }
 
     // Adds a margin point; where its segment crosses one of the side's recent segments, the loop between them is cut
@@ -289,23 +328,26 @@ internal sealed class LeafOutline
         return true;
     }
 
-    // The inward offset along one side's margin, from the tooth tips.
-    private void Offsets(double[] offset, ReadOnlySpan<double> tips, int veined, double lobe, double tooth, int minor, double minorDepth, Seed seed)
+    // The inward offset and the shift along one side's margin, from the tooth tips.
+    private void Offsets(bool right, ReadOnlySpan<double> tips, int veined, double lobe, double tooth, int minor, double minorDepth, Seed seed)
     {
+        var (offset, shift, arc) = right ? (_offsetRight, _shiftRight, _arcRight) : (_offsetLeft, _shiftLeft, _arcLeft);
         Array.Clear(offset);
-        if (tips.Length < 2 || (lobe <= 0 && tooth <= 0))
-        {
-            return;
-        }
+        Array.Clear(shift);
 
         // Teeth are spaced and shaped along the margin's length, not the midrib's, so they keep their shape where the
-        // margin runs at a slant, and the offset moves the margin along its normal (Side).
-        var scale = offset == _offsetRight ? RightScale : LeftScale;
-        var arc = new double[Samples + 1];
+        // margin runs at a slant (Side).
+        var scale = right ? RightScale : LeftScale;
+        arc[0] = 0;
         for (var k = 1; k <= Samples; k++)
         {
             var dh = (_smooth[k] - _smooth[k - 1]) * scale;
             arc[k] = arc[k - 1] + Math.Sqrt((1.0 / Samples / Samples) + (dh * dh));
+        }
+
+        if (tips.Length < 2 || (lobe <= 0 && tooth <= 0))
+        {
+            return;
         }
 
         Span<double> at = stackalloc double[tips.Length];
@@ -330,7 +372,8 @@ internal sealed class LeafOutline
                 i++;
             }
 
-            var phi = (s - at[i]) / (at[i + 1] - at[i]);
+            var interval = at[i + 1] - at[i];
+            var phi = (s - at[i]) / interval;
 
             // The first interval grows in from the entire base, so the teeth do not start with a step; each interval's
             // depth varies a little, as real teeth do.
@@ -340,48 +383,51 @@ internal sealed class LeafOutline
             var wave = DetMath.Sin(Math.PI * phi);
             var lobes = lobe * Power(wave * wave, 0.5 + (3 * lobe));
 
-            // Serrate teeth: from each tip a short steep flank into the sinus, then a long one out to the next tip;
-            // minor teeth split the interval, their tips a little inside the primaries'.
-            // The primary tooth's sinus and long flank take the first part, the minor teeth share the rest.
+            // Serrate teeth: each interval is one primary tooth, from tip i's short concave back edge into the sinus
+            // to tip i+1 along a long convex front edge. A doubly serrate margin carries minor teeth on that front
+            // edge, their tips on the primary's outline, so the tips rise to the primary's point along one envelope.
+            var (along, inward) = Serration(phi, PrimarySinus, PrimaryLean);
+            var teeth = tooth * inward;
             var minors = i + 1 < veined ? minor : 0;
-            const double primary = 0.45;
-            int j;
-            double local;
-            if (minors == 0 || phi < primary)
+            if (minors > 0 && phi > PrimarySinus)
             {
-                (j, local) = (0, minors == 0 ? phi : phi / primary);
+                var r = (phi - PrimarySinus) / (1 - PrimarySinus) * (minors + 1);
+                var m = Math.Min((int)r, minors);
+                var u = r - m;
+                var (minorAlong, minorInward) = Serration(u, MinorSinus, MinorLean);
+                teeth += minorDepth * tooth * minorInward;
+                along += (minorAlong - u) * (1 - PrimarySinus) / (minors + 1);
             }
-            else
-            {
-                var rest = (phi - primary) / (1 - primary) * minors;
-                j = 1 + Math.Min((int)rest, minors - 1);
-                local = rest - (j - 1);
-            }
-
-            var baseFrom = j == 0 ? 0 : 0.3 * tooth;
-            var baseTo = j == minors ? 0 : 0.3 * tooth;
-            var depth = j == 0 ? tooth : minorDepth * tooth;
-            var teeth = baseFrom + ((baseTo - baseFrom) * local) + (depth * Serration(local));
 
             // Smaller towards the tip and base, where the blade narrows.
             var taper = Math.Sqrt(_smooth[k] / HalfWidth);
             offset[k] = HalfWidth * taper * ramp * (lobes + teeth);
+            shift[k] = tooth > 0 ? (along - phi) * interval : 0;
         }
     }
 
-    // A serrate tooth's inward profile from one tip (0) to the next (1): 1 at the sinus. The flank from the sinus out to
-    // the next tip is the longer, so teeth lean towards the leaf's tip; both flanks are near straight, so teeth are
-    // triangles.
-    private static double Serration(double phi)
+    // Where a primary tooth's sinus sits in its interval, and how far back under its point: a negative lean
+    // undercuts, so the point overhangs the sinus and leans towards the leaf's tip. A minor tooth is the same,
+    // smaller and more hooked.
+    private const double PrimarySinus = 0.12;
+    private const double PrimaryLean = -0.05;
+    private const double MinorSinus = 0.18;
+    private const double MinorLean = -0.1;
+
+    // A serrate tooth from one point (0) to the next (1): where along it (the point at 0 and 1, the sinus at
+    // `lean`) and how far in (1 at the sinus) each step lies. The back edge drops from the point to the sinus,
+    // slightly concave; the front edge rises from the sinus to the next point, convex, and meets it at an angle, so
+    // with the undercut each point is acute and leans forward.
+    private static (double Along, double Inward) Serration(double w, double sinus, double lean)
     {
-        const double sinus = 0.12;
-        if (phi < sinus)
+        if (w < sinus)
         {
-            return phi / sinus;
+            var q = w / sinus;
+            return (lean * q, Math.Sqrt(q) * (1.5 - (0.5 * q)));
         }
 
-        var rise = (1 - phi) / (1 - sinus);
-        return rise * (1.15 - (0.15 * rise));
+        var r = (w - sinus) / (1 - sinus);
+        return (lean + ((1 - lean) * r), (1 - r) * (1 - (0.45 * r)));
     }
 
     private static double Sample(double[] table, double t)

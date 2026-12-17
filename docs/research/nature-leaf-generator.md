@@ -118,27 +118,18 @@ The targets and ranges the Recipes start from; `LeafSpecies` holds the values dr
 
 ## Reference Set
 
-In the reference library's `flora/beech` and `flora/birch`, never committed; each is CC0 or public domain as its Commons file page states. The sheet sets the generated leaves beside them.
+In the reference library's `flora/beech`, `flora/birch`, `flora/oak` and `flora/spruce`, never committed; each is CC0 or public domain as its Commons file page states, with its author in that folder's `sources.md`. The sheet sets the generated leaves beside them.
 
-| Subject | File (Commons) | Shows | Author, licence |
-| --- | --- | --- | --- |
-| Beech | Fagus sylvatica leaf - 16 June 2025.jpg | Sun leaf, holes, wavy ciliate margin | Aethonatic, CC0 |
-| Beech | 20250630 beech hedge Panewniki Katowice Fagus sylvatica leaves.jpg | Mature leaf, pleated between secondaries | Abraham, CC0 |
-| Beech | Fagus sylvatica - Leaves 26-04-2010 485.jpg | Young leaves, bud scales | Botaurus, PD |
-| Beech | 20170921Fagus sylvatica1.jpg, 20170921Fagus sylvatica2.jpg | Twig at arm's length; leaves lit through | AnRo0002, CC0 |
-| Beech | 20130617Rotbuche Schwetzinger Hardt2.jpg | Older summer leaves at about 1 m | AnRo0002, CC0 |
-| Beech | Sunlight on beech leaves in Gullmarsskogen ravine 6.jpg | Shade leaves from below, lit through | W.carter, CC0 |
-| Beech | Fagus sylvatica leaves - 16 June 2025.jpg | Twig of sun leaves | Aethonatic, CC0 |
-| Birch | Betula pendula leaves.jpg | Leaves in May | Nefronus, CC0 |
-| Birch | Yellow green birch leaves.jpg | Green and yellowing leaves, double serration | Rosendahl, PD |
-| Birch | Betula pendula - Childwall Woods & Fields 01.jpg | Young leaves and catkins | Stephen James McWilliam, CC0 |
-| Birch | Betou - borlhons.jpg | Buds opening | Jiròni B., CC0 |
-| Birch | Golden leaves on silver birch (21909231570).jpg, 20151123Betula pendula2.jpg | Autumn leaves; hanging branchlets | David Whelan; AnRo0002, CC0 |
-| Birch | Jetty under a birch.jpg | Summer foliage at a few metres | Gennady Surmach, CC0 |
+| Subject | Commons files | Shows |
+| --- | --- | --- |
+| Beech (8) | Fagus sylvatica leaf - 16 June 2025, Fagus sylvatica leaves - 16 June 2025 (Aethonatic, CC0); 20250630 beech hedge Panewniki (Abraham, CC0); Fagus sylvatica - Leaves 26-04-2010 485 (Botaurus, PD); 20170921Fagus sylvatica1 and 2, 20130617Rotbuche Schwetzinger Hardt2 (AnRo0002, CC0); Sunlight on beech leaves in Gullmarsskogen ravine 6 (W.carter, CC0) | Sun leaf with holes, pleated mature leaf, young leaves, twigs, leaves lit through, shade leaves from below, older leaves |
+| Birch (7) | Betula pendula leaves (Nefronus, CC0); Yellow green birch leaves (Rosendahl, PD); Betula pendula - Childwall Woods & Fields 01 (S. J. McWilliam, CC0); Betou - borlhons (Jiròni B., CC0); Golden leaves on silver birch (D. Whelan, CC0); 20151123Betula pendula2 (AnRo0002, CC0); Jetty under a birch (G. Surmach, CC0) | Spring, young and yellowing leaves, catkins, buds, autumn, foliage at a few metres |
+| Oak (7) | 20180703Quercus robur1 and 2, 20190826Quercus robur4, 20130622Sturmschaden Schwetzinger Hardt08, 20170104Quercus robur2 (AnRo0002, CC0); Wörrstadt - Blatt einer Stieleiche (ManuelB701, CC0); Petit chêne liège D2509 feuilles (Tangopaso, PD) | Single leaf, twigs, lower faces, acorns, browning margins, dead leaves |
+| Spruce (7) | Picea abies spring shoots (Sarah777, PD); Taevaskoda - Spruce and Spruce1 (Lauri P. Photography, PD); Picea buds opening, Norway Spruce sprouts (M. Rosendahl, PD); Fichtennadel (crop) (K. Johnson, PD); Spruce needles in the sunlight (M. Shanina, CC0) | Mature branchlets and needle density, needles close up, backlit shoots, buds and spring shoots; the last two may be other spruces |
 
-- **Read from them** [A]: birch leaves are rhombic with a broadly wedge-shaped, entire base and teeth from the widest point up, coarser than the first estimate; beech leaves are broader at the base than tip, pleated between straight secondaries, with tiny teeth on a wavy margin. The Recipes follow these.
-- **Gaps:** no lower face of either species close up, and no wild-type beech leaf lit from behind at arm's length.
-- **Numbers and targets:** the tables above; `BeechTargets` and `BirchTargets` hold N0a's length, aspect, vein pairs and teeth a side (12 to 27 for birch, [S] FNA), which `LeafGeneratorTests` and Preview's `target.*` check.
+- **Read from them** [A]: birch leaves are rhombic, the base broadly wedge-shaped and entire, the teeth pointed and leaning to the tip, larger ones at the veins' ends; beech leaves are pleated between straight secondaries, with tiny teeth on a wavy margin and a glossy upper face. The Recipes follow these.
+- **Gaps:** Commons holds no CC0 or public-domain close-up of a beech or birch lower face (oak's shows on fallen branches), and no confirmed mature Norway spruce needles close up.
+- **Numbers and targets:** the tables above; `LeafSpecies`' `*Targets` hold N0a's length, aspect, vein pairs and teeth a side (12 to 27 for birch, [S] FNA), which `LeafGeneratorTests` and Preview's `target.*` check.
 
 ## Sources
 
