@@ -1,4 +1,7 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Brutal.SdlApi;
+using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
@@ -14,6 +17,9 @@ namespace CaelithasEngine.Rendering.Tests.Swapchains;
 public sealed class PresentTests
 {
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(16);
+
+    // The real queue wait, for the fake submit below.
+    private static VkQueueWaitIdle s_waitIdle;
 
     [Fact]
     public void Frames_render_the_graph_without_validation_errors_or_allocations_and_time_every_pass()
@@ -99,6 +105,68 @@ public sealed class PresentTests
         Assert.Equal(presented + 1, renderer.FramesPresented);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
+
+    // Issue #142: the Frame whose submit lost the device left its fence reset but never submitted, and dispose waited
+    // for it without a bound, so the crashed run hung with its window on screen. A Frame that fails before its submit
+    // for any other reason must not look like a lost device either.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failed_Frame_throws_and_disposing_returns(bool lost)
+    {
+        var title = $"{nameof(A_failed_Frame_throws_and_disposing_returns)}({lost})";
+        using var cache = new TemporaryFolder();
+
+        // The whole host lives on one thread, which SDL's windows need, and the test bounds it: before the fix the
+        // dispose never returned.
+        var run = Task.Factory.StartNew(
+            () =>
+            {
+                var host = Start(title, cache);
+                var renderer = host.Game.Rendering;
+                host.RunFrame(Step);
+                Assert.Equal(1, renderer.FramesPresented);
+
+                // The GPU edge: from now on every submit loses the device, after the work already queued finished, and
+                // submits nothing, so the Frame's fence is never signalled. Or every recording runs out of memory.
+                ref var table = ref renderer.Gpu.Device.PInvoke;
+                s_waitIdle = table.vkQueueWaitIdle;
+                unsafe
+                {
+                    if (lost)
+                    {
+                        table.vkQueueSubmit2 = new VkQueueSubmit2(&LoseDevice);
+                    }
+                    else
+                    {
+                        table.vkEndCommandBuffer = new VkEndCommandBuffer(&RunOutOfMemory);
+                    }
+                }
+
+                var failed = Assert.Throws<InvalidOperationException>(() => host.RunFrame(Step));
+                Assert.Contains(lost ? "ErrorDeviceLost" : "ErrorOutOfDeviceMemory", failed.Message, StringComparison.Ordinal);
+                Assert.Equal(lost, renderer.Gpu.IsLost);
+                host.Dispose();
+                Assert.Equal(lost, renderer.Gpu.IsLost);
+            },
+            TestContext.Current.CancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        var first = await Task.WhenAny(run, Task.Delay(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken));
+        Assert.True(first == run, "Disposing the app hung after the device was lost.");
+        await run;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe VkResult LoseDevice(VkQueue queue, int count, VkSubmitInfo2* submits, VkFence fence)
+    {
+        s_waitIdle.Invoke(queue);
+        return VkResult.ErrorDeviceLost;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static VkResult RunOutOfMemory(VkCommandBuffer commands) => VkResult.ErrorOutOfDeviceMemory;
 
     private static TestHost Start(string title, TemporaryFolder cache, InMemorySettingsStore? store = null) => TestHost.Start(builder =>
     {

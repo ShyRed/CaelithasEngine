@@ -181,7 +181,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
             return false;
         }
 
-        _device.WaitIdle();
+        _gpu.WaitIdle();
         Destroy();
         Create(size);
         return true;

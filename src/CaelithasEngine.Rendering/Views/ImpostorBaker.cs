@@ -340,7 +340,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
 
         _disposed = true;
-        _device.PInvoke.vkDeviceWaitIdle.Invoke(_device.Handle);
+        _gpu.WaitIdle();
         foreach (var mesh in _pending)
         {
             mesh.Impostor!.Work?.Wait();

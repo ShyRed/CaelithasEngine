@@ -49,11 +49,15 @@ public sealed unsafe partial class GpuDevice : IDisposable
 {
     private const string ValidationLayer = "VK_LAYER_KHRONOS_validation";
 
+    // How long teardown waits for the GPU to finish: longer than Windows' 2 s TDR delay, which loses a hung device.
+    private const long TeardownWaitNanoseconds = 5_000_000_000;
+
     private readonly ILogger _logger;
     private readonly ValidationLog? _validation;
     private readonly VkDebugUtilsMessengerEXT _messenger;
     private readonly int _deviceLocalHeaps;
     private (IWindow Window, VkSurfaceKHR Surface)? _firstSurface;
+    private volatile bool _lost;
     private bool _disposed;
 
     private GpuDevice(
@@ -120,6 +124,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     /// <summary>How many errors the validation layer reported, synchronization hazards included.</summary>
     public int ValidationErrorCount => _validation?.Errors ?? 0;
+
+    /// <summary>Whether the device is lost: a submit, present, acquire or wait returned <c>VK_ERROR_DEVICE_LOST</c>, or the GPU never finished a Frame while it was disposed.</summary>
+    /// <remarks>
+    /// Nothing signals on a lost device, and some drivers never return from an unbounded wait on one, so every later
+    /// wait is skipped: the next Frame throws, and disposing destroys the objects without waiting for the GPU.
+    /// </remarks>
+    public bool IsLost => _lost;
 
     internal Instance Instance { get; }
 
@@ -356,7 +367,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return new Swapchain(this, window, surface, mode, _logger);
     }
 
-    /// <summary>Waits for the GPU, then destroys the allocator, the device and the instance.</summary>
+    /// <summary>Waits for the GPU, unless the device is lost, then destroys the allocator, the device and the instance.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -365,7 +376,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
 
         _disposed = true;
-        Device.WaitIdle();
+        WaitIdle();
         if (_firstSurface is { } first)
         {
             Instance.DestroySurfaceKHR(first.Surface, null);
@@ -385,6 +396,93 @@ public sealed unsafe partial class GpuDevice : IDisposable
         if (result != VkResult.Success)
         {
             throw new InvalidOperationException($"{call} failed with {result}.");
+        }
+    }
+
+    // Check for a call that can lose the device: a lost device is recorded first, so later waits skip.
+    internal void CheckDevice(VkResult result, string call)
+    {
+        if (result == VkResult.ErrorDeviceLost)
+        {
+            MarkLost(call);
+            throw new InvalidOperationException($"{call} failed with {result}: the GPU device {Info.Name} was lost.");
+        }
+
+        Check(result, call);
+    }
+
+    // Records the loss once, from whichever call saw it first.
+    internal void MarkLost(string call)
+    {
+        if (!_lost)
+        {
+            _lost = true;
+            LogLost(_logger, Info.Name, call);
+        }
+    }
+
+    // A lost device runs no Frame: the run ends with this instead of waiting for a GPU that never answers.
+    internal void ThrowIfLost()
+    {
+        if (_lost)
+        {
+            throw new InvalidOperationException($"The GPU device {Info.Name} was lost; no Frame can run on it.");
+        }
+    }
+
+    // vkDeviceWaitIdle, unless the device is lost: a lost device ends the wait instead of failing the caller, which is
+    // mostly a Dispose. The next submit or Frame then throws.
+    internal void WaitIdle()
+    {
+        if (_lost)
+        {
+            return;
+        }
+
+        var result = Device.PInvoke.vkDeviceWaitIdle.Invoke(Device.Handle);
+        if (result == VkResult.ErrorDeviceLost)
+        {
+            MarkLost("vkDeviceWaitIdle");
+            return;
+        }
+
+        Check(result, "vkDeviceWaitIdle");
+    }
+
+    // Waits for every fence; false, without waiting, once the device is lost. A wait that returns DEVICE_LOST marks the
+    // device lost. A bounded wait, for teardown, gives up after TeardownWaitNanoseconds: a GPU that has not finished by
+    // then is hung, and is marked lost too, so the rest of the teardown destroys without waiting for it.
+    internal bool WaitForFences(ReadOnlySpan<VkFence> fences, bool bounded, string call)
+    {
+        if (_lost)
+        {
+            return false;
+        }
+
+        if (fences.IsEmpty)
+        {
+            return true;
+        }
+
+        VkResult result;
+        fixed (VkFence* first = fences)
+        {
+            result = Device.PInvoke.vkWaitForFences.Invoke(Device.Handle, fences.Length, first, true, bounded ? unchecked((nint)TeardownWaitNanoseconds) : -1);
+        }
+
+        switch (result)
+        {
+            case VkResult.Success:
+                return true;
+            case VkResult.ErrorDeviceLost:
+                MarkLost(call);
+                return false;
+            case VkResult.Timeout when bounded:
+                MarkLost($"{call}, which timed out after {TeardownWaitNanoseconds / 1_000_000_000} s");
+                return false;
+            default:
+                Check(result, call);
+                return true;
         }
     }
 
@@ -532,6 +630,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Validation was asked for, but the Khronos validation layer is not installed; running without it")]
     private static partial void LogNoValidationLayer(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "The GPU device {Device} was lost at {Call}; the run ends, and teardown no longer waits for the GPU")]
+    private static partial void LogLost(ILogger logger, string device, string call);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The validation layer reported {Count} errors in this run")]
     private static partial void LogValidationTotal(ILogger logger, int count);
