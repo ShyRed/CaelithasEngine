@@ -80,6 +80,14 @@ public sealed record RenderingOptions
     /// <summary>Whether to run under the Vulkan validation layer, with synchronization validation. <c>--validation</c> on the command line turns it on too.</summary>
     public bool Validation { get; init; }
 
+    /// <summary>Part of the name of the GPU this run must render with, ignoring case, such as <c>"Radeon"</c>; empty (the default) for <see cref="RenderingSettings.Device"/>'s choice.</summary>
+    /// <remarks>
+    /// Unlike that setting, which falls back to the best GPU, start fails, naming every device, when no acceptable device
+    /// matches, so a measuring run never lands on another GPU unnoticed. <c>--device Radeon</c> on the command line sets
+    /// it and wins over a value set in code.
+    /// </remarks>
+    public string RequiredDevice { get; init; } = "";
+
     /// <summary>
     /// Why this app shows no BRUTAL splash although it renders, such as <c>"Engine test, not distributed"</c>; null
     /// (the default) to require a <see cref="BrutalSplashFeature"/>, which <c>UseImGui()</c> is.
@@ -122,7 +130,7 @@ public abstract class BrutalSplashFeature : Feature;
 /// <c>--expect-resident name</c> (loads a <c>.mesh</c> or <c>.ktx2</c> Asset, wants it at full detail, and is done once
 /// it is resident on the GPU; fails if it fails to stream). Game code reaches the
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
-/// acceptable GPU.
+/// acceptable GPU, or with no acceptable GPU that <c>--device name</c> names (<see cref="RenderingOptions.RequiredDevice"/>).
 /// </remarks>
 /// <param name="options">The main window and validation, or <see langword="null"/> for the defaults.</param>
 public sealed class RenderingFeature(RenderingOptions? options) : Feature
@@ -157,6 +165,26 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
         if (!chosen.Validation && game.Args.Contains("--validation"))
         {
             chosen = chosen with { Validation = true };
+        }
+
+        var device = -1;
+        for (var i = 0; i < game.Args.Count; i++)
+        {
+            if (game.Args[i] != "--device")
+            {
+                continue;
+            }
+
+            var value = i + 1 < game.Args.Count ? game.Args[i + 1] : "";
+            if (device >= 0 || string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    device >= 0 ? "--device is given twice: name one GPU." : $"--device needs part of a GPU's name, such as --device Radeon, not '{value}'.",
+                    nameof(game));
+            }
+
+            device = i;
+            chosen = chosen with { RequiredDevice = value };
         }
 
         var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"), game.Time);

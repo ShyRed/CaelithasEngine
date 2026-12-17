@@ -28,15 +28,18 @@ public sealed class DeviceChoiceTests
     }
 
     [Theory]
-    [InlineData("discrete beats integrated and CPU", "RTX|Integrated|Lavapipe", "", "RTX")]
-    [InlineData("more memory wins within a kind", "Small|RTX", "", "RTX")]
-    [InlineData("integrated beats CPU", "Lavapipe|Integrated", "", "Integrated")]
-    [InlineData("lavapipe when it is the only device", "Lavapipe", "", "Lavapipe")]
-    [InlineData("rejected devices never win", "BrokenRTX|Lavapipe", "", "Lavapipe")]
-    [InlineData("the player's choice wins, by part of its name", "RTX|Lavapipe", "llvmpipe", "Lavapipe")]
-    [InlineData("a choice that is rejected is ignored", "BrokenRTX|Small", "rtx", "Small")]
-    [InlineData("a choice that matches nothing is ignored", "Small|RTX", "Radeon", "RTX")]
-    public void The_best_acceptable_device_is_chosen(string why, string devices, string preferred, string expected)
+    [InlineData("discrete beats integrated and CPU", "RTX|Integrated|Lavapipe", "", false, "RTX")]
+    [InlineData("more memory wins within a kind", "Small|RTX", "", false, "RTX")]
+    [InlineData("integrated beats CPU", "Lavapipe|Integrated", "", false, "Integrated")]
+    [InlineData("lavapipe when it is the only device", "Lavapipe", "", false, "Lavapipe")]
+    [InlineData("rejected devices never win", "BrokenRTX|Lavapipe", "", false, "Lavapipe")]
+    [InlineData("the player's choice wins, by part of its name", "RTX|Lavapipe", "llvmpipe", false, "Lavapipe")]
+    [InlineData("a choice that is rejected is ignored", "BrokenRTX|Small", "rtx", false, "Small")]
+    [InlineData("a choice that matches nothing is ignored", "Small|RTX", "Radeon", false, "RTX")]
+    [InlineData("a required device wins over a better one", "RTX|Integrated", "integrated", true, "Integrated")]
+    [InlineData("a required device that matches nothing chooses none", "Small|RTX", "Radeon", true, "")]
+    [InlineData("a required device that is rejected chooses none", "BrokenRTX|Small", "rtx", true, "")]
+    public void The_best_acceptable_device_is_chosen(string why, string devices, string preferred, bool required, string expected)
     {
         var known = new Dictionary<string, DeviceInfo>
         {
@@ -49,10 +52,10 @@ public sealed class DeviceChoiceTests
         var names = devices.Split('|');
         var list = Array.ConvertAll(names, name => known[name]);
 
-        var chosen = DeviceChoice.Choose(list, preferred);
+        var chosen = required ? DeviceChoice.Find(list, preferred) : DeviceChoice.Choose(list, preferred);
 
-        Assert.True(chosen >= 0, why);
-        Assert.Equal(expected, names[chosen]);
+        var name = chosen < 0 ? "" : names[chosen];
+        Assert.True(name == expected, $"{why}: chose '{name}', not '{expected}'.");
     }
 
     private static DeviceInfo Device(string name, DeviceKind kind, int gib) => new(
