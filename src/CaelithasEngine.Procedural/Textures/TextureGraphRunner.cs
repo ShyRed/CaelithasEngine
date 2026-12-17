@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Noise;
+using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -31,6 +32,7 @@ internal sealed class TextureGraphRunner : IDisposable
     private readonly float[]?[] _tiles;
     private readonly LeafBundle?[] _leaves;
     private readonly BarkBundle?[] _barks;
+    private readonly TwigBundle?[] _twigs;
 
     private TextureGraphRunner(TextureGraph graph, int size, Seed seed, int originX, int originY)
     {
@@ -42,6 +44,7 @@ internal sealed class TextureGraphRunner : IDisposable
         _tiles = new float[]?[graph.NodeCount];
         _leaves = new LeafBundle?[graph.Leaves.Length];
         _barks = new BarkBundle?[graph.Barks.Length];
+        _twigs = new TwigBundle?[graph.Twigs.Length];
     }
 
     /// <summary>Runs every node; the output nodes' tiles stay until <see cref="Dispose"/>.</summary>
@@ -154,6 +157,9 @@ internal sealed class TextureGraphRunner : IDisposable
                     break;
                 case TextureOp.Bark:
                     Bark(node, output, context);
+                    break;
+                case TextureOp.Twig:
+                    Twig(node, output, context);
                     break;
                 default:
                     HeightToAO(node, output);
@@ -343,6 +349,55 @@ internal sealed class TextureGraphRunner : IDisposable
                         break;
                     default:
                         output[to] = bark.Roughness[from];
+                        break;
+                }
+            }
+        }
+    }
+
+    // A map of a baked Leaf Cluster atlas at this run's size and Seed, once per Recipe, read with the run's origin.
+    private void Twig(in GraphNode node, Span<float> output, in GenContext context)
+    {
+        if (_size is < 64 or > 2048)
+        {
+            throw new ArgumentOutOfRangeException(nameof(node), _size, "A material that bakes twigs needs a size from 64 to 2048, such as 1024.");
+        }
+
+        var twigs = _twigs[node.I1] ??= new TwigGenerator().Generate(_graph.Twigs[node.I1] with { Seed = _seed, Size = _size }, context);
+        var channels = node.Channels;
+        var channel = (TwigChannel)node.I0;
+        for (var y = 0; y < _size; y++)
+        {
+            var row = WrapIndex(y + _originY) * _size;
+            for (var x = 0; x < _size; x++)
+            {
+                var from = row + WrapIndex(x + _originX);
+                var to = ((y * _size) + x) * channels;
+                switch (channel)
+                {
+                    case TwigChannel.Albedo:
+                        output[to] = twigs.Albedo[from * 4];
+                        output[to + 1] = twigs.Albedo[(from * 4) + 1];
+                        output[to + 2] = twigs.Albedo[(from * 4) + 2];
+                        break;
+                    case TwigChannel.Coverage:
+                        output[to] = twigs.Albedo[(from * 4) + 3];
+                        break;
+                    case TwigChannel.Height:
+                        output[to] = twigs.Height[from];
+                        break;
+                    case TwigChannel.Occlusion:
+                        output[to] = twigs.Occlusion[from];
+                        break;
+                    case TwigChannel.Normal:
+                        var nx = twigs.Normal[from * 2];
+                        var ny = twigs.Normal[(from * 2) + 1];
+                        output[to] = nx;
+                        output[to + 1] = ny;
+                        output[to + 2] = (float)Math.Sqrt(Math.Max(0, 1 - ((nx * nx) + (ny * ny))));
+                        break;
+                    default:
+                        output[to] = twigs.Roughness[from];
                         break;
                 }
             }

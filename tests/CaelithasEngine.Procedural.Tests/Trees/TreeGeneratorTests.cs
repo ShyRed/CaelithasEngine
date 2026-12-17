@@ -395,11 +395,14 @@ public sealed class TreeGeneratorTests
     // Leaf cards sized for Leaf Clusters need an atlas that draws them, and single-leaf cards one that does not, so a
     // tree never shows one leaf on a half-metre card or a whole twig on a leaf-sized one.
     [Theory]
-    [InlineData(0.5f, MaterialTemplate.Leaf, "leaf-cluster atlas")]
-    [InlineData(0f, MaterialTemplate.Twig, "single-leaf atlas")]
-    public void Recipe_LeafCardsUnlikeTheirAtlas_AreRefused(float leafCluster, MaterialTemplate leaves, string rule)
+    [InlineData(0.5f, "Leaf", "leaf-cluster atlas")]
+    [InlineData(0f, "Twig", "single-leaf atlas")]
+    [InlineData(0f, "baked", "single-leaf atlas")]
+    public void Recipe_LeafCardsUnlikeTheirAtlas_AreRefused(float leafCluster, string leaves, string rule)
     {
-        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = MaterialRecipe.From(leaves, Seed.From(22), 256) };
+        var atlas = leaves == "baked" ? TwigMaterials.Atlas(TwigSpecies.Broadleaf(Seed.From(22)) with { Size = 64 })
+            : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(leaves), Seed.From(22), 256);
+        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = atlas };
 
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 

@@ -1,5 +1,6 @@
 using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
+using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -15,6 +16,7 @@ public sealed class TextureGraphBuilder
     private readonly List<ColourStop> _stops = [];
     private readonly List<LeafRecipe> _leaves = [];
     private readonly List<BarkRecipe> _barks = [];
+    private readonly List<TwigRecipe> _twigs = [];
 
     /// <summary>The same value everywhere.</summary>
     public TextureNode Constant(double value) => Add(new GraphNode(TextureOp.Constant, 1, -1, -1, -1, 0, 0, 0, Finite(value, nameof(value)), 0, 0, 0, 0, 0));
@@ -285,6 +287,34 @@ public sealed class TextureGraphBuilder
         return Add(new GraphNode(TextureOp.Bark, channels, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
     }
 
+    /// <summary>
+    /// One map of a <see cref="TwigGenerator"/> Leaf Cluster atlas of <paramref name="twigs"/>, baked at the graph's size
+    /// with its Seed, once per Recipe and run. A graph with one is a leaf-cluster atlas, which a tree's cards take.
+    /// </summary>
+    /// <param name="twigs">The species; its Seed, size and targets are ignored.</param>
+    /// <param name="channel">Which map.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The twigs' Recipe is out of range, or the channel is not a
+    /// <see cref="TwigChannel"/>. Running the graph at a size that is not a power of two from 64 to 2048 throws too.</exception>
+    public TextureNode Twigs(in TwigRecipe twigs, TwigChannel channel)
+    {
+        if (!Enum.IsDefined(channel))
+        {
+            throw new ArgumentOutOfRangeException(nameof(channel), channel, "Pick a TwigChannel: Albedo, Coverage, Height, Normal, Roughness or Occlusion.");
+        }
+
+        var shape = twigs with { Seed = default, Size = 64, Targets = default, Leaves = twigs.Leaves with { Seed = default, Size = 64, Cells = 4, Targets = default } };
+        TwigGenerator.Check(shape);
+        var index = _twigs.IndexOf(shape);
+        if (index < 0)
+        {
+            index = _twigs.Count;
+            _twigs.Add(shape);
+        }
+
+        var channels = channel is TwigChannel.Albedo or TwigChannel.Normal ? 3 : 1;
+        return Add(new GraphNode(TextureOp.Twig, channels, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
+    }
+
     /// <summary>The graph, with the nodes that become the material's maps.</summary>
     /// <exception cref="ArgumentException">An output is not a node of this builder or has the wrong channel count.</exception>
     public TextureGraph Build(MaterialChannels outputs)
@@ -300,7 +330,7 @@ public sealed class TextureGraphBuilder
             Grey(alpha, "Alpha");
         }
 
-        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], [.. _barks], outputs);
+        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], [.. _barks], [.. _twigs], outputs);
     }
 
     private static void CheckCells(int cells)

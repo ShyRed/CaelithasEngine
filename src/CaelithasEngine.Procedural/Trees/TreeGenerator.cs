@@ -131,7 +131,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
             throw new ArgumentOutOfRangeException(
                 nameof(recipe),
                 recipe.LeafCluster > 0
-                    ? "A tree with a TreeRecipe.LeafCluster card side needs a leaf-cluster atlas for its Leaves, such as MaterialTemplate.Twig or MaterialTemplate.Needles."
+                    ? "A tree with a TreeRecipe.LeafCluster card side needs a leaf-cluster atlas for its Leaves, such as MaterialTemplate.Twig, MaterialTemplate.Needles or TwigMaterials.Atlas."
                     : "A tree with single-leaf cards (TreeRecipe.LeafCluster 0) needs a single-leaf atlas for its Leaves, such as MaterialTemplate.Leaf.");
         }
 

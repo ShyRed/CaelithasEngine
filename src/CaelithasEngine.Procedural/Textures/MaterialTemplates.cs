@@ -1,5 +1,6 @@
 using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
+using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -36,6 +37,16 @@ internal static class MaterialTemplates
         return g.Build(new MaterialChannels(
             g.Leaves(leaves, LeafChannel.Albedo), g.Leaves(leaves, LeafChannel.Normal), height, g.Leaves(leaves, LeafChannel.Roughness),
             g.HeightToAO(height, 0.01, 0.005), g.Constant(0), g.Leaves(leaves, LeafChannel.Coverage)));
+    }
+
+    // A Twig Generator's baked Leaf Cluster atlas as a material: its front, coverage, relief, roughness and the occlusion
+    // where its leaves overlap. Thickness and transmittance stay in the TwigBundle, for a shader that reads them.
+    public static TextureGraph Twigs(in TwigRecipe twigs)
+    {
+        var g = new TextureGraphBuilder();
+        return g.Build(new MaterialChannels(
+            g.Twigs(twigs, TwigChannel.Albedo), g.Twigs(twigs, TwigChannel.Normal), g.Twigs(twigs, TwigChannel.Height), g.Twigs(twigs, TwigChannel.Roughness),
+            g.Twigs(twigs, TwigChannel.Occlusion), g.Constant(0), g.Twigs(twigs, TwigChannel.Coverage)));
     }
 
     // A Bark Generator tile as a material: albedo, relief and roughness, with occlusion from the relief at its true

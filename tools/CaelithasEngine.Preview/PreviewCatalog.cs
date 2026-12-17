@@ -22,5 +22,6 @@ internal static class PreviewCatalog
         new StandInRockPreview(),
         new TerrainPreview(),
         new TreePreview(),
+        new TwigPreview(),
     ];
 }
