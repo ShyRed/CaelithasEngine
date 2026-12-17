@@ -1,4 +1,5 @@
 using System.Numerics;
+using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Physics;
 
@@ -17,6 +18,7 @@ namespace CaelithasEngine.Physics;
 ///     capsules: [new CapsuleCollider(Vector3.Zero, new Vector3(0, 6, 0), 0.35f)]);
 /// </code>
 /// </example>
+[GameplayOutput]
 public sealed class PhysicsDescription
 {
     /// <summary>The most points a convex hull collider may have.</summary>

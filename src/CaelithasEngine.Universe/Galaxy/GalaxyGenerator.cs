@@ -29,6 +29,7 @@ public readonly record struct SectorRecipe(GalaxyRecipe Galaxy, long3 Sector) : 
 }
 
 /// <summary>Every star in one Sector of a Galaxy.</summary>
+[GameplayOutput]
 public sealed class GalaxySector
 {
     private readonly GalaxyStar[] _stars;

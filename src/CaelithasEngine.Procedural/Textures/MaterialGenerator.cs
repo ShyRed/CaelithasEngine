@@ -12,6 +12,7 @@ namespace CaelithasEngine.Procedural.Textures;
 /// <param name="OcclusionRoughnessMetallic">Ambient occlusion, roughness and metalness, 0 to 1, 3 floats per texel, in
 /// glTF's ORM order.</param>
 /// <param name="HasAlpha">Whether the albedo's alpha is coverage for an alpha-tested cut-out.</param>
+[VisualOutput]
 public sealed record MaterialBundle(int Size, float[] Albedo, float[] Normal, float[] Height, float[] OcclusionRoughnessMetallic, bool HasAlpha);
 
 /// <summary>

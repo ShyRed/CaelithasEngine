@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -42,6 +43,7 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// isometry of the lattice, so one turn and offset hold for a whole slot.
 /// </para>
 /// </remarks>
+[VisualOutput]
 public sealed class ScatterGpuInput
 {
     /// <summary>Words in the header.</summary>

@@ -19,6 +19,7 @@ public sealed record CompressedTexture(Ktx2Format Format, int Width, int Height,
 /// <param name="Normal">BC5 unorm: the normal's X and Y.</param>
 /// <param name="Height">BC5 unorm: height in R, G zero.</param>
 /// <param name="OcclusionRoughnessMetallic">BC7 unorm: occlusion, roughness and metalness in R, G and B.</param>
+[VisualOutput]
 public sealed record MaterialTextures(int Size, CompressedTexture Albedo, CompressedTexture Normal, CompressedTexture Height, CompressedTexture OcclusionRoughnessMetallic)
 {
     /// <summary>Stores these in the Asset Cache, for <see cref="GenerationScheduler.Add{TRecipe, TOutput}"/>.</summary>

@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 
 namespace CaelithasEngine.Procedural.Trees;
@@ -36,6 +37,7 @@ public readonly record struct TreeLimb(int FirstNode, int NodeCount, int Parent,
 /// Limbs are stored parent first: a limb's <see cref="TreeLimb.Parent"/> is always a smaller index, and limb 0 is the
 /// trunk. The roots come last. Each limb's nodes are contiguous.
 /// </remarks>
+[GameplayOutput]
 public sealed class TreeSkeleton
 {
     private readonly TreeNode[] _nodes;
