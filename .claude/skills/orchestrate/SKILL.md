@@ -1,0 +1,55 @@
+---
+name: orchestrate
+description: Run a milestone or phase as orchestrator, with one session per slice, briefs, GPU slots, reviews and merges. Use when asked to orchestrate, or to implement a milestone or phase through sessions.
+---
+
+# Orchestrate
+
+You run the work and the sessions do it. Each slice is one session that ends in one pull request, which you review and merge. Keep your own context for decisions, status and the maintainer, and delegate the reading and building.
+
+## Start
+
+1. Read the plan in `docs/plans/` (`docs/design/roadmap.md` names it) and its session briefs. When a phase has a "how each session runs" doc, such as `nature-foundation-sessions.md`, that doc owns the slice loop. This skill covers your side of it.
+2. Pick the first wave from the plan's start order, within its concurrency limit: four sessions at most, and one measuring (**M**) session per GPU queue. This step is done when every session in the wave has a brief.
+3. Keep a **tracker** in your scratchpad with one dated line per decision, start, merge and slot hand-out. Re-read it after every context summary.
+
+The app starts sessions only on the maintainer's own turn. On a turn that a session's note or a background task started, propose the session as a card instead.
+
+## Brief
+
+A brief points at the plan section rather than retyping it. It adds only what the plan cannot know:
+
+- **The slice and its plan section,** including the section's "Research first" and "Done when".
+- **Rules newer than the plan:** CI changes, conventions, and the maintainer's decisions, each with its date.
+- **Reference Set:** for a Generator or look slice, the Reference Set step (`docs/research/README.md`) and the reference library. `CLAUDE.local.md` names the library's folder.
+- **GPU class and the slot rule:** the session asks you before any run on the desktop GPU and tells you when it is done.
+- **Approval artefacts** come to you, and you take them to the maintainer.
+- **The end:** Conventional Commits, push, a pull request with the repo's footer, and a report of its number. You merge.
+- **Privacy wording** (below).
+
+The background states the goal, the decisions so far and how the slice fits, written for someone who has seen nothing.
+
+## Run
+
+- **Slots.** One M session holds the desktop GPU at a time. A capture (**C**) session takes it briefly between M runs. A build or test run waits while an M run or an integrated-GPU run is going, because the integrated GPU shares the CPU. The laptop queue runs independently.
+- **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
+- **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
+- **Blocking decisions land first.** When the maintainer changes what blocks merges, open the minimal pull request yourself within the hour. The full rework follows in its own session.
+- **Workarounds are a signal.** When a test needs a longer timeout or a cache trick to fit CI, first ask whether it belongs in CI at all.
+- **One decision at a time.** Take findings, sheets and choices to the maintainer one decision at a time, each with your recommendation.
+
+## Merge
+
+The **gate** is the required checks plus a review. Long optional runs, such as the nightly or captures, never hold a merge. The nightly is a safety net: whatever it breaks is fixed or reverted the next morning.
+
+1. **Review** every code pull request adversarially at Opus level. Either give a background agent the pull request and the repo's invariants, or accept the session's own reported Opus review. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
+2. **Check** that `gh pr checks <n>` is green on the final head, watching in the background. Diagnose a red check, and rerun it once if the cause is infrastructure. Take any merge over a red check to the maintainer.
+3. **Approve:** a look slice needs the maintainer's approval, quoted in the pull request.
+4. **Merge:**
+   - a clean change: `gh pr merge <n> --merge`;
+   - a breaking or messy one: `--squash` with a `!` subject and a `BREAKING CHANGE:` footer.
+5. **Report** to sessions and the maintainer only what the command confirmed.
+
+## Privacy
+
+The repository is public. Name machines only as the plan does, such as "a laptop RTX 3070 (115 W)" or "an AMD integrated GPU (RDNA)". Keep private projects, paths, hostnames and the maintainer's details out of briefs, pull requests and commits. Facts specific to a machine live in `CLAUDE.local.md`.
