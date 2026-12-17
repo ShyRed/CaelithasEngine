@@ -95,21 +95,21 @@ public sealed class SurfaceScatter
 
     /// <summary>
     /// The same Scatter with a margin: <see cref="Place"/> also writes the CPU layers' instances of the Nodes around,
-    /// at least every one within <paramref name="metres"/> of the Node's edges, such as the trees whose crowns shade a
+    /// every one within <paramref name="margin"/> metres of the Node's edges, such as the trees whose crowns shade a
     /// Grass Field. The Node's own instances do not change.
     /// </summary>
-    /// <param name="metres">From 0, up to about a Node's side less each layer's spacing.</param>
+    /// <param name="margin">Metres, from 0 up to about a Node's side less each layer's spacing.</param>
     /// <returns>A new Scatter; buffers made for this one do not fit it.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="metres"/> is negative or not finite, or its
-    /// cells and a layer's clearance halo do not fit in the Nodes around.</exception>
-    public SurfaceScatter WithMargin(double metres)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="margin"/> is negative or not finite, or its cells
+    /// do not fit in the Nodes around; or with a layer's clearance halo they do not (named <c>recipe</c>).</exception>
+    public SurfaceScatter WithMargin(double margin)
     {
-        if (!(metres >= 0 && double.IsFinite(metres)))
+        if (!(margin >= 0 && double.IsFinite(margin)))
         {
-            throw new ArgumentOutOfRangeException(nameof(metres), metres, "Expected a finite margin from 0 m.");
+            throw new ArgumentOutOfRangeException(nameof(margin), margin, "Expected a finite margin from 0 m.");
         }
 
-        return ScatterGenerator.Plan(Recipe, metres);
+        return ScatterGenerator.Plan(Recipe, margin);
     }
 
     /// <summary>Cells along a Node's side in one layer's lattice; one candidate each.</summary>
@@ -617,8 +617,8 @@ public sealed class SurfaceScatter
     /// </summary>
     /// <remarks>
     /// Where a cube corner leaves a diagonal slot empty, the two Nodes beside it meet across a face edge the window
-    /// cannot show, so a candidate there may miss a neighbour that would thin or clear it. Halo cells within the halo
-    /// and the corner square of that gap are left out: <see cref="ScatterChunk.Around"/> may then miss an instance
+    /// cannot show, so a candidate there may miss a neighbour that would thin or clear it. Halo cells within
+    /// <see cref="LayerPlan.Gap"/> of that edge are left out: <see cref="ScatterChunk.Around"/> may then miss an instance
     /// near a cube corner, but never holds one its own Node does not place.
     /// </remarks>
     private static void EmitAround(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, ScatterChunk output)
@@ -629,7 +629,7 @@ public sealed class SurfaceScatter
         var lo = plan.Origin - plan.Halo;
         var hi = plan.Origin + cells + plan.Halo;
         const ulong Mask = (1UL << 29) - 1;
-        var band = plan.Halo + plan.Corner;
+        var band = plan.Gap;
         for (var wy = lo; wy < hi; wy++)
         {
             var inside = wy >= plan.Origin && wy < plan.Origin + cells;
@@ -788,6 +788,10 @@ public sealed class SurfaceScatter
 
         /// <summary>Cells along each side of a cube corner's square where only the owning face keeps candidates.</summary>
         public int Corner { get; }
+
+        /// <summary>Cells from the face edge a cube corner hides from a Node's window within which a halo cell's
+        /// spacing or clearance may be decided without its neighbours across that edge.</summary>
+        public int Gap { get; init; }
 
         public float MinAltitude { get; }
 

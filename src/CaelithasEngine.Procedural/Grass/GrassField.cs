@@ -74,7 +74,7 @@ public readonly struct GrassFieldTexel
 /// Texel <c>(i, j)</c> lies at the chunk's lattice point <c>(i, j) / </c><see cref="TexelsPerQuad"/>, on its
 /// triangles, row by row along <c>j</c>, so the texels on an edge sit on the same ground points as the neighbouring
 /// field's. It is Visual Output (ADR 0029): <see cref="SurfaceGrass.Build"/> writes it from Gameplay Output alone.
-/// About 1.6 MB with its working space.
+/// About 1.9 MB with its working space.
 /// </remarks>
 [VisualOutput]
 public sealed class GrassField
@@ -113,11 +113,14 @@ public sealed class GrassField
 
     // Working space, owned by the thread that builds into this field.
 
-    /// <summary>Each texel's ground point in the Node's tangent frame: metres east and north of its origin.</summary>
+    /// <summary>Each texel's ground point in the Node's frame: metres east of its origin.</summary>
     internal float[] X { get; } = new float[Side * Side];
 
     /// <summary>See <see cref="X"/>.</summary>
     internal float[] Y { get; } = new float[Side * Side];
+
+    /// <summary>See <see cref="X"/>: metres up.</summary>
+    internal float[] Z { get; } = new float[Side * Side];
 
     /// <summary>The share of daylight each texel gets under the crowns.</summary>
     internal float[] Light { get; } = new float[Side * Side];

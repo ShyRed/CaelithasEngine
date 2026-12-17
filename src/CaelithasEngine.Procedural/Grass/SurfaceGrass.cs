@@ -27,7 +27,8 @@ namespace CaelithasEngine.Procedural.Grass;
 /// Everything is read from Gameplay Output: the Surface Chunk's heights, normals and points, and the CPU Scatter's
 /// instances, the Node's own and those around it (<see cref="ScatterChunk.Around"/>), never from a View. A texel on a
 /// Node's edge sits on a ground point the neighbouring Node shares and reads the same crowns, footprints and noise, so
-/// two fields agree along their edge up to float rounding. Distances are measured in the Node's tangent plane.
+/// two fields agree along their edge up to float rounding. Distances are seen from above each instance, square to its
+/// own up, so they do not depend on the Node.
 /// Immutable: <see cref="Build"/> may run on many threads at once, each with its own field, and allocates nothing.
 /// </para>
 /// </remarks>
@@ -173,7 +174,7 @@ public sealed class SurfaceGrass
         var up = placed.Up;
         var east = placed.East;
         var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
-        Chart(centre, placed.Origin, east, north, output);
+        Chart(centre, placed.Origin, east, north, up, output);
         Across(ground, centre, output);
         Terrain(ground, centre, output);
 
@@ -184,27 +185,27 @@ public sealed class SurfaceGrass
 
         output.Light.AsSpan().Fill(1);
         output.Bare.AsSpan().Fill(1);
-        var axisX = new float3((float)east.X, (float)east.Y, (float)east.Z);
-        var axisY = new float3((float)north.X, (float)north.Y, (float)north.Z);
+        var frame = new Frame(placed.Origin, east, north, up);
         var count = Math.Min(_layers.Length, scatter.CpuLayers);
         for (var l = 0; l < count; l++)
         {
-            Splat(placed.Layer(l), _layers[l], axisX, axisY, pad, output);
-            Splat(placed.Around(l), _layers[l], axisX, axisY, pad, output);
+            Splat(placed.Layer(l), _layers[l], frame, pad, output);
+            Splat(placed.Around(l), _layers[l], frame, pad, output);
         }
 
         Combine(output);
     }
 
     /// <summary>
-    /// Writes each texel's ground point in the tangent frame and the field's texel size, from the chunk's points on its
-    /// triangles.
+    /// Writes each texel's ground point in the Node's frame (east, north, up from its origin) and the field's texel
+    /// size, from the chunk's points on its triangles.
     /// </summary>
-    private static void Chart(SurfaceChunk centre, double3 origin, double3 east, double3 north, GrassField output)
+    private static void Chart(SurfaceChunk centre, double3 origin, double3 east, double3 north, double3 up, GrassField output)
     {
         var points = centre.Points;
         Span<float> sx = output.Ground;
         Span<float> sy = output.Hollow;
+        Span<float> sz = stackalloc float[Coarse * Coarse];
         for (var j = 0; j < Coarse; j++)
         {
             for (var i = 0; i < Coarse; i++)
@@ -212,6 +213,7 @@ public sealed class SurfaceGrass
                 var p = points[SurfaceChunk.IndexOf(i, j)] - origin;
                 sx[(j * Coarse) + i] = (float)Dot(p, east);
                 sy[(j * Coarse) + i] = (float)Dot(p, north);
+                sz[(j * Coarse) + i] = (float)Dot(p, up);
             }
         }
 
@@ -231,6 +233,7 @@ public sealed class SurfaceGrass
 
         var x = output.X;
         var y = output.Y;
+        var z = output.Z;
         const float Quarter = 1f / GrassField.TexelsPerQuad;
         for (var j = 0; j < Side; j++)
         {
@@ -243,6 +246,7 @@ public sealed class SurfaceGrass
                 var a = (qj * Coarse) + qi;
                 x[(j * Side) + i] = Triangle(sx, a, tx, ty);
                 y[(j * Side) + i] = Triangle(sy, a, tx, ty);
+                z[(j * Side) + i] = Triangle(sz, a, tx, ty);
             }
         }
     }
@@ -404,7 +408,9 @@ public sealed class SurfaceGrass
     }
 
     /// <summary>Shades the light under one layer's crowns and bares its footprints.</summary>
-    private void Splat(ReadOnlySpan<ScatterInstance> instances, in GrassFieldLayer layer, float3 axisX, float3 axisY, float pad, GrassField output)
+    /// <remarks>Distances are seen from above the instance: square to its own up, the direction of its ground point, so
+    /// two Nodes measure the same distance whatever their frames.</remarks>
+    private void Splat(ReadOnlySpan<ScatterInstance> instances, in GrassFieldLayer layer, in Frame frame, float pad, GrassField output)
     {
         var shades = layer.Crown > 0 && layer.Opacity > 0;
         if (!shades && !(layer.Footprint > 0))
@@ -415,13 +421,21 @@ public sealed class SurfaceGrass
         var soft = 0.5f * Recipe.CrownSoftness;
         var x = output.X;
         var y = output.Y;
+        var z = output.Z;
         var light = output.Light;
         var bare = output.Bare;
         foreach (ref readonly var instance in instances)
         {
             var p = instance.Position;
-            var cx = (p.X * axisX.X) + (p.Y * axisX.Y) + (p.Z * axisX.Z);
-            var cy = (p.X * axisY.X) + (p.Y * axisY.Y) + (p.Z * axisY.Z);
+            var offset = new double3(p.X, p.Y, p.Z);
+            var cx = (float)Dot(offset, frame.East);
+            var cy = (float)Dot(offset, frame.North);
+            var cz = (float)Dot(offset, frame.Up);
+            var ground = frame.Origin + offset;
+            var vertical = ground * (1 / Math.Sqrt(Dot(ground, ground)));
+            var ux = (float)Dot(vertical, frame.East);
+            var uy = (float)Dot(vertical, frame.North);
+            var uz = (float)Dot(vertical, frame.Up);
             var scale = instance.Scale;
             var crown = layer.Crown * scale;
             var footprint = layer.Footprint > 0 ? (layer.Footprint * scale) + pad : 0;
@@ -441,7 +455,9 @@ public sealed class SurfaceGrass
                     var t = (j * Side) + i;
                     var dx = x[t] - cx;
                     var dy = y[t] - cy;
-                    var squared = (dx * dx) + (dy * dy);
+                    var dz = z[t] - cz;
+                    var along = (dx * ux) + (dy * uy) + (dz * uz);
+                    var squared = MathF.Max(0, (dx * dx) + (dy * dy) + (dz * dz) - (along * along));
                     if (squared >= reachSquared)
                     {
                         continue;
@@ -491,9 +507,10 @@ public sealed class SurfaceGrass
             tj = bj + (m10 * ex) + (m11 * ey);
         }
 
-        // The circle's box in texels under the local map, and two texels for the map's curvature.
-        var hi = (reach * MathF.Sqrt((m00 * m00) + (m01 * m01))) + 2;
-        var hj = (reach * MathF.Sqrt((m10 * m10) + (m11 * m11))) + 2;
+        // The circle's box in texels under the local map, a tenth more and two texels for the map's curvature, which
+        // on a small body changes the map by a few percent across a Node.
+        var hi = (1.1f * reach * MathF.Sqrt((m00 * m00) + (m01 * m01))) + 2;
+        var hj = (1.1f * reach * MathF.Sqrt((m10 * m10) + (m11 * m11))) + 2;
         i0 = (int)MathF.Max(0, MathF.Floor(ti - hi));
         i1 = (int)MathF.Min(Side - 1, MathF.Ceiling(ti + hi));
         j0 = (int)MathF.Max(0, MathF.Floor(tj - hj));
@@ -544,7 +561,10 @@ public sealed class SurfaceGrass
                 var bareHere = bare[t];
 
                 var cover = recipe.DryCover + ((1 - recipe.DryCover) * MathF.Min(1, 2 * moisture));
-                var density = groundHere * _lightCurve[(int)((sun * LightSteps) + 0.5f)] * cover * bareHere;
+                var step = sun * LightSteps;
+                var k0 = Math.Min((int)step, LightSteps - 1);
+                var curve = _lightCurve[k0] + ((_lightCurve[k0 + 1] - _lightCurve[k0]) * (step - k0));
+                var density = groundHere * curve * cover * bareHere;
 
                 // Each kind by how near the light and moisture are to its optimum, a quartic bump of its widths.
                 var total = 0f;
@@ -672,6 +692,9 @@ public sealed class SurfaceGrass
         var q2 = Distance(p2, point);
         return 2 * (((h1 - height) / q1) + ((h2 - height) / q2)) / (q1 + q2);
     }
+
+    /// <summary>A Node's tangent frame: its origin, and east, north and up there.</summary>
+    private readonly record struct Frame(double3 Origin, double3 East, double3 North, double3 Up);
 
     private static bool Same(double3 a, double3 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z;
 

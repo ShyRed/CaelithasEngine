@@ -112,7 +112,14 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         for (var i = 0; i < layers.Length && margin > 0; i++)
         {
             // The margin in cells, plus the cell an instance's point falls in.
-            halo[i] = layers[i].Gpu ? 0 : (int)Math.Ceiling(margin / (metres / cells[i])) + 1;
+            // Compared in double first: a huge margin would wrap the cast.
+            var needed = Math.Ceiling(margin / (metres / cells[i])) + 1;
+            if (!layers[i].Gpu && needed + SurfaceScatter.Reach > cells[i])
+            {
+                throw new ArgumentOutOfRangeException(nameof(margin), margin, $"Layer '{layers[i].Name}': a margin of {margin} m needs {needed} cells around a Node of {cells[i]}; keep the margin below about a Node's side.");
+            }
+
+            halo[i] = layers[i].Gpu ? 0 : (int)needed;
         }
 
         for (var i = layers.Length - 2; i >= 0; i--)
@@ -129,6 +136,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         }
 
         var plans = new SurfaceScatter.LayerPlan[layers.Length];
+        var gap = new double[layers.Length];
         var cpuLayers = 0;
         for (var i = 0; i < layers.Length; i++)
         {
@@ -147,7 +155,18 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
 
             var corner = SurfaceScatter.Reach + 1 + (int)Math.Ceiling(clearance / (metres / cells[i]));
             var slope = layer.MaxSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MaxSlope * (Math.PI / 180));
-            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope);
+            // How far from a cube corner's hidden face edge a halo cell may be decided wrongly: its own corner square,
+            // or the clearance from an earlier layer's such cell, whichever reaches further.
+            gap[i] = corner * (metres / cells[i]);
+            for (var e = 0; e < i && layer.Clearance > 0; e++)
+            {
+                gap[i] = Math.Max(gap[i], gap[e] + layer.Clearance);
+            }
+
+            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope)
+            {
+                Gap = (int)Math.Ceiling(gap[i] / (metres / cells[i])) + 1,
+            };
             cpuLayers += layer.Gpu ? 0 : 1;
         }
 

@@ -16,7 +16,14 @@ public sealed class GrassFieldTests
         new TerrainRecipe { Seed = Seed.From(5), Radius = 200_000, BaseHeight = 400, ContinentWavelength = 200_000, DetailWavelength = 3_000, DetailHeight = 200, DetailOctaves = 8 },
         new GenContext(new GenScratch(0)));
 
-    public static TheoryData<string> Patches => ["interior", "edge", "corner"];
+    // A body of 2 km: level 5, 98 m Nodes whose lattice bends a few percent across one, where frames differ most.
+    private static readonly TerrainSurface Small = new TerrainGenerator().Generate(
+        new TerrainRecipe { Seed = Seed.From(6), Radius = 2_000, BaseHeight = 300, ContinentWavelength = 2_000, ContinentHeight = 40, DetailWavelength = 300, DetailHeight = 30, DetailOctaves = 6 },
+        new GenContext(new GenScratch(0)));
+
+    // Patches of 3 × 3 Nodes: inside a face, across a face edge, around a cube corner, and on the small body with
+    // crowns wider than one and a half tree spacings.
+    public static TheoryData<string> Patches => ["interior", "edge", "corner", "small"];
 
     // Across Seeds: shade only ever lowers the density, and to under half within 0.6 of a tree's crown radius; open
     // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights sum to 1.
@@ -84,23 +91,24 @@ public sealed class GrassFieldTests
         Assert.True(under < 0.5 * underOpen, $"Under crowns the density is {under / underOpen:P0} of the open's; expected under 50 %.");
     }
 
-    // Two Nodes' fields hold the same texels where they meet: inside a face, across a face edge, and around a cube
-    // corner except within 40 m of the corner itself, past which no Node sees all its neighbours' trees.
+    // Two Nodes' fields hold the same texels where they meet, except within 40 m of a cube corner, past which no Node
+    // sees all its neighbours' trees.
     [Theory]
     [MemberData(nameof(Patches))]
     public void Build_NeighbouringNodes_AgreeOnSharedEdges(string patch)
     {
-        var scatter = Scatter(4, out var grass);
+        var body = patch == "small" ? Small : Ground;
+        var scatter = Scatter(4, out var grass, body, crown: patch == "small" ? 7 : 3.5f);
         var ground = new ScatterGround();
         var placed = new ScatterChunk(scatter);
         var field = new GrassField();
         var edges = new Dictionary<(long, long, long), (NodeId Node, GrassFieldTexel Texel)>();
         var compared = 0;
         var around = new ScatterGround();
-        around.Build(Ground, Centre(patch));
+        around.Build(body, Centre(patch));
         foreach (var node in Patch(patch))
         {
-            ground.Build(Ground, node);
+            ground.Build(body, node);
             scatter.Place(ground, placed);
             grass.Build(ground, placed, field);
             var points = TexelPoints(ground);
@@ -166,23 +174,23 @@ public sealed class GrassFieldTests
     private static readonly GenContext Context = new(new GenScratch(0));
 
     // Trees with gaps between them, bushes and rocks; the field's layers shade and bare them.
-    private static SurfaceScatter Scatter(int seed, out SurfaceGrass grass)
+    private static SurfaceScatter Scatter(int seed, out SurfaceGrass grass, TerrainSurface? body = null, float crown = 3.5f)
     {
-        var forest = new ScatterRecipe(Seed.From((ulong)seed), Ground.Radius,
+        var forest = new ScatterRecipe(Seed.From((ulong)seed), (body ?? Ground).Radius,
         [
             new ScatterLayer("trees", 4) { Density = 0.5, MaxSlope = 35, MinAltitude = 0, MinScale = 0.8f, MaxScale = 1.2f },
             new ScatterLayer("bushes", 1.5) { Density = 0.2, Clearance = 1, MaxSlope = 40 },
             new ScatterLayer("rocks", 3) { Density = 0.15, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
         ]);
         var scatter = new ScatterGenerator().Generate(forest, Context);
-        grass = new GrassFieldGenerator().Generate(Field(seed), Context);
+        grass = new GrassFieldGenerator().Generate(Field(seed, crown), Context);
         return scatter.WithMargin(grass.MarginFor(scatter));
     }
 
-    private static GrassFieldRecipe Field(int seed) => new()
+    private static GrassFieldRecipe Field(int seed, float crown = 3.5f) => new()
     {
         Seed = Seed.From((ulong)seed + 100),
-        Layers = [new(Footprint: 0.5f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+        Layers = [new(Footprint: 0.5f, Fade: 1, Crown: crown, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
     };
 
     // Every CPU instance the Node knows of: its own and those around it, by layer, at their ground points.
@@ -244,6 +252,7 @@ public sealed class GrassFieldTests
         {
             "interior" => new NodeId(2, 12, 3_000, 1_000),
             "edge" => new NodeId(1, 12, last, 1_500),
+            "small" => new NodeId(2, 5, 16, 16),
             _ => new NodeId(4, 12, 0, last),
         };
     }
