@@ -342,6 +342,15 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _turn = default;
     }
 
+    // Moves the player metres ahead along the ground at once, the eye at its height over the new ground.
+    public void Move(double metres)
+    {
+        var walker = _walker!;
+        walker.Walk(metres, 0);
+        _ground = walker.GroundHeight;
+        walker.EyeHeight = EyeHeight;
+    }
+
     public void Dispose()
     {
         _forest?.Dispose();

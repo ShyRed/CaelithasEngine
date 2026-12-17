@@ -24,6 +24,7 @@ internal sealed class DawnFeature : Feature
         game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene));
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
+        game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--measure", value => new MeasureStep(game, scene, value), example: "60:out/forest-walk.json");
     }
 
@@ -113,6 +114,34 @@ internal sealed class DawnFeature : Feature
             }
 
             _scene.Face(_azimuth);
+            return StepStatus.Done;
+        }
+    }
+
+    // --advance 150: moves the player that many metres ahead on the ground in one Frame, where a run would take too
+    // many Frames, such as on a software renderer.
+    private sealed class AdvanceStep : IScriptedStep
+    {
+        private readonly DawnScene _scene;
+        private readonly double _metres;
+
+        public AdvanceStep(DawnScene scene, string value)
+        {
+            _scene = scene;
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _metres) || !double.IsFinite(_metres))
+            {
+                throw new ArgumentException($"--advance needs a distance in metres, such as --advance 150, not '{value}'.", nameof(value));
+            }
+        }
+
+        public StepStatus Advance()
+        {
+            if (!_scene.IsActive)
+            {
+                return StepStatus.Failed("--advance needs the morning: Play first, as in --press Key/Enter.");
+            }
+
+            _scene.Move(_metres);
             return StepStatus.Done;
         }
     }

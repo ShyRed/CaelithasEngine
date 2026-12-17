@@ -75,7 +75,7 @@ The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphi
 
 High and Medium draw without MSAA. On the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU, and 2× cost as much as 4×, as the multisampled targets cost more than the samples. Most of the forest's edges are cut-out leaves and blades, which alpha-to-coverage gives only a few levels of coverage, and MSAA does nothing for their shimmer in motion, which needs temporal AA. So foliage aliases on these presets until TAA, a known gap; Ultra keeps 4×. Grass Clumps stand 0.2 m apart, about 8 a square metre before thinning, which reads as a meadow rather than planted tufts at no measurable GPU cost.
 
-`--face <azimuth>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure it: [m3-results-sample.md](../plans/m3-results-sample.md).
+`--face <azimuth>`, `--advance <metres>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure and check it: [m3-results-sample.md](../plans/m3-results-sample.md).
 
 ## How it grows
 
