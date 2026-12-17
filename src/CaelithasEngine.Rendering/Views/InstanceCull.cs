@@ -175,10 +175,9 @@ internal static class InstanceCull
     [HotPath]
     public static CullPick Pick(in CullView view, in GroupView group, in InstanceRecord instance, in MeshRow mesh)
     {
-        var q = instance.Rotation();
-        var sphere = new float3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z);
-        var centre = instance.Position + Rotate(q, sphere * instance.Scale);
-        var relative = (new float3(group.High.X, group.High.Y, group.High.Z) + group.Turn(centre)) + new float3(group.Low.X, group.Low.Y, group.Low.Z);
+        // The sphere's centre placed as the mesh places a vertex: the instance's origin first meets the group's offset,
+        // which cancels most of it, so a sphere 1 m from the camera is not off by a rounding of the origin's metres.
+        var relative = group.Place(instance, new float3(mesh.Sphere.X, mesh.Sphere.Y, mesh.Sphere.Z));
         // The frustum sees the sphere grown by the most the wind moves a vertex; the Detail Level does not.
         var size = instance.Scale * group.Row0.W;
         var radius = (mesh.Sphere.W + mesh.Wind.Z) * size;
