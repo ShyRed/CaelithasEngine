@@ -23,6 +23,7 @@ CaelithasEngine: a code-first 3D engine in C# (.NET 11, `net11.0` only, except t
 - **Stack memory is not zeroed** (`SkipLocalsInit` in every project): write or `Clear()` a `stackalloc` buffer before reading it.
 - **BRUTAL conventions:** read `brutal-conventions.md` in the `ahwoo.brutal.core` NuGet package before touching BRUTAL types. `Ptr<T>` is a view and `PtrOwner<T>` owns. `[Fixed]` spans never escape. Use stock exception types only.
 - **Licences:** add only dependencies and Assets whose licence lets games ship commercially. Record the Provenance of every shipped Asset. Never copy content from other games.
+- **GPU workarounds:** a workaround for one GPU vendor, driver or renderer gets a row in `docs/design/gpu-workarounds.md` in the same change, and its code comment names the row's issue.
 - **Reference Sets:** Generator and look work starts from real photographs and measured numbers, not memory (`docs/research/README.md`, "Reference Sets"). Photographs stay outside the repo.
 
 ## Tests

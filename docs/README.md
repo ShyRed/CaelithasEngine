@@ -29,6 +29,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime (split out of rendering.md and asset-streaming.md) |
+| [design/gpu-workarounds.md](design/gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk the engine works around or knows of: cause, workaround, the test that guards it and on which GPU, when to remove it |
 | [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
 | [design/water.md](design/water.md) | Oceans, lakes, rivers and underwater, from the body's liquid layer; not built (split out of rendering.md) |
 | [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |

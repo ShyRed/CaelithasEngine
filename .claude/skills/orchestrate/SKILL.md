@@ -35,6 +35,7 @@ The background states the goal, the decisions so far and how the slice fits, wri
 - **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
 - **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
 - **Blocking decisions land first.** When the maintainer changes what blocks merges, open the minimal pull request yourself within the hour. The full rework follows in its own session.
+- **Vendor quirks get a row.** When a session finds a driver or vendor bug, its PR adds a row to `docs/design/gpu-workarounds.md`, and the brief for any slice touching that code names the row.
 - **Workarounds are a signal.** When a test needs a longer timeout or a cache trick to fit CI, first ask whether it belongs in CI at all.
 - **One decision at a time.** Take findings, sheets and choices to the maintainer one decision at a time, each with your recommendation.
 
