@@ -1,6 +1,7 @@
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
+using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -155,6 +156,28 @@ public enum LeafChannel
     Roughness,
 }
 
+/// <summary>Which of a baked Leaf Cluster atlas's maps a Twig op reads (<see cref="TwigGenerator"/>).</summary>
+public enum TwigChannel
+{
+    /// <summary>The front's albedo, 3 channels.</summary>
+    Albedo,
+
+    /// <summary>Coverage, 1 channel: the alpha of a cut-out.</summary>
+    Coverage,
+
+    /// <summary>The relief, 1 channel, 0.5 at the card's plane.</summary>
+    Height,
+
+    /// <summary>The unified tangent-space normal, 3 channels.</summary>
+    Normal,
+
+    /// <summary>The roughness, 1 channel.</summary>
+    Roughness,
+
+    /// <summary>The occlusion where leaves overlap, 1 channel.</summary>
+    Occlusion,
+}
+
 /// <summary>How a Splat op scatters its stamps over the tile. Sizes are in tile widths.</summary>
 public sealed record SplatOptions
 {
@@ -241,13 +264,15 @@ public sealed class TextureGraph
     private readonly ColourStop[] _stops;
     private readonly LeafRecipe[] _leaves;
     private readonly BarkRecipe[] _barks;
+    private readonly TwigRecipe[] _twigs;
 
-    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, BarkRecipe[] barks, MaterialChannels outputs)
+    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, BarkRecipe[] barks, TwigRecipe[] twigs, MaterialChannels outputs)
     {
         _nodes = nodes;
         _stops = stops;
         _leaves = leaves;
         _barks = barks;
+        _twigs = twigs;
         Outputs = outputs;
     }
 
@@ -259,14 +284,15 @@ public sealed class TextureGraph
 
     internal ReadOnlySpan<GraphNode> Nodes => _nodes;
 
-    // Whether a Splat op stamps Leaf Clusters, twigs or needle sprays, so the graph makes a leaf-cluster atlas.
+    // Whether a Splat op stamps Leaf Clusters, twigs or needle sprays, or a Twig op reads a baked Leaf Cluster atlas, so
+    // the graph makes a leaf-cluster atlas.
     internal bool DrawsLeafClusters
     {
         get
         {
             foreach (var node in _nodes)
             {
-                if (node.Op == TextureOp.Splat && (SplatShape)(node.I0 & 0xFF) is SplatShape.Twig or SplatShape.Spray)
+                if (node.Op == TextureOp.Twig || (node.Op == TextureOp.Splat && (SplatShape)(node.I0 & 0xFF) is SplatShape.Twig or SplatShape.Spray))
                 {
                     return true;
                 }
@@ -283,6 +309,9 @@ public sealed class TextureGraph
 
     // The bark tiles Bark ops draw, without their Seed and size: the run gives both.
     internal ReadOnlySpan<BarkRecipe> Barks => _barks;
+
+    // The Leaf Cluster atlases Twig ops bake, without their Seed and size: the run gives both.
+    internal ReadOnlySpan<TwigRecipe> Twigs => _twigs;
 
     /// <summary>Writes every node, its inputs and parameters, then the outputs, in node order.</summary>
     public void Write(ref RecipeWriter writer)
@@ -348,6 +377,19 @@ public sealed class TextureGraph
                 bark.WriteShape(ref writer);
             }
         }
+
+        // Only a graph that bakes twigs writes them, with the Twig Generator's Version and Look Revision (and, inside
+        // each, the Leaf Generator's), so a change in the twigs or their leaves changes the material's key.
+        if (_twigs.Length > 0)
+        {
+            writer.Write(TwigGenerator.CurrentVersion);
+            writer.Write(TwigGenerator.CurrentLookRevision);
+            writer.Write(_twigs.Length);
+            foreach (var twig in _twigs)
+            {
+                twig.WriteShape(ref writer);
+            }
+        }
     }
 }
 
@@ -369,6 +411,7 @@ internal enum TextureOp : byte
     HeightToAO,
     Leaf,
     Bark,
+    Twig,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

@@ -72,7 +72,7 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 
 ### N5d. The sample's species and the Close-stop approval
 
-- **Goal:** the sample's three species take N5a to N5c, and the look is approved at the Close and Edge stops with TAA on.
+- **Goal:** the sample's three species take N5a to N5c, and the look is approved at the Close and Edge stops with TAA on. From N5b: the baked atlases cover about 20 to 35% of a one-twig cell at true size, not the 40% the tree mesher counts cards by, so the cards count from the atlas's measured coverage and the silhouette tables from its footprint ([nature-twig-reference.md](../research/nature-twig-reference.md#generated)).
 - **Scope:** `samples/CaelithasKingdoms` (the forest Recipe and species); Preview's report; a new `nature-results-content.md`.
 - **Done when:** the maintainer approves the Close and Edge sheets; the foliage draw's change in GPU time is recorded against its N4a share.
 - **Tests:** the sample's existing forest tests; nothing new unless a behaviour changes.

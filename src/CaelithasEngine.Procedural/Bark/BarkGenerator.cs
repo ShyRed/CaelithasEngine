@@ -6,7 +6,7 @@ namespace CaelithasEngine.Procedural.Bark;
 
 /// <summary>
 /// The Bark Generator: one tileable tile of a species' bark at an age, as the maps a trunk's material needs, with the
-/// furrow spacing, plate length and depth it measures (docs/design/flora-generators.md, "Bark").
+/// furrow spacing, plate length and depth it measures (docs/design/flora-surfaces.md, "Bark").
 /// </summary>
 /// <remarks>
 /// <para>

@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Procedural.Trees;
 using CsCheck;
 
 namespace CaelithasEngine.Procedural.Tests.Textures;
@@ -52,7 +53,7 @@ public sealed class MaterialGeneratorTests
         });
     }
 
-    // Every map of every template, of a leaf atlas and of a bark tile, tiles: the tile started k texels across and j down is the tile
+    // Every map of every template, of a leaf atlas, of a bark tile and of a baked Leaf Cluster atlas, tiles: the tile started k texels across and j down is the tile
     // rolled by (k, j), so its opposite edges continue, for any Seed. Every op is in one of them, so this covers each
     // op's wrapping; two Seeds each. Only rounding differs where noise is read a whole tile further on. The leaf
     // atlas's material is the Leaf Generator's own leaves.
@@ -60,7 +61,7 @@ public sealed class MaterialGeneratorTests
     public void Template_AnySeed_EveryMapTilesAcrossItsEdges()
     {
         const int size = 64;
-        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark"];
+        string[] templates = [.. Enum.GetNames<MaterialTemplate>(), "birch-leaves", "furrowed-bark", "conifer-twigs"];
         Gen.Select(Gen.ULong, Gen.Int[1, size - 1], Gen.Int[1, size - 1]).Sample((seed, k, j) =>
         {
             foreach (var template in templates)
@@ -99,12 +100,17 @@ public sealed class MaterialGeneratorTests
 
     // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
     // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
-    // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes.
+    // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes;
+    // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md). Coverage holds within
+    // 1% where N5b's brief asks 5%.
     [Theory]
     [InlineData("Leaf", 0.2, 0.8)]
     [InlineData("Twig", 0.4, 0.5)]
     [InlineData("Needles", 0.4, 0.5)]
     [InlineData("birch-leaves", 0.15, 0.5)]
+    [InlineData("broadleaf-twigs", 0.26, 0.5)]
+    [InlineData("birch-twigs", 0.2, 0.45)]
+    [InlineData("conifer-twigs", 0.3, 0.55)]
     public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(string template, double least, double most)
     {
         var recipe = Atlas(template, Seed.From(3), 256);
@@ -142,12 +148,21 @@ public sealed class MaterialGeneratorTests
         Assert.Equal(textures.OcclusionRoughnessMetallic.Levels, cached.OcclusionRoughnessMetallic.Levels);
     }
 
-    // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2) or the
-    // furrowed Bark Generator tile ("furrowed-bark").
+    // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2), the
+    // furrowed Bark Generator tile ("furrowed-bark") or a Twig Generator's baked atlas ("broadleaf-twigs",
+    // "birch-twigs" or "conifer-twigs").
     private static MaterialRecipe Atlas(string template, Seed seed, int size) =>
         template == "furrowed-bark" ? BarkMaterials.Tile(BarkSpecies.Furrowed(seed) with { Size = size })
+        : template.EndsWith("-twigs", StringComparison.Ordinal) ? TwigMaterials.Atlas(Twigs(template, seed) with { Size = size })
         : template.EndsWith("-leaves", StringComparison.Ordinal) ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
         : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(template), seed, size);
+
+    private static TwigRecipe Twigs(string template, Seed seed) => template switch
+    {
+        "birch-twigs" => TwigSpecies.Birch(seed),
+        "conifer-twigs" => TwigSpecies.Conifer(seed),
+        _ => TwigSpecies.Broadleaf(seed),
+    };
 
     private static LeafRecipe LeafAtlas(string template, Seed seed, int size) =>
         (template == "birch-leaves" ? LeafSpecies.Birch(seed) : LeafSpecies.Broadleaf(seed)) with { Size = size, Cells = 2 };

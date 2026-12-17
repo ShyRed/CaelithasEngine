@@ -42,6 +42,7 @@ internal static class BenchmarkCatalog
         .. LeafGenerate.All(),
         .. MaterialGenerate.All(),
         .. BarkGenerate.All(),
+        .. TwigGenerate.All(),
         .. RockGenerate.All(),
         .. SmallFloraGenerate.All(),
         .. TreeGenerate.All(),
