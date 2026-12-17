@@ -95,8 +95,13 @@ internal sealed class LeafOutline
     /// </summary>
     public void Margin(ReadOnlySpan<double> rightTips, ReadOnlySpan<double> leftTips, (int Right, int Left) veined, double lobe, double tooth, int minor, double minorDepth, Seed seed)
     {
-        Offsets(_offsetRight, rightTips, veined.Right, lobe, tooth, minor, minorDepth, seed.At(0));
-        Offsets(_offsetLeft, leftTips, veined.Left, lobe, tooth, minor, minorDepth, seed.At(1));
+        // A tooth where the outline turns more sharply than the tooth is deep, such as a rhombic leaf's shoulder,
+        // would fold the margin over: the margin is entire there.
+        var depth = (lobe + tooth) * HalfWidth;
+        var keptRight = Sharp(rightTips, ref veined.Right, depth);
+        var keptLeft = Sharp(leftTips, ref veined.Left, depth);
+        Offsets(_offsetRight, keptRight, veined.Right, lobe, tooth, minor, minorDepth, seed.At(0));
+        Offsets(_offsetLeft, keptLeft, veined.Left, lobe, tooth, minor, minorDepth, seed.At(1));
         for (var k = 0; k <= Samples; k++)
         {
             var right = _smooth[k] * RightScale;
@@ -191,6 +196,28 @@ internal sealed class LeafOutline
         return widest;
     }
 
+    // The tips where the smooth outline's radius of curvature is at least three times the teeth's depth.
+    private double[] Sharp(ReadOnlySpan<double> tips, ref int veined, double depth)
+    {
+        var kept = new List<double>(tips.Length);
+        var veinedKept = 0;
+        for (var i = 0; i < tips.Length; i++)
+        {
+            var k = Math.Clamp((int)Math.Round(tips[i] * Samples), 1, Samples - 1);
+            var slope = (_smooth[k + 1] - _smooth[k - 1]) * Samples / 2;
+            var bend = Math.Abs(_smooth[k + 1] - (2 * _smooth[k]) + _smooth[k - 1]) * Samples * Samples;
+            var norm = Math.Sqrt(1 + (slope * slope));
+            if (bend * 3 * depth <= norm * norm * norm)
+            {
+                kept.Add(tips[i]);
+                veinedKept += i < veined ? 1 : 0;
+            }
+        }
+
+        veined = veinedKept;
+        return [.. kept];
+    }
+
     // One side's margin, base to tip on the right and tip to base on the left: the smooth outline moved in along its
     // normal by the offset, so teeth keep their shape where the margin runs at a slant. Below the blade's width
     // the petiole's edge runs up into it.
@@ -199,6 +226,7 @@ internal sealed class LeafOutline
         var scale = right ? RightScale : LeftScale;
         var offset = right ? _offsetRight : _offsetLeft;
         var sign = right ? 1.0 : -1.0;
+        var first = points.Count - 1;
         for (var i = 1; i < Samples; i++)
         {
             var k = right ? i : Samples - i;
@@ -212,9 +240,53 @@ internal sealed class LeafOutline
 
             var slope = (_smooth[k + 1] - _smooth[k - 1]) * scale * Samples / 2;
             var norm = Math.Sqrt(1 + (slope * slope));
-            var o = Math.Min(offset[k], 0.85 * h);
-            points.Add(new double2(sign * Math.Max(h - (o / norm), t < 0.2 ? StalkRadius : 0), t + (o * slope / norm)));
+
+            // An inward offset past the outline's radius of curvature would fold it over at a sharp corner.
+            var bend = Math.Abs(_smooth[k + 1] - (2 * _smooth[k]) + _smooth[k - 1]) * scale * Samples * Samples;
+            var radius = bend > 0 ? norm * norm * norm / bend : double.MaxValue;
+            var o = Math.Min(Math.Min(offset[k], 0.85 * h), 0.8 * radius);
+            AddUnlooped(points, new double2(sign * Math.Max(h - (o / norm), t < 0.2 ? StalkRadius : 0), t + (o * slope / norm)), first);
         }
+    }
+
+    // Adds a margin point; where its segment crosses one of the side's recent segments, the loop between them is cut
+    // out at the crossing, so a tooth's undercut never folds the outline over itself.
+    private static void AddUnlooped(List<double2> points, double2 p, int first)
+    {
+        var last = points[^1];
+        for (var j = points.Count - 3; j >= Math.Max(first, points.Count - 400); j--)
+        {
+            if (Cross(points[j], points[j + 1], last, p, out var at))
+            {
+                points.RemoveRange(j + 1, points.Count - (j + 1));
+                points.Add(at);
+                break;
+            }
+        }
+
+        points.Add(p);
+    }
+
+    // Whether segments ab and cd cross, and where.
+    private static bool Cross(double2 a, double2 b, double2 c, double2 d, out double2 at)
+    {
+        var (rx, ry, sx, sy) = (b.X - a.X, b.Y - a.Y, d.X - c.X, d.Y - c.Y);
+        var denominator = (rx * sy) - (ry * sx);
+        at = default;
+        if (denominator == 0)
+        {
+            return false;
+        }
+
+        var u = (((c.X - a.X) * sy) - ((c.Y - a.Y) * sx)) / denominator;
+        var v = (((c.X - a.X) * ry) - ((c.Y - a.Y) * rx)) / denominator;
+        if (u <= 0 || u >= 1 || v <= 0 || v >= 1)
+        {
+            return false;
+        }
+
+        at = new double2(a.X + (rx * u), a.Y + (ry * u));
+        return true;
     }
 
     // The inward offset along one side's margin, from the tooth tips.

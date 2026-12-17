@@ -89,10 +89,8 @@ The PAR means include the blue and red absorption bands, so the green peak is ab
 
 ## 4. Colour variation
 
-- **Chlorophyll** [S]: birch green leaves hold 40 to 50 ug/cm2, yellow ones under 10, and reflect up to twice as much at 550 nm; birch yellows by chlorophyll loss alone (no anthocyanin). Beech spans 0 to 70 ug/cm2 [V].
-- **Age** [A]: map age 0 to 1 to chlorophyll 1.0 to 0.1: G reflectance up to 2x, R up, B flat, transmittance down slightly. Beech goes bronze to brown (anthocyanin, tannin) [M].
-- **Gradient** [A, no measured source]: tint yellow-green by distance from the veins and toward the petiole; edge and tip senesce first. Peyrat et al. 2008 add age fade and insect holes [S].
-- **Blemishes** [A]: few necrotic spots (brown, 2 to 5% of area), margin browning, alpha holes; under 5% in all.
+- **Age** [S, A]: green birch leaves hold 40 to 50 ug/cm2 of chlorophyll, yellow ones under 10, reflecting up to twice as much at 550 nm; birch yellows by chlorophyll loss alone, beech goes bronze [M]. Edge and tip senesce first.
+- **Gradient and blemishes** [A]: tint yellow-green toward the petiole and the veins; a few necrotic spots, margin browning and holes, under 5% of the area. Peyrat et al. 2008 add age fade and insect holes [S].
 
 ## For the Leaf Generator
 
@@ -102,7 +100,7 @@ The targets and ranges the Recipes start from; `LeafSpecies` holds the values dr
 | --- | --- | --- |
 | Blade length (m) | 0.04 to 0.10 (0.07) [V] N0a | 0.03 to 0.075 (0.05) [V] N0a |
 | Aspect, length / width | 1.4 to 2.5 (1.8) [calc] N0a | 1.0 to 1.5 (1.25) [calc] N0a |
-| Widest point, fraction from base | 0.45 [A] | 0.30 [A] |
+| Widest point, fraction from base | 0.45 [A] | 0.30 [A], rhombic in the photographs |
 | Base shape | Rounded [V] T&S | Truncate to broadly cuneate [V] Flora of China |
 | Tip shape | Acute, short point [V] T&S | Acuminate to caudate [V] Flora of China |
 | Petiole share of blade | 0.08 to 0.15 [calc] 3 to 10 mm of 4 to 10 cm | 0.25 to 0.35 [V] T&S |
@@ -111,7 +109,7 @@ The targets and ranges the Recipes start from; `LeafSpecies` holds the values dr
 | Venation type | Open primary and secondary, percurrent tertiary [A] | same [A] |
 | Margin type | Sinuate, ciliate [V] botany.cz, T&S | Doubly serrate [V] Flora of China, T&S |
 | Primary teeth per side | 5 to 8, one per secondary [A] | 5 to 8, one per secondary [S] FNA |
-| Tooth depth, fraction of half-width | 0 to 0.02 [A] | 0.04 to 0.06 primary [A] from the photograph; the first estimate, 0.08 to 0.15, drew stair-steps |
+| Tooth depth, fraction of half-width | 0 to 0.02 [A] | about 0.06 primary [A] from the photographs; the first estimate, 0.08 to 0.15, drew stair-steps |
 | Minor teeth per primary | 0 [A] | 1 to 3 (2) [calc] |
 | Front albedo linear RGB | 0.04 to 0.08 / 0.08 to 0.15 / 0.02 to 0.05 [calc] | 0.05 to 0.10 / 0.10 to 0.18 / 0.02 to 0.06 [calc] |
 | Back albedo linear RGB | 0.06 to 0.11 / 0.12 to 0.22 / 0.03 to 0.07 [A] | 0.07 to 0.14 / 0.14 to 0.26 / 0.03 to 0.08 [A] |
@@ -120,8 +118,27 @@ The targets and ranges the Recipes start from; `LeafSpecies` holds the values dr
 
 ## Reference Set
 
-- **Photographs:** N0a's beech and birch leaves ([nature-leaf-reference.md](nature-leaf-reference.md#photographs)), in the reference library's `flora/beech` and `flora/birch`. The sheet sets the generated leaves beside them. Five to ten a subject is the rule; CC0 and public-domain candidates on Commons (`Category:Fagus sylvatica (leaves)`, `Category:Betula pendula (leaves)`) wait for the maintainer's go-ahead to download. The set lacks a lower face and a backlit wild-type leaf.
-- **Numbers and targets:** the tables above; `BeechTargets` and `BirchTargets` hold N0a's length, aspect, vein pairs and teeth a side (12 to 27 for birch, [S] FNA).
+In the reference library's `flora/beech` and `flora/birch`, never committed; each is CC0 or public domain as its Commons file page states. The sheet sets the generated leaves beside them.
+
+| Subject | File (Commons) | Shows | Author, licence |
+| --- | --- | --- | --- |
+| Beech | Fagus sylvatica leaf - 16 June 2025.jpg | Sun leaf, holes, wavy ciliate margin | Aethonatic, CC0 |
+| Beech | 20250630 beech hedge Panewniki Katowice Fagus sylvatica leaves.jpg | Mature leaf, pleated between secondaries | Abraham, CC0 |
+| Beech | Fagus sylvatica - Leaves 26-04-2010 485.jpg | Young leaves, bud scales | Botaurus, PD |
+| Beech | 20170921Fagus sylvatica1.jpg, 20170921Fagus sylvatica2.jpg | Twig at arm's length; leaves lit through | AnRo0002, CC0 |
+| Beech | 20130617Rotbuche Schwetzinger Hardt2.jpg | Older summer leaves at about 1 m | AnRo0002, CC0 |
+| Beech | Sunlight on beech leaves in Gullmarsskogen ravine 6.jpg | Shade leaves from below, lit through | W.carter, CC0 |
+| Beech | Fagus sylvatica leaves - 16 June 2025.jpg | Twig of sun leaves | Aethonatic, CC0 |
+| Birch | Betula pendula leaves.jpg | Leaves in May | Nefronus, CC0 |
+| Birch | Yellow green birch leaves.jpg | Green and yellowing leaves, double serration | Rosendahl, PD |
+| Birch | Betula pendula - Childwall Woods & Fields 01.jpg | Young leaves and catkins | Stephen James McWilliam, CC0 |
+| Birch | Betou - borlhons.jpg | Buds opening | Jiròni B., CC0 |
+| Birch | Golden leaves on silver birch (21909231570).jpg, 20151123Betula pendula2.jpg | Autumn leaves; hanging branchlets | David Whelan; AnRo0002, CC0 |
+| Birch | Jetty under a birch.jpg | Summer foliage at a few metres | Gennady Surmach, CC0 |
+
+- **Read from them** [A]: birch leaves are rhombic with a broadly wedge-shaped, entire base and teeth from the widest point up, coarser than the first estimate; beech leaves are broader at the base than tip, pleated between straight secondaries, with tiny teeth on a wavy margin. The Recipes follow these.
+- **Gaps:** no lower face of either species close up, and no wild-type beech leaf lit from behind at arm's length.
+- **Numbers and targets:** the tables above; `BeechTargets` and `BirchTargets` hold N0a's length, aspect, vein pairs and teeth a side (12 to 27 for birch, [S] FNA), which `LeafGeneratorTests` and Preview's `target.*` check.
 
 ## Sources
 

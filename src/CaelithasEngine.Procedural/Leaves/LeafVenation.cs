@@ -93,8 +93,8 @@ internal sealed class LeafVenation
             Arches(outline, secondaries, ends);
         }
 
-        var veined = (ends[0].Count, ends[1].Count);
-        outline.Margin(Tips(ends[0], recipe.Secondaries), Tips(ends[1], recipe.Secondaries), veined, recipe.LobeDepth, recipe.ToothDepth, recipe.MinorTeeth, recipe.MinorDepth, seed.At(5));
+        var (right, left) = (Tips(ends[0], recipe.Secondaries, out var veinedRight), Tips(ends[1], recipe.Secondaries, out var veinedLeft));
+        outline.Margin(right, left, (veinedRight, veinedLeft), recipe.LobeDepth, recipe.ToothDepth, recipe.MinorTeeth, recipe.MinorDepth, seed.At(5));
 
         // Deep sinuses can cut across a secondary's last stretch: keep its points inside the margin as cut.
         for (var i = 0; i < _x.Count; i++)
@@ -239,8 +239,9 @@ internal sealed class LeafVenation
         }
     }
 
-    // Tooth tips: each craspedodromous secondary's end, then smaller teeth on to the tip at the last spacing.
-    private static double[] Tips(List<double> ends, SecondaryVeins kind)
+    // Tooth tips: each craspedodromous secondary's end, then smaller teeth on to the tip at the last spacing; `veined`
+    // counts the first kind.
+    private static double[] Tips(List<double> ends, SecondaryVeins kind, out int veined)
     {
         var tips = new List<double>();
         if (kind == SecondaryVeins.Craspedodromous)
@@ -252,6 +253,8 @@ internal sealed class LeafVenation
                 tips.Add(Math.Min(end + ToothLead, 0.97));
             }
         }
+
+        veined = tips.Count;
 
         if (tips.Count < 2)
         {
