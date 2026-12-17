@@ -12,10 +12,10 @@ public sealed class OutputSplitTests
     // The Gameplay Output types the engine marks today. A package that adds one adds it here, so a dropped mark shows.
     private static readonly string[] Expected =
     [
+        "CaelithasEngine.Physics.HullCollider",
         "CaelithasEngine.Physics.PhysicsDescription",
         "CaelithasEngine.Procedural.Atmospheres.GeneratedAtmosphere",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",
-        "CaelithasEngine.Procedural.Trees.TreeSkeleton",
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];

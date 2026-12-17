@@ -86,6 +86,7 @@ public readonly record struct BoxCollider(Vector3 Centre, Quaternion Rotation, V
 public readonly record struct CapsuleCollider(Vector3 A, Vector3 B, float Radius);
 
 /// <summary>A convex hull collider: the hull of up to <see cref="PhysicsDescription.MaxHullPoints"/> points.</summary>
+[GameplayOutput]
 public sealed class HullCollider
 {
     private readonly Vector3[] _points;
