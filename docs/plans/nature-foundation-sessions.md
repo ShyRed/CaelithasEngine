@@ -19,7 +19,7 @@ Each slice marks its own row done in the plan's table and writes its measured re
 
 M3's lessons. A brief repeats one only where it bites hardest.
 
-- **One GPU.** Before any GPU benchmark, check that no other Bench, game or `--measure` window is open, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Slices marked **M** (measurement-heavy) never run at the same time as each other, and runs on the integrated GPU count as M: it shares the CPU, so nothing heavy runs beside them. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
+- **Two GPU queues.** The **desktop queue** is the RTX 5090 and the AMD integrated GPU, which share one CPU. The **laptop queue** is a laptop RTX 3070 (115 W), reached through a Remote Control session; it is independent of the desktop's. Before any GPU benchmark, check that no other Bench, game or `--measure` window is open on that machine, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Within a queue, slices marked **M** (measurement-heavy) never run at the same time, and runs on the integrated GPU count as M: it shares the CPU, so nothing heavy runs beside them. **L** marks a run on the laptop queue. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
 - **Goldens:** capture through CI, never locally:
   - `gh workflow run gpu-tests.yml --ref <branch> -f classes="<Classes>" -f capture=true`;
   - `gh run download <run> -n goldens -D .`;
@@ -77,24 +77,23 @@ N4b's three scene goldens are approved the same way, from CI's `goldens` artefac
 - **Answers:** how much of the gap supersampling closes (renderer) and how much remains (content), and the statistics that N5's Recipes name.
 - **Depends on:** nothing.
 
-### N0b. Spike: low-spec and mid-range calibration (1 to 2 days, M)
+### N0b. Spike: mid-range and low-spec calibration (1 to 2 days, M and L)
 
-- **Question:** what the walk costs on a low-spec GPU, and what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass. No 3060-class card is at hand (D3), so the plan uses two points:
-  - **An AMD integrated GPU (RDNA): a real measurement.** It is the low-spec reference and the first cross-vendor check: an AMD driver, RDNA, and validation layers on hardware we have never tested.
-  - **The 5090 with locked core and memory clocks** (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`), scaled to a 3060's compute and bandwidth, plus the walk at 4K to show how far 1080p under-occupies it. This is **an estimate** of the 3060 class, and every number taken from it says so.
-- **What:** slice 23's 60 s walk with `--measure`, unchanged, at native 1080p, High, MSAA off, on both points, then at Low on the iGPU at 720p and 1080p output. Three runs each, the median per pass. Also one pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
-- **Picking the iGPU:** `DeviceChoice` prefers a discrete device unless `RenderingSettings.Device` names part of another's name. The spike checks that the sample's runs can set it from the command line, and adds an option if not. The device name is read at run time; docs name only "an AMD integrated GPU (RDNA)" and its compute-unit count, never the machine. It also checks the iGPU can present to the window; if not, it measures offscreen.
-- **Caveats, written beside every iGPU number:** the iGPU shares system memory, its bandwidth and the CPU's power limit, so main-thread and Generation work slow it. It measures with the CPU otherwise idle: no build, tests or other session's heavy job, and it takes the GPU queue like any M slice.
-- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): the iGPU's per-pass numbers and class, the locked-clock factors marked as estimates, and a proposed **Low target** for the iGPU ([the exit criterion](nature-foundation.md#exit-criterion)) that N4a fixes with the maintainer.
-- **Depends on:** nothing. It runs between M slices, before N1a measures.
+- **Question:** what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass, replacing the budget's 5.0 ratio; and what the walk costs on a low-spec GPU. Three points:
+  - **A laptop RTX 3070 (115 W): the mid-range reference, measured.** It is roughly a desktop RTX 3060's class. It runs on the laptop queue, through a Remote Control session.
+  - **An AMD integrated GPU (RDNA): the low-spec reference, measured,** and the first cross-vendor check: an AMD driver and RDNA, never tested before.
+  - **The 5090 with locked core and memory clocks** (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`) scaled to a 3060: a cross-check only. The results say how far it was from the laptop.
+- **What:** slice 23's 60 s walk with `--measure`, unchanged, at 1920 × 1080 output, High, MSAA off, on each point; then Low on the iGPU at 720p and 1080p. Three runs each, the median per pass. One pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
+- **The laptop:** plugged in, at its highest performance power mode, warmed by one discarded run so thermal limits settle; GPU clock and power recorded over each run; GPU time, not Frame intervals, compared, since its 165 Hz panel paces presents. It has **no Khronos validation layer** until the maintainer approves installing the Vulkan SDK, so N0b makes no validation run there; validation runs on the desktop's GPUs.
+- **Picking the iGPU:** `DeviceChoice` prefers a discrete device unless `RenderingSettings.Device` names part of another's name. The spike checks that the sample's runs can set it from the command line, and adds an option if not. Docs name only "an AMD integrated GPU (RDNA)" and a laptop RTX 3070 (115 W), never the machines. It also checks the iGPU can present to the window; if not, it measures offscreen.
+- **Caveats beside every iGPU number:** it shares system memory, its bandwidth and the CPU's power limit, so main-thread and Generation work slow it. It measures with the CPU otherwise idle, on the desktop queue like any M slice.
+- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): the laptop's per-pass factors against the 5090, the iGPU's numbers and class, the locked-clock cross-check, and a proposed **Low target** for the iGPU ([the exit criterion](nature-foundation.md#exit-criterion)) that N4a fixes with the maintainer.
+- **Depends on:** nothing. Its desktop runs fit between M slices, before N1a measures.
+
+### HDR checks on the laptop
+
+The laptop's DisplayHDR panel (2560 × 1600), where the engine picks an scRGB FP16 swapchain, is the first real HDR panel at hand. The maintainer runs the [HDR checklist](../design/hdr-checklist.md) there, by eye: M1's screens, M2's dawn and M3's forest at noon. It runs again after N2a, which moves bloom, Glare and exposure after the TAA resolve, and in N11. A session drives the runs on the laptop queue; the verdict goes in the results doc.
 
 ## ADR 0029's acceptance step
 
-Done: the maintainer accepted [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) on 2026-12-17 (decision **D1**), with one requirement written into it: grass bends and is pushed down where characters and Vehicles press on it. `GLOSSARY.md` gained Gameplay Output, Visual Output and Look Revision with the acceptance, and ADR 0006 notes the refinement. N3a to N3c implement it; nothing waits on a decision.
-
-- **Grass is Visual Output,** the Grass Field included. Bending and trampling come from an interaction field (N6d) that is Visual Output and reads Gameplay Output: the replicated positions and contacts of characters and Vehicles. If gameplay ever reads grass state, such as cover or tracks, that coarse state becomes Gameplay Output, and the drawn blades stay visual.
-- **FLIP bounds** start at a mean of 0.02 and a 99th percentile of 0.3, tuned in N3b.
-- **`preview.lock.json`** keeps the Contact Sheet images.
-- **The `CE0003` opt-out attribute** is named in N3a.
-
-Until N3a merges, Generator changes still follow ADR 0006's hashes. `procedural.md` and `testing-and-ci.md` change with N3a's and N3b's code.
+Done: the maintainer accepted [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) on 2026-12-17 (**D1**). Grass, the Grass Field included, is Visual Output; bending and trampling come from an interaction field (N6d) that reads the replicated contacts of characters and Vehicles. FLIP bounds start at a mean of 0.02 and a 99th percentile of 0.3, tuned in N3b; `preview.lock.json` keeps the Contact Sheet images; N3a names the `CE0003` opt-out attribute. N3a to N3c implement the ADR, with `procedural.md` and `testing-and-ci.md`; until N3a merges, Generators follow ADR 0006's hashes.

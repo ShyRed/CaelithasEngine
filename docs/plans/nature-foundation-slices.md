@@ -61,9 +61,9 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
 - **What:**
   - the preset table from the budget research;
   - per-pass tripwires in the measuring run;
-  - calibration on an AMD integrated GPU (RDNA), measured, and a locked-clock 5090 run as an estimate of the 3060 class, which replaces the 5.0 ratio (N0b);
+  - calibration on a laptop RTX 3070 (115 W) (mid-range) and an AMD integrated GPU (RDNA, low-spec), both measured, which replaces the 5.0 ratio (N0b);
   - three scene goldens at the walk's camera stops, compared by FLIP.
-- **Done when:** the results doc shows per-pass numbers at High 67%, the estimated 3060-class factors, and Low on the integrated GPU.
+- **Done when:** the results doc shows per-pass numbers at High 67%, the laptop's per-pass factors, and Low on the integrated GPU.
 
 ## Look
 
