@@ -14,6 +14,7 @@ namespace CaelithasEngine.Preview.Generators;
 /// </summary>
 internal sealed record GrassFieldFile(
     double Trees = 0.3,
+    double Bushes = 0.1,
     double Rocks = 0.15,
     float? LightFull = null,
     float? MoistureScale = null,
@@ -44,16 +45,16 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
 
     public override int Version => Generator.Version;
 
-    public override string Summary => """one Node's Grass Field from above, among trees, bushes and rocks: {"trees": 0.3, "rocks": 0.15, "driftCover": 0.2, ...}""";
+    public override string Summary => """one Node's Grass Field from above, among trees, bushes and rocks: {"trees": 0.3, "bushes": 0.1, "rocks": 0.15, "driftCover": 0.2, ...}""";
 
     private static readonly JsonTypeInfo<GrassFieldFile> File = new GrassFieldFileJson(PreviewJson.RecipeOptions()).GrassFieldFile;
 
     protected override JsonTypeInfo<GrassFieldFile> FileType => File;
 
     protected override PreviewRecipe Prepare(GrassFieldFile file) =>
-        file.Trees is >= 0 and <= 1 && file.Rocks is >= 0 and <= 1
+        file.Trees is >= 0 and <= 1 && file.Bushes is >= 0 and <= 1 && file.Rocks is >= 0 and <= 1
             ? new Recipe(file)
-            : throw new RecipeException($"Tree and rock densities are from 0 to 1, not {file.Trees} and {file.Rocks}.");
+            : throw new RecipeException($"Tree, bush and rock densities are from 0 to 1, not {file.Trees}, {file.Bushes} and {file.Rocks}.");
 
     private sealed class Recipe(GrassFieldFile file) : PreviewRecipe
     {
@@ -90,7 +91,6 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
             const int Half = Size / 2;
             var image = new RgbaImage(Half, Half);
             double cover = 0, flowers = 0;
-            var bare = 0;
             var drifts = 0;
             for (var j = 0; j < Size; j++)
             {
@@ -99,7 +99,6 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
                     var texel = field[i, j];
                     cover += texel.Density;
                     flowers += texel.Flowers;
-                    bare += texel.DensityByte == 0 ? 1 : 0;
                     drifts += texel.Flowers > 0.5f * recipe.DriftFlowers ? 1 : 0;
                 }
             }
@@ -129,7 +128,6 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
                 Metrics =
                 [
                     new("coverPercent", Math.Round(cover * 100 / texels, 2)),
-                    new("barePercent", Math.Round(bare * 100 / texels, 2)),
                     new("flowerPercent", Math.Round(flowers * 100 / texels, 2)),
                     new("driftPercent", Math.Round(drifts * 100 / texels, 2)),
                 ],
@@ -155,7 +153,7 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
         private ScatterRecipe Forest(ulong seed) => new(Seed.From(seed), Body.Value.Radius,
         [
             new ScatterLayer("trees", 4) { Density = file.Trees, MaxSlope = 35, MinAltitude = 0, MinScale = 0.8f, MaxScale = 1.2f },
-            new ScatterLayer("bushes", 1.5) { Density = 0.1, Clearance = 1, MaxSlope = 40 },
+            new ScatterLayer("bushes", 1.5) { Density = file.Bushes, Clearance = 1, MaxSlope = 40 },
             new ScatterLayer("rocks", 3) { Density = file.Rocks, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
         ]);
 
@@ -176,7 +174,8 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
             g = Soil.G + (((g * lift) - Soil.G) * d);
             b = Soil.B + (((b * lift) - Soil.B) * d);
             var bloom = Flowers[texel.FlowerKind % Flowers.Length];
-            var f = 0.8 * texel.Flowers;
+            // Flowers stand out of the grass, so a drift's heart (40 % of Clumps) shows as two thirds of its colour.
+            var f = Math.Min(1, 1.6 * texel.Flowers);
             return new Rgba(Byte(r + ((bloom.R - r) * f)), Byte(g + ((bloom.G - g) * f)), Byte(b + ((bloom.B - b) * f)));
         }
 

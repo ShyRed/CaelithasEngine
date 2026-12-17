@@ -136,8 +136,8 @@ Twelve CC0 photographs in the reference library (`scenes/meadow/`, `scenes/fores
 | Shade | Density never higher in shade; under half within 0.6 of a crown radius | `Build_AnySeed_ThinsUnderCrownsAndBaresFootprints` |
 | Footprints | No grass or flower inside a trunk's or rock's footprint | Same test |
 | Edges | Neighbouring fields within 2 of 255 (4 for kind weights) | `Build_NeighbouringNodes_AgreeOnSharedEdges` |
-| Flowers | 5 to 10 % of open meadow in flower | Preview `flowerPercent` (parkland) |
-| Bare ground | Under 5 % of open meadow bare | Preview `barePercent` (parkland) |
+| Flowers | 5 to 10 % of open meadow in flower | Preview `flowerPercent`, meadow sheet |
+| Cover | Open meadow at least 80 % covered (bare ground 2 to 10 %, dry patches thinner) | Preview `coverPercent`, meadow sheet |
 
 ## Design and results
 
@@ -153,7 +153,7 @@ What N6a built (`SurfaceGrass`, [procedural-content.md](../design/procedural-con
 | Edge | From the crowns: open past the last rim, forest-floor density under closed canopy | Section 4 |
 | Moisture | 30 m noise as a rank plus 5 × the height's Laplacian; dry ground keeps 0.8 of the cover | Section 5 |
 | Kinds | Meadow 0.55 m, wet 0.75 m, dry 0.38 m, woodland 0.3 m, by light and moisture niches | Sections 1, 5, 7 |
-| Flowers | Drifts where 20 m noise passes its 80th percentile; 35 % flowers at the heart, 1 % elsewhere, sun only | Section 6 |
+| Flowers | Drifts where 20 m noise passes its 80th percentile; 40 % flowers at the heart, 1 % elsewhere, sun only | Section 6 |
 | Node edges | Shared ground points, neighbours' instances (`ScatterChunk.Around`), noise points and hollow samples; exact except within about 40 m of a cube corner | — |
 
 It allocates nothing per Node. The Targets table above names the tests.

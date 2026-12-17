@@ -49,7 +49,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N5b | Twig Generator and baked atlas | Content | 3–4 | N5a | – |
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |
 | N5d | The sample's species, Close-stop approval | Content | 2 | N5b, N5c, N2b, N4a | C |
-| N6a | Grass Field | Content | 3 | N3a | – |
+| N6a | Grass Field. Done: thins under crowns, bare at trunks and rocks, seamless between Nodes; 7.3 ms a Surface Chunk on a laptop CPU ([results](nature-results-grass.md#n6a-grass-field)) | Content | 3 | N3a | – |
 | N6b | Blades | Content | 4 | N6a, N5a, N2b, N4a | M |
 | N6c | Flowers, debris and the hand-over | Content | 3 | N6b | M |
 | N6d | Grass that bends and is trampled | Content | 3 | N6b | C |

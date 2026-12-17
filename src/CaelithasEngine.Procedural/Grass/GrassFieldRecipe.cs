@@ -146,7 +146,7 @@ public readonly record struct GrassFieldRecipe : IRecipe
     public float DriftScale { get; init; } = 20;
 
     /// <summary>The share of Clumps that are flowers in a drift's middle, from 0 to 1.</summary>
-    public float DriftFlowers { get; init; } = 0.35f;
+    public float DriftFlowers { get; init; } = 0.4f;
 
     /// <summary>The share of Clumps that are flowers outside drifts, from 0 to <see cref="DriftFlowers"/>.</summary>
     public float ScatteredFlowers { get; init; } = 0.01f;
