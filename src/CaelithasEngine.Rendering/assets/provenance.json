@@ -322,6 +322,15 @@
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/taa.slang",
+      "kind": "shader",
+      "title": "TAA's resolve: variance-clipped history in YCoCg, reprojected by motion",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Written from the published methods of Karis (SIGGRAPH 2014), Salvi (GDC 2016) and Pedersen (GDC 2016); no code copied.",
+      "modified": false
     }
   ]
 }

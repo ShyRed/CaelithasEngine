@@ -75,4 +75,4 @@ On the RTX 5090: see [m3-results-foliage.md](../plans/m3-results-foliage.md#17-f
 - Normals that turn with the bend; a second vertex stream for rigid limb rotation ([flora-wind.md](../research/flora-wind.md)).
 - Specular occlusion for leaves; a separate transmission colour per material. The Twig Generator's baked Leaf Cluster atlas already carries thickness and transmittance through every layer ([flora-surfaces.md](flora-surfaces.md#twigs-and-the-leaf-cluster-atlas)), which a material cannot pass yet; its overlap shading rides in the occlusion channel and its normals are unified, so cards light as one dome.
 - An Impostor that sways or tells leaf from bark.
-- A luminance-weighted colour resolve; MSAA for Impostor cards' cut-outs, which still dither; TAA.
+- A luminance-weighted colour resolve; MSAA for Impostor cards' cut-outs, which still dither. TAA is built ([temporal-aa.md](temporal-aa.md)), and turns MSAA off; a cut-out's dither changes per Frame only from N2b.

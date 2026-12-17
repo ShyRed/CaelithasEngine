@@ -20,6 +20,15 @@ internal sealed unsafe partial class ViewPass
     // Per View, the camera, wind and clock its constants held in the last Frame.
     private SeenCamera[] _seenCameras = [];
 
+    // A camera that turns past 60 degrees in one Frame, or whose step changes by more than 64 m from the last Frame's,
+    // cut: no mouse turn does the first at a Frame rate worth playing at, and no walk, vehicle or orbit the second, however
+    // fast it travels. A teleport does both, and its motion would point off its screen anyway.
+    private const double CutTurn = 0.5;
+    private const double CutDistance = 64;
+
+    // Per View, how far its camera moved in the last Frame it followed, in its frame's axes; 0 after a cut.
+    private double3[] _lastSteps = [];
+
     // Per View, whether it has a last Frame, and the camera Prepare saw for it then and now.
     private bool[] _follows = [];
     private CameraView[] _lastCameras = [];
@@ -39,9 +48,20 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void PrepareFollows(int v, View view, in CameraView camera)
     {
-        // A camera that changed Reference Frame has no last Frame either, as TAA resets there.
-        _follows[v] = _recordedFrame > 0 && _recordedFrame == _frame - 1 && _recordedViews[v] == view && _preparedCameras[v].Frame == camera.Frame;
-        _lastCameras[v] = _follows[v] ? _preparedCameras[v] : camera;
+        // A camera that changed Reference Frame has no last Frame either, nor one cut (View.Cut) or one that jumped:
+        // TAA's history restarts there.
+        var cut = view.TakeCut();
+        ref readonly var last = ref _preparedCameras[v];
+        var continues = _recordedFrame > 0 && _recordedFrame == _frame - 1 && _recordedViews[v] == view && last.Frame == camera.Frame;
+        var step = continues ? camera.Origin - last.Origin : default;
+        var change = step - _lastSteps[v];
+        var teleported = (change.X * change.X) + (change.Y * change.Y) + (change.Z * change.Z) > CutDistance * CutDistance;
+        var turned = (last.AxisZ.X * camera.AxisZ.X) + (last.AxisZ.Y * camera.AxisZ.Y) + (last.AxisZ.Z * camera.AxisZ.Z) < CutTurn;
+        _follows[v] = continues && !cut && !teleported && !turned;
+
+        // A teleport's step is no travel: the next Frame's is measured against standing still.
+        _lastSteps[v] = teleported ? default : step;
+        _lastCameras[v] = _follows[v] ? last : camera;
         _preparedCameras[v] = camera;
     }
 
@@ -148,6 +168,8 @@ internal sealed unsafe partial class ViewPass
         Array.Resize(ref _lastCameras, length);
         Array.Resize(ref _preparedCameras, length);
         Array.Resize(ref _recordedViews, length);
+        Array.Resize(ref _lastSteps, length);
+        GrowTemporal(length);
     }
 
     private readonly record struct SeenCamera(long Frame, float4 View0, float4 View1, float4 View2, float4 Projection, float4 Wind, float4 WindTime);

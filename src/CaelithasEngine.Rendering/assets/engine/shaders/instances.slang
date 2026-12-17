@@ -73,6 +73,9 @@ struct ViewConstants
     float4 previousWindTime; // the last Frame's wind clock and calm, as windTime
     GroupView* previousGroups; // this View's groups' transforms in the last Frame, by the same rows as this Frame's
     float4* terrainMotion;     // per terrain in this View, three rows (TerrainMotion in terrain.slang)
+    float4 jitter;       // xy: TAA's sub-pixel offset this Frame in NDC units (TemporalAa.Jitter), added to every
+                         // placement's clip position, this Frame's and the last's, so motion carries none; 0 without
+                         // TAA and in a cascade; zw: unused
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
@@ -84,6 +87,14 @@ float4 clipFor(ViewConstants* view, float3 p)
 float4 clipWith(float4 projection, float4 depth, float3 p)
 {
     return float4(p.x * projection.x, -p.y * projection.y, depth.x + (depth.y * p.z), (depth.z * p.z) + depth.w);
+}
+
+// A clip position moved by the View's jitter this Frame (ViewConstants.jitter): a whole pixel's NDC offset times w, so
+// the image shifts by the same fraction of a pixel everywhere. Both poses of a vertex take this Frame's, so the
+// difference of the two, its motion, carries no jitter, and a still vertex still gets the same bits twice.
+float4 jittered(ViewConstants* view, float4 clip)
+{
+    return float4(clip.xy + (view->jitter.xy * clip.w), clip.zw);
 }
 
 // One instance, 32 bytes, in the instance pool (InstanceRecord). Written only when it changes.

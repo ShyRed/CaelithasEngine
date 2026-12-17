@@ -28,6 +28,7 @@ public sealed class View
 {
     private Camera _camera;
     private ShadingPreset _shadingPreset = ShadingPreset.Photoreal;
+    private bool _cut;
 
     internal View(Camera camera, ViewArea area)
     {
@@ -56,6 +57,29 @@ public sealed class View
     /// <summary>The colour the sky fill gives every pixel no mesh covers, in Scene Target units (1.0 = Paper White).</summary>
     /// <remarks>A stand-in until the Atmosphere draws the sky (slice 17); it draws at clip z = 0 as the sky will.</remarks>
     public float3 SkyColor { get; set; } = new(0.25f, 0.4f, 0.7f);
+
+    /// <summary>Tells the renderer that the camera cut, so the next Frame shows nothing of the Frames before it.</summary>
+    /// <remarks>
+    /// Call it when the game switches cameras or teleports one. The next Frame's motion is 0 and TAA's history for the
+    /// View starts again from that Frame alone. The renderer cuts by itself when the camera changes Reference Frame,
+    /// turns more than 60 degrees in one Frame or jumps (its step in one Frame differs from the last one's by more than
+    /// 64 m, so a fast vehicle does not cut), and when Views are added, removed or reordered.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// view.Camera = cutsceneCamera;
+    /// view.Cut();
+    /// </code>
+    /// </example>
+    public void Cut() => _cut = true;
+
+    // Whether Cut was called since the last Frame was prepared; clears it.
+    internal bool TakeCut()
+    {
+        var cut = _cut;
+        _cut = false;
+        return cut;
+    }
 }
 
 /// <summary>The part of a target a View fills, as fractions of its width and height from the top left.</summary>

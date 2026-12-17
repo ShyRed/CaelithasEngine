@@ -1,0 +1,58 @@
+# Temporal anti-aliasing
+
+Status: built in N2a of the [nature foundation](../plans/nature-foundation.md), at a Render Scale of 100% · Package: `CaelithasEngine.Rendering` (`TemporalAa`, `ViewPass.Temporal`, `View.Cut`, `RenderingSettings.TemporalAa`; `taa.slang`, `instances.slang`)
+
+**TAA** jitters every View's projection by a fraction of a pixel each Frame and blends each Frame into an accumulated history, reprojected by the depth pre-pass's motion. Over eight Frames of a still scene that is eight samples per pixel, at the cost of one: it smooths what MSAA leaves alone, which is shading, sub-pixel leaves and the dither of cut-outs and fades. It replaces MSAA, which cost 1.0 to 1.7 ms on the RTX 5090 in slice 23's walk ([visual-foundation-rendering.md](../research/visual-foundation-rendering.md#1-temporal-anti-aliasing-and-upscaling-f)). Research and its sources: [nature-taa.md](../research/nature-taa.md). Measured: 0.087 ms p50 on the RTX 5090 at 1080p ([nature-results-core.md](../plans/nature-results-core.md#n2a-jitter-history-and-the-resolve)).
+
+## Decisions at a glance
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Setting | `RenderingSettings.TemporalAa`, off by default; MSAA is off while it is on | Renderer goldens keep their single-sample look; the sample's Quality table turns it on from Low up |
+| Jitter | Halton (2, 3) from index 1, 8 phases, ±0.5 px, in `ViewConstants.jitter` | Unreal's and Bevy's choice at 100%; FSR's phase count formula gives 8 there |
+| Where it applies | Added to every placement's clip position, this Frame's and the last's | Motion stays unjittered, a still vertex still gives the same bits twice, `EQUAL` holds |
+| Unjittered | Cull, Hi-Z test, shadows, GTAO, the sky and the Atmosphere's rays | Jitter is a separate constant, so only the vertex paths see it |
+| Order | After every Scene pass, before exposure, Glare, bloom, local exposure and the UI | TAA is their firewall: none of them sees an aliased or jittered Frame |
+| History | Two RGBA16F pairs the size of the Scene Target, ping-ponged; colour with its sample count, and each pixel's front-most motion and distance | The count makes a still scene converge to the mean of its 8 phases, where clipping leaves the history alone; the second pair tells disocclusion |
+| Resolve | 3 × 3 YCoCg moments, history clipped towards the box's centre: mean ± 1σ inside the 3 × 3's min and max once a pixel moves a pixel a Frame, ± 2.5σ unbounded when still | Salvi's variance clipping and Playdead's clip; a still pixel's twig that only some phases see stays |
+| Weights | Current share `1 / samples` down to 1/16, blended in `c / (1 + luma)` | Fast convergence after a reset; Karis's weight stops a bright sample from flickering |
+| History filter | Catmull-Rom over 4 × 4 texel loads | Sharper than bilinear under motion, and no driver's filter precision in the result |
+| Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth as the disocclusion test |
+| Reactive | The Anime hull's lines take at least half of the current Frame | Their line has no motion of its own |
+| Sharpening | None | Catmull-Rom has a negative lobe and nothing is upscaled at 100% |
+
+## Jitter and motion
+
+`ViewPass.WriteTemporal` gives each View its phase: the last one plus 1, or 0 when the View has no last Frame. The offset in pixels, `TemporalAa.JitterOf`, becomes NDC units, `2 · offset / size`, in `ViewConstants.jitter`; `jittered()` in `instances.slang` adds `jitter · w` to a clip position. The mesh paths add it in `placedWith`, terrain in both branches of `placedTerrain` and the Impostor card in `placedCard`. The last Frame's placement takes this Frame's jitter too, so the difference of the two, the motion, has none, as [depth-prepass.md](depth-prepass.md#motion) requires. An Impostor's per-pixel motion places its points unjittered on both sides for the same reason. Shadow cascades have a jitter of 0.
+
+## The two passes
+
+- **`taa source`** (`PostPhases.TemporalAaSource`): copies the Scene Target into the **TAA source** target, since the resolve writes the Scene Target while it reads a 3 × 3 around each pixel.
+- **`taa`** (`PostPhases.TemporalAa`): one compute dispatch per View over its area. It reads the source, depth, motion and material targets and the last Frame's history, and writes the Scene Target (`StorageWrite`), the history and its motion and distance. Alpha is kept as the source had it: coverage. A barrier separates Views, since an inset may overlap.
+
+Where nothing drew, the motion target holds 0, and the resolve reprojects the pixel by the camera's turn alone, through the last Frame's projection. Every colour read or filtered is cleaned: NaN and negatives become 0, and the rest, infinity too, are capped at 60,000. The motion the history keeps is clamped to ±64 Views, as the motion target's. So neither the Scene Target nor the history can carry a NaN or an infinity. History drawn at another exposure is scaled by this Frame's `Exposure.Scale` over the last one's ([hdr-output.md](hdr-output.md)).
+
+## Resets
+
+A View's history restarts, and its next Frame is that Frame alone, when:
+
+- the View has no last Frame: added, removed or reordered, a Frame that never acquired its image, its camera in another Reference Frame (and so a Zone change);
+- the game calls `View.Cut()`;
+- the camera turned more than 60 degrees in one Frame, or jumped: its step differs from the last Frame's by more than 64 m, so travelling fast never cuts;
+- its area changed, TAA was off in the last Frame, or the Scene Target was resized.
+
+The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 0, which is how a golden converges from a fixed phase.
+
+## Known limits
+
+- **Softer in motion:** each Frame resamples the history with Catmull-Rom, so a moving image is softer than a still one. Against the sharp reference, a camera turning 0.4 px a Frame keeps 1.1 times one Frame's error where a still one reaches 0.17 times. The image is stable, not aliased, but loses fine leaf detail while it moves; N2c's reconstruction and a sharpening pass are where to win it back.
+- **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame.
+- **Memory:** the history is four RGBA16F images the size of the Scene Target, 66 MB at 1080p, freed when TAA turns off (the GPU idles once).
+- **Disocclusion by depth** allows for the camera's own step: a surface the camera backs away from keeps its history, one moving away by itself faster than 10% of its distance a Frame loses it.
+- **Hi-Z:** the pyramid is built from jittered depth and tested with the unjittered projection, so a sphere's box can be up to half a pixel off. Bounding spheres are conservative, so at most a sliver of an object can be missed for a Frame.
+- **Fades and cut-out dither** are not reactive and do not yet change per Frame, so TAA averages a fixed screen-space pattern: N2b makes the dither temporal.
+- **Sky objects** (the sun's disc, the moon and the stars) are drawn unjittered, so their edges are as sharp, and as aliased, as without TAA.
+
+## Tests
+
+`TemporalAaTests` renders the backlit tree of `FoliageTests` with each of the eight phases alone, each right after a cut, and averages them with Karis's weights into a supersampled reference. From a cut, eight Frames must converge on it: under a third of one Frame's mean error and under 0.01 in the blended space. A cut then gives exactly its phase alone. A camera yawing 0.4 px a Frame for eight Frames, reprojected by the tree's motion and the sky's turn, must stay under 1.5 times one Frame's error against the reference at its last pose: 1.1 times on the RTX 5090, where a reprojection the wrong way measured 2.3 times. The converged tree has goldens in both presets, `taa-foliage` and `taa-foliage-anime`, which the gpu-tests workflow captures. A Frame under TAA allocates nothing. Every other renderer golden keeps TAA off.

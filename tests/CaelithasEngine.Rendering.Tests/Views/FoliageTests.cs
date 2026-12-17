@@ -89,7 +89,7 @@ public sealed class FoliageTests : IDisposable
     }
 
     // A broadleaf tree at Level 0 with foliage leaves, seen from below its crown towards a low sun behind it.
-    private static (Mesh Mesh, View View, FrameId Frame) Tree(Renderer renderer)
+    internal static (Mesh Mesh, View View, FrameId Frame) Tree(Renderer renderer)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(0.15, 0.3, -1), new float3(1.4f, 1.35f, 1.3f), 0.2f);
@@ -119,7 +119,7 @@ public sealed class FoliageTests : IDisposable
         return (mesh, view, frame);
     }
 
-    private static bool Whole(MaterialTexture slot) => !slot.Exists || slot.Current is { ResidentLevel: 0 };
+    internal static bool Whole(MaterialTexture slot) => !slot.Exists || slot.Current is { ResidentLevel: 0 };
 
     // How many pixels of two screenshots differ by more than 2/255 in any channel.
     private static int Differing(string first, string second)

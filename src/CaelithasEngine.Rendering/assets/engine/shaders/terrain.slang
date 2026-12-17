@@ -251,13 +251,13 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     {
         relative = float3(dot(motion.row0.xyz, p), dot(motion.row1.xyz, p), dot(motion.row2.xyz, p)) + view->origin.xyz;
         viewPosition = toViewOf(poseBefore(view), relative);
-        output.position = clipWith(view->previousProjection, view->depth, viewPosition);
+        output.position = jittered(view, clipWith(view->previousProjection, view->depth, viewPosition));
     }
     else
     {
         relative = turned(p) + view->origin.xyz;
         viewPosition = toView(relative);
-        output.position = clipOf(viewPosition);
+        output.position = jittered(view, clipOf(viewPosition));
     }
 
     output.viewPosition = viewPosition;
