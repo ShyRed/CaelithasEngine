@@ -68,13 +68,24 @@ struct ViewConstants
     float4 canopy1;      // its plane
     float4 canopy2;
     float4 canopyInfo;   // x: 1 while the map holds crowns; y: its side in texels; z: the texels it fades out over at its edge
+    float4 previous0;    // the last Frame's camera, which the depth pre-pass places every vertex with again for its motion
+    float4 previous1;    // (Pose): rows of its view matrix (xyz), from its own frame's axes, as view0 to view2; the last
+    float4 previous2;    // Frame's GroupViews below are relative to it
+    float4 previousProjection; // the last Frame's projection, as projection
+    float4 previousWind; // the last Frame's wind, as wind
+    float4 previousWindTime; // the last Frame's wind clock and calm, as windTime
+    GroupView* previousGroups; // this View's groups' transforms in the last Frame, by the same rows as this Frame's
+    float4* terrainMotion;     // per terrain in this View, three rows (TerrainMotion in terrain.slang)
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
 float4 clipFor(ViewConstants* view, float3 p)
 {
-    float4 projection = view->projection;
-    float4 depth = view->depth;
+    return clipWith(view->projection, view->depth, p);
+}
+
+float4 clipWith(float4 projection, float4 depth, float3 p)
+{
     return float4(p.x * projection.x, -p.y * projection.y, depth.x + (depth.y * p.z), (depth.z * p.z) + depth.w);
 }
 
@@ -99,6 +110,75 @@ struct GroupView
     float4 high;
     float4 low;
 };
+
+// What places a vertex in one Frame: this Frame's View and group transforms and wind, or the last Frame's, which the
+// depth pre-pass places every vertex with again through the same function to write its motion. Where nothing moved
+// the two give the same bits.
+struct Pose
+{
+    GroupView* groups;
+    float4 view0;
+    float4 view1;
+    float4 view2;
+    float4 projection;
+    float4 wind;
+    float4 windTime;
+};
+
+Pose poseNow(ViewConstants* view, GroupView* groups)
+{
+    Pose p;
+    p.groups = groups;
+    p.view0 = view->view0;
+    p.view1 = view->view1;
+    p.view2 = view->view2;
+    p.projection = view->projection;
+    p.wind = view->wind;
+    p.windTime = view->windTime;
+    return p;
+}
+
+Pose poseBefore(ViewConstants* view)
+{
+    Pose p;
+    p.groups = view->previousGroups;
+    p.view0 = view->previous0;
+    p.view1 = view->previous1;
+    p.view2 = view->previous2;
+    p.projection = view->previousProjection;
+    p.wind = view->previousWind;
+    p.windTime = view->previousWindTime;
+    return p;
+}
+
+// Whether two values are the same bits. A vertex whose every input is the same bits as in the last Frame takes this
+// Frame's position as the last one: the driver may compile the two placements differently (the position is Invariant,
+// the second placement is not), and a still pixel's motion must still be exactly 0.
+bool sameBits(float4 a, float4 b)
+{
+    return all(asuint(a) == asuint(b));
+}
+
+// Whether a View's camera, wind and clock are as in the last Frame: its view and projection always; for a swaying
+// vertex its wind and clock too.
+bool poseStill(ViewConstants* view, bool sways)
+{
+    bool camera = sameBits(view->view0, view->previous0) && sameBits(view->view1, view->previous1)
+        && sameBits(view->view2, view->previous2) && sameBits(view->projection, view->previousProjection);
+    return camera && (!sways || (sameBits(view->wind, view->previousWind) && sameBits(view->windTime, view->previousWindTime)));
+}
+
+// Whether a group's transform from this View is as in the last Frame.
+bool groupStill(GroupView a, GroupView b)
+{
+    return sameBits(a.row0, b.row0) && sameBits(a.row1, b.row1) && sameBits(a.row2, b.row2) && sameBits(a.high, b.high) && sameBits(a.low, b.low);
+}
+
+// A point in the camera frame's axes, camera-relative, into a pose's view axes.
+float3 toViewOf(Pose pose, float3 p)
+{
+    return float3(dot(pose.view0.xyz, p), dot(pose.view1.xyz, p), dot(pose.view2.xyz, p));
+}
 
 // One mesh's row in the mesh table, per frame slot (MeshRow): its bounds and its Detail Levels' draw commands.
 struct MeshRow

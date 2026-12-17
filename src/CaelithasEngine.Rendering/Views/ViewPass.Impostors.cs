@@ -171,7 +171,7 @@ internal sealed unsafe partial class ViewPass
                 Front = StencilWrite(ground: false),
                 Back = StencilWrite(ground: false),
             };
-            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[ThinGBuffer.Targets];
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = prepass
@@ -179,16 +179,18 @@ internal sealed unsafe partial class ViewPass
                     : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
             blendAttachments[1] = blendAttachments[0];
-            var colorCount = prepass ? 2 : 1;
+            blendAttachments[2] = blendAttachments[0];
+            var colorCount = prepass ? ThinGBuffer.Targets : 1;
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[3];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             dynamicStates[2] = VkDynamicState.CullMode;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 3, DynamicStates = dynamicStates };
-            var colorFormats = stackalloc VkFormat[2];
+            var colorFormats = stackalloc VkFormat[ThinGBuffer.Targets];
             colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
             colorFormats[1] = ThinGBuffer.MaterialFormat;
+            colorFormats[2] = ThinGBuffer.MotionFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
                 ColorAttachmentCount = colorCount, ColorAttachmentFormats = colorFormats, DepthAttachmentFormat = DepthFormat, StencilAttachmentFormat = DepthFormat,

@@ -44,13 +44,28 @@ struct AmbientSample
 #include "brdf.slang"
 
 // The depth pre-pass's thin G-buffer (ThinGBuffer, docs/design/depth-prepass.md): every lit draw
-// writes it once per pixel before any shading, which then tests depth EQUAL. Integer targets, so a multisampled one
-// resolves to sample 0 as the stencil does.
+// writes it once per pixel before any shading, which then tests depth EQUAL. A multisampled one resolves its integer
+// targets to sample 0, as the stencil, and motion to the average (ThinGBuffer).
 struct PrepassOut
 {
     uint2 normal : SV_Target0;    // R16G16_UINT: the view-axes normal, octahedral, each half unorm16
     uint2 material : SV_Target1;  // R8G8_UINT: x perceptual roughness in 255ths; y the material byte
+    float2 motion : SV_Target2;   // R16G16_SFLOAT: motionOf
 };
+
+// The most motion the target keeps, in View widths and heights: far inside a half float's range.
+static const float MotionLargest = 64.0;
+
+// A pixel's motion (ThinGBuffer.MotionOf): where its surface was on the last Frame's screen less where it is on this
+// one, in units of the View's width and height, +y down, from the two clip positions' x, y and w, which the vertex
+// shader placed through the same function. Where nothing moved the two are the same bits, so it is exactly 0. A point
+// behind the last Frame's camera has no place on its screen: its w is held above 0, and the motion clamped, NaN to 0.
+float2 motionOf(float3 now, float3 before)
+{
+    float2 m = ((before.xy / max(before.z, 1e-6)) - (now.xy / max(now.z, 1e-6))) * 0.5;
+    m = float2(isnan(m.x) ? 0.0 : m.x, isnan(m.y) ? 0.0 : m.y);
+    return clamp(m, float2(-MotionLargest), float2(MotionLargest));
+}
 
 // The material byte (ThinGBuffer.Surface): bits 0 and 1 the Shading Preset's index, bits 2 to 4 what drew the pixel,
 // bit 5 set where it sways in the wind, bit 6 inside a Detail Level fade. 0 where nothing drew.
@@ -71,12 +86,13 @@ uint2 octahedralUnorm(float3 n)
     return uint2(round(saturate((e * 0.5) + 0.5) * 65535.0));
 }
 
-// A pixel's pre-pass record: its normal in view axes, its perceptual roughness, and its material byte.
-PrepassOut prepassOf(float3 normal, float roughness, uint material)
+// A pixel's pre-pass record: its normal in view axes, its perceptual roughness, its material byte and its motion.
+PrepassOut prepassOf(float3 normal, float roughness, uint material, float2 motion)
 {
     PrepassOut o;
     o.normal = octahedralUnorm(normal);
     o.material = uint2(uint(round(saturate(roughness) * 255.0)), material);
+    o.motion = motion;
     return o;
 }
 

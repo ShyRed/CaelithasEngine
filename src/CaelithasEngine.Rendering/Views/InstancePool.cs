@@ -41,7 +41,10 @@ internal sealed class InstanceGroup
 
     internal bool Removed;
 
-    // Starts it afresh, with no rows.
+    // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
+    internal SeenGroup[] Seen = [];
+
+    // Starts it afresh, with no rows and no last Frame.
     internal void Reset(UniversePosition origin, long start, int count, int foliage, bool scatter)
     {
         Origin = origin;
@@ -52,6 +55,7 @@ internal sealed class InstanceGroup
         RowCount = 0;
         Uploaded = false;
         Removed = false;
+        Array.Clear(Seen);
     }
 
     internal void AddRow(int row, int count)

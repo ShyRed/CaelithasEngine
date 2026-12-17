@@ -76,6 +76,24 @@ internal static class FoliageWind
         return bent + branch + flutter;
     }
 
+    // mesh.slang's windPhase: an instance's own phase in [0, 1), instances.slang's scatterRoll of its position's bits
+    // plus a hash of its slot in the instance pool.
+    public static float Phase(float3 position, uint slot)
+    {
+        var h = BitConverter.SingleToUInt32Bits(position.X) * 0x9E3779B1u;
+        h ^= BitConverter.SingleToUInt32Bits(position.Y) * 0x85EBCA77u;
+        h ^= BitConverter.SingleToUInt32Bits(position.Z) * 0xC2B2AE3Du;
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 13;
+        var s = slot * 0x9E3779B1u;
+        s ^= s >> 16;
+        s *= 0x85EBCA6Bu;
+        s ^= s >> 13;
+        var phase = ((h >> 8) * (1f / 16777216f)) + ((s >> 8) * (1f / 16777216f));
+        return phase - MathF.Floor(phase);
+    }
+
     private static float Wave(float cycles, float time, float phase)
     {
         var turns = (cycles * time / Period) + phase;

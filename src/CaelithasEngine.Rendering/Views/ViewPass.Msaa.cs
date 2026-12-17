@@ -33,6 +33,9 @@ internal sealed unsafe partial class ViewPass
     private VkImage _msaaMaterials;
     private VkImageView _msaaMaterialsView;
     private VmaAllocation _msaaMaterialsMemory;
+    private VkImage _msaaMotion;
+    private VkImageView _msaaMotionView;
+    private VmaAllocation _msaaMotionMemory;
     private int2 _msaaSize;
 
     // How many samples the Views keep this Frame.
@@ -59,7 +62,8 @@ internal sealed unsafe partial class ViewPass
         offered &= FormatSamples(_sceneFormat, VkImageUsageFlags.ColorAttachmentBit)
             & FormatSamples(DepthFormat, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit)
             & FormatSamples(ThinGBuffer.NormalFormat, VkImageUsageFlags.ColorAttachmentBit)
-            & FormatSamples(ThinGBuffer.MaterialFormat, VkImageUsageFlags.ColorAttachmentBit);
+            & FormatSamples(ThinGBuffer.MaterialFormat, VkImageUsageFlags.ColorAttachmentBit)
+            & FormatSamples(ThinGBuffer.MotionFormat, VkImageUsageFlags.ColorAttachmentBit);
         _offeredSamples = offered;
 
         var resolve = new VkPhysicalDeviceDepthStencilResolveProperties();
@@ -136,6 +140,7 @@ internal sealed unsafe partial class ViewPass
         _msaaDepthSamples = CreateView(_msaaDepth, DepthFormat, VkImageAspectFlags.DepthBit);
         (_msaaNormals, _msaaNormalsView, _msaaNormalsMemory) = CreateMultisampled(ThinGBuffer.NormalFormat, VkImageUsageFlags.ColorAttachmentBit, VkImageAspectFlags.ColorBit, target);
         (_msaaMaterials, _msaaMaterialsView, _msaaMaterialsMemory) = CreateMultisampled(ThinGBuffer.MaterialFormat, VkImageUsageFlags.ColorAttachmentBit, VkImageAspectFlags.ColorBit, target);
+        (_msaaMotion, _msaaMotionView, _msaaMotionMemory) = CreateMultisampled(ThinGBuffer.MotionFormat, VkImageUsageFlags.ColorAttachmentBit, VkImageAspectFlags.ColorBit, target);
         _msaaSize = target;
         BindSamples();
     }
@@ -186,6 +191,10 @@ internal sealed unsafe partial class ViewPass
         _gpu.Allocator.DestroyImage(_msaaNormals, _msaaNormalsMemory);
         _device.DestroyImageView(_msaaMaterialsView, null);
         _gpu.Allocator.DestroyImage(_msaaMaterials, _msaaMaterialsMemory);
+        _device.DestroyImageView(_msaaMotionView, null);
+        _gpu.Allocator.DestroyImage(_msaaMotion, _msaaMotionMemory);
+        _msaaMotion = default;
+        _msaaMotionView = default;
         _msaaNormals = default;
         _msaaNormalsView = default;
         _msaaMaterials = default;
@@ -203,11 +212,11 @@ internal sealed unsafe partial class ViewPass
     private void Multisample(
         ref VkRenderingAttachmentInfo color, ref VkRenderingAttachmentInfo depth, ref VkRenderingAttachmentInfo stencil, VkRenderingAttachmentInfo* gbuffer, float4 clear)
     {
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < ThinGBuffer.Targets; i++)
         {
             gbuffer[i].ResolveImageView = gbuffer[i].ImageView;
             gbuffer[i].ResolveImageLayout = VkImageLayout.ColorAttachmentOptimal;
-            gbuffer[i].ImageView = i == 0 ? _msaaNormalsView : _msaaMaterialsView;
+            gbuffer[i].ImageView = i == 0 ? _msaaNormalsView : i == 1 ? _msaaMaterialsView : _msaaMotionView;
         }
 
         color.ResolveImageView = color.ImageView;
@@ -225,12 +234,14 @@ internal sealed unsafe partial class ViewPass
         stencil = depth;
     }
 
-    // A pre-pass scope's resolves under MSAA: the G-buffer's, sample 0, at the View's last pre-pass scope; never depth's,
-    // as the pyramid reads the multisampled depth.
+    // A pre-pass scope's resolves under MSAA: the G-buffer's at the View's last pre-pass scope, sample 0 for the integer
+    // targets and the average for motion, the only resolve Vulkan has for a float target; never depth's, as the pyramid
+    // reads the multisampled depth.
     private static void SetPrepassResolves(in ViewTarget target, bool last)
     {
         target.GBuffer[0].ResolveMode = last ? VkResolveModeFlags.SampleZeroBit : VkResolveModeFlags.None;
         target.GBuffer[1].ResolveMode = target.GBuffer[0].ResolveMode;
+        target.GBuffer[2].ResolveMode = last ? VkResolveModeFlags.AverageBit : VkResolveModeFlags.None;
         target.DepthAttachment->ResolveMode = VkResolveModeFlags.None;
         target.StencilAttachment->ResolveMode = VkResolveModeFlags.None;
     }
@@ -250,7 +261,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordMultisampledStart(VkCommandBuffer commands, VkImage resolved)
     {
-        var barriers = stackalloc VkImageMemoryBarrier2[5];
+        var barriers = stackalloc VkImageMemoryBarrier2[6];
         barriers[0] = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
@@ -284,7 +295,8 @@ internal sealed unsafe partial class ViewPass
             VkPipelineStageFlags2.ColorAttachmentOutputBit, VkAccessFlags2.ColorAttachmentWriteBit);
         barriers[3] = barriers[0] with { Image = _msaaNormals };
         barriers[4] = barriers[0] with { Image = _msaaMaterials };
-        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 5, ImageMemoryBarriers = barriers };
+        barriers[5] = barriers[0] with { Image = _msaaMotion };
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 6, ImageMemoryBarriers = barriers };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 

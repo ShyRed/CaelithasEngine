@@ -162,6 +162,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GraphResource _depth;
     private readonly GraphResource _gbufferNormals;
     private readonly GraphResource _gbufferMaterials;
+    private readonly GraphResource _gbufferMotion;
     // One per Shading Preset, by its Index.
     private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
@@ -240,6 +241,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _depth = depth;
         _gbufferNormals = gbuffer.Normals;
         _gbufferMaterials = gbuffer.Materials;
+        _gbufferMotion = gbuffer.Motion;
         _meshSpirv = shaders[0].Spirv;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
@@ -351,6 +353,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             var camera = new CameraView(views[v].Camera, 1);
             PrepareLights(v, camera);
             WriteGroupViews(camera, v * groupCount);
+            PreparePreviousGroups(v, v * groupCount);
             _wind[v] = WindIn(camera.Frame);
         }
 
@@ -541,8 +544,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         depth.ClearValue.DepthStencil.Depth = 0f;
         var stencil = depth;
 
-        // The thin G-buffer, cleared to 0 by the first pre-pass scope: no surface.
-        var gbuffer = stackalloc VkRenderingAttachmentInfo[2];
+        // The thin G-buffer, cleared to 0 by the first pre-pass scope: no surface, no motion.
+        var gbuffer = stackalloc VkRenderingAttachmentInfo[ThinGBuffer.Targets];
         gbuffer[0] = new VkRenderingAttachmentInfo
         {
             ImageView = pass.Images.View(_gbufferNormals),
@@ -551,6 +554,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             StoreOp = VkAttachmentStoreOp.Store,
         };
         gbuffer[1] = gbuffer[0] with { ImageView = pass.Images.View(_gbufferMaterials) };
+        gbuffer[2] = gbuffer[0] with { ImageView = pass.Images.View(_gbufferMotion) };
         var resolved = pass.Images.Image(_depth);
         var size = pass.Images.Size(_scene);
         MatchMultisampled(size);
@@ -601,13 +605,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
             // The first scope cleared the whole of the targets for the first View; a later one may overlap it, so it
             // starts from clear depth and no surface over its own area. Clears inside the rendering scope run in
             // rasterization order.
-            var clears = stackalloc VkClearAttachment[3];
+            var clears = stackalloc VkClearAttachment[1 + ThinGBuffer.Targets];
             clears[0] = new VkClearAttachment { AspectMask = DepthAspects };
             clears[0].ClearValue.DepthStencil.Depth = 0f;
-            clears[1] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = 0 };
-            clears[2] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = 1 };
+            for (var t = 0; t < ThinGBuffer.Targets; t++)
+            {
+                clears[1 + t] = new VkClearAttachment { AspectMask = VkImageAspectFlags.ColorBit, ColorAttachment = t };
+            }
+
             var rect = new VkClearRect { Rect = Scissor(offset, size), LayerCount = 1 };
-            table.vkCmdClearAttachments.Invoke(commands, 3, clears, 1, &rect);
+            table.vkCmdClearAttachments.Invoke(commands, 1 + ThinGBuffer.Targets, clears, 1, &rect);
         }
 
         var address = ViewAddress(slot, index);
@@ -736,14 +743,17 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             RenderArea = new VkRect2D { Extent = new VkExtent2D(target.Size.X, target.Size.Y) },
             LayerCount = 1,
-            ColorAttachmentCount = 2,
+            ColorAttachmentCount = ThinGBuffer.Targets,
             ColorAttachments = target.GBuffer,
             DepthAttachment = target.DepthAttachment,
             StencilAttachment = target.StencilAttachment,
         };
         _device.PInvoke.vkCmdBeginRendering.Invoke(commands, &rendering);
-        target.GBuffer[0].LoadOp = VkAttachmentLoadOp.Load;
-        target.GBuffer[1].LoadOp = VkAttachmentLoadOp.Load;
+        for (var t = 0; t < ThinGBuffer.Targets; t++)
+        {
+            target.GBuffer[t].LoadOp = VkAttachmentLoadOp.Load;
+        }
+
         target.DepthAttachment->LoadOp = VkAttachmentLoadOp.Load;
         target.StencilAttachment->LoadOp = VkAttachmentLoadOp.Load;
         SetArea(commands, offset, size);
@@ -888,6 +898,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _cullViews = new CullView[_lighting.Length];
         _receivers = new ShadowConstants[_lighting.Length];
         _groupViews = new GroupView[Math.Max((views + ShadowSettings.MaxCascades) * groups * 2, _groupViews.Length)];
+        _previousGroupViews = new GroupView[_groupViews.Length];
     }
 
     private VkShaderModule CreateModule(CompiledShader shader)
@@ -1045,7 +1056,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 Front = StencilWrite(ground: false),
                 Back = StencilWrite(ground: false),
             };
-            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[ThinGBuffer.Targets];
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
                 ColorWriteMask = prepass
@@ -1053,16 +1064,18 @@ internal sealed unsafe partial class ViewPass : IDisposable
                     : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
             blendAttachments[1] = blendAttachments[0];
-            var colorCount = prepass ? 2 : 1;
+            blendAttachments[2] = blendAttachments[0];
+            var colorCount = prepass ? ThinGBuffer.Targets : 1;
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[3];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             dynamicStates[2] = VkDynamicState.CullMode;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = sky ? 2 : 3, DynamicStates = dynamicStates };
-            var colorFormats = stackalloc VkFormat[2];
+            var colorFormats = stackalloc VkFormat[ThinGBuffer.Targets];
             colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
             colorFormats[1] = ThinGBuffer.MaterialFormat;
+            colorFormats[2] = ThinGBuffer.MotionFormat;
             var rendering = new VkPipelineRenderingCreateInfo
             {
                 ColorAttachmentCount = colorCount,
@@ -1155,6 +1168,14 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Canopy1;
         public float4 Canopy2;
         public float4 CanopyInfo;
+        public float4 Previous0;
+        public float4 Previous1;
+        public float4 Previous2;
+        public float4 PreviousProjection;
+        public float4 PreviousWind;
+        public float4 PreviousWindTime;
+        public ulong PreviousGroups;
+        public ulong TerrainMotion;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1203,7 +1224,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         int2 size, VkImage depth, VkImageView depthView, VkImageView multisampled, VkRenderingAttachmentInfo* color, VkRenderingAttachmentInfo* depthAttachment,
         VkRenderingAttachmentInfo* stencilAttachment, VkRenderingAttachmentInfo* gbuffer)
     {
-        // The thin G-buffer's two attachments, normal then material.
+        // The thin G-buffer's attachments, normal, material, then motion.
         public readonly VkRenderingAttachmentInfo* GBuffer = gbuffer;
 
         public readonly int2 Size = size;

@@ -218,7 +218,8 @@ public sealed unsafe partial class Renderer : IDisposable
             SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
             DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat);
-            GBuffer = new ThinGBuffer(Graph.CreateTarget("normals", ThinGBuffer.NormalFormat), Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat));
+            GBuffer = new ThinGBuffer(
+                Graph.CreateTarget("normals", ThinGBuffer.NormalFormat), Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat), Graph.CreateTarget("motion", ThinGBuffer.MotionFormat));
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
             GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
@@ -1444,7 +1445,8 @@ public sealed unsafe partial class Renderer : IDisposable
             .Use(SceneTarget, ResourceAccess.ColorBlend)
             .Use(DepthTarget, ResourceAccess.DepthWrite)
             .Use(GBuffer.Normals, ResourceAccess.ColorWrite)
-            .Use(GBuffer.Materials, ResourceAccess.ColorWrite);
+            .Use(GBuffer.Materials, ResourceAccess.ColorWrite)
+            .Use(GBuffer.Motion, ResourceAccess.ColorWrite);
         if (sky is not null)
         {
             _skyPass = Graph.AddPass("sky", RenderPhase.Scene, AtmospherePass.RecordComposite, sky)
