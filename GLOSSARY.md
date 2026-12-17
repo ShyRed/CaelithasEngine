@@ -619,6 +619,10 @@ _Avoid_: viewer, renderer (it draws with its own small CPU rasteriser, not the r
 One picture of a Generator's output over many Seeds, a cell per Seed with the Seed's number burnt in and outliers boxed, small enough for a person or an AI agent to review at once.
 _Avoid_: thumbnail grid, atlas (an atlas is a texture)
 
+**Reference Set**:
+The real-world photographs, measured numbers and target table that a Generator or look slice works from, gathered in research. The photographs stay in a reference library outside the repository; the research write-up lists their sources and holds the numbers.
+_Avoid_: mood board, inspiration images, reference pack
+
 **Skin**:
 A complete visual theme for engine UI: palette, metrics and font. The engine ships Light and Dark; High Contrast is designed.
 _Avoid_: theme (in code), style
