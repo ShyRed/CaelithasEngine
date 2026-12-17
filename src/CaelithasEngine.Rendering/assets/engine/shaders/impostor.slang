@@ -137,7 +137,7 @@ CardOut placedCard(CardIn input, uint drawn, uint draw)
     float2 c2 = base + float2(0.0, 1.0);
 
     CardOut output;
-    output.position = clipFor(view, viewPosition);
+    output.position = jittered(view, clipFor(view, viewPosition));
     output.viewPosition = viewPosition;
     output.card = card;
     output.cardUv = input.corner.xy * (grow * 0.5);

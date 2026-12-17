@@ -233,7 +233,7 @@ Placed placedWith(MeshIn input, uint drawn, uint draw, Pose pose)
     float3 viewPosition = toViewOf(pose, relative);
 
     Placed output;
-    output.position = clipWith(pose.projection, view->depth, viewPosition);
+    output.position = jittered(view, clipWith(pose.projection, view->depth, viewPosition));
     output.viewPosition = viewPosition;
     output.normal = toViewOf(pose, turn(group, rotate(q, octahedral(input.normal))));
     output.tangent = float4(toViewOf(pose, turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);

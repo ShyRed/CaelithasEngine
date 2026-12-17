@@ -50,7 +50,13 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<ShadowQuality>))]
     public ShadowQuality Shadows { get; init; } = ShadowQuality.High;
 
-    /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>; changing it rebuilds the Views' pipelines once.</summary>
+    /// <summary>
+    /// Whether TAA smooths edges, cut-out leaves and shading over Frames: each Frame jitters by a fraction of a pixel and
+    /// blends into the last ones, reprojected by motion. False by default. While it is on, <see cref="Msaa"/> is off.
+    /// </summary>
+    public bool TemporalAa { get; init; }
+
+    /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>, and off whatever it says while <see cref="TemporalAa"/> is on; changing it rebuilds the Views' pipelines once.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Msaa>))]
     public Msaa Msaa { get; init; }
 

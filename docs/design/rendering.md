@@ -15,6 +15,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 | Culling | Compute frustum, two-pass Hi-Z, indirect-count draws; meshlets later | Works on every GPU |
 | Depth | Reverse-Z, D32_SFLOAT (S8 stencil beside it), infinite far, near 0.1 m | Range from hand to horizon |
 | Detail Levels | Screen size, dithered fade band, Impostors to the horizon | No pop, no tuning, no state |
+| Anti-aliasing | TAA before every post pass, MSAA off under it ([temporal-aa.md](temporal-aa.md)) | Smooths shading and sub-pixel leaves |
 | Presets | Slang interfaces, one permutation per Shading Preset | No per-pixel branching |
 | Textures | KTX2 BC7 + zstd, mip streaming | All desktop GPUs have BC |
 | Shader cache | SPIR-V by content hash, then validated per-GPU pipeline cache | Cold start skips recompiling |
@@ -47,7 +48,7 @@ Passes declare the targets they read and write; the graph orders them by Render 
 
 ### Views
 
-A **View** is one **Camera** rendering into one target: a window, a splitscreen part, a VR eye or an editor panel. Views share Zone-level work (shadows, Sky Objects, transmittance tables) and each culls on its own. Moved to [views-and-depth.md](views-and-depth.md#views).
+A **View** is one **Camera** rendering into one target, such as a window or a VR eye: [views-and-depth.md](views-and-depth.md#views).
 
 ### Camera-relative rendering and depth
 
@@ -160,7 +161,7 @@ body.Surface.Scatter.Add(Scatter.Forest(density: 0.8f));
 - Hi-Z from alpha-tested or animated depth occludes falsely: foliage is culled and drawn after the pyramid is finished and never feeds it.
 - A path that skips the pre-pass breaks TAA and GTAO: **every vertex path writes motion and normals**, placing each vertex again by the last Frame's pose through its own placing function ([depth-prepass.md](depth-prepass.md#motion)). M4's skinned bodies keep last Frame's bones, Vehicles their last transform.
 - POM breaks shadows and decals: undisplaced surface for both.
-- Dither fade with TAA or MSAA: one blue-noise source and jitter sequence for all.
+- Dither fade with TAA or MSAA: one blue-noise source and jitter sequence for all (N2b).
 - Foreign pipeline cache crashes some drivers: validate header and SHA first.
 - AMD's shader compiler splits a constant off a device-address index into the load's immediate offset and zero-extends the 32-bit rest: a negative rest reads 4 GiB away and loses the device (#144). Build such indices from non-negative terms. Every driver and vendor workaround is listed in [gpu-workarounds.md](gpu-workarounds.md).
 - Implicit overlay layers cause false validation errors: scripted runs disable them.

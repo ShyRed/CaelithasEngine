@@ -69,3 +69,31 @@ What the rendering core sessions of the [nature foundation](nature-foundation.md
 - **Pops have motion of their own:** a Detail Level or Node change is placed by the last pose, and a camera's jump within its frame keeps its motion ([depth-prepass.md](../design/depth-prepass.md#known-limits)). N2a resets history on cuts.
 - **Check the still branch:** whether Slang emits a branch or a select for the guard decides whether a still vertex skips its second placement; worth a look at the SPIR-V when N2a measures.
 
+## N2a. Jitter, history and the resolve
+
+**Result:** Built ([temporal-aa.md](../design/temporal-aa.md); research [nature-taa.md](../research/nature-taa.md)). `RenderingSettings.TemporalAa` jitters each View by Halton (2, 3) over 8 phases and resolves it after the Scene passes, before exposure, Glare, bloom, local exposure and the UI, with MSAA off under it. Engine default off; the sample turns it on from Low to Ultra (Ultra's MSAA 4x goes).
+
+**Measured** on the RTX 5090 at 1920 × 1080, High, Photoreal, sunrise+150m, 20 s walks, two with TAA and two without, alternating:
+
+| Pass | p50 (ms) | p95 (ms) |
+| --- | --- | --- |
+| `taa source` (the copy) | 0.012 | 0.012 |
+| `taa` (the resolve) | 0.075 | 0.080 |
+| TAA in all | **0.087** | **0.092** |
+
+Under the brief's 0.1 ms. The walks' whole GPU Frame varied more between runs (p50 2.3 to 3.1 ms) than TAA costs, so no Frame-level difference is claimed. Frame interval p95 16.7 ms in all four (vsync).
+
+**Tested** (`TemporalAaTests`, lavapipe and the RTX 5090; the laptop RTX 3070 also ran it): eight jitter phases, each rendered alone just after a cut and averaged with Karis's weights, are the reference. Eight Frames from a cut reach a mean error of 0.0023 on the 5090 and 3070 (one Frame: 0.0136). A cut gives its phase alone, bit for bit. A camera yawing 0.4 px a Frame reaches 0.0155 against one Frame's 0.0141: the Catmull-Rom resampling softens a moving image back to one sharp Frame's error (a reversed reprojection measured 0.032). Goldens `taa-foliage` and `taa-foliage-anime`; a Frame under TAA allocates nothing. With TAA off, every existing golden and `MotionTests` are unchanged.
+
+**Changed from the plan:**
+- **No reactive target:** the Anime hull's line, from the material byte, takes at least half of the current Frame. Fades are not reactive, since N2b makes their dither temporal ([research](../research/nature-taa.md)).
+- **A wider clip box for still pixels:** Salvi's 1σ inside the 3 × 3's min and max halved the error only to 0.0061 on the tree, as it clipped twigs only some phases see; still pixels now take 2.5σ, not held to the min and max, narrowing to 1σ inside them by one pixel of motion.
+- **Review fixes:** a value the resolve computes past FP16 is capped, not zeroed; the history's sky motion is clamped like the target's; the depth test allows for the camera's own step backwards; the history is freed when TAA turns off; a turning-camera test covers reprojection and the sky's turn.
+- **Cuts:** besides the motion's (a View or Reference Frame change, a Frame not recorded), `View.Cut()`, a turn past 60 degrees in one Frame and a jump: a step 64 m off the last Frame's, so speed alone never cuts.
+
+**Follow-ups:**
+- **Softness in motion:** TAA is stable but soft while the camera moves; N2c's reconstruction filter or a sharpening pass should win the leaf detail back, judged at the stops in motion.
+- **The laptop 3070 and the AMD iGPU** have no TAA timing yet: the 0.3 ms budget on a 3060-class GPU stands unmeasured.
+- **The Close stop** waits for N4b's named poses; the sheets show Meadow, Edge and the walk's end.
+- **Sky objects** draw unjittered; the HDR checklist runs again on the laptop now that bloom, Glare and exposure follow the resolve.
+

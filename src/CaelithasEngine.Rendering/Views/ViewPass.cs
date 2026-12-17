@@ -66,8 +66,12 @@ internal sealed class ViewContent
     // How the sun's shadows draw, from the settings each Frame.
     public ShadowQuality Shadows = ShadowQuality.High;
 
-    // How many samples the Views keep, from the settings each Frame, and what their multisampled colour starts as: the
-    // Scene Target's clear colour.
+    // Whether TAA resolves the Views (RenderingSettings.TemporalAa), from the settings each Frame: their projections
+    // then jitter (TemporalAa).
+    public bool TemporalAa;
+
+    // How many samples the Views keep, from the settings each Frame (off while TAA is on), and what their multisampled
+    // colour starts as: the Scene Target's clear colour.
     public Msaa Msaa;
     public float4 ClearColor;
 
@@ -1178,6 +1182,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 PreviousWindTime;
         public ulong PreviousGroups;
         public ulong TerrainMotion;
+        public float4 Jitter;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
