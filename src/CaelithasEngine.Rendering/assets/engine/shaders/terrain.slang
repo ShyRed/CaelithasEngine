@@ -115,6 +115,10 @@ float3 decodeNormal(uint packed)
     return normalize(float3(x, y, z));
 }
 
+// i and j are never -1 here (every caller's sample lies in the tile's 65 x 65 grid, the border unread): the +1 border
+// would fold into the load's immediate offset and leave a negative 32-bit register offset, which AMD's Windows shader
+// compiler zero-extends, so the read lands 4 GiB away (#144). A read of the border must build its index from
+// non-negative terms instead, as scatter.slang's third() does.
 TileSample sampleAt(uint tile, int i, int j)
 {
     uint index = tile + uint((j + 1) * int(Stride) + i + 1);
