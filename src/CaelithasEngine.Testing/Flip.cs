@@ -21,7 +21,7 @@ namespace CaelithasEngine.Testing;
 /// <example>
 /// <code>
 /// var map = Flip.Compare(locked.Pixels, fresh.Pixels, width, height);
-/// Assert.True(map.Mean &lt;= 0.002 &amp;&amp; map.Percentile(0.999) &lt;= 0.25, $"FLIP mean {map.Mean}");
+/// Assert.True(map.Mean &lt;= 0.003 &amp;&amp; map.Percentile(0.99) &lt;= 0.02, $"FLIP mean {map.Mean}");
 /// </code>
 /// </example>
 public static class Flip

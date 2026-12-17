@@ -41,7 +41,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N2c | Render Scale and the upscaler seam | Core | 3–4 | N2b | M |
 | N2d | FSR 3.1 as an upscaler plug-in | Core | 4–5 | N2c | M, L |
 | N3a | Look Revision and the output split (**done**) | Content | 2–3 | – | – |
-| N3b | Test migration and FLIP drift checks | Content | 3–4 | N3a | – |
+| N3b | Test migration and FLIP drift checks (**done**) | Content | 3–4 | N3a | – |
 | N3c | Renderer goldens on fixture content | Content | 2 | N3b | – |
 | N4a | Per-pass tripwires and the Quality table | Core | 2–3 | N2c, N0b | M, L |
 | N4b | Scene goldens at the camera stops | Core | 1–2 | N3c, N4a | – |

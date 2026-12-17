@@ -18,13 +18,13 @@ namespace CaelithasEngine.Preview;
 /// </para>
 /// <para>
 /// The bound passes drift too small to see, such as an edge pixel that ordinary float maths moves on another machine,
-/// and fails any look change a reviewer should see (docs/research/flip-drift-bounds.md).
+/// and fails any look change a reviewer should see (docs/research/nature-flip-drift.md).
 /// </para>
 /// </remarks>
 internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWriter output, TextWriter error)
 {
     /// <summary>The perceptual drift a picture may show without a Look Revision change: FLIP's mean, and its 99th percentile.</summary>
-    public static readonly (double Mean, double Percentile99) DriftBound = (0.002, 0.05);
+    public static readonly (double Mean, double Percentile99) DriftBound = (0.003, 0.02);
 
     public static PreviewLock Read(string path)
     {
