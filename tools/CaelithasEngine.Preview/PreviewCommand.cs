@@ -87,7 +87,7 @@ internal static class PreviewCommand
             if (options.Lock is { } lockFile)
             {
                 LockRunner.Record(lockFile, new LockEntry(
-                    options.Out!, generator.Id, generator.Version, options.Recipe!, ContentHash.Hex(recipe.Key(seed)), produced.Value.Hash, Seed: seed));
+                    options.Out!, generator.Id, generator.Version, options.Recipe!, ContentHash.Hex(recipe.Key(seed)), produced.Value.Hash, Seed: seed, LookRevision: LockRunner.LookOf(generator)));
             }
 
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Wrote {options.Out} ({produced.Value.Hash})."));
@@ -114,7 +114,7 @@ internal static class PreviewCommand
             if (options.Lock is { } lockFile)
             {
                 LockRunner.Record(lockFile, new LockEntry(
-                    options.Out!, generator.Id, generator.Version, options.Recipe!, report.RecipeKey, hash, Seeds: range.ToString(), Sheet: size.ToString()));
+                    options.Out!, generator.Id, generator.Version, options.Recipe!, report.RecipeKey, hash, Seeds: range.ToString(), Sheet: size.ToString(), LookRevision: LockRunner.LookOf(generator)));
             }
 
             error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Wrote {options.Out} ({hash})."));

@@ -19,6 +19,8 @@ internal sealed class GrassPreview : PreviewGenerator<GrassFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """a clump of grass, flowers or ground cover: {"species": "meadow|flowers|ground-cover"}""";
 
     protected override JsonTypeInfo<GrassFile> FileType => File;

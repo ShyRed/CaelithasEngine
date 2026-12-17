@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using CaelithasEngine.Testing;
 
 namespace CaelithasEngine.Preview;
 
@@ -8,11 +9,23 @@ namespace CaelithasEngine.Preview;
 /// content and compare with the lock and with the file beside it.
 /// </summary>
 /// <remarks>
-/// <c>--check</c> writes nothing. A preview is stale when its Generator's Version moved, its content hash differs from
-/// the lock's, or the checked-in file's content differs from both. <c>--update</c> rewrites every file and the lock.
+/// <para>
+/// <c>--check</c> writes nothing. A preview is stale when its Generator's Version or Look Revision moved, its Recipe key
+/// changed, or the checked-in file's content is not the locked one. A regenerated picture whose content hash differs
+/// from the lock's is compared with the checked-in file by FLIP (ADR 0029): it is fresh while it stays within
+/// <see cref="DriftBound"/>, and stale past it, since its look changed without a Look Revision. A GLB has no such
+/// bound: its bytes must match. <c>--update</c> rewrites every file and the lock.
+/// </para>
+/// <para>
+/// The bound passes drift too small to see, such as an edge pixel that ordinary float maths moves on another machine,
+/// and fails any look change a reviewer should see (docs/research/flip-drift-bounds.md).
+/// </para>
 /// </remarks>
 internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWriter output, TextWriter error)
 {
+    /// <summary>The perceptual drift a picture may show without a Look Revision change: FLIP's mean, and its 99th percentile.</summary>
+    public static readonly (double Mean, double Percentile99) DriftBound = (0.002, 0.05);
+
     public static PreviewLock Read(string path)
     {
         var bytes = File.ReadAllBytes(path);
@@ -67,10 +80,10 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
                 continue;
             }
 
-            var reason = Compare(entry, entryNow, outPath);
+            var (reason, note) = Compare(entry, entryNow, outPath, bytes);
             if (reason is null)
             {
-                output.WriteLine($"{entry.Out}: fresh");
+                output.WriteLine($"{entry.Out}: fresh{note}");
             }
             else
             {
@@ -132,7 +145,7 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
         {
             var produced = PreviewCommand.Single(recipe, seed, kind, out var failure);
             return produced is { } file
-                ? (null, ExitCode.Done, (entry with { GeneratorVersion = generator.Version, RecipeKey = ContentHash.Hex(recipe.Key(seed)), Hash = file.Hash }, file.Bytes))
+                ? (null, ExitCode.Done, (entry with { GeneratorVersion = generator.Version, LookRevision = LookOf(generator), RecipeKey = ContentHash.Hex(recipe.Key(seed)), Hash = file.Hash }, file.Bytes))
                 : ($"Seed {seed}: {failure!.Message}", failure.Code == "budget" ? ExitCode.Stale : ExitCode.Failed, null);
         }
 
@@ -143,38 +156,69 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
 
         var (report, _) = PreviewCommand.RunSeeds(generator, entry.Recipe, recipe, seeds, cells, Environment.ProcessorCount);
         var sheet = ContactSheet.Draw(recipe, report, cells);
-        return (null, ExitCode.Done, (entry with { GeneratorVersion = generator.Version, RecipeKey = report.RecipeKey, Hash = ContentHash.Of(sheet) }, PngFiles.Encode(sheet)));
+        return (null, ExitCode.Done, (entry with { GeneratorVersion = generator.Version, LookRevision = LookOf(generator), RecipeKey = report.RecipeKey, Hash = ContentHash.Of(sheet) }, PngFiles.Encode(sheet)));
     }
 
-    private static string? Compare(LockEntry locked, LockEntry now, string outPath)
+    /// <summary>The Look Revision the lock records: none for 0, as the Generator key writes nothing for it.</summary>
+    public static int? LookOf(PreviewGenerator generator) => generator.LookRevision == 0 ? null : generator.LookRevision;
+
+    // Why the preview is stale, or null and a note on drift within the bound.
+    private static (string? Reason, string Note) Compare(LockEntry locked, LockEntry now, string outPath, byte[] fresh)
     {
         if (now.GeneratorVersion != locked.GeneratorVersion)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"Generator '{now.Generator}' is at Version {now.GeneratorVersion}, the lock has {locked.GeneratorVersion}.");
+            return (string.Create(CultureInfo.InvariantCulture, $"Generator '{now.Generator}' is at Version {now.GeneratorVersion}, the lock has {locked.GeneratorVersion}."), "");
+        }
+
+        if (now.LookRevision != locked.LookRevision)
+        {
+            return (string.Create(CultureInfo.InvariantCulture, $"Generator '{now.Generator}' is at Look Revision {now.LookRevision ?? 0}, the lock has {locked.LookRevision ?? 0}."), "");
         }
 
         if (now.RecipeKey != locked.RecipeKey)
         {
-            return $"the Recipe or the Generator's Look Revision changed: key {now.RecipeKey}, the lock has {locked.RecipeKey}.";
-        }
-
-        if (now.Hash != locked.Hash)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"Generator '{now.Generator}' Version {now.GeneratorVersion} with Recipe key {now.RecipeKey} now gives {now.Hash}, the lock has {locked.Hash}: its output changed without a Version bump, or the drawing did.");
+            return ($"the Recipe, or the Look Revision of a Generator the picture draws with, changed: key {now.RecipeKey}, the lock has {locked.RecipeKey}.", "");
         }
 
         if (!File.Exists(outPath))
         {
-            return "the file is missing.";
+            return ("the file is missing.", "");
         }
 
-        var onDisk = FileHash(outPath);
-        return onDisk == locked.Hash ? null : $"the file's content hashes to {onDisk}, not the locked {locked.Hash}.";
+        var bytes = File.ReadAllBytes(outPath);
+        var onDisk = FileHash(outPath, bytes);
+        if (onDisk != locked.Hash)
+        {
+            return ($"the file's content hashes to {onDisk}, not the locked {locked.Hash}.", "");
+        }
+
+        if (now.Hash == locked.Hash)
+        {
+            return (null, "");
+        }
+
+        var changed = string.Create(CultureInfo.InvariantCulture, $"Generator '{now.Generator}' Version {now.GeneratorVersion}, Look Revision {now.LookRevision ?? 0}, with Recipe key {now.RecipeKey} now gives {now.Hash}, the lock has {locked.Hash}");
+        if (OutputKinds.Of(outPath) == OutputKind.Glb)
+        {
+            return ($"{changed}: its output changed without a Version or Look Revision bump.", "");
+        }
+
+        var before = PngFiles.Decode(bytes);
+        var after = PngFiles.Decode(fresh);
+        if (before.Width != after.Width || before.Height != after.Height)
+        {
+            return (string.Create(CultureInfo.InvariantCulture, $"{changed}: the picture is {after.Width} × {after.Height}, the file {before.Width} × {before.Height}."), "");
+        }
+
+        var map = Flip.Compare(before.Pixels, after.Pixels, before.Width, before.Height);
+        var drift = string.Create(CultureInfo.InvariantCulture, $"FLIP mean {map.Mean:0.00000}, 99th percentile {map.Percentile(0.99):0.0000}, max {map.Max:0.0000}");
+        return map.Mean <= DriftBound.Mean && map.Percentile(0.99) <= DriftBound.Percentile99
+            ? (null, $" (drifted within the bound: {drift})")
+            : (string.Create(CultureInfo.InvariantCulture, $"{changed}, past the drift bound ({drift}; the bound is a mean of {DriftBound.Mean} and a 99th percentile of {DriftBound.Percentile99}): its look changed without a Look Revision bump, or its Gameplay Output without a Version bump."), "");
     }
 
-    private static string FileHash(string path)
+    private static string FileHash(string path, byte[] bytes)
     {
-        var bytes = File.ReadAllBytes(path);
         if (OutputKinds.Of(path) == OutputKind.Glb)
         {
             return ContentHash.Of(bytes);

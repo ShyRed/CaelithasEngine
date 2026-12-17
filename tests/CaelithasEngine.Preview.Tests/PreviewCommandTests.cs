@@ -14,6 +14,9 @@ public sealed class PreviewCommandTests
         { "fresh", ExitCode.Done },
         { "recipe edited", ExitCode.Stale },
         { "file edited", ExitCode.Stale },
+        { "drawn a pixel apart", ExitCode.Done },
+        { "look changed", ExitCode.Stale },
+        { "look revision moved", ExitCode.Stale },
         { "over budget", ExitCode.Stale },
         { "unknown flag", ExitCode.BadUsage },
         { "unknown generator", ExitCode.BadUsage },
@@ -25,7 +28,9 @@ public sealed class PreviewCommandTests
     };
 
     // Each scenario records a single output and a sheet in a lock file, changes one thing, then runs the command
-    // whose exit code it names: --check for changes after recording, the command itself for bad commands.
+    // whose exit code it names: --check for changes after recording, the command itself for bad commands. A sheet
+    // recorded a pixel apart, as another machine's float maths might draw it, stays within the FLIP drift bound; one
+    // with every pixel greener is a look change without a Look Revision.
     [Theory]
     [MemberData(nameof(Scenarios))]
     public void Run_ReturnsTheDocumentedExitCode(string scenario, int expected)
@@ -42,6 +47,9 @@ public sealed class PreviewCommandTests
             "fresh" => Run("--check", "--lock", lockFile),
             "recipe edited" => Edit(recipe, """{"subdivisions": 2, "roughness": 0.3}""", () => Run("--check", "--lock", lockFile)),
             "file edited" => Copy(folder.Combine("rock.png"), folder.Combine("rocks.png"), () => Run("--check", "--lock", lockFile)),
+            "drawn a pixel apart" => Drift(folder.Combine("rocks.png"), lockFile, image => image.Set(300, 128, Greener(image.Get(300, 128), 2))),
+            "look changed" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12)),
+            "look revision moved" => Edit(lockFile, File.ReadAllText(lockFile).Replace("\"sheet\": \"2x1\"", "\"sheet\": \"2x1\", \"lookRevision\": 3", StringComparison.Ordinal), () => Run("--check", "--lock", lockFile)),
             "over budget" => Edit(recipe, """{"subdivisions": 5}""", () => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("big.glb"))),
             "unknown flag" => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png"), "--colour"),
             "unknown generator" => Run("oak", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png")),
@@ -98,6 +106,31 @@ public sealed class PreviewCommandTests
         File.WriteAllText(path, content);
         return then();
     }
+
+    // Redraws a checked-in picture with a change and locks the result, as if it had been recorded so: the picture the
+    // Generator draws now then differs from the lock by exactly that change.
+    private static int Drift(string png, string lockFile, Action<RgbaImage> change)
+    {
+        var image = PngFiles.Decode(File.ReadAllBytes(png));
+        var locked = ContentHash.Of(image);
+        change(image);
+        File.WriteAllBytes(png, PngFiles.Encode(image));
+        File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(image), StringComparison.Ordinal));
+        return Run("--check", "--lock", lockFile);
+    }
+
+    private static void Repaint(RgbaImage image, int green)
+    {
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                image.Set(x, y, Greener(image.Get(x, y), green));
+            }
+        }
+    }
+
+    private static Rgba Greener(Rgba colour, int by) => colour with { G = (byte)Math.Min(colour.G + by, 255) };
 
     private static int Copy(string from, string to, Func<int> then)
     {

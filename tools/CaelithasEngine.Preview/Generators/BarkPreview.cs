@@ -28,6 +28,8 @@ internal sealed class BarkPreview : PreviewGenerator<BarkFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """bark maps as albedo, lit trunk, height and normal: {"species": "broadleaf|birch|birch-base|conifer|furrowed", "size": 512, "age": null}""";
 
     protected override JsonTypeInfo<BarkFile> FileType => File;

@@ -13,5 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Core/CaelithasEngine.Core.csproj" />
     <ProjectReference Include="../../src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
+    <!-- Flip, for the lock check's perceptual drift bound on pictures (ADR 0029). -->
+    <ProjectReference Include="../../src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
   </ItemGroup>
 </Project>

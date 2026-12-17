@@ -23,6 +23,8 @@ internal sealed class BushPreview : PreviewGenerator<BushFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """a bush grown on the tree code: {"height": 1.4, "stems": 7, "spread": 0.5, "lowPoly": false}""";
 
     protected override JsonTypeInfo<BushFile> FileType => File;

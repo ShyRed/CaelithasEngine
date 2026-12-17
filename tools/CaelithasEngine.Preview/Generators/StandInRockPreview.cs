@@ -149,6 +149,8 @@ internal sealed class StandInRockPreview : PreviewGenerator<StandInRockFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """a stand-in mesh until the rock and tree Generators land: {"subdivisions": 4, "roughness": 0.25, "material": {"template": "rock", "size": 64}}""";
 
     private static readonly JsonTypeInfo<StandInRockFile> File = new StandInRockFileJson(PreviewJson.RecipeOptions()).StandInRockFile;

@@ -15,6 +15,9 @@ internal abstract class PreviewGenerator
     /// <summary>The Generator's Version, which the lock file records.</summary>
     public abstract int Version { get; }
 
+    /// <summary>The Generator's Look Revision, which the lock file records beside its pictures (ADR 0029).</summary>
+    public virtual int LookRevision => 0;
+
     /// <summary>One line for <c>--list</c>: what it makes and its Recipe file's fields.</summary>
     public abstract string Summary { get; }
 
@@ -26,13 +29,42 @@ internal abstract class PreviewGenerator
 /// <summary>A parsed Recipe file, without its Seed: the Seed comes from the command line.</summary>
 internal abstract class PreviewRecipe
 {
-    /// <summary>The Generator key of the Recipe at <paramref name="seed"/>: equal keys mean equal output.</summary>
+    /// <summary>
+    /// The Generator key of the Recipe at <paramref name="seed"/>: equal keys mean equal output. It covers the Look
+    /// Revision of every Generator the picture draws with, so a look change elsewhere, such as a tree's leaf atlas,
+    /// shows as a new key (<see cref="WithLookRevision"/>).
+    /// </summary>
     public abstract UInt128 Key(ulong seed);
 
     /// <summary>Runs the Generator at <paramref name="seed"/>.</summary>
     /// <exception cref="ArgumentException">The Generator rejected the Recipe; a Detail Level over its budget names <c>levels</c>.</exception>
     /// <exception cref="InvalidOperationException">The Generator failed.</exception>
     public abstract PreviewOutput Generate(ulong seed, GenScratch scratch);
+
+    /// <summary>
+    /// Folds the Look Revision of a Generator a picture also draws with into <paramref name="key"/>. A Look Revision of
+    /// 0 adds nothing, as in the Generator key, so keys recorded before it was folded in still hold.
+    /// </summary>
+    protected static UInt128 WithLookRevision(UInt128 key, int lookRevision)
+    {
+        if (lookRevision == 0)
+        {
+            return key;
+        }
+
+        var writer = new RecipeWriter(stackalloc byte[64]);
+        try
+        {
+            writer.Write(key);
+            writer.Write("#look");
+            writer.Write(lookRevision);
+            return writer.Hash();
+        }
+        finally
+        {
+            writer.Dispose();
+        }
+    }
 }
 
 /// <summary>What one Seed produced: an image or a mesh, a hash of the Generator's exact output, and its metrics.</summary>

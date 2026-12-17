@@ -54,7 +54,7 @@ internal sealed record PreviewLock(int Schema, IReadOnlyList<LockEntry> Previews
 /// <summary>
 /// One checked-in preview: a single Seed's output, or a contact sheet over <see cref="Seeds"/>. <see cref="RecipeKey"/>
 /// is the Generator key at <see cref="Seed"/> or at the sheet's first Seed; <see cref="Hash"/> is the content hash,
-/// pixels for a PNG and bytes for a GLB.
+/// pixels for a PNG and bytes for a GLB. <see cref="LookRevision"/> is the Generator's, absent when 0.
 /// </summary>
 internal sealed record LockEntry(
     string Out,
@@ -65,7 +65,8 @@ internal sealed record LockEntry(
     string Hash,
     ulong? Seed = null,
     string? Seeds = null,
-    string? Sheet = null);
+    string? Sheet = null,
+    int? LookRevision = null);
 
 // Source-generated, like everything the engine ships: no reflection, so the tool publishes as NativeAOT.
 [JsonSourceGenerationOptions(

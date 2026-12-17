@@ -34,6 +34,8 @@ internal sealed class TerrainPreview : PreviewGenerator<TerrainFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """terrain heights as an equirectangular map: {"width": 256, "radius": 6371000, "continentHeight": 3000, ...} (any TerrainRecipe field)""";
 
     private static readonly JsonTypeInfo<TerrainFile> File = new TerrainFileJson(PreviewJson.RecipeOptions()).TerrainFile;

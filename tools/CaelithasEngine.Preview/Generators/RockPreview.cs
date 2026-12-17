@@ -20,6 +20,8 @@ internal sealed class RockPreview : PreviewGenerator<RockFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """a rock of one Shape Class: {"shape": "boulder|slab|pebble|cliff-chunk", "lowPoly": false}""";
 
     protected override JsonTypeInfo<RockFile> FileType => File;

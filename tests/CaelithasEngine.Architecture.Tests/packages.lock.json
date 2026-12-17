@@ -468,7 +468,8 @@
         "type": "Project",
         "dependencies": {
           "CaelithasEngine.Core": "[1.0.0, )",
-          "CaelithasEngine.Procedural": "[1.0.0, )"
+          "CaelithasEngine.Procedural": "[1.0.0, )",
+          "CaelithasEngine.Testing": "[1.0.0, )"
         }
       },
       "caelithasengine.procedural": {
