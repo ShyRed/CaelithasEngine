@@ -1,6 +1,6 @@
 # Visual foundation: what to strengthen before M4
 
-Date: 2026-12-17. M3's forest sample (slice 23) works, but it looks like a 2000s game: sparse grass, artificial trees, blurry leaves up close, and aliasing. It also misses its budget: about 4.3 ms p95 against 2.5 ms on the RTX 5090 at 1080p. The maintainer asked whether, and how, to strengthen the visual foundation before M4 (physics, animation, Vehicles). The yardstick is a reference screenshot of a photoreal meadow and forest, from a solo developer's custom-engine video (https://www.youtube.com/watch?v=VC_NUxbeA0E).
+Date: 2026-12-17. M3's forest sample (slice 23) works, but it looks like a 2000s game: sparse grass, artificial trees, blurry leaves up close, and aliasing. It also misses its budget: 5.1 to 5.2 ms p95 in its final 60 s walks (4.3 ms in 30 s ones) against 2.5 ms on the RTX 5090 at 1080p. The maintainer asked whether, and how, to strengthen the visual foundation before M4 (physics, animation, Vehicles). The yardstick is a reference screenshot of a photoreal meadow and forest, from a solo developer's custom-engine video (https://www.youtube.com/watch?v=VC_NUxbeA0E).
 
 Tags, as in every part: [V] read this session, [S] secondary, [M] memory, [calc] our arithmetic, [A] analysis.
 
