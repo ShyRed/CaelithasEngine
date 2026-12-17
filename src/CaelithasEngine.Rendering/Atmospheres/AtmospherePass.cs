@@ -229,7 +229,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     {
         if (instance.Tables is { } tables)
         {
-            _device.WaitIdle();
+            _gpu.WaitIdle();
             tables.Dispose();
             instance.Tables = null;
         }

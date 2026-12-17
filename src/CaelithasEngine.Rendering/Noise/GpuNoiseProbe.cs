@@ -324,7 +324,7 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
             var buffer = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
             var submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &buffer };
             var fence = _fence;
-            GpuDevice.Check(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
+            _gpu.CheckDevice(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
             var waited = table.vkWaitForFences.Invoke(handle, 1, &fence, true, (nint)(timeout.TotalMilliseconds * 1e6));
             if (waited == VkResult.Timeout)
             {
@@ -332,7 +332,7 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
                 throw new TimeoutException($"The noise probe took over {timeout.TotalSeconds:0.#} s: the GPU may be hung.");
             }
 
-            GpuDevice.Check(waited, "vkWaitForFences");
+            _gpu.CheckDevice(waited, "vkWaitForFences");
             GpuDevice.Check(table.vkResetFences.Invoke(handle, 1, &fence), "vkResetFences");
 
             readback.Invalidate();

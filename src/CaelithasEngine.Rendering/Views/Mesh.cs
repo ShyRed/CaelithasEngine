@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Materials;
@@ -430,7 +429,7 @@ public sealed unsafe class Mesh : IDisposable
         }
 
         _disposed = true;
-        _buffer!.Gpu.Device.WaitIdle();
+        _buffer!.Gpu.WaitIdle();
         _buffer.Delete(this);
         _buffer = null;
     }

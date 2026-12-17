@@ -356,7 +356,7 @@ internal sealed unsafe class StagingRing : IDisposable
         var signal = new VkSemaphoreSubmitInfo { Semaphore = _timeline, Value = (nint)(++_submitted), StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var buffer = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
         var submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &buffer, SignalSemaphoreInfoCount = 1, SignalSemaphoreInfos = &signal };
-        GpuDevice.Check(table.vkQueueSubmit2.Invoke(_gpu.TransferQueue.Handle, 1, &submit, default), "vkQueueSubmit2");
+        _gpu.CheckDevice(table.vkQueueSubmit2.Invoke(_gpu.TransferQueue.Handle, 1, &submit, default), "vkQueueSubmit2");
 
         if (_imageAcquireCount + _bufferAcquireCount > 0)
         {

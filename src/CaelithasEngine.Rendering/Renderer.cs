@@ -793,7 +793,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return false;
         }
 
-        Gpu.Device.WaitIdle();
+        Gpu.WaitIdle();
         Dispose(terrain);
         return true;
     }
@@ -1243,7 +1243,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _disposed = true;
-        Gpu.Device.WaitIdle();
+        Gpu.WaitIdle();
         _pipelineCache.Save();
         _screenshots.Dispose();
         _output.Dispose();
@@ -1573,7 +1573,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private void Compile()
     {
         var plan = Graph.Compile();
-        Gpu.Device.WaitIdle();
+        Gpu.WaitIdle();
         _plan = plan;
         Timings.Use(plan);
         LogPlan(_logger, plan.Passes.Length, plan.Culled.Length, plan.Barriers.Length, plan);
@@ -1582,7 +1582,7 @@ public sealed unsafe partial class Renderer : IDisposable
     // Binds targets at the swapchain's size and picks the final pass's pipeline for its format. Rare: the GPU goes idle.
     private void Prepare(in SwapchainFrame frame)
     {
-        Gpu.Device.WaitIdle();
+        Gpu.WaitIdle();
         _targets.Resolve(_plan, frame.Extent, _images);
         var (hasUi, hasBloom, hasGrid) = (false, false, false);
         foreach (var planned in _plan.Passes)

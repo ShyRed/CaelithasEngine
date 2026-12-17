@@ -100,7 +100,7 @@ internal sealed unsafe partial class ViewPass
         var samples = SamplesFor(_content.Msaa);
         if (samples != _samples)
         {
-            _device.WaitIdle();
+            _gpu.WaitIdle();
             DestroyDrawPipelines();
             DestroyImpostorPipelines();
             _samples = samples;
@@ -126,7 +126,7 @@ internal sealed unsafe partial class ViewPass
 
         if (!_msaaColor.IsNull())
         {
-            _device.WaitIdle();
+            _gpu.WaitIdle();
             DestroyMultisampled();
         }
 

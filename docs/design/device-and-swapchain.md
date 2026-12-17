@@ -15,6 +15,7 @@ How the renderer picks a GPU, opens the main window and presents into its swapch
 | Present | FIFO, 2 Frames in flight, acquire semaphores and fences per Frame slot, render-finished semaphores per swapchain image | The Khronos rule for semaphore reuse; FIFO is the only mode every device offers |
 | Present fences | `swapchain_maintenance1` (KHR, else EXT) when the device has it; otherwise a queue wait before recreating | Tells when a present's semaphore and the old swapchain are free |
 | Recreate | On `WindowChanges.Resized` or `DisplayChanged`, out-of-date or suboptimal, and a change of `Renderer.Hdr` | One path for every reason |
+| Device loss | Any `VK_ERROR_DEVICE_LOST` marks `GpuDevice.IsLost`; the Frame throws and every later wait is skipped. A slot's fence is reset only at the submit that signals it, and `Swapchain.Dispose` bounds its fence waits (5 s) | A Frame that failed before its submit left a reset fence nothing would signal, and dispose hung on it (#142): a crashed run must end, not hang |
 | Validation | `RenderingOptions.Validation` or `--validation`: the Khronos layer with synchronization validation, errors counted by our messenger | The layer cannot fail a process; tests assert the count is zero |
 
 ## Device
@@ -31,11 +32,12 @@ BRUTAL's Vulkan bindings (Ahwoo.BRUTAL.Vulkan 2026.10.3) cover Vulkan 1.4 core (
 
 ## Swapchain
 
-`Swapchain.TryBeginFrame` returns `false` for a minimised or zero-sized window and for an out-of-date acquire, and the Frame is skipped. Otherwise it waits for the slot's fence and the slot's last present fence, acquires, and hands out a command buffer from the slot's pool, reset once per Frame. `EndFrame` submits with `vkQueueSubmit2`: wait on the acquire semaphore at colour attachment output, signal the image's render-finished semaphore and the slot's fence, then present.
+`Swapchain.TryBeginFrame` returns `false` for a minimised or zero-sized window and for an out-of-date acquire, and the Frame is skipped. Otherwise it waits for the slot's fence and the slot's last present fence, acquires, and hands out a command buffer from the slot's pool, reset once per Frame. `EndFrame` resets the slot's fence and submits with `vkQueueSubmit2`: wait on the acquire semaphore at colour attachment output, signal the image's render-finished semaphore and the slot's fence, then present.
 
 - **A failed acquire** leaves its semaphore unsignalled with nothing pending, as the spec says, so the slot reuses it after recreating. A suboptimal acquire is used and then recreates, because its semaphore will signal.
 - **A failed present** still waits on its semaphore and still signals its present fence, so out-of-date after present only marks the swapchain stale.
 - **Recreating** waits for every slot's fence and present fence, or for the queue to go idle without present fences. It then passes the old swapchain as `oldSwapchain` and destroys it. The extent follows the surface, or the window's `PixelSize` when the surface leaves it to the app. It asks for one image more than the minimum, colour attachment plus transfer source (for screenshots, `Swapchain.CanCopyFrom`) and transfer destination when allowed, and opaque composite alpha when offered. `Swapchain.Generation` counts recreations.
+- **A lost device** ends the run: no Frame starts on it, and dispose destroys without waiting. The run's exception, or a Scripted Run's exit code 3, reports it. No recovery is attempted.
 - **HDR metadata** is set on each HDR swapchain when the device has `VK_EXT_hdr_metadata`, from the window's `DisplayInfo` ([hdr-output.md](hdr-output.md#fallback-and-change)).
 
 Between acquire and present, the Rendering Feature's Frame System walks the render graph's plan ([render-graph.md](render-graph.md#the-frame)). Features that draw, such as the ImGui renderer (slice 8), add passes to the graph by Render Phase, so the order Features start in does not matter.
@@ -43,7 +45,7 @@ Between acquire and present, the Rendering Feature's Frame System walks the rend
 ## Tests and measurements
 
 - Small tests: `DeviceChoice` (each gap and the order), `GpuMemoryBudget` (the 90% rule), and `SurfaceFormats` (each OS's recorded format lists and every forced mode).
-- `Gpu` tests (`PresentTests`) open a real window under validation with synchronization validation. They check that Frames present with zero errors and zero allocations per Frame, and that resize and an HDR mode change recreate the swapchain. The nightly runs them on lavapipe under Xvfb ([ci-pipeline.md](ci-pipeline.md)).
+- `Gpu` tests (`PresentTests`) open a real window under validation with synchronization validation. They check that Frames present with zero errors and zero allocations per Frame, and that resize and an HDR mode change recreate the swapchain. Two fake the driver: a submit that reports a lost device and a recording that fails; the Frame fails and dispose returns, and only the first marks the device lost. The nightly runs them on lavapipe under Xvfb ([ci-pipeline.md](ci-pipeline.md)).
 - Time to first present (from `UseRendering()` start to the first present returning) is `Renderer.FirstPresentTime`, logged once. Numbers are in the [slice 5 result](../plans/m1-slices-rendering-and-ui.md#5-device-and-swapchain).
 
 ## Open questions
