@@ -173,19 +173,21 @@ public sealed class AtmosphereReferenceTests(EarthNoonTables earthNoon) : IClass
         });
     }
 
-    public static TheoryData<AtmosphereTablesRecipe, string> Goldens => new()
+    public static TheoryData<AtmosphereTablesRecipe> Fixed => new()
     {
-        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: SunAboveAtmosphere), "c86f058a5288b8cf7e3f3a585bf45af3" },
-        { new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: -0.02, SunIlluminance: SunAboveAtmosphere), "35b64f788712c4a4c05fe8c75b0fbde9" },
+        new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: 0.5, SunIlluminance: SunAboveAtmosphere),
+        new AtmosphereTablesRecipe(AtmosphereDesc.Earth, ViewAltitude: 2, SunCosZenith: -0.02, SunIlluminance: SunAboveAtmosphere),
     };
 
-    // Two full builds per row (GoldenTest runs twice): 0.35 s on a desktop, about 1 s on a CI runner, so nightly on both OSes.
+    // The tables are Visual Output (ADR 0029): each comes out the same twice, and the closed forms, converged integrals
+    // and sky colours above hold their values; no hash pins them. Two full builds per row: 0.35 s on a desktop, about
+    // 1 s on a CI runner, so nightly on both OSes.
     [Theory]
     [Trait("Category", "Slow")]
-    [MemberData(nameof(Goldens))]
-    public void Tables_FixedRecipe_ArePinnedByGoldenHashes(AtmosphereTablesRecipe recipe, string hash)
+    [MemberData(nameof(Fixed))]
+    public void Tables_FixedRecipe_ArePure(AtmosphereTablesRecipe recipe)
     {
-        GoldenTest.Check(new AtmosphereTablesGenerator(), recipe, version: 1, hash, (tables, golden) =>
+        GoldenTest.CheckPure(new AtmosphereTablesGenerator(), recipe, (tables, golden) =>
             golden.Add(tables.Transmittance).Add(tables.MultiScattering).Add(tables.SkyView));
     }
 
