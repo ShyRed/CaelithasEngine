@@ -2,7 +2,7 @@ namespace CaelithasEngine.Rendering;
 
 /// <summary>
 /// How finely the Views' ambient occlusion (GTAO) searches the depth around each point (<see cref="RenderingSettings.AmbientOcclusion"/>):
-/// XeGTAO's presets, at half resolution. The next Frame's sky ambient reads it, so it darkens creases, contact shadows
+/// XeGTAO's presets, at half resolution. The same Frame's sky ambient reads it, so it darkens creases, contact shadows
 /// and the space under leaves; docs/design/sky-ambient.md gives the costs.
 /// </summary>
 public enum OcclusionQuality

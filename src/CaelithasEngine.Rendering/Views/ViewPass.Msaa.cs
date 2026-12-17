@@ -9,8 +9,9 @@ namespace CaelithasEngine.Rendering.Views;
 // MSAA in the Views pass (RenderingSettings.Msaa, docs/design/foliage.md#msaa): with more than one sample per pixel the
 // pass draws into its own multisampled colour and depth, which it owns outside the render graph, and resolves them into
 // the graph's Scene Target and depth target, so every later pass, the sky, Glare, bloom and the exposure histogram,
-// reads one sample as before. Colour, depth and stencil resolve at a View's last scope, the shading scope; the thin
-// G-buffer, integer targets, resolves sample 0 at its last pre-pass scope, as the stencil does. The Hi-Z pyramid reads the
+// reads one sample as before. Depth, stencil and the thin G-buffer resolve at a View's last pre-pass scope, so GTAO
+// reads them before the shading, which writes neither; colour resolves at the shading scope, a View's last. The
+// G-buffer's integer targets resolve sample 0, as the stencil does, and motion averages. The Hi-Z pyramid reads the
 // multisampled depth itself, every sample, so it stays conservative. The depth resolve keeps the nearest sample (MAX
 // under reversed-Z) where the device offers it, so a pixel a surface covers only part of keeps that surface's depth,
 // which the sky's composite hazes it by; sample 0 otherwise. The share of the pixel the surface covers is the Scene
@@ -234,25 +235,25 @@ internal sealed unsafe partial class ViewPass
         stencil = depth;
     }
 
-    // A pre-pass scope's resolves under MSAA: the G-buffer's at the View's last pre-pass scope, sample 0 for the integer
-    // targets and the average for motion, the only resolve Vulkan has for a float target; never depth's, as the pyramid
-    // reads the multisampled depth.
-    private static void SetPrepassResolves(in ViewTarget target, bool last)
+    // A pre-pass scope's resolves under MSAA, at the View's last pre-pass scope: the G-buffer's, sample 0 for the integer
+    // targets and the average for motion, the only resolve Vulkan has for a float target; the stencil's, sample 0; and
+    // depth's, which GTAO, its lines and the passes after read. None before, as the pyramid reads the multisampled depth
+    // itself.
+    private void SetPrepassResolves(in ViewTarget target, bool last)
     {
         target.GBuffer[0].ResolveMode = last ? VkResolveModeFlags.SampleZeroBit : VkResolveModeFlags.None;
         target.GBuffer[1].ResolveMode = target.GBuffer[0].ResolveMode;
         target.GBuffer[2].ResolveMode = last ? VkResolveModeFlags.AverageBit : VkResolveModeFlags.None;
-        target.DepthAttachment->ResolveMode = VkResolveModeFlags.None;
-        target.StencilAttachment->ResolveMode = VkResolveModeFlags.None;
+        target.DepthAttachment->ResolveMode = last ? _depthResolve : VkResolveModeFlags.None;
+        target.StencilAttachment->ResolveMode = last ? VkResolveModeFlags.SampleZeroBit : VkResolveModeFlags.None;
     }
 
-    // The shading scope's resolves under MSAA: all of the rest, as it is a View's last scope, which its lines and the
-    // passes after read.
-    private void SetResolves(in ViewTarget target)
+    // The shading scope's resolves under MSAA: colour's only, as the shading writes no depth or stencil.
+    private static void SetResolves(in ViewTarget target)
     {
         target.Color->ResolveMode = VkResolveModeFlags.AverageBit;
-        target.DepthAttachment->ResolveMode = _depthResolve;
-        target.StencilAttachment->ResolveMode = VkResolveModeFlags.SampleZeroBit;
+        target.DepthAttachment->ResolveMode = VkResolveModeFlags.None;
+        target.StencilAttachment->ResolveMode = VkResolveModeFlags.None;
     }
 
     // Before a multisampled Frame's first scope: its targets start undefined, as the first scope clears them, after the

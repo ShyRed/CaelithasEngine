@@ -76,10 +76,11 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
         _ => VkImageAspectFlags.ColorBit,
     };
 
-    // A depth attachment can also be sampled: the Views pass builds its Hi-Z pyramid from it between its own draws.
+    // An attachment can also be sampled: the Views pass builds its Hi-Z pyramid from depth between its own draws, and its
+    // GTAO reads the thin G-buffer's normals between the pre-pass and the shading.
     private static VkImageUsageFlags Usage(ResourceAccess access) => access switch
     {
-        ResourceAccess.ColorWrite or ResourceAccess.ColorBlend => VkImageUsageFlags.ColorAttachmentBit,
+        ResourceAccess.ColorWrite or ResourceAccess.ColorBlend => VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit,
         ResourceAccess.Sampled => VkImageUsageFlags.SampledBit,
         ResourceAccess.StorageRead or ResourceAccess.StorageWrite => VkImageUsageFlags.StorageBit,
         ResourceAccess.TransferSource => VkImageUsageFlags.TransferSrcBit,

@@ -59,11 +59,8 @@ struct ViewConstants
     float4 local0;       // rows of the turn from view axes into the sky's local axes (z up, x towards the sun's azimuth)
     float4 local1;
     float4 local2;
-    float4 history0;     // rows from this Frame's view axes, camera-relative, into the last Frame's: xyz the turn, w the
-    float4 history1;     // camera's move, so last = turn * p + w (ambient.slang reads last Frame's occlusion there)
-    float4 history2;
-    float4 historyProjection; // x, y: the last Frame's projection scales; z: 1 while there is a history, 0 for none; w: the View's index, which GTAO tags its depth with
-    float4 historyArea;  // the View's area in the occlusion's texels: xy offset, zw size
+    float4 occlusionArea; // the View's area in GTAO's half-resolution texels, written this Frame before its shading
+                         // (ambient.slang): xy offset, zw size; 0 while GTAO is off
     float4 canopy0;      // rows from view axes, camera-relative, into the canopy map: x and y in texels, z metres above
     float4 canopy1;      // its plane
     float4 canopy2;

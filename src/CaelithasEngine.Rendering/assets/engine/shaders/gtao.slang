@@ -1,7 +1,8 @@
-// Ground-truth ambient occlusion at half resolution (CaelithasEngine.Rendering.Views.AmbientOcclusion), after the
-// Views pass, for the next Frame's ambient (ambient.slang): a port of Intel's XeGTAO (MIT, (c) 2016-2021 Intel
-// Corporation; notices/XeGTAO-LICENSE.txt), the algorithm of Jimenez et al. 2016, with its default constants, bent
-// normals, normals from depth and spatial noise only, as there is no TAA. docs/design/sky-ambient.md gives the reasons.
+// Ground-truth ambient occlusion at half resolution (CaelithasEngine.Rendering.Views.AmbientOcclusion), between a
+// View's depth pre-pass and its shading, which reads it in the same Frame (ambient.slang): a port of Intel's XeGTAO (MIT,
+// (c) 2016-2021 Intel Corporation; notices/XeGTAO-LICENSE.txt), the algorithm of Jimenez et al. 2016, with its default
+// constants, bent normals, the pre-pass's normals and spatial noise only, as there is no TAA. docs/design/sky-ambient.md
+// gives the reasons.
 //
 // XeGTAO's view space is left-handed (z into the screen); ours looks down -z. The passes work in XeGTAO's, G = (x, y,
 // -z) of ours, and turn the bent normal back.
@@ -9,7 +10,7 @@
 // Each View's draws as one dispatch per pass, over its area at half resolution.
 [[vk::push_constant]] cbuffer Gtao
 {
-    float4 projection;   // x, y: the View's projection scales, f / aspect and f; z: its near plane in metres; w: its index
+    float4 projection;   // x, y: the View's projection scales, f / aspect and f; z: its near plane in metres; w: unused
     int4 area;           // its area in half-resolution texels: offset xy, size zw
     int4 full;           // its area in the depth target's pixels: offset xy, size zw
     float4 params;       // x: the effect radius in metres; y: the falloff range, a share of it; z: the final value's
@@ -21,7 +22,8 @@
 [[vk::binding(1, 0)]] [format("r32f")] RWTexture2D<float> depthOut[4];    // view depth in metres, a mip each
 [[vk::binding(2, 0)]] Sampler2D<float> depthMips;                         // the same, every mip; nearest, clamped
 [[vk::binding(3, 0)]] [format("r32ui")] RWTexture2D<uint> working;        // the main pass's packed result
-[[vk::binding(4, 0)]] [format("r32ui")] RWTexture2D<uint> history;        // the denoised result the next Frame reads
+[[vk::binding(4, 0)]] [format("r32ui")] RWTexture2D<uint> result;         // the denoised result the shading reads
+[[vk::binding(5, 0)]] Texture2D<uint2> normals;                           // the pre-pass's normal target (ThinGBuffer)
 
 static const float Pi = 3.14159265358979;
 static const float HalfPi = 1.57079632679490;
@@ -74,10 +76,9 @@ void gtaoDepth(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     int2 size = int2(quality.zw);
     if (all(texel >= area.xy) && all(texel < area.xy + area.zw))
     {
-        // Mip 0 is what the receivers match history by: the View's index in its three lowest bits, so a View never
-        // takes a texel another View wrote over its area (a relative change of 1e-6 at most). Only the View's own
-        // area: the group grid reaches up to 7 texels past it, over a View drawn earlier.
-        depthOut[0][texel] = asfloat((asuint(z) & ~7u) | (uint(projection.w) & 7u));
+        // Mip 0, which the receivers match their depth against, only over the View's own area: the group grid
+        // reaches up to 7 texels past it, over a View drawn earlier.
+        depthOut[0][texel] = z;
     }
 
     depthTile[thread.x][thread.y] = z;
@@ -160,15 +161,27 @@ float depthSampled(float2 uv, float mip)
     return depthMips.SampleLevel(at, mip);
 }
 
-// XeGTAO_CalculateEdges: how much each neighbour lies on the centre's surface, 1 for flat, 0 across a step.
-float4 edgesOf(float z, float left, float right, float top, float bottom)
+// The pre-pass's normal at a half-resolution texel, from the pixel its depth mip 0 took (the top-left of its 2 x 2), in
+// XeGTAO's axes: shading.slang's octahedral pair, each half a unorm16. Where the target holds no surface, as at a
+// multisampled edge whose sample 0 saw only sky while the depth resolved to a surface's, it faces the camera.
+float3 normalAt(int2 texel, float3 viewVec)
 {
-    float4 e = float4(left, right, top, bottom) - z;
-    float slopeLr = (e.y - e.x) * 0.5;
-    float slopeTb = (e.w - e.z) * 0.5;
-    float4 adjusted = e + float4(slopeLr, -slopeLr, slopeTb, -slopeTb);
-    e = min(abs(e), abs(adjusted));
-    return saturate(1.25 - (e / (z * 0.011)));
+    int2 pixel = clamp(texel * 2, full.xy, full.xy + full.zw - 1);
+    uint2 packed = normals.Load(int3(pixel, 0));
+    if (all(packed == 0))
+    {
+        return viewVec;
+    }
+
+    float2 e = (float2(packed) * (2.0 / 65535.0)) - 1.0;
+    float3 n = float3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0)
+    {
+        n.xy = (1.0 - abs(n.yx)) * float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    }
+
+    n = normalize(n);
+    return float3(n.x, n.y, -n.z);
 }
 
 // The rotation that takes from to to (Möller and Hughes), applied to v: XeGTAO_RotFromToMatrix.
@@ -218,16 +231,7 @@ void gtaoMain(uint3 id : SV_DispatchThreadID)
     float z = depthAt(texel);
     float3 centre = viewPoint(uv, z);
     float3 viewVec = normalize(-centre);
-
-    // The normal from the four neighbours, each pair weighted by how surely both lie on the centre's surface.
-    float4 edges = edgesOf(z, depthAt(texel - int2(1, 0)), depthAt(texel + int2(1, 0)), depthAt(texel - int2(0, 1)), depthAt(texel + int2(0, 1)));
-    float3 left = viewPoint(uv - float2(pixelSize.x, 0.0), depthAt(texel - int2(1, 0))) - centre;
-    float3 right = viewPoint(uv + float2(pixelSize.x, 0.0), depthAt(texel + int2(1, 0))) - centre;
-    float3 top = viewPoint(uv - float2(0.0, pixelSize.y), depthAt(texel - int2(0, 1))) - centre;
-    float3 bottom = viewPoint(uv + float2(0.0, pixelSize.y), depthAt(texel + int2(0, 1))) - centre;
-    float4 accepted = saturate(float4(edges.x * edges.z, edges.z * edges.y, edges.y * edges.w, edges.w * edges.x) + 0.01);
-    float3 normal = normalize(
-        (accepted.x * cross(left, top)) + (accepted.y * cross(top, right)) + (accepted.z * cross(right, bottom)) + (accepted.w * cross(bottom, left)));
+    float3 normal = normalAt(texel, viewVec);
 
     float effectRadius = params.x;
     float falloffRange = params.y * effectRadius;
@@ -340,5 +344,5 @@ void gtaoDenoise(uint3 id : SV_DispatchThreadID)
     }
 
     float4 o = sum / max(weights, 1e-4);
-    history[texel] = packOcclusion(normalize(o.xyz + float3(0.0, 0.0, 1e-6)), o.w);
+    result[texel] = packOcclusion(normalize(o.xyz + float3(0.0, 0.0, 1e-6)), o.w);
 }

@@ -373,6 +373,7 @@ internal enum ViewStep
     FoliagePyramidBuilt,
     FoliageCulled,
     FoliageDrawn,
+    Occluded,
     SolidShaded,
     FoliageShaded,
     End,

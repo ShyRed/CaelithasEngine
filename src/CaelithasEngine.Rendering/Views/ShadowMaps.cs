@@ -9,7 +9,7 @@ namespace CaelithasEngine.Rendering.Views;
 // The sun's shadow maps on the GPU (engine/shaders/shadows.slang): one D32_SFLOAT array image, a layer per cascade,
 // kept across Frames so a cascade that is not redrawn keeps its map; a view per layer to draw into and one of the
 // whole array to sample with a GREATER_OR_EQUAL compare sampler; and one descriptor set per frame slot, set 1 of every
-// receiver's pipeline layout, which also names what the ambient reads (ambient.slang): the sky radiance image, the last
+// receiver's pipeline layout, which also names what the ambient reads (ambient.slang): the sky radiance image, this
 // Frame's GTAO and its depth, and the canopy map, as ReceiverImages gives them. The image waits in SHADER_READ_ONLY between Frames; the shadows pass turns it into a
 // depth attachment and back, with its own barriers, as the graph does not track it. A new size retires the old image
 // once the Frames in flight are done with it.
@@ -342,7 +342,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     private readonly record struct Maps(VkImage Image, VmaAllocation Memory, VkImageView Array, VkImageView[] Layers);
 }
 
-// What the receivers' set names beside the shadow maps (ShadowMaps.Use): the sky radiance image, the last Frame's GTAO
+// What the receivers' set names beside the shadow maps (ShadowMaps.Use): the sky radiance image, this Frame's GTAO
 // and its depth, and the canopy map, each with its sampler. The GTAO images are remade on a resize, and their generation
 // tells new views from old ones that the driver gave the same handles; the sky and canopy images live as long as the pass.
 internal readonly struct ReceiverImages(
