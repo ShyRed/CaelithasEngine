@@ -67,8 +67,10 @@ public sealed class KingdomsTests
     }
 
     // The sample's forest (slice 23): the morning starts on a treeless meadow, and 150 m uphill to the west-south-west,
-    // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species.
+    // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species. Slow:
+    // generating the world and the Nodes' ground takes about 2 s.
     [Fact]
+    [Trait("Category", "Slow")]
     public void The_sample_forest_stands_over_400_trees_a_hectare_uphill_of_a_treeless_start()
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
@@ -88,6 +90,70 @@ public sealed class KingdomsTests
         Assert.InRange(forest / (Math.PI * Radius * Radius / 10_000), 400, 1_000);
         Assert.Equal(3, species);
         Assert.Equal(0, meadow);
+    }
+
+    // The forest's streaming (slice 23): Nodes still building without grass when the player walks up to them get their
+    // grass once settled. A build planned for a far Node kept its plan when the player came near, so the Node stood
+    // without grass until the player walked on. Slow, as the test above.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void The_forest_grows_grass_on_every_Node_the_player_walks_near()
+    {
+        const double Reach = 180, GrassReach = 60, Walk = 80;
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var scatter = new ScatterGenerator().Generate(ForestRecipe.Sample.Scatter(world.Ground.Radius, density: 0.05), new GenContext(new GenScratch(0)));
+        var start = world.Point / world.Point.Length();
+        var east = new double3(-start.Y, start.X, 0) / Math.Sqrt((start.X * start.X) + (start.Y * start.Y));
+        var ahead = start + (east * (Walk / world.Ground.Radius));
+        ahead /= ahead.Length();
+        var grass = new HashSet<NodeId>();
+        var placed = new HashSet<NodeId>();
+
+        using (var streamer = new CaelithasKingdoms.Game.ForestStreamer(world.Ground, scatter, Reach, GrassReach, builders: 2))
+        {
+            // Planned around the start, then the player walks 80 m east before anything is taken.
+            streamer.Start(start);
+            Eventually.Until(() => streamer.Wanted > 0, "the first plan");
+            streamer.Look(ahead);
+            Eventually.Until(
+                () =>
+                {
+                    streamer.Take(64, drop =>
+                    {
+                        if (drop.Cpu)
+                        {
+                            placed.Remove(drop.Node);
+                        }
+
+                        if (drop.Grass)
+                        {
+                            grass.Remove(drop.Node);
+                        }
+                    }, item =>
+                    {
+                        if (item.Cpu)
+                        {
+                            placed.Add(item.Node);
+                        }
+
+                        if (item.Grass)
+                        {
+                            grass.Add(item.Node);
+                        }
+                    });
+                    return streamer.IsSettled;
+                },
+                "the forest settles");
+        }
+
+        var near = placed.Where(node =>
+        {
+            var side = 1 << node.Level;
+            var centre = CubeSphere.Direction(node.Face, (node.X + 0.5) / side, (node.Y + 0.5) / side);
+            return Math.Acos(Math.Clamp(double3.Dot(centre / centre.Length(), ahead), -1, 1)) * world.Ground.Radius <= GrassReach;
+        }).ToList();
+        Assert.NotEmpty(near);
+        Assert.All(near, node => Assert.Contains(node, grass));
     }
 
     // The disc the forest test counts trees in, in metres.

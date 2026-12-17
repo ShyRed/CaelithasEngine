@@ -241,13 +241,14 @@ internal sealed class ForestStreamer : IDisposable
 
             lock (_lock)
             {
-                // Drop what is out of reach, cancel what is building there, and forget grass beyond its reach.
+                // Drop what is out of reach, cancel what is building there or with the wrong grass (a build without grass
+                // on a Node now near enough for it would never get it), and forget grass beyond its reach.
                 removed.Clear();
                 foreach (var (node, entry) in _entries)
                 {
                     var keep = wanted.TryGetValue(node, out var distance) && distance <= _reach;
                     var grass = keep && distance <= _grassReach;
-                    if (entry.Building is { } building && (!keep || (building.Grass && !grass)))
+                    if (entry.Building is { } building && (!keep || building.Grass != grass))
                     {
                         building.Cancelled = true;
                         _pending.Remove(building);
