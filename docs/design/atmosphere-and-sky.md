@@ -68,7 +68,7 @@ A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/
 - **FP16:** each object is scaled, keeping its hue, so that it plus the sky behind it stays under the 32,768 cap; NaN becomes 0 and infinity finite first. A star over the glow can pass it by the glow's value. Glow beyond FP16 holds at its largest value. A moon with multiplier 0 is not drawn and hides nothing.
 - **The query** never runs on the main thread, which runs the Frame: a query from a new place costs a jump, about 10 ms. A worker owns the `GalaxySky`, queries into one of two buffers when the observer moves far enough to change the sky (never on a planet), and queues the filled one to the main thread. There `SetStars` copies it (about 0.1 ms for 11,000 objects) and the buffer goes back; each frame slot uploads it once per change. Nothing allocates once grown (the night test hands a sky over every Frame).
 
-Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop (later). Not yet: Sky Objects without an Atmosphere, moonlight on meshes, the moon's Surface (maria), planets in the sky, the opposition surge, Glare around the moon (only the sun has it, [hdr-output.md](hdr-output.md#post-passes)), a smoothed background for the threshold.
+Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop (later). Moonlight reaches meshes and the terrain through the sky ambient ([sky-ambient.md](sky-ambient.md)). Not yet: Sky Objects without an Atmosphere, the moon's Surface (maria), planets in the sky, the opposition surge, Glare around the moon (only the sun has it, [hdr-output.md](hdr-output.md#post-passes)), a smoothed background for the threshold.
 
 Clouds come later.
 
