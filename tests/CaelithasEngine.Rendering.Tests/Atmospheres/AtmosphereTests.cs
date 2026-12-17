@@ -419,9 +419,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
     }
 
     // Slice 21's occlusion: under a flat sky light and no direct light, the ground 15 cm from a block's foot, seen from
-    // 2 m up and 4 m back, is darker than open ground with ambient occlusion on (last Frame's, reprojected) and alike
-    // with it off. The ground beneath a crown's full cover sees exp(-1.6) of the sky, which multi-bounce at the
-    // ground's albedo of 0.5 raises to 0.349 (Jimenez et al. 2016, equation 10), within 0.03.
+    // 2 m up and 4 m back, is darker than open ground with ambient occlusion on and alike with it off. GTAO reads the
+    // same Frame's pre-pass (N1b), so in the very Frame the block moves 2.5 m west, its new crease is as dark as once
+    // settled. The ground beneath a crown's full cover sees exp(-1.6) of the sky, which multi-bounce at the ground's albedo of 0.5 raises to
+    // 0.349 (Jimenez et al. 2016, equation 10), within 0.03.
     [Fact]
     public void Ambient_occlusion_and_a_canopy_shade_the_ground_from_the_sky()
     {
@@ -463,6 +464,11 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         readback.Capture(host);
         var (open, crease) = (At(-2.5, -0.85), At(0, -0.85));
+        block.Position = new UniversePosition(zone, new double3(-2.5, 1, -2));
+        readback.Capture(host, settle: 0);
+        var (movedOpen, movedCrease) = (At(0, -0.85), At(-2.5, -0.85));
+        readback.Capture(host);
+        var (settledOpen, settledCrease) = (At(0, -0.85), At(-2.5, -0.85));
         renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off };
         readback.Capture(host);
         var (openOff, creaseOff) = (At(-2.5, -0.85), At(0, -0.85));
@@ -471,8 +477,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var covered = At(60, -0.85);
 
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"crease {crease / open:F3} of open ground with occlusion, {creaseOff / openOff:F3} without; under the crown {covered / openOff:F3}");
+            $"crease {crease / open:F3} of open ground with occlusion; moved, {movedCrease / movedOpen:F3} in its first Frame and "
+            + $"{settledCrease / settledOpen:F3} settled; {creaseOff / openOff:F3} without; under the crown {covered / openOff:F3}");
         Assert.InRange(crease / open, 0.3, 0.9);
+        Assert.Equal(settledCrease / settledOpen, movedCrease / movedOpen, 0.02);
         Assert.Equal(1, creaseOff / openOff, 0.02);
         var visibility = Math.Exp(-1.6);
         var bounced = ((((((2.0404 * 0.5) - 0.3324) * visibility) + ((-4.7951 * 0.5) + 0.6417)) * visibility) + ((2.7552 * 0.5) + 0.6903)) * visibility;
@@ -659,10 +667,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         public GraphResource Scene { get; }
 
-        // Frames until the shadows and the last Frame's occlusion are in, then one more copied to the host.
-        public void Capture(TestHost host)
+        // Frames until the shadows are in, then one more copied to the host.
+        public void Capture(TestHost host, int settle = 4)
         {
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < settle; i++)
             {
                 host.Client.RunFrame();
             }

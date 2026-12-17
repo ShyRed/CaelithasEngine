@@ -45,7 +45,6 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M5 | An exposure per View, for splitscreen | M2 slice 19 |
 | M5 | Post Effects and the tone curve per View | M3 slice 15 |
 | M5 | A Canopy map per View | M3 slice 21 |
-| M5 | GTAO with more than 8 Views | M3 slice 21 |
 | M5 | Universe Time owned by the Authority; the dawn sample advances it on the Frame thread for now | M2 slice 20 |
 | M7 | Reflection probes and a GGX specular chain | M3 slices 14 and 21 |
 | M7 | Probe GI for interiors and villages | Nature foundation research |

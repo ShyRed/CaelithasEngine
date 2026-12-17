@@ -6,9 +6,10 @@
 // Per View a layer: its sky-view table at mip 0 and its mips below (SkyRadiance), linear, clamped.
 [[vk::binding(1, 1)]] Sampler2DArray<float4> skyRadiance;
 
-// The last Frame's GTAO at half resolution (AmbientOcclusion): bent normal in its view axes and visibility, packed as
-// four unorm8; and its view depth in metres at the same texels. Both read with Load.
-[[vk::binding(2, 1)]] Texture2D<uint> occlusionHistory;
+// This Frame's GTAO at half resolution (AmbientOcclusion), written between the View's depth pre-pass and its shading:
+// bent normal in view axes and visibility, packed as four unorm8; and the view depth in metres at the same texels.
+// Both read with Load.
+[[vk::binding(2, 1)]] Texture2D<uint> occlusionResult;
 [[vk::binding(3, 1)]] Texture2D<float> occlusionDepth;
 
 // The forest canopy over the first View's ground (Canopy): x the crowns' cover, 0 to 1, blurred over a few metres; y
@@ -21,9 +22,9 @@ static const float CanopyDensity = 1.6;
 // Below a crown's top, its cover takes hold over this many metres, so a crown's own upper leaves are not darkened.
 static const float CanopyDepth = 3.0;
 
-// Last Frame's depth at a texel may differ from this point's by this share of its distance and still be the same
-// surface; past it the texel is something the camera now sees past, and gives no occlusion.
-static const float HistoryTolerance = 0.06;
+// A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
+// still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
+static const float OcclusionTolerance = 0.06;
 
 // The two directional lights at a point whose shadow-map visibility is shadow: the first casts, as much as the View's
 // shadow strength says; the second does not. A geometric normal facing away from a light leaves it unlit, as at a
@@ -87,31 +88,22 @@ float4 unpackOcclusion(uint v)
     return float4(float(v & 255u), float((v >> 8) & 255u), float((v >> 16) & 255u), float(v >> 24)) * (1.0 / 255.0);
 }
 
-// Last Frame's GTAO at a camera-relative point in view axes, found where the point was then: its visibility and bent
-// normal, turned into this Frame's view axes. Bilinear over the four nearest texels, each weighted by whether its
-// depth is this point's; none that match, or no history, give visibility 1 and the normal itself.
+// This Frame's GTAO at a camera-relative point in view axes: its visibility and bent normal, at the texels its pixel
+// falls among. Bilinear over the four nearest texels, each weighted by whether its depth is this point's (a depth-aware
+// upsample); none that match, or no GTAO this Frame, give visibility 1 and the normal itself.
 void occlusionAt(ViewConstants* view, float3 p, float3 normal, out float visibility, out float3 bent)
 {
     visibility = 1.0;
     bent = normal;
-    float4 projection = view->historyProjection;
-    if (projection.z == 0.0)
+    float4 area = view->occlusionArea;
+    float distance = -p.z;
+    if (area.z == 0.0 || distance <= 1e-3)
     {
         return;
     }
 
-    float3 last = float3(
-        dot(view->history0.xyz, p) + view->history0.w,
-        dot(view->history1.xyz, p) + view->history1.w,
-        dot(view->history2.xyz, p) + view->history2.w);
-    float distance = -last.z;
-    if (distance <= 1e-3)
-    {
-        return;
-    }
-
-    float4 area = view->historyArea;
-    float2 ndc = float2(last.x * projection.x, -last.y * projection.y) / distance;
+    float4 projection = view->projection;
+    float2 ndc = float2(p.x * projection.x, -p.y * projection.y) / distance;
     float2 texel = area.xy + (((ndc * 0.5) + 0.5) * area.zw) - 0.5;
     float2 base = floor(texel);
     float2 f = texel - base;
@@ -127,12 +119,12 @@ void occlusionAt(ViewConstants* view, float3 p, float3 normal, out float visibil
 
         float w = ((i & 1u) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y);
         float stored = occlusionDepth.Load(int3(t, 0));
-        if ((asuint(stored) & 7u) != (uint(projection.w) & 7u) || abs(stored - distance) > (HistoryTolerance * distance) + 0.02)
+        if (abs(stored - distance) > (OcclusionTolerance * distance) + 0.02)
         {
             continue;
         }
 
-        packedSum += w * unpackOcclusion(occlusionHistory.Load(int3(t, 0)));
+        packedSum += w * unpackOcclusion(occlusionResult.Load(int3(t, 0)));
         sum += w;
     }
 
@@ -144,10 +136,8 @@ void occlusionAt(ViewConstants* view, float3 p, float3 normal, out float visibil
     // Partly matched: what did not match counts as unoccluded.
     float4 o = packedSum / sum;
     float trust = saturate(sum * 2.0);
-    float3 lastBent = (o.xyz * 2.0) - 1.0;
-    float3 turned = (view->history0.xyz * lastBent.x) + (view->history1.xyz * lastBent.y) + (view->history2.xyz * lastBent.z);
     visibility = lerp(1.0, o.w, trust);
-    bent = normalize(lerp(normal, turned, trust) + float3(0.0, 0.0, 1e-6));
+    bent = normalize(lerp(normal, (o.xyz * 2.0) - 1.0, trust) + float3(0.0, 0.0, 1e-6));
 }
 
 // How much sky the forest canopy above a camera-relative point leaves it: none of the darkening above the crowns'

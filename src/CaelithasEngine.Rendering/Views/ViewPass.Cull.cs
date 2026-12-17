@@ -610,7 +610,7 @@ internal sealed unsafe partial class ViewPass
 
             // Prepare built this camera at aspect 1, so the area's aspect is the only new input and it is positive.
             var camera = new CameraView(view.Camera, size.X / (double)size.Y);
-            WriteHistory(v, camera, offset, size);
+            WriteOcclusionArea(v, camera, offset, size);
             ref readonly var lighting = ref _lighting[v];
             ulong ambient;
             if (atmosphere is not null)
@@ -649,11 +649,7 @@ internal sealed unsafe partial class ViewPass
                 Local0 = lighting.Local0,
                 Local1 = lighting.Local1,
                 Local2 = lighting.Local2,
-                History0 = lighting.History0,
-                History1 = lighting.History1,
-                History2 = lighting.History2,
-                HistoryProjection = lighting.HistoryProjection,
-                HistoryArea = lighting.HistoryArea,
+                OcclusionArea = lighting.OcclusionArea,
                 Canopy0 = lighting.Canopy0,
                 Canopy1 = lighting.Canopy1,
                 Canopy2 = lighting.Canopy2,

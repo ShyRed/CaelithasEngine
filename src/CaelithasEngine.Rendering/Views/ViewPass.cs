@@ -568,6 +568,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil, gbuffer);
         _occlusionDepthView = pass.Images.SampledView(_depth);
+        _occlusionNormals = pass.Images.Image(_gbufferNormals);
+        _occlusionNormalsView = pass.Images.View(_gbufferNormals);
         _occlusionResolved = multisampled;
         for (var v = 0; v < _culledViews; v++)
         {
@@ -579,14 +581,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
             RecordMultisampledEnd(commands, resolved);
         }
 
-        FinishOcclusion();
         _content.Terrain?.Finish(commands, pass.Slot);
     }
 
     // One View. The pre-pass: its early instances and terrain Nodes, then, while there are either, the pyramid, the late
-    // culls and draws, and for foliage the pyramid again, its cull and draws. Then the shading draws of every phase in
-    // one scope, the sky last, then its preset's lines if it has outlines, and its GTAO. Each draw step is a rendering
-    // scope.
+    // culls and draws, and for foliage the pyramid again, its cull and draws. Then its GTAO from the pre-pass's depth and
+    // normals, the shading draws of every phase in one scope, which read it, the sky last, then its preset's lines if it
+    // has outlines. Each draw step is a rendering scope.
     [HotPath]
     private void RecordView(VkCommandBuffer commands, View view, int index, in ViewTarget target, int slot)
     {
@@ -676,6 +677,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
         }
 
+        // Its GTAO from this Frame's depth and normals, before a later View draws over its area and before its own
+        // shading reads it.
+        RecordOcclusion(commands, slot, index, target.Depth);
+        marks?.Mark(commands, slot, ViewStep.Occluded);
+
         // The shading draws: every phase's commands again, each pixel shaded once where its depth is EQUAL to the
         // pre-pass's, then the solid instances' share of the time is marked apart from the foliage's.
         RecordPrepassToShading(commands);
@@ -724,14 +730,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _edges!.Record(commands, target.Color, target.Size, target.Depth, target.DepthView, target.Multisampled, offset, size, (float)view.Camera.Near);
         }
 
-        // Its GTAO from its own depth too, for the next Frame.
-        RecordOcclusion(commands, slot, index, target.Depth);
         marks?.Mark(commands, slot, ViewStep.End);
     }
 
     // A pre-pass scope over the whole target with the View's viewport and scissor: the thin G-buffer and depth. The first
     // clears them; the rest load what the scopes before left. Under MSAA a View's last pre-pass scope resolves the
-    // G-buffer.
+    // G-buffer, depth and stencil, which GTAO reads before the shading.
     [HotPath]
     private void BeginPrepass(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size, bool last)
     {
@@ -761,7 +765,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     }
 
     // The shading scope over the whole target with the View's viewport and scissor: the Scene Target, and depth, which it
-    // only tests. Under MSAA the first clears colour, and it resolves colour, depth and stencil: it is the View's last.
+    // only tests. Under MSAA the first clears colour, and it resolves colour: it is the View's last.
     [HotPath]
     private void BeginShading(VkCommandBuffer commands, in ViewTarget target, int2 offset, int2 size)
     {
@@ -1161,11 +1165,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Local0;
         public float4 Local1;
         public float4 Local2;
-        public float4 History0;
-        public float4 History1;
-        public float4 History2;
-        public float4 HistoryProjection;
-        public float4 HistoryArea;
+        public float4 OcclusionArea;
         public float4 Canopy0;
         public float4 Canopy1;
         public float4 Canopy2;
@@ -1191,11 +1191,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Local0;
         public float4 Local1;
         public float4 Local2;
-        public float4 History0;
-        public float4 History1;
-        public float4 History2;
-        public float4 HistoryProjection;
-        public float4 HistoryArea;
+        public float4 OcclusionArea;
         public float4 Canopy0;
         public float4 Canopy1;
         public float4 Canopy2;

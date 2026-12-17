@@ -5,18 +5,18 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The Views' sky ambient beyond the Atmosphere's harmonics (docs/design/sky-ambient.md): GTAO recorded after every View
-// for the next Frame, each View's way back to where its points were in that Frame, and the canopy map's rows.
+// The Views' sky ambient beyond the Atmosphere's harmonics (docs/design/sky-ambient.md): GTAO recorded between each
+// View's depth pre-pass and its shading, which reads it in the same Frame, and the canopy map's rows.
 internal sealed unsafe partial class ViewPass
 {
     private readonly AmbientOcclusion _occlusion = null!;
 
-    // Per View, the camera its last GTAO was taken from: its frame, position and rows, projection and area.
-    private LastView[] _lastViews = [];
-    // The sampled view of this Frame's depth target and whether it is resolved from MSAA, for each View's GTAO.
+    // This Frame's depth target's sampled view, the thin G-buffer's normal target and whether both are resolved from
+    // MSAA, for each View's GTAO.
     private VkImageView _occlusionDepthView;
+    private VkImage _occlusionNormals;
+    private VkImageView _occlusionNormalsView;
     private bool _occlusionResolved;
-    private bool _occlusionRan;
     private OcclusionView[] _occlusionViews = [];
     private bool _occlusionThisFrame;
 
@@ -25,9 +25,8 @@ internal sealed unsafe partial class ViewPass
     private void PrepareOcclusion()
     {
         _occlusionThisFrame = _content.Occlusion != OcclusionQuality.Off;
-        if (_lastViews.Length < _lighting.Length)
+        if (_occlusionViews.Length < _lighting.Length)
         {
-            Array.Resize(ref _lastViews, _lighting.Length);
             Array.Resize(ref _occlusionViews, _lighting.Length);
         }
     }
@@ -90,82 +89,37 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordAmbientParts(VkCommandBuffer commands, int slot, int2 target)
     {
-        if (_occlusion.Match(target))
-        {
-            // Runs starts again from 0, so no View's last Frame may match one of the new images' runs.
-            Array.Clear(_lastViews);
-        }
-
+        _occlusion.Match(target);
         _occlusion.EnsureReady(commands);
         var sky = _content.SkyRadiance!;
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;
         canopy.Record(commands, slot);
         _shadowMaps.Use(new ReceiverImages(
-            sky.Sampled, sky.Sampler, _occlusion.History, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation));
+            sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation));
     }
 
-    // In WriteRing, for View v drawn with this camera over this area: the turn and move from its view axes to those of
-    // the camera its last GTAO saw, if there is one in the same frame. Then this camera becomes the last, if GTAO runs.
+    // In WriteRing, for View v over this area: the half-resolution texels its GTAO writes this Frame, which its shading
+    // reads, or none while GTAO is off.
     [HotPath]
-    private void WriteHistory(int v, in CameraView camera, int2 offset, int2 size)
+    private void WriteOcclusionArea(int v, in CameraView camera, int2 offset, int2 size)
     {
         ref var lighting = ref _lighting[v];
-        ref var last = ref _lastViews[v];
-        var usable = _occlusionThisFrame && _occlusion.Written && last.Valid && last.Run == _occlusion.Runs && last.Frame == camera.Frame;
-        if (usable)
-        {
-            // last = R_last (R_now^T p + origin_now - origin_last).
-            var move = camera.Origin - last.Origin;
-            var r0 = camera.ViewRow0;
-            var r1 = camera.ViewRow1;
-            var r2 = camera.ViewRow2;
-            lighting.History0 = HistoryRow(last.Row0, r0, r1, r2, move);
-            lighting.History1 = HistoryRow(last.Row1, r0, r1, r2, move);
-            lighting.History2 = HistoryRow(last.Row2, r0, r1, r2, move);
-            lighting.HistoryProjection = new float4(last.Projection.X, last.Projection.Y, 1, v);
-            lighting.HistoryArea = last.Area;
-        }
-        else
-        {
-            lighting.HistoryProjection = default;
-        }
-
         if (!_occlusionThisFrame)
         {
-            last.Valid = false;
+            lighting.OcclusionArea = default;
             return;
         }
 
         var half = AmbientOcclusion.HalfOf(size);
-        last = new LastView
-        {
-            Valid = true,
-            Run = _occlusion.Runs + 1,
-            Frame = camera.Frame,
-            Origin = camera.Origin,
-            Row0 = camera.ViewRow0,
-            Row1 = camera.ViewRow1,
-            Row2 = camera.ViewRow2,
-            Projection = camera.Projection,
-            // The area GTAO wrote, in whole half-resolution texels.
-            Area = new float4(offset.X / 2, offset.Y / 2, half.X, half.Y),
-        };
-        _occlusionViews[v] = new OcclusionView(
-            new float4(camera.Projection.X, camera.Projection.Y, camera.Projection.Z, v),
-            new int4(offset.X / 2, offset.Y / 2, half.X, half.Y),
-            new int4(offset.X, offset.Y, size.X, size.Y));
+        var area = new int4(offset.X / 2, offset.Y / 2, half.X, half.Y);
+        lighting.OcclusionArea = new float4(area.X, area.Y, area.Z, area.W);
+        var projection = camera.Projection;
+        _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0));
     }
 
-    // Row i of R_last R_now^T, and its move: row_last · (origin_now - origin_last).
-    private static float4 HistoryRow(float3 lastRow, float3 r0, float3 r1, float3 r2, double3 move) => new(
-        (lastRow.X * r0.X) + (lastRow.Y * r0.Y) + (lastRow.Z * r0.Z),
-        (lastRow.X * r1.X) + (lastRow.Y * r1.Y) + (lastRow.Z * r1.Z),
-        (lastRow.X * r2.X) + (lastRow.Y * r2.Y) + (lastRow.Z * r2.Z),
-        (float)((lastRow.X * move.X) + (lastRow.Y * move.Y) + (lastRow.Z * move.Z)));
-
-    // In the Views pass, after View v drew and before the next one draws over its area: its GTAO for the next Frame,
-    // from its own depth alone.
+    // In the Views pass, between View v's depth pre-pass and its shading, before a later View draws over its area: its
+    // GTAO from this Frame's depth and normals, which its shading then reads.
     [HotPath]
     private void RecordOcclusion(VkCommandBuffer commands, int slot, int v, VkImage depth)
     {
@@ -174,30 +128,6 @@ internal sealed unsafe partial class ViewPass
             return;
         }
 
-        _occlusion.Record(commands, slot, depth, _occlusionDepthView, _occlusionResolved, _occlusionViews[v], _content.Occlusion);
-        _occlusionRan = true;
-    }
-
-    // After the Views pass: the next Frame reads what this one's Views wrote.
-    private void FinishOcclusion()
-    {
-        if (_occlusionRan)
-        {
-            _occlusion.FinishRun();
-            _occlusionRan = false;
-        }
-    }
-
-    private struct LastView
-    {
-        public bool Valid;
-        public long Run;
-        public FrameId Frame;
-        public double3 Origin;
-        public float3 Row0;
-        public float3 Row1;
-        public float3 Row2;
-        public float4 Projection;
-        public float4 Area;
+        _occlusion.Record(commands, slot, depth, _occlusionDepthView, _occlusionNormals, _occlusionNormalsView, _occlusionResolved, _occlusionViews[v], _content.Occlusion);
     }
 }

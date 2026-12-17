@@ -29,6 +29,29 @@ What the rendering core sessions of the [nature foundation](nature-foundation.md
 - **Fade bands shade twice** where two Detail Levels' triangles coincide: both pass `EQUAL` in shading. For N2b, which reworks the fades' dither ([depth-prepass.md](../design/depth-prepass.md#known-limits)).
 - **Reroll the MSAA mask:** so that a few units in the last place of depth do not move it, roll it from the pixel and the instance instead. Its own golden change.
 
+## N1b. GTAO on the pre-pass
+
+**Result:** Built ([sky-ambient.md](../design/sky-ambient.md#occlusion); research [nature-gtao-prepass.md](../research/nature-gtao-prepass.md)). Each View runs GTAO between its depth pre-pass and its shading, from this Frame's depth and the pre-pass's normal target, and the shading reads it at its own pixel with a depth-aware upsample. The reprojection of last Frame's result, its image pairs and the View-index tags are gone: no Frame of lag on a moving object or camera, occlusion in a resize's first Frame, no 1-px ring beside an inset, no limit of 8 Views. Under MSAA depth and stencil resolve at the last pre-pass scope. `ViewPart.Occlusion` times GTAO apart.
+
+**Measured** (laptop RTX 3070, 115 W, driver 617.14, power-capped at P0; slice 23's 60 s walk at 1920 × 1080, Photoreal, High, MSAA off; before ff4a7ce, after 02298ed, an N1b-only pair; one discarded warm-up, then 3 runs each, alternating; ms, p50 / p95, range over the runs):
+
+| | Before (GTAO inside `Finish`) | After (`Occlusion`) |
+| --- | --- | --- |
+| GTAO | 0.252–0.253 / 0.270–0.271 | 0.249–0.250 / 0.268–0.284 |
+| GPU Frame | 12.87–13.21 / 19.41–19.68 | 12.93–13.31 / 19.43–19.71 |
+| `views` pass | 7.67–7.96 / 8.42–8.82 | 7.73–8.01 / 8.47–8.90 |
+
+- **GTAO costs the same:** the normal rebuilt from depth reused texels the main pass fetched anyway, so reading the pre-pass's normal saves no measurable time, as the research expected. The gain is correctness, not speed. The GPU Frame moves by +0.03 ms on the means, inside the runs' spread of 0.45 ms. Content was equal: about 235,535 visible instances and 9.9M View triangles both ways.
+- **The RTX 5090 tripwire number is still owed:** the desktop was taken back during the runs, and its one partial before run is not used.
+- **Tests:** `AtmosphereTests` checks that a moved block's crease is as dark in its first Frame as once settled (main fails it, 1.165 against 0.858), and `MaterialTests`' inset check no longer leaves out a ring. Smoke run on the rebased head: `LocalGpu` passed, 2 of 2.
+- **Goldens:** twelve lavapipe goldens recaptured and checked by eye (dawn, foliage, scatter grass, materials, both presets; sky dawn; views depth): AO on leaves, at sphere silhouettes and at inset edges moves by a few levels, means by at most 0.2 of 255. Terrain and Impostor goldens hold.
+
+**Changed from the plan:** no compute resolve under MSAA: where sample 0 holds no surface the normal faces the camera ([research](../research/nature-gtao-prepass.md#5-msaa-edge-normal-and-depth-from-different-surfaces)).
+
+**Follow-ups:**
+- **The 5090's GTAO time** for N4a's tripwire table, in the next measured block on the desktop.
+- **Half-resolution texel mapping:** at an odd View offset the texel's rebuilt position is up to a pixel off the pixel it sampled. Harmless at the 6% depth tolerance; N2c's Render Scale is the place to align it.
+
 ## N1c. Motion vectors
 
 **Result:** Built ([depth-prepass.md](../design/depth-prepass.md#motion); research [nature-motion-vectors.md](../research/nature-motion-vectors.md)). The pre-pass writes a third target, motion in `R16G16_SFLOAT`: the surface's place on the last Frame's screen less its place on this one, in View widths and heights. Every vertex path places each vertex again through its own placing function with the last Frame's camera, group transforms, wind clock and terrain eye; an Impostor's pixel moves as the surface its frames' depth puts on the ray. No measured runs (GPU class –); each pre-pass vertex that moved is now placed twice.
