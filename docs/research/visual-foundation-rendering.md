@@ -76,7 +76,7 @@ Interactions [A]:
 - The code says "the renderer shades forward with no depth pre-pass" (`AmbientOcclusion.cs`), so GTAO uses the previous Frame's occlusion.
 - Slice 18 measured the 100k-Impostor bar failing on fragment work near the camera. It named "a coarse front-to-back order or a depth pre-pass" as the next lever ([m3-results-forest.md](../plans/m3-results-forest.md)).
 
-**Proposal (F)** [A]: a **depth and motion pre-pass**.
+**Proposal (F)** [A]: a **depth and motion pre-pass**, which [visual-foundation-pipeline.md](visual-foundation-pipeline.md) widens to a thin G-buffer (normal and roughness too).
 
 1. A depth-only draw of solid and cut-out geometry. Cut-outs run only the alpha fetch.
 2. The pre-pass writes the motion target at the same time.
@@ -85,7 +85,7 @@ Interactions [A]:
 
 The Hi-Z pyramid builds from it as it does now. This changes the order of the Views pass, which is why it belongs before M4 adds draw paths.
 
-**Expected gain:** the foliage draw is fragment-bound. The pre-pass trades about one alpha-only fragment per covered sample for full shading per overdrawn sample. To measure: the leaf-cluster crowns, at 40 to 60% coverage, overdraw heavily.
+**Expected gain:** the foliage draw is fragment-bound, and leaf-cluster crowns at 40 to 60% coverage overdraw heavily. Measure it.
 
 ### Visibility buffer, meshlets and Nanite-style foliage: not now
 

@@ -10,6 +10,8 @@ Tags, as in every part: [V] read this session, [S] secondary, [M] memory, [calc]
 | --- | --- |
 | [visual-foundation-look.md](visual-foundation-look.md) | 1. What produces that look, and how much is technology against assets |
 | [visual-foundation-rendering.md](visual-foundation-rendering.md) | 2. Gaps: TAA and upscaling, the frame's structure, shadows, lighting and sky, architecture |
+| [visual-foundation-pipeline.md](visual-foundation-pipeline.md) | Which frame architecture modern engines use and which fits us: clustered forward with a thin G-buffer pre-pass |
+| [visual-foundation-features.md](visual-foundation-features.md) | Modern rendering features, what each needs first, what we have, and when to build it |
 | [visual-foundation-content.md](visual-foundation-content.md) | 2. Gaps: grass, tree assets, terrain; 5. the asset pipeline and iteration |
 | [visual-foundation-generators.md](visual-foundation-generators.md) | How to push the tree, leaf, bark and grass Generators toward realism |
 | [visual-foundation-realism.md](visual-foundation-realism.md) | What production tools reach, where generation plateaus against scans, and tuning against measurements |
@@ -27,7 +29,7 @@ Outputs:
 [A] The architecture is sound. Forward shading, GPU culling with two-pass Hi-Z and Impostors are what shipped 60 fps forest games use, and our measured costs are not in culling or vertices. Four things are missing, and they are foundation, not polish:
 
 1. **There is no temporal anti-aliasing, motion vectors or Render Scale.** Every shipped foliage renderer averages its cut-outs, dithers and fades over time, and renders below output resolution on a 3060-class card. M4's skinned bodies and Vehicles must write motion from their first day.
-2. **There is no depth pre-pass, though `rendering.md` says there is.** The foliage draw is fragment-bound. Horizon's pre-pass plus `EQUAL` shading removes shading overdraw and gives GTAO, contact shadows and TAA this Frame's depth and motion.
+2. **There is no depth pre-pass, though `rendering.md` says there is, and no thin G-buffer.** The foliage draw is fragment-bound. A pre-pass that writes depth, normal, roughness and motion, then `EQUAL` shading, removes shading overdraw. It is also the contract that every modern screen-space effect, TAA and any later denoiser reads. Modern forward engines (Doom, Godot, Bevy, Unity HDRP) all have one ([visual-foundation-pipeline.md](visual-foundation-pipeline.md)).
 3. **ADR 0006 is applied to draw-only output.** Every art tweak pays for exact cross-OS hashes that protect nothing a second machine must reproduce. M4's creature Generators would inherit the same cost.
 4. **The budget has no visual target.** It assumes native 1080p and leaves nothing for M4 to M7, so the cheapest way to pass it is to show less.
 
@@ -41,7 +43,7 @@ The engine's focus is generated content, and imported meshes stay an option for 
 
 ## Top recommendations, in priority order
 
-1. **Add a depth and motion pre-pass** (N1). Motion covers the camera, previous instance transforms, wind at the previous clock time and terrain morph.
+1. **Complete clustered forward with a thin G-buffer pre-pass** (N1): depth, normal, roughness and motion. Motion covers the camera, previous instance transforms, wind at the previous clock time and terrain morph. Every vertex path, M4's included, writes motion and normals. A full visibility buffer or deferred shading is not needed now.
 2. **Build TAA with a Render Scale (TAAU)** and an upscaler seam with FSR's inputs (N2). Make the dither temporal, accumulate GTAO, and set mip bias.
 3. **Accept a narrower determinism rule** (ADR 0029, N3). Exact hashes stay for Gameplay Output; Visual Output gets a Look Revision with invariants and FLIP drift checks; renderer goldens move to fixture content.
 4. **Re-baseline the budget as a target-and-budget pair** (N4). Calibrate on a real 3060-class GPU, and keep 5090 tripwires per pass.
@@ -63,7 +65,7 @@ The engine's focus is generated content, and imported meshes stay an option for 
 | --- | --- | --- |
 | No TAA, no motion vectors | F | N1, N2 |
 | No Render Scale or upscaler seam | F | N2 |
-| No depth pre-pass, and `rendering.md` drift | F | N1 |
+| No depth pre-pass or thin G-buffer, and `rendering.md` drift | F | N1 |
 | Instance pool keeps no previous transform | F | N1 |
 | ADR 0006 applied to Visual Output | F | ADR 0029, N3 |
 | Budget without a visual target; no mid-range calibration | F, R | N4, the roadmap change |
@@ -80,7 +82,10 @@ The engine's focus is generated content, and imported meshes stay an option for 
 | Per-Node terrain error | P | After N4, measured |
 | Leaf specular occlusion; Impostor that tells leaf from bark | P | Later rendering |
 | Visibility buffer, meshlets, geometry foliage, virtual shadow maps | P | A later rendering milestone, when measured |
-| Probe GI for interiors | R | With M7's villages |
+| Probe GI for interiors; clustered local lights and decals | R, P | With M7's villages |
+| No transparency pass or GPU particles in any milestone | R | With water (M4's boat), and M6 or M7 |
+| Hardware ray tracing (shadows, AO, probe GI), with our own or MIT denoisers (NVIDIA's RTX SDK licence cannot ship here) | R | A later lighting milestone |
+| Async compute, target aliasing, VRS, low-latency present | P | When a measured budget or M4 and M5's latency calls for it |
 | Close M3 on an interim baseline; add the nature phase | R | [nature-foundation.md](../plans/nature-foundation.md#proposed-roadmap-change-r) |
 
 ## Proposed visual target and budget

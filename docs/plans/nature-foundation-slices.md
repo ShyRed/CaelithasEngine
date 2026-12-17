@@ -4,18 +4,26 @@ Status: **proposed** · Each slice of the [nature foundation](nature-foundation.
 
 ## Foundation
 
-### N1. Depth and motion pre-pass (F)
+### N1. Thin G-buffer pre-pass (F)
 
-- **Goal:** shade each pixel once, and give every later pass this Frame's depth and motion.
+- **Goal:** shade each pixel once, and give every later pass this Frame's depth, normal, roughness and motion. Why this and not deferred or a visibility buffer: [visual-foundation-pipeline.md](../research/visual-foundation-pipeline.md).
 - **What:**
-  - **Pre-pass:** a depth-only draw of solid and cut-out instances, terrain and Impostors. It writes a motion target from the camera's last Frame, each instance's previous transform, wind at the previous clock time (`wind.slang` is a pure function of time), and terrain's previous morph.
-  - **Shading:** the shading draws use depth `EQUAL`, with no `discard`.
-  - **Prerequisites:** the instance pool keeps a previous transform for MeshInstances. The pre-pass also fixes `rendering.md`, which claims a pre-pass that is not built.
+  - **Pre-pass:** a draw of solid and cut-out instances, terrain and Impostors. Cut-outs run only their alpha fetch. It writes:
+    - depth;
+    - octahedral normal (RG16);
+    - roughness and a material and preset byte (RG8);
+    - motion (RG16F).
+  - **Motion sources:** the camera's last Frame, each instance's previous transform, wind at the previous clock time (`wind.slang` is a pure function of time), and terrain's previous morph.
+  - **Shading:** the shading draws use depth `EQUAL`, with no `discard`. Under MSAA, the pre-pass shares the sample count.
+  - **Readers:** GTAO reads the normal target instead of rebuilding normals from depth. Anime's lines may read it for creases.
+  - **Prerequisites:** the instance pool keeps a previous transform for MeshInstances. The slice also fixes `rendering.md`, which claims a pre-pass that is not built.
 - **Done when:**
   - the foliage draw's GPU time falls at equal content;
-  - GTAO reads this Frame's depth;
+  - GTAO reads this Frame's depth and normals;
   - motion is checked against a CPU mirror on lavapipe, with a property test that a still scene has zero motion.
+- **Rule for M4 and later:** every vertex path writes motion and normals. Every screen-space effect reads the pre-pass ([visual-foundation-features.md](../research/visual-foundation-features.md)).
 - **Absorbs:** slice 18's "depth pre-pass for Impostors" lever.
+- **Then measure:** if the cut-out pre-pass dominates, a visibility pass for foliage alone is the follow-up, not a new frame.
 
 ### N2. TAA with a Render Scale (F)
 

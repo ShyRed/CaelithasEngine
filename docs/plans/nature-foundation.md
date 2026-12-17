@@ -8,7 +8,7 @@ M3's forest works, but it looks dated and misses its budget: about 4.3 ms p95 ag
 
 - **Foundation:**
   - no temporal anti-aliasing (TAA), motion vectors or Render Scale;
-  - no depth pre-pass;
+  - no depth pre-pass, nor the thin G-buffer that modern screen-space effects read;
   - a determinism rule that makes every art change expensive;
   - a budget with no visual target.
 
@@ -30,7 +30,7 @@ Effort counts focused working days for one agent-assisted developer.
 
 | # | Slice | Class | Effort | Depends on | Unblocks |
 | --- | --- | --- | --- | --- | --- |
-| N1 | Depth and motion pre-pass | F | 6 to 8 days | – | N2, N9; GTAO and contact shadows on this Frame's depth |
+| N1 | Thin G-buffer pre-pass (depth, normal, roughness, motion) | F | 7 to 10 days | – | N2, N9; GTAO and contact shadows on this Frame's depth |
 | N2 | TAA with a Render Scale (TAAU) | F | 10 to 15 days | N1 | N4, N6, N9, N10; an upscaler plug-in; M4's motion vectors |
 | N3 | The determinism boundary (ADR 0029) | F | 4 to 6 days | – | Cheap art iteration in N5 to N8; M4's creature Generators |
 | N4 | Budget baseline and scene goldens | F | 3 to 4 days | N2 | Honest per-pass numbers for every later slice |
@@ -69,3 +69,6 @@ For the maintainer to accept or change. Nothing in the roadmap is edited by this
 3. **Carried over table:** add the forest review's (b) items as rows for this phase, not M4. Add rows for FSR, DLSS and XeSS plug-ins, per-Node terrain error and imported surfaces for games, as later work.
 4. **M7:** add probe GI for interiors and villages. **A later rendering milestone:** meshlets, a visibility buffer, geometry foliage and virtual shadow maps, each when a measured budget needs it.
 5. **ADR 0029** decided before N3 and before M4's creature Generators.
+6. **M4's plan** adopts N1's rule that every vertex path, skinned and Vehicle included, writes motion and normals. If M4's boat ships water, it adds water's transparency, refraction and SSR on the pre-pass.
+7. **Transparency and GPU particles:** no milestone names them yet. Put them with water (M4) and with M6 or M7's effects ([visual-foundation-features.md](../research/visual-foundation-features.md#roadmap-changes-this-suggests-r)).
+8. **A later lighting milestone:** optional hardware ray tracing (shadows, AO, probe GI) as a visibility tool over probes, with our own or MIT-licensed denoisers.
