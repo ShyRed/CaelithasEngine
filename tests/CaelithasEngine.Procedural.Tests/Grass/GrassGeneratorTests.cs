@@ -12,14 +12,14 @@ public sealed class GrassGeneratorTests
 
     public static TheoryData<string> Species => new(["meadow", "flowers", "ground-cover"]);
 
-    // Every level of each kind is pinned: blades of 7, 5 and 4 vertices, the card, the heads and their wind words.
+    // Grass is Visual Output (ADR 0029): every level of each kind, blades of 7, 5 and 4 vertices, the card, the heads
+    // and their wind words, comes out the same twice. The budget and sway properties below hold its shape, and the
+    // Preview drift bound its look; no hash pins it.
     [Theory]
-    [InlineData("meadow", "1436614f326e22ab9f9da9c1c5b29f11")]
-    [InlineData("flowers", "fa9ac14bed6cb4627436383400d36a13")]
-    [InlineData("ground-cover", "123cc5eb8a4792c29ebb1c4523c781c1")]
-    public void Species_FixedSeed_EveryLevelIsPinned(string species, string hash)
+    [MemberData(nameof(Species))]
+    public void Species_FixedSeed_EveryLevelIsPure(string species)
     {
-        GoldenTest.Check(new GrassGenerator(), Recipe(species, 7), version: 1, hash, (clump, golden) =>
+        GoldenTest.CheckPure(new GrassGenerator(), Recipe(species, 7), (clump, golden) =>
         {
             foreach (var level in clump.Levels)
             {
