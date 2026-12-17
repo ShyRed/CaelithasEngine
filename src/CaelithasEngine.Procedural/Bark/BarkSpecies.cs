@@ -106,7 +106,7 @@ public static class BarkSpecies
     /// <summary>An old birch's base: the <see cref="Birch"/> Recipe at age 1, black fissured plates with white remnants.</summary>
     public static BarkRecipe BirchBase(Seed seed) => Birch(seed) with
     {
-        Age = 1, AgedCover = 0.64, StainCover = 0, FlakeCover = 0.02, LichenCover = 0.015, MossCover = 0.06, Targets = BirchBaseTargets,
+        Age = 1, AgedCover = 0.72, StainCover = 0, FlakeCover = 0.02, LichenCover = 0.015, MossCover = 0.06, Targets = BirchBaseTargets,
     };
 
     /// <summary>
