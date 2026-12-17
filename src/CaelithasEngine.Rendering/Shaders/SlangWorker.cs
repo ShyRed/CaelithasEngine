@@ -141,9 +141,11 @@ internal sealed unsafe class SlangWorker : IDisposable
 
             // The blob's memory dies with the blob, so copy it out before the release below.
             var spirv = code.AsSpan().ToArray();
+            // Precise floats also hold the vertex position invariant, so pipelines that place a vertex by the same
+            // expressions agree to the bit, as the Views pass's depth EQUAL shading needs (SpirvInvariance).
             if (request.Floats != ShaderFloats.Default)
             {
-                spirv = SpirvFloats.Decorate(spirv);
+                spirv = SpirvInvariance.Decorate(SpirvFloats.Decorate(spirv));
             }
 
             var programLayout = linked.GetLayout(0, out var layoutDiagnostics);

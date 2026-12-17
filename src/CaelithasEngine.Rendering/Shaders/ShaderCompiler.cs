@@ -53,7 +53,7 @@ public readonly record struct ShaderCompilerStats
 public sealed partial class ShaderCompiler
 {
     // Bump when anything the key does not see changes the SPIR-V: the target profile, a Slang option, the reflection.
-    private const int OptionsVersion = 2;
+    private const int OptionsVersion = 3;
     private const int WorkerStackBytes = 8 << 20;
 
     private readonly ShaderSources _sources;
