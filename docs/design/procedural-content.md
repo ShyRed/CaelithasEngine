@@ -1,6 +1,6 @@
 # Procedural content: Scatter, Detail Levels, rocks and materials
 
-Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), Impostors baked and drawn (M3 slice 18), trees built (M3 slice 7), bushes and grass built (M3 slice 8), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), GPU Scatter built (M3 slice 19), the rest designed · Part of [procedural.md](procedural.md), which holds Generators, Recipes, Seeds and determinism. Package: `CaelithasEngine.Procedural`.
+Status: Scatter and Impostors spiked (M3 slices 1a and 1b), Mesh Bundles built (M3 slice 4), Impostors baked and drawn (M3 slice 18), trees built (M3 slice 7), bushes and grass built (M3 slice 8), rocks built (M3 slice 9), CPU Scatter built (M3 slice 10), GPU Scatter built (M3 slice 19), the rest designed · Part of [procedural.md](procedural.md); the Generator contract, Recipes, Seeds and determinism are in [generator-contract.md](generator-contract.md). Package: `CaelithasEngine.Procedural`.
 
 How Generators place content on a Surface, hand the renderer their Detail Levels and Impostor requests, and produce rocks and materials.
 

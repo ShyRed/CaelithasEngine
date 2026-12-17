@@ -44,8 +44,8 @@ internal sealed record Options
           --sheet <c>x<r>    a contact sheet of 256 px cells, at most 6x6; outliers first when the Seeds do not fit
           --threads <n>      Seeds run on n threads (default: one a core); the report is the same for any n
           --lock <file>      with --out: record the output's content hash in <file>; default for --check: preview.lock.json
-          --redraw           with --update: also rewrite previews that moved without a Version or Look Revision change,
-                             after a change in Preview's own drawing
+          --redraw           with --update: also rewrite pictures that moved without a Version or Look Revision change,
+                             after a change in Preview's own drawing; never a GLB or an all-Gameplay picture
 
         Hashes cover content: a PNG's pixels and a GLB's bytes, never a compressed file. A picture that moved is held to
         a FLIP Drift Bound unless its Version or Look Revision moved too.

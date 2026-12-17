@@ -24,7 +24,7 @@ What the content sessions of the [nature foundation](nature-foundation.md) built
 - `procedural.md` was split: the Generator contract, determinism, output checks and Preview moved to `generator-contract.md`.
 
 **Follow-ups:**
-- **Mark visual-only code `[VisualOutput]`:** no Generator is marked yet, so all still run under `CE0003`. A look slice that wants float maths marks its code then. It never marks the rock's Level 0 path, which builds the hull.
+- **Mark visual-only code `[VisualOutput]`:** of the Generators migrated here, none is marked, so they still run under `CE0003`; the Grass Field Generator (N6a) is the first marked. A look slice that wants float maths marks its code then. It never marks the rock's Level 0 path, which builds the hull.
 - **Tree Skeleton hashes cover the wind levers:** `TreeNode.Lever` and `TreeLimb.Phase` are wind, Visual Output inside a Gameplay hash. A wind change still moves the skeleton hash until they move out of the skeleton (N3a's note).
 - **The bound's blind spot:** a change on under about 0.1% of a picture's pixels can pass the bound, such as a 16-pixel square on a 4 × 4 sheet.
 - **Pictures for the rest:** the Atmosphere Tables, Glare and Material Texture Generators have no Preview picture, so no drift check holds them.

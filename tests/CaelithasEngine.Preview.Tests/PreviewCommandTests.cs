@@ -19,6 +19,7 @@ public sealed class PreviewCommandTests
         { "look revision moved", ExitCode.Stale },
         { "look changed, then updated", ExitCode.Stale },
         { "look changed, then redrawn", ExitCode.Done },
+        { "look changed, file deleted, then updated", ExitCode.Stale },
         { "mesh file a byte apart", ExitCode.Stale },
         { "over budget", ExitCode.Stale },
         { "unknown flag", ExitCode.BadUsage },
@@ -34,7 +35,7 @@ public sealed class PreviewCommandTests
     // whose exit code it names: --check for changes after recording, the command itself for bad commands. A sheet
     // recorded a pixel apart, as another machine's float maths might draw it, stays within the FLIP Drift Bound; one
     // with every pixel greener is a look change without a Look Revision, which --update refuses to lock unless told
-    // that Preview's own drawing changed. A GLB has no bound.
+    // that Preview's own drawing changed, not even once the picture is deleted. A GLB has no bound.
     [Theory]
     [MemberData(nameof(Scenarios))]
     public void Run_ReturnsTheDocumentedExitCode(string scenario, int expected)
@@ -55,6 +56,7 @@ public sealed class PreviewCommandTests
             "look changed" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12)),
             "look changed, then updated" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update"),
             "look changed, then redrawn" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update", "--redraw"),
+            "look changed, file deleted, then updated" => Deleted(folder.Combine("rocks.png"), lockFile),
             "mesh file a byte apart" => Mesh(folder.Combine("rock.glb"), recipe, lockFile),
             "look revision moved" => Edit(lockFile, File.ReadAllText(lockFile).Replace("\"sheet\": \"2x1\"", "\"sheet\": \"2x1\", \"lookRevision\": 3", StringComparison.Ordinal), () => Run("--check", "--lock", lockFile)),
             "over budget" => Edit(recipe, """{"subdivisions": 5}""", () => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("big.glb"))),
@@ -125,6 +127,14 @@ public sealed class PreviewCommandTests
         File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(image), StringComparison.Ordinal));
         string[] then = command.Length == 0 ? ["--check"] : command;
         return Run([.. then, "--lock", lockFile]);
+    }
+
+    // A look change --update refused, then the picture deleted: with nothing to measure against, --update still refuses.
+    private static int Deleted(string png, string lockFile)
+    {
+        Drift(png, lockFile, image => Repaint(image, 12));
+        File.Delete(png);
+        return Run("--update", "--lock", lockFile);
     }
 
     // Records a GLB, then changes its last byte and locks that, as if another machine had written it.

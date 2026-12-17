@@ -5,7 +5,8 @@ public sealed class FlipTests
     // Known pairs and their mean and largest error. Black against white is FLIP's closed form: no features differ, so
     // the error is the redistributed HyAB colour distance, 0.9674. The square, moved a pixel and made greener over a
     // gradient, was measured by a separate two-dimensional (non-separable) implementation of the paper's reference
-    // pipeline in NumPy and SciPy at the default viewing condition.
+    // pipeline in NumPy and SciPy at the default viewing condition, written for this test: it is not NVIDIA's flip tool,
+    // so it checks the separable filters and the port against the paper, not against the reference's own numbers.
     [Theory]
     [InlineData("identical", 0.0, 0.0)]
     [InlineData("black and white", 0.967380, 0.967380)]
