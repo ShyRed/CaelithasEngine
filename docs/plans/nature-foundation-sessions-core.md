@@ -91,7 +91,8 @@ Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, 
 - **Goal:** the Quality presets take the budget research's table (Render Scale, upscaler, grass distance, cascades, GTAO, clouds); the measuring run reports p50 and p95 per pass and flags each pass over its tripwire; the High tripwire is 2.3 ms p95, and Low gets its target on the integrated GPU.
 - **Scope:** `RenderingFeature.cs` (Quality), the sample's `--measure` and settings; `docs/design/sample-game.md`; a new `nature-results-baseline.md`.
 - **Research first:** N0b's laptop and iGPU numbers; split the 2.3 ms into pass shares (early draw, foliage, grass, shadows, GTAO, TAA, sky, post).
-- **Done when:** the results doc shows per-pass numbers at High 67% on the 5090, the laptop's per pass at High 67%, and Low on the iGPU with its caveats; the maintainer has fixed the Low target.
+- **Start-up:** the measuring run also records terrain streaming start-up on the laptop and the 5090, with a cold and a warm Asset Cache: wall time from Play to the first View's terrain complete (no Surface Chunk pending for it), chunks in flight, and chunks integrated per Frame. On the laptop the dawn sample's first view took about 13 s, with Generation at `TerrainOptions.Threads = 2`, below normal priority, saturated at the 64-chunk in-flight cap (risk 12).
+- **Done when:** the results doc shows per-pass numbers at High 67% on the 5090, the laptop's per pass at High 67%, the start-up times, and Low on the iGPU with its caveats; the maintainer has fixed the Low target.
 - **Tests:** a settings test of the table.
 - **Goldens:** none.
 - **Depends on:** N2c, N0b · **GPU:** M · **Effort:** 2 to 3 days.

@@ -17,7 +17,7 @@ Each slice marks its own row done in the plan's table and writes its measured re
 
 ## Conventions every brief inherits
 
-M3's lessons. A brief repeats one only where it bites hardest.
+M3's lessons.
 
 - **Two GPU queues.** The **desktop queue** is the RTX 5090 and the AMD integrated GPU, which share one CPU. The **laptop queue** is a laptop RTX 3070 (115 W), reached through a Remote Control session; it is independent of the desktop's. Before any GPU benchmark, check that no other Bench, game or `--measure` window is open on that machine, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Within a queue, slices marked **M** (measurement-heavy) never run at the same time, and runs on the integrated GPU count as M: it shares the CPU, so nothing heavy runs beside them. **L** marks a run on the laptop queue. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
 - **Goldens:** capture through CI, never locally:
@@ -83,7 +83,7 @@ N4b's three scene goldens are approved the same way, from CI's `goldens` artefac
   - **A laptop RTX 3070 (115 W): the mid-range reference, measured.** It is roughly a desktop RTX 3060's class. It runs on the laptop queue, through a Remote Control session.
   - **An AMD integrated GPU (RDNA): the low-spec reference, measured,** and the first cross-vendor check: an AMD driver and RDNA, never tested before.
   - **The 5090 with locked core and memory clocks** (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`) scaled to a 3060: a cross-check only. The results say how far it was from the laptop.
-- **What:** slice 23's 60 s walk with `--measure`, unchanged, at 1920 × 1080 output, High, MSAA off, on each point; then Low on the iGPU at 720p and 1080p. Three runs each, the median per pass. One pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
+- **What:** slice 23's 60 s walk with `--measure`, unchanged, at 1920 × 1080 output, High, MSAA off, on each point; then Low on the iGPU at 720p and 1080p. Three runs each, the median per pass. On the laptop and the 5090, terrain streaming start-up too, cold and warm (as in N4a). One pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
 - **The laptop:** plugged in, at its highest performance power mode, warmed by one discarded run so thermal limits settle; GPU clock and power recorded over each run; GPU time, not Frame intervals, compared, since its 165 Hz panel paces presents. It has **no Khronos validation layer** until the maintainer approves installing the Vulkan SDK, so N0b makes no validation run there; validation runs on the desktop's GPUs.
 - **Picking the iGPU:** `DeviceChoice` prefers a discrete device unless `RenderingSettings.Device` names part of another's name. The spike checks that the sample's runs can set it from the command line, and adds an option if not. Docs name only "an AMD integrated GPU (RDNA)" and a laptop RTX 3070 (115 W), never the machines. It also checks the iGPU can present to the window; if not, it measures offscreen.
 - **Caveats beside every iGPU number:** it shares system memory, its bandwidth and the CPU's power limit, so main-thread and Generation work slow it. It measures with the CPU otherwise idle, on the desktop queue like any M slice.
