@@ -1,0 +1,110 @@
+# Nature foundation sessions: trees, terrain, light, sky and exit
+
+Status: **accepted**, none started · Session briefs N7a to N11 of the [nature foundation](nature-foundation.md): the second half of the content lane, the light and sky slices, and the exit run. What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+
+## N7. Tree growth and species architecture
+
+The Tree Skeleton and colliders stay Gameplay Output with exact hashes. The skeleton's `Version` bumps in N7a and again in N7b; no other slice in the phase changes it.
+
+### N7a. Self-organising growth
+
+- **Goal:** for broadleaves, buds compete for light through a shadow-propagation grid on `DetMath`, in a fixed order; the extended Borchert–Honda model splits resource with λ and apical control; shaded limbs are shed; gravitropism and phototropism change with age. Pipe radii, Detail Levels, roots and Leaf Clusters stay.
+- **Scope:** `Procedural/Trees`: a new `SelfOrganisingGrowth.cs`, `TreeSkeleton.cs`, `TreeGenerator.cs`, `TreeRecipe.cs`. Docs: `flora-generators.md`.
+- **Research first:** Palubicki et al. 2009's parameters and their ranges; Weber and Penn's rules we keep; Unreal's Procedural Vegetation Editor for parameter names ([visual-foundation-generators.md](../research/visual-foundation-generators.md#1-branching-from-algorithm-to-species)).
+- **Done when:** crowns thin inside (leaf density by crown depth, recorded); tall boles appear in an interior context; M3's start-up bars still hold.
+- **Tests:** the skeleton's golden hash on Windows and Linux; across 1,000 Seeds (`Slow`), the budget and the pipe rule hold, and no surviving limb sits below the shedding threshold.
+- **Goldens:** Contact Sheets; scene goldens if N4b has landed.
+- **Depends on:** N3a · **GPU:** – · **Effort:** 4 days. Merges before or after N5b, never together (`TreeRecipe.cs`).
+
+### N7b. Species architecture and light context
+
+- **Goal:** a species is a Recipe of architecture: monopodial or sympodial axes, rhythmic or continuous branching, phyllotaxis, angle by order, λ, tropism weights over age, the shedding threshold and the reiteration age. The Recipe takes a coarse light context (open, edge, interior), never the real neighbours, so trees stay instanced and cached.
+- **Scope:** `Procedural/Trees` (`TreeRecipe.cs` and its species), Preview's flora report. Docs: `flora-generators.md`.
+- **Research first:** Hallé and Oldeman's models for the sample's three species; branch statistics by order from cited forestry data; whether ICTree's realism score can run offline as a Preview report, and its licence. Nothing of it enters the repository unless its licence allows.
+- **Done when:** branch angles, lengths and widths by order meet each species' targets; the maintainer approves the Contact Sheets, which tell the species apart at Level 0 and at Impostor size.
+- **Tests:** the skeleton's golden hash again; species statistics as property rows.
+- **Depends on:** N7a · **GPU:** – · **Effort:** 4 days.
+
+### N7c. The sample's forest by context
+
+- **Goal:** the sample's CPU Scatter gives each tree a light context from the stand's density around it, at most three contexts per species, and the forest takes N5's leaves and N7's species together.
+- **Scope:** `Procedural/Scatter` (the context class), the sample's forest Recipe. Docs: `procedural-content.md`, `sample-game.md`.
+- **Done when:** the maintainer approves the Edge and Interior sheets and a walk capture; the nightly's triangle and command counts hold or are re-budgeted with a reason.
+- **Tests:** the CPU Scatter's golden hash; a property that context follows local density.
+- **Goldens:** scene goldens.
+- **Depends on:** N7b, N5d · **GPU:** C, plus one measuring run · **Effort:** 2 days.
+
+## N8. Terrain look and far field
+
+Per-Node terrain error is not here: it waits for N4's numbers, as a measured follow-up.
+
+### N8a. Macro colour and the far field
+
+- **Goal:** a macro colour per Surface Chunk from the Grass Field and the Canopy map, blended in past the grass and Impostor ranges, with low-frequency tint and roughness. A distant canopy shell past 1 to 2 km only if the Impostors' cost at range calls for it.
+- **Scope:** `Terrain/TerrainMaterial.cs`, `terrain.slang`, `Procedural/Terrain`. Docs: `terrain-materials.md`, `terrain-rendering.md`.
+- **Research first:** Frostbite's and Far Cry 5's terrain colour at range; Horizon's distant vegetation ([visual-foundation-look.md](../research/visual-foundation-look.md)).
+- **Done when:** the Meadow stop's horizon reads as continuous meadow and forest; the Impostors' cost at range and the shell decision are recorded.
+- **Tests:** a property that macro colour is continuous across Surface Chunk edges.
+- **Goldens:** `terrain-*` and scene goldens.
+- **Approval:** Meadow sheet and a capture panning to the horizon.
+- **Depends on:** N6c, N4a · **GPU:** M · **Effort:** 4 days.
+
+### N8b. Ground texturing and slope-aware sinks
+
+- **Goal:** stochastic tiling for the grass, soil and moss layers; biplanar mapping measured against today's triplanar and adopted only if it wins; rocks and shrubs sink by `constant + footprint radius × tan(slope)`.
+- **Scope:** `terrain.slang`, `Terrain/TerrainMaterial.cs`, `Procedural/Scatter` (sinks: Gameplay Output, so the CPU Scatter's hash and `Version` change). Docs: `terrain-materials.md`, `procedural-content.md`.
+- **Research first:** Heitz and Neyret 2018, Mikkelsen's hex tiling, biplanar mapping; [forest-review-terrain.md](../research/forest-review-terrain.md) for the sink.
+- **Done when:** no visible tiling at the Meadow stop; the biplanar choice has numbers; no rock or shrub floats on any slope the Scatter allows.
+- **Tests:** a property over slopes that every footprint's lowest point is below ground; the CPU Scatter's golden hash.
+- **Goldens:** `terrain-*`, `materials-*` if touched, scene goldens.
+- **Depends on:** N4a; shares `terrain.slang` with N6c and N8a, one at a time · **GPU:** C, plus one measuring run · **Effort:** 3 days.
+
+## N9. Shadows
+
+### N9a. Caster Levels and the shadow cache
+
+- **Goal:** cascade 1 draws opaque, still caster Levels, a coarser leaf mass with no alpha test and no wind; the static part of cascade 1 is cached and scrolled with the cascade's snapping; only moving casters redraw.
+- **Scope:** `Views/SunShadows.cs`, `Views/ShadowMaps.cs`, `Views/ViewPass.Shadows.cs`, `shadows.slang`, a cull mode in `cull.slang`; a caster Level in `Procedural/Trees`. Docs: `sun-shadows.md`.
+- **Research first:** Horizon's caster meshes, Doom Eternal's cached shadow maps, how Unreal's virtual shadow maps invalidate under wind ([visual-foundation-rendering.md](../research/visual-foundation-rendering.md#3-shadows-p)).
+- **Done when:** shadows' p95 falls from slice 23's 1.4 ms, recorded; no visible caster mismatch at the stops.
+- **Tests:** the cull mode's counts; the cache invalidates when the sun moves past its threshold.
+- **Goldens:** shadow-bearing goldens, both presets.
+- **Approval:** an Edge capture with wind.
+- **Depends on:** N4a; merges after N7b (`Procedural/Trees`) · **GPU:** M · **Effort:** 4 days.
+
+### N9b. Contact shadows
+
+- **Goal:** screen-space sun contact shadows on this Frame's depth, stabilised by TAA, for grass, leaves and rocks.
+- **Scope:** a new pass and shader beside `Views/ViewPass.Ambient.cs`; `shading.slang`. Docs: `sun-shadows.md`.
+- **Research first:** Bend Studio's screen-space shadows and their licence; Unreal's contact shadows.
+- **Done when:** grass and rocks show contact at the Meadow stop; the cost fits its share.
+- **Goldens:** shadow-bearing goldens, both presets.
+- **Approval:** Meadow and Close sheets.
+- **Depends on:** N2b, N4a · **GPU:** M · **Effort:** 3 days.
+
+## N10. Clouds
+
+### N10a. Cumulus
+
+- **Goal:** volumetric cumulus at quarter resolution, updating one pixel in 16 a Frame and reprojected through TAA's history, lit by the sun and the sky ambient and inside the Aerial Perspective. Coverage and type come from a Recipe; noise volumes are Visual Output from the GPU noise.
+- **Scope:** `Atmospheres` (a cloud pass), a new `clouds.slang`, `atmosphere.slang`. Docs: `atmosphere-and-sky.md` (its "Clouds come later").
+- **Research first:** Schneider 2015 and 2017, Hillaire 2016 and the cost of each at 720p ([visual-foundation-look.md](../research/visual-foundation-look.md#clouds)).
+- **Done when:** the cost fits its share; the maintainer approves cumulus at the Meadow stop and a camera pan without ghosting.
+- **Tests:** a Gpu test of coverage against the Recipe; allocation-free.
+- **Goldens:** `sky-*`, `dawn-*`, scene goldens.
+- **Depends on:** N2c, N4a · **GPU:** M · **Effort:** 4 days.
+
+### N10b. Cloud shadows and the flat layer
+
+- **Goal:** a cloud shadow map dims the sun on terrain and meshes and in the sky ambient; a flat cloud layer for Low and Medium.
+- **Scope:** the cloud pass, `sky-light.slang`, `ambient.slang`, `shading.slang`, `terrain.slang`. Docs: `atmosphere-and-sky.md`, `sky-ambient.md`.
+- **Done when:** shadows travel over the hills in a capture; Low and Medium fit their shares.
+- **Goldens:** as N10a, both presets.
+- **Depends on:** N10a · **GPU:** M · **Effort:** 3 days.
+
+## N11. The exit run
+
+- **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the three scene goldens approved, no visible shimmer) and the cost half (at most 2.3 ms p95 on the 5090; the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low's target met on the integrated GPU).
+- **Scope:** a new `nature-results-exit.md`; the roadmap's status and Carried over rows; `sample-game.md`.
+- **Done when:** the numbers are recorded as measured; any miss goes through the risk register's descope order with the maintainer.
+- **Depends on:** all · **GPU:** M on the 5090 and the integrated GPU, L on the laptop, with the HDR checklist · **Effort:** 2 to 3 days.

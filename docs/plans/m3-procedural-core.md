@@ -1,6 +1,6 @@
 # M3 plan: Procedural core
 
-Status: in progress; spikes 1a and 1b and slices 2, 3, 4, 11, 21 and 22 done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: **done** with an interim baseline on the RTX 5090 at 1080p, High, MSAA off: 5.1 to 5.2 ms GPU p95 in the final 60 s walks (4.3 ms in the 30 s walks that chose High's settings) against the 2.5 ms bar below, which the [nature foundation](nature-foundation.md) replaces with a look and cost pair. The main thread (1.3 ms p95), the triangle and command bars and the Asset start-up (5.4 s cold, 1.1 s warm) are met; Frames below 60 fps while starting are not ([results](m3-results-sample.md#exit-criterion)). · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 

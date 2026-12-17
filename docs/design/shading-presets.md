@@ -70,4 +70,3 @@ Tests: Anime's lines leave hilly ground out and keep a cut-out cube's silhouette
 - A normal target for the edge pass, so creases between faces at one depth show, and a flag to keep cut-outs and foliage out of it: wind and dither may flicker lines there.
 - Per-View Post Effects and tone curve, a game's own preset on the app builder, a ramp texture per Material.
 - Metals read as darker plastic with a coloured highlight, not as metal. A large flat mesh used as ground still takes the rim at grazing angles.
-- Hemisphere ambient: one flat ambient term until the Atmosphere's sky ambient reaches meshes.

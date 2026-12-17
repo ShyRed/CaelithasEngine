@@ -11,7 +11,7 @@ Tags: [V] read at the source or in the repository this session, [S] a secondary 
 1. Take the smaller of the two ratios, bandwidth at 5.0, which gives 3.3 ms.
 2. Take off a 25% margin, which gives **2.5 ms p95** for High at native 1080p ([m3-procedural-core.md](../plans/m3-procedural-core.md)).
 
-Slice 23 measured about 4.3 ms p95 with MSAA off.
+Slice 23 measured 5.1 to 5.2 ms p95 with MSAA off in its final 60 s walks (4.3 ms in the 30 s walks that chose High's settings; [m3-results-sample.md](../plans/m3-results-sample.md#exit-criterion)).
 
 [A] That bar has four problems:
 
@@ -70,12 +70,12 @@ How the 5090 tripwires come out [calc]:
 
 [A] M3 cannot pass its current criterion without cutting the look further. M3's work is done; what is missing is the target that the budget lacked. Proposed **(R)**:
 
-1. Close M3 with slice 23's measured numbers as an interim baseline (about 4.3 ms p95, native 1080p, MSAA off) and its known gaps.
+1. Close M3 with slice 23's measured numbers as an interim baseline (5.1 to 5.2 ms p95 in 60 s walks, 4.3 ms in 30 s ones, native 1080p, MSAA off) and its known gaps.
 2. Move the frame budget and the visual target, as one pair, to the exit criterion of a nature foundation phase ([nature-foundation.md](../plans/nature-foundation.md)), measured at High with a 67% Render Scale.
 
 Rough expected gains toward the High tripwire, from the A3 run at MSAA off [calc, to measure]:
 
-- Today: 3.3 ms p50, 4.3 ms p95.
+- Today: 3.3 ms p50, 4.3 ms p95 (the A3 run's 30 s walks).
 - A 67% Render Scale cuts the pixel-bound part to 44%. That part is most of the foliage draw (1.5 ms), terrain shading and GTAO.
 - The depth pre-pass removes foliage shading overdraw.
 - Cheaper shadow casters cut part of the 1.4 ms p95 shadow cost.
