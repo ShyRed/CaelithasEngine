@@ -65,7 +65,7 @@ public sealed class ScatterTests
         }
 
         // A margin keeps the centre Node's own instances, and adds every CPU instance of the Nodes around within it,
-        // where those Nodes place them.
+        // where those Nodes place them; near a cube corner, which no Node sees past, it may miss some but adds none.
         const double Margin = 8;
         var ground = new ScatterGround();
         ground.Build(Ground, Centre(patch));
@@ -82,7 +82,7 @@ public sealed class ScatterTests
             Assert.All(around, p => Assert.True(Closest([p], placed[a], same: false) < 1e-3, $"{layers[a].Name} around at {p} is no Node's instance."));
             foreach (var point in placed[a])
             {
-                if (Closest([point], inside, same: false) > 1e-3 && Edge(centre, point) < Margin - 1)
+                if (Closest([point], inside, same: false) > 1e-3 && Edge(centre, point) < Margin - 1 && !NearCubeCorner(ground, point, 40))
                 {
                     Assert.True(Closest([point], around, same: false) < 1e-3, $"{layers[a].Name} at {point}, {Edge(centre, point):0.0} m from the Node, is not around it.");
                 }
@@ -288,6 +288,23 @@ public sealed class ScatterTests
         }
 
         return words;
+    }
+
+    // Whether a point lies within some metres of a cube corner at one of the centre Node's corners.
+    internal static bool NearCubeCorner(ScatterGround ground, double3 point, double metres)
+    {
+        Assert.True(ground.TryGetChunk(0, 0, out var centre));
+        for (var corner = 0; corner < 4; corner++)
+        {
+            var (dx, dy) = (((corner & 1) * 2) - 1, ((corner >> 1) * 2) - 1);
+            var at = centre.Points[SurfaceChunk.IndexOf(dx < 0 ? 0 : SurfaceChunk.Quads, dy < 0 ? 0 : SurfaceChunk.Quads)];
+            if (!ground.TryGetChunk(dx, dy, out _) && Length(at - point) < metres)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The least distance from a point to a chunk's edge samples, 1.2 m apart: within 0.6 m of its distance to the Node.

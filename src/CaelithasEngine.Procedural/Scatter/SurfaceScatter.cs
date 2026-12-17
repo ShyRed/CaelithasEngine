@@ -615,6 +615,12 @@ public sealed class SurfaceScatter
     /// Writes the instances in the halo's cells around the Node, each on its own Node's triangles as that Node's own
     /// <see cref="Emit"/> places it, from the chunk's origin.
     /// </summary>
+    /// <remarks>
+    /// Where a cube corner leaves a diagonal slot empty, the two Nodes beside it meet across a face edge the window
+    /// cannot show, so a candidate there may miss a neighbour that would thin or clear it. Halo cells within the halo
+    /// and the corner square of that gap are left out: <see cref="ScatterChunk.Around"/> may then miss an instance
+    /// near a cube corner, but never holds one its own Node does not place.
+    /// </remarks>
     private static void EmitAround(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, ScatterChunk output)
     {
         var origin = output.Origin;
@@ -623,6 +629,7 @@ public sealed class SurfaceScatter
         var lo = plan.Origin - plan.Halo;
         var hi = plan.Origin + cells + plan.Halo;
         const ulong Mask = (1UL << 29) - 1;
+        var band = plan.Halo + plan.Corner;
         for (var wy = lo; wy < hi; wy++)
         {
             var inside = wy >= plan.Origin && wy < plan.Origin + cells;
@@ -635,7 +642,7 @@ public sealed class SurfaceScatter
                 }
 
                 var w = (wy * side) + wx;
-                if ((window.Flags[w] & ScatterWindow.Instance) == 0)
+                if ((window.Flags[w] & ScatterWindow.Instance) == 0 || BesideGap(slots, wx - plan.Origin, wy - plan.Origin, cells, band))
                 {
                     continue;
                 }
@@ -654,6 +661,34 @@ public sealed class SurfaceScatter
                 output.AddAround(layer, Instance(plan, key, point - origin));
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a halo cell, in cells from the Node's first, lies in a side slot within <paramref name="band"/> cells of
+    /// an empty diagonal slot: past a cube corner.
+    /// </summary>
+    private static bool BesideGap(ScatterSlots slots, int cx, int cy, int cells, int band)
+    {
+        var sx = Side(cx, cells);
+        var sy = Side(cy, cells);
+        if ((sx == 0) == (sy == 0))
+        {
+            return false;
+        }
+
+        // A side slot touches two diagonals: towards the low and the high end of its other axis.
+        var along = sx == 0 ? cx : cy;
+        for (var end = -1; end <= 1; end += 2)
+        {
+            var dx = sx != 0 ? sx : end;
+            var dy = sy != 0 ? sy : end;
+            if (!slots.Present[((dy + 1) * 3) + dx + 1] && (end < 0 ? along < band : along >= cells - band))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The ground point under cell <c>(cx, cy)</c>'s offset <c>(u, v)</c>, on the triangle the renderer draws:

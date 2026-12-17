@@ -97,9 +97,11 @@ public sealed class ScatterChunk
     }
 
     /// <summary>
-    /// The instances of one CPU layer on the Nodes around this one, at least every one within the Scatter's
+    /// The instances of one CPU layer on the Nodes around this one, every one within the Scatter's
     /// <see cref="SurfaceScatter.Margin"/> of the Node's edges, in no set order: each as its own Node places it, but
-    /// from this chunk's <see cref="Origin"/>. Empty for a GPU layer and when the margin is 0.
+    /// from this chunk's <see cref="Origin"/>. Within about the margin and a clearance of a cube corner some may be
+    /// missing, since the Node cannot see past the corner; none is ever extra. Empty for a GPU layer and when the margin
+    /// is 0.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
     public ReadOnlySpan<ScatterInstance> Around(int layer)

@@ -173,9 +173,13 @@ public sealed class SurfaceGrass
         var up = placed.Up;
         var east = placed.East;
         var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
-        var pad = Chart(centre, placed.Origin, east, north, output);
+        Chart(centre, placed.Origin, east, north, output);
         Across(ground, centre, output);
-        Terrain(centre, output);
+        Terrain(ground, centre, output);
+
+        // How far past a footprint the field stays bare, so a bilinear read anywhere inside it is 0: two mean texels,
+        // more than any texel's diagonal, the same on every Node so neighbours agree at the rim.
+        var pad = (float)(Math.PI * scatter.Radius / (1L << scatter.Level) / (Side - 1));
         NoisePoints(centre, output);
 
         output.Light.AsSpan().Fill(1);
@@ -196,9 +200,7 @@ public sealed class SurfaceGrass
     /// Writes each texel's ground point in the tangent frame and the field's texel size, from the chunk's points on its
     /// triangles.
     /// </summary>
-    /// <returns>The largest texel diagonal in metres: how far past a footprint the field stays bare, so a bilinear read
-    /// anywhere inside it is 0.</returns>
-    private static float Chart(SurfaceChunk centre, double3 origin, double3 east, double3 north, GrassField output)
+    private static void Chart(SurfaceChunk centre, double3 origin, double3 east, double3 north, GrassField output)
     {
         var points = centre.Points;
         Span<float> sx = output.Ground;
@@ -213,9 +215,8 @@ public sealed class SurfaceGrass
             }
         }
 
-        // Quad sides and diagonals, a quarter of each for a texel.
+        // Quad sides, a quarter of each for a texel.
         var side = 0f;
-        var diagonal = 0f;
         for (var j = 0; j < Coarse - 1; j++)
         {
             for (var i = 0; i < Coarse - 1; i++)
@@ -223,8 +224,6 @@ public sealed class SurfaceGrass
                 var a = (j * Coarse) + i;
                 side = MathF.Max(side, Length(sx[a + 1] - sx[a], sy[a + 1] - sy[a]));
                 side = MathF.Max(side, Length(sx[a + Coarse] - sx[a], sy[a + Coarse] - sy[a]));
-                diagonal = MathF.Max(diagonal, Length(sx[a + Coarse + 1] - sx[a], sy[a + Coarse + 1] - sy[a]));
-                diagonal = MathF.Max(diagonal, Length(sx[a + Coarse] - sx[a + 1], sy[a + Coarse] - sy[a + 1]));
             }
         }
 
@@ -246,8 +245,6 @@ public sealed class SurfaceGrass
                 y[(j * Side) + i] = Triangle(sy, a, tx, ty);
             }
         }
-
-        return MathF.Max(diagonal, side) / GrassField.TexelsPerQuad;
     }
 
     /// <summary>A value on the triangle the renderer draws, with the diagonal from (i, j) to (i + 1, j + 1).</summary>
@@ -340,8 +337,9 @@ public sealed class SurfaceGrass
 
     /// <summary>Per chunk sample, the terrain's rule weight left to grass and the moisture of its hollow or rise.</summary>
     /// <remarks>The hollow is the height's Laplacian over the samples on either side, at their own distances, with the
-    /// neighbouring chunks' samples past the edges: a sample on an edge reads the same five points from either side.</remarks>
-    private void Terrain(SurfaceChunk centre, GrassField output)
+    /// neighbouring chunks' samples past the edges: a sample on an edge reads the same five points from either side.
+    /// A cube corner, where three Nodes meet and no two read the same points, has none.</remarks>
+    private void Terrain(ScatterGround ground, SurfaceChunk centre, GrassField output)
     {
         const int Last = SurfaceChunk.Quads;
         var heights = centre.Heights;
@@ -379,7 +377,8 @@ public sealed class SurfaceGrass
                     + Second(height, p,
                         south >= 0 ? heights[south] : acrossHeight[(2 * Coarse) + i], south >= 0 ? points[south] : acrossPoint[(2 * Coarse) + i],
                         north >= 0 ? heights[north] : acrossHeight[(3 * Coarse) + i], north >= 0 ? points[north] : acrossPoint[(3 * Coarse) + i]);
-                hollow[(j * Coarse) + i] = (float)(gain * laplacian);
+                var cubeCorner = (i == 0 || i == Last) && (j == 0 || j == Last) && !ground.TryGetChunk(i == 0 ? -1 : 1, j == 0 ? -1 : 1, out _);
+                hollow[(j * Coarse) + i] = cubeCorner ? 0 : (float)(gain * laplacian);
             }
         }
     }
@@ -426,7 +425,7 @@ public sealed class SurfaceGrass
             var scale = instance.Scale;
             var crown = layer.Crown * scale;
             var footprint = layer.Footprint > 0 ? (layer.Footprint * scale) + pad : 0;
-            // At least a texel of fade, so neighbouring Nodes, whose pads differ a little, agree at the rim.
+            // At least the pad of fade, so a footprint's rim is a ramp, never a step.
             var fade = MathF.Max(layer.Fade * scale, pad);
             var reach = MathF.Max(shades ? crown + soft : 0, footprint > 0 ? footprint + fade : 0);
             if (!Locate(output, cx, cy, reach, out var i0, out var i1, out var j0, out var j1))
