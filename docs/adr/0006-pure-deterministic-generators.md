@@ -8,5 +8,5 @@ This lets us cache by Recipe hash, generate on any thread in any order, regenera
 
 ## Consequences
 
-- Every Generator has golden tests that pin its output hashes for fixed Recipes. Any change in output bumps its version in the same change.
-- Visual-only GPU generation (for example, detail noise in shaders) may use normal maths. It must never feed gameplay. Where CPU and GPU must agree, a parity probe checks them at run time.
+- Every Generator has golden tests that pin its output hashes for fixed Recipes. Any change in output bumps its version in the same change. Amended by ADR 0029: this holds for Gameplay Output; a Visual Output change bumps the Generator's `LookRevision` instead.
+- Visual-only generation (for example, detail noise in shaders, or CPU code marked `[VisualOutput]`) may use normal maths. It must never feed gameplay. Where CPU and GPU must agree, a parity probe checks them at run time.

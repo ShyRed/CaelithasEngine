@@ -9,7 +9,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Framework | `Generator<TRecipe, TOutput>`, Recipe, Seed and exact maths (`DetMath`) live in **Core**; Procedural holds building blocks and built-in Generators | Universe and AI use the same contract without depending on Procedural |
-| Purity | Output depends only on Recipe + Generator version ([ADR 0006](../adr/0006-pure-deterministic-generators.md)) | Cache, any-thread, regenerate instead of save, send Recipe not result |
+| Purity | Output depends only on Recipe + Generator version and Look Revision ([ADR 0006](../adr/0006-pure-deterministic-generators.md), [0029](../adr/0029-exact-determinism-covers-gameplay-output.md)) | Cache, any-thread, regenerate instead of save, send Recipe not result |
 | Recipe | A readonly record struct per Generator. JSON via source generators, or built in C#. Cache key = SHA-256 of canonical bytes, truncated to 128 bits | One value to save, send, diff, preview and key a cache |
 | Seeds | Child Seed = keyed hash of (parent Seed, string key). Hot per-instance seeds use SplitMix64 mixing of (Seed, index) | No shared random source |
 | Arithmetic | `+ - * /`, compares, floor/ceil/abs/min/max/clamp, sqrt. No FMA. Exact `DetMath` from Core: sin, cos, exp, log, pow, asin, atan, atan2, sinh, cosh | Transcendentals differ across CPU/OS/runtime |
@@ -30,16 +30,18 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 ## Design
 
 ### Generator and Recipe
-Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token and a `GenScratch` (zeroed scratch memory, sized to the memory budget); it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
+Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version`, `LookRevision` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token and a `GenScratch` (zeroed scratch memory, sized to the memory budget); it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
 
-- **Version** is an integer bumped in the same change that alters any output. Golden Tests (`GoldenTest.Check` in Testing) pin output hashes for fixed Recipes per Generator and per stage (skeleton, mesh, each level, each map); a failing golden without a version bump fails CI.
+- **Version** is an integer bumped in the same change that alters any **Gameplay Output** ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Golden Tests (`GoldenTest.Check` in Testing) pin its hashes for fixed Recipes per Generator and per stage (skeleton, colliders, placements); a failing golden without a version bump fails CI. It alone pins a Session ([ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)).
+- **Look Revision** is bumped when only **Visual Output** changes. It defaults to 0 and stays out of the handshake, so builds that differ only in looks play together. Until N3b replaces the visual stage hashes, a look change still updates them.
+- Output types are marked `[GameplayOutput]` or `[VisualOutput]`; one holding both, such as a Mesh Bundle, carries neither. `OutputSplitTests` fails when a Gameplay type reads a Visual one.
 - **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. `IRecipe.Write` writes canonical bytes (declaration order, floats as raw bits, text as length plus UTF-8), so the key never depends on JSON formatting.
-- The cache key, `generator.Key(recipe)`, is 128 bits of SHA-256 over Id, Version and the Recipe bytes (input Asset hashes included). Never hash pointers or timestamps.
+- The cache key, `generator.Key(recipe)`, is 128 bits of SHA-256 over Id, Version, Look Revision and the Recipe bytes (input Asset hashes included). A Look Revision of 0 adds nothing, so older keys hold. Never hash pointers or timestamps.
 
 ### Seeds and determinism
 Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899. `ToUnitDouble()` turns a Seed into [0, 1).
 
-Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core's `DetMath` ports fdlibm, within an ulp of the exact result ([research](../research/deterministic-maths.md)); the `CE0003` fix rewrites `Math.Sin` and its kin to it. Sin, cos, exp and log cost 4–6 ns (up to 1.8× `Math`), pow 24 ns, so per-sample noise on a 4k texture needs no table variant (Bench `DetMath.*`). Purely visual output (colour variation, wind weights) may still use the rules, because it is cheap to comply; GPU-only detail noise may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). Other rules:
+Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core's `DetMath` ports fdlibm, within an ulp of the exact result ([research](../research/deterministic-maths.md)); the `CE0003` fix rewrites `Math.Sin` and its kin to it. Sin, cos, exp and log cost 4–6 ns (up to 1.8× `Math`), pow 24 ns, so per-sample noise on a 4k texture needs no table variant (Bench `DetMath.*`). Visual Output may use normal float maths and the GPU: `[VisualOutput]` on a method or type silences `CE0003` there, even inside a `[Deterministic]` Generator, and the nearest mark wins ([CE0003](../analyzers/CE0003.md)). It stays pure on one machine and build, so it caches. Other rules:
 
 - Fixed iteration order; parallel work splits and merges by index; no `Dictionary` order, no `Parallel.For` reductions.
 - `[module: SkipLocalsInit]` is on, so `stackalloc` memory is cleared or written before it is read.

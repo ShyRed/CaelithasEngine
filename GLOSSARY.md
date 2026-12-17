@@ -136,15 +136,15 @@ _Avoid_: validation, rule (alone)
 A test that pins the hash of a Generator's Gameplay Output for fixed Recipes, so any change in it is noticed and versioned.
 
 **Gameplay Output**:
-The part of a Generator's output that the simulation reads, that is saved or sent, or that feeds another Generator's Gameplay Output, such as ground heights, CPU Scatter placements and Tree Skeletons. It is exact on every machine: restricted arithmetic, Golden Tests and a `Version` ([ADR 0029](docs/adr/0029-exact-determinism-covers-gameplay-output.md)).
+The part of a Generator's output that the simulation reads, that is saved or sent, or that feeds another Generator's Gameplay Output, such as ground heights, CPU Scatter placements and Tree Skeletons. It is exact on every machine: restricted arithmetic, Golden Tests and a `Version` ([ADR 0029](docs/adr/0029-exact-determinism-covers-gameplay-output.md)). Its types carry `[GameplayOutput]`.
 _Avoid_: simulation data, authoritative output
 
 **Visual Output**:
-The part of a Generator's output that is only drawn, such as mesh Detail Levels, material maps, grass and Impostors. It is a pure function of its Recipe on one machine and build, may use float maths and the GPU, and may read Gameplay Output, never the other way round.
+The part of a Generator's output that is only drawn, such as mesh Detail Levels, material maps, grass and Impostors. It is a pure function of its Recipe on one machine and build, may use float maths and the GPU, and may read Gameplay Output, never the other way round. Its types and code carry `[VisualOutput]`, which `CE0003` does not check.
 _Avoid_: cosmetic output, render data
 
 **Look Revision**:
-The integer a Generator bumps when its Visual Output changes. It joins the cache key, not the Session handshake, and comes with refreshed Contact Sheets instead of new hashes.
+The integer a Generator bumps when its Visual Output changes. It joins the cache key, not the Session handshake, and comes with refreshed Contact Sheets instead of new hashes. `Generator.LookRevision`, 0 by default.
 _Avoid_: art version, visual version
 
 **Seed**:

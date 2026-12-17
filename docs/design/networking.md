@@ -41,7 +41,7 @@ A **Session** has one **Authority** and any number of client processes. Roles co
 
 ### Handshake and messages
 
-Handshake carries protocol version and a registry fingerprint (hash of all generated message and component ids). A mismatch is refused with a readable reason. `Hello` and `Disconnect` layouts are frozen forever so any version can say no politely.
+Handshake carries protocol version, a registry fingerprint (hash of all generated message and component ids) and the Generator `Version`s the Session pins ([ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)), never a Look Revision ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). A mismatch is refused with a readable reason. `Hello` and `Disconnect` layouts are frozen forever so any version can say no politely.
 
 Messages are `readonly record struct`s with a generated id, reader and writer; the id range encodes direction so a misdirected message is dropped. Receive is budgeted per frame, so decode spikes cannot drop frames.
 
