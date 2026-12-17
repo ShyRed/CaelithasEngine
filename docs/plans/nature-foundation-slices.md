@@ -1,6 +1,6 @@
 # Nature foundation slices
 
-Status: **proposed** · Each slice of the [nature foundation](nature-foundation.md) phase in detail, in priority order. The table there gives effort, dependencies and what each unblocks.
+Status: **accepted** · What each part of the [nature foundation](nature-foundation.md) phase builds, N1 to N10, in priority order. The plan splits each N into sessions (N1a, N1b, …), with their briefs in [nature-foundation-sessions.md](nature-foundation-sessions.md) and the files it links. Where a brief and this file differ, the brief wins.
 
 ## Foundation
 

@@ -1,0 +1,99 @@
+# Nature foundation: how each session runs
+
+Status: **accepted**, runs before M4 · The working rules for every session of the [nature foundation](nature-foundation.md) phase. The session briefs: [rendering core](nature-foundation-sessions-core.md) (N1, N2, N4), [determinism, leaves and grass](nature-foundation-sessions-content.md) (N3, N5, N6), and [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md) (N7 to N11). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
+
+## The loop
+
+As in M3, each session is one slice and one pull request:
+
+1. **Research first.** The brief's "Research first" line names what is still open. Research it with the `research` skill, against primary sources, tagged [V], [S], [M], [calc] or [A] as in [visual-foundation.md](../research/visual-foundation.md). Add the write-up to `docs/research/` as one row of [index-nature-foundation.md](../research/index-nature-foundation.md), or extend the write-up the brief names. Then write a short plan in the session's notes.
+2. **Build test-first** where the behaviour is headless, under [AGENTS.md](../../AGENTS.md) and [testing-and-ci.md](../design/testing-and-ci.md).
+3. **Measure** what the brief's "Done when" names. GPU numbers come from the local RTX 5090 and only while the session holds the GPU (below).
+4. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
+5. **Review** by an Opus session at high effort, adversarially, then fix what it names.
+6. **Merge on green CI.** One full nightly with `-f fuzz=false` runs on the final head only.
+
+Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/README.md](../README.md).
+
+## Conventions every brief inherits
+
+M3's lessons. A brief repeats one only where it bites hardest.
+
+- **One GPU.** Before any GPU benchmark, check that no other Bench, game or `--measure` window is open, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Slices marked **M** (measurement-heavy) never run at the same time as each other. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
+- **Goldens:** capture through CI, never locally:
+  - `gh workflow run gpu-tests.yml --ref <branch> -f classes="<Classes>" -f capture=true`;
+  - `gh run download <run> -n goldens -D .`;
+  - check every new image by eye before committing it.
+
+  The pull request's `gpu (…)` shards then verify. A slice that rebases over another slice's golden change recaptures its own classes rather than merging PNGs by hand.
+- **Lavapipe bakes are byte-identical** on Intel and AMD runners. Encode sRGB explicitly, never through a format conversion the driver chooses ([PR #125](https://github.com/ShyRed/CaelithasEngine/pull/125)).
+- **Point-placing shaders** (Scatter, Grass Field reads, anything a CPU twin checks) compile with `ShaderFloats.Precise`.
+- **Every indirect draw in the Views pass is counted** in the draw and triangle counts that the nightly asserts.
+- **`discard` only in cut-out or fade draws.** After N1a, shading draws test depth `EQUAL` and never discard.
+- **The Scene Target** keeps its FP16 cap, turns NaN into 0 before it can spread through history or bloom, and treats alpha as coverage.
+- **The depth target is D32S8.** The stencil carries Anime's line mask. A new target that needs depth shares it.
+- **Both Shading Presets.** Every rendering slice runs Photoreal and Anime, and adds or updates an Anime golden when Anime's pixels change.
+- **Hot paths allocate nothing,** per Frame, tick, instance or Surface Chunk. Every new per-Frame path gets an allocation assertion in its Gpu test or Scripted Run.
+- **Docs stay under 12 KB.** Split a doc before it passes 16 KB. Mechanics go in XML doc comments.
+- **Generators:** under ADR 0006 until N3a lands, then under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) if accepted. Gameplay Output keeps exact hashes and bumps `Version`. Visual Output bumps its Look Revision, keeps its property tests and refreshes its Contact Sheets with `preview --update`.
+- **Shared files** merge one at a time (the plan lists them). `preview.lock.json` and golden PNGs are regenerated after a rebase, never merged by hand.
+- **Never** commit reference photographs, scans or Megascans content. CC0 photographs may sit beside a sheet as a yardstick, outside the repository.
+
+## Visual checkpoints with the maintainer
+
+The maintainer is the best check of the look: sparse grass, floating rocks, rootless trees, blurry leaves and pixelation were all seen in runs, not in tests. So every look slice (N5 to N10, and N2 for shimmer) stops before merge for an approval.
+
+**Camera stops.** All sheets use the same four stops of the sample's walk, Photoreal, at the walk's sun angle, High:
+
+| Stop | Where |
+| --- | --- |
+| Meadow | Slice 23's start still: open ground with the forest edge ahead |
+| Edge | Slice 23's forest-edge still |
+| Interior | 30 m into the forest, looking along the slope |
+| Close | 1 m from a Level 0 Leaf Cluster and a trunk, at eye height |
+
+Until N4b fixes them as named poses in the measuring run, a session reaches them with the sample's warp, `--face` and settle arguments, and records the arguments it used.
+
+**The approval artefact:**
+
+- **Sheet:** one PNG per stop, before on the left, after on the right, at 1920 × 1080 each, same Seed, same time of day, same exposure. A Close-stop sheet adds the CC0 reference beside them when the slice has one. Labels name the slice, the branch's commit and the settings.
+- **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops.
+- **Contact Sheets** from Preview for Generator slices, across at least eight Seeds.
+- **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores, and shown to the maintainer by the session. Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date. The maintainer may attach the sheet to the pull request.
+- **Outcomes:** approve, approve with a follow-up (filed as a row in the plan), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
+
+N4b's three scene goldens are approved the same way, from CI's `goldens` artefact, and later look slices update them in the same pull request as the art.
+
+## Spikes first
+
+### N0a. Spike: the leaf and bark comparison sheet (1 day, C)
+
+- **Question:** are the blurry close-range leaves content or renderer? N5 gets its yardstick from the answer.
+- **What:**
+  - today's leaf-cluster atlas and bark at the Close stop, rendered three ways: as the walk draws them; at 16 samples per pixel, standing in for what TAA converges to; and as Preview's flat Contact Sheet;
+  - beside them, CC0 photographs of the sample's three species' leaves, twigs and bark, kept outside the repository;
+  - per species, reference statistics read from the photographs and from cited botany: leaf length, aspect, serration count, vein order, twig spacing, furrow spacing and plate size.
+- **Writes:** `docs/research/nature-leaf-reference.md`, with the statistics table and the photographs' sources and licences, but not the images.
+- **Answers:** how much of the gap supersampling closes (renderer) and how much remains (content), and the statistics that N5's Recipes name.
+- **Depends on:** nothing.
+
+### N0b. Spike: mid-range calibration (1 to 2 days, M for its local part)
+
+- **Question:** what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass. It replaces the 5.0 ratio in the budget.
+- **What:** slice 23's 60 s walk, unchanged, with `--measure`, at native 1080p, High, MSAA off.
+  - **Real card first:** an RTX 3060 (12 GB) or RX 6600 XT class card, borrowed or rented by the hour. Cloud desktops with consumer cards (Linux, Vulkan) suffice if they run the game in a window or offscreen. Three runs, the median per pass.
+  - **Fallback if no card is at hand:** the 5090 with locked core and memory clocks (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`) scaled to a 3060's compute and bandwidth, plus the same walk at 4K to show how far 1080p under-occupies the 5090. This gives a bound, not a measurement, and the results say so.
+- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): per-pass factors, the card, driver and OS, or the fallback's bounds.
+- **Who:** the maintainer decides whether a real card is available (decision D3 in the plan). The local fallback runs between M slices.
+
+## ADR 0029's acceptance step
+
+The decision gate **D1**, before N3a starts and while N1a runs:
+
+1. The orchestrator sends the maintainer [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), its research ([visual-foundation-determinism.md](../research/visual-foundation-determinism.md)) and N3a to N3c's briefs.
+2. The maintainer answers four questions:
+   - accept, amend or reject the boundary;
+   - whether the Grass Field is Gameplay Output (the plan says yes, so M7's concealment can read it);
+   - the starting FLIP bounds: mean 0.02 and 99th percentile 0.3, retuned on the first ten art changes;
+   - whether `preview.lock.json` keeps a hash and stores the Contact Sheet images as committed PNGs, as today, or keeps only hashes and FLIP thresholds.
+3. **Accept:** N3a's pull request sets the ADR's status to `accepted`, in the same change as its code. **Amend:** a docs session edits the ADR first. **Reject:** N3 is dropped, and N5 to N8 run under ADR 0006, paying a Version bump and hash round trip per art change. N4b then pins its scene goldens by lavapipe hash.
