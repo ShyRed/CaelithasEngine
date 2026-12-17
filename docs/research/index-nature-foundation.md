@@ -4,6 +4,7 @@ Part of the [research index](README.md). Claims tagged [M] still need checking a
 
 | Write-up | Covers |
 | --- | --- |
+| [nature-leaf-reference.md](nature-leaf-reference.md) | N0a: the close-range leaves are content, not renderer (16 spp changes ~2% of pixels); beech, spruce and birch leaf, needle and bark statistics against the Generators' |
 | [visual-foundation-assets.md](visual-foundation-assets.md) | Vegetation asset licences (Megascans on Fab, Poly Haven, ambientCG, SpeedTree, The Grove, Blender's output) and perceptual goldens for art (FLIP, Unity, Unreal, Filament, Bevy) |
 | [visual-foundation-budget.md](visual-foundation-budget.md) | What photoreal nature costs on a 3060-class GPU, why the 2.5 ms bar misleads, a visual target and budget per preset |
 | [visual-foundation-content.md](visual-foundation-content.md) | Grass system against scattered clumps, procedural against authored tree surfaces, terrain look and far field, art iteration |
