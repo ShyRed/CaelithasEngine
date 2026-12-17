@@ -133,7 +133,7 @@ A test of a generated Star System against physics: Roche limit, Hill stability, 
 _Avoid_: validation, rule (alone)
 
 **Golden Test**:
-A test that pins the hash of a Generator's Gameplay Output for fixed Recipes, so any change in it is noticed and versioned.
+A test that pins the hash of a Generator's Gameplay Output for fixed Recipes, so any change in it is noticed and versioned. Visual Output is checked for purity and properties instead, and its pictures by the Drift Bound.
 
 **Gameplay Output**:
 The part of a Generator's output that the simulation reads, that is saved or sent, or that feeds another Generator's Gameplay Output, such as ground heights, CPU Scatter placements and Tree Skeletons. It is exact on every machine: restricted arithmetic, Golden Tests and a `Version` ([ADR 0029](docs/adr/0029-exact-determinism-covers-gameplay-output.md)). Its types carry `[GameplayOutput]`.
@@ -616,8 +616,12 @@ How far a Bench measurement typically strays from its median, as a fraction. A d
 _Avoid_: margin of error, tolerance
 
 **Preview**:
-The headless Generator tool (`tools/CaelithasEngine.Preview`). It runs a Generator on a Recipe file for one Seed or a range of them, and writes pictures, GLB files, Contact Sheets and statistics. Its `--check` fails when a checked-in preview no longer matches what the Generator makes.
+The headless Generator tool (`tools/CaelithasEngine.Preview`). It runs a Generator on a Recipe file for one Seed or a range of them, and writes pictures, GLB files, Contact Sheets and statistics. Its `--check` fails when a checked-in preview no longer matches what the Generator makes, or a picture drifts past the Drift Bound.
 _Avoid_: viewer, renderer (it draws with its own small CPU rasteriser, not the renderer)
+
+**Drift Bound**:
+How far a regenerated Preview picture may differ from its checked-in file, measured by FLIP, before `--check` calls it a look change without a Look Revision. It passes what float maths moves on another machine and fails what a reviewer would see.
+_Avoid_: tolerance, threshold (alone), fuzz factor
 
 **Contact Sheet**:
 One picture of a Generator's output over many Seeds, a cell per Seed with the Seed's number burnt in and outliers boxed, small enough for a person or an AI agent to review at once.

@@ -99,7 +99,7 @@ jobs:
       - run: dotnet test --no-build -c Release ${{ env.TEST_ARGS }}
       # The sample's sources are Git LFS pointers here; --check reads their oids (docs/design/asset-cook.md).
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check
-      # The checked-in Generator previews regenerate to their locked content hashes (docs/design/procedural.md).
+      # The checked-in Generator previews regenerate to their locked content hashes, or pictures within the FLIP Drift Bound (docs/design/generator-contract.md).
       - run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Preview -- --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

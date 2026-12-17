@@ -18,7 +18,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 | Output | Immutable, unmanaged-memory blobs in renderer-ready layouts, one vertex format per kind | Batching, no conversion on upload |
 | Caching | Asset Cache, content-addressed by Recipe hash ([assets.md](assets.md)) | Same key means same bytes |
 | Execution | `GenerationScheduler`, best priority first, merged by Recipe key, budgeted, cancellable | Never starves the tick ([architecture.md](architecture.md)) |
-| Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code | What you preview is what ships |
+| Preview | `tools/CaelithasEngine.Preview` and the Editor call the same Generator code ([generator-contract.md](generator-contract.md#preview-tool)) | What you preview is what ships |
 
 ## Goals and non-goals
 
@@ -29,23 +29,7 @@ The engine ships **Generators** for scenery and entities: terrain, trees, rocks,
 
 ## Design
 
-### Generator and Recipe
-Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Version`, `LookRevision` and `Generate(in TRecipe, in GenContext)`. `GenContext` carries a cancellation token and a `GenScratch` (zeroed scratch memory, sized to the memory budget); it never carries a clock, a random source or global state. A Generator holds no state between calls and may run on any thread in any order.
-
-- **Version** is an integer bumped in the same change that alters any **Gameplay Output** ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Golden Tests (`GoldenTest.Check` in Testing) pin its hashes for fixed Recipes per Generator and per stage (skeleton, colliders, placements); a failing golden without a version bump fails CI. It alone pins a Session ([ADR 0028](../adr/0028-persisted-recipes-carry-a-format.md)).
-- **Look Revision** is bumped when only **Visual Output** changes. It defaults to 0 and stays out of the handshake, so builds that differ only in looks play together. Until N3b replaces the visual stage hashes, a look change still updates them.
-- Output types are marked `[GameplayOutput]` or `[VisualOutput]`; one holding both, such as a Mesh Bundle, carries neither. `OutputSplitTests` fails when a Gameplay type reads a Visual one.
-- **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. `IRecipe.Write` writes canonical bytes (declaration order, floats as raw bits, text as length plus UTF-8), so the key never depends on JSON formatting.
-- The cache key, `generator.Key(recipe)`, is 128 bits of SHA-256 over Id, Version, Look Revision and the Recipe bytes (input Asset hashes included). A Look Revision of 0 adds nothing, so older keys hold. Never hash pointers or timestamps.
-
-### Seeds and determinism
-Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899. `ToUnitDouble()` turns a Seed into [0, 1).
-
-Arithmetic rules apply to everything that shapes gameplay-relevant output: geometry that becomes colliders, placements, creature body plans, gait and handling numbers. Core's `DetMath` ports fdlibm, within an ulp of the exact result ([research](../research/deterministic-maths.md)); the `CE0003` fix rewrites `Math.Sin` and its kin to it. Sin, cos, exp and log cost 4–6 ns (up to 1.8× `Math`), pow 24 ns, so per-sample noise on a 4k texture needs no table variant (Bench `DetMath.*`). Visual Output may use normal float maths and the GPU: `[VisualOutput]` on a method or type silences `CE0003` there, even inside a `[Deterministic]` Generator, and the nearest mark wins ([CE0003](../analyzers/CE0003.md)). It stays pure on one machine and build, so it caches. Other rules:
-
-- Fixed iteration order; parallel work splits and merges by index; no `Dictionary` order, no `Parallel.For` reductions.
-- `[module: SkipLocalsInit]` is on, so `stackalloc` memory is cleared or written before it is read.
-- A cross-platform CI job runs every golden test on Windows and Linux.
+The Generator contract (Recipe, Seeds, exact maths, Version and Look Revision), how each kind of output is tested, and the Preview tool live in [generator-contract.md](generator-contract.md).
 
 ### Building blocks
 - **Noise** (`CaelithasEngine.Procedural.Noise`): gradient noise with its analytic gradient, fBm, ridged, domain warp and Worley F1/F2, each also periodic, are built; simplex waits for a Recipe. Counter-based (`pcg3d`/`pcg4d`), exact maths. A Slang copy runs on the GPU, checked by the **Float Twin** and the **Parity Probe** ([terrain.md](terrain.md#noise)); a test compares its constants with `NoiseConstants` bit for bit.
@@ -83,15 +67,6 @@ Sound Generators are CPU producers of PCM consumed by `Audio`; `Procedural` has 
 ### Execution
 `GenerationScheduler` (Core) runs Generators on the `Generation` threads, below normal, best priority first (projected size: size over distance). Requests for one Recipe merge on its key into one run at the highest priority asked; the last requester to withdraw cancels it ([research](../research/generation-scheduler.md)). A run reads the Asset Cache first, on its thread; a hit skips generation. Output is cached only after the Generator returns and only if nobody withdrew it, so a cancelled run leaves no entry. Integration on the owner thread has a per-Frame budget (default 1 ms). Generators under about 0.5 ms may run inline, uncached. Surface Chunks keep `SurfaceChunkScheduler`: owner-held buffers, never cached.
 
-### Preview tool
-`tools/CaelithasEngine.Preview` is headless and NativeAOT-safe ([research](../research/preview-tool.md)): `preview <generator> --recipe oak.json --seed 5 --out oak.png|oak.glb`, `--seeds 0..999 --stats` for a JSON report (per metric min, median, p95, max and MAD; outliers above 5 MAD; budget failures; output hashes; timings for information only), and `--sheet 6x6` for a **Contact Sheet**. The Editor's preview panel calls the same Generators and exporters. WAV comes with the sound Generators (M6).
-
-- **Pictures:** maps as PNG, and meshes as turntables from a CPU rasteriser that is integer after one quantisation, so pixels hash the same on every OS. A sheet has at most 6 x 6 cells of 256 px with the Seed in a built-in 5 x 7 digit font. PNGs come from Core's shared `Png` writer.
-- **GLB:** a node and mesh per Detail Level, maps embedded as stored PNGs, so the file's bytes are its content; Cook's glTF reader reads it back, and Khronos glTF-Validator checks it in the nightly.
-- **`preview.lock.json`** records what made each checked-in preview and its content hash: pixels for a PNG (zlib output varies by runtime), bytes for a GLB. `--check` regenerates and compares, writing nothing; `--update` rewrites. PR CI runs `--check` on the sample's previews.
-- **Exit codes:** 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse.
-- A Generator registers with one adapter file and one line in `PreviewCatalog`.
-
 ## API sketch
 
 ```csharp
@@ -112,7 +87,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 
 ## Gotchas we design around
 
-- Cross-platform float drift: `DetMath`, no FMA, golden runs on Windows and Linux CI.
+- Cross-platform float drift: `DetMath`, no FMA, golden runs on Windows and Linux CI for Gameplay Output; a perceptual bound for Visual Output.
 - Uninitialised `stackalloc` data: clear or write before read; a test builds twice under different stack states.
 - Impostor lighting: store normals and relight in the renderer; shadow casters use Level 3.
 - Level 3 casts every tree's and rock's shadow ([sun-shadows.md](sun-shadows.md#casters)), so it must keep the canopy's mass, not its holes: a Generator closes leaf cards into solid hulls there, or the forest's shadows go thin.
@@ -120,7 +95,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 ## Debug Views and tests
 
 - Editor: Detail Level colouring and forced level, impostor atlas viewer, wireframe, collider and rig overlays, per-Generator cost (ms, bytes), cache hit rate, scheduler queue depth.
-- Tests: golden hashes per Generator and stage; determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity and the SPIR-V audit; cancellation leaves no partial cache entry.
+- Tests: golden hashes per Generator and Gameplay stage, and purity, properties and the Preview drift bound per Visual stage ([generator-contract.md](generator-contract.md#checking-generator-output)); determinism across Windows/Linux; allocation tests on noise and Scatter; budget tests (triangles per level); sound audits over 100 seeds; Scatter spacing and order-independence (shuffled tile order gives equal output); CPU/GPU noise constant parity and the SPIR-V audit; cancellation leaves no partial cache entry.
 
 ## Open questions
 

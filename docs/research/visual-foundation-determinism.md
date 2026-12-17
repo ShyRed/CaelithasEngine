@@ -4,7 +4,7 @@ Date: 2026-12-17. Part of [visual-foundation.md](visual-foundation.md). This is 
 
 ## What ADR 0006 asks today
 
-- [V] Every Generator is a pure function of its Recipe and Version. The restricted arithmetic (`DetMath`, no FMA) applies to "everything that shapes gameplay-relevant output", and purely visual output "may still use the rules, because it is cheap to comply" ([procedural.md](../design/procedural.md#seeds-and-determinism)). Visual-only GPU generation may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)).
+- [V] Every Generator is a pure function of its Recipe and Version. The restricted arithmetic (`DetMath`, no FMA) applies to "everything that shapes gameplay-relevant output", and purely visual output "may still use the rules, because it is cheap to comply" ([procedural.md](../design/generator-contract.md#seeds-and-determinism)). Visual-only GPU generation may use normal maths ([ADR 0006](../adr/0006-pure-deterministic-generators.md)).
 - [V] In practice every Generator, visual or not, carries exact golden hashes per stage: tree skeleton, mesh, each level and each map. A failing golden without a Version bump fails CI. The hashes must match on Windows and Linux.
 - [V] `preview.lock.json` pins Contact Sheet pixels by hash, and PR CI runs `--check`.
 - [V] Screenshot goldens per renderer (lavapipe in CI) draw generated content. Today that is `foliage-*`, `impostor-trees*`, `scatter-grass` and `dawn-*`, so a leaf tweak also moves renderer goldens.
