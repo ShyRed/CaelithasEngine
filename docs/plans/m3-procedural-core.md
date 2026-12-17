@@ -1,6 +1,6 @@
 # M3 plan: Procedural core
 
-Status: in progress; spikes 1a and 1b and slices 2, 3, 4, 11, 21 and 22 done · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
+Status: **done** with an interim baseline: about 4.3 ms GPU p95 on the RTX 5090 at 1080p, High, MSAA off, against the 2.5 ms bar below, which the [nature foundation](nature-foundation.md) replaces with a look and cost pair. **[Placeholder: slice 23's results doc and final numbers, filled in when it merges.]** · The slice plan for milestone M3 of the [roadmap](../design/roadmap.md). Each slice is one pull request with tests passing, docs updated, and a note of what was measured.
 
 ## Goal and exit criterion
 
