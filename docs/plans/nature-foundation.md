@@ -1,6 +1,6 @@
 # Nature foundation: the phase between M3 and M4
 
-Status: **accepted**, runs in full before M4; no session started; [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) awaits the maintainer's final acceptance (D1) · The executable plan of the phase in the [roadmap](../design/roadmap.md). Research: [visual-foundation.md](../research/visual-foundation.md) and its parts ([index](../research/index-nature-foundation.md)).
+Status: **accepted**, runs in full before M4; no session started; [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) accepted (D1) · The executable plan of the phase in the [roadmap](../design/roadmap.md). Research: [visual-foundation.md](../research/visual-foundation.md) and its parts ([index](../research/index-nature-foundation.md)).
 
 ## Why
 
@@ -40,7 +40,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N2b | Temporal dither, fades and GTAO | Core | 2–3 | N2a | C |
 | N2c | Render Scale and the upscaler seam | Core | 3–4 | N2b | M |
 | N2d | FSR 3.1 as an upscaler plug-in | Core | 4–5 | N2c | M |
-| N3a | Look Revision and the output split | Content | 2–3 | D1 | – |
+| N3a | Look Revision and the output split | Content | 2–3 | – | – |
 | N3b | Test migration and FLIP drift checks | Content | 3–4 | N3a | – |
 | N3c | Renderer goldens on fixture content | Content | 2 | N3b | – |
 | N4a | Per-pass tripwires and the Quality table | Core | 2–3 | N2c, N0b | M |
@@ -67,15 +67,15 @@ One session is one slice and one pull request, run as M3 was: research first, an
 ## Lanes and the critical path
 
 - **Rendering core:** N1a → N1b and N1c side by side → N2a → N2b → N2c → N4a → N4b, then N2d, N9 and N10.
-- **Content:** D1 → N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed, with N6d after N6b. N8b needs only N4a.
-- **N1a and N3a start together,** once the maintainer confirms D1.
+- **Content:** N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed, with N6d after N6b. N8b needs only N4a.
+- **N1a and N3a start together,** now that ADR 0029 is accepted.
 
 The local GPU is the bottleneck. After N4a every look slice that measures joins one **GPU queue**, and that queue is the critical path: N4a → N2d → N6b → N9b → N6c → N9a → N8a → N10a → N10b → N11. N2d follows N4a so that N4a's preset table and the content slices are not held up by the plug-in. The orchestrator may swap neighbours in the queue when one is not ready; no two M sessions run at once. The content Generators (N3, N5, N6a, N7) need no GPU and run beside it.
 
 ## Start order
 
-1. **Now:** N0a and N1a; N0b, whose runs take the GPU on N1a's research day, before N1a measures.
-2. **After D1:** N3a. **After N1a:** N1b and N1c together.
+1. **Now:** N0a, N1a and N3a; N0b, whose runs take the GPU on N1a's research day, before N1a measures.
+2. **After N1a:** N1b and N1c together.
 3. **After N3a:** N3b, N5a, N5c, N6a and N7a together (all –). **After N1b and N1c:** N2a.
 4. **Then:** N3c, N5b and N7b as their parents merge; N2b, then N2c.
 5. **After N2c:** N4a, then N4b, N5d and N8b, then the GPU queue. N7c follows N5d, N6d follows N6b.
@@ -97,7 +97,7 @@ The orchestrator runs at most four sessions at once (D2), only one of them M. Ru
 
 | # | Decision | Answer |
 | --- | --- | --- |
-| D1 | ADR 0029 | Leaning towards accept. Grass is Visual Output, with bending and trampling from an interaction field that reads replicated contacts (N6d). FLIP bounds and lock images as proposed; N3a names the `CE0003` opt-out. The orchestrator confirms the final acceptance, and N3a records it ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)) |
+| D1 | ADR 0029 | Accepted on 2026-12-17 ("Yes, accept"), as worded with grass as Visual Output and bending and trampling from an interaction field that reads replicated contacts (N6d). FLIP bounds and lock images as proposed; N3a names the `CE0003` opt-out ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)) |
 | D2 | Sessions at once | At most four, only one M |
 | D3 | Mid-range card | None at hand. An AMD integrated GPU (RDNA) is the low-spec point; the locked-clock 5090 is the 3060-class estimate (N0b) |
 | D4 | Approval artefacts | Shown in the session, sent to the maintainer through the orchestrator, verdict in the pull request body |

@@ -133,7 +133,19 @@ A test of a generated Star System against physics: Roche limit, Hill stability, 
 _Avoid_: validation, rule (alone)
 
 **Golden Test**:
-A test that pins the hash of a Generator's output for fixed Recipes, so any change in output is noticed and versioned.
+A test that pins the hash of a Generator's Gameplay Output for fixed Recipes, so any change in it is noticed and versioned.
+
+**Gameplay Output**:
+The part of a Generator's output that the simulation reads, that is saved or sent, or that feeds another Generator's Gameplay Output, such as ground heights, CPU Scatter placements and Tree Skeletons. It is exact on every machine: restricted arithmetic, Golden Tests and a `Version` ([ADR 0029](docs/adr/0029-exact-determinism-covers-gameplay-output.md)).
+_Avoid_: simulation data, authoritative output
+
+**Visual Output**:
+The part of a Generator's output that is only drawn, such as mesh Detail Levels, material maps, grass and Impostors. It is a pure function of its Recipe on one machine and build, may use float maths and the GPU, and may read Gameplay Output, never the other way round.
+_Avoid_: cosmetic output, render data
+
+**Look Revision**:
+The integer a Generator bumps when its Visual Output changes. It joins the cache key, not the Session handshake, and comes with refreshed Contact Sheets instead of new hashes.
+_Avoid_: art version, visual version
 
 **Seed**:
 The number that picks one result out of everything a Generator can produce. Child Seeds are derived from parents, never drawn from a shared random source.

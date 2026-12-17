@@ -35,7 +35,7 @@ M3's lessons. A brief repeats one only where it bites hardest.
 - **Both Shading Presets.** Every rendering slice runs Photoreal and Anime, and adds or updates an Anime golden when Anime's pixels change.
 - **Hot paths allocate nothing,** per Frame, tick, instance or Surface Chunk. Every new per-Frame path gets an allocation assertion in its Gpu test or Scripted Run.
 - **Docs stay under 12 KB.** Split a doc before it passes 16 KB. Mechanics go in XML doc comments.
-- **Generators:** under ADR 0006 until N3a lands, then under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) if accepted. Gameplay Output keeps exact hashes and bumps `Version`. Visual Output bumps its Look Revision, keeps its property tests and refreshes its Contact Sheets with `preview --update`.
+- **Generators:** under ADR 0006 until N3a lands, then under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), accepted. Gameplay Output keeps exact hashes and bumps `Version`. Visual Output bumps its Look Revision, keeps its property tests and refreshes its Contact Sheets with `preview --update`.
 - **Shared files** merge one at a time (the plan lists them). `preview.lock.json` and golden PNGs are regenerated after a rebase, never merged by hand.
 - **Never** commit reference photographs, scans or Megascans content. CC0 photographs may sit beside a sheet as a yardstick, outside the repository.
 
@@ -90,11 +90,11 @@ N4b's three scene goldens are approved the same way, from CI's `goldens` artefac
 
 ## ADR 0029's acceptance step
 
-The decision gate **D1**, before N3a starts. The maintainer leans towards accepting it, with one requirement now in the ADR: grass bends and is pushed down where characters and Vehicles press on it.
+Done: the maintainer accepted [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) on 2026-12-17 (decision **D1**), with one requirement written into it: grass bends and is pushed down where characters and Vehicles press on it. `GLOSSARY.md` gained Gameplay Output, Visual Output and Look Revision with the acceptance, and ADR 0006 notes the refinement. N3a to N3c implement it; nothing waits on a decision.
 
 - **Grass is Visual Output,** the Grass Field included. Bending and trampling come from an interaction field (N6d) that is Visual Output and reads Gameplay Output: the replicated positions and contacts of characters and Vehicles. If gameplay ever reads grass state, such as cover or tracks, that coarse state becomes Gameplay Output, and the drawn blades stay visual.
 - **FLIP bounds** start at a mean of 0.02 and a 99th percentile of 0.3, tuned in N3b.
 - **`preview.lock.json`** keeps the Contact Sheet images.
 - **The `CE0003` opt-out attribute** is named in N3a.
 
-The orchestrator confirms the final acceptance with the maintainer. N3a's pull request then sets the ADR's status to `accepted`, in the same change as its code. Were it rejected, N3 drops, N5 to N8 run under ADR 0006 and pay a Version bump and hash round trip per art change, and N4b pins its scene goldens by lavapipe hash.
+Until N3a merges, Generator changes still follow ADR 0006's hashes. `procedural.md` and `testing-and-ci.md` change with N3a's and N3b's code.

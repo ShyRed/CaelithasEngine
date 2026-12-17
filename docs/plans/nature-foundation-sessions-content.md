@@ -4,17 +4,17 @@ Status: **accepted**, none started · Session briefs N3a to N5d, the start of th
 
 ## N3. The determinism boundary
 
-Starts after decision D1 ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)).
+[ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) is accepted ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)); these sessions implement it.
 
 ### N3a. Look Revision and the output split
 
 - **Goal:** `Generator<,>` gains `LookRevision`; the Generator cache key hashes it with `Version`; the Session handshake keeps `Version` only. Gameplay Output and Visual Output types are marked, and an architecture test stops Gameplay types reading Visual Output. `CE0003` honours an opt-out attribute on Visual-only code.
-- **Scope:** `Core/Generation/Generator.cs` and the cache key; `CaelithasEngine.Generators` (`DeterminismAnalyzer.cs`, `AnalyzerReleases.Unshipped.md`); `tests/CaelithasEngine.Architecture.Tests`; `tests/CaelithasEngine.Generators.Tests`. Docs: ADR 0029 to `accepted`, `GLOSSARY.md` (Gameplay Output, Visual Output, Look Revision), `procedural.md`.
+- **Scope:** `Core/Generation/Generator.cs` and the cache key; `CaelithasEngine.Generators` (`DeterminismAnalyzer.cs`, `AnalyzerReleases.Unshipped.md`); `tests/CaelithasEngine.Architecture.Tests`; `tests/CaelithasEngine.Generators.Tests`. Docs: `procedural.md`; the glossary terms already exist.
 - **Research first:** none beyond [visual-foundation-determinism.md](../research/visual-foundation-determinism.md); check how Unreal PCG and Bevy mark runtime-only output.
 - **Done when:** a Look Revision change alters the cache key and nothing else; the analyzer test shows `CE0003` silent inside the opt-out and firing outside it.
 - **Tests:** a cache-key property; analyzer tests; the architecture test.
 - **Goldens:** none.
-- **Depends on:** D1 · **GPU:** – · **Effort:** 2 to 3 days.
+- **Depends on:** nothing · **GPU:** – · **Effort:** 2 to 3 days.
 
 ### N3b. Test migration and FLIP drift checks
 

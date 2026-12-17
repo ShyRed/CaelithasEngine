@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Exact determinism covers Gameplay Output; Visual Output is stable, not pinned
