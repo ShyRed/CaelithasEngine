@@ -12,52 +12,35 @@ public sealed class MaterialGeneratorTests
 {
     private static readonly GenContext Context = new(new GenScratch(0));
 
-    // Each template's four float maps are pinned at 128², so a change in any op, template or the packing is versioned.
+    // A material is Visual Output (ADR 0029): each template's four float maps at 128² come out the same twice, and the
+    // tiling and coverage properties below hold them, with the Preview drift bound on the material sheets; no hash
+    // pins them.
     [Theory]
-    [InlineData(MaterialTemplate.Bark, "albedo", "569941368b65da1651384655ebad566c")]
-    [InlineData(MaterialTemplate.Bark, "normal", "c8a9ed864533da7a4428990724b14977")]
-    [InlineData(MaterialTemplate.Bark, "height", "a51f28579e88a772b754d4215978a152")]
-    [InlineData(MaterialTemplate.Bark, "orm", "9db643380e7067606d4ba2837d07e570")]
-    [InlineData(MaterialTemplate.Leaf, "albedo", "c37a45081510710fba0c248ea27a1582")]
-    [InlineData(MaterialTemplate.Leaf, "normal", "d7aba2871a4a21a9bbe6f44980f43478")]
-    [InlineData(MaterialTemplate.Leaf, "height", "d190da9d194960ebbc53277399d9d31b")]
-    [InlineData(MaterialTemplate.Leaf, "orm", "97ccf79ac0a17b1056b28b096f74f9ad")]
-    [InlineData(MaterialTemplate.Rock, "albedo", "9a71801754bc5da0554f69f56295bd10")]
-    [InlineData(MaterialTemplate.Rock, "normal", "7ab305ab4c1eae72a348b6783489f479")]
-    [InlineData(MaterialTemplate.Rock, "height", "a7f77a18c0874e2bd945d35740a553f2")]
-    [InlineData(MaterialTemplate.Rock, "orm", "41f1a7baba5526760f15f24731476b38")]
-    [InlineData(MaterialTemplate.Moss, "albedo", "9786d4adb49005e0d56dfa0987bf9bd0")]
-    [InlineData(MaterialTemplate.Moss, "normal", "ea262d2ca8537cdabd08985d8fa20978")]
-    [InlineData(MaterialTemplate.Moss, "height", "080d5f253abf11b886f35c0a22834725")]
-    [InlineData(MaterialTemplate.Moss, "orm", "e2482af0ad2d2ca18dd90282432aa243")]
-    [InlineData(MaterialTemplate.Soil, "albedo", "5236f8d7feb2d6df85e161247b626b8b")]
-    [InlineData(MaterialTemplate.Soil, "normal", "b14e1c9e6a1756fc9afde62b14e0a51f")]
-    [InlineData(MaterialTemplate.Soil, "height", "a01864355b384d3214fc096f5e56b827")]
-    [InlineData(MaterialTemplate.Soil, "orm", "743a34c58818babbe2d3b892ba7f3657")]
-    [InlineData(MaterialTemplate.Grass, "albedo", "22d5e9b4c06e7aa4e047ad1aa506e140")]
-    [InlineData(MaterialTemplate.Grass, "normal", "51d0e0f9128e25c7db3bdc3655f548d1")]
-    [InlineData(MaterialTemplate.Grass, "height", "b0bd2f6d6bc91aea67167237b89b73ec")]
-    [InlineData(MaterialTemplate.Grass, "orm", "b1cba01eca57dc2a54d5f0d5628f804a")]
-    [InlineData(MaterialTemplate.Twig, "albedo", "a04d662a9c14c885868e16ee061649dc")]
-    [InlineData(MaterialTemplate.Twig, "normal", "9eeb3b4557243aa317287e709baf5833")]
-    [InlineData(MaterialTemplate.Twig, "height", "7dcd3302260ca82a2fc62db0a7502e0f")]
-    [InlineData(MaterialTemplate.Twig, "orm", "9e2a2f0d3e9a1cb1ad2b45763c46772d")]
-    [InlineData(MaterialTemplate.Needles, "albedo", "b1ee24ec38ffc34bc4279e130c981587")]
-    [InlineData(MaterialTemplate.Needles, "normal", "44fb5ee47ea2e32c6461ebfc3ad85777")]
-    [InlineData(MaterialTemplate.Needles, "height", "d0b89454c0fcff1cb5e441996e2c9360")]
-    [InlineData(MaterialTemplate.Needles, "orm", "15f6b97e7c371b8e0741e46a0f812839")]
-    public void Template_FixedSeed_EachMapIsPinned(MaterialTemplate template, string map, string hash)
+    [InlineData(MaterialTemplate.Bark)]
+    [InlineData(MaterialTemplate.Leaf)]
+    [InlineData(MaterialTemplate.Rock)]
+    [InlineData(MaterialTemplate.Moss)]
+    [InlineData(MaterialTemplate.Soil)]
+    [InlineData(MaterialTemplate.Grass)]
+    [InlineData(MaterialTemplate.Twig)]
+    [InlineData(MaterialTemplate.Needles)]
+    public void Template_FixedSeed_EveryMapIsPure(MaterialTemplate template)
     {
-        GoldenTest.Check(new MaterialGenerator(), MaterialRecipe.From(template, Seed.From(7), 128), version: 1, hash, (bundle, golden) =>
-            golden.Add<float>(Map(bundle, map).Texels));
+        GoldenTest.CheckPure(new MaterialGenerator(), MaterialRecipe.From(template, Seed.From(7), 128), (bundle, golden) =>
+        {
+            foreach (var map in (string[])["albedo", "normal", "height", "orm"])
+            {
+                golden.Add<float>(Map(bundle, map).Texels);
+            }
+        });
     }
 
-    // The blocks of a small leaf, every level of all four textures, are pinned too, so the encoder's output is checked
-    // for equality across OSes here, and the Version that keys the Asset Cache moves with the maps and the encoder.
+    // The blocks of a small leaf, every level of all four textures, come out the same twice. The encoder's own output
+    // is pinned across OSes by BlockEncoderTests, and its Version moves with this Generator's.
     [Fact]
-    public void Leaf_Compressed_FixedSeed_BlocksArePinned()
+    public void Leaf_Compressed_FixedSeed_BlocksArePure()
     {
-        GoldenTest.Check(new MaterialTextureGenerator(), MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(7), 16), version: 1_001_001, "f8df0212ee53925518e3904e51cc60e5", (textures, golden) =>
+        GoldenTest.CheckPure(new MaterialTextureGenerator(), MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(7), 16), (textures, golden) =>
         {
             foreach (var texture in (ReadOnlySpan<CompressedTexture>)[textures.Albedo, textures.Normal, textures.Height, textures.OcclusionRoughnessMetallic])
             {
