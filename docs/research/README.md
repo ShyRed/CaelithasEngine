@@ -108,7 +108,9 @@ Cited research behind the decisions, one write-up per topic. Claims tagged [M] s
 | [visual-foundation-budget.md](visual-foundation-budget.md) | What photoreal nature costs on a 3060-class GPU, why the 2.5 ms bar misleads, a visual target and budget per preset |
 | [visual-foundation-content.md](visual-foundation-content.md) | Grass system against scattered clumps, procedural against authored tree surfaces, terrain look and far field, art iteration |
 | [visual-foundation-determinism.md](visual-foundation-determinism.md) | Where exact determinism pays, and today's Generators and tests sorted into Gameplay and Visual Output |
+| [visual-foundation-generators.md](visual-foundation-generators.md) | Pushing generated vegetation toward realism: self-organising growth and species architecture, leaf venation and translucency, twig clusters baked from geometry, fracture bark, grass blades and meadow ecology |
 | [visual-foundation-look.md](visual-foundation-look.md) | A photoreal meadow and forest broken down: Ghost of Tsushima, Horizon, Far Cry 5, Frostbite, Book of the Dead, Unreal 5, SpeedTree, clouds |
+| [visual-foundation-realism.md](visual-foundation-realism.md) | What SpeedTree, Unreal's PVE and Houdini reach, where generation plateaus against scans, tuning Recipes against measurements |
 | [visual-foundation-rendering.md](visual-foundation-rendering.md) | TAA and upscaling (Karis, Salvi, hashed alpha, FSR, XeSS, DLSS, TSR), a depth and motion pre-pass, shadows, lighting, why not a visibility buffer yet |
 | [visual-foundation.md](visual-foundation.md) | What to strengthen before M4: recommendations, F/P/R classification, target and budget, the determinism boundary |
 

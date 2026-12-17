@@ -34,9 +34,9 @@ Tags: [V] read at the source or in the repository this session, [S] a secondary 
 - **Classification: (P)**, in the nature phase. Nothing in M4 builds on blades. A vehicle or character pressing grass down (M4) needs a displacement input, and the Grass Field gives one cheaply. Effort: 2 to 3 weeks [A].
 - **Interim (P, half a day):** set the sample's spacing to 0.2 m, as slice 23 found, and add root darkening.
 
-## 2. Tree assets: procedural against authored
+## 2. Trees and leaves: pushing the Generators
 
-**What we have** [V]: space colonisation and Weber-Penn skeletons; Detail Levels by rule; Leaf Cluster cards on a procedural 1024² leaf atlas (2 × 2 cells, so about 512 texels per 0.5 m card); octahedral Impostors. The maintainer sees "artificial trees" and blurry leaves up close.
+**What we have** [V]: space colonisation and Weber–Penn skeletons; Detail Levels by rule; Leaf Cluster cards on a procedural 1024² leaf atlas (2 × 2 cells, so about 512 texels per 0.5 m card); octahedral Impostors. The maintainer sees "artificial trees" and blurry leaves up close, and wants the Generators pushed as close to real as they can get.
 
 Why the leaves look blurry [calc and A, to verify]:
 
@@ -45,31 +45,29 @@ Why the leaves look blurry [calc and A, to verify]:
   - **The leaves themselves:** procedural splats with no venation, edge detail, gloss variation or normal detail. Real leaf maps are photographs.
   - **The dither:** screen-space noise on the single-sample path, which nothing averages without TAA.
   - **No mip bias:** nothing sharpens cut-outs at range.
-- The "sharper leaves at close range" card should start with a side-by-side test: the current atlas against a scanned CC0 leaf atlas at the same resolution, MSAA off and TAA off. That separates the content from the renderer in a day.
+- The "sharper leaves at close range" card should start with a comparison sheet: the current atlas beside a reference photograph that is not committed, rendered with the dither and without. That separates the content from the renderer in a day.
 
-The options, with licences:
+The options:
 
-- Detail is in [visual-foundation-assets.md](visual-foundation-assets.md).
-- Quixel Megascans on Fab are no longer Unreal-only, but they cannot be redistributed on their own. They may ship inside a game, never in this public repository or its sample.
+| Option | Look | Fits the engine's focus? |
+| --- | --- | --- |
+| **Generators pushed toward realism (recommended)** | Species growth, generated leaves, twigs and bark with real-world structure. Close at walking distance; plateaus on close-up bark, roots and imperfection | Yes: every surface from a Recipe |
+| Imported atlases or meshes (scans, SpeedTree exports, Blender-authored) | The best close-up detail; a fixed species list | An option a game may choose, with Provenance; not the engine's path |
+| Hybrid (generated shape, imported surface) | Between the two | Also a game's option |
 
-| Option | Look | Iteration | Determinism | Licence risk |
-| --- | --- | --- | --- | --- |
-| Fully procedural (today) | Plausible structure; surface detail limited by procedural leaves and bark | Fast once built, but every tweak is a Version bump today | Pure | None |
-| Authored in Blender, or baked: leaf and bark atlases photographed or modelled, then baked to maps | Real-world detail; artist-controlled | Re-bake, then import | Atlas is an input Asset, hashed by content | None for our own output (Blender's GPL does not cover what it makes) |
-| Scanned CC0 (Poly Haven, ambientCG) | The best per-texel detail; a limited species list | Import only | Input Asset | None (CC0) |
-| **Hybrid (recommended)** | Authored or scanned leaf, bark and grass atlases; procedural skeletons, levels, placement and per-instance variation | Atlases change rarely; shape Recipes iterate fast | Skeleton and colliders are Gameplay Output; meshes and atlas use are Visual Output | Only the atlases' licences, recorded as Provenance |
+Licences for the import option are in [visual-foundation-assets.md](visual-foundation-assets.md). Megascans on Fab are no longer Unreal-only, but they cannot be redistributed on their own, so they never go in this repository.
 
-**Recommendation** [A]:
+**Recommendation** [A], following the maintainer's direction:
 
-- Keep the tree Generators, which already do what SpeedTree automates.
-- Feed them **input atlases**: a `MaterialRecipe` may name an imported texture set (base colour, normal, translucency, opacity) instead of a procedural template.
-- Make the first species' atlases from CC0 scans or from the maintainer's own photographs, processed in Blender as a tool.
-- Separately, accept authored trees through glTF, with a small extension or attributes for the Wind Word and Detail Levels. A hero tree or a scanned trunk then fits the same renderer path.
+- Keep generation as the engine's path and push it. [visual-foundation-generators.md](visual-foundation-generators.md) covers:
+  - self-organising growth with species architecture;
+  - a Leaf Generator (contour, serration, venation, translucency);
+  - procedural twigs baked by the engine into Leaf Cluster cards;
+  - bark from growth-driven fracture;
+  - Recipes tuned against reference statistics that never ship.
+- Imported meshes and textures stay supported through Cook for games that want them. A glTF tree with Wind Words and Detail Levels is a later option, not a dependency.
 
-Classes:
-
-- **(F)** the input-atlas path and its Provenance record. M4's creature Generators need the same "procedural shape, authored surface" seam, and it is cheaper to settle once.
-- **(P)** the atlases themselves, the glTF foliage import, and the close-range leaf work.
+Classes: **(P)**, in the nature phase (slices N5 and N7), made cheap to iterate by ADR 0029 (F).
 
 ## 3. Terrain
 
@@ -98,15 +96,16 @@ The forest review's (b) items stay as they were: slope-aware sinks, half a day; 
 
 ## 5. Asset pipeline and iteration
 
-**Workflow** [A]:
+**Workflow** [A], following the maintainer's direction that the engine's focus is generated content:
 
-- **Procedural for structure and placement:** skeletons, Detail Levels, Scatter, Grass Fields, terrain layers.
-- **Authored or scanned for surfaces:** leaf, bark, grass-blade and flower atlases, and ground materials. Optional hero meshes come through glTF.
-- **Blender as a tool:**
-  - Bake leaf-cluster atlases from photographed or scanned leaves: arrange the leaves on a plane, render base colour, normal, opacity and thickness orthographically, and export PNG or KTX2.
-  - Record each atlas's Provenance (source, licence, tool).
-  - The Blender MCP server can script that bake. Blender's GPL covers its code, not its output (see the assets write-up).
-- **Import:** atlases go through Cook as ordinary textures. A procedural template remains for prototyping and the Anime preset.
+- **Generated, end to end:** skeletons, Detail Levels, placement, Grass Fields, terrain layers, and the surfaces too: leaves, twigs, bark, blades and flowers. Every shipped surface comes from a Recipe. How to push each Generator toward realism is in [visual-foundation-generators.md](visual-foundation-generators.md).
+- **Reference, not content:** photographs, CC0 scans and published botanical measurements serve as targets to tune Recipes against. Examples: leaf size and aspect, branching angles by order, bark furrow spacing, colour statistics. A Preview comparison sheet places Generator output beside the reference. The reference never ships and never enters a Recipe.
+- **Blender as a tool only:**
+  - render a reference or a comparison;
+  - prototype a growth rule in Geometry Nodes before porting the idea, never its code;
+  - inspect a GLB that Preview exported.
+  - Its output never replaces a Generator's.
+- **Imported content stays an option for games:** glTF meshes and KTX2 textures through Cook, with Provenance. A game may use a scanned hero tree. The engine's sample does not.
 
 **Iteration against regression safety** [A]:
 

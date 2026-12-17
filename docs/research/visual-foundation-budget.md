@@ -50,7 +50,7 @@ The **World share** is what M3's scene may spend: terrain, vegetation, shadows, 
 | --- | --- | --- | --- | --- | --- |
 | Low | 50% (540p) | Grass to 40 m, then ground colour; trees switch to Impostors early; 2 cascades; no GTAO; a flat cloud layer. Reads as a meadow and a forest, not a photo | 60 fps on a GTX 1650 or RTX 3050 class card, about 7 ms on a 3060 | 5 ms | 1.0 ms |
 | Medium | 67% (720p) | Dense meadow to 60 m; full crowns; 3 cascades; GTAO at half resolution; flat clouds | 12 ms | 8.5 ms | 1.7 ms |
-| **High** | 67% (720p, TAAU or FSR Quality) | **The reference look:** meadow with flowers to 100 m, then ground colour to the horizon; full crowns with scanned-quality leaves; distant forest as continuous canopy; 4 cascades plus contact shadows; GTAO; cumulus clouds with shadows; no visible aliasing or shimmer in motion | 16.7 ms | 11.5 ms | 2.3 ms |
+| **High** | 67% (720p, TAAU or FSR Quality) | **The reference look:** meadow with flowers to 100 m, then ground colour to the horizon; full crowns of generated leaves with venation, margins and translucency; distant forest as continuous canopy; 4 cascades plus contact shadows; GTAO; cumulus clouds with shadows; no visible aliasing or shimmer in motion | 16.7 ms | 11.5 ms | 2.3 ms |
 | Ultra | 100% at 1080p, or 67% at 1440p | High at native resolution; grass to 130 m; optional MSAA under TAA | 60 fps on an RTX 4070 class card | 11.5 ms there | 3.5 ms |
 
 How the 5090 tripwires come out [calc]:

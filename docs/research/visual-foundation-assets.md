@@ -1,6 +1,11 @@
 # Visual foundation: asset licences and golden images for art
 
-Date: 2026-12-17. Part of [visual-foundation.md](visual-foundation.md). Sources for vegetation assets a commercially shipped game may use, and for comparing art images in CI. This is not legal advice: read each asset's licence line before use, and record its Provenance.
+Date: 2026-12-17. Part of [visual-foundation.md](visual-foundation.md). Sources for comparing art images in CI, and for vegetation assets a commercially shipped game may use. This is not legal advice: read each asset's licence line before use, and record its Provenance.
+
+The engine's own content is generated ([visual-foundation-generators.md](visual-foundation-generators.md)). The licences below matter in two places:
+
+- for a game that chooses to import meshes or textures, which stays a supported option;
+- for reference data the tools compare Generator output against, which never ships.
 
 Tags: [V] read at the source this session, [S] a secondary source or search summary (named), [M] memory, [A] analysis.
 
@@ -41,8 +46,9 @@ Tags: [V] read at the source this session, [S] a secondary source or search summ
 
 | Use | Source |
 | --- | --- |
-| Engine defaults, the public sample, tests | CC0 scans (Poly Haven, ambientCG), our own photographs baked in Blender, or procedural templates |
-| A private game | Any of those, plus Fab Megascans, SpeedTree exports, and paid packs, each with Provenance |
+| Engine defaults, the public sample, tests | Generators and their Recipes |
+| Reference to tune Generators against (tooling only, never shipped) | CC0 scans (Poly Haven, ambientCG), our own photographs, published botanical measurements |
+| A game that imports content | Any of those, plus Fab Megascans, SpeedTree exports, and paid packs, each with Provenance |
 | Never | Assets from other games; anything with a no-extraction or tool clause in a public repository |
 
 ## Golden images for art

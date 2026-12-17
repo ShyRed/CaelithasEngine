@@ -11,13 +11,15 @@ Tags, as in every part: [V] read this session, [S] secondary, [M] memory, [calc]
 | [visual-foundation-look.md](visual-foundation-look.md) | 1. What produces that look, and how much is technology against assets |
 | [visual-foundation-rendering.md](visual-foundation-rendering.md) | 2. Gaps: TAA and upscaling, the frame's structure, shadows, lighting and sky, architecture |
 | [visual-foundation-content.md](visual-foundation-content.md) | 2. Gaps: grass, tree assets, terrain; 5. the asset pipeline and iteration |
+| [visual-foundation-generators.md](visual-foundation-generators.md) | How to push the tree, leaf, bark and grass Generators toward realism |
+| [visual-foundation-realism.md](visual-foundation-realism.md) | What production tools reach, where generation plateaus against scans, and tuning against measurements |
 | [visual-foundation-assets.md](visual-foundation-assets.md) | Licences for vegetation assets; golden images for art |
 | [visual-foundation-budget.md](visual-foundation-budget.md) | 3. A visual target and a budget per preset |
 | [visual-foundation-determinism.md](visual-foundation-determinism.md) | 4. Where exact determinism should apply |
 
 Outputs:
 
-- the proposed plan, [nature-foundation.md](../plans/nature-foundation.md);
+- the proposed plan, [nature-foundation.md](../plans/nature-foundation.md) and its [slices](../plans/nature-foundation-slices.md);
 - the proposed [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md).
 
 ## Answer in short
@@ -35,7 +37,7 @@ The look gap is mostly content, not technology:
 - they all carry the far meadow and forest in the ground's colour;
 - they all use a dedicated grass system rather than scattered meshes.
 
-Our Generators already do the structural part (skeletons, levels, placement) that SpeedTree and Houdini automate elsewhere.
+The engine's focus is generated content, and imported meshes stay an option for games. So the route is Generators that model what photographs capture: twig structure, leaf venation and margins, growth-driven bark, species architecture and colour variance. That narrows much of the gap. [visual-foundation-realism.md](visual-foundation-realism.md) says where it plateaus. Our Generators already do the structural part (skeletons, levels, placement) that SpeedTree and Houdini automate elsewhere.
 
 ## Top recommendations, in priority order
 
@@ -43,11 +45,17 @@ Our Generators already do the structural part (skeletons, levels, placement) tha
 2. **Build TAA with a Render Scale (TAAU)** and an upscaler seam with FSR's inputs (N2). Make the dither temporal, accumulate GTAO, and set mip bias.
 3. **Accept a narrower determinism rule** (ADR 0029, N3). Exact hashes stay for Gameplay Output; Visual Output gets a Look Revision with invariants and FLIP drift checks; renderer goldens move to fixture content.
 4. **Re-baseline the budget as a target-and-budget pair** (N4). Calibrate on a real 3060-class GPU, and keep 5090 tripwires per pass.
-5. **Authored surfaces** (N5): let a material name imported atlases, and start with CC0 scans or own photographs baked in Blender. Start with a one-day side-by-side test of today's leaf atlas against a scanned one.
-6. **A grass system** (N6): a Grass Field, blades generated per tile, clumps, flowers, travelling gusts, and a hand-over to ground colour.
-7. **Terrain look and far field** (N7): macro colour, stochastic tiling, distant canopy, slope-aware sinks.
-8. **Shadow casters, cache and contact shadows** (N8).
-9. **Clouds** with temporal update and cloud shadows (N9).
+5. **Generated leaves, twigs and bark** (N5):
+   - a leaf Generator with contour, serration, venation and translucency maps;
+   - procedural twigs baked by the engine into Leaf Cluster cards;
+   - bark furrows driven by growth.
+
+   It starts with a one-day comparison sheet against a reference photograph that is not committed.
+6. **A grass system** (N6): a Grass Field, blades generated per tile, clumps, generated flowers, travelling gusts, and a hand-over to ground colour.
+7. **Tree growth and species architecture** (N7): self-organising growth with light competition, tropisms, and architecture per species.
+8. **Terrain look and far field** (N8): macro colour, stochastic tiling, distant canopy, slope-aware sinks.
+9. **Shadow casters, cache and contact shadows** (N9).
+10. **Clouds** with temporal update and cloud shadows (N10).
 
 ## Classification
 
@@ -59,14 +67,15 @@ Our Generators already do the structural part (skeletons, levels, placement) tha
 | Instance pool keeps no previous transform | F | N1 |
 | ADR 0006 applied to Visual Output | F | ADR 0029, N3 |
 | Budget without a visual target; no mid-range calibration | F, R | N4, the roadmap change |
-| No input-atlas path for materials | F (the seam) | N5 |
-| Procedural leaves, bark and grass textures lack real-world detail | P | N5 |
+| Generated leaves, bark and blades lack the detail real ones show | P | N5, N6 |
+| Branching reads as an algorithm, not a species | P | N7 |
+| Imported surfaces and meshes for games that want them | P | Later, an option |
 | Sparse scattered grass, no grass system | P | N6 (interim: 0.2 m spacing) |
-| No far meadow colour, tiling repetition | P | N7 |
-| Distant forest canopy past 1 to 2 km | P | N7, if measured |
-| Slope-aware sinks, root darkening, grass under canopy | P | N6, N7 |
-| Shadow redraw cost; contact shadows | P | N8 |
-| No clouds or cloud shadows | P | N9 |
+| No far meadow colour, tiling repetition | P | N8 |
+| Distant forest canopy past 1 to 2 km | P | N8, if measured |
+| Slope-aware sinks, root darkening, grass under canopy | P | N6, N8 |
+| Shadow redraw cost; contact shadows | P | N9 |
+| No clouds or cloud shadows | P | N10 |
 | FSR, DLSS and XeSS plug-ins | P | After N2 |
 | Per-Node terrain error | P | After N4, measured |
 | Leaf specular occlusion; Impostor that tells leaf from bark | P | Later rendering |

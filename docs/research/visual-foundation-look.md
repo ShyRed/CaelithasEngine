@@ -128,7 +128,7 @@ Hillaire's 2020 sky model, which we already use, is about 0.3 ms at 720p on a GT
 
 1. **TAA:** soft, alias-free grass and leaves. Every engine above ships it. Ghost's grass, Horizon's dithered fades, Unreal's foliage and clouds all lean on it.
 2. **A grass system, not grass meshes:** blades generated per tile, clumped, thinned and widened, and continued by the ground's colour.
-3. **Leaf and grass textures with real-world detail:** scanned, photographed or carefully authored. In every shipped example these come from photographs or scans. None uses textures generated from noise.
+3. **Leaf, bark and grass surfaces with real-world detail.** In every shipped example these come from photographs or scans, and none uses textures generated from noise. This engine's focus is generated content, so its route is Generators that model what the photographs capture: venation, margins, twig structure, growth-driven bark and colour variance. [visual-foundation-generators.md](visual-foundation-generators.md) covers how close that gets.
 4. **A far field:** the forest as the ground's colour or a patch proxy past about 1 km, and clouds.
 
-Our Generators' structure (skeletons, levels, placement) matches what shipped pipelines automate. The gap is in the surface detail fed to them and in the renderer's temporal foundation. Details: [visual-foundation-rendering.md](visual-foundation-rendering.md) and [visual-foundation-content.md](visual-foundation-content.md).
+Our Generators' structure (skeletons, levels, placement) matches what shipped pipelines automate. The gap is in the surface detail the Generators produce and in the renderer's temporal foundation. Details: [visual-foundation-rendering.md](visual-foundation-rendering.md) and [visual-foundation-content.md](visual-foundation-content.md).
