@@ -71,7 +71,7 @@ Measured on GitHub's `ubuntu-latest` (4 vCPUs) with Mesa 26.2.4 lavapipe, from j
 
 ## 6. The PR tier as built
 
-Measured on PR #132's first run with five shards (run 50055651862), the `rest` shard then holding the sample's morning walk no longer: **7 min 33 s** from the pull request event to `ci-gate`. [V]
+Measured on PR #132's first run with five shards (run 50055651862), before the walks left CI: **7 min 33 s** from the pull request event to `ci-gate`. [V]
 
 | Job | Wall | Tests |
 | --- | --- | --- |
