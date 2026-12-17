@@ -19,7 +19,7 @@ CaelithasEngine: a code-first 3D engine in C# (.NET 11, `net11.0` only, except t
 - **Hot paths allocate nothing:** per frame, tick, entity, packet or Surface Chunk. No LINQ, capturing lambdas, boxing, `params` or string building there. No `async`/`await` in the frame or tick.
 - **One owner thread per piece of state.** Workers get immutable inputs and return results through queues.
 - **AOT and trim safe:** no reflection, no `Reflection.Emit`, source-generated JSON and logging only.
-- **Generators are pure** (ADR 0006): output depends only on the Recipe and the Generator version. Use the restricted arithmetic. A change in output bumps the version and updates its golden tests in the same change.
+- **Generators are pure** (ADR 0006, 0029): output depends only on the Recipe, the Generator version and its Look Revision. Gameplay Output uses the restricted arithmetic, and a change in it bumps the version and updates its golden tests in the same change. A change in Visual Output only bumps the Look Revision.
 - **Stack memory is not zeroed** (`SkipLocalsInit` in every project): write or `Clear()` a `stackalloc` buffer before reading it.
 - **BRUTAL conventions:** read `brutal-conventions.md` in the `ahwoo.brutal.core` NuGet package before touching BRUTAL types. `Ptr<T>` is a view and `PtrOwner<T>` owns. `[Fixed]` spans never escape. Use stock exception types only.
 - **Licences:** add only dependencies and Assets whose licence lets games ship commercially. Record the Provenance of every shipped Asset. Never copy content from other games.

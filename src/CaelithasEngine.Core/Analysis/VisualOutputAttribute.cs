@@ -9,6 +9,8 @@ namespace CaelithasEngine.Core.Analysis;
 /// Visual Output stays a pure function of its Recipe on one machine and build, but it may use ordinary float maths and
 /// the GPU. So analyzer <c>CE0003</c> does not check code under this mark, even inside a <c>[Deterministic]</c> type.
 /// The nearest mark decides: a <c>[Deterministic]</c> member inside a <c>[VisualOutput]</c> type is checked again.
+/// The analyzer does not follow calls, so never compute Gameplay Output through code under this mark, such as a
+/// collider built from a mesh that opted out.
 /// </para>
 /// <para>
 /// A change in what such code produces bumps the Generator's
