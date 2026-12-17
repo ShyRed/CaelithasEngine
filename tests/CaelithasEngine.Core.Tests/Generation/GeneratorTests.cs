@@ -8,7 +8,7 @@ namespace CaelithasEngine.Core.Tests.Generation;
 public sealed class GeneratorTests
 {
     [Fact]
-    public void Key_ChangesWithIdVersionAndEveryRecipeField_AndNothingElse()
+    public void Key_ChangesWithIdVersionLookRevisionAndEveryRecipeField_AndNothingElse()
     {
         var recipe = new CraterRecipe(Seed.From(7), Count: 32, MaxRadius: 40.0, Name: "crater-field");
         var generator = new CraterGenerator();
@@ -25,6 +25,8 @@ public sealed class GeneratorTests
             new CraterGenerator().Key(recipe with { MaxRadius = 0.0 }),
             new CraterGenerator().Key(recipe with { MaxRadius = -0.0 }),
             generator.Key(recipe with { PinnedDepth = 0.0 }), // pinned to 0 is not "not pinned"
+            new CraterGenerator(lookRevision: 1).Key(recipe),
+            new CraterGenerator(version: 2, lookRevision: 1).Key(recipe),
         };
 
         Assert.Equal(keys.Length, keys.Distinct().Count());
@@ -32,6 +34,32 @@ public sealed class GeneratorTests
         Assert.Equal("4b56d3601a8089581ebd86e9e1de673b", keys[0].ToString("x32", System.Globalization.CultureInfo.InvariantCulture));
         var invalid = Assert.Throws<InvalidOperationException>(() => new CraterGenerator(id: "Craters").Key(recipe));
         Assert.Contains("lower-case letters", invalid.Message, StringComparison.Ordinal);
+        var negative = Assert.Throws<InvalidOperationException>(() => new CraterGenerator(lookRevision: -1).Key(recipe));
+        Assert.Contains("0 or more", negative.Message, StringComparison.Ordinal);
+    }
+
+    // ADR 0029: a Look Revision bump re-keys the Asset Cache and touches nothing a Session or a Golden Test pins.
+    [Fact]
+    public void LookRevision_ChangesTheCacheKey_AndNothingElse()
+    {
+        var keys = new HashSet<UInt128>();
+        for (var seed = 0UL; seed < 64; seed++)
+        {
+            var recipe = new CraterRecipe(Seed.From(seed), Count: 1 + (int)(seed % 9), MaxRadius: 40.0, Name: "crater-field");
+            var before = new CraterGenerator(lookRevision: (int)(seed % 3));
+            var after = new CraterGenerator(lookRevision: before.LookRevision + 1 + (int)(seed % 5));
+            var beforeKey = GenerationScheduler.CacheKey(before, before.Key(recipe));
+            var afterKey = GenerationScheduler.CacheKey(after, after.Key(recipe));
+
+            Assert.NotEqual(beforeKey.Hash, afterKey.Hash);
+            Assert.Equal((beforeKey.Section, beforeKey.Producer, beforeKey.ProducerVersion), (afterKey.Section, afterKey.Producer, afterKey.ProducerVersion));
+            Assert.Equal(before.Version, after.Version);
+            Assert.Equal(Generate(before, recipe), Generate(after, recipe));
+            Assert.True(keys.Add(afterKey.Hash), $"Seed {seed}: two Recipes or revisions share a key.");
+        }
+
+        static double[] Generate(CraterGenerator generator, in CraterRecipe recipe) =>
+            generator.Generate(recipe, new GenContext(new GenScratch(1024)));
     }
 
     [Fact]
@@ -93,11 +121,13 @@ public sealed class GeneratorTests
     }
 
     [Deterministic]
-    private sealed class CraterGenerator(string id = "crater", int version = 1) : Generator<CraterRecipe, double[]>
+    private sealed class CraterGenerator(string id = "crater", int version = 1, int lookRevision = 0) : Generator<CraterRecipe, double[]>
     {
         public override string Id => id;
 
         public override int Version => version;
+
+        public override int LookRevision => lookRevision;
 
         public override double[] Generate(in CraterRecipe recipe, in GenContext context) => Radii(recipe, context).ToArray();
 
