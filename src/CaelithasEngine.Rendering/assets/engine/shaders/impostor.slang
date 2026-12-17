@@ -2,7 +2,7 @@
 // bounding sphere, turned to the camera and grown to cover the sphere's outline, showing the three atlas frames
 // nearest the view blended by their weights, each shifted by one parallax step from its stored depth, then lit from
 // the stored normals by the View's Shading Preset. It writes no pixel depth, so the card's depth test stays early;
-// its coverage and a Detail Level fade discard. docs/design/impostors.md gives the reasons; spike 1a measured them.
+// its coverage and a Detail Level fade discard in the depth pre-pass, and the shading draw tests depth EQUAL. docs/design/impostors.md gives the reasons; spike 1a measured them.
 
 #include "instances.slang"
 #include "materials.slang"
@@ -13,6 +13,9 @@ import shading;
 
 // The Shading Preset: ViewPass compiles this module once per preset, linked with the preset's module, as mesh.slang.
 extern struct ShadingModel : IShadingModel;
+
+// The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
+[[vk::constant_id(0)]] const uint Preset = 0;
 
 // mesh.slang's push constants and the mesh table, which holds each mesh's Impostor sphere and word.
 [[vk::push_constant]] cbuffer Draw
@@ -33,6 +36,8 @@ struct CardIn
     [[vk::location(0)]] float3 corner : POSITION;
 };
 
+// A placed card: everything any of the fragment shaders below reads. Each vertex entry point passes on only what its
+// fragment shader reads, as mesh.slang's do, and all of them place the card by placedCard.
 struct CardOut
 {
     float4 position : SV_Position;
@@ -77,8 +82,7 @@ float3 placed(Instance instance, GroupView g, float4 q, float3 local)
 // are those of a parallel view to within a few parts in ten thousand.
 static const float OrthographicEye = 10000.0;
 
-[shader("vertex")]
-CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+CardOut placedCard(CardIn input, uint drawn, uint draw)
 {
     Visible entry = visible[drawn];
     Instance instance = instances[entry.instance];
@@ -155,6 +159,171 @@ CardOut impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw
     return output;
 }
 
+// The three frames a card's pixel blends, as every fragment shader below reads them.
+struct Frames
+{
+    float3 card;
+    float2 cardUv;
+    float3 eye;
+    float3 weights;
+    float4 cells01;
+    float2 cell2;
+    float3 frame0;
+    float3 frame1;
+    float3 frame2;
+    float4 sphere;
+};
+
+// What the shading draw reads: all but the fade, which only the pre-pass tests.
+struct ShadedCard
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 card : CARD;
+    float2 cardUv : CARDUV;
+    nointerpolation float3 eye : EYE;
+    nointerpolation float3 weights : WEIGHTS;
+    nointerpolation float4 cells01 : CELLS01;
+    nointerpolation float2 cell2 : CELL2;
+    nointerpolation float3 frame0 : FRAME0;
+    nointerpolation float3 frame1 : FRAME1;
+    nointerpolation float3 frame2 : FRAME2;
+    nointerpolation float3 axisX : AXISX;
+    nointerpolation float3 axisY : AXISY;
+    nointerpolation float3 axisZ : AXISZ;
+    nointerpolation float4 sphere : SPHERE;
+    nointerpolation float3 tint : TINT;
+    nointerpolation float scale : SCALE;
+    nointerpolation uint material : MATERIAL;
+};
+
+// What the pre-pass reads: the frames, the axes for the normal, and the fade.
+struct PrepassCard
+{
+    float4 position : SV_Position;
+    float3 card : CARD;
+    float2 cardUv : CARDUV;
+    nointerpolation float3 eye : EYE;
+    nointerpolation float3 weights : WEIGHTS;
+    nointerpolation float4 cells01 : CELLS01;
+    nointerpolation float2 cell2 : CELL2;
+    nointerpolation float3 frame0 : FRAME0;
+    nointerpolation float3 frame1 : FRAME1;
+    nointerpolation float3 frame2 : FRAME2;
+    nointerpolation float3 axisX : AXISX;
+    nointerpolation float3 axisY : AXISY;
+    nointerpolation float3 axisZ : AXISZ;
+    nointerpolation float4 sphere : SPHERE;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation uint fade : FADE;
+};
+
+// What a far tree's shadow reads: the frames and the fade.
+struct CasterCard
+{
+    float4 position : SV_Position;
+    float3 card : CARD;
+    float2 cardUv : CARDUV;
+    nointerpolation float3 eye : EYE;
+    nointerpolation float3 weights : WEIGHTS;
+    nointerpolation float4 cells01 : CELLS01;
+    nointerpolation float2 cell2 : CELL2;
+    nointerpolation float3 frame0 : FRAME0;
+    nointerpolation float3 frame1 : FRAME1;
+    nointerpolation float3 frame2 : FRAME2;
+    nointerpolation float4 sphere : SPHERE;
+    nointerpolation uint material : MATERIAL;
+    nointerpolation uint fade : FADE;
+};
+
+// The shading draw's cards, and the far cascades' casters (ViewPass.Shadows) by impostorCasterVertex.
+[shader("vertex")]
+ShadedCard impostorVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    ShadedCard o;
+    o.position = c.position;
+    o.viewPosition = c.viewPosition;
+    o.card = c.card;
+    o.cardUv = c.cardUv;
+    o.eye = c.eye;
+    o.weights = c.weights;
+    o.cells01 = c.cells01;
+    o.cell2 = c.cell2;
+    o.frame0 = c.frame0;
+    o.frame1 = c.frame1;
+    o.frame2 = c.frame2;
+    o.axisX = c.axisX;
+    o.axisY = c.axisY;
+    o.axisZ = c.axisZ;
+    o.sphere = c.sphere;
+    o.tint = c.tint;
+    o.scale = c.scale;
+    o.material = c.material;
+    return o;
+}
+
+[shader("vertex")]
+PrepassCard impostorPrepassVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    PrepassCard o;
+    o.position = c.position;
+    o.card = c.card;
+    o.cardUv = c.cardUv;
+    o.eye = c.eye;
+    o.weights = c.weights;
+    o.cells01 = c.cells01;
+    o.cell2 = c.cell2;
+    o.frame0 = c.frame0;
+    o.frame1 = c.frame1;
+    o.frame2 = c.frame2;
+    o.axisX = c.axisX;
+    o.axisY = c.axisY;
+    o.axisZ = c.axisZ;
+    o.sphere = c.sphere;
+    o.material = c.material;
+    o.fade = c.fade;
+    return o;
+}
+
+[shader("vertex")]
+CasterCard impostorCasterVertex(CardIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
+{
+    CardOut c = placedCard(input, drawn, draw);
+    CasterCard o;
+    o.position = c.position;
+    o.card = c.card;
+    o.cardUv = c.cardUv;
+    o.eye = c.eye;
+    o.weights = c.weights;
+    o.cells01 = c.cells01;
+    o.cell2 = c.cell2;
+    o.frame0 = c.frame0;
+    o.frame1 = c.frame1;
+    o.frame2 = c.frame2;
+    o.sphere = c.sphere;
+    o.material = c.material;
+    o.fade = c.fade;
+    return o;
+}
+
+Frames framesOf(float3 card, float2 cardUv, float3 eye, float3 weights, float4 cells01, float2 cell2, float3 frame0, float3 frame1, float3 frame2, float4 sphere)
+{
+    Frames f;
+    f.card = card;
+    f.cardUv = cardUv;
+    f.eye = eye;
+    f.weights = weights;
+    f.cells01 = cells01;
+    f.cell2 = cell2;
+    f.frame0 = frame0;
+    f.frame1 = frame1;
+    f.frame2 = frame2;
+    f.sphere = sphere;
+    return f;
+}
+
 // A slot's texel by explicit gradients; an empty slot samples the white image, as sampleSlot does.
 float4 sampleAtlas(uint slot, float2 uv, float2 dx, float2 dy)
 {
@@ -196,7 +365,7 @@ float ditherAt(float2 pixel)
 }
 
 // The three frames' albedo with coverage and normal with depth at a card's pixel, blended by their weights.
-void sampleFrames(CardOut input, MaterialRecord m, out float4 albedo, out float4 normalDepth)
+void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 normalDepth)
 {
     uint albedoSlot = lowSlot(m.baseColorNormal);
     uint normalSlot = highSlot(m.baseColorNormal);
@@ -215,41 +384,67 @@ void sampleFrames(CardOut input, MaterialRecord m, out float4 albedo, out float4
 
 // Whether a card's pixel shows: coverage against one half, sharpened to a pixel and dithered as a masked material's,
 // and on its side of a Detail Level fade.
-bool covers(CardOut input, float4 albedo)
+bool covers(float4 position, uint fade, float4 albedo)
 {
     float coverage = saturate(((albedo.a - 0.5) / max(fwidth(albedo.a), 1e-4)) + 0.5);
-    return coverage > ditherAt(input.position.xy) && keeps(uint2(input.position.xy), input.fade);
+    return coverage > ditherAt(position.xy) && keeps(uint2(position.xy), fade);
+}
+
+// The stored normal of the blended frames in view axes.
+float3 normalOf(float4 normalDepth, float3 axisX, float3 axisY, float3 axisZ)
+{
+    float3 local = (normalDepth.xyz * 2.0) - 1.0;
+    return normalize((axisX * local.x) + (axisY * local.y) + (axisZ * local.z) + float3(0.0, 0.0, 1e-6));
 }
 
 // A far tree's shadow in a cascade (ViewPass.Shadows): the card turned to the sun, cut out by the frames nearest the
 // sun's direction, at the card's depth through the sphere's centre.
 [shader("fragment")]
-void impostorShadowFragment(CardOut input)
+void impostorShadowFragment(CasterCard input)
 {
     MaterialRecord m = materials[input.material];
     float4 albedo;
     float4 normalDepth;
-    sampleFrames(input, m, albedo, normalDepth);
-    if (!covers(input, albedo))
+    sampleFrames(
+        framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
+        m, albedo, normalDepth);
+    if (!covers(input.position, input.fade, albedo))
     {
         discard;
     }
 }
 
+// The card's pre-pass: its coverage and fade discard here, and it writes the frames' blended normal and the
+// material's roughness.
 [shader("fragment")]
-float4 impostorFragment(CardOut input) : SV_Target
+PrepassOut impostorPrepass(PrepassCard input)
 {
     MaterialRecord m = materials[input.material];
     float4 albedo;
     float4 normalDepth;
-    sampleFrames(input, m, albedo, normalDepth);
-    if (!covers(input, albedo))
+    sampleFrames(
+        framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
+        m, albedo, normalDepth);
+    if (!covers(input.position, input.fade, albedo))
     {
         discard;
     }
 
-    float3 local = (normalDepth.xyz * 2.0) - 1.0;
-    float3 n = normalize((input.axisX * local.x) + (input.axisY * local.y) + (input.axisZ * local.z) + float3(0.0, 0.0, 1e-6));
+    uint material = Preset | (SurfaceImpostor << 2) | (input.fade != 0 ? FadingBit : 0u);
+    return prepassOf(normalOf(normalDepth, input.axisX, input.axisY, input.axisZ), m.roughness, material);
+}
+
+// The card's shading where the pre-pass kept it, depth EQUAL: no discard.
+[shader("fragment")]
+float4 impostorFragment(ShadedCard input) : SV_Target
+{
+    MaterialRecord m = materials[input.material];
+    float4 albedo;
+    float4 normalDepth;
+    sampleFrames(
+        framesOf(input.card, input.cardUv, input.eye, input.weights, input.cells01, input.cell2, input.frame0, input.frame1, input.frame2, input.sphere),
+        m, albedo, normalDepth);
+    float3 n = normalOf(normalDepth, input.axisX, input.axisY, input.axisZ);
     float3 baseColor = albedo.rgb * input.tint;
     SurfaceData s;
     s.normal = n;

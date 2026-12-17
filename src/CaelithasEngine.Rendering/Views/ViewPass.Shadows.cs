@@ -3,6 +3,7 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
@@ -50,11 +51,13 @@ internal sealed unsafe partial class ViewPass
     {
         for (var i = 0; i < _casterPipelines.Length; i++)
         {
+            var masked = (i & 1) != 0;
             _casterPipelines[i] = CreateCasterPipeline(
-                cache, _modules[0], _layout, (VertexKind)(i / 2), "meshVertex\0"u8, (i & 1) != 0 ? "shadowFragmentMasked\0"u8 : default, attributes: 5);
+                cache, _modules[0], _layout, (VertexKind)(i / 2), masked ? "shadowVertexMasked\0"u8 : "meshVertex\0"u8, masked ? "shadowFragmentMasked\0"u8 : default,
+                SpirvInterface.InputLocations(_meshSpirv.Span, masked ? "shadowVertexMasked" : "meshVertex"));
         }
 
-        _impostorCaster = CreateCasterPipeline(cache, _impostorModules[0], _impostorLayout, null, "impostorVertex\0"u8, "impostorShadowFragment\0"u8, attributes: 1);
+        _impostorCaster = CreateCasterPipeline(cache, _impostorModules[0], _impostorLayout, null, "impostorCasterVertex\0"u8, "impostorShadowFragment\0"u8, inputs: 1);
     }
 
     private void DisposeShadows()
@@ -352,9 +355,10 @@ internal sealed unsafe partial class ViewPass
 
     // A caster's pipeline: depth only into a cascade's layer, reversed-Z, both sides of every face, with the slope
     // bias dynamic. A solid caster has no fragment shader, so the GPU keeps its early depth test. kind is the vertex
-    // kind's specialisation constant, null for the card; the vertex input is PackedVertex's first attributes.
+    // kind's specialisation constant, null for the card; the vertex input is PackedVertex's attributes at the locations
+    // whose bits inputs sets, which its vertex entry point reads.
     private VkPipeline CreateCasterPipeline(
-        VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, VertexKind? kind, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, int attributes)
+        VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, VertexKind? kind, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, uint inputs)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -368,11 +372,15 @@ internal sealed unsafe partial class ViewPass
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = special };
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attribute = stackalloc VkVertexInputAttributeDescription[5];
-            attribute[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
-            attribute[1] = new VkVertexInputAttributeDescription { Location = 1, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)12 };
-            attribute[2] = new VkVertexInputAttributeDescription { Location = 2, Binding = 0, Format = VkFormat.R32UInt, Offset = (Brutal.ByteSize32)16 };
-            attribute[3] = new VkVertexInputAttributeDescription { Location = 3, Binding = 0, Format = VkFormat.R32G32SFloat, Offset = (Brutal.ByteSize32)20 };
-            attribute[4] = new VkVertexInputAttributeDescription { Location = 4, Binding = 0, Format = VkFormat.R8G8B8A8UNorm, Offset = (Brutal.ByteSize32)28 };
+            var attributes = 0;
+            for (var location = 0; location < 5; location++)
+            {
+                if ((inputs & (1u << location)) != 0)
+                {
+                    attribute[attributes++] = Attribute(location);
+                }
+            }
+
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
             {
                 VertexBindingDescriptionCount = 1,

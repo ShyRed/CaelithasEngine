@@ -70,7 +70,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
 
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
-    private const int Steps = 8;
+    private const int Steps = 11;
 
     private readonly Device _device;
     private readonly VkQueryPool[] _pools = new VkQueryPool[Slots];
@@ -122,8 +122,8 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     public double LastPassMilliseconds(int index) => _last[index];
 
     /// <summary>
-    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): eight more
-    /// timestamps a Frame, between its draws. False by default.
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): eleven more
+    /// timestamps a Frame, between its draws, two of them between shading draws. False by default.
     /// </summary>
     public bool MeasureViewParts { get; set; }
 
@@ -338,7 +338,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
 /// <summary>A part of a View in the Views pass, as <see cref="GpuTimings.LastViewPartMilliseconds"/> measures it.</summary>
 public enum ViewPart
 {
-    /// <summary>The early phase's draws: last Frame's visible solid instances, Impostors among them, and terrain Nodes.</summary>
+    /// <summary>The early phase's depth pre-pass draws: last Frame's visible solid instances, Impostors among them, and terrain Nodes.</summary>
     EarlyDraw,
 
     /// <summary>The Hi-Z pyramid from the early phase's depth.</summary>
@@ -347,7 +347,7 @@ public enum ViewPart
     /// <summary>The late phase's cull of instances and terrain Nodes against it.</summary>
     LateCull,
 
-    /// <summary>The late phase's draws.</summary>
+    /// <summary>The late phase's depth pre-pass draws.</summary>
     LateDraw,
 
     /// <summary>The pyramid again, for the foliage.</summary>
@@ -356,8 +356,17 @@ public enum ViewPart
     /// <summary>The foliage phase's cull: trees' leaves, shrubs and the GPU Scatter's grass.</summary>
     FoliageCull,
 
-    /// <summary>The foliage phase's draws, then the Shading Preset's outlines and GTAO.</summary>
+    /// <summary>The foliage phase's depth pre-pass draws, where its cut-outs discard.</summary>
     FoliageDraw,
+
+    /// <summary>The shading draws of the early and late phases, depth <c>EQUAL</c>: solid instances, Impostors and terrain.</summary>
+    SolidShading,
+
+    /// <summary>The foliage phase's shading draws, depth <c>EQUAL</c>.</summary>
+    FoliageShading,
+
+    /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines and GTAO.</summary>
+    Finish,
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

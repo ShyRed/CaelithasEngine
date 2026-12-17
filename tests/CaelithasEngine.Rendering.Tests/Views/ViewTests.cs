@@ -177,13 +177,13 @@ public sealed unsafe class ViewTests : IDisposable
             }
         }
 
-        using var readback = new DepthReadback(renderer.Gpu, size);
-        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, DepthReadback.Record, readback)
+        using var readback = new TargetReadback(renderer.Gpu, size);
+        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, TargetReadback.Record, readback)
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
         renderer.Gpu.Device.WaitIdle();
-        var depth = readback.Read();
+        var depth = readback.Read<float>();
 
         var problems = new List<string>();
         var previous = float.PositiveInfinity;
@@ -215,6 +215,170 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.Empty(problems);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
+
+    // The depth pre-pass's thin G-buffer against a CPU ray cast: a cube turned off every axis, seen by a camera turned too,
+    // under Photoreal single-sampled and under Anime with 4x MSAA, resolved to sample 0. Each pixel whose neighbours see
+    // the same face holds that face's normal in the camera's axes, the material's roughness and a solid surface's
+    // material byte with the View's preset; each pixel with nothing near it holds 0, no surface.
+    [Fact]
+    public void The_pre_pass_writes_each_pixels_view_normal_roughness_and_material_byte_single_sampled_and_under_MSAA()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " pre-pass", folder, new int2(96, 64));
+        var renderer = host.Game.Rendering;
+        host.Client.RunFrame();
+        var size = renderer.MainSwapchain.Extent;
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera
+        {
+            Position = new UniversePosition(frame, new double3(0.4, 0.3, 4)),
+            Orientation = Rotation.Compose(Rotation.About(double3.UnitY, 0.12), Rotation.About(double3.UnitX, -0.08)),
+        };
+        var view = renderer.AddView(camera);
+        var (vertices, indices) = Cube();
+        var material = new Material { Roughness = 0.4f };
+        var cube = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, indices.Length, 0)], material), new UniversePosition(frame, default));
+        cube.Scale = 1.6;
+        cube.Rotation = Rotation.About(Normalize(new double3(1, 2, 0.5)), 0.8);
+
+        using var normals = new TargetReadback(renderer.Gpu, size, sizeof(uint), VkImageAspectFlags.ColorBit, onArm: true);
+        using var materials = new TargetReadback(renderer.Gpu, size, sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("normal readback", RenderPhase.Capture, TargetReadback.Record, normals)
+            .Use(renderer.GBuffer.Normals, ResourceAccess.TransferSource)
+            .KeepAlive();
+        renderer.Graph.AddPass("material readback", RenderPhase.Capture, TargetReadback.Record, materials)
+            .Use(renderer.GBuffer.Materials, ResourceAccess.TransferSource)
+            .KeepAlive();
+
+        // Per pixel the face the ray through its centre enters, 0 to 5, or -1.
+        var faces = new int[size.X * size.Y];
+        var focal = 1 / Math.Tan(camera.VerticalFieldOfView / 2);
+        var aspect = (double)size.X / size.Y;
+        for (var y = 0; y < size.Y; y++)
+        {
+            for (var x = 0; x < size.X; x++)
+            {
+                var ndcX = (((x + 0.5) / size.X) * 2) - 1;
+                var ndcY = (((y + 0.5) / size.Y) * 2) - 1;
+                var ray = Turn(camera.Orientation, new double3(ndcX * aspect / focal, -ndcY / focal, -1));
+                faces[(y * size.X) + x] = Entered(cube, Unturn(cube.Rotation, camera.Position.Offset) / cube.Scale, Unturn(cube.Rotation, ray));
+            }
+        }
+
+        var problems = new List<string>();
+        var roughness = (int)MathF.Round(material.Roughness * 255);
+        foreach (var (preset, msaa) in ((ShadingPreset, Msaa)[])[(ShadingPreset.Photoreal, Msaa.Off), (ShadingPreset.Anime, Msaa.X4)])
+        {
+            view.ShadingPreset = preset;
+            renderer.Settings = renderer.Settings with { Msaa = msaa };
+            host.Client.RunFrame();
+            normals.Arm();
+            materials.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var normal = normals.Read<uint>();
+            var surface = materials.Read<ushort>();
+            var expected = ThinGBuffer.MaterialByte(Surface.Solid, preset.Index);
+            var (seen, empty) = (new HashSet<int>(), 0);
+            for (var y = 3; y < size.Y - 3; y++)
+            {
+                for (var x = 3; x < size.X - 3; x++)
+                {
+                    var i = (y * size.X) + x;
+                    var face = faces[i];
+                    if (!Alike(faces, size, x, y, face == -1 ? 3 : 1))
+                    {
+                        continue;
+                    }
+
+                    var (r, m) = (surface[i] & 0xFF, surface[i] >> 8);
+                    if (face == -1)
+                    {
+                        empty++;
+                        if (normal[i] != 0 || surface[i] != 0)
+                        {
+                            problems.Add($"{preset.Name}, {msaa}: ({x}, {y}) sees nothing but holds normal {normal[i]:X8}, material {surface[i]:X4}.");
+                        }
+
+                        continue;
+                    }
+
+                    seen.Add(face);
+                    var want = Unturn(camera.Orientation, Turn(cube.Rotation, FaceNormal(face)));
+                    var got = ThinGBuffer.DecodeNormal(new uint2(normal[i] & 0xFFFF, normal[i] >> 16));
+                    var cosine = (got.X * want.X) + (got.Y * want.Y) + (got.Z * want.Z);
+                    if (cosine < 0.99995 || r != roughness || m != expected)
+                    {
+                        problems.Add($"{preset.Name}, {msaa}: ({x}, {y}) on face {face} holds normal {got} for {want}, roughness {r} for {roughness}, material {m} for {expected}.");
+                    }
+                }
+            }
+
+            Assert.True(seen.Count == 3 && empty > 1000, $"{preset.Name}, {msaa}: the camera sees {seen.Count} faces and {empty} empty pixels, not 3 and the background.");
+        }
+
+        Assert.True(problems.Count == 0, string.Join('\n', problems.Take(20)));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // Whether every pixel within reach of (x, y) sees the same face of the cube, or nothing.
+    private static bool Alike(int[] faces, int2 size, int x, int y, int reach)
+    {
+        for (var dy = -reach; dy <= reach; dy++)
+        {
+            for (var dx = -reach; dx <= reach; dx++)
+            {
+                if (faces[((y + dy) * size.X) + x + dx] != faces[(y * size.X) + x])
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // The face of a unit cube scaled by the instance's scale at the origin that a ray from origin along direction, both
+    // in the cube's axes, enters: Cube()'s faces +X, -X, +Y, -Y, +Z, -Z, 0 to 5; -1 when it misses.
+    private static int Entered(MeshInstance cube, double3 origin, double3 direction)
+    {
+        double[] o = [origin.X, origin.Y, origin.Z];
+        double[] d = [direction.X / cube.Scale, direction.Y / cube.Scale, direction.Z / cube.Scale];
+        var (near, far, face) = (double.NegativeInfinity, double.PositiveInfinity, -1);
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var a = (-0.5 - o[axis]) / d[axis];
+            var b = (0.5 - o[axis]) / d[axis];
+            var entry = Math.Min(a, b);
+            if (entry > near)
+            {
+                near = entry;
+                face = (axis * 2) + (d[axis] < 0 ? 0 : 1);
+            }
+
+            far = Math.Min(far, Math.Max(a, b));
+        }
+
+        return near <= far && near > 0 ? face : -1;
+    }
+
+    private static double3 FaceNormal(int face)
+    {
+        var n = new double3(face / 2 == 0 ? 1 : 0, face / 2 == 1 ? 1 : 0, face / 2 == 2 ? 1 : 0);
+        return face % 2 == 0 ? n : -n;
+    }
+
+    // A unit quaternion turning v, and its inverse.
+    private static double3 Turn(doubleQuat q, double3 v)
+    {
+        var u = new double3(q.X, q.Y, q.Z);
+        var t = Cross(u, v) * 2;
+        return v + (t * q.W) + Cross(u, t);
+    }
+
+    private static double3 Unturn(doubleQuat q, double3 v) => Turn(new doubleQuat(-q.X, -q.Y, -q.Z, q.W), v);
+
+    private static double3 Cross(double3 a, double3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 
     // The GPU cull against its CPU mirror: a 3-level cube drawn by 20,000 instances in one Instance Group and by 64
     // MeshInstances, 100 km from the frame origin, which hide some of each other. Every drawn instance must be in the
@@ -288,14 +452,14 @@ public sealed unsafe class ViewTests : IDisposable
         var work = views.CullWork(0, 0);
         using var readback = new CullReadback(renderer.Gpu, work.Bytes, views);
         renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
-        using var depthReadback = new DepthReadback(renderer.Gpu, size);
-        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, DepthReadback.Record, depthReadback)
+        using var depthReadback = new TargetReadback(renderer.Gpu, size);
+        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, TargetReadback.Record, depthReadback)
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
         renderer.Gpu.Device.WaitIdle();
         var bytes = readback.Read();
-        var depth = depthReadback.Read();
+        var depth = depthReadback.Read<float>();
         var pyramid = new float[HiZ.Length(size)];
         HiZ.Build(depth, size, pyramid);
 
@@ -841,20 +1005,29 @@ public sealed unsafe class ViewTests : IDisposable
         public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);
     }
 
-    // Copies the whole depth target into a host-visible buffer each Frame, made visible to the host after the copy.
-    private sealed class DepthReadback : IDisposable
+    // Copies the whole of a target, the depth target's depth or a colour target, into a host-visible buffer each Frame,
+    // or once armed only the next Frame, so Frames in flight never write the buffer together; made visible to the host
+    // after the copy.
+    private sealed class TargetReadback : IDisposable
     {
         private readonly GpuDevice _gpu;
         private readonly int2 _size;
+        private readonly int _texelBytes;
+        private readonly VkImageAspectFlags _aspect;
         private readonly VkBuffer _buffer;
         private readonly VmaAllocation _memory;
-        private readonly float* _mapped;
+        private readonly byte* _mapped;
+        // Null: copies every Frame; otherwise whether the next Frame copies.
+        private bool? _armed;
 
-        public DepthReadback(GpuDevice gpu, int2 size)
+        public TargetReadback(GpuDevice gpu, int2 size, int texelBytes = sizeof(float), VkImageAspectFlags aspect = VkImageAspectFlags.DepthBit, bool onArm = false)
         {
+            _armed = onArm ? false : null;
             _gpu = gpu;
             _size = size;
-            var bytes = size.X * size.Y * sizeof(float);
+            _texelBytes = texelBytes;
+            _aspect = aspect;
+            var bytes = size.X * size.Y * texelBytes;
             var info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)bytes, Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive };
             var allocation = new VmaAllocationCreateInfo
             {
@@ -862,20 +1035,26 @@ public sealed unsafe class ViewTests : IDisposable
                 Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
             };
             GpuDevice.Check(gpu.Allocator.CreateBuffer(info, allocation, out _buffer, out _memory, out var allocated), "vmaCreateBuffer");
-            _mapped = (float*)allocated.PMappedData;
+            _mapped = (byte*)allocated.PMappedData;
         }
 
         public static void Record(in PassContext pass)
         {
-            var readback = (DepthReadback)pass.State!;
-            var depth = pass.Pass.Uses[0].Resource;
+            var readback = (TargetReadback)pass.State!;
+            if (readback._armed == false)
+            {
+                return;
+            }
+
+            readback._armed = readback._armed is null ? null : false;
+            var target = pass.Pass.Uses[0].Resource;
             ref var table = ref pass.Device!.PInvoke;
             var region = new VkBufferImageCopy
             {
-                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, LayerCount = 1 },
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = readback._aspect, LayerCount = 1 },
                 ImageExtent = new VkExtent3D(readback._size.X, readback._size.Y, 1),
             };
-            table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, pass.Images.Image(depth), VkImageLayout.TransferSrcOptimal, readback._buffer, 1, &region);
+            table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, pass.Images.Image(target), VkImageLayout.TransferSrcOptimal, readback._buffer, 1, &region);
             var barrier = new VkMemoryBarrier2
             {
                 SrcStageMask = VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
@@ -885,11 +1064,16 @@ public sealed unsafe class ViewTests : IDisposable
             table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
         }
 
-        public float[] Read()
+        // A readback made to copy on arming copies the next Frame recorded, once.
+        public void Arm() => _armed = true;
+
+        // The texels as T, a texel's size: float for depth.
+        public T[] Read<T>()
+            where T : unmanaged
         {
-            var count = _size.X * _size.Y;
-            GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(count * sizeof(float))), "vmaInvalidateAllocation");
-            return new ReadOnlySpan<float>(_mapped, count).ToArray();
+            var bytes = _size.X * _size.Y * _texelBytes;
+            GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)bytes), "vmaInvalidateAllocation");
+            return new ReadOnlySpan<T>(_mapped, bytes / sizeof(T)).ToArray();
         }
 
         public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);

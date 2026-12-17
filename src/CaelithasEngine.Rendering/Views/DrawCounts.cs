@@ -6,7 +6,9 @@ namespace CaelithasEngine.Rendering;
 /// </summary>
 /// <remarks>
 /// Instances, their triangles and their indirect commands are counted on the GPU as the cull compacts each phase's
-/// commands, so an instance drawn in two Views or as two fading Detail Levels counts in each. The terrain's are its
+/// commands, so an instance drawn in two Views or as two fading Detail Levels counts in each. The Views draw each
+/// command twice, into the depth pre-pass and then shading, so their triangles and draws count both; an instance counts
+/// once. The terrain's are its
 /// Nodes' draws: one indirect command per Node batch and phase in the Views, read back with the cull's counts, and one
 /// direct draw per terrain and cascade, counted as recorded. Read on the main thread a few Frames late, as the GPU
 /// finishes them.

@@ -43,6 +43,43 @@ struct AmbientSample
 
 #include "brdf.slang"
 
+// The depth pre-pass's thin G-buffer (ThinGBuffer, docs/design/views-and-depth.md#depth-pre-pass): every lit draw
+// writes it once per pixel before any shading, which then tests depth EQUAL. Integer targets, so a multisampled one
+// resolves to sample 0 as the stencil does.
+struct PrepassOut
+{
+    uint2 normal : SV_Target0;    // R16G16_UINT: the view-axes normal, octahedral, each half unorm16
+    uint2 material : SV_Target1;  // R8G8_UINT: x perceptual roughness in 255ths; y the material byte
+};
+
+// The material byte (ThinGBuffer.Surface): bits 0 and 1 the Shading Preset's index, bits 2 to 4 what drew the pixel,
+// bit 5 set where it sways in the wind, bit 6 inside a Detail Level fade. 0 where nothing drew.
+static const uint SurfaceSolid = 1;
+static const uint SurfaceCutout = 2;
+static const uint SurfaceTerrain = 3;
+static const uint SurfaceImpostor = 4;
+static const uint SurfaceOutline = 5;
+static const uint SwaysBit = 1u << 5;
+static const uint FadingBit = 1u << 6;
+
+// A unit vector as its octahedral pair in [0, 65535] (ThinGBuffer.EncodeNormal): the octahedron's upper half kept,
+// the lower half folded over its edges.
+uint2 octahedralUnorm(float3 n)
+{
+    float3 o = n / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-12);
+    float2 e = o.z >= 0.0 ? o.xy : (1.0 - abs(o.yx)) * select(o.xy >= 0.0, float2(1.0, 1.0), float2(-1.0, -1.0));
+    return uint2(round(saturate((e * 0.5) + 0.5) * 65535.0));
+}
+
+// A pixel's pre-pass record: its normal in view axes, its perceptual roughness, and its material byte.
+PrepassOut prepassOf(float3 normal, float roughness, uint material)
+{
+    PrepassOut o;
+    o.normal = octahedralUnorm(normal);
+    o.material = uint2(uint(round(saturate(roughness) * 255.0)), material);
+    return o;
+}
+
 // How a Shading Preset turns a surface and its light into Scene Target light. Emission is added by the caller.
 interface IShadingModel
 {

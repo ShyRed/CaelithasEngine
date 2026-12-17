@@ -19,7 +19,8 @@ internal sealed unsafe partial class ViewPass
 {
     // One per Shading Preset, by its Index: impostor.slang linked with the preset's module.
     public static readonly ImmutableArray<ShaderRequest> ImpostorShaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
+        new ShaderRequest(
+            "engine/shaders/impostor.slang", "impostorVertex", "impostorFragment", "impostorPrepassVertex", "impostorPrepass", "impostorCasterVertex", "impostorShadowFragment") { Links = [preset.Module], Floats = ShaderFloats.Precise })];
 
     // The buckets of mesh commands, kind * 6 + shading * 2 + doubleSided; the Impostors' bucket follows them, fading
     // and not alike, since its one fragment shader dithers both its coverage and its fade.
@@ -27,7 +28,9 @@ internal sealed unsafe partial class ViewPass
     internal const int ImpostorBucket = MeshBuckets;
 
     private readonly VkShaderModule[] _impostorModules = new VkShaderModule[ShadingPreset.All.Length];
+    // Per Shading Preset, by its Index: the cards' shading draws and their pre-pass.
     private readonly VkPipeline[] _impostorPipelines = new VkPipeline[ShadingPreset.All.Length];
+    private readonly VkPipeline[] _impostorPrepassPipelines = new VkPipeline[ShadingPreset.All.Length];
     private VkPipelineLayout _impostorLayout;
     private ImpostorBaker? _baker;
     private Mesh _card = null!;
@@ -73,7 +76,7 @@ internal sealed unsafe partial class ViewPass
     // The Impostor bucket of a phase: its compacted commands with the preset's card pipeline, the mesh table pushed with
     // the draw's addresses.
     [HotPath]
-    private void DrawImpostors(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase, ShadingPreset preset)
+    private void DrawImpostors(VkCommandBuffer commands, int slot, int view, DrawPush draw, CullMode phase, ShadingPreset preset, bool prepass)
     {
         var bucketCommands = _bucketCommands[ImpostorBucket];
         if (bucketCommands == 0)
@@ -82,7 +85,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         ref var table = ref _device.PInvoke;
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorPipelines[preset.Index]);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, prepass ? _impostorPrepassPipelines[preset.Index] : _impostorPipelines[preset.Index]);
         BindReceiverSets(commands, _impostorLayout, slot);
         table.vkCmdSetCullMode.Invoke(commands, VkCullModeFlags.None);
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
@@ -111,7 +114,8 @@ internal sealed unsafe partial class ViewPass
     {
         for (var i = 0; i < _impostorModules.Length; i++)
         {
-            _impostorPipelines[i] = CreateImpostorPipeline(_cache, _impostorModules[i]);
+            _impostorPipelines[i] = CreateImpostorPipeline(_cache, _impostorModules[i], i, prepass: false);
+            _impostorPrepassPipelines[i] = CreateImpostorPipeline(_cache, _impostorModules[i], i, prepass: true);
         }
     }
 
@@ -120,20 +124,25 @@ internal sealed unsafe partial class ViewPass
         for (var i = 0; i < _impostorPipelines.Length; i++)
         {
             _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _impostorPipelines[i], null);
+            _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _impostorPrepassPipelines[i], null);
             _impostorPipelines[i] = default;
+            _impostorPrepassPipelines[i] = default;
         }
     }
 
-    // The card's pipeline: the corner as its one vertex attribute, reversed-Z depth tested and written early, as a
-    // mesh's; the fragment shader discards what its frames do not cover.
-    private VkPipeline CreateImpostorPipeline(VkPipelineCache cache, VkShaderModule module)
+    // The card's pipeline: the corner as its one vertex attribute. Its pre-pass tests and writes reversed-Z depth early,
+    // as a mesh's, and discards what its frames do not cover; its shading draw tests depth EQUAL and writes neither.
+    private VkPipeline CreateImpostorPipeline(VkPipelineCache cache, VkShaderModule module, int preset, bool prepass)
     {
-        fixed (byte* vertex = "impostorVertex\0"u8)
-        fixed (byte* fragment = "impostorFragment\0"u8)
+        fixed (byte* vertex = prepass ? "impostorPrepassVertex\0"u8 : "impostorVertex\0"u8)
+        fixed (byte* fragment = prepass ? "impostorPrepass\0"u8 : "impostorFragment\0"u8)
         {
+            var presetValue = (uint)preset;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attribute = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
@@ -156,24 +165,34 @@ internal sealed unsafe partial class ViewPass
             var depthState = new VkPipelineDepthStencilStateCreateInfo
             {
                 DepthTestEnable = true,
-                DepthWriteEnable = true,
-                DepthCompareOp = VkCompareOp.Greater,
-                StencilTestEnable = true,
+                DepthWriteEnable = prepass,
+                DepthCompareOp = prepass ? VkCompareOp.Greater : VkCompareOp.Equal,
+                StencilTestEnable = prepass,
                 Front = StencilWrite(ground: false),
                 Back = StencilWrite(ground: false),
             };
-            var blendAttachment = new VkPipelineColorBlendAttachmentState
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            blendAttachments[0] = new VkPipelineColorBlendAttachmentState
             {
-                ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+                ColorWriteMask = prepass
+                    ? VkColorComponentFlags.RBit | VkColorComponentFlags.GBit
+                    : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
-            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &blendAttachment };
+            blendAttachments[1] = blendAttachments[0];
+            var colorCount = prepass ? 2 : 1;
+            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
             var dynamicStates = stackalloc VkDynamicState[3];
             dynamicStates[0] = VkDynamicState.Viewport;
             dynamicStates[1] = VkDynamicState.Scissor;
             dynamicStates[2] = VkDynamicState.CullMode;
             var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 3, DynamicStates = dynamicStates };
-            var colorFormat = _sceneFormat;
-            var rendering = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = 1, ColorAttachmentFormats = &colorFormat, DepthAttachmentFormat = DepthFormat, StencilAttachmentFormat = DepthFormat };
+            var colorFormats = stackalloc VkFormat[2];
+            colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
+            colorFormats[1] = ThinGBuffer.MaterialFormat;
+            var rendering = new VkPipelineRenderingCreateInfo
+            {
+                ColorAttachmentCount = colorCount, ColorAttachmentFormats = colorFormats, DepthAttachmentFormat = DepthFormat, StencilAttachmentFormat = DepthFormat,
+            };
             var info = new VkGraphicsPipelineCreateInfo
             {
                 Next = &rendering,
