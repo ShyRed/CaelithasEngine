@@ -1,3 +1,5 @@
+using CaelithasEngine.Procedural.Leaves;
+
 namespace CaelithasEngine.Procedural.Textures;
 
 /// <summary>Adds the ops of a <see cref="TextureGraph"/> one by one, then builds it. Sizes and radii are in tile widths.</summary>
@@ -10,6 +12,7 @@ public sealed class TextureGraphBuilder
 {
     private readonly List<GraphNode> _nodes = [];
     private readonly List<ColourStop> _stops = [];
+    private readonly List<LeafRecipe> _leaves = [];
 
     /// <summary>The same value everywhere.</summary>
     public TextureNode Constant(double value) => Add(new GraphNode(TextureOp.Constant, 1, -1, -1, -1, 0, 0, 0, Finite(value, nameof(value)), 0, 0, 0, 0, 0));
@@ -222,6 +225,35 @@ public sealed class TextureGraphBuilder
         return Add(new GraphNode(TextureOp.HeightToAO, 1, height.Index, -1, -1, 0, 0, 0, radius, Finite(strength, nameof(strength)), 0, 0, 0, 0));
     }
 
+    /// <summary>
+    /// One map of a <see cref="LeafGenerator"/> atlas of <paramref name="leaves"/>, drawn at the graph's size with its
+    /// Seed: the same atlas the generator makes for that Recipe at that size and Seed. Every Leaf op of one species and
+    /// cell count reads one atlas, drawn once per run.
+    /// </summary>
+    /// <param name="leaves">The species and cell count; its Seed, size and targets are ignored.</param>
+    /// <param name="channel">Which map.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The leaves' Recipe is out of range; the graph's size must also give
+    /// each cell 16 texels or more.</exception>
+    public TextureNode Leaves(in LeafRecipe leaves, LeafChannel channel)
+    {
+        if (!Enum.IsDefined(channel))
+        {
+            throw new ArgumentOutOfRangeException(nameof(channel), channel, "Pick a LeafChannel: Albedo, Coverage, Height, Normal or Roughness.");
+        }
+
+        var shape = leaves with { Seed = default, Size = 16 * leaves.Cells, Targets = default };
+        LeafGenerator.Check(shape);
+        var index = _leaves.IndexOf(shape);
+        if (index < 0)
+        {
+            index = _leaves.Count;
+            _leaves.Add(shape);
+        }
+
+        var channels = channel is LeafChannel.Albedo or LeafChannel.Normal ? 3 : 1;
+        return Add(new GraphNode(TextureOp.Leaf, channels, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
+    }
+
     /// <summary>The graph, with the nodes that become the material's maps.</summary>
     /// <exception cref="ArgumentException">An output is not a node of this builder or has the wrong channel count.</exception>
     public TextureGraph Build(MaterialChannels outputs)
@@ -237,7 +269,7 @@ public sealed class TextureGraphBuilder
             Grey(alpha, "Alpha");
         }
 
-        return new TextureGraph([.. _nodes], [.. _stops], outputs);
+        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], outputs);
     }
 
     private static void CheckCells(int cells)

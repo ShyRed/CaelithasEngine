@@ -14,6 +14,7 @@ internal static class PreviewCatalog
     [
         new BushPreview(),
         new GrassPreview(),
+        new LeafPreview(),
         new MaterialPreview(),
         new RockPreview(),
         new StandInRockPreview(),

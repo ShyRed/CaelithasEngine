@@ -1,6 +1,6 @@
-# Flora Generators: trees, bushes and grass
+# Flora Generators: trees, bushes, grass and leaves
 
-Status: trees built (M3 slice 7), bushes and grass built (M3 slice 8), tree roots and leaf clusters built (before M3 slice 23) · Part of [procedural.md](procedural.md); Detail Levels, Mesh Bundles and Impostor requests are in [procedural-content.md](procedural-content.md#detail-levels-and-impostors), the renderer's side in [foliage.md](foliage.md). Package: `CaelithasEngine.Procedural`.
+Status: trees built (M3 slice 7), bushes and grass built (M3 slice 8), tree roots and leaf clusters built (before M3 slice 23), leaves built (nature foundation N5a) · Part of [procedural.md](procedural.md); Detail Levels, Mesh Bundles and Impostor requests are in [procedural-content.md](procedural-content.md#detail-levels-and-impostors), the renderer's side in [foliage.md](foliage.md). Package: `CaelithasEngine.Procedural`.
 
 ## Trees
 A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecipe` and returns a `TreeBundle`: the Mesh Bundle, the skeleton and the tree's wind stiffness. `TreeSpecies` holds named Recipes (broadleaf, conifer, birch).
@@ -43,3 +43,13 @@ A tree Generator (`TreeGenerator`) grows a **Tree Skeleton** from its `TreeRecip
 - **No alpha test:** blades and the card are opaque geometry, drawn two-sided; only flower heads have a second slot. Flowers are stems with petal stars of 5, 4, 3 and 1 petals that keep their area; ground cover is short, wide blades lying low.
 - **Wind Word:** as on trees; the lever rises linearly from root to tip and the shader squares it. Phase varies a little inside a clump; the instance's position hash gives the rest.
 - **Budgets** (`DetailBudgets.Grass`, 96, 64, 32 and 12) hold the sample's clumps. A clump that does not fit, whose budgets rise, or whose card would cost no less than Level 2 (under 7 bare blades) is refused, and so is a low-poly request. **Cost:** 24 to 35 µs per clump.
+
+## Leaves
+`LeafGenerator` draws a `LeafRecipe` as a `LeafBundle`: an atlas of 1, 2 × 2 or 4 × 4 leaves of one species, each upright in its cell, and per leaf its outline, vein graph and measurements (`LeafShape`). `LeafSpecies` holds a beech-like broadleaf, a birch, an oak-like lobed leaf and a spruce needle, each with its reference statistics (`LeafTargets`, from [nature-leaf-reference.md](../research/nature-leaf-reference.md)), which Preview prints beside its measured ones. Research: [nature-leaf-generator.md](../research/nature-leaf-generator.md).
+
+- **Outline:** a superellipse half-width from base to widest point and a tapered one to the tip, with an acumen exponent for drawn-out tips. The margin moves in along its normal from there: rounded sinuses (a wavy margin or lobes) and forward-pointing serrate teeth, with minor teeth for a doubly serrate one. Tooth tips sit at the secondaries' ends, as Bilsborough et al. 2011 found for real margins.
+- **Veins:** the midrib and secondaries are parametric (count, angle, arch, craspedodromous or brochidodromous), percurrent tertiaries cross between secondaries, and veinlets grow by Runions et al. 2005's space colonisation, open or closed by species, with widths by Murray's law (exponent 2). Widths run about 1 : 0.5 : 0.2 : 0.1 by order; a vein thinner than a texel fades instead of aliasing.
+- **Maps:** both faces' albedo (the upper with coverage) and roughness, normal and height (bulges between secondaries, sunk veins), thickness and diffuse transmittance. Colour carries vein contrast, a petiole-to-tip gradient, per-leaf hue, age yellowing, necrotic spots and insect holes, within the measured ranges.
+- **Visual Output** (ADR 0029): nothing simulated reads a leaf, so a change bumps its Look Revision and refreshes its Contact Sheets. It still uses exact arithmetic, so Preview's checked-in sheets match on every OS until FLIP checks them (N3b).
+- **As a material:** `LeafMaterials.Atlas` wraps a Recipe as a `MaterialRecipe` whose Texture Graph reads the atlas through a Leaf op, so a bush's or tree's single-leaf cards can use it as they use `MaterialTemplate.Leaf`. The lower face, thickness and transmittance stay in the `LeafBundle` for N5b's bake. The sample's bushes switch when N5d recaptures the walk's goldens.
+- **Cost:** a 2 × 2 atlas at 1,024² takes 0.57 s (birch) to 0.69 s (broadleaf) on one worker thread, less than `MaterialTemplate.Leaf`'s 0.79 s, and allocates about 100 MB, its maps and their scratch (`Leaf.*` in the Bench). Growing the veins is an eighth to a sixth of it.

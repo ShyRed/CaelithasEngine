@@ -72,6 +72,36 @@
       "sheet": "4x4"
     },
     {
+      "out": "leaves/birch.png",
+      "generator": "leaf",
+      "generatorVersion": 1,
+      "recipe": "leaves/birch.json",
+      "recipeKey": "f5d4b562f725f4cd76b04e3ab1bc9328",
+      "hash": "1270d1f28076508db1e7d5982a322c61",
+      "seeds": "0..7",
+      "sheet": "4x2"
+    },
+    {
+      "out": "leaves/broadleaf.png",
+      "generator": "leaf",
+      "generatorVersion": 1,
+      "recipe": "leaves/broadleaf.json",
+      "recipeKey": "5831ada118b0c1d5d49405570f3b9d85",
+      "hash": "9bf62cf2fda7fafd5ddbb80a9297b3e1",
+      "seeds": "0..7",
+      "sheet": "4x2"
+    },
+    {
+      "out": "leaves/needle.png",
+      "generator": "leaf",
+      "generatorVersion": 1,
+      "recipe": "leaves/needle.json",
+      "recipeKey": "e6c8ebf78b91e133c39ad36d06484855",
+      "hash": "5c6f7737a863ab324943a6593e03e083",
+      "seeds": "0..7",
+      "sheet": "4x2"
+    },
+    {
       "out": "materials/bark.png",
       "generator": "material",
       "generatorVersion": 1,

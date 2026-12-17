@@ -66,3 +66,4 @@ A game's Graphics Quality sets the Shadow Quality, MSAA, `RenderingSettings.Para
 - The DFG table is built on the main thread at start-up; it could be baked into the engine's assets.
 - Of `KHR_texture_transform`, only the base colour's scale; glTF per-texture samplers are ignored.
 - Clearcoat, sheen, transmission and the other extensions listed in [rendering.md](rendering.md#materials).
+- A leaf's lower-face albedo, thickness and transmittance: the Leaf Generator makes them ([flora-generators.md](flora-generators.md#leaves)), but a material carries only the upper face, so foliage still lights both faces alike. N5b bakes them into the Leaf Cluster atlas.

@@ -7,4 +7,4 @@ dotnet run --project tools/CaelithasEngine.Preview -- --check --lock samples/Cae
 dotnet run --project tools/CaelithasEngine.Preview -- --update --lock samples/CaelithasKingdoms/preview/preview.lock.json   # after a Generator Version bump; review the new files
 ```
 
-**Size budget:** these files are in plain git, so every regenerated file stays in history. Keep the folder under 6 MB (3.4 MB now) and each contact sheet under 500 KB, and regenerate a file only when its Generator's output changes.
+**Size budget:** these files are in plain git, so every regenerated file stays in history. Keep the folder under 6 MB (4.2 MB now) and each contact sheet under 500 KB, and regenerate a file only when its Generator's output changes.

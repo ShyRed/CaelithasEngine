@@ -37,6 +37,7 @@ internal static class BenchmarkCatalog
         new ScatterForestNode(corner: false),
         new ScatterForestNode(corner: true),
         .. NoiseSample.All(),
+        .. LeafGenerate.All(),
         .. MaterialGenerate.All(),
         .. RockGenerate.All(),
         .. SmallFloraGenerate.All(),
