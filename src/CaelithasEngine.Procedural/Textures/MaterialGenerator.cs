@@ -42,11 +42,17 @@ public sealed class MaterialGenerator : Generator<MaterialRecipe, MaterialBundle
     /// <summary><see cref="Version"/> as a constant, which <see cref="MaterialTextureGenerator.Version"/> is built from.</summary>
     internal const int CurrentVersion = 1;
 
+    /// <summary><see cref="LookRevision"/> as a constant, which <see cref="MaterialTextureGenerator.LookRevision"/> adds.</summary>
+    internal const int CurrentLookRevision = 0;
+
     /// <inheritdoc/>
     public override string Id => "material";
 
     /// <inheritdoc/>
     public override int Version => CurrentVersion;
+
+    /// <inheritdoc/>
+    public override int LookRevision => CurrentLookRevision;
 
     /// <inheritdoc/>
     public override MaterialBundle Generate(in MaterialRecipe recipe, in GenContext context) => Generate(recipe, context, 0, 0);
