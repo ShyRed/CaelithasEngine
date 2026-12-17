@@ -155,13 +155,13 @@ jobs:
                              --filter-not-namespace $ns.Materials --filter-not-namespace CaelithasKingdoms.Tests) ;;
             selected)  args=(); for class in $CLASSES; do args+=(--filter-class "*.$class"); done ;;
           esac
-          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=Slow --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+          xvfb-run -a dotnet test --no-build -c Release $RESULTS --filter-trait Category=Gpu --filter-not-trait Category=Slow --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
           # Slow Gpu tests run only in a full run, on their own with a longer hang limit: M3's full-density forest Scripted
           # Run (DawnRunTests), which pull requests skip (docs/design/ci-pipeline.md, "Gpu tests and goldens"). The 60-minute
           # limit is a generous first bound: tighten it to the nightly's recorded duration plus headroom.
           if [ -n "$FULL" ] && { [ "$SHARD" = kingdoms ] || [ "$SHARD" = selected ]; }; then
             [ "$SHARD" = kingdoms ] && args+=(--filter-class "*.DawnRunTests")
-            xvfb-run -a dotnet test --no-build -c Release ${RESULTS/15m/60m} --filter-trait Category=Slow --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
+            xvfb-run -a dotnet test --no-build -c Release ${RESULTS/15m/60m} --filter-trait Category=Slow --filter-not-trait Category=LocalGpu --ignore-exit-code 8 --max-parallel-test-modules 1 "${args[@]}"
           fi
           total=$(cat artifacts/TestResults/*.trx | grep -o '<Counters total="[0-9]*"' | grep -o '[0-9]*' | awk '{ s += $1 } END { print s + 0 }')
           echo "Gpu tests run: ${total:-0}"
