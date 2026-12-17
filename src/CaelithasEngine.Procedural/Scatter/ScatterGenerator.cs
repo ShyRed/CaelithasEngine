@@ -75,6 +75,19 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             }
         }
 
+        context.ThrowIfCancelled();
+        return Plan(recipe, 0);
+    }
+
+    /// <summary>
+    /// Fixes each layer's lattice and halo for a checked Recipe. A <paramref name="margin"/> above 0 widens every CPU
+    /// layer's halo to cover at least that many metres past the Node's edges, where <see cref="SurfaceScatter.Place"/>
+    /// then also writes <see cref="ScatterChunk.Around"/>; it changes no instance of the Node itself.
+    /// </summary>
+    internal static SurfaceScatter Plan(in ScatterRecipe recipe, double margin)
+    {
+        var radius = recipe.Radius;
+        var layers = recipe.Layers;
         var level = SurfaceScatter.LevelFor(radius);
 
         // Metres per unit of s at the lattice's smallest stretch anywhere around a Node, as SurfaceScatter bounds it.
@@ -96,6 +109,19 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         // window, plus the cell the point falls in and one more for the scan's rounding. Nothing keeps clear of a GPU
         // layer, so it has none.
         var halo = new int[layers.Length];
+        for (var i = 0; i < layers.Length && margin > 0; i++)
+        {
+            // The margin in cells, plus the cell an instance's point falls in.
+            // Compared in double first: a huge margin would wrap the cast.
+            var needed = Math.Ceiling(margin / (metres / cells[i])) + 1;
+            if (!layers[i].Gpu && needed + SurfaceScatter.Reach > cells[i])
+            {
+                throw new ArgumentOutOfRangeException(nameof(margin), margin, $"Layer '{layers[i].Name}': a margin of {margin} m needs {needed} cells around a Node of {cells[i]}; keep the margin below about a Node's side.");
+            }
+
+            halo[i] = layers[i].Gpu ? 0 : (int)needed;
+        }
+
         for (var i = layers.Length - 2; i >= 0; i--)
         {
             for (var j = i + 1; j < layers.Length && !layers[i].Gpu; j++)
@@ -110,13 +136,14 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         }
 
         var plans = new SurfaceScatter.LayerPlan[layers.Length];
+        var gap = new double[layers.Length];
         var cpuLayers = 0;
         for (var i = 0; i < layers.Length; i++)
         {
             var layer = layers[i];
             if (halo[i] + SurfaceScatter.Reach > cells[i])
             {
-                throw new ArgumentOutOfRangeException(nameof(recipe), layer.Name, $"Layer '{layer.Name}': later layers' clearance needs {halo[i]} cells around a Node of {cells[i]}; keep clearances below about a Node's side.");
+                throw new ArgumentOutOfRangeException(nameof(recipe), layer.Name, $"Layer '{layer.Name}': later layers' clearance and a margin of {margin} m need {halo[i]} cells around a Node of {cells[i]}; keep clearances and the margin below about a Node's side.");
             }
 
             // The corner square covers the spacing and every clearance this layer takes part in.
@@ -128,12 +155,22 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
 
             var corner = SurfaceScatter.Reach + 1 + (int)Math.Ceiling(clearance / (metres / cells[i]));
             var slope = layer.MaxSlope >= 90 ? float.PositiveInfinity : (float)Tan(layer.MaxSlope * (Math.PI / 180));
-            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope);
+            // How far from a cube corner's hidden face edge a halo cell may be decided wrongly: its own corner square,
+            // or the clearance from an earlier layer's such cell, whichever reaches further.
+            gap[i] = corner * (metres / cells[i]);
+            for (var e = 0; e < i && layer.Clearance > 0; e++)
+            {
+                gap[i] = Math.Max(gap[i], gap[e] + layer.Clearance);
+            }
+
+            plans[i] = new SurfaceScatter.LayerPlan(layer, recipe.Seed.Derive(layer.Name), cells[i], level, halo[i], corner, slope * slope)
+            {
+                Gap = (int)Math.Ceiling(gap[i] / (metres / cells[i])) + 1,
+            };
             cpuLayers += layer.Gpu ? 0 : 1;
         }
 
-        context.ThrowIfCancelled();
-        return new SurfaceScatter(recipe, level, plans, cpuLayers);
+        return new SurfaceScatter(recipe, level, plans, cpuLayers, margin);
     }
 
     private static double Tan(double angle) => DetMath.Sin(angle) / DetMath.Cos(angle);

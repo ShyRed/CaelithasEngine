@@ -46,13 +46,14 @@ public sealed class SurfaceScatter
     private const int One = CubeLattice.One;
     private const float OneOver = 1f / One;
 
-    internal SurfaceScatter(in ScatterRecipe recipe, int level, LayerPlan[] layers, int cpuLayers)
+    internal SurfaceScatter(in ScatterRecipe recipe, int level, LayerPlan[] layers, int cpuLayers, double margin)
     {
         Recipe = recipe;
         Radius = recipe.Radius;
         Level = level;
         Layers = layers;
         CpuLayers = cpuLayers;
+        Margin = margin;
     }
 
     /// <summary>The Node level placing works at on a body of <paramref name="radius"/> metres: the coarsest, from 1,
@@ -84,6 +85,32 @@ public sealed class SurfaceScatter
 
     /// <summary>The layers <see cref="Place"/> places: every layer before the first GPU layer.</summary>
     public int CpuLayers { get; }
+
+    /// <summary>
+    /// The metres past a Node's edges within which <see cref="Place"/> also writes every CPU layer's instances, into
+    /// <see cref="ScatterChunk.Around"/>; 0 for none. <see cref="ScatterGenerator"/> makes it 0, and
+    /// <see cref="WithMargin"/> widens it.
+    /// </summary>
+    public double Margin { get; }
+
+    /// <summary>
+    /// The same Scatter with a margin: <see cref="Place"/> also writes the CPU layers' instances of the Nodes around,
+    /// every one within <paramref name="margin"/> metres of the Node's edges, such as the trees whose crowns shade a
+    /// Grass Field. The Node's own instances do not change.
+    /// </summary>
+    /// <param name="margin">Metres, from 0 up to about a Node's side less each layer's spacing.</param>
+    /// <returns>A new Scatter; buffers made for this one do not fit it.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="margin"/> is negative or not finite, or its cells
+    /// do not fit in the Nodes around; or with a layer's clearance halo they do not (named <c>recipe</c>).</exception>
+    public SurfaceScatter WithMargin(double margin)
+    {
+        if (!(margin >= 0 && double.IsFinite(margin)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(margin), margin, "Expected a finite margin from 0 m.");
+        }
+
+        return ScatterGenerator.Plan(Recipe, margin);
+    }
 
     /// <summary>Cells along a Node's side in one layer's lattice; one candidate each.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
@@ -168,6 +195,10 @@ public sealed class SurfaceScatter
             Survivors(plan, layer, slots, window);
             Instances(layer, output);
             Emit(plan, layer, centre, window, output);
+            if (Margin > 0 && !plan.Gpu)
+            {
+                EmitAround(plan, layer, ground, slots, window, output);
+            }
         }
     }
 
@@ -574,27 +605,117 @@ public sealed class SurfaceScatter
                     continue;
                 }
 
-                // The ground point on the triangle the renderer draws: every quad's diagonal runs from (i, j) to (i + 1, j + 1).
-                var fx = (cx + (window.U[w] * (1.0 / One))) * SurfaceChunk.Quads / cells;
-                var fy = (cy + (window.V[w] * (1.0 / One))) * SurfaceChunk.Quads / cells;
-                var i = Math.Min((int)fx, SurfaceChunk.Quads - 1);
-                var j = Math.Min((int)fy, SurfaceChunk.Quads - 1);
-                var tx = fx - i;
-                var ty = fy - j;
-                var p00 = points[SurfaceChunk.IndexOf(i, j)];
-                var p11 = points[SurfaceChunk.IndexOf(i + 1, j + 1)];
-                var ground = tx >= ty
-                    ? p00 + ((points[SurfaceChunk.IndexOf(i + 1, j)] - p00) * tx) + ((p11 - points[SurfaceChunk.IndexOf(i + 1, j)]) * ty)
-                    : p00 + ((p11 - points[SurfaceChunk.IndexOf(i, j + 1)]) * tx) + ((points[SurfaceChunk.IndexOf(i, j + 1)] - p00) * ty);
-                var offset = ground - origin;
-
-                var attributes = new Seed(plan.Seed.At(window.Key[w]).Value).At(0).Value;
-                var variant = plan.Variant((int)(attributes >> 48));
-                var turn = (int)((attributes >> 38) & 0x3FF);
-                var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
-                output.Add(layer, new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale), window.Key[w]);
+                var ground = GroundPoint(points, cells, cx, cy, window.U[w], window.V[w]);
+                output.Add(layer, Instance(plan, window.Key[w], ground - origin), window.Key[w]);
             }
         }
+    }
+
+    /// <summary>
+    /// Writes the instances in the halo's cells around the Node, each on its own Node's triangles as that Node's own
+    /// <see cref="Emit"/> places it, from the chunk's origin.
+    /// </summary>
+    /// <remarks>
+    /// Where a cube corner leaves a diagonal slot empty, the two Nodes beside it meet across a face edge the window
+    /// cannot show, so a candidate there may miss a neighbour that would thin or clear it. Halo cells within
+    /// <see cref="LayerPlan.Gap"/> of that edge are left out: <see cref="ScatterChunk.Around"/> may then miss an instance
+    /// near a cube corner, but never holds one its own Node does not place.
+    /// </remarks>
+    private static void EmitAround(LayerPlan plan, int layer, ScatterGround ground, ScatterSlots slots, ScatterWindow window, ScatterChunk output)
+    {
+        var origin = output.Origin;
+        var side = window.Side;
+        var cells = plan.Cells;
+        var lo = plan.Origin - plan.Halo;
+        var hi = plan.Origin + cells + plan.Halo;
+        const ulong Mask = (1UL << 29) - 1;
+        var band = plan.Gap;
+        for (var wy = lo; wy < hi; wy++)
+        {
+            var inside = wy >= plan.Origin && wy < plan.Origin + cells;
+            for (var wx = lo; wx < hi; wx++)
+            {
+                if (inside && wx >= plan.Origin && wx < plan.Origin + cells)
+                {
+                    wx = plan.Origin + cells - 1;
+                    continue;
+                }
+
+                var w = (wy * side) + wx;
+                if ((window.Flags[w] & ScatterWindow.Instance) == 0 || BesideGap(slots, wx - plan.Origin, wy - plan.Origin, cells, band))
+                {
+                    continue;
+                }
+
+                // The cell and its offset on its own Node and face, as that Node's Candidates read them before turning
+                // them into this Node's frame.
+                var key = window.Key[w];
+                var slot = window.Slot[w];
+                var owner = slots.Node[slot];
+                var cx = (int)((long)(key & Mask) - ((long)owner.X * cells));
+                var cy = (int)((long)((key >> 29) & Mask) - ((long)owner.Y * cells));
+                var hash = plan.Seed.At(key).Value;
+                var u = (int)(hash >> 44);
+                var v = (int)((hash >> 24) & 0xFFFFF);
+                var point = GroundPoint(ground.Chunk(slot)!.Points, cells, cx, cy, u, v);
+                output.AddAround(layer, Instance(plan, key, point - origin));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a halo cell, in cells from the Node's first, lies in a side slot within <paramref name="band"/> cells of
+    /// an empty diagonal slot: past a cube corner.
+    /// </summary>
+    private static bool BesideGap(ScatterSlots slots, int cx, int cy, int cells, int band)
+    {
+        var sx = Side(cx, cells);
+        var sy = Side(cy, cells);
+        if ((sx == 0) == (sy == 0))
+        {
+            return false;
+        }
+
+        // A side slot touches two diagonals: towards the low and the high end of its other axis.
+        var along = sx == 0 ? cx : cy;
+        for (var end = -1; end <= 1; end += 2)
+        {
+            var dx = sx != 0 ? sx : end;
+            var dy = sy != 0 ? sy : end;
+            if (!slots.Present[((dy + 1) * 3) + dx + 1] && (end < 0 ? along < band : along >= cells - band))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The ground point under cell <c>(cx, cy)</c>'s offset <c>(u, v)</c>, on the triangle the renderer draws:
+    /// every quad's diagonal runs from (i, j) to (i + 1, j + 1).</summary>
+    private static double3 GroundPoint(ReadOnlySpan<double3> points, int cells, int cx, int cy, int u, int v)
+    {
+        var fx = (cx + (u * (1.0 / One))) * SurfaceChunk.Quads / cells;
+        var fy = (cy + (v * (1.0 / One))) * SurfaceChunk.Quads / cells;
+        var i = Math.Min((int)fx, SurfaceChunk.Quads - 1);
+        var j = Math.Min((int)fy, SurfaceChunk.Quads - 1);
+        var tx = fx - i;
+        var ty = fy - j;
+        var p00 = points[SurfaceChunk.IndexOf(i, j)];
+        var p11 = points[SurfaceChunk.IndexOf(i + 1, j + 1)];
+        return tx >= ty
+            ? p00 + ((points[SurfaceChunk.IndexOf(i + 1, j)] - p00) * tx) + ((p11 - points[SurfaceChunk.IndexOf(i + 1, j)]) * ty)
+            : p00 + ((p11 - points[SurfaceChunk.IndexOf(i, j + 1)]) * tx) + ((points[SurfaceChunk.IndexOf(i, j + 1)] - p00) * ty);
+    }
+
+    /// <summary>An instance at <paramref name="offset"/> from its chunk's origin, with the attributes its cell's key picks.</summary>
+    private static ScatterInstance Instance(LayerPlan plan, ulong key, double3 offset)
+    {
+        var attributes = new Seed(plan.Seed.At(key).Value).At(0).Value;
+        var variant = plan.Variant((int)(attributes >> 48));
+        var turn = (int)((attributes >> 38) & 0x3FF);
+        var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
+        return new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale);
     }
 
     /// <summary>Which third of the 3 × 3 Nodes a cell coordinate falls in: −1, 0 or 1.</summary>
@@ -667,6 +788,10 @@ public sealed class SurfaceScatter
 
         /// <summary>Cells along each side of a cube corner's square where only the owning face keeps candidates.</summary>
         public int Corner { get; }
+
+        /// <summary>Cells from the face edge a cube corner hides from a Node's window within which a halo cell's
+        /// spacing or clearance may be decided without its neighbours across that edge.</summary>
+        public int Gap { get; init; }
 
         public float MinAltitude { get; }
 

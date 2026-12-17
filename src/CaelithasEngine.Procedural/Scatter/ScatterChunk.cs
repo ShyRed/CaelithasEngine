@@ -18,6 +18,9 @@ public sealed class ScatterChunk
     private ulong[] _keys;
     private readonly int[] _start;
     private readonly int[] _count;
+    private readonly ScatterInstance[] _around;
+    private readonly int[] _aroundStart;
+    private readonly int[] _aroundCount;
 
     /// <summary>Creates the buffer for <paramref name="scatter"/>'s Nodes.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="scatter"/> is null.</exception>
@@ -39,6 +42,24 @@ public sealed class ScatterChunk
         _instances = new ScatterInstance[capacity];
         _keys = new ulong[capacity];
         Slots = new ScatterSlots(layers.Length);
+
+        // Around the Node: every cell of a CPU layer's halo, when the Scatter has a margin.
+        _aroundStart = new int[layers.Length];
+        _aroundCount = new int[layers.Length];
+        var around = 0;
+        for (var i = 0; i < scatter.CpuLayers && scatter.Margin > 0; i++)
+        {
+            _aroundStart[i] = around;
+            var band = layers[i].Cells + (2 * layers[i].Halo);
+            around += (band * band) - (layers[i].Cells * layers[i].Cells);
+        }
+
+        for (var i = scatter.CpuLayers; i < layers.Length; i++)
+        {
+            _aroundStart[i] = around;
+        }
+
+        _around = new ScatterInstance[around];
     }
 
     /// <summary>The Scatter this buffer is sized for.</summary>
@@ -73,6 +94,20 @@ public sealed class ScatterChunk
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)_start.Length, nameof(layer));
         return _instances.AsSpan(_start[layer], _count[layer]);
+    }
+
+    /// <summary>
+    /// The instances of one CPU layer on the Nodes around this one, every one within the Scatter's
+    /// <see cref="SurfaceScatter.Margin"/> of the Node's edges, in no set order: each as its own Node places it, but
+    /// from this chunk's <see cref="Origin"/>. Within about the margin and a clearance of a cube corner some may be
+    /// missing, since the Node cannot see past the corner; none is ever extra. Empty for a GPU layer and when the margin
+    /// is 0.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
+    public ReadOnlySpan<ScatterInstance> Around(int layer)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)_aroundStart.Length, nameof(layer));
+        return _around.AsSpan(_aroundStart[layer], _aroundCount[layer]);
     }
 
     /// <summary>
@@ -111,6 +146,7 @@ public sealed class ScatterChunk
     {
         _start[layer] = layer == 0 ? 0 : _start[layer - 1] + _count[layer - 1];
         _count[layer] = 0;
+        _aroundCount[layer] = 0;
     }
 
     /// <summary>Adds an instance to the layer begun last.</summary>
@@ -120,6 +156,9 @@ public sealed class ScatterChunk
         _instances[at] = instance;
         _keys[at] = key;
     }
+
+    /// <summary>Adds an instance of a Node around to the layer begun last.</summary>
+    internal void AddAround(int layer, in ScatterInstance instance) => _around[_aroundStart[layer] + _aroundCount[layer]++] = instance;
 }
 
 /// <summary>One layer's candidates in a square of cells around a Node, in the Node's face frame.</summary>

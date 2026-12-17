@@ -15,6 +15,7 @@ internal static class PreviewCatalog
         new BarkPreview(),
         new BushPreview(),
         new GrassPreview(),
+        new GrassFieldPreview(),
         new LeafPreview(),
         new MaterialPreview(),
         new RockPreview(),

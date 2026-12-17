@@ -39,6 +39,18 @@ Spacing caps density at about 1/(π · spacing²): 3 m trees reach 377 a hectare
 
 A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: it keeps its clearance from the CPU layers' instances, and nothing keeps clear of it. `Place` leaves it empty. `Renderer.AddScatter` returns a `GpuScatterLayer` whose `Place(ground, chunk)` takes a Node's CPU result and queues the Node. `scatter.slang` places it straight into the instance pool, and the cull thins it by distance as `RenderingSettings.Scatter` asks ([gpu-culling.md](gpu-culling.md#pass-order)). `SurfaceScatter.PlaceMirror` is its CPU twin with the same cells, priorities and variants, which the parity probe checks across a face edge; positions agree within float rounding. Every device must offer `shaderInt64`. Results: [grass-rendering.md](../research/grass-rendering.md#design-and-results-slice-19).
 
+### Grass Field
+
+`GrassFieldGenerator` turns a `GrassFieldRecipe` into a `SurfaceGrass`, whose `Build(ground, placed, field)` writes one Node's **Grass Field**: 257 × 257 texels on the Surface Chunk's lattice (4 per quad, about 0.3 m on Earth), 8 bytes each: density, height, flowers, flower kind and four kind weights. It reads only Gameplay Output, so it is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) with a Look Revision and property tests ([research](../research/nature-grass-field.md#design-and-results)).
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Neighbours | `SurfaceScatter.WithMargin` places the CPU layers in a halo too; `ScatterChunk.Around` holds them | Crowns and footprints past a Node's edge reach into it; no Node is placed twice |
+| Density | Terrain rule weights × light curve × moisture cover × footprints | Grass where the terrain shows grass; thin under crowns, bare at trunks and rocks |
+| Edges | Edge texels share ground points, crowns, noise points and the hollow's samples with the neighbour; distances are seen from above each instance | Neighbouring fields agree within 2 of 255 (4 for kind weights), except within about 40 m of a cube corner, past which a Node cannot see |
+| Kinds | Up to four, weighed by light and moisture niches | Deussen 1998's wet and dry segregation without a simulation |
+| Flowers | Drifts where a noise passes the rank for `DriftCover` | Ranks measured once at Generate, so cover is the Recipe's share |
+
 ## Detail Levels and Impostors
 The contract every mesh Generator honours:
 
