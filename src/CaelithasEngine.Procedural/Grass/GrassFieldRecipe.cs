@@ -80,8 +80,8 @@ public readonly record struct GrassFieldLayer(float Footprint, float Fade, float
 /// <remarks>
 /// Lengths are in metres. The defaults are the temperate meadow and forest floor of the Reference Set in
 /// <c>docs/research/nature-grass-field.md</c>: four kinds (meadow, wet, dry and woodland grass), density falling with
-/// light from 70 % of daylight to none at 3 %, wet and dry patches about 30 m across, and flower drifts that cover
-/// about 15 % of open meadow. The ground rules match the terrain's: no grass where the ground shows rock, shore, sea or
+/// light from 70 % of daylight to none at 3 %, wet and dry patches about 30 m across, and flower drifts over about 20 %
+/// of open meadow, so flowers cover 5 to 10 % of it. The ground rules match the terrain's: no grass where the ground shows rock, shore, sea or
 /// snow.
 /// </remarks>
 /// <example>
@@ -140,13 +140,13 @@ public readonly record struct GrassFieldRecipe : IRecipe
     public float HeightScale { get; init; } = 8;
 
     /// <summary>The share of open ground inside a flower drift, from 0 to 1.</summary>
-    public float DriftCover { get; init; } = 0.15f;
+    public float DriftCover { get; init; } = 0.2f;
 
     /// <summary>The wavelength in metres of the drifts, about their spacing, from 1.</summary>
     public float DriftScale { get; init; } = 20;
 
     /// <summary>The share of Clumps that are flowers in a drift's middle, from 0 to 1.</summary>
-    public float DriftFlowers { get; init; } = 0.5f;
+    public float DriftFlowers { get; init; } = 0.35f;
 
     /// <summary>The share of Clumps that are flowers outside drifts, from 0 to <see cref="DriftFlowers"/>.</summary>
     public float ScatteredFlowers { get; init; } = 0.01f;
@@ -160,7 +160,7 @@ public readonly record struct GrassFieldRecipe : IRecipe
     [
         new(0.55f) { Light = 1, LightWidth = 0.8f, Moisture = 0.5f, MoistureWidth = 0.45f },
         new(0.75f) { Light = 0.9f, LightWidth = 0.7f, Moisture = 0.9f, MoistureWidth = 0.3f, Weight = 0.9f },
-        new(0.3f) { Light = 1, LightWidth = 0.7f, Moisture = 0.1f, MoistureWidth = 0.3f, Weight = 0.9f },
+        new(0.38f) { Light = 1, LightWidth = 0.7f, Moisture = 0.1f, MoistureWidth = 0.3f, Weight = 0.9f },
         new(0.3f) { Light = 0.15f, LightWidth = 0.35f, Moisture = 0.5f, MoistureWidth = 0.6f },
     ];
 

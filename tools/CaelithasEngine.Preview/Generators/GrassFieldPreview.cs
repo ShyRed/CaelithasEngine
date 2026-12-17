@@ -44,7 +44,7 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
 
     public override int Version => Generator.Version;
 
-    public override string Summary => """one Node's Grass Field from above, among trees, bushes and rocks: {"trees": 0.3, "rocks": 0.15, "driftCover": 0.15, ...}""";
+    public override string Summary => """one Node's Grass Field from above, among trees, bushes and rocks: {"trees": 0.3, "rocks": 0.15, "driftCover": 0.2, ...}""";
 
     private static readonly JsonTypeInfo<GrassFieldFile> File = new GrassFieldFileJson(PreviewJson.RecipeOptions()).GrassFieldFile;
 
@@ -122,7 +122,7 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
             var recipe = new GrassFieldRecipe
             {
                 Seed = Seed.From(seed),
-                Layers = [new(Footprint: 0.5f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+                Layers = [new(Footprint: 0.9f, Fade: 1, Crown: 3.5f, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
             };
             return recipe with
             {
