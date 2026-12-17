@@ -62,7 +62,7 @@ internal sealed class Forest : IDisposable
     {
         get
         {
-            if (_streamer is null || !_streamer.IsSettled || _grass is null || _grass.Drawn < _grass.Nodes)
+            if (_streamer is null || !_streamer.IsSettled || (_grass is not null && _grass.Drawn < _grass.Nodes))
             {
                 return false;
             }
@@ -111,8 +111,8 @@ internal sealed class Forest : IDisposable
             _layers = _renderer.AddScatter(_scatter, _centre, _assets.Variants);
             _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
             _layers.SetSink(ForestRecipe.RockLayer, RockSink);
-            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, _assets.Clumps);
-            _canopy = _renderer.AddCanopy(_centre, _assets.Canopy);
+            _grass = Environment.GetEnvironmentVariable("CAEL_DIAG_NOGRASS") == "1" ? null : _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, _assets.Clumps);
+            _canopy = Environment.GetEnvironmentVariable("CAEL_DIAG_NOCANOPY") == "1" ? null : _renderer.AddCanopy(_centre, _assets.Canopy);
             var far = ScatterReach(_quality.Grass);
             _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, Math.Clamp(Environment.ProcessorCount - 4, 2, 12));
             _streamer.Start(eye);
@@ -148,12 +148,12 @@ internal sealed class Forest : IDisposable
         if (drop.Cpu)
         {
             _layers!.Remove(drop.Node);
-            _canopy!.Remove(drop.Node);
+            _canopy?.Remove(drop.Node);
         }
 
         if (drop.Grass)
         {
-            _grass!.Remove(drop.Node);
+            _grass?.Remove(drop.Node);
         }
     }
 
@@ -162,12 +162,12 @@ internal sealed class Forest : IDisposable
         if (item.Cpu)
         {
             _layers!.Place(item.Chunk);
-            _canopy!.Place(item.Chunk);
+            _canopy?.Place(item.Chunk);
         }
 
         if (item.Grass)
         {
-            _grass!.Place(item.Ground, item.Chunk);
+            _grass?.Place(item.Ground, item.Chunk);
         }
     }
 

@@ -1371,6 +1371,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _instances.Record(frame.Commands, frame.Slot);
         _materials.Record(frame.Commands, frame.Slot);
         Timings.BeginFrame(frame.Commands, frame.Slot);
+        Devices.DiagMarkers.Gpu(Timings.LastFrameMilliseconds);
         _output.Settings = Output;
         var bloomStrength = settings.Bloom && _bloomPass is not null ? post.BloomStrength : 0f;
         if (_bloom is not null)

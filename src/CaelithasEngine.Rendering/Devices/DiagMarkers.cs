@@ -53,6 +53,15 @@ internal static unsafe class DiagMarkers
 
     public static void BeginFrame(long frame) => s_frame = (int)frame;
 
+    private static readonly double[] s_gpu = new double[16];
+    private static double s_gpuMax;
+
+    public static void Gpu(double ms)
+    {
+        s_gpu[s_frame & 15] = ms;
+        s_gpuMax = Math.Max(s_gpuMax, ms);
+    }
+
     public static void Name(int index, string name)
     {
         s_names[index & 255] = name;
@@ -86,6 +95,16 @@ internal static unsafe class DiagMarkers
             }
 
             text.Append("(host frame ").Append(s_frame).Append(") ");
+        }
+
+        text.Append("gpu ms max ").Append(s_gpuMax.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(", last 16:");
+        for (var i = 1; i <= 16; i++)
+        {
+            text.Append(' ').Append(s_gpu[(s_frame - i) & 15].ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        text.Append("; ");
+        {
         }
 
         if (FaultOn && s_device is not null)
@@ -126,6 +145,14 @@ internal static unsafe class DiagMarkers
     }
 
 #pragma warning disable CA1848
-    public static void Log(ILogger logger) => logger.LogCritical("DIAG at device loss: {Dump}", Dump());
+    public static void Log(ILogger logger)
+    {
+        var dump = Dump();
+        logger.LogCritical("DIAG at device loss: {Dump}", dump);
+        if (Environment.GetEnvironmentVariable("CAEL_DIAG_LOG") is { Length: > 0 } path)
+        {
+            File.AppendAllText(path, "DIAG " + dump + Environment.NewLine);
+        }
+    }
 #pragma warning restore CA1848
 }
