@@ -1,17 +1,20 @@
-# Nightly: everything too slow for pull requests (docs/design/ci-pipeline.md, "CI and CD").
+# Nightly: the safety net on main for everything a pull request does not wait for (docs/design/ci-pipeline.md, "CI
+# tiers"). Sundays it is the weekly run, which adds the fuzz job.
 name: Nightly
 
 on:
   schedule:
-    - cron: '17 2 * * *' # 02:17 UTC, off the top of the hour to avoid queue peaks
+    # 02:17 UTC, off the top of the hour to avoid queue peaks. Two crons, so each day has one run and the fuzz job can
+    # tell Sunday's from the others' by github.event.schedule.
+    - cron: '17 2 * * 1-6'
+    - cron: '17 2 * * 0' # weekly: with the fuzz job
   workflow_dispatch:
     inputs:
       fuzz:
         description: >-
-          Run the fuzz job (about 40 minutes). Turn it off to check a branch's Gpu tests, goldens and AOT run in about
-          ten minutes, unless the branch changes a parser. Gpu tests alone: gpu-tests.yml.
+          Also run the fuzz job (about 40 minutes), as Sunday's run does. A branch that changes a parser can ask for it.
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -57,12 +60,10 @@ jobs:
           path: artifacts/TestResults/**
           retention-days: 14
 
-  # GPU tests and Scripted Runs on Mesa lavapipe, sharded across jobs: gpu-tests.yml, which pull requests and a person
-  # capturing goldens also run. Full: with the Slow ones, M3's full-density forest Scripted Run.
+  # GPU tests on Mesa lavapipe, sharded across jobs: gpu-tests.yml, which pull requests and a person capturing goldens
+  # also run. Whole-game walks (LocalGpu) run on real GPUs only (docs/design/ci-pipeline.md, "CI tiers").
   gpu-tests:
     uses: ./.github/workflows/gpu-tests.yml
-    with:
-      full: true
     permissions:
       contents: read
 
@@ -242,10 +243,10 @@ jobs:
           exit $failed
 
   # Parsers of bytes from disk, fuzzed: the Fuzz-trait tests, then AFL++ on SharpFuzz-instrumented Core and Cook for five
-  # minutes per target (tools/CaelithasEngine.Fuzz). Any crash fails the night; its inputs are uploaded to become
-  # regression tests.
+  # minutes per target (tools/CaelithasEngine.Fuzz). Weekly, and on a dispatch that asks for it. Any crash fails the
+  # run; its inputs are uploaded to become regression tests.
   fuzz:
-    if: github.event_name == 'schedule' || inputs.fuzz
+    if: github.event.schedule == '17 2 * * 0' || inputs.fuzz
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
