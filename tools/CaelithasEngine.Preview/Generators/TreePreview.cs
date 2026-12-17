@@ -21,12 +21,15 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
 {
     private static readonly TreeGenerator Generator = new();
     private static readonly JsonTypeInfo<TreeFile> File = new TreeFileJson(PreviewJson.RecipeOptions()).TreeFile;
+    private static readonly MaterialGenerator Atlas = new();
     private static readonly ConcurrentDictionary<UInt128, Lazy<Cutout>> Cutouts = new();
     private const int CutoutSize = 128;
 
     public override string Id => Generator.Id;
 
     public override int Version => Generator.Version;
+
+    public override int LookRevision => Generator.LookRevision;
 
     public override string Summary => """a tree of one of the sample's species: {"species": "broadleaf|conifer|birch", "lowPoly": false}""";
 
@@ -46,7 +49,8 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
 
     private sealed class Recipe(TreeFile file) : PreviewRecipe
     {
-        public override UInt128 Key(ulong seed) => Generator.Key(For(seed));
+        // The cut-out comes from the Material Generator, so its Look Revision is part of the picture's key.
+        public override UInt128 Key(ulong seed) => WithLookRevision(Generator.Key(For(seed)), Atlas.LookRevision);
 
         public override PreviewOutput Generate(ulong seed, GenScratch scratch)
         {
@@ -59,9 +63,9 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
         private static Cutout Leaves(MaterialRecipe leaves)
         {
             var small = leaves with { Size = CutoutSize };
-            return Cutouts.GetOrAdd(new MaterialGenerator().Key(small), _ => new Lazy<Cutout>(() =>
+            return Cutouts.GetOrAdd(Atlas.Key(small), _ => new Lazy<Cutout>(() =>
             {
-                var maps = new MaterialGenerator().Generate(small, new GenContext(new GenScratch(1 << 20)));
+                var maps = Atlas.Generate(small, new GenContext(new GenScratch(1 << 20)));
                 var mask = new bool[CutoutSize * CutoutSize];
                 for (var t = 0; t < mask.Length; t++)
                 {

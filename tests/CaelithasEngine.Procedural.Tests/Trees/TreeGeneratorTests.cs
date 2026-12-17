@@ -17,30 +17,32 @@ public sealed class TreeGeneratorTests
 
     public static TheoryData<string> Species => new(Names);
 
-    // Each stage of each species is pinned: the skeleton with its colliders, every level's mesh, and the wind words.
+    // The skeleton with its colliders is Gameplay Output, pinned on every OS (ADR 0029). Every level's mesh and the wind
+    // words are Visual Output: each must come out the same twice, and the budget, silhouette, wind and root properties
+    // below hold them, with the Preview drift bound on the flora sheets; no hash pins them.
     [Theory]
     [InlineData("broadleaf", "skeleton", "00486eb31d7536928f6c3f351e16123d")]
-    [InlineData("broadleaf", "level0", "37f1d69ac352aaeefb11979e45963794")]
-    [InlineData("broadleaf", "level1", "dec1bed6e05380f2be8ec19dab1ff5da")]
-    [InlineData("broadleaf", "level2", "f644a06e0aff938bb3704583b8a899d8")]
-    [InlineData("broadleaf", "level3", "af681365ed5f26d1c99fbbc9bf5b5613")]
-    [InlineData("broadleaf", "wind", "a0f93d9e7fde5f465f7586c1f5c75cc7")]
+    [InlineData("broadleaf", "level0", null)]
+    [InlineData("broadleaf", "level1", null)]
+    [InlineData("broadleaf", "level2", null)]
+    [InlineData("broadleaf", "level3", null)]
+    [InlineData("broadleaf", "wind", null)]
     [InlineData("conifer", "skeleton", "61fb48e4e4de6193f00805dc4558686b")]
-    [InlineData("conifer", "level0", "eb4bdf6b6fc0d512c529d0e47f3b1fd6")]
-    [InlineData("conifer", "level1", "c17fe00ae863550f463993dbe03f1701")]
-    [InlineData("conifer", "level2", "f5f1bfb7847dfad96d66153068548de7")]
-    [InlineData("conifer", "level3", "cd4b55cf644ccfb8f53c0e80957b049a")]
-    [InlineData("conifer", "wind", "9166e9f7c7ddb850ec417a192076214e")]
+    [InlineData("conifer", "level0", null)]
+    [InlineData("conifer", "level1", null)]
+    [InlineData("conifer", "level2", null)]
+    [InlineData("conifer", "level3", null)]
+    [InlineData("conifer", "wind", null)]
     [InlineData("birch", "skeleton", "69f45c2d023196e94858b91699dcfaec")]
-    [InlineData("birch", "level0", "8323d0e77cc028c34624ac5e85e5f10a")]
-    [InlineData("birch", "level1", "f8a19985e7d2416b7335034543ef0b54")]
-    [InlineData("birch", "level2", "c4c2c3f5afb331d5f85b133228331b3b")]
-    [InlineData("birch", "level3", "2112f628dabf38a1c328c3fded597b12")]
-    [InlineData("birch", "wind", "87de3e834ab92dcd15edcb226fd72b5b")]
-    [InlineData("broadleaf-low-poly", "level1", "6967c7e2f4d67beb65aee97db9995293")]
-    public void Species_FixedSeed_EachStageIsPinned(string species, string stage, string hash)
+    [InlineData("birch", "level0", null)]
+    [InlineData("birch", "level1", null)]
+    [InlineData("birch", "level2", null)]
+    [InlineData("birch", "level3", null)]
+    [InlineData("birch", "wind", null)]
+    [InlineData("broadleaf-low-poly", "level1", null)]
+    public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
-        GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, (tree, golden) =>
+        Action<TreeBundle, GoldenHash> write = (tree, golden) =>
         {
             switch (stage)
             {
@@ -60,18 +62,28 @@ public sealed class TreeGeneratorTests
                     golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
                     break;
             }
-        }, Scratch);
+        };
+
+        if (hash is null)
+        {
+            GoldenTest.CheckPure(new TreeGenerator(), Recipe(species, 7), write, Scratch);
+        }
+        else
+        {
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, write, Scratch);
+        }
     }
 
-    // A bush grows on the tree code: its skeleton, near and far levels and wind words are pinned like a tree's.
+    // A bush grows on the tree code and splits like a tree: its skeleton with its colliders is pinned, and its near and
+    // far levels and wind words are pure and held by the properties below.
     [Theory]
     [InlineData("skeleton", "ff10027187196020706951d2e8798e60")]
-    [InlineData("level0", "6284019d8614dca73d4a51eb47fec6f1")]
-    [InlineData("level1", "16a81c69103eeedb2f69a3f1e87988ff")]
-    [InlineData("wind", "6d987eae6aef7ed513d0f13c57c919c4")]
-    public void Bush_FixedSeed_EachStageIsPinned(string stage, string hash)
+    [InlineData("level0", null)]
+    [InlineData("level1", null)]
+    [InlineData("wind", null)]
+    public void Bush_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string stage, string? hash)
     {
-        GoldenTest.Check(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), version: 1, hash, (bush, golden) =>
+        Action<TreeBundle, GoldenHash> write = (bush, golden) =>
         {
             switch (stage)
             {
@@ -88,7 +100,16 @@ public sealed class TreeGeneratorTests
                     golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
                     break;
             }
-        }, Scratch);
+        };
+
+        if (hash is null)
+        {
+            GoldenTest.CheckPure(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), write, Scratch);
+        }
+        else
+        {
+            GoldenTest.Check(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), version: 1, hash, write, Scratch);
+        }
     }
 
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to

@@ -33,7 +33,7 @@ internal sealed record Options
           preview <generator> --recipe <file> --seeds <a>..<b> --stats
           preview <generator> --recipe <file> --seeds <a>..<b> --sheet <cols>x<rows> --out <file.png>
           preview --check [--lock <file>]    regenerate every locked preview and compare, writing nothing
-          preview --update [--lock <file>]   regenerate every locked preview and rewrite it and the lock
+          preview --update [--lock <file>]   regenerate every locked preview and rewrite what moved and the lock
           preview --list                     list the Generators and their Recipe files
 
         Options:
@@ -44,8 +44,11 @@ internal sealed record Options
           --sheet <c>x<r>    a contact sheet of 256 px cells, at most 6x6; outliers first when the Seeds do not fit
           --threads <n>      Seeds run on n threads (default: one a core); the report is the same for any n
           --lock <file>      with --out: record the output's content hash in <file>; default for --check: preview.lock.json
+          --redraw           with --update: also rewrite pictures that moved without a Version or Look Revision change,
+                             after a change in Preview's own drawing; never a GLB or an all-Gameplay picture
 
-        Hashes cover content: a PNG's pixels and a GLB's bytes, never a compressed file.
+        Hashes cover content: a PNG's pixels and a GLB's bytes, never a compressed file. A picture that moved is held to
+        a FLIP Drift Bound unless its Version or Look Revision moved too.
         Exit codes: 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse.
         """;
 
@@ -73,6 +76,8 @@ internal sealed record Options
 
     public bool Update { get; init; }
 
+    public bool Redraw { get; init; }
+
     public bool List { get; init; }
 
     public bool Help { get; init; }
@@ -99,6 +104,7 @@ internal sealed record Options
                 "--lock" => options with { Lock = Value() },
                 "--check" => options with { Check = true },
                 "--update" => options with { Update = true },
+                "--redraw" => options with { Redraw = true },
                 "--list" => options with { List = true },
                 "-h" or "--help" => options with { Help = true },
                 var flag when flag.StartsWith('-') => throw new ArgumentException($"Unknown argument '{flag}'."),
@@ -125,12 +131,22 @@ internal sealed record Options
                 throw new ArgumentException("--check and --update exclude each other: --check writes nothing, --update rewrites.");
             }
 
+            if (Redraw && !Update)
+            {
+                throw new ArgumentException("--redraw goes with --update only.");
+            }
+
             if (Generator is not null || Recipe is not null || Out is not null || Seed is not null || Seeds is not null || Stats || Sheet is not null)
             {
                 throw new ArgumentException("--check and --update take only --lock: they rerun what the lock file records.");
             }
 
             return;
+        }
+
+        if (Redraw)
+        {
+            throw new ArgumentException("--redraw goes with --update only.");
         }
 
         if (Generator is null || Recipe is null)

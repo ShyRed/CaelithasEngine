@@ -23,6 +23,8 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}""";
 
     private static readonly JsonTypeInfo<MaterialFile> File = new MaterialFileJson(PreviewJson.RecipeOptions()).MaterialFile;

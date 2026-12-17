@@ -69,6 +69,36 @@ public static class GoldenTest
         }
     }
 
+    /// <summary>
+    /// Fails unless <paramref name="generator"/> gives the same output for <paramref name="recipe"/> twice, the second
+    /// time with dirty stack memory. For Visual Output, which stays pure on one machine and build but pins no hash
+    /// (ADR 0029): its invariants are property tests, and its looks are bounded by the Preview drift check.
+    /// </summary>
+    /// <param name="generator">The Generator under test.</param>
+    /// <param name="recipe">A fixed Recipe.</param>
+    /// <param name="write">Adds every part of the output that matters to the hash.</param>
+    /// <param name="scratchBytes">The scratch budget for each run.</param>
+    /// <exception cref="InvalidOperationException">The two runs differ.</exception>
+    public static void CheckPure<TRecipe, TOutput>(
+        Generator<TRecipe, TOutput> generator,
+        in TRecipe recipe,
+        Action<TOutput, GoldenHash> write,
+        int scratchBytes = 16 << 20)
+        where TRecipe : IRecipe
+    {
+        ArgumentNullException.ThrowIfNull(generator);
+        ArgumentNullException.ThrowIfNull(write);
+
+        var scratch = new GenScratch(scratchBytes);
+        var first = Run(generator, recipe, scratch, write);
+        var second = RunOnDirtyStack(generator, recipe, scratch, write);
+        if (first != second)
+        {
+            throw new InvalidOperationException(
+                $"Generator '{generator.Id}' ({generator.GetType().Name}) gave two outputs for one Recipe: {first}, then {second}. It reads something besides its Recipe, such as uninitialised stackalloc memory, a static field, a clock or a random source (ADR 0006).");
+        }
+    }
+
     private static string Run<TRecipe, TOutput>(Generator<TRecipe, TOutput> generator, in TRecipe recipe, GenScratch scratch, Action<TOutput, GoldenHash> write)
         where TRecipe : IRecipe
     {

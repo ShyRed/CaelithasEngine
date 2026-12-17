@@ -14,6 +14,13 @@ public sealed class PreviewCommandTests
         { "fresh", ExitCode.Done },
         { "recipe edited", ExitCode.Stale },
         { "file edited", ExitCode.Stale },
+        { "drawn a pixel apart", ExitCode.Done },
+        { "look changed", ExitCode.Stale },
+        { "look revision moved", ExitCode.Stale },
+        { "look changed, then updated", ExitCode.Stale },
+        { "look changed, then redrawn", ExitCode.Done },
+        { "look changed, file deleted, then updated", ExitCode.Stale },
+        { "mesh file a byte apart", ExitCode.Stale },
         { "over budget", ExitCode.Stale },
         { "unknown flag", ExitCode.BadUsage },
         { "unknown generator", ExitCode.BadUsage },
@@ -25,7 +32,10 @@ public sealed class PreviewCommandTests
     };
 
     // Each scenario records a single output and a sheet in a lock file, changes one thing, then runs the command
-    // whose exit code it names: --check for changes after recording, the command itself for bad commands.
+    // whose exit code it names: --check for changes after recording, the command itself for bad commands. A sheet
+    // recorded a pixel apart, as another machine's float maths might draw it, stays within the FLIP Drift Bound; one
+    // with every pixel greener is a look change without a Look Revision, which --update refuses to lock unless told
+    // that Preview's own drawing changed, not even once the picture is deleted. A GLB has no bound.
     [Theory]
     [MemberData(nameof(Scenarios))]
     public void Run_ReturnsTheDocumentedExitCode(string scenario, int expected)
@@ -42,6 +52,13 @@ public sealed class PreviewCommandTests
             "fresh" => Run("--check", "--lock", lockFile),
             "recipe edited" => Edit(recipe, """{"subdivisions": 2, "roughness": 0.3}""", () => Run("--check", "--lock", lockFile)),
             "file edited" => Copy(folder.Combine("rock.png"), folder.Combine("rocks.png"), () => Run("--check", "--lock", lockFile)),
+            "drawn a pixel apart" => Drift(folder.Combine("rocks.png"), lockFile, image => image.Set(300, 128, Greener(image.Get(300, 128), 2))),
+            "look changed" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12)),
+            "look changed, then updated" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update"),
+            "look changed, then redrawn" => Drift(folder.Combine("rocks.png"), lockFile, image => Repaint(image, 12), "--update", "--redraw"),
+            "look changed, file deleted, then updated" => Deleted(folder.Combine("rocks.png"), lockFile),
+            "mesh file a byte apart" => Mesh(folder.Combine("rock.glb"), recipe, lockFile),
+            "look revision moved" => Edit(lockFile, File.ReadAllText(lockFile).Replace("\"sheet\": \"2x1\"", "\"sheet\": \"2x1\", \"lookRevision\": 3", StringComparison.Ordinal), () => Run("--check", "--lock", lockFile)),
             "over budget" => Edit(recipe, """{"subdivisions": 5}""", () => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("big.glb"))),
             "unknown flag" => Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png"), "--colour"),
             "unknown generator" => Run("oak", "--recipe", recipe, "--seed", "1", "--out", folder.Combine("x.png")),
@@ -98,6 +115,52 @@ public sealed class PreviewCommandTests
         File.WriteAllText(path, content);
         return then();
     }
+
+    // Redraws a checked-in picture with a change and locks the result, as if it had been recorded so: the picture the
+    // Generator draws now then differs from the lock by exactly that change.
+    private static int Drift(string png, string lockFile, Action<RgbaImage> change, params string[] command)
+    {
+        var image = PngFiles.Decode(File.ReadAllBytes(png));
+        var locked = ContentHash.Of(image);
+        change(image);
+        File.WriteAllBytes(png, PngFiles.Encode(image));
+        File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(image), StringComparison.Ordinal));
+        string[] then = command.Length == 0 ? ["--check"] : command;
+        return Run([.. then, "--lock", lockFile]);
+    }
+
+    // A look change --update refused, then the picture deleted: with nothing to measure against, --update still refuses.
+    private static int Deleted(string png, string lockFile)
+    {
+        Drift(png, lockFile, image => Repaint(image, 12));
+        File.Delete(png);
+        return Run("--update", "--lock", lockFile);
+    }
+
+    // Records a GLB, then changes its last byte and locks that, as if another machine had written it.
+    private static int Mesh(string glb, string recipe, string lockFile)
+    {
+        Run("stand-in-rock", "--recipe", recipe, "--seed", "1", "--out", glb, "--lock", lockFile);
+        var bytes = File.ReadAllBytes(glb);
+        var locked = ContentHash.Of(bytes);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(glb, bytes);
+        File.WriteAllText(lockFile, File.ReadAllText(lockFile).Replace(locked, ContentHash.Of(bytes), StringComparison.Ordinal));
+        return Run("--check", "--lock", lockFile);
+    }
+
+    private static void Repaint(RgbaImage image, int green)
+    {
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                image.Set(x, y, Greener(image.Get(x, y), green));
+            }
+        }
+    }
+
+    private static Rgba Greener(Rgba colour, int by) => colour with { G = (byte)Math.Min(colour.G + by, 255) };
 
     private static int Copy(string from, string to, Func<int> then)
     {

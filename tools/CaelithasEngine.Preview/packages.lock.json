@@ -115,6 +115,12 @@
           "Arch": "[3.2.0, )"
         }
       },
+      "caelithasengine.networking": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Universe": "[1.0.0, )"
+        }
+      },
       "caelithasengine.physics": {
         "type": "Project",
         "dependencies": {
@@ -127,6 +133,13 @@
         "dependencies": {
           "Ahwoo.BRUTAL.MeshOptimizer": "[2026.10.2, )",
           "CaelithasEngine.Physics": "[1.0.0, )"
+        }
+      },
+      "caelithasengine.testing": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Networking": "[1.0.0, )",
+          "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )"
         }
       },
       "caelithasengine.universe": {
@@ -279,6 +292,12 @@
         "dependencies": {
           "Microsoft.Extensions.DependencyInjection": "11.0.1"
         }
+      },
+      "Microsoft.Extensions.TimeProvider.Testing": {
+        "type": "CentralTransitive",
+        "requested": "[11.1.0, )",
+        "resolved": "11.1.0",
+        "contentHash": "MkFvvv18k1EvIai6dwQp3n6QblZL5CI1awwbADbB5qqni6uUxyi+xgodfw4MgGfFDkOQzgZbvMYpZ2Q1Wz5IqQ=="
       }
     },
     "net11.0/linux-x64": {

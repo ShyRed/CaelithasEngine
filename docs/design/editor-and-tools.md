@@ -114,7 +114,7 @@ dotnet run -c Release --project tools/CaelithasEngine.Bench -- --compare main   
 
 ### `tools/CaelithasEngine.Preview`
 
-Headless Recipe → PNG, GLB, Contact Sheets and statistics over Seed ranges; an acceptance check for **Generators**. `--check` compares `preview.lock.json`'s content hashes. Exit codes: 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse. Details in [procedural.md](procedural.md#preview-tool).
+Headless Recipe → PNG, GLB, Contact Sheets and statistics over Seed ranges; an acceptance check for **Generators**. `--check` compares `preview.lock.json`'s content hashes, and a picture that moved by FLIP within the Drift Bound. Exit codes: 0 done, 1 stale or over budget, 2 bad usage, 3 failure, 4 a Recipe that does not parse. Details in [generator-contract.md](generator-contract.md#preview-tool).
 
 ### Capture and crashes
 
@@ -157,7 +157,7 @@ The Editor's own tests: panels build headless against fakes; the trimmed build c
 - Which console command syntax do both humans and agents find easiest?
 - Can "Copy as C#" be generated from Recipe metadata without reflection?
 - Should clients ever get write access, or only inspection?
-- ~~Which screenshot comparison threshold avoids false failures across GPUs?~~ None: goldens per renderer, and CI compares lavapipe with lavapipe only ([testing-and-ci.md](testing-and-ci.md#screenshot-goldens)). FLIP stays a local, advisory cross-GPU check.
+- ~~Which screenshot comparison threshold avoids false failures across GPUs?~~ None: goldens per renderer, and CI compares lavapipe with lavapipe only ([testing-and-ci.md](testing-and-ci.md#screenshot-goldens)). For screenshots FLIP stays a local, advisory cross-GPU check; it bounds only Preview drift.
 - Should a watchdog end a run whose Frame hangs, past `--timeout`?
 
 ## Sources

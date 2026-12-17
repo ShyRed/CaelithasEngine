@@ -26,6 +26,8 @@ internal sealed class LeafPreview : PreviewGenerator<LeafFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """leaf maps as upper face, lower face, light through and normal: {"species": "broadleaf|birch|lobed|needle", "size": 512, "cells": 1}""";
 
     protected override JsonTypeInfo<LeafFile> FileType => File;

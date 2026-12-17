@@ -121,7 +121,7 @@ As [material-generators.md](../research/material-generators.md) recommends:
   - exit codes 0 done, 1 stale or over budget, 2 bad usage, 3 failure (as Bench), 4 a Recipe that does not parse.
 - The internal `Png` writer moves from `Rendering` to `Core`, because Preview is headless and may not reference `Rendering`.
 - Starts with the Generators that exist (terrain heights, the Atmosphere tables, noise) and slice 5's materials; later Generator slices register theirs.
-- [procedural.md](../design/procedural.md#preview-tool) and [editor-and-tools.md](../design/editor-and-tools.md) gain the exit codes, the lock file and sheets.
+- [generator-contract.md](../design/generator-contract.md#preview-tool) and [editor-and-tools.md](../design/editor-and-tools.md) gain the exit codes, the lock file and sheets.
 - Measured:
   - a golden turntable pixel hash for a fixed Recipe on both OSes;
   - an exported GLB passes our own glTF reader (round trip), and Khronos `gltf_validator` in the nightly (Apache-2.0, CI only);

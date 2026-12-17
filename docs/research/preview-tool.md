@@ -2,7 +2,7 @@
 
 Date: 2026-12-14 (section 7 added for slice 6). Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
 
-Scope: the headless `tools/CaelithasEngine.Preview` for **Generators** ([procedural.md](../design/procedural.md), "Preview tool"; [editor-and-tools.md](../design/editor-and-tools.md)). Questions: CLI shape of comparable tools, a GPU-free turntable, contact sheets, a minimal glTF writer, statistics over **Seed** ranges, `--check`, report schema, tests. glTF layout and validator codes are settled in [gltf-import.md](gltf-import.md); PNG and goldens in [screenshots.md](screenshots.md). Not repeated here.
+Scope: the headless `tools/CaelithasEngine.Preview` for **Generators** ([generator-contract.md](../design/generator-contract.md), "Preview tool", once in procedural.md; [editor-and-tools.md](../design/editor-and-tools.md)). Questions: CLI shape of comparable tools, a GPU-free turntable, contact sheets, a minimal glTF writer, statistics over **Seed** ranges, `--check`, report schema, tests. glTF layout and validator codes are settled in [gltf-import.md](gltf-import.md); PNG and goldens in [screenshots.md](screenshots.md). Not repeated here.
 
 ## 1. Comparable tools
 

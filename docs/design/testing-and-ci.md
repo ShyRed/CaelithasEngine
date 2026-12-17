@@ -25,7 +25,7 @@ A small, fast suite that tests behaviour gives more confidence than a large one 
 | --- | --- | --- |
 | **Behaviour test** | What a package promises: "a Zone rebases without moving bodies", "Interest drops an entity past view distance plus margin" | `tests/<Package>.Tests/<Area>/` |
 | **Property test** (CsCheck) | Laws that hold for all inputs: frame conversions round-trip, serialisers round-trip, Rails positions are continuous in time | Same, `…Properties.cs` |
-| **Golden test** | Generator output hashes for fixed Recipes ([ADR 0006](../adr/0006-pure-deterministic-generators.md)). [Verify](https://github.com/VerifyTests/Verify) snapshots only where a human must read the diff, such as a generated shader header | Same |
+| **Golden test** | Hashes of a Generator's Gameplay Output for fixed Recipes ([ADR 0006](../adr/0006-pure-deterministic-generators.md), [0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Visual Output gets `GoldenTest.CheckPure`, its property tests and Preview's FLIP Drift Bound instead ([generator-contract.md](generator-contract.md#checking-generator-output)). [Verify](https://github.com/VerifyTests/Verify) snapshots only where a human must read the diff, such as a generated shader header | Same |
 | **Contract test** | Every fake we ship (loopback Transport, headless window, fake clock, null audio backend) passes the same suite as the real adapter, so fakes can't drift | `tests/<Package>.Tests/Contracts/` |
 | **Allocation test** | "Zero bytes per frame, tick, entity, packet" for hot paths | Serial collection, small |
 | **Scenario test** | Deterministic multi-tick simulations: a Session with bots on loopback, a Vehicle replayed against the Authority with lag | `Slow` if over 1 s |

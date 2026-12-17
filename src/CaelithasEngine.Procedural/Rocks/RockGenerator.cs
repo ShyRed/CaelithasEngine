@@ -162,7 +162,8 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         raw.Normals();
         context.ThrowIfCancelled();
 
-        // Level 0, on the surface; then the collider and mass from it.
+        // Level 0, on the surface; then the collider and mass from it. They are Gameplay Output, so this path (the field,
+        // Reduce, Surface) stays exact and is never marked [VisualOutput]: CE0003 does not follow calls (ADR 0029).
         var size = 2 * (float)field.Largest;
         var level0 = MeshDraft.Take(scratch, Math.Max(positions.Length, flat * budgets.Of(0)), 3 * Math.Min(budgets.Of(0), raw.Triangles));
         var errors = (stackalloc float[MeshBundle.LevelCount]);
