@@ -206,6 +206,10 @@ _Avoid_: cluster (alone: that is a Meshlet or an Instance Group), leaf clump (a 
 What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump.
 _Avoid_: tuft, patch, grass instance (alone)
 
+**Grass Field**:
+Per Surface Chunk, where grass grows and how: density, height, the weights of up to four kinds of grass, and flower drifts, in texels on the chunk's lattice. It is built from Gameplay Output alone (the ground, and the CPU Scatter's trunks, rocks and crowns), never from a View, and it is Visual Output: nothing in the simulation reads it. `SurfaceGrass.Build` writes it.
+_Avoid_: grass map, density map (alone), splat map, grass mask
+
 **Wind Word**:
 Four unorm8 bytes of wind data per vertex of a tree, bush or grass Clump, in vertex colour: branch lever (0 on the trunk and its Surface Roots, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
 _Avoid_: wind weights (alone), vertex colour (for this data), pivot data
