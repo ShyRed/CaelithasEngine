@@ -1,6 +1,6 @@
-# Nature foundation sessions: determinism, leaves and grass
+# Nature foundation sessions: determinism and leaves
 
-Status: **accepted**, none started · Session briefs N3a to N6c, the first half of the content lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, none started · Session briefs N3a to N5d, the start of the content lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
 
 ## N3. The determinism boundary
 
@@ -78,35 +78,3 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 - **Tests:** the sample's existing forest tests; nothing new unless a behaviour changes.
 - **Goldens:** the scene goldens, with the art.
 - **Depends on:** N5b, N5c, N2b, N4a · **GPU:** C, plus one measuring run · **Effort:** 2 days.
-
-## N6. Grass system
-
-### N6a. Grass Field
-
-- **Goal:** a Grass Field per Surface Chunk: density, height, species weights and flower drifts from the terrain layers, the CPU Scatter's trees and clearances, and the crowns' shade. It is built only from Gameplay Output, never from a View, so it is Gameplay Output itself (pending D1): exact hashes, `DetMath`, and M7's concealment can read it.
-- **Scope:** `Procedural` (a new `Grass/GrassField.cs`, `Scatter/ScatterChunk.cs`). Docs: `procedural-content.md`, `GLOSSARY.md` (Grass Field).
-- **Research first:** Deussen et al. 1998 (self-thinning, wet and dry ground); flowers in drifts; Ghost of Tsushima's field inputs.
-- **Done when:** the field thins under crowns and is zero under trunks and rocks; its cost per Surface Chunk on a Generation thread is recorded.
-- **Tests:** a golden hash on Windows and Linux; a property that density falls with shade.
-- **Goldens:** none.
-- **Depends on:** N3a · **GPU:** – · **Effort:** 3 days.
-
-### N6b. Blades
-
-- **Goal:** per-tile compute generation from the Grass Field into a counted indirect draw: Bézier blades of 15 or 7 vertices; Voronoi Clumps owning colour and facing; per-species width profile, tip curl and twist; N5a's venation and translucency maps; half the count at twice the width per distance doubling; travelling gusts from a scrolling texture; motion vectors from the first day.
-- **Scope:** `Views/GpuScatter.cs`, `scatter.slang`, a new `grass.slang`, `wind.slang`, `Procedural/Grass/GrassGenerator.cs`. Docs: `foliage.md`, `procedural-content.md`.
-- **Research first:** Ghost of Tsushima's blades (shape, normals, specular anti-aliasing from the Clump normal); [grass-rendering.md](../research/grass-rendering.md) and [visual-foundation-content.md](../research/visual-foundation-content.md#1-grass).
-- **Done when:** near density is several hundred blades/m², measured; grass fits its N4a share at High 67%; the walk stays allocation-free.
-- **Tests:** blade placement for one tile against a CPU twin on lavapipe (a diagnostic, not a gate); the nightly's counts.
-- **Goldens:** `scatter-grass` (fixture); scene goldens.
-- **Approval:** Meadow sheet and capture.
-- **Depends on:** N6a, N5a, N2b, N4a · **GPU:** M · **Effort:** 4 days.
-
-### N6c. Flowers, debris and the hand-over
-
-- **Goal:** flower kinds whose heads come from N5a (petals are leaves with another contour), grouped in drifts; debris kinds; root darkening; grass-coloured ground under and past the blades, so the hand-over is invisible.
-- **Scope:** `Procedural/Grass`, `terrain.slang`, the sample's forest Recipe. Docs: `terrain-materials.md`, `foliage.md`.
-- **Done when:** the hand-over is invisible from the Meadow and Edge stops; the grass total stays within its share.
-- **Goldens:** scene goldens; `terrain-*` if the ground colour term reaches them.
-- **Approval:** Meadow and Edge sheets and a capture of the walk.
-- **Depends on:** N6b · **GPU:** M · **Effort:** 3 days.

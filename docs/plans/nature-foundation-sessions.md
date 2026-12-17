@@ -1,6 +1,6 @@
 # Nature foundation: how each session runs
 
-Status: **accepted**, runs before M4 · The working rules for every session of the [nature foundation](nature-foundation.md) phase. The session briefs: [rendering core](nature-foundation-sessions-core.md) (N1, N2, N4), [determinism, leaves and grass](nature-foundation-sessions-content.md) (N3, N5, N6), and [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md) (N7 to N11). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
+Status: **accepted**, runs before M4 · The working rules for every session of the [nature foundation](nature-foundation.md) phase. The session briefs: [rendering core](nature-foundation-sessions-core.md) (N1, N2, N4), [determinism and leaves](nature-foundation-sessions-content.md) (N3, N5), [grass](nature-foundation-sessions-grass.md) (N6), and [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md) (N7 to N11). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
 
 ## The loop
 
@@ -19,7 +19,7 @@ Each slice marks its own row done in the plan's table and writes its measured re
 
 M3's lessons. A brief repeats one only where it bites hardest.
 
-- **One GPU.** Before any GPU benchmark, check that no other Bench, game or `--measure` window is open, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Slices marked **M** (measurement-heavy) never run at the same time as each other. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
+- **One GPU.** Before any GPU benchmark, check that no other Bench, game or `--measure` window is open, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Slices marked **M** (measurement-heavy) never run at the same time as each other, and runs on the integrated GPU count as M: it shares the CPU, so nothing heavy runs beside them. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
 - **Goldens:** capture through CI, never locally:
   - `gh workflow run gpu-tests.yml --ref <branch> -f classes="<Classes>" -f capture=true`;
   - `gh run download <run> -n goldens -D .`;
@@ -59,7 +59,7 @@ Until N4b fixes them as named poses in the measuring run, a session reaches them
 - **Sheet:** one PNG per stop, before on the left, after on the right, at 1920 × 1080 each, same Seed, same time of day, same exposure. A Close-stop sheet adds the CC0 reference beside them when the slice has one. Labels name the slice, the branch's commit and the settings.
 - **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops.
 - **Contact Sheets** from Preview for Generator slices, across at least eight Seeds.
-- **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores, and shown to the maintainer by the session. Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date. The maintainer may attach the sheet to the pull request.
+- **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores. The session shows it, then sends it to the maintainer through the orchestrator (D4). Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date.
 - **Outcomes:** approve, approve with a follow-up (filed as a row in the plan), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
 
 N4b's three scene goldens are approved the same way, from CI's `goldens` artefact, and later look slices update them in the same pull request as the art.
@@ -77,23 +77,24 @@ N4b's three scene goldens are approved the same way, from CI's `goldens` artefac
 - **Answers:** how much of the gap supersampling closes (renderer) and how much remains (content), and the statistics that N5's Recipes name.
 - **Depends on:** nothing.
 
-### N0b. Spike: mid-range calibration (1 to 2 days, M for its local part)
+### N0b. Spike: low-spec and mid-range calibration (1 to 2 days, M)
 
-- **Question:** what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass. It replaces the 5.0 ratio in the budget.
-- **What:** slice 23's 60 s walk, unchanged, with `--measure`, at native 1080p, High, MSAA off.
-  - **Real card first:** an RTX 3060 (12 GB) or RX 6600 XT class card, borrowed or rented by the hour. Cloud desktops with consumer cards (Linux, Vulkan) suffice if they run the game in a window or offscreen. Three runs, the median per pass.
-  - **Fallback if no card is at hand:** the 5090 with locked core and memory clocks (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`) scaled to a 3060's compute and bandwidth, plus the same walk at 4K to show how far 1080p under-occupies the 5090. This gives a bound, not a measurement, and the results say so.
-- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): per-pass factors, the card, driver and OS, or the fallback's bounds.
-- **Who:** the maintainer decides whether a real card is available (decision D3 in the plan). The local fallback runs between M slices.
+- **Question:** what the walk costs on a low-spec GPU, and what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass. No 3060-class card is at hand (D3), so the plan uses two points:
+  - **An AMD integrated GPU (RDNA): a real measurement.** It is the low-spec reference and the first cross-vendor check: an AMD driver, RDNA, and validation layers on hardware we have never tested.
+  - **The 5090 with locked core and memory clocks** (`nvidia-smi --lock-gpu-clocks`, `--lock-memory-clocks`), scaled to a 3060's compute and bandwidth, plus the walk at 4K to show how far 1080p under-occupies it. This is **an estimate** of the 3060 class, and every number taken from it says so.
+- **What:** slice 23's 60 s walk with `--measure`, unchanged, at native 1080p, High, MSAA off, on both points, then at Low on the iGPU at 720p and 1080p output. Three runs each, the median per pass. Also one pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
+- **Picking the iGPU:** `DeviceChoice` prefers a discrete device unless `RenderingSettings.Device` names part of another's name. The spike checks that the sample's runs can set it from the command line, and adds an option if not. The device name is read at run time; docs name only "an AMD integrated GPU (RDNA)" and its compute-unit count, never the machine. It also checks the iGPU can present to the window; if not, it measures offscreen.
+- **Caveats, written beside every iGPU number:** the iGPU shares system memory, its bandwidth and the CPU's power limit, so main-thread and Generation work slow it. It measures with the CPU otherwise idle: no build, tests or other session's heavy job, and it takes the GPU queue like any M slice.
+- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): the iGPU's per-pass numbers and class, the locked-clock factors marked as estimates, and a proposed **Low target** for the iGPU ([the exit criterion](nature-foundation.md#exit-criterion)) that N4a fixes with the maintainer.
+- **Depends on:** nothing. It runs between M slices, before N1a measures.
 
 ## ADR 0029's acceptance step
 
-The decision gate **D1**, before N3a starts and while N1a runs:
+The decision gate **D1**, before N3a starts. The maintainer leans towards accepting it, with one requirement now in the ADR: grass bends and is pushed down where characters and Vehicles press on it.
 
-1. The orchestrator sends the maintainer [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md), its research ([visual-foundation-determinism.md](../research/visual-foundation-determinism.md)) and N3a to N3c's briefs.
-2. The maintainer answers four questions:
-   - accept, amend or reject the boundary;
-   - whether the Grass Field is Gameplay Output (the plan says yes, so M7's concealment can read it);
-   - the starting FLIP bounds: mean 0.02 and 99th percentile 0.3, retuned on the first ten art changes;
-   - whether `preview.lock.json` keeps a hash and stores the Contact Sheet images as committed PNGs, as today, or keeps only hashes and FLIP thresholds.
-3. **Accept:** N3a's pull request sets the ADR's status to `accepted`, in the same change as its code. **Amend:** a docs session edits the ADR first. **Reject:** N3 is dropped, and N5 to N8 run under ADR 0006, paying a Version bump and hash round trip per art change. N4b then pins its scene goldens by lavapipe hash.
+- **Grass is Visual Output,** the Grass Field included. Bending and trampling come from an interaction field (N6d) that is Visual Output and reads Gameplay Output: the replicated positions and contacts of characters and Vehicles. If gameplay ever reads grass state, such as cover or tracks, that coarse state becomes Gameplay Output, and the drawn blades stay visual.
+- **FLIP bounds** start at a mean of 0.02 and a 99th percentile of 0.3, tuned in N3b.
+- **`preview.lock.json`** keeps the Contact Sheet images.
+- **The `CE0003` opt-out attribute** is named in N3a.
+
+The orchestrator confirms the final acceptance with the maintainer. N3a's pull request then sets the ADR's status to `accepted`, in the same change as its code. Were it rejected, N3 drops, N5 to N8 run under ADR 0006 and pay a Version bump and hash round trip per art change, and N4b pins its scene goldens by lavapipe hash.

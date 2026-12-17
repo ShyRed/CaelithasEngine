@@ -1,6 +1,6 @@
 # Nature foundation: the phase between M3 and M4
 
-Status: **accepted**, runs in full before M4; no session started; [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) awaits the maintainer (D1) · The executable plan of the phase in the [roadmap](../design/roadmap.md). Research: [visual-foundation.md](../research/visual-foundation.md) and its parts ([index](../research/index-nature-foundation.md)).
+Status: **accepted**, runs in full before M4; no session started; [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) awaits the maintainer's final acceptance (D1) · The executable plan of the phase in the [roadmap](../design/roadmap.md). Research: [visual-foundation.md](../research/visual-foundation.md) and its parts ([index](../research/index-nature-foundation.md)).
 
 ## Why
 
@@ -16,24 +16,30 @@ The engine's focus stays on generated content: every look slice improves the Gen
 The scripted walk from the meadow into the forest, Photoreal, **High at a 67% Render Scale to 1080p output**, meets both halves of one pair ([visual-foundation-budget.md](../research/visual-foundation-budget.md)):
 
 - **Look:** a dense meadow with flowers to 100 m and its colour continuing to the horizon; full crowns of generated leaves with venation, margins, translucency and twig structure, and branching that reads as the species; distant forest as continuous canopy; contact shadows; cumulus clouds; no visible aliasing or shimmer in motion. Three scene goldens at the walk's camera stops are approved by the maintainer.
-- **Cost:** a GPU Frame of at most 2.3 ms p95 on the RTX 5090, as a tripwire. On a 3060-class GPU, the calibration run meets the World share of 11.5 ms.
+- **Cost:** a GPU Frame of at most 2.3 ms p95 on the RTX 5090, as a tripwire. The World share of 11.5 ms on a 3060-class GPU is checked by **an estimate**: the 5090 with locked clocks (N0b), since no such card is at hand.
+
+A second pair holds the low end, on **an AMD integrated GPU (RDNA)**, a real measurement and a second vendor:
+
+- **Look:** Low's target from the budget research: grass to 40 m then ground colour, early Impostors, 2 cascades, no GTAO, a flat cloud layer. It reads as a meadow and a forest, not a photo.
+- **Cost:** the Low preset, 50% Render Scale, holds 30 fps (33.3 ms p95) at 720p output. N0b checks this against the iGPU's measured class, and N4a fixes the final figure with the maintainer. Its numbers carry the iGPU's caveats: shared memory, CPU and power limits.
 
 ## Sessions
 
-One session is one slice and one pull request, run as M3 was: research first, an Opus review, merge on green CI, and the maintainer's approval for anything a player sees. How: [nature-foundation-sessions.md](nature-foundation-sessions.md). Briefs: [rendering core](nature-foundation-sessions-core.md), [determinism, leaves and grass](nature-foundation-sessions-content.md), [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md). What each N builds: [nature-foundation-slices.md](nature-foundation-slices.md). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
+One session is one slice and one pull request, run as M3 was: research first, an Opus review, merge on green CI, and the maintainer's approval for anything a player sees. How: [nature-foundation-sessions.md](nature-foundation-sessions.md). Briefs: [rendering core](nature-foundation-sessions-core.md), [determinism and leaves](nature-foundation-sessions-content.md), [grass](nature-foundation-sessions-grass.md), [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md). What each N builds: [nature-foundation-slices.md](nature-foundation-slices.md). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
 
-**GPU:** M measures on the local GPU, and no two M sessions run at once; C takes the GPU briefly for captures, between M runs; – needs none. Effort is in nominal working days.
+**GPU:** M measures on the local GPU or the integrated GPU, and no two M sessions run at once; C takes the GPU briefly for captures, between M runs; – needs none. Effort is in nominal working days.
 
 | # | Session | Lane | Days | Depends on | GPU |
 | --- | --- | --- | --- | --- | --- |
 | N0a | Spike: leaf and bark comparison sheet | Spike | 1 | – | C |
-| N0b | Spike: mid-range calibration | Spike | 1–2 | D3 | M (fallback) |
+| N0b | Spike: integrated GPU and locked-clock calibration | Spike | 1–2 | – | M |
 | N1a | Depth pre-pass with `EQUAL` shading | Core | 3–4 | – | M |
 | N1b | GTAO on the pre-pass | Core | 2–3 | N1a | C |
 | N1c | Motion vectors | Core | 3 | N1a | – |
 | N2a | TAA: jitter, history, resolve | Core | 4 | N1b, N1c | M |
 | N2b | Temporal dither, fades and GTAO | Core | 2–3 | N2a | C |
 | N2c | Render Scale and the upscaler seam | Core | 3–4 | N2b | M |
+| N2d | FSR 3.1 as an upscaler plug-in | Core | 4–5 | N2c | M |
 | N3a | Look Revision and the output split | Content | 2–3 | D1 | – |
 | N3b | Test migration and FLIP drift checks | Content | 3–4 | N3a | – |
 | N3c | Renderer goldens on fixture content | Content | 2 | N3b | – |
@@ -46,6 +52,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N6a | Grass Field | Content | 3 | N3a | – |
 | N6b | Blades | Content | 4 | N6a, N5a, N2b, N4a | M |
 | N6c | Flowers, debris and the hand-over | Content | 3 | N6b | M |
+| N6d | Grass that bends and is trampled | Content | 3 | N6b | C |
 | N7a | Self-organising growth | Content | 4 | N3a | – |
 | N7b | Species architecture and light context | Content | 4 | N7a | – |
 | N7c | The sample's forest by context | Content | 2 | N7b, N5d | C |
@@ -59,41 +66,42 @@ One session is one slice and one pull request, run as M3 was: research first, an
 
 ## Lanes and the critical path
 
-- **Rendering core:** N1a → N1b and N1c side by side → N2a → N2b → N2c → N4a → N4b, then N9 and N10.
-- **Content:** D1 → N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed. N8b needs only N4a.
-- **N1a and N3a start together,** as soon as the maintainer answers D1.
+- **Rendering core:** N1a → N1b and N1c side by side → N2a → N2b → N2c → N4a → N4b, then N2d, N9 and N10.
+- **Content:** D1 → N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed, with N6d after N6b. N8b needs only N4a.
+- **N1a and N3a start together,** once the maintainer confirms D1.
 
-The local GPU is the bottleneck. After N4a every look slice that measures joins one **GPU queue**, and that queue is the critical path: N4a → N6b → N9b → N6c → N9a → N8a → N10a → N10b → N11. The orchestrator may swap neighbours in the queue when one is not ready; no two M sessions run at once. The content Generators (N3, N5, N6a, N7) need no GPU and run beside it.
+The local GPU is the bottleneck. After N4a every look slice that measures joins one **GPU queue**, and that queue is the critical path: N4a → N2d → N6b → N9b → N6c → N9a → N8a → N10a → N10b → N11. N2d follows N4a so that N4a's preset table and the content slices are not held up by the plug-in. The orchestrator may swap neighbours in the queue when one is not ready; no two M sessions run at once. The content Generators (N3, N5, N6a, N7) need no GPU and run beside it.
 
 ## Start order
 
-1. **Now:** N0a and N1a; N0b's real-card run if D3 allows (its local fallback runs on N1a's research day, before N1a measures); ask D1 to D5.
+1. **Now:** N0a and N1a; N0b, whose runs take the GPU on N1a's research day, before N1a measures.
 2. **After D1:** N3a. **After N1a:** N1b and N1c together.
 3. **After N3a:** N3b, N5a, N5c, N6a and N7a together (all –). **After N1b and N1c:** N2a.
 4. **Then:** N3c, N5b and N7b as their parents merge; N2b, then N2c.
-5. **After N2c:** N4a, then N4b, N5d and N8b, then the GPU queue. N7c follows N5d.
+5. **After N2c:** N4a, then N4b, N5d and N8b, then the GPU queue. N7c follows N5d, N6d follows N6b.
 
-The orchestrator runs at most four sessions at once (D2), only one of them M.
+The orchestrator runs at most four sessions at once (D2), only one of them M. Runs on the integrated GPU are M too: it shares the CPU, so no build, test or other heavy job runs beside them.
 
 **Shared files, merged one at a time:**
 
 - `mesh.slang` and `shading.slang`: N1a, N1c, N2b, N9b, N10b, in that order.
 - `terrain.slang`: N1a, N1c, N6c, N8a, N8b, N10b.
 - `gtao.slang` and `AmbientOcclusion.cs`: N1b, N2b, N2c.
-- `wind.slang`: N1c, N6b. `cull.slang`: N9a.
+- `wind.slang`: N1c, N6b. `grass.slang`: N6b, N6c, N6d. `cull.slang`: N9a.
+- `Views/TemporalAa.cs`: N2a, N2b, N2c, N2d.
 - `Procedural/Trees` and `TreeRecipe.cs`: N5b, N7a, N7b, N9a; N5b and N7a never together.
 - `RenderingFeature.cs` (settings, Quality): N2a, N2c, N4a, N10b.
 - `preview.lock.json` and golden PNGs: regenerated after each rebase, never merged by hand.
 
-## Decisions for the maintainer
+## Decisions from the maintainer
 
-| # | Decision | Needed before |
+| # | Decision | Answer |
 | --- | --- | --- |
-| D1 | Accept, amend or reject ADR 0029, with its four questions ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)) | N3a |
-| D2 | How many sessions run at once (proposed: four, one M) | Step 3 of the start order |
-| D3 | Whether a 3060-class card can be borrowed or rented for N0b and N11, or the locked-clock fallback stands | N0b |
-| D4 | How approval artefacts reach them: shown in the session with a manifest in the pull request (proposed), or attached to the pull request | N0a |
-| D5 | Whether the FSR 3.1 plug-in follows N2c inside the phase or waits until after it | N2c |
+| D1 | ADR 0029 | Leaning towards accept. Grass is Visual Output, with bending and trampling from an interaction field that reads replicated contacts (N6d). FLIP bounds and lock images as proposed; N3a names the `CE0003` opt-out. The orchestrator confirms the final acceptance, and N3a records it ([the acceptance step](nature-foundation-sessions.md#adr-0029s-acceptance-step)) |
+| D2 | Sessions at once | At most four, only one M |
+| D3 | Mid-range card | None at hand. An AMD integrated GPU (RDNA) is the low-spec point; the locked-clock 5090 is the 3060-class estimate (N0b) |
+| D4 | Approval artefacts | Shown in the session, sent to the maintainer through the orchestrator, verdict in the pull request body |
+| D5 | FSR 3.1 | Inside the phase, as N2d; our TAAU stays the default and fallback |
 
 ## What this phase absorbs
 
@@ -108,4 +116,4 @@ The orchestrator runs at most four sessions at once (D2), only one of them M.
 | Forest review (b): slope-aware sinks | N8b |
 | M3 plan's "later rendering": TAA | N2 |
 
-Left for after the phase, as rows in the roadmap's Carried over table: per-Node terrain error, measured after N4; the FSR 3.1 plug-in (unless D5 pulls it in), and DLSS and XeSS as opt-in packages; imported surfaces for games.
+Left for after the phase, as rows in the roadmap's Carried over table: per-Node terrain error, measured after N4; DLSS and XeSS as opt-in packages; imported surfaces for games; a run on a real 3060-class card; M4's characters and Vehicles writing their contacts into N6d's hook.

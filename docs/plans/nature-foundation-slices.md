@@ -41,8 +41,7 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
   - the cost is at most 0.1 ms on the 5090 at 1080p output.
 - **Absorbs:** the forest review's (b) TAA item and its single-sample threshold; the MSAA-off foliage aliasing recorded as a known gap.
 - **Follow-ups, not in the phase:**
-  - FSR 3.1 (MIT) as a plug-in, about a week;
-  - DLSS and XeSS as opt-in packages with their notices.
+  - DLSS and XeSS as opt-in packages with their notices. FSR 3.1 (MIT) as a plug-in is now inside the phase, as session N2d.
 
 ### N3. The determinism boundary (F)
 
@@ -62,9 +61,9 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
 - **What:**
   - the preset table from the budget research;
   - per-pass tripwires in the measuring run;
-  - one calibration run on a 3060-class GPU (borrowed or rented), which replaces the 5.0 ratio;
+  - calibration on an AMD integrated GPU (RDNA), measured, and a locked-clock 5090 run as an estimate of the 3060 class, which replaces the 5.0 ratio (N0b);
   - three scene goldens at the walk's camera stops, compared by FLIP.
-- **Done when:** the results doc shows per-pass numbers at High 67%, and the calibration factor is recorded.
+- **Done when:** the results doc shows per-pass numbers at High 67%, the estimated 3060-class factors, and Low on the integrated GPU.
 
 ## Look
 
@@ -85,7 +84,8 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
 
 - **Goal:** the meadow.
 - **What:**
-  - **Grass Field:** per Surface Chunk, from terrain layers and the CPU Scatter's trees and clearances, so grass thins under crowns as the Canopy map darkens them. Built only from Gameplay Output, never from a View, it is Gameplay-safe, and M7's concealment reads it.
+  - **Grass Field:** per Surface Chunk, from terrain layers and the CPU Scatter's trees and clearances, so grass thins under crowns as the Canopy map darkens them. Built only from Gameplay Output, never from a View, it is still Visual Output ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)); if M7's concealment needs grass, it reads a coarse Gameplay field of its own.
+  - **Interaction:** blades bend and flatten under characters and Vehicles from an interaction field written from their replicated contacts (session N6d).
   - **Blades:** per-tile compute generation into an indirect draw, as Bézier blades of 15 or 7 vertices, with Voronoi clumps owning colour and facing.
   - **Varieties:** flower and debris kinds, with flower heads from N5's leaf Generator (petals are leaves with another contour).
   - **Blade shape:** per-species width profile, tip curl and twist, and the same venation and translucency maps as N5's leaves, so close blades are not flat strips.

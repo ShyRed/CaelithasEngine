@@ -1,6 +1,6 @@
 # Nature foundation sessions: rendering core
 
-Status: **accepted**, none started · Session briefs N1a to N2c and N4a to N4b, the rendering core lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, the rendering core lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
 
 ## N1. Thin G-buffer pre-pass
 
@@ -69,14 +69,29 @@ Status: **accepted**, none started · Session briefs N1a to N2c and N4a to N4b, 
 - **Approval:** stops at 67% against 100%.
 - **Depends on:** N2b · **GPU:** M · **Effort:** 3 to 4 days.
 
+### N2d. FSR 3.1 as an upscaler plug-in
+
+- **Goal:** AMD's FSR 3.1 upscaler behind N2c's seam, as an optional plug-in package. Our TAAU stays the default, and the fallback whenever the plug-in is absent, fails to load, or the device lacks what it needs. No frame generation.
+- **Scope:** a new package, `CaelithasEngine.Rendering.Fsr`, with its row in the package layers of `architecture.md` and the architecture tests; a native build of the FidelityFX SDK's FSR 3.1 Vulkan backend from a pinned commit, built in CI as `texenc.yml` builds `caelithas_texenc`, for win-x64 and linux-x64; `LibraryImport` interop; the notices; the seam in `Views/TemporalAa.cs`. Docs: `rendering.md`, `views-and-depth.md`.
+- **Research first:**
+  - the FidelityFX SDK's licence (expected MIT) and every library it bundles;
+  - whether its Vulkan backend builds and runs on Linux, where AMD's support is not official;
+  - its C API, and how it takes our device, command buffer and images with no reflection, so the plug-in stays NativeAOT and trim safe;
+  - its shader blobs, memory, and the reactive and transparency masks.
+- **Done when:** FSR's cost at 1080p output from 67% is recorded beside TAAU's on the 5090 and the iGPU; the maintainer has compared the two at the three stops; switching at run time allocates nothing per Frame; a missing native library falls back to TAAU with one log line.
+- **Tests:** a headless test of the fallback; a Gpu test that the plug-in upscales on lavapipe if the SDK runs there, else on the local GPU only, as the pull request says.
+- **Goldens:** none; TAAU keeps the golden path.
+- **Approval:** stops at 67%, TAAU against FSR, with a capture.
+- **Depends on:** N2c · **GPU:** M · **Effort:** 4 to 5 days. If Linux or AOT fails, it ships for Windows only, or moves out of the phase (risk 10).
+
 ## N4. Budget baseline and scene goldens
 
 ### N4a. Per-pass tripwires and the Quality table
 
-- **Goal:** the Quality presets take the budget research's table (Render Scale, grass distance, cascades, GTAO, clouds); the measuring run reports p50 and p95 per pass and flags each pass over its tripwire; the High tripwire is 2.3 ms p95.
+- **Goal:** the Quality presets take the budget research's table (Render Scale, upscaler, grass distance, cascades, GTAO, clouds); the measuring run reports p50 and p95 per pass and flags each pass over its tripwire; the High tripwire is 2.3 ms p95, and Low gets its target on the integrated GPU.
 - **Scope:** `RenderingFeature.cs` (Quality), the sample's `--measure` and settings; `docs/design/sample-game.md`; a new `nature-results-baseline.md`.
-- **Research first:** N0b's calibration factors; split the 2.3 ms into pass shares (early draw, foliage, grass, shadows, GTAO, TAA, sky, post).
-- **Done when:** the results doc shows per-pass numbers at High 67%, with the calibration factor and whether it is measured or a bound.
+- **Research first:** N0b's iGPU numbers and locked-clock estimates; split the 2.3 ms into pass shares (early draw, foliage, grass, shadows, GTAO, TAA, sky, post).
+- **Done when:** the results doc shows per-pass numbers at High 67% on the 5090, the 3060-class figures marked as estimates, and Low on the iGPU with its caveats; the maintainer has fixed the Low target.
 - **Tests:** a settings test of the table.
 - **Goldens:** none.
 - **Depends on:** N2c, N0b · **GPU:** M · **Effort:** 2 to 3 days.
