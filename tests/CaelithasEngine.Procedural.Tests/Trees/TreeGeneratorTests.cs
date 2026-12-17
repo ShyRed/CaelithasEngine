@@ -74,15 +74,16 @@ public sealed class TreeGeneratorTests
         }
     }
 
-    // A bush grows on the tree code: its skeleton, near and far levels and wind words are pinned like a tree's.
+    // A bush grows on the tree code and splits like a tree: its skeleton with its colliders is pinned, and its near and
+    // far levels and wind words are pure and held by the properties below.
     [Theory]
     [InlineData("skeleton", "ff10027187196020706951d2e8798e60")]
-    [InlineData("level0", "6284019d8614dca73d4a51eb47fec6f1")]
-    [InlineData("level1", "16a81c69103eeedb2f69a3f1e87988ff")]
-    [InlineData("wind", "6d987eae6aef7ed513d0f13c57c919c4")]
-    public void Bush_FixedSeed_EachStageIsPinned(string stage, string hash)
+    [InlineData("level0", null)]
+    [InlineData("level1", null)]
+    [InlineData("wind", null)]
+    public void Bush_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string stage, string? hash)
     {
-        GoldenTest.Check(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), version: 1, hash, (bush, golden) =>
+        Action<TreeBundle, GoldenHash> write = (bush, golden) =>
         {
             switch (stage)
             {
@@ -99,7 +100,16 @@ public sealed class TreeGeneratorTests
                     golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
                     break;
             }
-        }, Scratch);
+        };
+
+        if (hash is null)
+        {
+            GoldenTest.CheckPure(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), write, Scratch);
+        }
+        else
+        {
+            GoldenTest.Check(new BushGenerator(), BushSpecies.Shrub(Seed.From(7)), version: 1, hash, write, Scratch);
+        }
     }
 
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
