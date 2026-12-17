@@ -63,6 +63,31 @@ public sealed class ScatterTests
                 Assert.True(closest >= least - 1e-3, $"{layers[a].Name} within {closest} m of {layers[b].Name}; expected {least} m");
             }
         }
+
+        // A margin keeps the centre Node's own instances, and adds every CPU instance of the Nodes around within it,
+        // where those Nodes place them.
+        const double Margin = 8;
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre(patch));
+        var own = new ScatterChunk(scatter);
+        var wide = new ScatterChunk(scatter.WithMargin(Margin));
+        scatter.Place(ground, own);
+        wide.Scatter.Place(ground, wide);
+        Assert.Equal(MemoryMarshal.Cast<ScatterInstance, uint>(own.Instances).ToArray(), MemoryMarshal.Cast<ScatterInstance, uint>(wide.Instances).ToArray());
+        Assert.True(ground.TryGetChunk(0, 0, out var centre));
+        for (var a = 0; a < scatter.CpuLayers; a++)
+        {
+            var around = wide.Around(a).ToArray().Select(i => wide.Origin + new double3(i.Position.X, i.Position.Y, i.Position.Z)).ToList();
+            var inside = own.Layer(a).ToArray().Select(i => own.Origin + new double3(i.Position.X, i.Position.Y, i.Position.Z)).ToList();
+            Assert.All(around, p => Assert.True(Closest([p], placed[a], same: false) < 1e-3, $"{layers[a].Name} around at {p} is no Node's instance."));
+            foreach (var point in placed[a])
+            {
+                if (Closest([point], inside, same: false) > 1e-3 && Edge(centre, point) < Margin - 1)
+                {
+                    Assert.True(Closest([point], around, same: false) < 1e-3, $"{layers[a].Name} at {point}, {Edge(centre, point):0.0} m from the Node, is not around it.");
+                }
+            }
+        }
     }
 
     // A dense layer clearing a sparse one by many of its cells: the squared distance once overflowed 64 bits, and the
@@ -146,6 +171,7 @@ public sealed class ScatterTests
         ground.Build(Ground, Centre("corner"));
         var chunk = new ScatterChunk(scatter);
         var mirror = new ScatterChunk(scatter);
+        var wide = new ScatterChunk(scatter.WithMargin(8));
         var input = new ScatterGpuInput();
         var crowns = new CanopyCrown[4_096];
         var count = 0;
@@ -157,6 +183,7 @@ public sealed class ScatterTests
             scatter.Place(ground, chunk);
             scatter.WriteGpuInput(ground, chunk, 3, input);
             scatter.PlaceMirror(ground, mirror);
+            wide.Scatter.Place(ground, wide);
             crowned = ScatterCanopy.Crowns(chunk, Canopy, crowns);
             count += chunk.Instances.Length;
             grass += mirror.Layer(3).Length;
@@ -164,6 +191,7 @@ public sealed class ScatterTests
 
         Assert.True(count > 0);
         Assert.True(grass > 0);
+        Assert.True(wide.Around(0).Length > 0);
         Assert.True(input.Capacity >= mirror.Layer(3).Length);
 
         // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up.
@@ -260,6 +288,21 @@ public sealed class ScatterTests
         }
 
         return words;
+    }
+
+    // The least distance from a point to a chunk's edge samples, 1.2 m apart: within 0.6 m of its distance to the Node.
+    private static double Edge(SurfaceChunk chunk, double3 point)
+    {
+        var least = double.MaxValue;
+        for (var k = 0; k <= SurfaceChunk.Quads; k++)
+        {
+            foreach (var (i, j) in new[] { (0, k), (SurfaceChunk.Quads, k), (k, 0), (k, SurfaceChunk.Quads) })
+            {
+                least = Math.Min(least, Length(chunk.Points[SurfaceChunk.IndexOf(i, j)] - point));
+            }
+        }
+
+        return least;
     }
 
     // The least chord between two sets' directions on the reference sphere, where spacing is measured.

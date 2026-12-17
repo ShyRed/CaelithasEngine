@@ -75,6 +75,19 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             }
         }
 
+        context.ThrowIfCancelled();
+        return Plan(recipe, 0);
+    }
+
+    /// <summary>
+    /// Fixes each layer's lattice and halo for a checked Recipe. A <paramref name="margin"/> above 0 widens every CPU
+    /// layer's halo to cover at least that many metres past the Node's edges, where <see cref="SurfaceScatter.Place"/>
+    /// then also writes <see cref="ScatterChunk.Around"/>; it changes no instance of the Node itself.
+    /// </summary>
+    internal static SurfaceScatter Plan(in ScatterRecipe recipe, double margin)
+    {
+        var radius = recipe.Radius;
+        var layers = recipe.Layers;
         var level = SurfaceScatter.LevelFor(radius);
 
         // Metres per unit of s at the lattice's smallest stretch anywhere around a Node, as SurfaceScatter bounds it.
@@ -96,6 +109,12 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         // window, plus the cell the point falls in and one more for the scan's rounding. Nothing keeps clear of a GPU
         // layer, so it has none.
         var halo = new int[layers.Length];
+        for (var i = 0; i < layers.Length && margin > 0; i++)
+        {
+            // The margin in cells, plus the cell an instance's point falls in.
+            halo[i] = layers[i].Gpu ? 0 : (int)Math.Ceiling(margin / (metres / cells[i])) + 1;
+        }
+
         for (var i = layers.Length - 2; i >= 0; i--)
         {
             for (var j = i + 1; j < layers.Length && !layers[i].Gpu; j++)
@@ -116,7 +135,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             var layer = layers[i];
             if (halo[i] + SurfaceScatter.Reach > cells[i])
             {
-                throw new ArgumentOutOfRangeException(nameof(recipe), layer.Name, $"Layer '{layer.Name}': later layers' clearance needs {halo[i]} cells around a Node of {cells[i]}; keep clearances below about a Node's side.");
+                throw new ArgumentOutOfRangeException(nameof(recipe), layer.Name, $"Layer '{layer.Name}': later layers' clearance and a margin of {margin} m need {halo[i]} cells around a Node of {cells[i]}; keep clearances and the margin below about a Node's side.");
             }
 
             // The corner square covers the spacing and every clearance this layer takes part in.
@@ -132,8 +151,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             cpuLayers += layer.Gpu ? 0 : 1;
         }
 
-        context.ThrowIfCancelled();
-        return new SurfaceScatter(recipe, level, plans, cpuLayers);
+        return new SurfaceScatter(recipe, level, plans, cpuLayers, margin);
     }
 
     private static double Tan(double angle) => DetMath.Sin(angle) / DetMath.Cos(angle);
