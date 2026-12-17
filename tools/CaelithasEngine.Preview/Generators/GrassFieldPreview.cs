@@ -45,6 +45,8 @@ internal sealed class GrassFieldPreview : PreviewGenerator<GrassFieldFile>
 
     public override int Version => Generator.Version;
 
+    public override int LookRevision => Generator.LookRevision;
+
     public override string Summary => """one Node's Grass Field from above, among trees, bushes and rocks: {"trees": 0.3, "bushes": 0.1, "rocks": 0.15, "driftCover": 0.2, ...}""";
 
     private static readonly JsonTypeInfo<GrassFieldFile> File = new GrassFieldFileJson(PreviewJson.RecipeOptions()).GrassFieldFile;
