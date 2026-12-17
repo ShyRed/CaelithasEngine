@@ -84,7 +84,6 @@ public sealed unsafe partial class GpuDevice : IDisposable
         MaxImageDimensionCube = (int)Math.Min((uint)limits.MaxImageDimensionCube, int.MaxValue);
         MaxImageArrayLayers = (int)Math.Min((uint)limits.MaxImageArrayLayers, int.MaxValue);
         Device = CreateDevice(physical, queueFamily, TransferFamily, optional, swapchainMaintenance);
-        DiagMarkers.Init(this);
         try
         {
             Queue = Device.GetQueue(queueFamily, 0);
@@ -105,6 +104,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             throw;
         }
 
+        DiagMarkers.Init(this);
         var memory = physical.GetMemoryProperties();
         for (var i = 0; i < memory.MemoryHeapCount; i++)
         {
