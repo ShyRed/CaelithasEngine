@@ -1365,6 +1365,7 @@ public sealed unsafe partial class Renderer : IDisposable
         Streaming.Update();
         var uploaded = _ring.EndFrame();
         Devices.DiagMarkers.Mark(frame.Commands, 254, transfer: false, end: true);
+        Devices.DiagMarkers.Current = 254;
 
         // Then the meshes and instance records that changed, which the cull and the draws read.
         _meshBuffer.Record(frame.Commands);

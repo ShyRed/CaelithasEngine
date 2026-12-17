@@ -49,9 +49,136 @@ internal static unsafe class DiagMarkers
         s_buffer = handle;
         s_mapped = (uint*)allocated.PMappedData;
         new Span<uint>(s_mapped, 64).Clear();
+        Intercept(ref gpu.Device.PInvoke);
     }
 
-    public static void BeginFrame(long frame) => s_frame = (int)frame;
+    // Per-command breadcrumbs: every draw, dispatch, copy and fill is wrapped by a top-of-pipe and an all-commands marker
+    // into slots 4/5 (graphics) or 6/7 (transfer), value (frame & 0xFFFF) << 16 | sequence. The host keeps per sequence
+    // the pass and the command, in a ring of 4 Frames.
+    public static VkCommandBuffer TransferCommands;
+    private static int s_seq;
+    private static readonly int[,] s_seqPass = new int[4, 65536];
+    private static readonly byte[,] s_seqOp = new byte[4, 65536];
+    private static readonly string[] s_ops = ["?", "dispatch", "draw", "drawIndexed", "drawIndexedIndirectCount", "copyBuffer", "copyBufferToImage", "fillBuffer"];
+    private static VkCmdDispatch s_dispatch;
+    private static VkCmdDraw s_draw;
+    private static VkCmdDrawIndexed s_drawIndexed;
+    private static VkCmdDrawIndexedIndirectCount s_drawCount;
+    private static VkCmdCopyBuffer s_copyBuffer;
+    private static VkCmdCopyBufferToImage s_copyToImage;
+    private static VkCmdFillBuffer s_fill;
+
+    private static void Intercept(ref VkDevice.FunctionTable table)
+    {
+        s_dispatch = table.vkCmdDispatch;
+        s_draw = table.vkCmdDraw;
+        s_drawIndexed = table.vkCmdDrawIndexed;
+        s_drawCount = table.vkCmdDrawIndexedIndirectCount;
+        s_copyBuffer = table.vkCmdCopyBuffer;
+        s_copyToImage = table.vkCmdCopyBufferToImage;
+        s_fill = table.vkCmdFillBuffer;
+        table.vkCmdDispatch = new VkCmdDispatch(&Dispatch);
+        table.vkCmdDraw = new VkCmdDraw(&Draw);
+        table.vkCmdDrawIndexed = new VkCmdDrawIndexed(&DrawIndexed);
+        table.vkCmdDrawIndexedIndirectCount = new VkCmdDrawIndexedIndirectCount(&DrawCount);
+        table.vkCmdCopyBuffer = new VkCmdCopyBuffer(&CopyBuffer);
+        table.vkCmdCopyBufferToImage = new VkCmdCopyBufferToImage(&CopyToImage);
+        table.vkCmdFillBuffer = new VkCmdFillBuffer(&Fill);
+    }
+
+    private static int Begin(VkCommandBuffer commands, byte op)
+    {
+        var seq = ++s_seq & 0xFFFF;
+        s_seqPass[s_frame & 3, seq] = Current;
+        s_seqOp[s_frame & 3, seq] = op;
+        var transfer = commands.Equals(TransferCommands);
+        var value = ((s_frame & 0xFFFF) << 16) | seq;
+        s_device!.PInvoke.vkCmdWriteBufferMarker2AMD.Invoke(commands, VkPipelineStageFlags2.TopOfPipeBit, s_buffer, (Brutal.ByteSize64)((transfer ? 6 : 4) * 4), value);
+        return value;
+    }
+
+    private static void End(VkCommandBuffer commands, int value)
+    {
+        var transfer = commands.Equals(TransferCommands);
+        s_device!.PInvoke.vkCmdWriteBufferMarker2AMD.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, s_buffer, (Brutal.ByteSize64)((transfer ? 7 : 5) * 4), value);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void Dispatch(VkCommandBuffer c, int x, int y, int z)
+    {
+        var v = Begin(c, 1);
+        s_dispatch.Invoke(c, x, y, z);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void Draw(VkCommandBuffer c, int a, int b, int d, int e)
+    {
+        var v = Begin(c, 2);
+        s_draw.Invoke(c, a, b, d, e);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void DrawIndexed(VkCommandBuffer c, int a, int b, int d, int e, int f)
+    {
+        var v = Begin(c, 3);
+        s_drawIndexed.Invoke(c, a, b, d, e, f);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void DrawCount(VkCommandBuffer c, VkBuffer buffer, Brutal.ByteSize64 offset, VkBuffer count, Brutal.ByteSize64 countOffset, int max, int stride)
+    {
+        var v = Begin(c, 4);
+        s_drawCount.Invoke(c, buffer, offset, count, countOffset, max, stride);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void CopyBuffer(VkCommandBuffer c, VkBuffer src, VkBuffer dst, int count, VkBufferCopy* regions)
+    {
+        var v = Begin(c, 5);
+        s_copyBuffer.Invoke(c, src, dst, count, regions);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void CopyToImage(VkCommandBuffer c, VkBuffer src, VkImage dst, VkImageLayout layout, int count, VkBufferImageCopy* regions)
+    {
+        var v = Begin(c, 6);
+        s_copyToImage.Invoke(c, src, dst, layout, count, regions);
+        End(c, v);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void Fill(VkCommandBuffer c, VkBuffer dst, Brutal.ByteSize64 offset, Brutal.ByteSize64 size, int data)
+    {
+        var v = Begin(c, 7);
+        s_fill.Invoke(c, dst, offset, size, data);
+        End(c, v);
+    }
+
+    private static void DumpCommands(StringBuilder text)
+    {
+        for (var slot = 4; slot < 8; slot++)
+        {
+            var v = s_mapped[slot];
+            var frame = (int)(v >> 16);
+            var seq = (int)(v & 0xFFFF);
+            var pass = s_seqPass[frame & 3, seq];
+            text.Append(slot switch { 4 => "CMD gfx started ", 5 => "CMD gfx done ", 6 => "CMD xfer started ", _ => "CMD xfer done " })
+                .Append("frame ").Append(frame).Append(" seq ").Append(seq).Append(' ').Append(s_ops[s_seqOp[frame & 3, seq]])
+                .Append(" in #").Append(pass).Append(' ').Append(s_names[pass & 255] ?? "?").Append("; ");
+        }
+    }
+
+    public static void BeginFrame(long frame)
+    {
+        s_frame = (int)frame;
+        s_seq = 0;
+        Current = 253;
+    }
 
     private static readonly double[] s_gpu = new double[16];
     private static double s_gpuMax;
@@ -95,6 +222,7 @@ internal static unsafe class DiagMarkers
             }
 
             text.Append("(host frame ").Append(s_frame).Append(") ");
+            DumpCommands(text);
         }
 
         text.Append("gpu ms max ").Append(s_gpuMax.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(", last 16:");

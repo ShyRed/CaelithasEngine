@@ -440,6 +440,7 @@ internal sealed unsafe class StagingRing : IDisposable
             var begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
             GpuDevice.Check(table.vkBeginCommandBuffer.Invoke(_commands[_slot], &begin), "vkBeginCommandBuffer");
             DiagMarkers.Name(252, "transfer batch");
+            DiagMarkers.TransferCommands = _commands[_slot];
             DiagMarkers.Mark(_commands[_slot], 252, transfer: true, end: false);
             _begun = true;
         }
