@@ -43,6 +43,13 @@ public sealed class DeterminismAnalyzerTests
         { "[Deterministic] double P => Math.Sin(1.0);", 1 },
         { "void M() { var x = Math.Sin(1.0); }", 0 },
         { "[HotPath] void M() { var x = Math.Sin(1.0); }", 0 },
+
+        // [VisualOutput] opts out (ADR 0029): silent inside it, firing beside it; the nearest mark decides.
+        { "[Deterministic] class C { [VisualOutput] void M() { var x = Math.Sin(1.0); } void N() { var y = Math.Cos(1.0); } }", 1 },
+        { "[Deterministic] class C { [VisualOutput] double P => Math.Sin(1.0); [VisualOutput] C() { var x = Math.Exp(1.0); } }", 0 },
+        { "[Deterministic] class C { [VisualOutput] class Leaves { void M() { var x = Math.Sin(1.0); } [Deterministic] void N() { var y = Math.Cos(1.0); } } }", 1 },
+        { "[Deterministic] class C { [VisualOutput] void M() { Func<double, double> f = d => Math.Sin(d); double L(double d) => Math.Cos(d); } }", 0 },
+        { "[VisualOutput] void M() { var x = Math.Sin(1.0); }", 0 },
     };
 
     // Each row: a [Deterministic] method body, the body after the CE0003 fix, and how many diagnostics remain. Fixing one
