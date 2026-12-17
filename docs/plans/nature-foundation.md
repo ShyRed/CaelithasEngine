@@ -4,7 +4,7 @@ Status: **accepted**, runs in full before M4; no session started; [ADR 0029](../
 
 ## Why
 
-M3's forest works, but it looks dated and misses its budget: about 4.3 ms p95 against 2.5 ms on the RTX 5090 at 1080p. Two kinds of cause:
+M3's forest works, but it looks dated and misses its budget: 5.1 to 5.2 ms p95 in M3's final 60 s walks (4.3 ms in 30 s ones) against 2.5 ms on the RTX 5090 at 1080p. Two kinds of cause:
 
 - **Foundation:** no TAA, motion vectors or Render Scale; no depth pre-pass, nor the thin G-buffer that screen-space effects read; a determinism rule that makes every art change expensive; a budget with no visual target. M4's skinned bodies and Vehicles build on the first two, and the third is cheaper to change before M4's creature Generators exist.
 - **Content and polish:** sparse grass, generated leaves and bark without the detail real ones show, branching that reads as artificial, no far meadow colour, no clouds, shadows that redraw too much.
