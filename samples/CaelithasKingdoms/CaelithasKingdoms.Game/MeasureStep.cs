@@ -8,9 +8,11 @@ namespace CaelithasKingdoms.Game;
 
 // --measure 60:out/walk.json: records every Frame for 60 s of real time, then writes percentiles of the GPU Frame, each
 // graph pass and the first View's parts, the main thread's time a Frame less its wait at the swapchain, and the draw
-// counts, with what the forest held. --measure 0:out/start.json records from now until the forest has settled: its
-// Assets' time and the Frames slower than 60 fps meanwhile. M3's exit criterion is measured with it
-// (docs/plans/m3-procedural-core.md). Allocates nothing per Frame: its buffers are made when it is created.
+// counts, with what the forest held, and each pass group against its tripwire (Tripwire). --measure 0:out/start.json
+// records from now until the forest has settled and the terrain is quiet: the forest Assets' time, the terrain's
+// start-up and the Frames slower than 60 fps meanwhile. Put right after Play, it measures start-up. M3's exit criterion
+// and the nature foundation's baseline are measured with it (docs/plans/nature-results-baseline.md). Allocates nothing
+// per Frame: its buffers are made when it is created.
 internal sealed class MeasureStep : IScriptedStep
 {
     // The most Frames one measurement keeps: over a minute at 300 fps.
@@ -22,6 +24,12 @@ internal sealed class MeasureStep : IScriptedStep
 
     // The slow Frames whose time and length the output lists, the first ones.
     private const int SlowKept = 64;
+
+    // Frames in a row with no Surface Chunk requested or integrated for the terrain to count as complete.
+    private const int QuietFrames = 3;
+
+    // How long a start-up measurement waits for the forest and the terrain before it writes what it has.
+    private const double GiveUpSeconds = 300;
 
     // The graph passes reported by name, and the View's parts.
     private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output"];
@@ -50,6 +58,13 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _slowMs = new double[SlowKept];
     private readonly double[] _slowCpu = new double[SlowKept];
     private double _worst;
+    private int _quiet;
+    private double _terrainQuietAt = -1;
+    private double _terrainDrawnAt = -1;
+    private int _mostInFlight;
+    private int _mostIntegrated;
+    private long _integrated;
+    private int _framesIntegrating;
 
     public MeasureStep(GameContext game, DawnScene scene, string value)
     {
@@ -140,7 +155,10 @@ internal sealed class MeasureStep : IScriptedStep
 
         _worst = Math.Max(_worst, interval);
         var elapsed = time.GetElapsedTime(_started, now).TotalSeconds;
-        var done = _seconds > 0 ? elapsed >= _seconds : _scene.Forest is { IsSettled: true };
+        Watch(elapsed);
+        var done = _seconds > 0
+            ? elapsed >= _seconds
+            : (_scene.Forest is { IsSettled: true } && _terrainQuietAt >= 0) || elapsed >= GiveUpSeconds;
         if (!done)
         {
             return StepStatus.Running;
@@ -155,6 +173,32 @@ internal sealed class MeasureStep : IScriptedStep
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return StepStatus.Failed($"{_path} can't be written: {exception.Message}");
+        }
+    }
+
+    // The terrain's streaming since the measurement began: when its first Node drew, when it was first complete (no
+    // Surface Chunk requested or integrated for a few Frames), the most chunks in flight and integrated in a Frame.
+    private void Watch(double elapsed)
+    {
+        if (_scene.Terrain is not { } terrain)
+        {
+            return;
+        }
+
+        var stats = terrain.Stats;
+        _mostInFlight = Math.Max(_mostInFlight, stats.Requested);
+        _mostIntegrated = Math.Max(_mostIntegrated, stats.Integrated);
+        _integrated += stats.Integrated;
+        _framesIntegrating += stats.Integrated > 0 ? 1 : 0;
+        if (_terrainDrawnAt < 0 && stats.Drawn > 0)
+        {
+            _terrainDrawnAt = elapsed;
+        }
+
+        _quiet = stats is { Requested: 0, Integrated: 0 } && stats.Resident > 0 ? _quiet + 1 : 0;
+        if (_terrainQuietAt < 0 && _quiet >= QuietFrames)
+        {
+            _terrainQuietAt = elapsed;
         }
     }
 
@@ -225,6 +269,16 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         json.WriteEndObject();
+        WriteTripwires(json, graphics.Quality, renderer.Gpu.Info.Name, renderer.MainSwapchain.Extent.X, renderer.MainSwapchain.Extent.Y, from, span);
+        json.WriteStartObject("terrain"u8);
+        json.WriteNumber("secondsToFirstDrawn"u8, _terrainDrawnAt);
+        json.WriteNumber("secondsToComplete"u8, _terrainQuietAt);
+        json.WriteNumber("mostChunksInFlight"u8, _mostInFlight);
+        json.WriteNumber("mostChunksIntegratedInAFrame"u8, _mostIntegrated);
+        json.WriteNumber("chunksIntegrated"u8, _integrated);
+        json.WriteNumber("framesIntegrating"u8, _framesIntegrating);
+        json.WriteNumber("chunksPerIntegratingFrame"u8, _framesIntegrating == 0 ? 0 : (double)_integrated / _framesIntegrating);
+        json.WriteEndObject();
         json.WriteStartArray("slowFrames"u8);
         for (var i = 0; i < Math.Min(_slow, SlowKept); i++)
         {
@@ -243,6 +297,69 @@ internal sealed class MeasureStep : IScriptedStep
         Summary(json, "shadowCommands", _shadowCommands.AsSpan(from, span));
         Summary(json, "visibleInstances", _instances.AsSpan(from, span));
         json.WriteEndObject();
+    }
+
+    // Each pass group's p50 or p95 against its tripwire at the run's Quality, and the groups over theirs. The flags hold
+    // only on the GPU and output the tripwires were set on; elsewhere the numbers are written and nothing is flagged.
+    private void WriteTripwires(Utf8JsonWriter json, GraphicsQuality quality, string gpu, int width, int height, int from, int span)
+    {
+        var apply = Tripwire.Apply(gpu, width, height) && Tripwire.FrameMs(quality) > 0;
+        var sums = new double[span];
+        var over = new List<string>();
+        json.WriteBoolean("tripwiresApply"u8, apply);
+        json.WriteStartObject("tripwires"u8);
+        foreach (var tripwire in Tripwire.All)
+        {
+            if (tripwire.Passes.Length == 0 && tripwire.Parts.Length == 0)
+            {
+                _gpu.AsSpan(from, span).CopyTo(sums);
+            }
+            else
+            {
+                Array.Clear(sums);
+                foreach (var name in tripwire.Passes)
+                {
+                    var p = Array.IndexOf(Passes, name);
+                    for (var i = 0; i < span; i++)
+                    {
+                        sums[i] += _passes[p][from + i];
+                    }
+                }
+
+                foreach (var part in tripwire.Parts)
+                {
+                    for (var i = 0; i < span; i++)
+                    {
+                        sums[i] += _parts[(int)part][from + i];
+                    }
+                }
+            }
+
+            Array.Sort(sums);
+            var measured = span == 0 ? 0 : tripwire.Tail ? sums[(int)Math.Ceiling(0.95 * span) - 1] : sums[(span - 1) / 2];
+            var limit = tripwire.MsAt(quality);
+            var isOver = apply && measured > limit;
+            if (isOver)
+            {
+                over.Add(tripwire.Name);
+            }
+
+            json.WriteStartObject(tripwire.Name);
+            json.WriteString("statistic"u8, tripwire.Tail ? "p95" : "p50");
+            json.WriteNumber("measured"u8, measured);
+            json.WriteNumber("tripwire"u8, limit);
+            json.WriteBoolean("over"u8, isOver);
+            json.WriteEndObject();
+        }
+
+        json.WriteEndObject();
+        json.WriteStartArray("overTripwire"u8);
+        foreach (var name in over)
+        {
+            json.WriteStringValue(name);
+        }
+
+        json.WriteEndArray();
     }
 
     // Median, 95th percentile, mean and maximum.

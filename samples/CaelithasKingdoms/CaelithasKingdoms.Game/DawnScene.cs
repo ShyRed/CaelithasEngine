@@ -320,7 +320,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _view!.ShadingPreset = preset;
-        if (_forest is null || PlacedQuality != quality)
+        if (_forest is null || !PlacedQuality.PlacesSameForest(quality))
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
