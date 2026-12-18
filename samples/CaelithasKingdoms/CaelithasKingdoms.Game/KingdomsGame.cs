@@ -41,12 +41,19 @@ public static class KingdomsGame
         return app;
     }
 
-    /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them.</summary>
+    /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them; a measuring run's segments are not saved.</summary>
     /// <returns>The exit code for <c>Main</c>.</returns>
     public static int Run(EngineApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
         var code = app.Run();
+
+        // A run that ended inside a segmented --measure keeps the player's settings, not its segment's.
+        if (app.Context.Services.TryGet<MeasuredSettings>(out var measured))
+        {
+            measured.Restore();
+        }
+
         app.Context.Settings.Save();
         return code;
     }

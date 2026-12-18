@@ -15,9 +15,19 @@ namespace CaelithasKingdoms.Game;
 // --measure 0:out/start.json records from now until the forest has settled and the terrain is quiet: the forest Assets'
 // time, the terrain's start-up and the Frames slower than 60 fps meanwhile, under the game's own vsync. Put right after
 // Play, it measures start-up. M3's exit criterion and the nature foundation's baseline are measured with it
-// (docs/plans/nature-results-baseline.md). Allocates nothing per Frame: its buffers are made when it is created.
+// (docs/plans/nature-results-baseline.md). A length such as 3000f counts measured Frames instead of seconds. GPU
+// clocks, power and temperature come from nvidia-smi on NVIDIA GPUs (GpuSensors). With --measure-segment, -repeat,
+// -warm-up or -settle before it, SegmentedMeasure runs one of these per segment in the same launch
+// (docs/design/sample-measuring.md). Allocates nothing per Frame: its buffers are made when it is created, and Restart
+// reuses them.
 internal sealed class MeasureStep : IScriptedStep
 {
+    // The first Frames read GPU timings of Frames before the measurement, so the percentiles skip this many.
+    public const int Skipped = 4;
+
+    // The most measured Frames a length in Frames may ask for.
+    public const int MostFrames = Capacity - Skipped;
+
     // The most Frames one measurement keeps: three minutes at 360 fps, as an uncapped walk on a fast GPU runs.
     private const int Capacity = 65_536;
 
@@ -39,8 +49,12 @@ internal sealed class MeasureStep : IScriptedStep
 
     private readonly GameContext _game;
     private readonly DawnScene _scene;
-    private readonly double _seconds;
-    private readonly string _path;
+    private readonly GpuSensors? _ownSensors;
+    private MeasureLength _length;
+    private string? _path;
+    private SegmentRun? _run;
+    private GpuSensors? _sensors;
+    private long _sensorsFrom;
     private readonly double[] _gpu = new double[Capacity];
     private readonly double[] _cpu = new double[Capacity];
     private readonly double[] _interval = new double[Capacity];
@@ -62,6 +76,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _slowCpu = new double[SlowKept];
     private double _worst;
     private VkPresentModeKHR _presentMode;
+    private bool _keepsPresent;
     private int _quiet;
     private double _terrainQuietAt = -1;
     private double _terrainDrawnAt = -1;
@@ -72,16 +87,18 @@ internal sealed class MeasureStep : IScriptedStep
     private long _framesSeen;
 
     public MeasureStep(GameContext game, DawnScene scene, string value)
+        : this(game, scene)
+    {
+        (_length, _path) = MeasureLength.ParseWithPath(value);
+        _ownSensors = new GpuSensors(game.Logging.CreateLogger("CaelithasKingdoms.Measure"));
+        _sensors = _ownSensors;
+    }
+
+    // One reused by SegmentedMeasure: Restart sets each window's length, path and segment.
+    public MeasureStep(GameContext game, DawnScene scene)
     {
         _game = game;
         _scene = scene;
-        var colon = value.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0 || !double.TryParse(value.AsSpan(0, colon), NumberStyles.Float, CultureInfo.InvariantCulture, out _seconds) || _seconds < 0 || colon == value.Length - 1)
-        {
-            throw new ArgumentException($"--measure needs seconds and a path, such as --measure 60:out/walk.json or --measure 0:out/start.json, not '{value}'.", nameof(value));
-        }
-
-        _path = value[(colon + 1)..];
         foreach (var tripwire in Tripwire.All)
         {
             foreach (var name in tripwire.Passes)
@@ -104,6 +121,28 @@ internal sealed class MeasureStep : IScriptedStep
         }
     }
 
+    // The window's measured GPU Frame, p50 and p95 in ms, once written.
+    public double GpuP50 { get; private set; }
+
+    public double GpuP95 { get; private set; }
+
+    // Seconds the last window measured.
+    public double Seconds { get; private set; }
+
+    public int Frames => _frames;
+
+    // Starts again for another window: a length, a path (null measures without writing, for a warm-up), the segment it
+    // measures and the sensors it reads. The present mode is the segment's, set on the swapchain in its settle. Reuses the
+    // buffers, so it allocates nothing.
+    public void Restart(MeasureLength length, string? path, SegmentRun? run, GpuSensors? sensors)
+    {
+        (_length, _path, _run, _sensors) = (length, path, run, sensors);
+        (_keepsPresent, _presentMode, _framesSeen) = (true, default, 0);
+        (_started, _last, _frames, _slow, _worst) = (0, 0, 0, 0, 0);
+        (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
+        (GpuP50, GpuP95, Seconds) = (0, 0, 0);
+    }
+
     public StepStatus Advance()
     {
         if (!_scene.IsActive)
@@ -117,6 +156,8 @@ internal sealed class MeasureStep : IScriptedStep
         if (_started == 0)
         {
             renderer.Timings.MeasureViewParts = true;
+            _ownSensors?.Start(renderer.Gpu.Info.Name);
+            _sensorsFrom = GpuSensors.Now;
             _started = now;
             _last = now;
             return StepStatus.Running;
@@ -125,7 +166,7 @@ internal sealed class MeasureStep : IScriptedStep
         // A timed measurement presents uncapped on the swapchain alone, never in the settings the game saves, so a run
         // that ends inside the window leaves the player's VSync as it was. Setting it again is free, and holds against
         // a settings change meanwhile. Start-up keeps the game's vsync, as its Frame rate paces what it measures.
-        if (_seconds > 0)
+        if (!_keepsPresent && (_length.Seconds > 0 || _length.Frames > 0))
         {
             renderer.MainSwapchain.VSync = false;
         }
@@ -182,8 +223,8 @@ internal sealed class MeasureStep : IScriptedStep
         _worst = Math.Max(_worst, interval);
         var elapsed = time.GetElapsedTime(_started, now).TotalSeconds;
         Watch(elapsed);
-        var done = _seconds > 0
-            ? elapsed >= _seconds
+        var done = _length.Frames > 0 ? _frames >= _length.Frames + Skipped
+            : _length.Seconds > 0 ? elapsed >= _length.Seconds
             : (_scene.Forest is { IsSettled: true } && _terrainQuietAt >= 0) || elapsed >= GiveUpSeconds;
         if (!done)
         {
@@ -191,11 +232,21 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         renderer.Timings.MeasureViewParts = false;
-        renderer.MainSwapchain.VSync = renderer.Settings.VSync;
+        if (!_keepsPresent)
+        {
+            renderer.MainSwapchain.VSync = renderer.Settings.VSync;
+        }
+
+        _ownSensors?.Stop();
+        Seconds = elapsed;
+        if (_path is null)
+        {
+            return StepStatus.Done;
+        }
 
         try
         {
-            Write(elapsed);
+            Write(_path, elapsed);
             return StepStatus.Done;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -243,9 +294,9 @@ internal sealed class MeasureStep : IScriptedStep
         return -1;
     }
 
-    private void Write(double elapsed)
+    private void Write(string path, double elapsed)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(_path));
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(folder))
         {
             Directory.CreateDirectory(folder);
@@ -254,7 +305,8 @@ internal sealed class MeasureStep : IScriptedStep
         var renderer = _game.Rendering;
         var forest = _scene.Forest;
         var graphics = _scene.Graphics.Value;
-        using var stream = File.Create(_path);
+        var settings = renderer.Settings;
+        using var stream = File.Create(path);
         using var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
         json.WriteStartObject();
         json.WriteString("gpu"u8, renderer.Gpu.Info.Name);
@@ -263,6 +315,12 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteString("shading"u8, graphics.Shading.ToString());
         json.WriteString("size"u8, string.Create(CultureInfo.InvariantCulture, $"{renderer.MainSwapchain.Extent.X}x{renderer.MainSwapchain.Extent.Y}"));
         json.WriteString("presentMode"u8, _presentMode.ToString());
+        json.WriteBoolean("temporalAa"u8, settings.TemporalAa);
+        json.WriteNumber("renderScale"u8, settings.RenderScale);
+        json.WriteString("upscaler"u8, !settings.TemporalAa ? "none" : string.IsNullOrEmpty(settings.Upscaler) ? "taa" : settings.Upscaler);
+        json.WriteNumber("launchSeconds"u8, SegmentedMeasure.LaunchSeconds());
+        _run?.Write(json);
+        _sensors?.Write(json, renderer.Gpu.Info.Name, _sensorsFrom, GpuSensors.Now);
         json.WriteNumber("seconds"u8, elapsed);
         json.WriteNumber("frames"u8, _frames);
         json.WriteNumber("framesNotKept"u8, Math.Max(0, _framesSeen - _frames));
@@ -280,9 +338,9 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         // The first Frames read GPU timings of Frames before the measurement; skip the first few.
-        var from = Math.Min(4, _frames);
+        var from = Math.Min(Skipped, _frames);
         var span = _frames - from;
-        Summary(json, "gpuFrameMs", _gpu.AsSpan(from, span));
+        (GpuP50, GpuP95) = Summary(json, "gpuFrameMs", _gpu.AsSpan(from, span));
         Summary(json, "mainThreadMs", _cpu.AsSpan(from, span));
         Summary(json, "frameIntervalMs", _interval.AsSpan(from, span));
         json.WriteStartObject("passesMs"u8);
@@ -301,11 +359,11 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteEndObject();
         // The tripwires hold for a Quality as the table sets it: no override, Photoreal and TAA's own upscale.
         var asSet = graphics is { Density: null, TemporalAa: null, RenderScale: null, Sharpness: null, Shading: Shading.Photoreal }
-            && renderer.Settings.Upscaler.Length == 0;
+            && string.IsNullOrEmpty(renderer.Settings.Upscaler);
         var extent = renderer.MainSwapchain.Extent;
         WriteTripwires(json, graphics.Quality, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
         json.WriteStartObject("terrain"u8);
-        json.WriteBoolean("gaveUp"u8, _seconds == 0 && elapsed >= GiveUpSeconds);
+        json.WriteBoolean("gaveUp"u8, _length is { Seconds: 0, Frames: 0 } && elapsed >= GiveUpSeconds);
         json.WriteNumber("secondsToFirstDrawn"u8, _terrainDrawnAt);
         json.WriteNumber("secondsToComplete"u8, _terrainQuietAt);
         json.WriteNumber("mostChunksInFlight"u8, _mostInFlight);
@@ -398,26 +456,31 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteEndArray();
     }
 
-    // Median, 95th percentile, mean and maximum.
-    private static void Summary(Utf8JsonWriter json, string name, ReadOnlySpan<double> values)
+    // Median, 95th percentile, mean and maximum; returns the first two.
+    private static (double P50, double P95) Summary(Utf8JsonWriter json, string name, ReadOnlySpan<double> values)
     {
         json.WriteStartObject(name);
-        if (values.Length > 0)
+        if (values.Length == 0)
         {
-            var sorted = values.ToArray();
-            Array.Sort(sorted);
-            var sum = 0.0;
-            foreach (var v in sorted)
-            {
-                sum += v;
-            }
-
-            json.WriteNumber("p50"u8, sorted[(sorted.Length - 1) / 2]);
-            json.WriteNumber("p95"u8, sorted[(int)Math.Ceiling(0.95 * sorted.Length) - 1]);
-            json.WriteNumber("mean"u8, sum / sorted.Length);
-            json.WriteNumber("max"u8, sorted[^1]);
+            json.WriteEndObject();
+            return (0, 0);
         }
 
+        var sorted = values.ToArray();
+        Array.Sort(sorted);
+        var sum = 0.0;
+        foreach (var v in sorted)
+        {
+            sum += v;
+        }
+
+        var p50 = sorted[(sorted.Length - 1) / 2];
+        var p95 = sorted[(int)Math.Ceiling(0.95 * sorted.Length) - 1];
+        json.WriteNumber("p50"u8, p50);
+        json.WriteNumber("p95"u8, p95);
+        json.WriteNumber("mean"u8, sum / sorted.Length);
+        json.WriteNumber("max"u8, sorted[^1]);
         json.WriteEndObject();
+        return (p50, p95);
     }
 }

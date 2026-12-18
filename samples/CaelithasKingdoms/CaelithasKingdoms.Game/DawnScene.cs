@@ -105,6 +105,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Whether a Scripted Run holds Universe Time still (--settle).
     public bool IsHeld { get; set; }
 
+    // Whether a Scripted Run holds the player still, whatever the Actions say: a measurement settles at its Walk Mark.
+    public bool IsWalkHeld { get; set; }
+
+    // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
+    // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
+    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident() && _forest is null or { IsSettled: true };
+
     public TerrainInstance? Terrain => _terrain;
 
     public Forest? Forest => _forest;
@@ -291,7 +298,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _warp = !_warp;
             }
 
-            Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
+            if (!IsWalkHeld)
+            {
+                Walk(input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Value(KingdomsActions.Look), seconds);
+            }
+
             Advance(seconds);
         }
 
@@ -300,8 +311,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     }
 
     // Applies the graphics settings to the morning: the Shading Preset to its View and the post passes, the Graphics
-    // Quality to the rendering settings and, when it changed, to the forest, which is placed again.
-    public void ApplyGraphics()
+    // Quality to the rendering settings and, when it changed or placeForest asks, to the forest, which is placed again.
+    public void ApplyGraphics(bool placeForest = false)
     {
         var graphics = Graphics.Value;
         var renderer = _game.Rendering;
@@ -320,7 +331,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _view!.ShadingPreset = preset;
-        if (_forest is null || !PlacedQuality.PlacesSameForest(quality))
+        if (_forest is null || placeForest || !PlacedQuality.PlacesSameForest(quality))
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
@@ -342,6 +353,28 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _turn = default;
     }
 
+    // Where the player stands, faces and is going, and Universe Time: what a measurement returns to before each segment.
+    public WalkMark MarkWalk()
+    {
+        var walker = _walker!;
+        return new WalkMark(walker.Direction, walker.Heading, walker.Pitch, _velocity, _turn, _ground, _now, _fraction, _logRate, _warp);
+    }
+
+    // Puts the player and Universe Time back where MarkWalk found them, with the same pace, so a walk from here repeats
+    // that one's path, sun and sky. The camera cuts, so TAA's history starts again. Allocates a Ground Camera: call it
+    // between measured windows, never inside one.
+    public void ReturnTo(in WalkMark mark)
+    {
+        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, mark.Direction, mark.Heading) { Pitch = mark.Pitch };
+        walker.Camera.VerticalFieldOfView = FieldOfView;
+        _walker = walker;
+        _view!.Camera = walker.Camera;
+        _view.Cut();
+        (_velocity, _turn, _ground, _now, _fraction, _logRate, _warp) = (mark.Velocity, mark.Turn, mark.Ground, mark.Now, mark.Fraction, mark.LogRate, mark.Warp);
+        walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.GroundHeight);
+        UpdateSky();
+    }
+
     // Moves the player metres ahead along the ground at once, the eye at its height over the new ground.
     public void Move(double metres)
     {
@@ -360,6 +393,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Universe Time, eased in log-rate towards its target over a second, and paused under a Screen or a held run.
     private void Advance(double seconds)
     {
+        // A measurement's settle holds the rate too, so every window starts at the mark's.
+        if (IsWalkHeld)
+        {
+            return;
+        }
+
         var target = !_warp ? DefaultRate
             : _world!.Sky.At(SkyBody.Sun, _world.Point, Now).Altitude > TwilightAltitude ? TwilightWarpRate
             : WarpRate;
@@ -466,6 +505,23 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    private bool IsResident()
+    {
+        var material = _terrain!.Material!;
+        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+        {
+            if (!Settled(layer.Colour) || !Settled(layer.Normal))
+            {
+                return false;
+            }
+        }
+
+        var model = ModelMesh;
+        return model.HasFailed || (model.IsReady && model.Value.IsResident);
+    }
+
+    private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
+
     private TerrainLayer Layer(string stem) =>
         new(_game.Assets.Load<Texture>(stem + "_diff_1k.jpg.ktx2"), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
 
@@ -493,3 +549,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private static double3 Normalize(double3 v) => v / v.Length();
 }
+
+// Where a walk stood, faced and was going, with Universe Time and its rate: DawnScene.MarkWalk and ReturnTo.
+internal readonly record struct WalkMark(
+    double3 Direction, double3 Heading, double Pitch, double2 Velocity, double2 Turn, double Ground, long Now, double Fraction, double LogRate, bool Warp);

@@ -6,6 +6,7 @@ using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
+using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -61,6 +62,91 @@ public sealed class KingdomsTests
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion));
+    }
+
+    // A measuring segment (--measure-segment) sets what the settings file would, by the file's names: KingdomsGraphics'
+    // first, then the renderer's, and a renderer setting the segment names wins over the Quality's. Over High.
+    [Theory]
+    [InlineData("medium:Quality=Medium", GraphicsQuality.Medium, true, 0.67f, "", ShadowQuality.Medium)]
+    [InlineData("fsr:Upscaler=fsr,RenderScale=0.5,Length=3000f", GraphicsQuality.High, true, 0.5f, "fsr", ShadowQuality.High)]
+    [InlineData("off:TemporalAa=false,Shadows=Low", GraphicsQuality.High, false, 0.67f, "", ShadowQuality.Low)]
+    [InlineData("renderer:Rendering.TemporalAa=false", GraphicsQuality.High, false, 0.67f, "", ShadowQuality.High)]
+    [InlineData("high", GraphicsQuality.High, true, 0.67f, "", ShadowQuality.High)]
+    public void A_measuring_segment_sets_what_the_settings_file_would(
+        string value, GraphicsQuality quality, bool taa, float scale, string upscaler, ShadowQuality shadows)
+    {
+        var segment = MeasureSegment.Parse(value);
+        var (graphics, settings) = SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
+        Assert.Equal(
+            (quality, taa, scale, upscaler, shadows),
+            (graphics.Quality, settings.TemporalAa, settings.RenderScale, settings.Upscaler, settings.Shadows));
+    }
+
+    // A segment the settings file would not take fails as the command line is read, not at the end of a long run.
+    [Theory]
+    [InlineData("high:Qualty=High")]
+    [InlineData("high:Quality=Hihg")]
+    [InlineData("a b:Quality=High")]
+    [InlineData("high:Length=0")]
+    [InlineData("high:Quality")]
+    public void A_measuring_segment_the_settings_file_would_not_take_fails_when_read(string value) =>
+        Assert.Throws<ArgumentException>(() => MeasureSegment.Parse(value));
+
+    // --settle and a measuring segment's settle wait for the exposure by the game's clock: adapting (1.5 s time constant)
+    // or noisy as under a windy canopy, it holds still within 1% of its target at any Frame rate, the integrated GPU's
+    // 64 ms Frames among them, where a per-Frame bound never held and the run hung; a meter that never holds still
+    // gives up after 30 s instead.
+    [Theory]
+    [InlineData(0.25, 2.0, 0.0, true, 15)]
+    [InlineData(0.004, 2.0, 0.0, true, 15)]
+    [InlineData(0.064, 0.0, 0.01, true, 5)]
+    [InlineData(0.064, 2.0, 0.01, true, 15)]
+    [InlineData(0.064, 0.0, 0.5, false, 31)]
+    public void The_exposure_settles_by_the_clock_at_any_Frame_rate_or_gives_up(double frame, double offset, double noise, bool still, double within)
+    {
+        var settle = default(ExposureSettle);
+        var stillness = Stillness.Moving;
+        double ev = 0, seconds = 0;
+        for (var i = 0; stillness == Stillness.Moving && seconds < 120; i++)
+        {
+            seconds += frame;
+            var hash = (Math.Sin(i * 12.9898) * 43758.5453) % 1;
+            ev = (offset * Math.Exp(-seconds / 1.5)) + (noise * hash);
+            stillness = settle.Step(ev, frame);
+        }
+
+        Assert.Equal(still ? Stillness.Still : Stillness.GaveUp, stillness);
+        Assert.InRange(seconds, 0, within);
+        if (still)
+        {
+            Assert.InRange(Math.Abs(ev), 0, 0.02 + noise);
+        }
+    }
+
+    // A measurement without GPU sensors, as on the AMD integrated GPU or lavapipe, or with no nvidia-smi, still writes:
+    // it says why and leaves "gpuSensors" out.
+    [Theory]
+    [InlineData("AMD Radeon(TM) Graphics", "nvidia-smi")]
+    [InlineData("llvmpipe (LLVM 20.1.8, 256 bits)", "nvidia-smi")]
+    [InlineData("NVIDIA GeForce RTX 5090", "no-such-query-tool-caelithas")]
+    public void A_measurement_without_GPU_sensors_writes_none_and_says_why(string gpu, string tool)
+    {
+        var sensors = new GpuSensors(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, tool);
+        var from = GpuSensors.Now;
+        sensors.Start(gpu);
+        Eventually.Until(() => sensors.Unavailable is not null, "the sensors to say why they have no samples");
+        sensors.Stop();
+
+        using var stream = new MemoryStream();
+        using (var json = new System.Text.Json.Utf8JsonWriter(stream))
+        {
+            json.WriteStartObject();
+            sensors.Write(json, gpu, from, GpuSensors.Now);
+            json.WriteEndObject();
+        }
+
+        using var written = System.Text.Json.JsonDocument.Parse(stream.ToArray());
+        Assert.False(written.RootElement.TryGetProperty("gpuSensors"u8, out _));
     }
 
     // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the

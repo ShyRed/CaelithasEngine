@@ -72,6 +72,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/ci-pipeline.md](design/ci-pipeline.md) | CI, nightly and release workflows, pipeline rules, answered and open questions |
 | [design/native-code.md](design/native-code.md) | Our C/C++ shims: thin-shim and pinned-upstream rules, the native quality gates, CodeQL for C/C++, every third-party native library with its commit and licence |
 | [design/sample-game.md](design/sample-game.md) | CaelithasKingdoms, the showcase |
+| [design/sample-measuring.md](design/sample-measuring.md) | The sample's `--measure`: one window, and several settings in one launch |
 | [design/roadmap.md](design/roadmap.md) | Milestones, spikes and sample slices |
 
 - [adr/](adr/): decisions that are hard to reverse, one per file.
