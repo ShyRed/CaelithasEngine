@@ -87,6 +87,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 - [plans/nature-foundation.md](plans/nature-foundation.md): the plan for the nature foundation phase between M3 and M4 (pre-pass, TAA, determinism boundary, budget, generated leaves and bark, grass, tree growth, terrain, shadows, clouds), its exit criterion, session table, lanes and the maintainer's decisions.
 - [plans/nature-results-core.md](plans/nature-results-core.md): what the nature foundation's rendering core sessions built and measured, N1a to N2b.
 - [plans/nature-results-core-2.md](plans/nature-results-core-2.md): the rendering core sessions' results continued, from N2c on.
+- [plans/nature-results-baseline.md](plans/nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
 - [plans/nature-results-content.md](plans/nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [plans/nature-results-grass.md](plans/nature-results-grass.md): what the nature foundation's grass sessions (N6) built and measured.
 - [plans/nature-results-trees.md](plans/nature-results-trees.md): what the nature foundation's tree sessions (N7) built and measured.

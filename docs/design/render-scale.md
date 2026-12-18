@@ -16,7 +16,7 @@ The **Render Scale** is the share of the output's width and height the Views dra
 | Reconstruction | At 100%, the pixel's own texel at a weight of 1, as N2a. Upscaling, the 3 × 3 render samples around the nearest one, weighted 1 inside the pixel's box and down to 0 at 0.75 px, the Frame counting as their weight sum | FSR 2's and Filament's weight-driven blend; converges to the box filter 100% converges to |
 | Mip bias | Texture gradients times `render / output`, a bias of `log2(render / output)`, plus the upscaler's offset | The output's mips at any scale; FSR's −1 extra is FSR's to ask for |
 | Motion | A pixel moving a pixel a Frame or more averages at most 8 samples, 16 when still | Fewer resamplings of a moving history, after TSR's velocity clamp |
-| Sharpening | `taa sharpen`: RCAS from the history just written into the Post Target, 0.25 at 100%, rising to 0.5 at 67% and below | Wins back the motion softness N2a measured and the upscale's; never feeds the history |
+| Sharpening | `taa sharpen`: RCAS from the history just written into the Post Target, 0.25 at 100%, rising to 0.5 at 67% and below; `RenderingSettings.Sharpness` sets it, 0 to 1, for TAA and a plug-in alike (N4a), and the sample's Quality table does | Wins back the motion softness N2a measured and the upscale's; never feeds the history |
 | Seam | `IUpscaler`, public since N2d: `Renderer.AddUpscaler` adds a plug-in by name, `RenderingSettings.Upscaler` picks it | TAA's resolve, AMD's FSR 3.1 ([fsr-upscaler.md](fsr-upscaler.md)) and a test fake fill it |
 
 ## Passes
@@ -55,7 +55,6 @@ While a plug-in upscales (N2d, [fsr-upscaler.md](fsr-upscaler.md)):
 ## Known limits
 
 - **67% is a little softer than 100% when still:** at a non-integer ratio each output pixel sees an unstratified subset of the phases, so its converged estimate keeps a fixed difference from 100%'s. On the test tree the still error doubles (0.0125 against 0.0064) at 93% of its detail before sharpening, 100% after.
-- **Sharpening is a fixed rule,** not a player setting; N4a's Quality table can expose it.
 - **A Render Scale change** resizes the scaled targets and restarts TAA's history; the GPU idles once.
 - **GTAO's half-size texels** are still up to a pixel off at an odd View offset, as N1b left them: a full-screen View has none at any scale.
 - **RCAS at an inset's edge:** an earlier View's sharpening reads the history inside a later, overlapping View, a one-pixel ring. A View FSR upscales has none: FSR sharpens before the inset is drawn over it.

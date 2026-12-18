@@ -452,6 +452,14 @@ The FP16 image at the output's size that the Post Effects and the final pass wor
 **Render Scale**:
 The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 
+**Tripwire**:
+A pass group's share of a Graphics Quality's GPU Frame on the local RTX 5090 at 1080p output, at p50 or p95, which a measuring run flags when it is passed: a regression alarm on the local GPU, not the budget, which is the World share on the reference GPU.
+_Avoid_: budget (for the alarm), threshold
+
+**World share**:
+What the nature scene may spend of a Graphics Quality's Frame on the reference GPU (a 3060 class): terrain, vegetation, shadows, sky, ambient, TAA and post, with the rest kept for characters, Vehicles, water, effects and the UI. High's is 11.5 ms.
+_Avoid_: scene budget
+
 **Upscaler**:
 What turns the Views, drawn at the Render Scale, into the Post Target at the output's size, behind one seam (`IUpscaler`): TAA's own resolve by default, or a plug-in such as AMD's FSR 3.1 that `RenderingSettings.Upscaler` picks by name. _Avoid_: super-resolution (FSR's product name), DLSS as a generic word.
 
