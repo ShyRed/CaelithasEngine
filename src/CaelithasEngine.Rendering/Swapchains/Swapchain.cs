@@ -54,6 +54,7 @@ public sealed unsafe partial class Swapchain : IDisposable
     private VkImageView[] _views = [];
     private VkSemaphore[] _rendered = [];
     private HdrMode _mode;
+    private bool _vsync = true;
     private bool _stale = true;
     private int _slot;
     private bool _disposed;
@@ -109,6 +110,27 @@ public sealed unsafe partial class Swapchain : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Whether presents wait for the display's vertical blank (FIFO), as by default. False presents uncapped: immediate
+    /// where the surface offers it, else mailbox, else FIFO, which every device offers. Setting a new value recreates the
+    /// swapchain before the next Frame.
+    /// </summary>
+    public bool VSync
+    {
+        get => _vsync;
+        set
+        {
+            if (value != _vsync)
+            {
+                _vsync = value;
+                _stale = true;
+            }
+        }
+    }
+
+    /// <summary>The present mode the swapchain was created with, from <see cref="VSync"/> and what the surface offers.</summary>
+    public VkPresentModeKHR PresentMode { get; private set; } = VkPresentModeKHR.FifoKHR;
 
     /// <summary>The images' format and colour space, and how the final pass must encode into them.</summary>
     public SurfaceFormatChoice Format { get; private set; }
@@ -287,6 +309,22 @@ public sealed unsafe partial class Swapchain : IDisposable
         _gpu.Instance.DestroySurfaceKHR(_surface, null);
     }
 
+    // FIFO with VSync; otherwise the first of immediate, mailbox and FIFO the surface offers.
+    private VkPresentModeKHR ChoosePresentMode()
+    {
+        if (_vsync)
+        {
+            return VkPresentModeKHR.FifoKHR;
+        }
+
+        var physical = _gpu.Physical;
+        var modes = new VkPresentModeKHR[physical.GetSurfacePresentModesKHR_Count(_surface)];
+        physical.GetSurfacePresentModesKHR_Write(_surface, modes);
+        return Array.IndexOf(modes, VkPresentModeKHR.ImmediateKHR) >= 0 ? VkPresentModeKHR.ImmediateKHR
+            : Array.IndexOf(modes, VkPresentModeKHR.MailboxKHR) >= 0 ? VkPresentModeKHR.MailboxKHR
+            : VkPresentModeKHR.FifoKHR;
+    }
+
     // Creates the swapchain anew for the window's size and the surface's formats; false while the size is zero.
     private bool Recreate()
     {
@@ -311,6 +349,7 @@ public sealed unsafe partial class Swapchain : IDisposable
         var formats = new VkSurfaceFormatKHR[count];
         physical.GetSurfaceFormatsKHR_Write(_surface, formats);
         var format = SurfaceFormats.Choose(formats, _mode, SurfaceFormats.ThisSystem);
+        var present = ChoosePresentMode();
 
         var images = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount > 0)
@@ -345,7 +384,7 @@ public sealed unsafe partial class Swapchain : IDisposable
                 ImageSharingMode = VkSharingMode.Exclusive,
                 PreTransform = capabilities.CurrentTransform,
                 CompositeAlpha = alpha,
-                PresentMode = VkPresentModeKHR.FifoKHR,
+                PresentMode = present,
                 Clipped = true,
                 OldSwapchain = old,
             },
@@ -358,6 +397,7 @@ public sealed unsafe partial class Swapchain : IDisposable
 
         CreateImages(format.Format);
         Format = format;
+        PresentMode = present;
         Extent = new int2(extent.Width, extent.Height);
         Generation++;
         _stale = false;
@@ -366,7 +406,7 @@ public sealed unsafe partial class Swapchain : IDisposable
             SetHdrMetadata(Window.Display);
         }
 
-        LogCreated(_logger, Extent.X, Extent.Y, format.Format, format.ColorSpace, format.Encoding, _images.Length, _presentFences, Generation);
+        LogCreated(_logger, Extent.X, Extent.Y, format.Format, format.ColorSpace, format.Encoding, _images.Length, present, _presentFences, Generation);
         return true;
     }
 
@@ -481,9 +521,9 @@ public sealed unsafe partial class Swapchain : IDisposable
         return true;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Swapchain {Width}x{Height} {Format}/{ColorSpace}, encoding {Encoding}, {Images} images, present fences {PresentFences} (creation {Generation})")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Swapchain {Width}x{Height} {Format}/{ColorSpace}, encoding {Encoding}, {Images} images, present {PresentMode}, present fences {PresentFences} (creation {Generation})")]
     private static partial void LogCreated(
-        ILogger logger, int width, int height, VkFormat format, VkColorSpaceKHR colorSpace, OutputEncoding encoding, int images, bool presentFences, int generation);
+        ILogger logger, int width, int height, VkFormat format, VkColorSpaceKHR colorSpace, OutputEncoding encoding, int images, VkPresentModeKHR presentMode, bool presentFences, int generation);
 }
 
 /// <summary>One Frame's swapchain image and the command buffer that draws it, from <see cref="Swapchain.TryBeginFrame"/>.</summary>

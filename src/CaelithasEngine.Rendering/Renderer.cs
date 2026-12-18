@@ -199,6 +199,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue }, logger);
             cleanup.Add(Gpu);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
+            MainSwapchain.VSync = settings.VSync;
             cleanup.Add(MainSwapchain);
             _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
             cleanup.Add(_pipelineCache);
@@ -571,6 +572,7 @@ public sealed unsafe partial class Renderer : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             _settings.Value = value;
             MainSwapchain.Mode = value.Hdr;
+            MainSwapchain.VSync = value.VSync;
             UpdatePostPasses();
         }
     }

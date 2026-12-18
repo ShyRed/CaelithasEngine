@@ -70,9 +70,9 @@ public sealed class PresentTests
     }
 
     [Fact]
-    public void The_swapchain_is_recreated_on_resize_and_on_an_HDR_mode_change()
+    public void The_swapchain_is_recreated_on_resize_on_an_HDR_mode_change_and_without_vsync()
     {
-        const string title = nameof(The_swapchain_is_recreated_on_resize_and_on_an_HDR_mode_change);
+        const string title = nameof(The_swapchain_is_recreated_on_resize_on_an_HDR_mode_change_and_without_vsync);
         using var cache = new TemporaryFolder();
         var store = new InMemorySettingsStore();
         using var host = Start(title, cache, store);
@@ -91,14 +91,17 @@ public sealed class PresentTests
             "the swapchain follows the new window size");
 
         // Forcing a mode the display lacks falls back to the next one down instead of failing. The player's settings
-        // apply at once and are what the settings file saves.
+        // apply at once, in one recreation, and are what the settings file saves. Without vsync it presents uncapped:
+        // every surface the tests run on (Windows, X11 under Xvfb) offers immediate or mailbox.
         generation = swapchain.Generation;
-        renderer.Settings = renderer.Settings with { Hdr = HdrMode.Hdr10, PaperWhiteNits = 240f, PeakNits = 600f };
+        renderer.Settings = renderer.Settings with { Hdr = HdrMode.Hdr10, PaperWhiteNits = 240f, PeakNits = 600f, VSync = false };
         host.RunFrame(Step);
         Assert.Equal(generation + 1, swapchain.Generation);
         Assert.Equal(600f, renderer.Output.PeakNits);
+        Assert.NotEqual(VkPresentModeKHR.FifoKHR, swapchain.PresentMode);
         host.Game.Settings.Save();
         Assert.Contains("\"Hdr\": \"Hdr10\"", store.Text, StringComparison.Ordinal);
+        Assert.Contains("\"VSync\": false", store.Text, StringComparison.Ordinal);
 
         var presented = renderer.FramesPresented;
         host.RunFrame(Step);
