@@ -11,8 +11,9 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// <see cref="Transmittance"/> is a closed stand's measured floor light: the share of the open sky's diffuse light that
 /// reaches the ground where crowns of this layer cover it fully, interreflection included, so the renderer applies no
 /// bounce on top. Measured under overcast skies in full leaf (docs/research/nature-forest-light.md): closed old beech
-/// 0.013, young dense Norway spruce about 0.04, closed silver birch 0.15. Where cover is partial, as at an edge or in a
-/// gap, the light follows Beer and Lambert in the cover, as it does in leaf area.
+/// 0.013, young dense Norway spruce about 0.04, closed silver birch 0.15. A point in a gap or at an edge sees a mix of
+/// open and covered sky, so the renderer averages the light, not its log. Down through a crown, from its top to its
+/// base <see cref="CrownRatio"/> of the height below, the light falls as Beer and Lambert have it in leaf area.
 /// </remarks>
 /// <param name="Radius">The crown's radius in metres, seen from above; 0 for a layer that casts no canopy, such as rocks.</param>
 /// <param name="Height">The crown's top in metres above the instance's ground point.</param>
@@ -21,13 +22,17 @@ public readonly record struct CanopyShape(float Radius, float Height, float Tran
 {
     /// <summary>The default <see cref="Transmittance"/>, 0.05: a closed stand of broadleaves and conifers, between beech and birch.</summary>
     public const float ClosedStand = 0.05f;
+
+    /// <summary>The share of a tree's height its crown spans in a closed stand, 0.5: measured beech stands have crown ratios of 0.47 to 0.50, and the sample's species grow 0.49 to 0.64 inside a stand (docs/plans/nature-results-trees.md).</summary>
+    public const float CrownRatio = 0.5f;
 }
 
-/// <summary>One crown seen from above: its top point and its radius, both scaled with its instance, and its layer's transmittance.</summary>
+/// <summary>One crown seen from above: its top point, its radius and its depth, scaled with its instance, and its layer's transmittance.</summary>
 /// <param name="Top">The crown's top in metres from <see cref="ScatterChunk.Origin"/>, in the body-fixed axes.</param>
 /// <param name="Radius">Its radius in metres.</param>
 /// <param name="Transmittance">The share of the sky's light its full cover lets through (<see cref="CanopyShape.Transmittance"/>).</param>
-public readonly record struct CanopyCrown(float3 Top, float Radius, float Transmittance = CanopyShape.ClosedStand);
+/// <param name="Depth">How far below its top the crown reaches, in metres: the sky's light falls over this depth to <paramref name="Transmittance"/>. 0 for the renderer's least, 1 m.</param>
+public readonly record struct CanopyCrown(float3 Top, float Radius, float Transmittance = CanopyShape.ClosedStand, float Depth = 0);
 
 /// <summary>
 /// The forest canopy of one Node's Scatter: a crown per instance of every layer that has a shape, so the renderer can
@@ -45,7 +50,8 @@ public static class ScatterCanopy
     /// <summary>
     /// Writes a crown for each instance of a layer whose shape has a radius above 0, layer by layer in the chunk's
     /// order: its ground point raised along <see cref="ScatterChunk.Up"/> by the shape's height, and the shape's radius,
-    /// each times the instance's scale, with the shape's transmittance.
+    /// each times the instance's scale, with the shape's transmittance and a depth of <see cref="CanopyShape.CrownRatio"/>
+    /// of the raised height.
     /// </summary>
     /// <param name="chunk">A placed Node.</param>
     /// <param name="shapes">One per layer of the chunk's Scatter, in its order; layers past the end cast no canopy.</param>
@@ -91,7 +97,7 @@ public static class ScatterCanopy
                 var scale = instance.Scale;
                 var rise = shape.Height * scale;
                 var p = instance.Position;
-                crowns[count++] = new CanopyCrown(new float3(p.X + (upX * rise), p.Y + (upY * rise), p.Z + (upZ * rise)), shape.Radius * scale, shape.Transmittance);
+                crowns[count++] = new CanopyCrown(new float3(p.X + (upX * rise), p.Y + (upY * rise), p.Z + (upZ * rise)), shape.Radius * scale, shape.Transmittance, rise * CanopyShape.CrownRatio);
             }
         }
 
