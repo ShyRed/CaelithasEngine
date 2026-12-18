@@ -303,7 +303,6 @@ public sealed class TreeGeneratorTests
     {
         var bush = species.StartsWith("bush", StringComparison.Ordinal);
         var leaves = bush ? null : Silhouette.LeafMask(Recipe(species, 0).Leaves);
-        const float leafClusterCoverage = 0.4f;
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
         {
             scratch.Reset();
@@ -316,7 +315,7 @@ public sealed class TreeGeneratorTests
                 var recipe = Recipe(species, (ulong)seed);
                 var crown = recipe.CrownRadius * recipe.Height;
                 var leafArea = recipe.LeafAreaIndex * MathF.PI * crown * crown;
-                needed = (int)MathF.Ceiling(leafArea / (leafClusterCoverage * recipe.LeafCluster * recipe.LeafCluster));
+                needed = (int)MathF.Ceiling(leafArea / (recipe.LeafClusterFootprint.Coverage * recipe.LeafCluster * recipe.LeafCluster));
             }
 
             for (var l = 0; l < levels.Length; l++)
@@ -576,17 +575,53 @@ public sealed class TreeGeneratorTests
         Assert.Contains("none over the level before it", error.Message, StringComparison.Ordinal);
     }
 
+    // Each species' cards count from its baked atlas's footprint and its coarser levels hold their silhouette by it, so
+    // the footprint its Recipe carries is the one measured on that atlas at the size the sample bakes.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [MemberData(nameof(Species))]
+    public void Species_Footprint_IsItsAtlasMeasured(string species)
+    {
+        var (twigs, footprint) = species switch
+        {
+            "broadleaf" => (TreeSpecies.BeechTwigs, TreeSpecies.BeechFootprint),
+            "conifer" => (TreeSpecies.SpruceTwigs, TreeSpecies.SpruceFootprint),
+            _ => (TreeSpecies.BirchTwigs, TreeSpecies.BirchFootprint),
+        };
+        var recipe = Recipe(species, 0);
+
+        var measured = LeafClusterFootprint.Measure(new TwigGenerator().Generate(twigs, new GenContext(new GenScratch(0))));
+
+        Assert.Equal(new MaterialTextureGenerator().Key(TwigMaterials.Atlas(twigs)), new MaterialTextureGenerator().Key(recipe.Leaves));
+        Assert.Equal(footprint, recipe.LeafClusterFootprint);
+        Assert.Equal(measured.Twig.ToArray(), footprint.Twig.ToArray());
+        Assert.Equal(measured.Dense.ToArray(), footprint.Dense.ToArray());
+    }
+
     // Leaf cards sized for Leaf Clusters need an atlas that draws them, and single-leaf cards one that does not, so a
-    // tree never shows one leaf on a half-metre card or a whole twig on a leaf-sized one.
+    // tree never shows one leaf on a half-metre card or a whole twig on a leaf-sized one; and Leaf Cluster cards count
+    // from a footprint that covers something, as any atlas's does.
     [Theory]
     [InlineData(0.5f, "Leaf", "leaf-cluster atlas")]
     [InlineData(0f, "Twig", "single-leaf atlas")]
     [InlineData(0f, "baked", "single-leaf atlas")]
+    [InlineData(0.5f, "bare", "LeafClusterFootprint")]
+    [InlineData(0.5f, "short", "LeafClusterFootprint")]
     public void Recipe_LeafCardsUnlikeTheirAtlas_AreRefused(float leafCluster, string leaves, string rule)
     {
-        var atlas = leaves == "baked" ? TwigMaterials.Atlas(TwigSpecies.Broadleaf(Seed.From(22)) with { Size = 64 })
-            : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(leaves), Seed.From(22), 256);
-        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = atlas };
+        var atlas = leaves switch
+        {
+            "baked" => TwigMaterials.Atlas(TwigSpecies.Broadleaf(Seed.From(22)) with { Size = 64 }),
+            "bare" or "short" => MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(22), 256),
+            _ => MaterialRecipe.From(Enum.Parse<MaterialTemplate>(leaves), Seed.From(22), 256),
+        };
+        var footprint = leaves switch
+        {
+            "bare" => LeafClusterFootprint.Splatted with { Twig = [.. new byte[16]] },
+            "short" => LeafClusterFootprint.Splatted with { Dense = [20, 20, 20, 20] },
+            _ => LeafClusterFootprint.Splatted,
+        };
+        var recipe = Recipe("broadleaf", 11) with { LeafCluster = leafCluster, Leaves = atlas, LeafClusterFootprint = footprint };
 
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))));
 

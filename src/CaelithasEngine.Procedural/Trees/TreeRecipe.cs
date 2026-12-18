@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Textures;
 
@@ -320,12 +321,20 @@ public readonly record struct TreeRecipe : IRecipe
     /// Generator refuses a mismatch either way.
     /// </summary>
     /// <remarks>
-    /// The mesher matches each Detail Level's silhouette to Level 0's by where a card's leaves are, from coverage tables
-    /// measured on the <see cref="MaterialTemplate.Twig"/> and <see cref="MaterialTemplate.Needles"/> atlases. A baked
-    /// atlas or a leaf-cluster graph of your own works, but those levels match its silhouette only as far as its leaves
-    /// fall where theirs do: a twig up the card's middle from its bottom edge, its corners empty.
+    /// The cards count from <see cref="LeafClusterFootprint"/>, the atlas's measured coverage, and the mesher matches
+    /// each Detail Level's silhouette to Level 0's by where it says a card's leaves are, so give the footprint of the
+    /// atlas in <see cref="Leaves"/>.
     /// </remarks>
     public float LeafCluster { get; init; } = 0.5f;
+
+    /// <summary>
+    /// Where the leaf-cluster atlas's leaves are, measured: Level 0 has as many cards as the leaf area needs at its
+    /// coverage, and the coarser levels keep Level 0's silhouette by its blocks. <see cref="LeafClusterFootprint.Splatted"/>
+    /// for <see cref="MaterialTemplate.Twig"/> and <see cref="MaterialTemplate.Needles"/>, a <see cref="TreeSpecies"/>
+    /// preset's for its baked atlas, such as <see cref="TreeSpecies.BeechFootprint"/>, or
+    /// <see cref="LeafClusterFootprint.Measure"/> of your own. Unused for single leaves.
+    /// </summary>
+    public LeafClusterFootprint LeafClusterFootprint { get; init; } = LeafClusterFootprint.Splatted;
 
     /// <summary>
     /// Space colonisation: leaves grow on limbs up to this many times as thick as the finest twig, from 1 to 100; more
@@ -394,6 +403,7 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(TwigAxis);
         writer.Write(ReiterationAge);
         writer.Write((int)Crown);
+        writer.Write(LeafClusterFootprint);
     }
 }
 
@@ -422,6 +432,42 @@ public static class TreeSpecies
     /// </summary>
     public static readonly TreeTargets SpruceTargets = new(((70, 95), (40, 70)), ((0.1, 0.3), (0.1, 0.35)), ((0.1, 0.3), (0.25, 0.6)));
 
+    /// <summary>The beech's twigs, <see cref="TwigSpecies.Broadleaf"/>: <see cref="Broadleaf"/>'s leaf atlas, baked from N5a's beech leaves.</summary>
+    public static readonly TwigRecipe BeechTwigs = TwigSpecies.Broadleaf(Seed.From(2));
+
+    /// <summary>The spruce's sprays, <see cref="TwigSpecies.Conifer"/>: <see cref="Conifer"/>'s leaf atlas.</summary>
+    public static readonly TwigRecipe SpruceTwigs = TwigSpecies.Conifer(Seed.From(12));
+
+    /// <summary>The birch's twigs, <see cref="TwigSpecies.Birch"/>: <see cref="Birch"/>'s leaf atlas.</summary>
+    public static readonly TwigRecipe BirchTwigs = TwigSpecies.Birch(Seed.From(22));
+
+    /// <summary>
+    /// <see cref="BeechTwigs"/>' footprint, measured on its atlas at 1,024 texels: 0.29 of a one-twig cell, a third
+    /// less than a splatted atlas's 0.4, as leaves at their true size cover.
+    /// </summary>
+    public static readonly LeafClusterFootprint BeechFootprint = new(
+        [0, 6, 7, 0, 4, 13, 10, 1, 6, 15, 13, 3, 2, 7, 5, 0],
+        [1, 12, 7, 0, 11, 19, 18, 9, 13, 20, 19, 8, 1, 4, 6, 0]);
+
+    /// <summary><see cref="SpruceTwigs"/>' footprint, measured on its atlas at 1,024 texels: 0.36 of a one-twig cell.</summary>
+    public static readonly LeafClusterFootprint SpruceFootprint = new(
+        [3, 6, 2, 1, 11, 18, 17, 7, 5, 18, 16, 3, 0, 4, 3, 0],
+        [7, 9, 9, 6, 13, 20, 20, 13, 8, 15, 17, 3, 0, 0, 0, 0]);
+
+    /// <summary><see cref="BirchTwigs"/>' footprint, measured on its atlas at 1,024 texels: 0.22 of a one-twig cell, the most open.</summary>
+    public static readonly LeafClusterFootprint BirchFootprint = new(
+        [0, 5, 5, 0, 0, 12, 8, 0, 4, 12, 9, 1, 2, 6, 4, 1],
+        [0, 10, 7, 1, 5, 17, 18, 10, 10, 19, 19, 7, 1, 1, 7, 1]);
+
+    /// <summary>The beech's bark, <see cref="BarkSpecies.Broadleaf"/> at 1,024 texels over its 0.8 m tile: 1,280 texels a metre.</summary>
+    public static readonly BarkRecipe BeechBark = BarkSpecies.Broadleaf(Seed.From(1)) with { Size = 1024 };
+
+    /// <summary>The spruce's bark, <see cref="BarkSpecies.Conifer"/> at 1,024 texels.</summary>
+    public static readonly BarkRecipe SpruceBark = BarkSpecies.Conifer(Seed.From(11)) with { Size = 1024 };
+
+    /// <summary>The birch's white stem, <see cref="BarkSpecies.Birch"/> at 1,024 texels.</summary>
+    public static readonly BarkRecipe BirchBark = BarkSpecies.Birch(Seed.From(21)) with { Size = 1024 };
+
     /// <summary>
     /// A European beech grown in the open, about 12 m tall: Troll's model, with sympodial limbs ascending from a
     /// straight trunk, their finest shoots two-ranked in sloping sprays, under a decurrent, rounded crown that
@@ -440,6 +486,10 @@ public static class TreeSpecies
         ShedThreshold = 0.12f,
         ReiterationAge = 0.7f,
         Targets = BeechTargets,
+        Bark = BarkMaterials.Tile(BeechBark),
+        BarkTileMetres = (float)BeechBark.TileMetres,
+        Leaves = TwigMaterials.Atlas(BeechTwigs),
+        LeafClusterFootprint = BeechFootprint,
     };
 
     /// <summary>
@@ -475,8 +525,10 @@ public static class TreeSpecies
         ButtressChance = 0.05f,
         LeafCluster = 0.55f,
         Targets = SpruceTargets,
-        Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(11), 1024),
-        Leaves = MaterialRecipe.From(MaterialTemplate.Needles, Seed.From(12), 1024),
+        Bark = BarkMaterials.Tile(SpruceBark),
+        BarkTileMetres = (float)SpruceBark.TileMetres,
+        Leaves = TwigMaterials.Atlas(SpruceTwigs),
+        LeafClusterFootprint = SpruceFootprint,
     };
 
     /// <summary>
@@ -510,7 +562,9 @@ public static class TreeSpecies
         ButtressChance = 0,
         LeafCluster = 0.4f,
         Targets = BirchTargets,
-        Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(21), 1024),
-        Leaves = MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(22), 1024),
+        Bark = BarkMaterials.Tile(BirchBark),
+        BarkTileMetres = (float)BirchBark.TileMetres,
+        Leaves = TwigMaterials.Atlas(BirchTwigs),
+        LeafClusterFootprint = BirchFootprint,
     };
 }
