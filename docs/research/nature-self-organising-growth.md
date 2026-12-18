@@ -120,7 +120,7 @@ The self-organising model has no envelope and no phyllotaxis of its own, so thes
 | λ | `ApicalControl`, 0.5 | neutral, as for a decurrent beech |
 | Shoot | ⌊v⌋ internodes of v / ⌊v⌋ steps, at most 2 | the paper's rule, capped so the leader climbs about 0.6 m a cycle and the crown gets 20 to 25 cycles |
 | Shedding | lateral branch with Q / internodes under `ShedThreshold` (0.2 broadleaf, 0.15 birch), repeated until none | guarantees every surviving limb is over the threshold |
-| Tropism | `Phototropism` 0.3; `Gravitropism` 0.15 moving to `LateGravitropism` (−0.05 broadleaf, −0.3 birch) as the leader nears its height | age-dependent droop, Fig. 13 |
+| Tropism | `Phototropism` 0.3 moving to `LatePhototropism` (0.3); `Gravitropism` 0.15 moving to `LateGravitropism` (−0.05 broadleaf, −0.3 birch), both as the tallest shoot nears the height | age-dependent droop, Fig. 13 |
 | Branching | `BranchAngle` 0.8 rad broadleaf, 0.6 birch; divergence 137.5° | Weber and Penn's rotation |
 | Envelope | the Recipe's crown ellipsoid, its lower half a cylinder to the ground, as cells with no light | Weber and Penn's pruning envelope, as light, so limbs bend away from it |
 | Stand | `StandShade` × (1 − e^(−2.5 · depth / leader height)) taken from each layer's light, measured from the layer's top so the leader stays lit | neighbours as tall as the tree; crown ratio in a closed stand 0.42 broadleaf, 0.48 birch, against 0.47 to 0.50 and 0.45 to 0.65 measured |
