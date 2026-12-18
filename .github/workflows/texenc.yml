@@ -38,12 +38,14 @@ jobs:
             built: artifacts/texenc/Release/caelithas_texenc.dll
             configure: -G "Visual Studio 18 2026" -A x64 -DCMAKE_GENERATOR_INSTANCE="$(cygpath -m "$RUNNER_TEMP")/msvc"
             compiler: Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37029 for x64
+            linker: ''
           - os: ubuntu-26.04
             rid: linux-x64
             file: libcaelithas_texenc.so
             built: artifacts/texenc/libcaelithas_texenc.so
             configure: ''
-            compiler: g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+            compiler: c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+            linker: GNU ld (GNU Binutils for Ubuntu) 2.46
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -71,12 +73,20 @@ jobs:
         shell: bash
         run: |
           cmake -S src/CaelithasEngine.Procedural/native -B artifacts/texenc -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }}
-          compiler=$(sed -n 's/^CMAKE_CXX_COMPILER:[A-Z]*=//p' artifacts/texenc/CMakeCache.txt)
-          if [ "$RUNNER_OS" = Windows ]; then version=$("$compiler" 2>&1 | head -1 | tr -d '\r'); else version=$("$compiler" --version | head -1); fi
+          # The compiler CMake chose (MSVC links with the linker beside it; GCC with the image's binutils).
+          compiler=$(sed -n 's/^set(CMAKE_CXX_COMPILER "\(.*\)")$/\1/p' artifacts/texenc/CMakeFiles/*/CMakeCXXCompiler.cmake)
+          if [ -z "$compiler" ]; then echo "::error::CMake recorded no C++ compiler."; exit 1; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            version=$({ "$compiler" 2>&1 || true; } | head -1 | tr -d '\r')
+            linker=''
+          else
+            version=$("$compiler" --version | head -1)
+            linker=$(ld --version | head -1)
+          fi
           echo "Compiler: $compiler: $version"
-          if [ "$RUNNER_OS" = Linux ]; then ld --version | head -1; fi
-          if [ "$version" != "${{ matrix.compiler }}" ]; then
-            echo "::error::The compiler is '$version', not the pinned '${{ matrix.compiler }}' (docs/design/native-code.md, \"Pinned compilers\")."
+          echo "Linker: $linker"
+          if [ "$version" != "${{ matrix.compiler }}" ] || [ "$linker" != "${{ matrix.linker }}" ]; then
+            echo "::error::The toolchain is '$version' / '$linker', not the pinned '${{ matrix.compiler }}' / '${{ matrix.linker }}' (docs/design/native-code.md, \"Pinned compilers\")."
             exit 1
           fi
           cmake --build artifacts/texenc --config Release

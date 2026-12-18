@@ -9,6 +9,7 @@ The engine is C#. Native C or C++ ships only where a proven third-party library 
 - **Our own native code stays a thin shim:** a flat C ABI (`extern "C"`, plain pointers, counts and status codes) that adapts one third-party library to what the C# side calls through `LibraryImport`. Logic belongs in C#. A shim exports a version that the C# side checks before first use.
 - **Third-party native code is built from pinned upstream sources:** copied unchanged into the package's `native/vendor/<project>/` with its `LICENSE`, or fetched in CI at a pinned commit into `artifacts/`. Never edit it in place; adapt it from our shim, or from a stand-in header under `native/shim/`. Its row in the [table below](#third-party-native-code) names the commit and licence, and its licence must allow shipping games commercially.
 - **We ship only binaries CI built from those sources.** They are committed under the package's `runtimes/<rid>/native/` with a Provenance table, and the package's workflow fails unless a fresh build is the committed file byte for byte. A tool that only builds them, such as a shader compiler, may be an upstream release pinned by version or hash; nothing it is made of ships.
+- **The compilers that build a shipped binary are pinned** ([below](#pinned-compilers)), so a runner image update cannot change its bytes.
 - **The shipped licences** go in the package's `notices/` and the Credits, as for Assets.
 
 ## Gates for every native package
@@ -21,6 +22,15 @@ A native package is a `src/<Package>/native/CMakeLists.txt`. The CI jobs find ev
 4. **Passes clang-format and clang-tidy** with the repository's `.clang-format` and `.clang-tidy`. A `vendor/` folder carries a `.clang-format` that turns formatting off. clang-tidy checks a header through our sources that include it, so a stand-in header only vendored code includes (`DirectXTexP.h`) gets clang-format alone.
 
 Suppressing a finding needs a reason next to it: `NOLINT(check)` with a comment for clang-tidy, a dismissal reason on the alert for CodeQL. Today's suppressions are the SAL stand-in's reserved names, the rounding in `texenc_decode_bc7` (a decoder for tests and PSNR), and `texenc.cpp`'s int32 block offsets (safe for arrays `Texenc.cs` can pass; they widen at the next `TexencVersion`).
+
+## Pinned compilers
+
+Decided 2026-12-18, after `windows-latest` moved from MSVC 19.52.37029 to 19.52.37032 within one toolset folder (`14.52.37025`) and `texenc`'s DLL stopped matching the committed one. A toolset version (`-T version=`, `-vcvars_ver=`) names that folder, not the build inside it, and the image services it in place, so it cannot pin a build.
+
+- **Windows:** the package's workflow installs Visual Studio Build Tools from Microsoft's fixed-version bootstrapper for one release ([release history](https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history)), checks the bootstrapper's SHA-256, adds only the MSVC and Windows SDK components, and builds with that instance (`CMAKE_GENERATOR_INSTANCE`). That costs a few minutes a run, so it is for the workflows that build shipped binaries, not the PR tier's native jobs.
+- **Linux:** the workflow names its runner image (`ubuntu-26.04`, never `-latest`) and uses the image's GCC and binutils.
+- **Both:** the job fails before building unless the compiler reports the pinned version string. A pin and the binary's Provenance row name the same compiler.
+- **Moving a pin** is its own change: update the pin, rebuild, and show that the encoded output is unchanged (for `texenc`: `BlockEncoderTests`' pinned BC7, BC5 and BC6H blocks, and the cook and preview locks), then commit the new binaries with new Provenance. Unchanged output needs no `TexencVersion` or Generator Version bump; changed output stops for a decision.
 
 ## CodeQL
 
