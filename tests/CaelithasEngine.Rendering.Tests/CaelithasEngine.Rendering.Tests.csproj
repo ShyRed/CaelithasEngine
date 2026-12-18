@@ -8,6 +8,8 @@
   <ItemGroup>
     <!-- Screenshot goldens per renderer (docs/design/testing-and-ci.md, "Screenshot goldens"). -->
     <None Include="Goldens/**/*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Frozen content the renderer goldens draw, so a Generator's look moves none of them (Fixtures/README.md). -->
+    <None Include="Fixtures/*.mesh;Fixtures/*.ktx2" CopyToOutputDirectory="PreserveNewest" />
     <!-- The streaming test packs Core's KTX2 and mesh fixtures (their READMEs give their provenance). -->
     <None Include="../CaelithasEngine.Core.Tests/Assets/ktx2/*.ktx2" Link="Assets/ktx2/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../CaelithasEngine.Core.Tests/Assets/meshes/*.mesh" Link="Assets/meshes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

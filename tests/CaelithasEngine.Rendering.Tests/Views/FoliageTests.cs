@@ -1,12 +1,10 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
-using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
-using CaelithasEngine.Procedural.Textures;
-using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Tests.Fixtures;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -88,26 +86,24 @@ public sealed class FoliageTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
-    // A broadleaf tree at Level 0 with foliage leaves, seen from below its crown towards a low sun behind it.
+    // The fixture broadleaf tree at Level 0, flat bark and foliage leaves from the frozen twig atlas, seen from below its
+    // crown towards a low sun behind it.
     internal static (Mesh Mesh, View View, FrameId Frame) Tree(Renderer renderer)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(0.15, 0.3, -1), new float3(1.4f, 1.35f, 1.3f), 0.2f);
-        var context = new GenContext(new GenScratch(64 << 20));
-        var tree = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context);
-        var generator = new MaterialTextureGenerator();
-        var bark = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(3), 64), context), textureScale: new float2(1, 4));
-        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(3), 256), context);
+        var tree = FixtureContent.Tree();
+        var bark = new Material { BaseColor = FixtureContent.Bark, Roughness = 0.9f };
         var leaf = new Material
         {
-            BaseColorTexture = renderer.CreateTexture(leafMaps.Albedo),
-            NormalTexture = renderer.CreateTexture(leafMaps.Normal),
+            BaseColorTexture = renderer.CreateTexture(FixtureContent.Map("twig-albedo")),
+            NormalTexture = renderer.CreateTexture(FixtureContent.Map("twig-normal")),
             AlphaMode = AlphaMode.Mask,
             DoubleSided = true,
             Foliage = true,
         };
-        var mesh = renderer.CreateMesh(tree, [bark, leaf]);
-        var sphere = tree.Mesh.Sphere;
+        var mesh = renderer.CreateMesh(tree, [bark, leaf], VertexKind.Foliage);
+        var sphere = tree.Sphere;
         var view = renderer.AddView(new Camera
         {
             Position = new UniversePosition(frame, new double3(0, sphere.Y * 0.5, sphere.W * 1.1)),

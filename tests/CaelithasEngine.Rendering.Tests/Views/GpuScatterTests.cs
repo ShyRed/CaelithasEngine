@@ -3,13 +3,12 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
-using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
-using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Tests.Fixtures;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -170,26 +169,15 @@ public sealed class GpuScatterTests : IDisposable
         return [.. probes.OrderBy(probe => probe.Key)];
     }
 
-    // A meadow clump and a flowering one, two-sided blades and petals.
+    // The fixture meadow clump and flowering one, flat two-sided blades and petals.
     private static Mesh[] Clumps(Renderer renderer)
     {
-        var context = new GenContext(new GenScratch(64 << 20));
-        var generator = new MaterialTextureGenerator();
-        var blade = new Material
-        {
-            BaseColorTexture = renderer.CreateTexture(generator.Generate(GrassMaterials.Blade(Seed.From(41)), context).Albedo),
-            DoubleSided = true,
-        };
-        var petals = new Material
-        {
-            BaseColorTexture = renderer.CreateTexture(generator.Generate(GrassMaterials.Petals(Seed.From(42), 236, 196, 40), context).Albedo),
-            DoubleSided = true,
-        };
-        var grass = new GrassGenerator();
+        var blade = new Material { BaseColor = FixtureContent.Blade, Roughness = 0.75f, DoubleSided = true };
+        var petals = new Material { BaseColor = FixtureContent.Petals, Roughness = 0.6f, DoubleSided = true };
         return
         [
-            renderer.CreateMesh(grass.Generate(GrassSpecies.Meadow(Seed.From(3)), context), [blade, petals], VertexKind.Foliage),
-            renderer.CreateMesh(grass.Generate(GrassSpecies.Flowers(Seed.From(4)), context), [blade, petals], VertexKind.Foliage),
+            renderer.CreateMesh(FixtureContent.Grass("meadow"), [blade, petals], VertexKind.Foliage),
+            renderer.CreateMesh(FixtureContent.Grass("flowers"), [blade, petals], VertexKind.Foliage),
         ];
     }
 
