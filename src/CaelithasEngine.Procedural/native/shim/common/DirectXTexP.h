@@ -19,4 +19,4 @@ namespace DirectX
 {
     // From DirectXTex.h: the one compression flag BC6HBC7.cpp reads (BC7 only).
     constexpr uint32_t TEX_COMPRESS_BC7_QUICK = 0x100000;
-}
+} // namespace DirectX

@@ -1,0 +1,33 @@
+# clang-tidy for our own native C and C++ (docs/design/native-code.md): bug-finding and safety checks, not style.
+# ci.yml's native-lint job runs it, at the version in .github/native-tools/requirements.txt, on every one of our
+# sources; any finding fails. Suppress one only with NOLINT(check) and a comment saying why it is safe.
+# Thin C-ABI shims take raw pointers and counts by design, so the C++ Core Guidelines checks are not enabled.
+# Vendored and fetched code is never checked: its headers are system headers, and any header under a vendor/ folder or
+# under artifacts/ is excluded besides.
+Checks: >-
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  misc-*,
+  -misc-include-cleaner,
+  -misc-non-private-member-variables-in-classes,
+  -misc-use-anonymous-namespace,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  performance-*,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-container-size-empty,
+  readability-implicit-bool-conversion,
+  readability-inconsistent-declaration-parameter-name,
+  readability-misleading-indentation,
+  readability-redundant-*,
+  readability-simplify-boolean-expr
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*'
+ExcludeHeaderFilterRegex: '(/vendor/|/artifacts/)'
+SystemHeaders: false

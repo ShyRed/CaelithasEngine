@@ -1,0 +1,18 @@
+# Formatting for our own native C and C++ (docs/design/native-code.md): Allman braces and four-space indents, as the
+# C# code. ci.yml's native-lint job checks it with the clang-format in .github/native-tools/requirements.txt.
+# Vendored and fetched third-party code keeps upstream's formatting: each vendor/ folder has a .clang-format that turns
+# formatting off.
+BasedOnStyle: Microsoft
+ColumnLimit: 120
+IndentWidth: 4
+PointerAlignment: Left
+ReferenceAlignment: Left
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+IndentCaseLabels: false
+NamespaceIndentation: All
+FixNamespaceComments: true
+IncludeBlocks: Preserve
+SortIncludes: Never
+InsertNewlineAtEOF: true
+LineEnding: LF
