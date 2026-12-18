@@ -74,8 +74,10 @@ struct ViewConstants
     GroupView* previousGroups; // this View's groups' transforms in the last Frame, by the same rows as this Frame's
     float4* terrainMotion;     // per terrain in this View, three rows (TerrainMotion in terrain.slang)
     float4 jitter;       // xy: TAA's sub-pixel offset this Frame in NDC units (TemporalAa.Jitter), added to every
-                         // placement's clip position, this Frame's and the last's, so motion carries none; 0 without
-                         // TAA and in a cascade; zw: unused
+                         // placement's clip position, this Frame's and the last's, so motion carries none; z: the
+                         // offset of a cut-out's threshold this Frame (TemporalAa.CutoutOffset), in [0, 1); w: the fade
+                         // dither's (TemporalAa.FadeOffset), in 1/128ths, a whole number. All 0 without TAA and in a
+                         // cascade, where each pixel keeps one threshold.
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
@@ -272,16 +274,37 @@ static const uint FadeCoarser = 128;
 static const float FadeBand = 0.1;
 
 // A pixel's dither value, 0 to 127: Roberts' R2 sequence over the pixel's coordinates in 32-bit fixed point, so the CPU
-// mirror (InstanceCull.Keeps) gets the same bits.
-uint dither(uint2 pixel)
+// mirror (InstanceCull.Keeps) gets the same bits, moved by the View's fade offset this Frame (ViewConstants.jitter.w):
+// under TAA each pixel steps through eight values 16 apart over the jitter's phases (3k mod 8 sixteenths, an order
+// whose neighbours lie far apart, so an exponential history flickers least), and the history blends the two levels in
+// the fade's proportion. The sum wraps, which keeps the value in 0 to 127.
+uint dither(uint2 pixel, uint offset)
 {
-    return ((pixel.x * 3242174889u) + (pixel.y * 2447445414u)) >> 25;
+    return ((pixel.x * 3242174889u) + (pixel.y * 2447445414u) + (offset << 25)) >> 25;
 }
 
-// Whether a pixel of an instance drawn with fade shows.
-bool keeps(uint2 pixel, uint fade)
+// Whether a pixel of an instance drawn with fade shows this Frame. Both levels of a fade take the same dither value,
+// so every pixel still shows exactly one of them.
+bool keeps(ViewConstants* view, uint2 pixel, uint fade)
 {
-    return fade == 0 || ((dither(pixel) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
+    return fade == 0 || ((dither(pixel, uint(view->jitter.w)) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
+}
+
+// The coarser level's depth inside a fade, as a share of what it places: 2^-15 nearer the far plane, a few millimetres
+// at 100 m. Where the two levels have the same triangle both pass the shading's depth EQUAL, and the pre-pass's
+// dither picked only one; this nudge makes the other fail it, so each pixel shades once (docs/design/depth-prepass.md).
+// The pre-pass and the shading place by the same function, so both nudge the same vertices by the same bits.
+static const float CoarserDepth = 1.0 - (1.0 / 32768.0);
+
+// A cut-out's threshold at a pixel this Frame: interleaved gradient noise (Jimenez 2014), which varies quickly across
+// pixels, so a dithered edge reads as partial coverage, moved by the View's cut-out offset (ViewConstants.jitter.z).
+// Under TAA the jitter's eight phases take the eight offsets k / 8 in bit-reversed order, so a still pixel's eight
+// thresholds are stratified, the history averages its coverage to within 1/8, and each half of the period already
+// covers both halves of the range; without TAA the offset is 0 and each pixel keeps one threshold.
+float cutoutThreshold(ViewConstants* view, float2 pixel)
+{
+    float noise = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    return frac(noise + view->jitter.z);
 }
 
 // A unit quaternion from four snorm16, normalised: the record rounds each part to 1 / 32767.

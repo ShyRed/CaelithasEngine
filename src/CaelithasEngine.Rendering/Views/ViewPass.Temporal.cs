@@ -37,7 +37,7 @@ internal sealed partial class ViewPass
         var phase = HeldJitter ?? (_follows[v] ? (_jitterPhases[v] + 1) % TemporalAa.Phases : 0);
         _jitterPhases[v] = phase;
         var jitter = TemporalAa.NdcJitterOf(phase, size);
-        constants.Jitter = new float4(jitter.X, jitter.Y, 0, 0);
+        constants.Jitter = new float4(jitter.X, jitter.Y, TemporalAa.CutoutOffset(phase), TemporalAa.FadeOffset(phase));
 
         // The turn from this Frame's view axes into the last Frame's, by which the resolve reprojects the sky: row i is
         // the last camera's axis i in this camera's axes.

@@ -30,8 +30,7 @@ Placement order and `Invariant` hold for both: the last pose's position is a sep
 
 ## Known limits
 
-- **Fade bands shade twice where two Detail Levels coincide.** Their dither is complementary in the pre-pass, but the shading draws never discard, so where both levels have bit-identical triangles both pass `EQUAL` and the later one shades over the first. It costs time, not looks; N2b, which reworks the fades' dither, owns it.
-- **Coincident surfaces** of one depth, such as two coplanar cards, shade twice the same way.
+- **Coincident surfaces** of one depth, such as two coplanar cards, shade twice: the shading draws never discard, so both pass `EQUAL` and the later one shades over the first. It costs time, not looks. Inside a fade band the two Detail Levels no longer do this (N2b): the coarser level's clip depth is scaled by 1 − 2⁻¹⁵ in the one placement function both passes share, so where the levels' triangles coincide only the level the pre-pass's dither kept passes `EQUAL` (`ViewTests`). It moves the coarser level about 3 mm at 100 m.
 - **A camera that jumps within its Reference Frame** by less than a cut (a turn past 60 degrees in one Frame, a step 64 m off the last one's, or `View.Cut`) keeps its motion, which then points at the old view; TAA's clipping and depth test reject what no longer matches ([temporal-aa.md](temporal-aa.md#resets)).
 - **A Node split or merged, or an instance changing Detail Level, between two Frames** gets this Frame's geometry placed by the last pose: the pop itself has no motion.
 

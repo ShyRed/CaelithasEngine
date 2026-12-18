@@ -233,7 +233,13 @@ Placed placedWith(MeshIn input, uint drawn, uint draw, Pose pose)
     float3 viewPosition = toViewOf(pose, relative);
 
     Placed output;
+    output.fade = entry.group >> FadeShift;
     output.position = jittered(view, clipWith(pose.projection, view->depth, viewPosition));
+    if ((output.fade & FadeCoarser) != 0)
+    {
+        output.position.z *= CoarserDepth;
+    }
+
     output.viewPosition = viewPosition;
     output.normal = toViewOf(pose, turn(group, rotate(q, octahedral(input.normal))));
     output.tangent = float4(toViewOf(pose, turn(group, rotate(q, octahedral(input.tangent)))), (input.tangent & 1u) != 0 ? -1.0 : 1.0);
@@ -241,7 +247,6 @@ Placed placedWith(MeshIn input, uint drawn, uint draw, Pose pose)
     float4 color = Kind == KindStatic ? input.color : float4(1.0, 1.0, 1.0, 1.0);
     output.color = float4(color.rgb * unpackAlbedo(instance.albedo), color.a);
     output.material = drawMaterials[draw];
-    output.fade = entry.group >> FadeShift;
     output.sway = Kind == KindFoliage ? toViewOf(pose, turn(group, rotate(q, (local - rest) * instance.scale))) : float3(0.0);
     return output;
 }
@@ -542,19 +547,12 @@ float4 outlineFragment(ColourOut input) : SV_Target
     return stored(baseColorOf(m, input.color, coordsOf(m, input.uv)).rgb * view->light.rgb * OutlineShade);
 }
 
-// Interleaved gradient noise (Jimenez 2014): a threshold per pixel that varies quickly, so a dithered edge reads as
-// partial coverage.
-float ditherAt(float2 pixel)
-{
-    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-}
-
 // Under MSAA, a cut-out's coverage as a mask of the pixel's Coverage samples: their dithered share, a run of them
 // turned by the fragment's depth, so two cards over one pixel tend to cover different samples. Alpha-to-coverage, done
 // by hand: the hardware's would store the coverage as alpha, which the sky reads as a surface's share of the pixel.
 uint coverageMask(float coverage, float4 position)
 {
-    uint k = min(uint((coverage * float(Coverage)) + ditherAt(position.xy)), Coverage);
+    uint k = min(uint((coverage * float(Coverage)) + cutoutThreshold(view, position.xy)), Coverage);
     uint run = (1u << k) - 1u;
     uint shift = ((asuint(position.z) * 0x9E3779B1u) >> 16) & (Coverage - 1u);
     return ((run << shift) | (run >> (Coverage - shift))) & ((1u << Coverage) - 1u);
@@ -579,7 +577,7 @@ PrepassOut prepassFragment(SolidOut input, bool front : SV_IsFrontFace)
 [shader("fragment")]
 PrepassOut prepassFragmentFaded(FadedOut input, bool front : SV_IsFrontFace)
 {
-    if (!keeps(uint2(input.position.xy), input.fade))
+    if (!keeps(view, uint2(input.position.xy), input.fade))
     {
         discard;
     }
@@ -610,8 +608,8 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
     float alpha = baseColorOf(m, input.color, c).a;
     float coverage = saturate(((alpha - alphaCutoff(m)) / max(fwidth(alpha), 1e-4)) + 0.5);
     uint mask = Coverage > 1 ? coverageMask(coverage, input.position) : 0xFFFFFFFFu;
-    bool dithered = Coverage <= 1 && coverage <= ditherAt(input.position.xy);
-    if (dithered || mask == 0 || !keeps(uint2(input.position.xy), input.fade))
+    bool dithered = Coverage <= 1 && coverage <= cutoutThreshold(view, input.position.xy);
+    if (dithered || mask == 0 || !keeps(view, uint2(input.position.xy), input.fade))
     {
         discard;
     }
@@ -637,7 +635,7 @@ PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 [shader("fragment")]
 PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
 {
-    if (!keeps(uint2(input.position.xy), input.fade))
+    if (!keeps(view, uint2(input.position.xy), input.fade))
     {
         discard;
     }
@@ -655,7 +653,7 @@ void shadowFragmentMasked(ColourOut input)
     MaterialRecord m = materials[input.material];
     float alpha = baseColorOf(m, input.color, coordsOf(m, input.uv)).a;
     float coverage = saturate(((alpha - alphaCutoff(m)) / max(fwidth(alpha), 1e-4)) + 0.5);
-    if (coverage <= ditherAt(input.position.xy))
+    if (coverage <= cutoutThreshold(view, input.position.xy))
     {
         discard;
     }
