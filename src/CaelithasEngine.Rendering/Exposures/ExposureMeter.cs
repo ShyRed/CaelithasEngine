@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Rendering.Exposures;
@@ -29,7 +30,7 @@ internal static class ExposureMeter
     private const double BinWidth = (MaxLog2 - MinLog2) / (Bins - 1);
 
     // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
-    // compensation, within the clamp. False when it has no lit pixel.
+    // compensation and the curve's at that EV100, within the clamp. False when it has no lit pixel.
     [HotPath]
     public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, out double ev100)
     {
@@ -67,9 +68,36 @@ internal static class ExposureMeter
         // A pre-exposed mean above Middle Grey asks for that many more EV: L = value · 1.2 · 2^EV, and the target puts it at
         // 0.18 · 1.2 · 2^target.
         var meanLog2 = sum / weight;
-        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation;
+        var scene = frameEv100 + meanLog2 - Math.Log2(MiddleGrey);
+        var target = scene - settings.Compensation - CurveAt(settings.CompensationCurve, scene);
         ev100 = Math.Clamp(target, settings.MinEv100, settings.MaxEv100);
         return true;
+    }
+
+    // The compensation curve's stops at a scene's EV100: linear between its points, flat past its ends, 0 when empty.
+    [HotPath]
+    public static double CurveAt(ImmutableArray<ExposureCompensation> curve, double sceneEv100)
+    {
+        if (curve.IsDefaultOrEmpty)
+        {
+            return 0;
+        }
+
+        if (sceneEv100 <= curve[0].SceneEv100)
+        {
+            return curve[0].Stops;
+        }
+
+        for (var i = 1; i < curve.Length; i++)
+        {
+            var (low, high) = (curve[i - 1], curve[i]);
+            if (sceneEv100 <= high.SceneEv100)
+            {
+                return low.Stops + ((high.Stops - low.Stops) * (sceneEv100 - low.SceneEv100) / (high.SceneEv100 - low.SceneEv100));
+            }
+        }
+
+        return curve[^1].Stops;
     }
 
     // Moves ev100 towards target over the given seconds: at the side's speed until within Transition, then exponentially

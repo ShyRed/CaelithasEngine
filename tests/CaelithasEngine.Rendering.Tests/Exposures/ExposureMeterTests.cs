@@ -42,6 +42,30 @@ public sealed class ExposureMeterTests
         Assert.Equal(expectedEv ?? 0, metered, 0.12);
     }
 
+    // A compensation curve keeps a darker scene darker (N9c): the forest curve holds the exposure at EV100 12.5 while the
+    // scene darkens from open ground's 12.5 to 10.5, as a forest's shade does, then follows it again 2 stops darker, and
+    // eases back to Middle Grey below 7, so dusk and night keep their clamp. Above and below the curve nothing changes.
+    // A curve rising faster than 1 stop per EV would meter a brighter scene darker, so it is refused.
+    [Theory]
+    [InlineData(4.0, 14.0)]
+    [InlineData(2.5, 12.5)]
+    [InlineData(1.5, 12.5)]
+    [InlineData(0.5, 12.5)]
+    [InlineData(-0.5, 11.5)]
+    [InlineData(-2.0, 9.0)]
+    [InlineData(-5.0, 5.0)]
+    public void A_compensation_curve_holds_the_exposure_while_the_scene_darkens(double stopsFromGrey, double expectedEv)
+    {
+        var histogram = new uint[ExposureMeter.Bins];
+        Count(histogram, ExposureMeter.MiddleGrey * Math.Pow(2, stopsFromGrey), 100);
+        var settings = new AutoExposure { CompensationCurve = [new(7, 0), new(9, -2), new(10.5, -2), new(12.5, 0)] };
+        settings.Validate();
+
+        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, out var metered));
+        Assert.Equal(expectedEv, metered, 0.12);
+        Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(10, -2), new(11, 0)] }).Validate());
+    }
+
     // Adapting is frame-rate independent: one step of t1 + t2 lands where a step of t1 then one of t2 does. It moves
     // towards the target, never past it, and never faster than the speed on that side.
     [Fact]

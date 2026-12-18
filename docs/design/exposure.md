@@ -1,6 +1,6 @@
 # Exposure
 
-Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19); night vision's adapted luminance (M3 slice 22); the metering band retuned (M3 slice 21) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
+Status: fixed exposure built (M2 slice 17); histogram auto exposure and the dawn tuning built (M2 slice 19); night vision's adapted luminance (M3 slice 22); the metering band retuned (M3 slice 21); the compensation curve (N9c) · Package: `CaelithasEngine.Rendering` · Code: `Exposure`, `AutoExposure`, `Renderer.Exposure`, `Renderer.AutoExposure`, `ExposurePass`, `ExposureMeter`, `engine/shaders/exposure.slang`
 
 How the camera's **Exposure** is chosen each Frame: fixed, or metered from the scene and adapted over time as an eye does. Pre-exposure itself, the FP16 cap and the final pass are in [hdr-output.md](hdr-output.md#exposure); the physical units the sky is drawn in are in [atmosphere-and-sky.md](atmosphere-and-sky.md#units-and-exposure). Research: [auto-exposure.md](../research/auto-exposure.md).
 
@@ -14,6 +14,7 @@ How the camera's **Exposure** is chosen each Frame: fixed, or metered from the s
 | Cost | One pixel of each 2 × 2, shared-memory atomics, counted in device memory and copied (512 B) to a host buffer per frame slot | 0.013 ms at 1440p on an RTX 5090; atomics straight into host memory cost 0.16 ms |
 | Metering | The mean log luminance between the 60th and 95th percentile goes to Middle Grey (0.18), less `Compensation` (0) | Since the sky lights the ground (slice 21), the band takes in the lit ground and still leaves out the sun; 60 is the low end the research tried |
 | Adaptation | A steady speed, then exponential within 1.5 EV; 3 EV/s towards light, 1 EV/s towards dark | Unreal's transition; eyes adapt to light in seconds and to dark in minutes, compressed for play |
+| Compensation curve | `CompensationCurve`, stops by the scene's metered EV100, empty by default; the sample holds the exposure while a forest darkens 2 EV below 12.5 | A meter puts any scene at grey, so a forest's shade read as bright as a meadow; Unreal's and HDRP's answer (N9c) |
 | Clamp | `MinEv100` to `MaxEv100` per scene, −6 to 17 by default | Without it a night is metered up to day |
 
 ## The loop
@@ -28,7 +29,11 @@ Only light in physical units follows the exposure: the Atmosphere, the sun on me
 
 `ExposureMeter` is the CPU half; the headless tests feed it through a CPU twin of the shader's binning. A pixel's luminance is `0.2126 R + 0.7152 G + 0.0722 B` of the pre-exposed Scene Target. Bin `i` (1 to 127) has its centre at `−14 + (i − ½) · 20/127` in log2; a pixel splits a weight of 256 between the two bins whose centres it lies between, so the mean of bin centres is its exact log2. Black, NaN and infinity go to bin 0 and are never metered (the shader guards and clamps explicitly, since mesh and terrain do not zero NaN); values outside the range go to the end bins. The trimmed mean takes the weight ranked between the two percentiles, counting a bin's part of the band. Because of the split it leans by less than a bin, at most 0.12 EV, but it is continuous in the exposure, which is what keeps the loop from hunting between two bins.
 
-The metered EV100 is `frameEv + meanLog2 − log2 0.18 − Compensation`, clamped. That is the saturation-based meter of Frostbite and Filament (K = 12.5) moved by +0.79 EV so the mean lands on Middle Grey rather than 0.10. Metering the brightest quarter is Epic's choice too; for us it also stands in for the sky ambient the ground still lacks, which would otherwise make every dawn meter on a black ground and clip the sky.
+The scene's EV100 is `E = frameEv + meanLog2 − log2 0.18`, and the metered one `E − Compensation − curve(E)`, clamped. That is the saturation-based meter of Frostbite and Filament (K = 12.5) moved by +0.79 EV so the mean lands on Middle Grey rather than 0.10. Metering the brightest quarter is Epic's choice too; for us it also stands in for the sky ambient the ground still lacks, which would otherwise make every dawn meter on a black ground and clip the sky.
+
+**The compensation curve** (N9c). A luminance meter renders a 10% and a 90% grey scene alike (Frostbite), so a forest whose shade gets 1 to 5% of open light meters to the same grey as the meadow outside, and nothing reads as shade ([nature-forest-light.md](../research/nature-forest-light.md#3-exposure)). `AutoExposure.CompensationCurve` gives stops of compensation against the scene's EV100 `E`, linear between rising points and flat past the ends, as Unreal's Exposure Compensation Curve and HDRP's Curve Mapping do. `E` is a property of the scene, not of the exposure, so the curve cannot make the loop hunt; its slope is at most 1 stop per EV, so a brighter scene never meters darker, and at exactly 1 the exposure holds while the scene darkens. Empty by default, so every golden and the light step keep their linear metering. The Dawn sample sets `(7, 0), (9, −2), (10.5, −2), (12.5, 0)`: from open ground at 12.5 down to 10.5 the exposure holds, as an eye walking under trees keeps the meadow's adaptation for a while; darker it follows again 2 stops under grey, Zone III to IV, where Adams put landscape shadows; below 7 it eases back to 0, so dusk keeps its look and night and moonrise their −4 clamp. Sunrise (12.67) and the meadow are above the knee and unchanged.
+
+**Local exposure** stays the identity in Photoreal. Sucker Punch's typical setting pulls highlights in by a quarter and leaves shadows alone (Patry 2021): it would keep sunflecks from clipping, but it takes contrast away and cannot make shade darker, which is what the forest lacked.
 
 ## Adaptation
 
@@ -44,7 +49,7 @@ The Dawn sample's scene, a 5° moon rising before the sun over a generated terra
 
 ## Tests
 
-- `ExposureMeterTests` (headless): the trimmed mean at Middle Grey ignores a sun, dark ground and broken pixels, the clamp bounds it, and a black Frame meters nothing; adapting is frame-rate independent and never overshoots (CsCheck); an 8-stop step converges at 60 Frames a second in 212 Frames towards light and 634 towards dark.
+- `ExposureMeterTests` (headless): the trimmed mean at Middle Grey ignores a sun, dark ground and broken pixels, the clamp bounds it, and a black Frame meters nothing; the forest curve holds the exposure while the scene darkens and refuses a curve that rises faster than 1 stop per EV; adapting is frame-rate independent and never overshoots (CsCheck); an 8-stop step converges at 60 Frames a second in 212 Frames towards light and 634 towards dark.
 - `ExposureTests` (Gpu, synchronization validation): an 8-stop light step at noon on 10 Frames a second of fake time, with an allocation-free Frame; and the dawn over terrain at night, moonrise and sunrise against lavapipe goldens, allocation-free, with the sun the only white.
 
 Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. The light step settles at EV100 15.70 at noon and 7.76 with the sun 256 times dimmer (−7.94 EV, so the metering is linear); darker takes 95 Frames and lighter 33 at 10 Frames a second, readback included (slice 21, with sky ambient and the 60th percentile).

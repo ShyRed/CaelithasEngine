@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace CaelithasEngine.Rendering;
 
 /// <summary>How <see cref="Renderer.Exposure"/> follows the scene: metered from a luminance histogram, adapted over time, clamped per scene.</summary>
@@ -6,7 +8,8 @@ namespace CaelithasEngine.Rendering;
 /// Each Frame the <c>exposure</c> pass counts the Scene Target's pixels by log2 luminance. Two Frames later, when the
 /// frame slot's fence has signalled, the meter takes the mean of log luminance between <see cref="LowPercentile"/> and
 /// <see cref="HighPercentile"/>, so a sun disc or a black corner does not move it, and asks for the EV100 that puts that
-/// mean at Middle Grey (0.18), less <see cref="Compensation"/>, within <see cref="MinEv100"/> to <see cref="MaxEv100"/>.
+/// mean at Middle Grey (0.18), less <see cref="Compensation"/> and the <see cref="CompensationCurve"/> at that EV100,
+/// within <see cref="MinEv100"/> to <see cref="MaxEv100"/>.
 /// The exposure moves towards it at a steady speed, then exponentially within 1.5 EV, faster towards light than towards
 /// dark, as an eye adapts (docs/design/exposure.md).
 /// </para>
@@ -20,6 +23,9 @@ namespace CaelithasEngine.Rendering;
 /// <code>
 /// // A dawn: dark enough at night to keep the stars, never brighter than a sunny day.
 /// renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+///
+/// // A forest in daylight: the exposure holds while the scene darkens 2 EV below open ground, so shade stays shade.
+/// renderer.AutoExposure = new AutoExposure { CompensationCurve = [new(7, 0), new(9, -2), new(10.5, -2), new(12.5, 0)] };
 /// </code>
 /// </example>
 public sealed record AutoExposure
@@ -32,6 +38,18 @@ public sealed record AutoExposure
 
     /// <summary>Stops brighter than metered: +1 lets in twice the light. 0 by default.</summary>
     public double Compensation { get; init; }
+
+    /// <summary>
+    /// Stops brighter than metered by how bright the scene is, as Unreal's exposure compensation curve: points of the
+    /// metered EV100 before any compensation, in rising order, joined by straight lines and flat past the ends. Empty by
+    /// default, which leaves every scene at Middle Grey.
+    /// </summary>
+    /// <remarks>
+    /// A meter puts any scene at Middle Grey, so a forest's shade looks as bright as open ground. A curve that falls by
+    /// 1 stop per EV below a scene level holds the exposure there while the scene darkens, as a darker scene should look
+    /// darker. Its slope is at most 1 stop per EV, so a brighter scene never meters darker (docs/design/exposure.md).
+    /// </remarks>
+    public ImmutableArray<ExposureCompensation> CompensationCurve { get; init; } = [];
 
     /// <summary>How fast the exposure follows a brighter scene, in EV per second: 3 by default.</summary>
     public double LightAdaptationSpeed { get; init; } = 3;
@@ -46,7 +64,7 @@ public sealed record AutoExposure
     public double HighPercentile { get; init; } = 0.95;
 
     /// <summary>Throws if a value is out of range.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, a speed is not positive, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or it rises faster than 1 stop per EV, a speed is not positive, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
     public void Validate()
     {
         if (!double.IsFinite(MinEv100) || !double.IsFinite(MaxEv100) || MinEv100 > MaxEv100)
@@ -57,6 +75,26 @@ public sealed record AutoExposure
         if (!double.IsFinite(Compensation))
         {
             throw new ArgumentOutOfRangeException(nameof(Compensation), Compensation, "Compensation is a finite number of stops, such as 0.");
+        }
+
+        var curve = CompensationCurve.IsDefault ? ImmutableArray<ExposureCompensation>.Empty : CompensationCurve;
+        for (var i = 0; i < curve.Length; i++)
+        {
+            var point = curve[i];
+            if (!double.IsFinite(point.SceneEv100) || !double.IsFinite(point.Stops))
+            {
+                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"Point {i} of the compensation curve needs a finite scene EV100 and stops.");
+            }
+
+            if (i > 0 && !(point.SceneEv100 > curve[i - 1].SceneEv100))
+            {
+                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"The compensation curve's points need rising scene EV100s; point {i} follows {curve[i - 1]}.");
+            }
+
+            if (i > 0 && point.Stops - curve[i - 1].Stops > point.SceneEv100 - curve[i - 1].SceneEv100)
+            {
+                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"The compensation curve rises by at most 1 stop per EV, or a brighter scene would meter darker; point {i} follows {curve[i - 1]}.");
+            }
         }
 
         if (!(LightAdaptationSpeed > 0) || !(DarkAdaptationSpeed > 0) || !double.IsFinite(LightAdaptationSpeed) || !double.IsFinite(DarkAdaptationSpeed))
@@ -72,3 +110,8 @@ public sealed record AutoExposure
         }
     }
 }
+
+/// <summary>One point of <see cref="AutoExposure.CompensationCurve"/>: at a scene metered at <paramref name="SceneEv100"/>, <paramref name="Stops"/> brighter.</summary>
+/// <param name="SceneEv100">The metered EV100 before any compensation: where the scene's mean of log luminance sits at Middle Grey.</param>
+/// <param name="Stops">Stops brighter than metered there; -2 lets in a quarter of the light.</param>
+public readonly record struct ExposureCompensation(double SceneEv100, double Stops);
