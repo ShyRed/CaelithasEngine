@@ -62,7 +62,7 @@ struct Anime : IShadingModel
     // Flat: the sky's mean over every way a surface could face, so a toon tone stays one colour across a form.
     static float3 ambient(SurfaceData s, AmbientSample ambient, float2* dfg)
     {
-        return animeAlbedo(s) * ambient.average * (s.occlusion * ambient.visibility);
+        return animeAlbedo(s) * ambient.average * (s.occlusion * ambient.visibility * ambient.canopy);
     }
 
     static float shadow(float visibility, SurfaceData s)

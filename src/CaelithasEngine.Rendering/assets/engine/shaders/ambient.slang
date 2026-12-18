@@ -12,15 +12,9 @@
 [[vk::binding(2, 1)]] Texture2D<uint> occlusionResult;
 [[vk::binding(3, 1)]] Texture2D<float> occlusionDepth;
 
-// The forest canopy over the first View's ground (Canopy): x the crowns' cover, 0 to 1, blurred over a few metres; y
-// their tops' height above the map's plane in metres. Linear, clamped.
-[[vk::binding(4, 1)]] Sampler2D<float2> canopyMap;
-
-// How far the canopy's full cover lets sky light through: exp(-CanopyDensity), a fifth (docs/design/sky-ambient.md).
-static const float CanopyDensity = 1.6;
-
-// Below a crown's top, its cover takes hold over this many metres, so a crown's own upper leaves are not darkened.
-static const float CanopyDepth = 3.0;
+// The forest canopy over the first View's ground (Canopy): x the share of the sky the crowns let through to the floor,
+// averaged over a few metres; y their tops' and z their bases' heights above the map's plane in metres. Linear, clamped.
+[[vk::binding(4, 1)]] Sampler2D<float4> canopyMap;
 
 // A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
@@ -140,8 +134,9 @@ void occlusionAt(ViewConstants* view, float3 p, float3 normal, out float visibil
     bent = normalize(lerp(normal, (o.xyz * 2.0) - 1.0, trust) + float3(0.0, 0.0, 1e-6));
 }
 
-// How much sky the forest canopy above a camera-relative point leaves it: none of the darkening above the crowns'
-// tops, all of it CanopyDepth below them, fading out at the map's edge.
+// How much sky the forest canopy above a camera-relative point leaves it: none above the crowns' tops, all of the
+// floor's at and below their bases, and between them as Beer and Lambert have it with the leaf area above the point,
+// T^(share of the crown's depth above it); fading out at the map's edge.
 float canopyAt(ViewConstants* view, float3 p)
 {
     float4 info = view->canopyInfo;
@@ -161,9 +156,9 @@ float canopyAt(ViewConstants* view, float3 p)
         return 1.0;
     }
 
-    float2 crowns = canopyMap.SampleLevel(m.xy / side, 0);
-    float under = saturate((crowns.y - m.z) / CanopyDepth) * saturate(edge / info.z);
-    return exp(-CanopyDensity * crowns.x * under);
+    float4 crowns = canopyMap.SampleLevel(m.xy / side, 0);
+    float under = saturate((crowns.y - m.z) / max(crowns.y - crowns.z, 1.0)) * saturate(edge / info.z);
+    return pow(max(crowns.x, 1e-3), under);
 }
 
 // The ambient at a lit point: its position p, camera-relative in view axes, and its interpolated vertex normal, both
@@ -183,6 +178,7 @@ AmbientSample ambientAt(ViewConstants* view, SurfaceData s, float3 p, float3 ver
     sample.irradiance = shWhite(a->sh, toLocal(view, n));
     sample.radiance = skyLightAt(a, toLocal(view, r), s.perceptualRoughness) * (horizon * horizon);
     sample.average = max(a->sh[0].rgb, float3(0.0));
-    sample.visibility = visibility * canopyAt(view, p);
+    sample.visibility = visibility;
+    sample.canopy = canopyAt(view, p);
     return sample;
 }

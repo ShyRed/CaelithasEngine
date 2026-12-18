@@ -86,6 +86,15 @@ internal sealed unsafe class Canopy : IDisposable
     // The texels over which the darkening fades out towards the map's edge.
     public const float EdgeTexels = 32;
 
+    // The deepest cover canopy.slang stores: a transmittance of 1/1,000, below every measured stand's.
+    public const float MaxDepth = 6.9f;
+
+    // The least depth a crown's darkening builds over, in metres, so a crown placed without one keeps a soft top.
+    public const float MinCrownDepth = 1f;
+
+    // A crown in its Node's buffer: two float4s.
+    private const int CrownBytes = 2 * 16;
+
     // The camera may stray this far from the anchor before the map's plane moves with it.
     private const double AnchorReach = 128;
 
@@ -102,6 +111,7 @@ internal sealed unsafe class Canopy : IDisposable
     private readonly VmaAllocation _mapMemory;
     private readonly Buffer _cover;
     private readonly Buffer _tops;
+    private readonly Buffer _bases;
     private readonly Buffer[] _tables = new Buffer[Swapchain.FramesInFlight];
     private readonly Dictionary<NodeId, Node> _nodes = [];
     private readonly Stack<Node> _free = [];
@@ -172,7 +182,7 @@ internal sealed unsafe class Canopy : IDisposable
         var imageInfo = new VkImageCreateInfo
         {
             ImageType = VkImageType._2D,
-            Format = VkFormat.R16G16SFloat,
+            Format = VkFormat.R16G16B16A16SFloat,
             Extent = new VkExtent3D(Side, Side, 1),
             MipLevels = 1,
             ArrayLayers = 1,
@@ -190,7 +200,7 @@ internal sealed unsafe class Canopy : IDisposable
             {
                 Image = image,
                 ViewType = VkImageViewType._2D,
-                Format = VkFormat.R16G16SFloat,
+                Format = VkFormat.R16G16B16A16SFloat,
                 SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
             },
             null);
@@ -213,6 +223,7 @@ internal sealed unsafe class Canopy : IDisposable
 
         _cover = CreateBuffer(Side * Side * sizeof(uint), host: false);
         _tops = CreateBuffer(Side * Side * sizeof(uint), host: false);
+        _bases = CreateBuffer(Side * Side * sizeof(uint), host: false);
         _splat = CreatePipeline(cache, "canopySplat\0"u8);
         _blur = CreatePipeline(cache, "canopyBlur\0"u8);
     }
@@ -240,21 +251,24 @@ internal sealed unsafe class Canopy : IDisposable
         if (entry.Capacity < crowns.Length)
         {
             entry.Release(_gpu);
-            entry.Buffer = CreateBuffer(Math.Max(crowns.Length, 64) * sizeof(float4), host: true);
+            entry.Buffer = CreateBuffer(Math.Max(crowns.Length, 64) * CrownBytes, host: true);
             entry.Capacity = Math.Max(crowns.Length, 64);
         }
 
+        // Per crown two float4s, as canopy.slang reads them: its top and radius, then the optical depth of its full cover
+        // and its depth below the top in metres.
         var target = (float4*)entry.Buffer.Mapped;
         for (var i = 0; i < crowns.Length; i++)
         {
             var c = crowns[i];
-            target[i] = new float4(c.Top, c.Radius);
+            target[2 * i] = new float4(c.Top, c.Radius);
+            target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), c.Depth > MinCrownDepth ? c.Depth : MinCrownDepth, 0, 0);
         }
 
         // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.
         if (crowns.Length > 0)
         {
-            GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * sizeof(float4))), "vmaFlushAllocation");
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * CrownBytes)), "vmaFlushAllocation");
         }
 
         entry.Origin = origin;
@@ -415,6 +429,7 @@ internal sealed unsafe class Canopy : IDisposable
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         table.vkCmdFillBuffer.Invoke(commands, _cover.Handle, default, (Brutal.ByteSize64)(Side * Side * sizeof(uint)), 0);
         table.vkCmdFillBuffer.Invoke(commands, _tops.Handle, default, (Brutal.ByteSize64)(Side * Side * sizeof(uint)), 0);
+        table.vkCmdFillBuffer.Invoke(commands, _bases.Handle, default, (Brutal.ByteSize64)(Side * Side * sizeof(uint)), 0);
         var filled = new VkMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ClearBit,
@@ -430,6 +445,7 @@ internal sealed unsafe class Canopy : IDisposable
             Nodes = ring.Address,
             Cover = _cover.Address,
             Tops = _tops.Address,
+            Bases = _bases.Address,
             East = Narrow(_east, Texel),
             North = Narrow(_north, Side),
             Up = Narrow(_up, 0),
@@ -496,6 +512,7 @@ internal sealed unsafe class Canopy : IDisposable
 
         _gpu.Allocator.DestroyBuffer(_cover.Handle, _cover.Memory);
         _gpu.Allocator.DestroyBuffer(_tops.Handle, _tops.Memory);
+        _gpu.Allocator.DestroyBuffer(_bases.Handle, _bases.Memory);
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         _device.DestroyImageView(Map, null);
@@ -583,6 +600,10 @@ internal sealed unsafe class Canopy : IDisposable
         }
     }
 
+    // The optical depth of a crown's full cover, -ln T, within 0 and MaxDepth (NaN and T at or below 0 the most); the
+    // splat keeps each texel's deepest, and the blur averages the light it lets through.
+    internal static float DepthOf(float transmittance) => transmittance >= 1 ? 0 : transmittance > 0 ? Math.Min(-MathF.Log(transmittance), MaxDepth) : MaxDepth;
+
     // canopy.slang's CanopyNode.
     [StructLayout(LayoutKind.Sequential)]
     private struct NodeRecord
@@ -600,7 +621,7 @@ internal sealed unsafe class Canopy : IDisposable
         public ulong Nodes;
         public ulong Cover;
         public ulong Tops;
-        public ulong Pad;
+        public ulong Bases;
         public float4 East;
         public float4 North;
         public float4 Up;

@@ -194,16 +194,17 @@ public sealed class ScatterTests
         Assert.True(wide.Around(0).Length > 0);
         Assert.True(input.Capacity >= mirror.Layer(3).Length);
 
-        // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up.
+        // The canopy: a crown per tree and bush, none for rocks, each its shape scaled with the instance and raised along Up,
+        // with its layer's transmittance, reaching down half its height.
         Assert.Equal(chunk.Layer(0).Length + chunk.Layer(1).Length, crowned);
         var tree = chunk.Layer(0)[0];
         var rise = Canopy[0].Height * tree.Scale;
         var up = new float3((float)chunk.Up.X, (float)chunk.Up.Y, (float)chunk.Up.Z);
-        Assert.Equal(new CanopyCrown(tree.Position + (up * rise), Canopy[0].Radius * tree.Scale), crowns[0]);
+        Assert.Equal(new CanopyCrown(tree.Position + (up * rise), Canopy[0].Radius * tree.Scale, Canopy[0].Transmittance, rise * CanopyShape.CrownRatio), crowns[0]);
     }
 
-    // Crowns for the forest's trees and bushes; rocks and grass cast no canopy.
-    private static readonly CanopyShape[] Canopy = [new(3.5f, 18), new(1, 1.5f)];
+    // Crowns for the forest's trees, a beech stand's, and bushes; rocks and grass cast no canopy.
+    private static readonly CanopyShape[] Canopy = [new(3.5f, 18, 0.013f), new(1, 1.5f)];
 
     private static SurfaceScatter Generate() => new ScatterGenerator().Generate(Forest, new GenContext(new GenScratch(0)));
 

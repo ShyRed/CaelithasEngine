@@ -59,7 +59,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Goldens:** `terrain-*`, `materials-*` if touched, scene goldens.
 - **Depends on:** N4a; shares `terrain.slang` with N6c and N8a, one at a time · **GPU:** C, plus one measuring run · **Effort:** 3 days.
 
-## N9. Shadows
+## N9. Shadows and forest light
 
 ### N9a. Caster Levels and the shadow cache
 
@@ -81,6 +81,18 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Goldens:** shadow-bearing goldens, both presets.
 - **Approval:** Meadow and Close sheets.
 - **Depends on:** N2b, N4a · **GPU:** M · **Effort:** 3 days.
+
+### N9c. Forest-interior light and exposure calibration
+
+- **Why:** the maintainer, 2026-12-18: the forest interior looks pale and flat, its shade far too bright and its sunflecks barely standing out. Under full cover the canopy let `exp(−1.6)` of the sky through, and GTAO's multi-bounce at the ground's albedo lifted that to 0.35 of the open sky; auto exposure then metered the dark interior up to Middle Grey.
+- **Goal:** the forest interior reads as shade with bright flecks: the canopy's sky light matches measured understory light, and the meter keeps a dark scene darker than Middle Grey while a meadow meters as before.
+- **Scope:** `CanopyShape` and `ScatterCanopy`, `Views/Canopy.cs`, `canopy.slang`, `ambient.slang`, `shading.slang`, `brdf.slang`, `anime.slang`, `ExposureMeter`, `AutoExposure`, the sample's canopy and exposure. Docs: `sky-ambient.md`, `exposure.md`; research `nature-forest-light.md`.
+- **Research first:** measured relative diffuse light and gap fraction under closed beech, birch and Norway spruce, and the sunfleck-to-shade contrast; how shipped games and camera practice expose forest interiors (key, compensation, limits, local exposure); whether aerial perspective is right at 10 to 100 m. A Reference Set of forest interiors in sun and overcast, and edges seen from inside.
+- **Done when:** the canopy's transmittance under full cover matches the measured value it cites; the Interior stop meters darker than Middle Grey and the meadow within 0.1 EV of before; the maintainer approves the sheets.
+- **Tests:** `AtmosphereTests`' canopy assertion tightened to the new transmittance; `ExposureMeterTests` for the new metering. Never loosened.
+- **Goldens:** goldens with a canopy or auto exposure, both presets, recaptured through CI.
+- **Approval:** before and after sheets at the Edge, Interior and Close stops beside the Reference Set.
+- **Depends on:** N2b; lands before N5d · **GPU:** C · **Effort:** 2 to 3 days.
 
 ## N10. Clouds
 

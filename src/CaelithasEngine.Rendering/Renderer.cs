@@ -1380,6 +1380,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             _content.Exposure = new Exposure(_exposure!.Ev100);
             _exposure.FrameEv100 = _exposure.Ev100;
+            _exposure.OpenLight = _content.Views.Count > 0 ? _content.Atmosphere : null;
         }
 
         // The Render Scale's size of the targets before TAA, this Frame.

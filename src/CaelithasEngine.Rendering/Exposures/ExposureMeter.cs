@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Rendering.Exposures;
@@ -29,9 +30,11 @@ internal static class ExposureMeter
     private const double BinWidth = (MaxLog2 - MinLog2) / (Bins - 1);
 
     // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
-    // compensation, within the clamp. False when it has no lit pixel.
+    // compensation and the curve's at the scene's level against open light, within the clamp. openLuminance is what a
+    // white surface on open level ground showed in that Frame, pre-exposed; 0, negative or not finite for none, when the
+    // curve gives nothing. False when the Frame has no lit pixel.
     [HotPath]
-    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, out double ev100)
+    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, double openLuminance, out double ev100)
     {
         ev100 = 0;
         var total = 0.0;
@@ -67,9 +70,40 @@ internal static class ExposureMeter
         // A pre-exposed mean above Middle Grey asks for that many more EV: L = value · 1.2 · 2^EV, and the target puts it at
         // 0.18 · 1.2 · 2^target.
         var meanLog2 = sum / weight;
-        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation;
+        // Against a grey card in the open light, both pre-exposed alike, so the exposure cancels: the scene's level.
+        var curve = openLuminance > 0 && double.IsFinite(openLuminance)
+            ? CurveAt(settings.CompensationCurve, meanLog2 - Math.Log2(MiddleGrey * openLuminance))
+            : 0;
+        var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation - curve;
         ev100 = Math.Clamp(target, settings.MinEv100, settings.MaxEv100);
         return true;
+    }
+
+    // The compensation curve's stops at a scene's level against open light: linear between its points, flat past its
+    // ends, 0 when empty.
+    [HotPath]
+    public static double CurveAt(ImmutableArray<ExposureCompensation> curve, double relativeEv)
+    {
+        if (curve.IsDefaultOrEmpty)
+        {
+            return 0;
+        }
+
+        if (relativeEv <= curve[0].RelativeEv)
+        {
+            return curve[0].Stops;
+        }
+
+        for (var i = 1; i < curve.Length; i++)
+        {
+            var (low, high) = (curve[i - 1], curve[i]);
+            if (relativeEv <= high.RelativeEv)
+            {
+                return low.Stops + ((high.Stops - low.Stops) * (relativeEv - low.RelativeEv) / (high.RelativeEv - low.RelativeEv));
+            }
+        }
+
+        return curve[^1].Stops;
     }
 
     // Moves ev100 towards target over the given seconds: at the side's speed until within Transition, then exponentially

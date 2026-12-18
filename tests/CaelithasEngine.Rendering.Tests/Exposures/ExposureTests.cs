@@ -30,7 +30,10 @@ public sealed class ExposureTests : IDisposable
 
     // Noon over slice 12's test scene, then the sun 256 times dimmer and back. Everything in view is lit by the sun, so
     // the metered exposure moves by 8 EV each way. At 10 Frames a second of fake time, darker takes 9.2 s to come within
-    // 0.25 EV and lighter 3.1 s (ExposureMeter.Adapt with the default speeds), plus the readback's Frames.
+    // 0.25 EV and lighter 3.1 s (ExposureMeter.Adapt with the default speeds), plus the readback's Frames. A compensation
+    // curve reads the scene against the Atmosphere's open light from the same readback (N9c): one of slope 1 everywhere
+    // exposes by that light alone, as an incident meter does, so a grey card under noon's 60 to 150 klx of sun and sky
+    // shows at grey (EV100 13.96 to 15.28 at the meter's 0.18 · 1.2), and turning the camera to the sky moves nothing.
     [Fact]
     public void Auto_exposure_follows_an_eight_stop_light_step_within_a_set_number_of_Frames_and_a_Frame_allocates_nothing()
     {
@@ -46,7 +49,8 @@ public sealed class ExposureTests : IDisposable
         renderer.Frames = frames;
         var sun = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
         renderer.Light = new DirectionalLight(zone, new double3(-0.5, 0.8, -0.3), new float3(1), 0.1f);
-        renderer.AddView(new Camera { Orientation = Rotation.About(double3.UnitX, 0.05), Position = new UniversePosition(zone, new double3(0, 2.5, 9)) });
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, 0.05), Position = new UniversePosition(zone, new double3(0, 2.5, 9)) };
+        renderer.AddView(camera);
         ViewTests.AddTestScene(renderer, zone);
         renderer.AutoExposure = new AutoExposure();
 
@@ -63,6 +67,13 @@ public sealed class ExposureTests : IDisposable
         Assert.Equal(day - 8, night, 0.25);
         Assert.InRange(darker, 90, 100);
         Assert.InRange(lighter, 30, 36);
+        renderer.AutoExposure = new AutoExposure { CompensationCurve = [new(-12, -12), new(12, 12)] };
+        var incident = Settle(host);
+        camera.Orientation = Rotation.About(double3.UnitX, 1.2);
+        var skyward = Settle(host);
+        TestContext.Current.TestOutputHelper?.WriteLine($"by the open light alone EV100 {incident:F2}, looking at the sky {skyward:F2}");
+        Assert.InRange(incident, 13.96, 15.28);
+        Assert.Equal(incident, skyward, 0.1);
 
         Allocations.AssertNone(
             () =>

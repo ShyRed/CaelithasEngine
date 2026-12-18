@@ -127,6 +127,14 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
   - screen-space sun contact shadows on N1's depth, stabilised by N2.
 - **Absorbs:** the forest review's (b) contact shadows.
 
+### N9c. Forest-interior light and exposure (P)
+
+- **What:**
+  - the canopy's sky light calibrated to measured understory light under closed stands, outside GTAO's multi-bounce;
+  - auto exposure that keeps a dark scene dark against the open light; local exposure checked for sunflecks;
+  - aerial perspective checked at forest range.
+- **Absorbs:** the maintainer's 2026-12-18 note that the forest interior is pale and flat.
+
 ### N10. Clouds (P)
 
 - **What:**

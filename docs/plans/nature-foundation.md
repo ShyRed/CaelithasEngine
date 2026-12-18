@@ -48,7 +48,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N5a | Leaf Generator | Content | 3–4 | N3a, N0a | – |
 | N5b | Twig Generator and baked atlas. Done: twigs baked on the CPU, 1.3 to 1.7 s a species, about 20 to 35% coverage at true size ([write-up](../research/nature-twig-generator.md)) | Content | 3–4 | N5a | – |
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |
-| N5d | The sample's species, Close-stop approval | Content | 2 | N5b, N5c, N2b, N4a | C |
+| N5d | The sample's species, Close-stop approval | Content | 2 | N5b, N5c, N2b, N4a, N9c | C |
 | N6a | Grass Field. Done: thins under crowns, bare at trunks and rocks, seamless between Nodes; 7.3 ms a Surface Chunk on a laptop CPU ([results](nature-results-grass.md#n6a-grass-field)) | Content | 3 | N3a | – |
 | N6b | Blades | Content | 4 | N6a, N5a, N2b, N4a | M |
 | N6c | Flowers, debris and the hand-over | Content | 3 | N6b | M |
@@ -60,13 +60,14 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N8b | Ground texturing and slope-aware sinks | Content | 3 | N4a | C |
 | N9a | Caster Levels and the shadow cache | Core | 4 | N4a, N7b | M |
 | N9b | Contact shadows | Core | 3 | N2b, N4a | M |
+| N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
 | N11 | The exit run | Exit | 2–3 | all | M, L |
 
 ## Lanes and the critical path
 
-- **Rendering core:** N1a → N1b and N1c side by side → N2a → N2b → N2c → N4a → N4b, then N2d, N9 and N10.
+- **Rendering core:** N1a → N1b and N1c side by side → N2a → N2b → N2c → N4a → N4b, then N2d, N9 and N10. N9c, the forest light, needs only N2b and goes before N5d.
 - **Content:** N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed, with N6d after N6b. N8b needs only N4a.
 - **N1a and N3a start together,** now that ADR 0029 is accepted.
 
@@ -78,13 +79,14 @@ The local GPU is the bottleneck. After N4a every look slice that measures joins 
 2. **After N1a:** N1b and N1c together.
 3. **After N3a:** N3b, N5a, N5c, N6a and N7a together (all –). **After N1b and N1c:** N2a.
 4. **Then:** N3c, N5b and N7b as their parents merge; N2b, then N2c.
-5. **After N2c:** N4a, then N4b, N5d and N8b, then the GPU queue. N7c follows N5d, N6d follows N6b.
+5. **After N2c:** N4a, then N4b, N9c, N5d and N8b, then the GPU queue. N9c lands before N5d, so the new trees are judged in calibrated light. N7c follows N5d, N6d follows N6b.
 
 The orchestrator runs at most four sessions at once (D2), only one of them M. Runs on the integrated GPU are M too: it shares the CPU, so no build, test or other heavy job runs beside them. The laptop queue runs beside the desktop's: N0b's and N4a's laptop runs, the HDR checks, and from N4a on, each look slice's laptop measurement, one at a time. The laptop has the Vulkan SDK and its validation layer since 2026-12-17.
 
 **Shared files, merged one at a time:**
 
-- `mesh.slang` and `shading.slang`: N1a, N1c, N2b, N9b, N10b, in that order.
+- `mesh.slang` and `shading.slang`: N1a, N1c, N2b, N9c, N9b, N10b, in that order.
+- `ambient.slang`, `brdf.slang` and `ExposureMeter.cs`: N9c, N10b.
 - `terrain.slang`: N1a, N1c, N6c, N8a, N8b, N10b.
 - `gtao.slang` and `AmbientOcclusion.cs`: N1b, N2b, N2c.
 - `wind.slang`: N1c, N6b. `grass.slang`: N6b, N6c, N6d. `cull.slang`: N9a.
