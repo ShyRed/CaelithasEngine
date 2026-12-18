@@ -92,6 +92,16 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 - **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection.
 - **Watch the clock:** CI prints the ten slowest tests. Any test that drifts over its size limit gets fixed or moved within a week.
 
+## Native code
+
+Our C and C++ shims ([native-code.md](native-code.md)) are tested twice. Their behaviour as the engine uses them is tested in C#, through `LibraryImport`, like any package. Each one also has a small native harness that `ci.yml`'s `native-test` job runs in the PR tier whenever native code changes. Sanitizers find memory and undefined-behaviour bugs only on the code paths that run ([Clang ASan](https://clang.llvm.org/docs/AddressSanitizer.html)), so the harness exists to run them.
+
+- **Calls every exported entry point directly**, not through P/Invoke, on heap buffers of exactly the size its contract gives, so AddressSanitizer catches any read or write past them. An entry point that needs a GPU device gets its argument and error paths here; its GPU work is covered by the package's `Gpu` tests.
+- **Asserts behaviours, as C# tests do:** round trips within a stated error bound, results that depend only on their inputs, empty input writing nothing. Never the bytes of one encoder version: the C# goldens pin those.
+- **Plain C++ with CTest, no test framework:** a `main` that returns non-zero on failure, registered with `add_test`. It builds with the package's strict warnings.
+- **Runs three ways:** GCC and Clang with ASan and UBSan, halting on the first report (`-fno-sanitize-recover=all`; UBSan's `float-cast-overflow` named, as it is outside the `undefined` group, [Clang UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html)), and MSVC without sanitizers. The harness fails to build if the sanitizers were asked for but are off.
+- **Stays fast:** `texenc`'s builds and runs in under a minute a job. A harness over about 10 s of run time moves its slow cases to the nightly.
+
 ## CI and CD
 
 The tiers, workflows, their triggers and budgets, the pipeline rules (build once, pinned actions, audit, LFS, SourceLink), the merge and nightly-failure rules and the open questions are in [ci-pipeline.md](ci-pipeline.md). In short: a required PR tier of 10 min or less is all a merge waits for; scene walks, the full matrix and the audit nightly; fuzz weekly; budgets and visual approval on local GPUs; releases from tags.

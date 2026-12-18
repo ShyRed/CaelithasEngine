@@ -14,8 +14,15 @@ runs Cook's and Procedural's tests on the fresh build. The binaries it uploads a
 README records their Provenance. To build locally: `cmake -S . -B ../../../artifacts/texenc && cmake --build
 ../../../artifacts/texenc --config Release`.
 
-Any change here bumps `TexencVersion` in `texenc.cpp` and `Texenc.ExpectedVersion`, and, if the output changes, the
-texture importer's and the material Generators' versions and goldens.
+`texenc.cpp`, `texenc.h`, `shim/` and `tests/` are ours and pass the native gates (`docs/design/native-code.md`):
+`/W4 /WX` or `-Wall -Wextra -Werror`, clang-format, clang-tidy, CodeQL, and the CTest harness in `tests/`, which
+`ci.yml` runs under ASan and UBSan. To run it: add `-DCAELITHAS_NATIVE_TESTS=ON` (and, with GCC or Clang,
+`-DCAELITHAS_NATIVE_SANITIZE=ON`) to the configure step, then `ctest --test-dir ../../../artifacts/texenc -C Release`.
+
+Any change that changes the built binaries (`texenc.yml` fails its fresh-equals-committed check) bumps `TexencVersion`
+in `texenc.cpp` and `Texenc.ExpectedVersion`, and, if the output changes, the texture importer's and the material
+Generators' versions and goldens. Waiting for the next bump: widen the block offsets in `texenc.cpp` to `ptrdiff_t`
+(clang-tidy's suppressed `bugprone-implicit-widening-of-multiplication-result`).
 
 ## Vendored sources
 

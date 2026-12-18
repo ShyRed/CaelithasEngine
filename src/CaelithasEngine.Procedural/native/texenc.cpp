@@ -12,7 +12,8 @@
 #include "BC.h"
 #include "texenc.h"
 
-// Bump with any change to these sources, their flags or the parameters below: Cook's texture importer checks it.
+// Bump with any change to these sources, their flags or the parameters below that changes the built binaries
+// (texenc.yml fails its fresh-equals-committed check): Cook's texture importer checks it.
 static const int32_t TexencVersion = 1;
 
 TEXENC_API int32_t texenc_version() { return TexencVersion; }
