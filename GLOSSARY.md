@@ -436,7 +436,13 @@ _Avoid_: frame graph
 What a Render Graph compiles to: the pass order, culled passes, barriers and target lifetimes. Frames walk it; it is rebuilt only when the graph changes.
 
 **Scene Target**:
-The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White. "Scene" here means scene-referred light, not a World. Under an Atmosphere its alpha is the share of each pixel a surface covers, which the sky fills the rest of.
+The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper White, at the Render Scale. "Scene" here means scene-referred light, not a World. Under an Atmosphere its alpha is the share of each pixel a surface covers, which the sky fills the rest of.
+
+**Post Target**:
+The FP16 image at the output's size that the Post Effects and the final pass work on: the Scene Target resolved and upscaled by TAA, or copied when TAA is off.
+
+**Render Scale**:
+The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 
 **Exposure**:
 The camera setting, in EV100, that scales absolute light (lux, cd/m²) to Scene Target values. Scene passes multiply by it as they write (pre-exposure), so the final pass only tonemaps.

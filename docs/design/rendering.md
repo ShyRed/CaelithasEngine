@@ -15,7 +15,7 @@ The renderer draws a dense forest, a body with a horizon, oceans and a night sky
 | Culling | Compute frustum, two-pass Hi-Z, indirect-count draws; meshlets later | Works on every GPU |
 | Depth | Reverse-Z, D32_SFLOAT (S8 stencil beside it), infinite far, near 0.1 m | Range from hand to horizon |
 | Detail Levels | Screen size, dithered fade band, Impostors to the horizon | No pop, no tuning, no state |
-| Anti-aliasing | TAA before every post pass, MSAA off under it ([temporal-aa.md](temporal-aa.md)) | Smooths shading and sub-pixel leaves |
+| Anti-aliasing | TAA before every post pass, MSAA off under it ([temporal-aa.md](temporal-aa.md)); it upscales from the Render Scale ([render-scale.md](render-scale.md)) | Smooths shading and sub-pixel leaves; 67% is the budget's lever |
 | Presets | Slang interfaces, one permutation per Shading Preset | No per-pixel branching |
 | Textures | KTX2 BC7 + zstd, mip streaming | All desktop GPUs have BC |
 | Shader cache | SPIR-V by content hash, then validated per-GPU pipeline cache | Cold start skips recompiling |
