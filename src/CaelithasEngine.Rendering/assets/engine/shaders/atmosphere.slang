@@ -494,7 +494,8 @@ void skyAmbientMain(uint3 thread : SV_GroupThreadID)
 
     // The ground: Lambertian, lit by the direct light on level ground and by the sky above it, which a white surface
     // facing up shows as sh0 + sh2 + 2 sh6. Constant below the horizon, its harmonics are exactly 0.5 L (1 - z).
-    float3 ground = a.groundAlbedo.xyz * (a.ambient.rgb + max(sh[0] + sh[2] + (2.0 * sh[6]), float3(0.0)));
+    float3 open = a.ambient.rgb + max(sh[0] + sh[2] + (2.0 * sh[6]), float3(0.0));
+    float3 ground = a.groundAlbedo.xyz * open;
     sh[0] += (0.5 * ground) + a.ambient.w;
     sh[2] -= 0.5 * ground;
 
@@ -509,6 +510,7 @@ void skyAmbientMain(uint3 thread : SV_GroupThreadID)
         light.sh[j] = float4(clamp(c, float3(-a.sun.z), float3(a.sun.z)), 0.0);
     }
 
+    light.sh[0].w = clamp(dot(safe(open), float3(0.2126, 0.7152, 0.0722)), 0.0, a.sun.z);
     light.ground = float4(safe(ground), 1.0);
     light.horizon = float4(Pi - beta, beta, float(view), float(SkyMips - 1));
     ambientOut[view] = light;

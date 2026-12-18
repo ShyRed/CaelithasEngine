@@ -30,7 +30,9 @@ public sealed class ExposureTests : IDisposable
 
     // Noon over slice 12's test scene, then the sun 256 times dimmer and back. Everything in view is lit by the sun, so
     // the metered exposure moves by 8 EV each way. At 10 Frames a second of fake time, darker takes 9.2 s to come within
-    // 0.25 EV and lighter 3.1 s (ExposureMeter.Adapt with the default speeds), plus the readback's Frames.
+    // 0.25 EV and lighter 3.1 s (ExposureMeter.Adapt with the default speeds), plus the readback's Frames. A compensation
+    // curve reads the scene against the Atmosphere's open light from the same readback (N9c): a flat 1 stop darker lands
+    // there, which it would not without that light.
     [Fact]
     public void Auto_exposure_follows_an_eight_stop_light_step_within_a_set_number_of_Frames_and_a_Frame_allocates_nothing()
     {
@@ -63,6 +65,8 @@ public sealed class ExposureTests : IDisposable
         Assert.Equal(day - 8, night, 0.25);
         Assert.InRange(darker, 90, 100);
         Assert.InRange(lighter, 30, 36);
+        renderer.AutoExposure = new AutoExposure { CompensationCurve = [new(0, -1)] };
+        Assert.Equal(day + 1, Settle(host), 0.05);
 
         Allocations.AssertNone(
             () =>

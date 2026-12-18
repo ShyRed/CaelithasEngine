@@ -37,33 +37,37 @@ public sealed class ExposureMeterTests
 
         // Out of range values fall into the end bins: 25 stops either way meters 9 to 11 stops off, so the clamp bites.
         var settings = new AutoExposure { MinEv100 = 5, MaxEv100 = 15, Compensation = compensation };
-        var meters = ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, out var metered);
+        var meters = ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance: 0, out var metered);
         Assert.Equal(expectedEv is not null, meters);
         Assert.Equal(expectedEv ?? 0, metered, 0.12);
     }
 
-    // A compensation curve keeps a darker scene darker (N9c): the forest curve holds the exposure at EV100 12.5 while the
-    // scene darkens from open ground's 12.5 to 10.5, as a forest's shade does, then follows it again 2 stops darker, and
-    // eases back to Middle Grey below 7, so dusk and night keep their clamp. Above and below the curve nothing changes.
-    // A curve rising faster than 1 stop per EV would meter a brighter scene darker, so it is refused.
+    // A compensation curve keeps a darker scene darker (N9c): it reads the scene against a grey card in the open light,
+    // what a white surface on open level ground showed in the Frame. The forest curve holds the exposure at the open
+    // ground's while the scene darkens up to 2 EV below it, as a forest's shade does, then follows it 2 stops under grey;
+    // a scene as bright as open ground or brighter, at noon or at dawn alike, meters as without it. A dimmer open light
+    // moves the scene's level, not the exposure's. Without an open light (no Atmosphere) the curve gives nothing. A slope
+    // past 1 stop per EV either way would meter a brighter scene darker or let the meter's lean make it hunt: refused.
     [Theory]
-    [InlineData(4.0, 14.0)]
-    [InlineData(2.5, 12.5)]
-    [InlineData(1.5, 12.5)]
-    [InlineData(0.5, 12.5)]
-    [InlineData(-0.5, 11.5)]
-    [InlineData(-2.0, 9.0)]
-    [InlineData(-5.0, 5.0)]
-    public void A_compensation_curve_holds_the_exposure_while_the_scene_darkens(double stopsFromGrey, double expectedEv)
+    [InlineData(1.0, 1.0, 11.0)]
+    [InlineData(0.0, 1.0, 10.0)]
+    [InlineData(-1.0, 1.0, 10.0)]
+    [InlineData(-2.0, 1.0, 10.0)]
+    [InlineData(-4.0, 1.0, 8.0)]
+    [InlineData(-1.0, 0.5, 9.0)]
+    [InlineData(-2.0, 0.0, 8.0)]
+    [InlineData(-2.0, double.NaN, 8.0)]
+    public void A_compensation_curve_holds_the_exposure_while_the_scene_darkens_against_the_open_light(double stopsFromGrey, double openLuminance, double expectedEv)
     {
         var histogram = new uint[ExposureMeter.Bins];
         Count(histogram, ExposureMeter.MiddleGrey * Math.Pow(2, stopsFromGrey), 100);
-        var settings = new AutoExposure { CompensationCurve = [new(7, 0), new(9, -2), new(10.5, -2), new(12.5, 0)] };
+        var settings = new AutoExposure { CompensationCurve = [new(-2, -2), new(0, 0)] };
         settings.Validate();
 
-        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, out var metered));
+        Assert.True(ExposureMeter.TryMeter(histogram, frameEv100: 10, settings, openLuminance, out var metered));
         Assert.Equal(expectedEv, metered, 0.12);
-        Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(10, -2), new(11, 0)] }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(-2, -2), new(-1, 0)] }).Validate());
+        Assert.Throws<ArgumentOutOfRangeException>(() => (settings with { CompensationCurve = [new(0, 0), new(0.5, -1)] }).Validate());
     }
 
     // Adapting is frame-rate independent: one step of t1 + t2 lands where a step of t1 then one of t2 does. It moves

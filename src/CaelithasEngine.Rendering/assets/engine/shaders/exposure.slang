@@ -2,7 +2,8 @@
 // pre-exposed Scene Target's pixels by log2 luminance into the frame slot's buffer, which the CPU meters two Frames
 // later (ExposureMeter, which documents the bins and the split of each pixel's Weight). It meters one pixel of each
 // 2 x 2, as Unreal meters a downsampled scene: each group counts a 32 x 32 tile in shared memory, then adds its non-empty
-// bins to the buffer, 128 global atomics a group at most.
+// bins to the buffer, 128 global atomics a group at most. After the bins, the buffer carries the open light the first
+// View's sky ambient names, which the compensation curve compares the scene with.
 
 static const uint Bins = 128;
 static const float MinLog2 = -14.0;
@@ -10,7 +11,11 @@ static const float MaxLog2 = 6.0;
 
 [[vk::push_constant]] cbuffer Push
 {
-    uint2 size;     // the Scene Target's size in pixels
+    uint2 size;          // the Scene Target's size in pixels
+    float4* openLight;   // the first View's AmbientLight.sh[0], whose w is the luminance a white surface on open level
+                         // ground shows, pre-exposed (sky-light.slang); read only while hasOpen is 1
+    uint hasOpen;
+    uint pad;
 };
 
 [[vk::binding(0, 0)]] Sampler2D<float4> sceneTarget;
@@ -59,6 +64,12 @@ void histogramMain(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     if (index < Bins)
     {
         bins[index] = 0;
+    }
+
+    // One thread writes the open light after the bins, as float bits: 0 without an Atmosphere.
+    if (all(id == uint3(0, 0, 0)))
+    {
+        histogram[Bins] = asuint(hasOpen == 1 ? max(openLight->w, 0.0) : 0.0);
     }
 
     GroupMemoryBarrierWithGroupSync();

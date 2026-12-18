@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
@@ -20,7 +21,8 @@ internal sealed unsafe class ExposurePass : IDisposable
     public static readonly ShaderRequest Shader = new("engine/shaders/exposure.slang", "histogramMain");
 
     private const int Slots = Swapchain.FramesInFlight;
-    private const int Bytes = ExposureMeter.Bins * sizeof(uint);
+    // The bins, then the open light as float bits (exposure.slang).
+    private const int Bytes = (ExposureMeter.Bins + 1) * sizeof(uint);
 
     // Each group counts 32 x 32 pixels: 16 x 16 threads of 2 x 2.
     private const int GroupPixels = 32;
@@ -53,10 +55,10 @@ internal sealed unsafe class ExposurePass : IDisposable
             throw new InvalidOperationException($"The engine's exposure shader failed to compile:\n{shader.Diagnostics}");
         }
 
-        if (shader.Layout.PushConstantBytes != sizeof(int2))
+        if (shader.Layout.PushConstantBytes != sizeof(Push))
         {
             throw new InvalidOperationException(
-                $"exposure.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ExposurePass {sizeof(int2)}: make the two layouts match.");
+                $"exposure.slang's push constants take {shader.Layout.PushConstantBytes} bytes and ExposurePass {sizeof(Push)}: make the two layouts match.");
         }
 
         _gpu = gpu;
@@ -103,7 +105,7 @@ internal sealed unsafe class ExposurePass : IDisposable
             GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
             _setLayout = setLayout;
 
-            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(int2) };
+            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
             var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
             VkPipelineLayout layout;
             GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
@@ -181,6 +183,10 @@ internal sealed unsafe class ExposurePass : IDisposable
     // The EV100 this Frame is drawn at; the renderer sets it before the plan runs.
     public double FrameEv100 { get; set; }
 
+    // The Atmosphere that lights the first View, whose sky ambient names the open light; null without one. The renderer
+    // sets it before the plan runs.
+    public AtmospherePass? OpenLight { get; set; }
+
     // Records the pass: the PassRecorder the graph calls, with this pass as the state.
     public static void Record(in PassContext pass) => ((ExposurePass)pass.State!).RecordInto(pass);
 
@@ -211,7 +217,8 @@ internal sealed unsafe class ExposurePass : IDisposable
             _pending[slot] = false;
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory[slot], (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)Bytes), "vmaInvalidateAllocation");
             var histogram = new ReadOnlySpan<uint>((void*)_mapped[slot], ExposureMeter.Bins);
-            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, out var target))
+            var open = BitConverter.UInt32BitsToSingle(((uint*)_mapped[slot])[ExposureMeter.Bins]);
+            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, open, out var target))
             {
                 Ev100 = ExposureMeter.Adapt(Ev100, target, seconds, settings);
                 return;
@@ -262,10 +269,11 @@ internal sealed unsafe class ExposurePass : IDisposable
         var counts = _counts[slot];
         table.vkCmdFillBuffer.Invoke(commands, counts, (Brutal.ByteSize64)0, (Brutal.ByteSize64)Bytes, 0);
 
-        // The fill is a transfer write the shader's atomics read and write.
+        // The fill is a transfer write the shader's atomics read and write; the sky-ambient pass wrote the open light.
         var cleared = new VkMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.CopyBit, SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+            SrcStageMask = VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.CopyBit | VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageWriteBit,
             DstStageMask = VkPipelineStageFlags2.ComputeShaderBit, DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit,
         };
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &cleared };
@@ -275,7 +283,9 @@ internal sealed unsafe class ExposurePass : IDisposable
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _pipeline);
         var set = _sets[slot];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(int2), &size);
+        var atmosphere = OpenLight;
+        var push = new Push { Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? 0, HasOpen = atmosphere is null ? 0u : 1u };
+        table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdDispatch.Invoke(commands, (size.X + GroupPixels - 1) / GroupPixels, (size.Y + GroupPixels - 1) / GroupPixels, 1);
 
         var counted = new VkMemoryBarrier2
@@ -298,5 +308,15 @@ internal sealed unsafe class ExposurePass : IDisposable
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         _pending[slot] = true;
         _drawnAt[slot] = FrameEv100;
+    }
+
+    // exposure.slang's push constants.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Push
+    {
+        public int2 Size;
+        public ulong Open;
+        public uint HasOpen;
+        public uint Pad;
     }
 }

@@ -9,6 +9,8 @@ struct AmbientLight
     // rgb: L2 spherical harmonics of the light around the View, cosine-convolved and over pi, pre-exposed, so that a
     // white Lambertian with unit normal n, in the sky's local axes (z up), shows shWhite(sh, n) (Ramamoorthi and
     // Hanrahan 2001). The sky above the horizon, one ground colour below it, and the night floor in band 0.
+    // sh[0].w: the luminance a white Lambertian on open level ground shows, lit by the direct light and the sky above,
+    // pre-exposed: auto exposure's open light (ExposurePass); 0 without an Atmosphere. The other w are 0.
     float4 sh[9];
     float4 ground;       // rgb: the ground's radiance below the horizon, pre-exposed; w: 1 while the sky radiance image
                          // holds this View's sky, 0 for none, when the specular sky is the harmonics' too
