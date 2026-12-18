@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Weather is a pure function of Seed, position and Universe Time
@@ -26,6 +26,6 @@ Weather is `Weather.At(position, time)`, a pure function of the body's Seed, a p
 - Zero bandwidth for weather except Overrides and strikes. A late joiner reads the same function.
 - Forecasts are free: `Weather.At` with a later time is the live function. Fuzzing a forecast for players is the game's choice. An Override appears in forecasts once it has started.
 - `Weather.At` allocates nothing and runs on any thread, so the simulation, physics and audio read it directly.
-- `IAtmosphere.Wind` gains `altitude`: `Wind(position, altitude, time)`. `Renderer.Wind` stays only as an override for tests and fixed scenes. [foliage.md](../design/foliage.md) and [universe.md](../design/universe.md) change when this is accepted.
+- `IAtmosphere.Wind` gains `altitude`: `Wind(position, altitude, time)`. `Renderer.Wind` stays only as an override for tests and fixed scenes. [foliage.md](../design/foliage.md) and [universe.md](../design/universe.md) already say so.
 - A change of Gameplay weather output bumps the Version and updates its goldens in the same change.
 - Tests check: golden hashes of the Gameplay fields on both OSes; a forecast equals a live sample at the same time; Overrides appear in the integrals; `Weather.At` is allocation-free; Visual Output is checked by invariants and the Preview drift bound only.
