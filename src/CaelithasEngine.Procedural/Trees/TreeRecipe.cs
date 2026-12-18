@@ -328,12 +328,14 @@ public readonly record struct TreeRecipe : IRecipe
     public float LeafCluster { get; init; } = 0.5f;
 
     /// <summary>
-    /// Where the leaf-cluster atlas's leaves are, measured: Level 0 has as many cards as the leaf area needs at its
-    /// coverage, and the coarser levels keep Level 0's silhouette by its blocks. <see cref="LeafClusterFootprint.Splatted"/>
-    /// for <see cref="MaterialTemplate.Twig"/> and <see cref="MaterialTemplate.Needles"/>, a <see cref="TreeSpecies"/>
-    /// preset's for its baked atlas, such as <see cref="TreeSpecies.BeechFootprint"/>, or
-    /// <see cref="LeafClusterFootprint.Measure"/> of your own. Unused for single leaves.
+    /// Where the leaf-cluster atlas's leaves are, measured: Level 0 counts its cards by its coverage, and the coarser
+    /// levels keep Level 0's silhouette by its blocks. Unused for single leaves.
     /// </summary>
+    /// <remarks>
+    /// <see cref="LeafClusterFootprint.Splatted"/> for <see cref="MaterialTemplate.Twig"/> and
+    /// <see cref="MaterialTemplate.Needles"/>, a <see cref="TreeSpecies"/> preset's for its baked atlas, such as
+    /// <see cref="TreeSpecies.BeechFootprint"/>, or <see cref="LeafClusterFootprint.Measure"/> of your own atlas.
+    /// </remarks>
     public LeafClusterFootprint LeafClusterFootprint { get; init; } = LeafClusterFootprint.Splatted;
 
     /// <summary>

@@ -11,7 +11,8 @@ namespace CaelithasEngine.Procedural.Trees;
 /// <remarks>
 /// A texel counts as covered where its alpha reaches the renderer's cut-off of 0.5. <see cref="Splatted"/> is
 /// <see cref="Textures.MaterialTemplate.Twig"/>'s and <see cref="Textures.MaterialTemplate.Needles"/>'s; each
-/// <see cref="TwigSpecies"/> preset has its baked atlas's, and <see cref="Measure"/> reads another baked atlas's.
+/// <see cref="TreeSpecies"/> preset carries its own baked atlas's, as <see cref="TreeSpecies.BeechFootprint"/>, and
+/// <see cref="Measure"/> reads any other baked atlas's.
 /// </remarks>
 /// <param name="Twig">16 blocks of the one-twig cells, 0 to 20 each, bottom row first.</param>
 /// <param name="Dense">16 blocks of the dense cell, which merged cards show, 0 to 20 each, bottom row first.</param>
@@ -78,8 +79,8 @@ public sealed record LeafClusterFootprint(ImmutableArray<byte> Twig, ImmutableAr
         return hash.ToHashCode();
     }
 
-    /// <summary>Whether both tables hold 16 blocks of 0 to 20 and the one-twig cells cover something.</summary>
-    internal bool IsValid => Valid(Twig) && Valid(Dense) && Coverage > 0;
+    /// <summary>Whether both tables hold 16 blocks of 0 to 20 and both cover something.</summary>
+    internal bool IsValid => Valid(Twig) && Valid(Dense) && Coverage > 0 && DenseCoverage > 0;
 
     private static bool Valid(ImmutableArray<byte> blocks)
     {

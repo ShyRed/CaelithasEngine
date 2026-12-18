@@ -287,7 +287,7 @@ public sealed class TreeGeneratorTests
     // Every level keeps its budget to within 30%, costs less than the one before, and casts Level 0's silhouette to
     // within 15% seen along each axis (opposite axes see the same silhouette), for 1,000 Seeds of each species. A
     // tree's silhouette is what shows: each leaf card is cut out by its leaf-cluster atlas's alpha. Its cards follow its leaf
-    // area, not its budget: Level 0 holds exactly the cards that area needs at the atlas's 40% coverage, unless they
+    // area, not its budget: Level 0 holds exactly the cards that area needs at its footprint's coverage, unless they
     // would overrun its budget and it fills that instead, and only a level that draws every one of those cards may land
     // lower. A bush's single-leaf
     // cards are held as squares, as its mesher matches them. Its one far mesh is Levels 1 to 3 and keeps Level 3's
@@ -596,6 +596,16 @@ public sealed class TreeGeneratorTests
         Assert.Equal(footprint, recipe.LeafClusterFootprint);
         Assert.Equal(measured.Twig.ToArray(), footprint.Twig.ToArray());
         Assert.Equal(measured.Dense.ToArray(), footprint.Dense.ToArray());
+    }
+
+    // The footprints above were measured on Twig Generator Version 1, Look Revision 0. The measuring test is Slow, so
+    // this one stops a change in the twigs' output on the PR tier until the footprints are measured again.
+    [Fact]
+    public void Species_Footprints_WereMeasuredOnTheCurrentTwigs()
+    {
+        var twigs = new TwigGenerator();
+
+        Assert.True((twigs.Version, twigs.LookRevision) == (1, 0), "The Twig Generator's output changed: measure TreeSpecies' footprints again (Species_Footprint_IsItsAtlasMeasured prints them), then update this pair.");
     }
 
     // Leaf cards sized for Leaf Clusters need an atlas that draws them, and single-leaf cards one that does not, so a

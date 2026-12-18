@@ -144,7 +144,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(recipe),
-                    "TreeRecipe.LeafClusterFootprint needs 16 blocks of 0 to 20 twentieths for the one-twig cells and for the dense cell, covering some of a one-twig cell, such as LeafClusterFootprint.Measure gives.");
+                    "TreeRecipe.LeafClusterFootprint needs 16 blocks of 0 to 20 twentieths for the one-twig cells and for the dense cell, each covering something, such as LeafClusterFootprint.Measure gives.");
             }
         }
         Count(recipe.Roots, 0, 16, nameof(TreeRecipe.Roots));

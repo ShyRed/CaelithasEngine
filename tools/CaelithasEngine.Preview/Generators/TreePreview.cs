@@ -75,20 +75,33 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
     }
 
     /// <summary>
-    /// Level 0's leaf cards and the leaf area index they carry at the atlas's measured coverage
-    /// (<see cref="TreeRecipe.LeafClusterFootprint"/>), beside the Recipe's: lower when the budget runs out first.
+    /// Level 0's leaf cards and the leaf area index they carry: their triangles' area at the atlas's measured coverage
+    /// (<see cref="TreeRecipe.LeafClusterFootprint"/>) over the crown's ground area, beside the Recipe's.
     /// </summary>
     public static IReadOnlyList<Metric> LeafArea(MeshBundle mesh, in TreeRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(mesh);
-        var cards = 0L;
-        foreach (var submesh in mesh.Levels[0].Submeshes)
+        var level = mesh.Levels[0];
+        var vertices = level.Vertices;
+        var indices = level.Indices;
+        var (cards, area) = (0L, 0.0);
+        foreach (var submesh in level.Submeshes)
         {
-            cards += submesh.Material == TreeGenerator.LeafSlot ? submesh.IndexCount / 6 : 0;
+            if (submesh.Material != TreeGenerator.LeafSlot)
+            {
+                continue;
+            }
+
+            cards += submesh.IndexCount / 6;
+            for (var t = (int)submesh.FirstIndex; t < submesh.FirstIndex + submesh.IndexCount; t += 3)
+            {
+                var (a, b, c) = (vertices[(int)indices[t]].Position, vertices[(int)indices[t + 1]].Position, vertices[(int)indices[t + 2]].Position);
+                area += 0.5 * System.Numerics.Vector3.Cross(b - a, c - a).Length();
+            }
         }
 
         var crown = recipe.CrownRadius * recipe.Height;
-        var area = cards * recipe.LeafCluster * recipe.LeafCluster * recipe.LeafClusterFootprint.Coverage;
+        area *= recipe.LeafClusterFootprint.Coverage;
         return recipe.LeafCluster <= 0 ? [] :
         [
             new("leaf-cards.0", cards),
