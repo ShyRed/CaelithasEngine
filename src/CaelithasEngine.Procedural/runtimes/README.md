@@ -13,8 +13,9 @@ passed on each fresh build.
 
 | File | Runner | Compiler | Bytes | SHA-256 |
 | --- | --- | --- | ---: | --- |
-| `win-x64/native/caelithas_texenc.dll` | `windows-latest` | MSVC 19.52.37029, static runtime | 455,168 | `a2fb35b8ca78f357e1e0aac18bf6cde89ae8f6a9f8836d7d1a8734daa5785ce2` |
-| `linux-x64/native/libcaelithas_texenc.so` | `ubuntu-latest` | GCC 15.2.0, static `libstdc++` | 419,648 | `fc518126964698b8b0cd4f5bd444206f68d091b4d824374c909b392dbc45a1ab` |
+| `win-x64/native/caelithas_texenc.dll` | `windows-latest`; since 2026-12-18 `windows-2025-vs2026` with Build Tools 18.12.1 installed | MSVC 19.52.37029, static runtime | 455,168 | `a2fb35b8ca78f357e1e0aac18bf6cde89ae8f6a9f8836d7d1a8734daa5785ce2` |
+| `linux-x64/native/libcaelithas_texenc.so` | `ubuntu-latest`; since 2026-12-18 `ubuntu-26.04` | GCC 15.2.0 (`15.2.0-16ubuntu1`), GNU ld 2.46, static `libstdc++` | 419,648 | `fc518126964698b8b0cd4f5bd444206f68d091b4d824374c909b392dbc45a1ab` |
 
-The Linux binary needs the C library of the runner image it was built on or newer. To replace them, run the workflow
+texenc.yml pins these compilers (`docs/design/native-code.md`, "Pinned compilers"): run 50322651323 rebuilt both files
+byte for byte with the pins. The Linux binary needs the C library of the runner image it was built on or newer. To replace them, run the workflow
 (it runs on any change to `../native/` or here), download its two artifacts, commit them here and update this table.

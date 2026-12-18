@@ -3,6 +3,12 @@
 # tests on the fresh build and fails unless the fresh build is byte for byte the committed binary: both builds are
 # reproducible. The binaries it uploads are the ones to commit in
 # src/CaelithasEngine.Procedural/runtimes (Provenance in its README).
+#
+# The compilers are pinned (docs/design/native-code.md, "Pinned compilers"): a runner image update must not change the
+# bytes. Windows installs Visual Studio Build Tools from Microsoft's fixed-version bootstrapper, checked by SHA-256, and
+# builds with that instance; Linux names its image and checks the exact GCC and binutils it ships. The job fails before
+# building if a compiler is not the pinned one. To move a pin: change it here, rebuild, and prove the encoded output
+# unchanged (BlockEncoderTests, the cook and preview locks) before committing the new binaries.
 name: texenc
 
 on:
@@ -25,28 +31,66 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          # Visual Studio Build Tools 18.12.1 (build 18.12.12412.261), MSVC 19.52.37029, Windows SDK 10.0.26100.
+          - os: windows-2025-vs2026
             rid: win-x64
             file: caelithas_texenc.dll
             built: artifacts/texenc/Release/caelithas_texenc.dll
-          - os: ubuntu-latest
+            configure: -G "Visual Studio 18 2026" -A x64 -DCMAKE_GENERATOR_INSTANCE="$(cygpath -m "$RUNNER_TEMP")/msvc"
+            compiler: Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37029 for x64
+            linker: ''
+          - os: ubuntu-26.04
             rid: linux-x64
             file: libcaelithas_texenc.so
             built: artifacts/texenc/libcaelithas_texenc.so
+            configure: ''
+            compiler: c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+            linker: GNU ld (GNU Binutils for Ubuntu) 2.46
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       # LFS: Cook's tests include the Lfs-trait glTF goldens, which read Khronos samples kept in Git LFS.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
+      - name: Install the pinned MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          BOOTSTRAPPER: https://download.visualstudio.microsoft.com/download/pr/646c5a89-4d3a-4f43-985e-9c4c6771f304/6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f/vs_BuildTools.exe
+          BOOTSTRAPPER_SHA256: 6a3058c089e2564cac188178cf918d4cca106ea007f04c9f8bc52d7f5d7fe20f
+        run: |
+          $bootstrapper = Join-Path $env:RUNNER_TEMP 'vs_BuildTools.exe'
+          Invoke-WebRequest -Uri $env:BOOTSTRAPPER -OutFile $bootstrapper
+          $hash = (Get-FileHash $bootstrapper -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:BOOTSTRAPPER_SHA256) { throw "vs_BuildTools.exe is $hash, not the pinned $env:BOOTSTRAPPER_SHA256" }
+          $arguments = @('--quiet', '--wait', '--norestart', '--nocache', '--installPath', (Join-Path $env:RUNNER_TEMP 'msvc'),
+            '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100')
+          $install = Start-Process -FilePath $bootstrapper -ArgumentList $arguments -Wait -PassThru
+          if ($install.ExitCode -ne 0 -and $install.ExitCode -ne 3010) { throw "Build Tools install failed: $($install.ExitCode)" }
       - name: Build
         shell: bash
         run: |
-          cmake -S src/CaelithasEngine.Procedural/native -B artifacts/texenc -DCMAKE_BUILD_TYPE=Release
+          cmake -S src/CaelithasEngine.Procedural/native -B artifacts/texenc -DCMAKE_BUILD_TYPE=Release ${{ matrix.configure }}
+          # The compiler CMake chose (MSVC links with the linker beside it; GCC with the image's binutils).
+          compiler=$(sed -n 's/^set(CMAKE_CXX_COMPILER "\(.*\)")$/\1/p' artifacts/texenc/CMakeFiles/*/CMakeCXXCompiler.cmake)
+          if [ -z "$compiler" ]; then echo "::error::CMake recorded no C++ compiler."; exit 1; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            version=$({ "$compiler" 2>&1 || true; } | head -1 | tr -d '\r')
+            linker=''
+          else
+            version=$("$compiler" --version | head -1)
+            linker=$(ld --version | head -1)
+          fi
+          echo "Compiler: $compiler: $version"
+          echo "Linker: $linker"
+          if [ "$version" != "${{ matrix.compiler }}" ] || [ "$linker" != "${{ matrix.linker }}" ]; then
+            echo "::error::The toolchain is '$version' / '$linker', not the pinned '${{ matrix.compiler }}' / '${{ matrix.linker }}' (docs/design/native-code.md, \"Pinned compilers\")."
+            exit 1
+          fi
           cmake --build artifacts/texenc --config Release
           cmake --version | head -1
-          if [ "$RUNNER_OS" = Linux ]; then g++ --version | head -1; fi
           committed="src/CaelithasEngine.Procedural/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}"
           fresh=$(sha256sum "${{ matrix.built }}" | cut -d' ' -f1)
           echo "Fresh: $fresh"
