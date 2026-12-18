@@ -1,0 +1,20 @@
+{
+  "notices": [
+    {
+      "title": "AMD FidelityFX SDK (the FSR 3.1 upscaler and its Vulkan backend in caelithas_fsr)",
+      "licence": "MIT",
+      "copyright": "Copyright (C) 2024 Advanced Micro Devices, Inc.; built from unmodified source at commit c6efa6bf7f2027b3ec94f28578bb5965eabb9e55 (v1.1.4)",
+      "source": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
+      "packages": {},
+      "files": ["CaelithasEngine.Rendering.Fsr/FidelityFX-SDK-LICENSE.txt"]
+    },
+    {
+      "title": "Vulkan-Headers (the Vulkan types caelithas_fsr is compiled against)",
+      "licence": "MIT",
+      "copyright": "Copyright 2015-2026 The Khronos Group Inc.; Apache-2.0 OR MIT, used under MIT, tag vulkan-sdk-1.4.363.0",
+      "source": "https://github.com/KhronosGroup/Vulkan-Headers",
+      "packages": {},
+      "files": ["CaelithasEngine.Rendering.Fsr/Vulkan-Headers-LICENSE.txt"]
+    }
+  ]
+}

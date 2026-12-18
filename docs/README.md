@@ -51,6 +51,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/hdr-checklist.md](design/hdr-checklist.md) | The manual check of real HDR output on Windows and Linux: UI at paper white, no clipping below peak, clean SDR fallback, the dawn scene, and its results |
 | [design/exposure.md](design/exposure.md) | Fixed or auto exposure: the luminance histogram, metering at Middle Grey, adaptation speeds towards light and dark, clamps per scene, the dawn tuning |
 | [design/render-graph.md](design/render-graph.md) | Render Phases, Render Plan compilation, barrier rules, the Frame, pooled targets, GPU timings (split out of rendering.md) |
+| [design/fsr-upscaler.md](design/fsr-upscaler.md) | AMD's FSR 3.1 as an upscaler plug-in: the pinned SDK, its native build for Windows and Linux, interop, which View it takes, sky motion and the reactive mask, sharpening, fallback to TAA |
 | [design/render-scale.md](design/render-scale.md) | The Render Scale: scaled targets, the Post Target, TAAU's reconstruction, mip bias, RCAS sharpening, and the upscaler seam FSR plugs into |
 | [design/temporal-aa.md](design/temporal-aa.md) | TAA: Halton jitter, the history and the resolve, resets and `View.Cut`, its order before the post passes, its known limits |
 | [design/views-and-depth.md](design/views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share (split out of rendering.md) |

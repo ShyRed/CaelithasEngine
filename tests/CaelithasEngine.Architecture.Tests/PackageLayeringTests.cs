@@ -20,7 +20,7 @@ public sealed class PackageLayeringTests
 
     private static readonly string[] ClientOnlyAssemblies =
     [
-        "CaelithasEngine.Platform", "CaelithasEngine.Rendering", "CaelithasEngine.Audio", "CaelithasEngine.Audio.OpenAL",
+        "CaelithasEngine.Platform", "CaelithasEngine.Rendering", "CaelithasEngine.Rendering.Fsr", "CaelithasEngine.Audio", "CaelithasEngine.Audio.OpenAL",
         "CaelithasEngine.UI", "CaelithasEngine.XR", "CaelithasEngine.Editor",
         "Brutal.Vulkan", "Brutal.Vulkan.Abstractions", "Brutal.Vulkan.Vma", "Brutal.Glfw", "Brutal.Sdl", "Brutal.ImGui",
         "Brutal.ImGui.Backends", "Brutal.OpenAl", "Brutal.Fmod", "Brutal.OpenGl",
@@ -28,12 +28,12 @@ public sealed class PackageLayeringTests
 
     private static readonly string[] NeverReferenced =
     [
-        "CaelithasEngine.Editor", "CaelithasEngine.Networking.RakNet", "CaelithasEngine.Audio.OpenAL",
+        "CaelithasEngine.Editor", "CaelithasEngine.Networking.RakNet", "CaelithasEngine.Audio.OpenAL", "CaelithasEngine.Rendering.Fsr",
     ];
 
     public static TheoryData<string> AllPackages() => new(HeadlessPackages.Concat(
     [
-        "CaelithasEngine.Platform", "CaelithasEngine.Rendering", "CaelithasEngine.Audio", "CaelithasEngine.Audio.OpenAL",
+        "CaelithasEngine.Platform", "CaelithasEngine.Rendering", "CaelithasEngine.Rendering.Fsr", "CaelithasEngine.Audio", "CaelithasEngine.Audio.OpenAL",
         "CaelithasEngine.UI", "CaelithasEngine.XR", "CaelithasEngine.Editor",
     ]));
 

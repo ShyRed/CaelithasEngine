@@ -17,5 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <!-- FSR's Gpu test at the upscaler seam (Views/TemporalAaTests.cs), with its native library beside the tests. -->
+    <ProjectReference Include="../../src/CaelithasEngine.Rendering.Fsr/CaelithasEngine.Rendering.Fsr.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless: the plug-in's native library loads, and what happens when it cannot. Its Gpu test sits with TAA's
+       (CaelithasEngine.Rendering.Tests, Views/TemporalAaTests.cs), whose scene and readbacks it shares. -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/CaelithasEngine.Rendering.Fsr/CaelithasEngine.Rendering.Fsr.csproj" />
+  </ItemGroup>
+</Project>

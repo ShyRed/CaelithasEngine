@@ -3,6 +3,7 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Rendering.Fsr;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
@@ -265,6 +266,115 @@ public sealed class TemporalAaTests : IDisposable
         host.Client.RunFrame();
         host.Client.RunFrame();
         Assert.Equal([Size, Size, Size, Size, Size, Size], sizes.Sizes);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // FSR 3.1 (CaelithasEngine.Rendering.Fsr) at the seam, picked by name at a Render Scale of 67%: from a cut, the still
+    // tree upscaled over its 24 jitter phases converges on the supersampled reference drawn at 100%, closer than one
+    // 67% Frame and within 0.025 (TAA's bar at 50%), sharpening off. Sharpened, a Frame under FSR allocates nothing, and
+    // nor does one after switching to TAA's own upscale and back at run time. Half a split screen at the corner FSR upscales
+    // into its own area. An inset View, which FSR's dispatch cannot place, goes to TAA's resolve, bound for it then: the
+    // output around it is the clear colour.
+    [Fact]
+    [Trait("Category", "LocalGpu")]
+    public void FSR_upscales_the_tree_to_its_supersampled_reference_and_switching_upscalers_at_run_time_allocates_nothing()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        renderer.AddUpscaler(FsrUpscaler.Name, device => new FsrUpscaler(device));
+        renderer.Settings = renderer.Settings with { TemporalAa = true };
+        var (mesh, view, _) = FoliageTests.Tree(renderer);
+        var views = renderer.ViewPass!;
+        views.WindSeconds = 10;
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return mesh.MaterialSlots.All(material => FoliageTests.Whole(material.BaseColorTexture) && FoliageTests.Whole(material.NormalTexture));
+            },
+            "every map at full detail");
+
+        using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("post readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        var upscaling = renderer.Upscaling!;
+        upscaling.Sharpness = 0;
+        host.Client.RunFrame();
+
+        float3[] Read()
+        {
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var pixels = new float3[Size.X * Size.Y];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = new float3(Half(halves[4 * i]), Half(halves[(4 * i) + 1]), Half(halves[(4 * i) + 2]));
+            }
+
+            return pixels;
+        }
+
+        var (_, reference) = Supersampled(view, views, Read);
+        renderer.Settings = renderer.Settings with { RenderScale = 0.67f, Upscaler = FsrUpscaler.Name };
+        host.Client.RunFrame();
+        Assert.True(
+            upscaling.Upscaler is FsrUpscaler,
+            "FSR is not upscaling: " + string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message)));
+        var phases = TemporalAa.PhasesAt(TemporalAa.RenderSizeOf(Size, 0.67f), Size);
+        views.HeldJitter = 0;
+        view.Cut();
+        var single = MeanError(Read(), reference);
+        views.HeldJitter = null;
+        view.Cut();
+        for (var f = 1; f < phases; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var resolved = MeanError(Read(), reference);
+        TestContext.Current.TestOutputHelper?.WriteLine($"FSR at 67%, mean error against the 100% reference: one Frame {single:F5}, after {phases} {resolved:F5}");
+        Assert.True(resolved < single, $"FSR's mean error {resolved:F5} at 67% is not under one Frame's {single:F5}.");
+        Assert.True(resolved < 0.025, $"FSR's mean error {resolved:F5} at 67% is not under 0.025.");
+        Assert.Equal(0, ((FsrUpscaler)upscaling.Upscaler).LastError);
+
+        upscaling.Sharpness = null;
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                Assert.NotEqual(ImpostorState.Failed, mesh.Impostor!.State);
+                return mesh.Impostor.State == ImpostorState.Ready;
+            },
+            "the Impostor");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        renderer.Settings = renderer.Settings with { Upscaler = "" };
+        host.Client.RunFrame();
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        renderer.Settings = renderer.Settings with { Upscaler = FsrUpscaler.Name };
+        host.Client.RunFrame();
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // A View at the corner that covers part of the output, as one half of a split screen: FSR upscales it into its own
+        // area, and the rest keeps the clear colour.
+        view.Area = ViewArea.LeftHalf;
+        host.Client.RunFrame();
+        var half = Read();
+        Assert.IsType<FsrUpscaler>(upscaling.Upscaler);
+        var right = half[((Size.Y / 2) * Size.X) + (Size.X * 3 / 4)];
+        Assert.Equal(new float3(upscaling.ClearColor.X, upscaling.ClearColor.Y, upscaling.ClearColor.Z), right);
+
+        view.Area = new ViewArea(0.25f, 0.25f, 0.5f, 0.5f);
+        host.Client.RunFrame();
+        var inset = Read();
+        Assert.True(upscaling.FallbackBound, "TAA's resolve is not bound for the inset.");
+        var clear = upscaling.ClearColor;
+        Assert.Equal(new float3(clear.X, clear.Y, clear.Z), inset[0]);
+        var middle = inset[((Size.Y / 2) * Size.X) + (Size.X / 2)];
+        Assert.True(middle.X > 0 || middle.Y > 0 || middle.Z > 0, "The inset drew nothing.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
