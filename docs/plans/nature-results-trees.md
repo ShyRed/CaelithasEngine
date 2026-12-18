@@ -26,9 +26,9 @@ What the tree sessions of the [nature foundation](nature-foundation.md) built an
 - **Tall boles in a stand:** a closed stand lifts the broadleaf's crown base from 31% to 58% of its height, and the birch's from 44% to 52%. Measured crown ratios in stands are 0.47 to 0.50 (beech) and 0.45 to 0.65 (birch); the model gives 0.42 and 0.48. A stand-grown crown thins less inside: it is short, so most of it is shell.
 - **Open-grown crowns** stay short of the photographs' 0.75 to 1.0, as before: the Recipe's `CrownBase` floor (0.3 and 0.35 of the height) holds them there.
 
-**Cost** (Bench `Tree.*`, three alternating runs a side against main, desktop): broadleaf 17.2 to 32.3 ms, birch 11.0 to 21.9 ms, conifer unchanged at 13 ms. Growth takes 12 to 16 ms of a tree; the rest is the levels, as before.
+**Cost** (Bench `Tree.*`, three alternating runs a side against main, desktop): broadleaf 17.4 to 34.0 ms, birch 11.5 to 27.5 ms (noise floors 7% and 25%), conifer unchanged at 12 to 14 ms. Growth takes 12 to 16 ms of a tree; the rest is the levels, as before.
 
-**Start-up:** the sample generates nine trees on its workers; the growth adds about 15 ms to each, under 0.15 s of work on a cold Asset Cache against M3's 20 s bar (5.5 s cold on the RTX 5090, [nature-calibration.md](../research/nature-calibration.md#start-up)). A warm cache reads the trees and does not grow them.
+**Start-up:** the sample generates nine trees on its workers; the growth adds about 16 ms to each, about 0.15 s of work on a cold Asset Cache against M3's 20 s bar (5.5 s cold on the RTX 5090, [nature-calibration.md](../research/nature-calibration.md#start-up)). A warm cache reads the trees and does not grow them.
 
 **Tests:** the skeleton's golden hash for the broadleaf, birch, conifer and a stand-grown broadleaf (Windows; Linux in CI); across 1,000 Seeds (`Slow`), open and in a stand, no internode is stretched past two steps (the tree reaches its height within its node budget), every node keeps the pipe rule, and every limb but the trunk holds at least the shedding threshold; over 32 Seeds, the crown thins inside and a stand raises its base.
 
