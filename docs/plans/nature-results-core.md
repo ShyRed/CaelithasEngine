@@ -1,6 +1,6 @@
 # Nature foundation results: the rendering core
 
-What the rendering core sessions of the [nature foundation](nature-foundation.md) built and measured, N1 to N4 ([briefs](nature-foundation-sessions-core.md)).
+What the rendering core sessions of the [nature foundation](nature-foundation.md) built and measured, N1a to N2b ([briefs](nature-foundation-sessions-core.md)). From N2c on: [nature-results-core-2.md](nature-results-core-2.md).
 
 ## N1a. Depth pre-pass with `EQUAL` shading
 
