@@ -8,8 +8,9 @@ not linked into NativeAOT binaries: `docs/research/material-generators.md` secti
 
 ## Building
 
-`.github/workflows/texenc.yml` builds it on `windows-latest` (MSVC, `/fp:precise`) and `ubuntu-latest` (GCC,
-`-ffp-contract=off`, `libstdc++` linked statically), with DirectXMath's SIMD paths off (`_XM_NO_INTRINSICS_`), then
+`.github/workflows/texenc.yml` builds it with pinned compilers: MSVC 19.52.37029 from Visual Studio Build Tools 18.12.1
+on `windows-2025-vs2026` (`/fp:precise`), and GCC 15.2.0 on `ubuntu-26.04` (`-ffp-contract=off`, `libstdc++` linked
+statically), with DirectXMath's SIMD paths off (`_XM_NO_INTRINSICS_`), then
 runs Cook's and Procedural's tests on the fresh build. The binaries it uploads are committed in `../runtimes/`, whose
 README records their Provenance. To build locally: `cmake -S . -B ../../../artifacts/texenc && cmake --build
 ../../../artifacts/texenc --config Release`.
