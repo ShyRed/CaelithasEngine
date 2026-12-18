@@ -1,0 +1,35 @@
+# Nature foundation results: tree growth and species
+
+What the tree sessions of the [nature foundation](nature-foundation.md) built and measured, N7 ([briefs](nature-foundation-sessions-world.md#n7-tree-growth-and-species-architecture)).
+
+## N7a. Self-organising growth
+
+**Result:** Built ([flora-generators.md](../design/flora-generators.md#trees); research [nature-self-organising-growth.md](../research/nature-self-organising-growth.md), Reference Set [nature-growth-reference.md](../research/nature-growth-reference.md)).
+
+- Broadleaves grow by `TreeGrowth.SelfOrganising` (`SelfOrganisingGrowth`), the new default; conifers keep Weber–Penn and bushes space colonisation, whose output is unchanged.
+- The Tree Generator's `Version` is 4: the broadleaf and birch skeletons changed, and every skeleton gained `TreeSkeleton.Light`, so the conifer's hash moved too.
+- New Recipe fields: `ApicalControl`, `ShedThreshold`, `LeafShade`, `BranchAngle`, `Phototropism`, `Gravitropism`, `LateGravitropism` and `StandShade`. The sample keeps its open-grown trees (`StandShade` 0); N7b names light contexts on top.
+- Level 0's leaf cards spread along leafy limbs weighted by each limb's light, capped at open sky, so shaded twigs carry fewer.
+
+**Leaf density by crown depth** (16 Seeds; Level 0's leaf-card centres in the crown's ellipsoid, from the 2nd to the 98th percentile of the leaves on each axis; density per shell of normalised radius r, 1 for an evenly filled crown; the last shell takes the leaves beyond r = 1):
+
+| Tree | r 0 to 0.25 | 0.25 to 0.5 | 0.5 to 0.75 | 0.75 and out | Crown ratio | Internodes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Broadleaf, before (space colonisation) | 0.43 | 0.54 | 0.55 | 1.33 | 0.64 | 1,093 |
+| Broadleaf, open | 0.18 | 0.26 | 0.29 | 1.53 | 0.69 | 4,586 |
+| Broadleaf, closed stand | 0.56 | 0.63 | 0.73 | 1.22 | 0.42 | 1,229 |
+| Birch, before | 0.31 | 0.49 | 0.46 | 1.39 | 0.60 | 739 |
+| Birch, open | 0.27 | 0.29 | 0.37 | 1.48 | 0.56 | 2,634 |
+| Birch, closed stand | 0.36 | 0.42 | 0.50 | 1.39 | 0.48 | 1,772 |
+
+- **Crowns thin inside:** the inner half of an open-grown crown holds 0.22 (broadleaf) and 0.26 (birch) of the outer half's density, against 0.49 and 0.44 by space colonisation. A beech's crown is a shell around a leafless core (Fleck 2001, in the Reference Set).
+- **Tall boles in a stand:** a closed stand lifts the broadleaf's crown base from 31% to 58% of its height, and the birch's from 44% to 52%. Measured crown ratios in stands are 0.47 to 0.50 (beech) and 0.45 to 0.65 (birch); the model gives 0.42 and 0.48. A stand-grown crown thins less inside: it is short, so most of it is shell.
+- **Open-grown crowns** stay short of the photographs' 0.75 to 1.0, as before: the Recipe's `CrownBase` floor (0.3 and 0.35 of the height) holds them there.
+
+**Cost** (Bench `Tree.*`, three alternating runs a side against main, desktop): broadleaf 17.2 to 32.3 ms, birch 11.0 to 21.9 ms, conifer unchanged at 13 ms. Growth takes 12 to 16 ms of a tree; the rest is the levels, as before.
+
+**Start-up:** the sample generates nine trees on its workers; the growth adds about 15 ms to each, under 0.15 s of work on a cold Asset Cache against M3's 20 s bar (5.5 s cold on the RTX 5090, [nature-calibration.md](../research/nature-calibration.md#start-up)). A warm cache reads the trees and does not grow them.
+
+**Tests:** the skeleton's golden hash for the broadleaf, birch, conifer and a stand-grown broadleaf (Windows; Linux in CI); across 1,000 Seeds (`Slow`), open and in a stand, no internode is stretched past two steps (the tree reaches its height within its node budget), every node keeps the pipe rule, and every limb but the trunk holds at least the shedding threshold; over 32 Seeds, the crown thins inside and a stand raises its base.
+
+**Not done:** dead stubs on a clear bole (a shed limb goes whole); relative light in the crown as a statistic; species architecture and light contexts by name (N7b).
