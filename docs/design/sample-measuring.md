@@ -55,5 +55,6 @@ Only then do the walk and Universe Time go on and the window opens. Settling and
 ### Limits
 
 - Settings that take effect only at the next start, such as `Device`, cannot be segmented.
-- The settle waits for streaming like `--settle`. A segment whose Quality places the forest again waits for its placement, with the Asset Cache warm.
+- The settle waits for streaming like `--settle`. Segments that place different forests (High against Medium differ in density) place one at every switch, with the Asset Cache warm: 10 to 60 s of settle on the RTX 5090. Segments with the same forest, such as TAAU against FSR or two Render Scales, settle in seconds.
+- One A/B/A/B pair of 20 s walks with a 10 s warm-up took 482 s of wall time on the RTX 5090, 227 s of it start-up. Four launches would take about 990 s, and each further segment or round costs about 20 s plus a settle instead of a launch.
 - Runs on one launch share its heat: a laptop's clocks still drift over the launch, which is why rounds alternate and `gpuSensors` is recorded.
