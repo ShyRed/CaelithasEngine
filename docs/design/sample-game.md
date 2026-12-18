@@ -65,17 +65,19 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
 
-| Graphics Quality | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lavapipe (CI) | Minimal | Low | Low | Off | 0 | 1 | 35% | 400 m |
-| Low | Low | Low | Low | Off | 8 | 1 | 60% | 1 km |
-| Medium | Medium | Medium | Medium | Off | 16 | 0.5 | 80% | 1.5 km |
-| High (default) | High | High | High | Off | 32 | 0 | 100% | 2 km |
-| Ultra | High | Ultra | High | 4× | 32 | −0.5 | 100% | 3 km |
+| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m |
+| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km |
+| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km |
+| High (default) | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km |
+| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km |
 
-High and Medium draw without MSAA. On the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU, and 2× cost as much as 4×, as the multisampled targets cost more than the samples. Most of the forest's edges are cut-out leaves and blades, which alpha-to-coverage gives only a few levels of coverage, and MSAA does nothing for their shimmer in motion, which needs temporal AA. So foliage aliases on these presets until TAA, a known gap; Ultra keeps 4×. Grass Clumps stand 0.2 m apart, about 8 a square metre before thinning, which reads as a meadow rather than planted tufts at no measurable GPU cost.
+N4a took the budget's Quality table ([visual-foundation-budget.md](../research/visual-foundation-budget.md#proposed-visual-target-and-budget-per-preset)): every Quality but Lavapipe draws under TAA at its Render Scale, which TAA upscales to the output, sharpened as the Render Scale's own rule asks. The upscaler is the player's choice (`RenderingSettings.Upscaler`, FSR 3.1 by `"fsr"`), not the Quality's. `KingdomsGraphics.RenderScale` and `Sharpness` override the Quality's, and changing them leaves the forest placed. Two columns differ from the budget's, with reasons in [nature-results-baseline.md](../plans/nature-results-baseline.md): cascades stay the Shadow Quality's, since fewer would move Level 3 casters into the cascades drawn every Frame; clouds join when N10 draws them.
 
-`--face <azimuth>`, `--advance <metres>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure and check it: [m3-results-sample.md](../plans/m3-results-sample.md).
+MSAA is off while TAA is on, so Ultra's 4× is the budget's optional MSAA, waiting for MSAA under TAA. Before TAA, on the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU and did nothing for cut-out leaves' shimmer in motion. Grass Clumps stand 0.2 m apart, about 8 a square metre before thinning, which reads as a meadow rather than planted tufts at no measurable GPU cost.
+
+`--face <azimuth>`, `--advance <metres>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure and check it: [m3-results-sample.md](../plans/m3-results-sample.md). `--measure` writes p50 and p95 of the GPU Frame, each pass and the first View's parts, and flags each pass group over its **tripwire**, its share of the Quality's GPU Frame on the RTX 5090 at 1080p output ([nature-tripwires.md](../research/nature-tripwires.md)). `--measure 0:` right after Play measures start-up: the forest's Assets and the terrain's first complete view.
 
 ## How it grows
 

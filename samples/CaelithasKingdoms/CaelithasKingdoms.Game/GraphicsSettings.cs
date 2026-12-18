@@ -23,16 +23,16 @@ public enum GraphicsQuality
     /// <summary>Mesa's lavapipe in CI: a third of the forest within 400 m, one shadow cascade, no parallax.</summary>
     Lavapipe,
 
-    /// <summary>A low-end GPU.</summary>
+    /// <summary>A low-end GPU, such as an integrated one: drawn at half the output's size, grass to 40 m, no GTAO.</summary>
     Low,
 
-    /// <summary>A mid-range GPU.</summary>
+    /// <summary>A mid-range GPU: drawn at 67% of the output's size, grass to 60 m.</summary>
     Medium,
 
-    /// <summary>The default, and the one the exit criterion is measured on.</summary>
+    /// <summary>The default, and the one the exit criterion is measured on: drawn at 67% of the output's size, grass to 100 m.</summary>
     High,
 
-    /// <summary>A fast GPU: the forest out to 3 km.</summary>
+    /// <summary>A fast GPU: drawn at the output's size, the forest out to 3 km.</summary>
     Ultra,
 }
 
@@ -55,39 +55,71 @@ public sealed record KingdomsGraphics
 
     /// <summary>Whether TAA is on, in place of the Quality's; null keeps the Quality's. Captures compare it off and on.</summary>
     public bool? TemporalAa { get; init; }
+
+    /// <summary>The Render Scale, from 0.5 to 1, in place of the Quality's; null keeps the Quality's. Measuring runs compare scales with it.</summary>
+    public float? RenderScale { get; init; }
+
+    /// <summary>How much the upscale is sharpened, from 0 to 1, in place of the Quality's; null keeps the Quality's.</summary>
+    public float? Sharpness { get; init; }
 }
 
-/// <summary>What one <see cref="GraphicsQuality"/> sets.</summary>
+/// <summary>
+/// What one <see cref="GraphicsQuality"/> sets: the Quality table, from the budget research's visual target and cost per
+/// preset (docs/research/visual-foundation-budget.md, docs/design/sample-game.md).
+/// </summary>
 /// <param name="Shadows">The sun's shadows.</param>
 /// <param name="Grass">How far grass draws.</param>
 /// <param name="Occlusion">GTAO's quality.</param>
 /// <param name="TemporalAa">Whether TAA smooths edges and leaves over Frames; MSAA is off while it is on.</param>
+/// <param name="RenderScale">The share of the output's width and height the Views draw at while TAA is on, which TAA then upscales.</param>
+/// <param name="Sharpness">How much the upscale is sharpened, 0 to 1, while TAA is on; null for the Render Scale's own rule.</param>
 /// <param name="Msaa">Samples per pixel.</param>
 /// <param name="ParallaxSteps">Parallax occlusion mapping's most steps.</param>
 /// <param name="DetailBias">How much sooner meshes switch to coarser Detail Levels.</param>
 /// <param name="Density">The share of trees, shrubs and rocks the forest keeps.</param>
 /// <param name="Reach">How far from the player the forest is placed, in metres.</param>
 public readonly record struct QualityLevel(
-    ShadowQuality Shadows, ScatterQuality Grass, OcclusionQuality Occlusion, bool TemporalAa, Msaa Msaa, int ParallaxSteps, float DetailBias, double Density, double Reach)
+    ShadowQuality Shadows,
+    ScatterQuality Grass,
+    OcclusionQuality Occlusion,
+    bool TemporalAa,
+    float RenderScale,
+    float? Sharpness,
+    Msaa Msaa,
+    int ParallaxSteps,
+    float DetailBias,
+    double Density,
+    double Reach)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
+    /// <remarks>
+    /// No Quality sets the sharpness: the Render Scale's own rule applies (RenderingSettings.Sharpness), 0.5 from 67% down
+    /// and 0.25 at 100%, so a Render Scale from the settings file sharpens as its scale asks. Cascades
+    /// stay the Shadow Quality's: fewer than the budget's 2 at Low and 3 at Medium would move Level 3 casters into the
+    /// cascades drawn every Frame, which costs more here (docs/plans/nature-results-baseline.md).
+    /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, Msaa.Off, 0, 1f, 0.35, 400),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Low, true, Msaa.Off, 8, 1f, 0.6, 1_000),
-        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, Msaa.Off, 16, 0.5f, 0.8, 1_500),
-        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, Msaa.X4, 32, -0.5f, 1, 3_000),
-        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, Msaa.Off, 32, 0f, 1, 2_000),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000),
+        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500),
+        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000),
+        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
     };
 
-    /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density and TAA if it sets them.</summary>
+    /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density, TAA, Render Scale and sharpness if it sets them.</summary>
     public static QualityLevel Of(KingdomsGraphics graphics)
     {
         ArgumentNullException.ThrowIfNull(graphics);
         var level = Of(graphics.Quality);
         level = graphics.Density is { } density ? level with { Density = Math.Clamp(density, 0.01, 1) } : level;
+        level = graphics.RenderScale is { } scale ? level with { RenderScale = Math.Clamp(scale, 0.5f, 1f) } : level;
+        level = graphics.Sharpness is { } sharpness ? level with { Sharpness = Math.Clamp(sharpness, 0f, 1f) } : level;
         return graphics.TemporalAa is { } taa ? level with { TemporalAa = taa } : level;
     }
+
+    /// <summary>Whether <paramref name="other"/> places the same forest: the same grass reach, density and reach.</summary>
+    public bool PlacesSameForest(in QualityLevel other) => Grass == other.Grass && Density == other.Density && Reach == other.Reach;
 
     /// <summary>These settings applied over <paramref name="settings"/>.</summary>
     public RenderingSettings Apply(RenderingSettings settings) => settings with
@@ -96,6 +128,8 @@ public readonly record struct QualityLevel(
         Scatter = Grass,
         AmbientOcclusion = Occlusion,
         TemporalAa = TemporalAa,
+        RenderScale = RenderScale,
+        Sharpness = Sharpness,
         Msaa = Msaa,
         ParallaxSteps = ParallaxSteps,
         DetailBias = DetailBias,

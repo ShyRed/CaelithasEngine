@@ -21,7 +21,7 @@ The scripted walk from the meadow into the forest, Photoreal, **High at a 67% Re
 A second pair holds the low end, on **an AMD integrated GPU (RDNA)**, a real measurement and a second vendor:
 
 - **Look:** Low's target from the budget research: grass to 40 m then ground colour, early Impostors, 2 cascades, no GTAO, a flat cloud layer. It reads as a meadow and a forest, not a photo.
-- **Cost:** the Low preset, 50% Render Scale, holds 30 fps (33.3 ms p95) at 720p output. N0b checks this against the iGPU's measured class, and N4a fixes the final figure with the maintainer. Its numbers carry the iGPU's caveats: shared memory, CPU and power limits.
+- **Cost:** the Low preset, 50% Render Scale, holds 30 fps (33.3 ms p95) at 720p output. N0b checks this against the iGPU's measured class; the maintainer kept 30 fps at N4a (2026-12-18), against 96.4 ms p95 measured there ([nature-results-baseline.md](nature-results-baseline.md#lows-target)). Its numbers carry the iGPU's caveats: shared memory, CPU and power limits.
 
 ## Sessions
 

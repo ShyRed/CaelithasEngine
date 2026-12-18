@@ -176,8 +176,8 @@ internal sealed class Forest : IDisposable
     {
         var far = quality switch
         {
-            ScatterQuality.Low => 50,
-            ScatterQuality.Medium => 75,
+            ScatterQuality.Low => 40,
+            ScatterQuality.Medium => 60,
             ScatterQuality.Ultra => 130,
             _ => 100,
         };

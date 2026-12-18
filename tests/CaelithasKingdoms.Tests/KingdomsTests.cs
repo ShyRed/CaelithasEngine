@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Rendering;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -40,6 +41,26 @@ public sealed class KingdomsTests
         Allocations.AssertNone(() => host.Authority.RunTicks(1));
 
         Assert.Equal(Enumerable.Repeat(host.Authority.TicksRun * 1000, 3), Treasuries(host));
+    }
+
+    // The Quality table (N4a, docs/design/sample-game.md): each Graphics Quality, read from the settings file, sets
+    // the budget research's Render Scale, the Shadow Quality, grass reach and GTAO, and leaves the sharpness to the
+    // Render Scale's own rule; the file's own values win.
+    [Theory]
+    [InlineData("""{ "Quality": "Lavapipe" }""", false, 1f, null, ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low)]
+    [InlineData("""{ "Quality": "Low" }""", true, 0.5f, null, ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off)]
+    [InlineData("""{ "Quality": "Medium" }""", true, 0.67f, null, ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium)]
+    [InlineData("""{ }""", true, 0.67f, null, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
+    [InlineData("""{ "Quality": "Ultra" }""", true, 1f, null, ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High)]
+    [InlineData("""{ "Quality": "High", "RenderScale": 0.2, "Sharpness": 0.1, "TemporalAa": false }""", false, 0.5f, 0.1f, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
+    public void Each_Graphics_Quality_sets_its_row_of_the_Quality_table(
+        string json, bool taa, float scale, float? sharpness, ShadowQuality shadows, ScatterQuality grass, OcclusionQuality occlusion)
+    {
+        var graphics = System.Text.Json.JsonSerializer.Deserialize(json, CaelithasKingdoms.Game.KingdomsGraphicsJson.Default.KingdomsGraphics)!;
+        var settings = CaelithasKingdoms.Game.QualityLevel.Of(graphics).Apply(new RenderingSettings());
+        Assert.Equal(
+            (taa, scale, sharpness, shadows, grass, occlusion),
+            (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion));
     }
 
     // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the

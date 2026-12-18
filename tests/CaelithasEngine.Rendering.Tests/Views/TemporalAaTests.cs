@@ -72,8 +72,7 @@ public sealed class TemporalAaTests : IDisposable
             .KeepAlive();
         host.Client.RunFrame();
         Assert.Equal(1, views.Samples);
-        var upscaling = renderer.Upscaling!;
-        upscaling.Sharpness = 0;
+        renderer.Settings = renderer.Settings with { Sharpness = 0 };
 
         float3[] Read()
         {
@@ -136,7 +135,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(turnedResolved < turnedSingle * 1.5, $"Turning, TAA's mean error {turnedResolved:F5} is not under 1.5 times one Frame's {turnedSingle:F5}.");
         camera.Orientation = facing;
 
-        upscaling.Sharpness = null;
+        renderer.Settings = renderer.Settings with { Sharpness = null };
         var photoreal = Converged(host, folder, view, "taa-foliage", TemporalAa.Phases);
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Converged(host, folder, view, "taa-foliage-anime", TemporalAa.Phases);
@@ -192,7 +191,7 @@ public sealed class TemporalAaTests : IDisposable
         var sizes = new TargetSizes([renderer.SceneTarget, renderer.DepthTarget, gbuffer.Normals, gbuffer.Materials, gbuffer.Motion, renderer.PostTarget]);
         renderer.Graph.AddPass("target sizes", RenderPhase.Capture, TargetSizes.Record, sizes).KeepAlive();
         var upscaling = renderer.Upscaling!;
-        upscaling.Sharpness = 0;
+        renderer.Settings = renderer.Settings with { Sharpness = 0 };
         host.Client.RunFrame();
 
         float3[] Read()
@@ -231,7 +230,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.Same(renderer.TemporalAaResolve, upscaling.Upscaler);
         Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.StartsWith("Upscaler 'unbindable' is unavailable", StringComparison.Ordinal));
         renderer.Settings = renderer.Settings with { Upscaler = "" };
-        Assert.Equal((half, Size, new float2(half.X, half.Y)), (dispatch.RenderSize, dispatch.OutputSize, dispatch.MotionScale));
+        Assert.Equal((half, Size, new float2(half.X, half.Y), 0f), (dispatch.RenderSize, dispatch.OutputSize, dispatch.MotionScale, dispatch.Sharpness));
 
         views.HeldJitter = 0;
         view.Cut();
@@ -248,7 +247,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(resolved < single * 2 / 3, $"At 50%, TAA's mean error {resolved:F5} is not under two thirds of one Frame's {single:F5}.");
         Assert.True(resolved < 0.025, $"At 50%, TAA's mean error {resolved:F5} is not under 0.025.");
 
-        upscaling.Sharpness = null;
+        renderer.Settings = renderer.Settings with { Sharpness = null };
         renderer.Settings = renderer.Settings with { RenderScale = 0.67f };
         host.Client.RunFrame();
         var golden = Converged(host, folder, view, "taa-foliage-67", TemporalAa.PhasesAt(TemporalAa.RenderSizeOf(Size, 0.67f), Size));
@@ -313,7 +312,7 @@ public sealed class TemporalAaTests : IDisposable
             .Use(renderer.PostTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         var upscaling = renderer.Upscaling!;
-        upscaling.Sharpness = 0;
+        renderer.Settings = renderer.Settings with { Sharpness = 0 };
         host.Client.RunFrame();
 
         float3[] Read()
@@ -354,7 +353,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(resolved < 0.025, $"FSR's mean error {resolved:F5} at 67% is not under 0.025.");
         Assert.Equal(0, ((FsrUpscaler)upscaling.Upscaler).LastError);
 
-        upscaling.Sharpness = null;
+        renderer.Settings = renderer.Settings with { Sharpness = null };
         Eventually.Until(
             () =>
             {
