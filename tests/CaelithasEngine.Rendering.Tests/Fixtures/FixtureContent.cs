@@ -31,7 +31,7 @@ internal static class FixtureContent
         return MeshBundle.Create([level0, level3, level3, level3], budgets, PhysicsDescription.None, TreeImpostor);
     }
 
-    // A grass clump, "meadow" or "flowers", all four levels: blades on slot 0, petals on slot 1.
+    // A grass clump, "meadow" or "flowers", all four levels: blades on slot 0, and the flowers' petals on slot 1.
     public static MeshBundle Grass(string name)
     {
         float[] switches = [0.12f, 0.06f, 0.025f, 0];
