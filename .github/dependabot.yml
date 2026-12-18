@@ -14,6 +14,13 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The analyzer runs inside the compiler that builds, so it may not reference a newer Roslyn than the SDK pinned in
+      # global.json ships (CS9057). Roslyn moves with the SDK's feature band, by hand; patch updates still come.
+      - dependency-name: Microsoft.CodeAnalysis.CSharp
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: Microsoft.CodeAnalysis.CSharp.Workspaces
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: pip
     directory: /.github/native-tools
     schedule:
