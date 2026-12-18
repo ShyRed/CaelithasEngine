@@ -1,6 +1,6 @@
 # Terrain and noise
 
-Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, erosion, rivers and biomes designed · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
+Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, drainage, rivers, Climate and Biomes designed, not built (the Worlds phase, [planet-bake.md](planet-bake.md)) · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
 
 Split out of [procedural.md](procedural.md); the Generator contract is in [generator-contract.md](generator-contract.md). This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm`, `FloatNoise`, `NoiseProbe` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
 
@@ -14,7 +14,7 @@ Split out of [procedural.md](procedural.md); the Generator contract is in [gener
 | Hash | `pcg3d` (Jarzynski and Olano, MIT) on the cell's coordinates XOR a 96-bit `NoiseKey` | Counter-based: no table, no state; uint32 operations only, so a GPU twin picks the same gradients |
 | Domain | Noise read at the unit direction times cells per unit | No seams at cube edges, no poles; a height is a pure function of direction |
 | fBm | Lacunarity 2, gain ½; each octave its own key and an offset in [0, 1)³ | Offsets keep the octaves' zeros from lining up |
-| Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates and erosion come later |
+| Height | `BaseHeight + continents + detail`; continents are a few low-frequency octaves | A sum, so bounds add; plates, Stamps and the Bake come later ([planet-bake.md](planet-bake.md)) |
 | Normals | Analytic: `n ∝ d − ∇ₜh / (R + h)` | A vertex shared by two Nodes gets one normal; no border reads |
 | Bounds | Each layer sampled once at the Node's centre, the rest bounded by curvature | Conservative, shrinks with the Node, about one sample's cost |
 | Bounds cost | The `DetailSelector` keeps each Node's bounding sphere between selections | Selection asks for about 5,000 bounds per Frame; the cache helps a steady camera most, not a teleport (below) |
@@ -59,17 +59,16 @@ Tested:
 
 ### Later stages
 
-These come in later Versions. Everything that decides collision or gameplay stays CPU-deterministic. The output becomes a per-body coarse **body map** (cube-sphere height, drainage and climate, default 6 × 1024², to measure), cached in the Asset Cache, plus pure noise detail per Surface Chunk.
+These come in later Versions, as a **Bake** per body: a stage of this Generator, run once and cached in the Asset Cache. Everything that decides collision or gameplay stays CPU-deterministic. The output is a per-body **Body Map** (cube-sphere height and drainage at 6 × 1024², Climate at 6 × 256², to measure) plus pure noise and Stamp detail per Surface Chunk. The design is in [planet-bake.md](planet-bake.md); in short, the order is:
 
-1. **Continents.** Seeded plates on the sphere (Voronoi by direction), each continental or oceanic. Collisions raise ridges, rifts and trenches. fBm, ridged and domain-warped noise break up the shapes, and sea level is set to hit a water fraction.
-2. **Erosion** on the body map, in fixed iteration order:
-   - thermal: talus relaxation;
-   - hydraulic: stream-power incision along flow, deposition downstream.
+1. **Height:** Voronoi plates and large Stamps (craters, hotspot chains, old orogens) over the noise above.
+2. **Climate:** annual temperature and precipitation, from flux, tilt, height and moisture transport ([climate-and-weather.md](climate-and-weather.md)).
+3. **Drainage:** stream-power erosion and Priority-Flood on the Body Map, then a vector River Network and lakes, read through `RiverField` and exposed by `ISurface.Liquid` ([water.md](water.md)).
+4. **Biomes:** a table keyed by Climate's temperature and precipitation and by altitude, not by latitude. The Biome sets the Surface Class, the `MaterialId` and the Scatter rules.
 
-   GPU erosion may add visual-only detail and never feeds heights or collision.
-3. **Rivers and lakes.** Flow accumulation after depression filling gives the river network, and discharge sets its width. Filled depressions become lakes. Both are exposed through `ISurface.Liquid` ([water.md](water.md)).
-4. **Biomes.** Temperature (latitude, altitude lapse, star flux), humidity and altitude select a biome from a Whittaker-style table. The biome sets the `MaterialId` and the Scatter rules.
-5. **Far estimates.** `Estimate` will read the body map.
+Thermal erosion on the Body Map is dropped: a cell is about 10 km, so it would change nothing visible. GPU erosion may add Visual Output detail and never feeds heights or collision.
+
+`Estimate` reads the Body Map once it is baked. Before that, a 256² far tier (about 2 s) answers it, and a Surface whose Bake is not done is not ready: the scheduler skips its Nodes.
 
 ## Generation and Integration
 

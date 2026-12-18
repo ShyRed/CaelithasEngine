@@ -6,7 +6,7 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Wind input | `Renderer.Wind`: a direction in a Reference Frame, a speed and gusts; still air by default | One Zone's air; the Atmosphere drives it later |
+| Wind input | A GPU wind map derived from `IAtmosphere.Wind(position, altitude, time)` (Visual Output). `Renderer.Wind`, a direction in a Reference Frame, a speed and gusts, stays only as an override for tests and fixed scenes; still air by default until the weather core lands (M4) | One wind for grass, trees, clouds and particles ([climate-and-weather.md](climate-and-weather.md), [research](../research/procedural-weather.md)) |
 | Wind data | The Wind Word per vertex, the mesh's stiffness and top per mesh, a position and slot hash per instance | No vertex data beyond slice 7's 4 bytes ([flora-wind.md](../research/flora-wind.md)) |
 | Motion | Trunk bend from height squared, keeping each point's distance from the root; limb sway and bob by lever squared and size; leaf flutter along the normal | Crysis's three layers (GPU Gems 3, chapter 16) |
 | Time | Every wave a whole number of cycles per 64 s; the clock wraps there in double on the CPU | Seamless wrap, and float keeps its precision forever |
@@ -21,7 +21,7 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 
 ## Wind
 
-`Wind(Frame, Direction, Speed, Gusts)` sets the air for every View. Its strength is the speed over 10 m/s, capped at 3. Each View's constants carry it in the camera frame's axes. The vertex shader turns it into the mesh's axes through the group's turn and the instance's rotation, keeps its part across the mesh's up axis, and moves the vertex in the mesh's own units before the instance's scale.
+Once the weather core exists, a GPU wind map derived from `IAtmosphere.Wind` sets the air; today `Wind(Frame, Direction, Speed, Gusts)`, which then stays as the override for tests and fixed scenes, sets it for every View. Its strength is the speed over 10 m/s, capped at 3. Each View's constants carry it in the camera frame's axes. The vertex shader turns it into the mesh's axes through the group's turn and the instance's rotation, keeps its part across the mesh's up axis, and moves the vertex in the mesh's own units before the instance's scale.
 
 - **Trunk:** the lean at the top is 3% of the height per unit of strength squared, drag growing with speed squared, at most half the height, between 0.75 and 1 times the mean as the trunk sways. A vertex bends by its height over the mesh's top, squared, and then goes back to its old distance from the root, so the tree does not stretch.
 - **Limbs:** sway downwind and back by 4% of the height times the Wind Word's size and lever squared per unit of strength; a big limb's wave is slower than a small one's; a vertical bob of 0.3 of that.
@@ -71,7 +71,7 @@ On the RTX 5090: see [m3-results-foliage.md](../plans/m3-results-foliage.md#17-f
 
 ## Not yet
 
-- Wind from the Atmosphere, and gust fronts that travel across a forest. Gusts are per instance in time, not in space.
+- Wind from the Atmosphere (the GPU wind map from `IAtmosphere.Wind`, built with M4's weather core), and gust fronts that travel across a forest. Gusts are per instance in time, not in space.
 - Normals that turn with the bend; a second vertex stream for rigid limb rotation ([flora-wind.md](../research/flora-wind.md)).
 - Specular occlusion for leaves; a separate transmission colour per material. The Twig Generator's baked Leaf Cluster atlas already carries thickness and transmittance through every layer ([flora-surfaces.md](flora-surfaces.md#twigs-and-the-leaf-cluster-atlas)), which a material cannot pass yet; its overlap shading rides in the occlusion channel and its normals are unified, so cards light as one dome.
 - An Impostor that sways or tells leaf from bark.

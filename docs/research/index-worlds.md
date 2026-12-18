@@ -1,0 +1,17 @@
+# Research index: Worlds (proposed, before M4)
+
+Part of the [research index](README.md). Claims tagged [M] still need checking against their source. Add a new write-up as one row, in alphabetical order, so parallel changes do not collide.
+
+Landforms, climate, weather, water and particles on Orbital Bodies. Each note has a `-sources.md` companion with its tables and source list. An Opus review re-checked every number a recommendation rests on (2026-12-18). Decisions: [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md), [planet-bake.md](../design/planet-bake.md) and [climate-and-weather.md](../design/climate-and-weather.md).
+
+| Write-up | Covers |
+| --- | --- |
+| [erosion-and-hydrology.md](erosion-and-hydrology.md) | Stream power at body-map scale (layout only at 10 km), Priority-Flood with a total order, drainage on the cube-sphere, a vector River Network narrower than a cell, lakes and spill points, waterfalls, bake cost, runtime hydrology |
+| [particle-systems.md](particle-systems.md) | GPU particle stages (Thomas 2014, Niagara, Frostbite), closed-form weather particles, rain occlusion, the Gameplay and Visual split, fixed modules under NativeAOT, budgets, what the renderer lacks first |
+| [planet-authoring.md](planet-authoring.md) | How Elite, No Man's Sky, Star Citizen, Starfield, Far Cry 5, Houdini, Gaea and Unreal PCG expose planets; edits that survive regeneration; weather presets; per-layer seeds; a code-first API |
+| [planet-climate.md](planet-climate.md) | Insolation from Rails, zonal energy balance (North and Coakley), ice-albedo bistability, Hadley width against rotation, rain belts and rain shadows, seasons as a harmonic, Whittaker and Köppen, Surface Classes, cost |
+| [planet-landforms.md](planet-landforms.md) | Tectonic styles, Voronoi against Cortial plates, craters (transition, depth, saturation), volcanoes, canyons, dunes, glacial forms; Stamps with conservative Bounds and order-independent placement |
+| [planet-water-bodies.md](planet-water-bodies.md) | Wind-driven wave spectra per body, swell by dispersion, a Gameplay wave sum against the visual FFT, shorelines and tides, river level profiles and Manning, waterfalls, ice, Liquid Kinds |
+| [procedural-weather.md](procedural-weather.md) | Weather in shipped games, closed-form Weather Systems against Markov chains, wind and turbulence (Kaimal), lightning rates (Price and Rind), accumulated state as windowed integrals, Overrides, forecasts, time warp |
+| [solar-system-weather.md](solar-system-weather.md) | Measured surface conditions, winds aloft and at the surface, clouds, precipitation, lightning evidence (Mars discharges, Venus disputed), liquids; preset parameters, derived against authored |
+| [weather-rendering.md](weather-rendering.md) | Clouds from ground to orbit (Horizon, Frostbite, Unreal), the Weather Map, cloud altitudes per body, rain and its occlusion, wet and snowy surfaces (Lagarde), lightning, fog and dust, budgets per preset |

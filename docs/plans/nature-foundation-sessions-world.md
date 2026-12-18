@@ -86,8 +86,8 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 
 ### N10a. Cumulus
 
-- **Goal:** volumetric cumulus at quarter resolution, updating one pixel in 16 a Frame and reprojected through TAA's history, lit by the sun and the sky ambient and inside the Aerial Perspective. Coverage and type come from a Recipe; noise volumes are Visual Output from the GPU noise.
-- **Scope:** `Atmospheres` (a cloud pass), a new `clouds.slang`, `atmosphere.slang`. Docs: `atmosphere-and-sky.md` (its "Clouds come later").
+- **Goal:** volumetric cumulus at quarter resolution, updating one pixel in 16 a Frame and reprojected through the clouds' own history (not TAA's, which ghosts wind-moved clouds), lit by the sun and the sky ambient and inside the Aerial Perspective. Coverage and type come from a Recipe now, and from the Weather Map once weather exists ([clouds-and-weather-look.md](../design/clouds-and-weather-look.md)); noise volumes are Visual Output from the GPU noise. The cost stays inside the budget caps: clouds 1.0 ms on the laptop at High, all weather 0.5 ms on the integrated GPU at Low.
+- **Scope:** `Atmospheres` (a cloud pass), a new `clouds.slang`, `atmosphere.slang`. Docs: `atmosphere-and-sky.md` and `clouds-and-weather-look.md` (replacing "Clouds come later").
 - **Research first:** Schneider 2015 and 2017, Hillaire 2016 and the cost of each at 720p ([visual-foundation-look.md](../research/visual-foundation-look.md#clouds)).
 - **Done when:** the cost fits its share; the maintainer approves cumulus at the Meadow stop and a camera pan without ghosting.
 - **Tests:** a Gpu test of coverage against the Recipe; allocation-free.
@@ -96,7 +96,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 
 ### N10b. Cloud shadows and the flat layer
 
-- **Goal:** a cloud shadow map dims the sun on terrain and meshes and in the sky ambient; a flat cloud layer for Low and Medium.
+- **Goal:** a cloud shadow map dims the sun on terrain and meshes and in the sky ambient; a flat cloud layer for Low and Medium, inside the same budget caps (the flat layer is the integrated GPU's whole cloud cost).
 - **Scope:** the cloud pass, `sky-light.slang`, `ambient.slang`, `shading.slang`, `terrain.slang`. Docs: `atmosphere-and-sky.md`, `sky-ambient.md`.
 - **Done when:** shadows travel over the hills in a capture; Low and Medium fit their shares.
 - **Goldens:** as N10a, both presets.

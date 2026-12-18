@@ -130,6 +130,6 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
 ### N10. Clouds (P)
 
 - **What:**
-  - cumulus with a temporal update (a fraction of pixels a Frame, reprojected);
+  - cumulus with a temporal update (a fraction of pixels a Frame, reprojected through the clouds' own history, not TAA's); coverage from a Recipe now and from the Weather Map once weather exists; clouds cost at most 1.0 ms on the laptop at High and all weather 0.5 ms on the integrated GPU at Low ([clouds-and-weather-look.md](../design/clouds-and-weather-look.md));
   - a cloud shadow map that dims the sun on terrain and in the sky ambient;
   - a flat layer for Low and Medium.

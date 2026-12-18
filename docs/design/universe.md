@@ -61,14 +61,14 @@ An Orbital Body is Rails, mass and radius, an `ISurface`, an optional `IAtmosphe
 | `Build(NodeId, SurfaceChunk)` | Renderer | Heights only for now: a 65×65 tile plus border, into a caller-owned `SurfaceChunk`. Slice 14 adds the normal tile; voxel meshes and gas volumes need their own buffers later |
 | `BuildCollision(NodeId, ref CollisionBuffer)` | Physics | Same samples and positions as the render node. Heightfield or mesh, plus per-triangle `MaterialId` |
 | `Sample(direction)` | Gameplay, audio, pathfinding | Height and normal now; material and water depth later. Pure, thread-safe |
-| `Liquid` | Rendering, physics, audio | The liquid layer: sea level and water bodies (lakes, rivers as level plus extent), liquid kind, wave parameters. One source for water rendering, buoyancy and underwater audio |
-| `Scatter` hooks | Procedural | Biome and density per node ([procedural.md](procedural.md)) |
+| `Liquid` | Rendering, physics, audio | The liquid layer: sea level and lakes as records, rivers from the River Network through `RiverField` with a sloped level profile, the Liquid Kind (density, viscosity, refractive index, absorption, freezing point), wave parameters. One source for water rendering, buoyancy and underwater audio ([water.md](water.md), [planet-bake.md](planet-bake.md)) |
+| `Scatter` hooks | Procedural | Biome and Surface Class per node, from the Body Map ([planet-bake.md](planet-bake.md), [procedural.md](procedural.md)) |
 
 Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest join with their slices. Detail Levels are Node levels; `DetailSelector` keeps neighbours within 1 and flags the edges the shader's Morph must snap ([universe-surfaces.md](universe-surfaces.md)). Noise is sampled by unit-sphere direction in double, and the ground points are kept exact in double ([ADR 0025](../adr/0025-surface-chunks-hold-exact-ground-points.md)). The Generation scheduler runs `Build` nearest first (paused when the Authority falls behind). Collision Chunks within a Zone's core have top priority, and an entity waits "pending" until its collision exists. Gas bodies return no collision; physics treats them as a deep Atmosphere.
 
 ### Atmosphere seam
 
-`IAtmosphere` is a pure description: `AtmosphereDesc` ([atmosphere-and-sky.md](atmosphere-and-sky.md)), `Density(altitude)` and, later, `Wind(position, time)`. Rendering builds sky tables from it, physics reads density, audio the speed of sound, so the horizon, drag and muffling agree. Weather will be a pure function of seed and Universe Time: no bandwidth.
+`IAtmosphere` is a pure description: `AtmosphereDesc` ([atmosphere-and-sky.md](atmosphere-and-sky.md)), `Density(altitude)` and `Wind(position, altitude, time)`. `AtmosphereDesc` also lists the body's cloud layers with their altitudes. `Wind` is Gameplay Output: Climate's prevailing winds, Weather Systems, terrain effects and turbulence. Rendering builds sky tables from the description, physics reads density and wind, audio the speed of sound, so the horizon, drag and muffling agree. Weather is a pure function of Seed and Universe Time, so it costs no bandwidth; only Weather Overrides and lightning strikes replicate ([ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md), [climate-and-weather.md](climate-and-weather.md)).
 
 ### Travel between scales
 
@@ -81,7 +81,7 @@ Slice 13 built `Radius`, `Bounds`, `Estimate`, `Build` and `Sample`; the rest jo
 | Consumer | Reads |
 | --- | --- |
 | Rendering | Frame chain (camera-relative offsets in double), Sky Object queries, `Bounds`/`Estimate`/`Build` per node, `Liquid`, `AtmosphereDesc`, body positions and rotations |
-| Physics | Zone frames, `BuildCollision`, `Sample`, `Liquid`, `GravityField`, `Density` (`Wind` later) |
+| Physics | Zone frames, `BuildCollision`, `Sample`, `Liquid`, `GravityField`, `Density`, `Wind` |
 | Networking | Zone and frame ids for Interest; Universe Positions in Voice Chat frames |
 | Audio, Gameplay | `Sample`, `Liquid`, `Density`, speed of sound |
 
