@@ -262,7 +262,7 @@ internal sealed unsafe class Canopy : IDisposable
         {
             var c = crowns[i];
             target[2 * i] = new float4(c.Top, c.Radius);
-            target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), Math.Max(c.Depth, MinCrownDepth), 0, 0);
+            target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), c.Depth > MinCrownDepth ? c.Depth : MinCrownDepth, 0, 0);
         }
 
         // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.

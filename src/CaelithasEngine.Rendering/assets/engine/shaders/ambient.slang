@@ -16,7 +16,6 @@
 // averaged over a few metres; y their tops' and z their bases' heights above the map's plane in metres. Linear, clamped.
 [[vk::binding(4, 1)]] Sampler2D<float4> canopyMap;
 
-
 // A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
 static const float OcclusionTolerance = 0.06;
