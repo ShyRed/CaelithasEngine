@@ -62,7 +62,7 @@ What the Recipes must hit at 256 texels a side, or any size above. `TwigGenerato
 | Coverage of the dense cell | 0.27 to 0.6 | 0.27 to 0.6 | 0.32 to 0.6 |
 | Shrunk to fit the cell | by a fifth at most | by a fifth at most | by a fifth at most |
 
-The leaf counts follow from the photographs' 10 to 15 leaves a shoot on a spray of a main shoot and three to five side shoots, and for spruce from 30 needles a cm on every shoot of two orders. Coverage is what such a spray covers at the leaves' true size: less than the tree mesher's 40% ([leaf-clusters.md](leaf-clusters.md#decisions)), which the splatted atlases met with leaves drawn larger than life. Birch is the most open, as its photographs show. N5d counts cards from the baked atlas's measured coverage (the mesher's `LeafClusterCoverage`), or the crowns would carry 55 to 85% of their leaf area index.
+The leaf counts follow from the photographs' 10 to 15 leaves a shoot on a spray of a main shoot and three to five side shoots, and for spruce from 30 needles a cm on every shoot of two orders. Coverage is what such a spray covers at the leaves' true size: less than the tree mesher's 40% ([leaf-clusters.md](leaf-clusters.md#decisions)), which the splatted atlases met with leaves drawn larger than life. Birch is the most open, as its photographs show. N5d counts cards from the baked atlas's measured coverage (`TreeRecipe.LeafClusterFootprint`), or the crowns would carry 55 to 85% of their leaf area index.
 
 ## Generated
 

@@ -17,7 +17,8 @@ internal sealed record TreeFile(string Species = "broadleaf", bool LowPoly = fal
 /// <summary>
 /// <see cref="TreeGenerator"/> in the tool: turntables, GLBs and sheets, bark brown and leaves green, lighter where they
 /// sway, each leaf card cut out by its leaf atlas's alpha at 128 texels, as the renderer cuts it at a distance. Its
-/// flora report adds the skeleton's branch statistics by order beside the species' targets (<c>target.*</c>).
+/// flora report adds the skeleton's branch statistics by order beside the species' targets (<c>target.*</c>), and Level
+/// 0's leaf cards with the leaf area index they carry at the atlas's measured coverage.
 /// </summary>
 internal sealed class TreePreview : PreviewGenerator<TreeFile>
 {
@@ -73,6 +74,43 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
         return metrics;
     }
 
+    /// <summary>
+    /// Level 0's leaf cards and the leaf area index they carry: their triangles' area at the atlas's measured coverage
+    /// (<see cref="TreeRecipe.LeafClusterFootprint"/>) over the crown's ground area, beside the Recipe's.
+    /// </summary>
+    public static IReadOnlyList<Metric> LeafArea(MeshBundle mesh, in TreeRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        var level = mesh.Levels[0];
+        var vertices = level.Vertices;
+        var indices = level.Indices;
+        var (cards, area) = (0L, 0.0);
+        foreach (var submesh in level.Submeshes)
+        {
+            if (submesh.Material != TreeGenerator.LeafSlot)
+            {
+                continue;
+            }
+
+            cards += submesh.IndexCount / 6;
+            for (var t = (int)submesh.FirstIndex; t < submesh.FirstIndex + submesh.IndexCount; t += 3)
+            {
+                var (a, b, c) = (vertices[(int)indices[t]].Position, vertices[(int)indices[t + 1]].Position, vertices[(int)indices[t + 2]].Position);
+                area += 0.5 * System.Numerics.Vector3.Cross(b - a, c - a).Length();
+            }
+        }
+
+        var crown = recipe.CrownRadius * recipe.Height;
+        area *= recipe.LeafClusterFootprint.Coverage;
+        return recipe.LeafCluster <= 0 ? [] :
+        [
+            new("leaf-cards.0", cards),
+            new("leaf-coverage", Math.Round(recipe.LeafClusterFootprint.Coverage, 3)),
+            new("leaf-area-index", Math.Round(area / (Math.PI * crown * crown), 2)),
+            new("target.leaf-area-index", recipe.LeafAreaIndex),
+        ];
+    }
+
     /// <summary>Bark brown and leaves green, each shaded by its sway; leaves seen from both sides.</summary>
     public static MeshBundle Paint(MeshBundle mesh) => MeshPaint.Repaint(
         mesh,
@@ -89,7 +127,7 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
             var recipe = For(seed);
             var tree = Generator.Generate(recipe, new GenContext(scratch));
             var mesh = tree.Mesh;
-            return MeshPaint.Output(mesh, () => Paint(mesh), Leaves(recipe.Leaves), Branching(tree.Skeleton, recipe));
+            return MeshPaint.Output(mesh, () => Paint(mesh), Leaves(recipe.Leaves), [.. Branching(tree.Skeleton, recipe), .. LeafArea(mesh, recipe)]);
         }
 
         // The leaf atlas's alpha, made once per leaf Recipe: species share it across Seeds.

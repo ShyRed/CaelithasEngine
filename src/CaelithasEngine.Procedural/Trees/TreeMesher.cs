@@ -38,10 +38,6 @@ internal ref struct TreeMesher
     private const int Corrections = 4;
     private const float CloseEnough = 0.02f;
 
-    // The share of a leaf-cluster atlas's cell its leaves cover: MaterialTemplate.Twig's twigs and Needles' sprays
-    // average about 0.4, so a card carries 0.4 of its area in leaves.
-    private const float LeafClusterCoverage = 0.4f;
-
     // The lowest a self-organised tree's leaf card reaches, in metres above the ground.
     private const float CardFloor = 0.02f;
 
@@ -115,14 +111,6 @@ internal ref struct TreeMesher
     private static ReadOnlySpan<byte> Sides => [8, 6, 4, 3];
 
     private static ReadOnlySpan<byte> Strides => [1, 2, 3, 4];
-
-    // Where a leaf-cluster card's leaves are: the share of each of its 4 × 4 blocks they cover, in twentieths, bottom
-    // row (the stem's) first, measured on MaterialTemplate.Twig's and Needles' cells only (TreeRecipe.LeafCluster's
-    // remarks say what that means for other atlases). A twig is solid along its stem and empty in its corners; the
-    // dense fan fills all but the top. Together they average 0.4 and 0.6.
-    private static ReadOnlySpan<byte> LeafClusterFootprint => [2, 12, 12, 2, 6, 18, 18, 6, 3, 17, 17, 3, 0, 6, 6, 0];
-
-    private static ReadOnlySpan<byte> DenseFootprint => [11, 17, 17, 11, 15, 20, 20, 15, 13, 17, 17, 13, 1, 3, 3, 1];
 
     // Steps of the flare's profile by level: rings at (i / steps)² of its height for i = 0 to steps; 0 widens only the
     // ground ring.
@@ -581,8 +569,8 @@ internal ref struct TreeMesher
     // Level 0's cards: spread evenly along the leafy limbs, weighted by each limb's light up to full sky (1 unless the
     // growth models light, so a self-organised crown's shaded twigs carry fewer), each facing out of the crown, with its
     // wind from the skeleton. Their leaves' total area is the leaf area index over the crown's ground area. A leaf-cluster card is
-    // LeafCluster across, and there are as many as that area needs, up to the budget's `count`; single leaves fill
-    // the budget, each card one leaf.
+    // LeafCluster across and carries its atlas's coverage (TreeRecipe.LeafClusterFootprint) of that in leaves, and there
+    // are as many as that area needs, up to the budget's `count`; single leaves fill the budget, each card one leaf.
     private void PlaceLeaves(int count, GenScratch scratch)
     {
         var crownRadius = _recipe.CrownRadius * _recipe.Height;
@@ -590,7 +578,7 @@ internal ref struct TreeMesher
         var leafCluster = _recipe.LeafCluster;
         if (leafCluster > 0 && count > 0)
         {
-            count = (int)Math.Clamp(MathF.Ceiling(leafArea / (LeafClusterCoverage * leafCluster * leafCluster)), 1, count);
+            count = (int)Math.Clamp(MathF.Ceiling(leafArea / (_recipe.LeafClusterFootprint.Coverage * leafCluster * leafCluster)), 1, count);
         }
 
         _sites = scratch.Take<Site>(count);
@@ -605,7 +593,7 @@ internal ref struct TreeMesher
             throw new InvalidOperationException($"A tree holds at most {(1 << 21) - 1} leaf cards; its Level 0 budget asks for {count}.");
         }
 
-        _siteArea = leafArea / ((leafCluster > 0 ? LeafClusterCoverage : 1) * count);
+        _siteArea = leafArea / ((leafCluster > 0 ? _recipe.LeafClusterFootprint.Coverage : 1) * count);
         var side = MathF.Sqrt(_siteArea);
         var tipRadius = float.MaxValue;
         foreach (var node in _nodes[..(_firstRoot < _limbs.Length ? _limbs[_firstRoot].First : _nodes.Length)])
@@ -811,7 +799,7 @@ internal ref struct TreeMesher
         for (var g = 0; g < cards; g++)
         {
             var card = Merge(g, cards, gain);
-            var footprint = _recipe.LeafCluster <= 0 ? default : card.Cell == DenseCell ? DenseFootprint : LeafClusterFootprint;
+            var footprint = _recipe.LeafCluster <= 0 ? default : card.Cell == DenseCell ? _recipe.LeafClusterFootprint.Dense.AsSpan() : _recipe.LeafClusterFootprint.Twig.AsSpan();
             var (a, b, c, d) = card.Corners();
             for (var axis = 0; axis < 3; axis++)
             {

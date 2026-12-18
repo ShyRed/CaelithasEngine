@@ -155,7 +155,7 @@ internal sealed class ForestAssets : IDisposable
         if (step < trees.Length)
         {
             var tree = _trees[step]!;
-            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark), Leaves(trees[step].Leaves)])));
+            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark, new float2(1, 1)), Leaves(trees[step].Leaves)])));
             var mesh = tree.Mesh;
             _crown += new Vector2(Math.Max(mesh.BoundsMax.X - mesh.BoundsMin.X, mesh.BoundsMax.Z - mesh.BoundsMin.Z) * 0.5f, mesh.BoundsMax.Y);
             return false;
@@ -165,7 +165,7 @@ internal sealed class ForestAssets : IDisposable
         var shrubs = _recipe.Shrubs;
         if (step < shrubs.Length)
         {
-            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark), Leaves(shrubs[step].Leaves)])));
+            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark, new float2(1, 4)), Leaves(shrubs[step].Leaves)])));
             return false;
         }
 
@@ -197,8 +197,10 @@ internal sealed class ForestAssets : IDisposable
         return true;
     }
 
-    // The trees' and shrubs' bark: the maps repeating four times up the trunk.
-    private Material Bark(in MaterialRecipe recipe)
+    // The trees' and shrubs' bark: the species' bark tiles once, square on the trunk, as the tree's BarkTileMetres is the
+    // tile's; the shrub's older template repeating four times up the stem. A tree is a Foliage mesh, which takes no
+    // parallax, so the tile's relief shows through its normals and occlusion only.
+    private Material Bark(in MaterialRecipe recipe, float2 scale)
     {
         var key = new MaterialTextureGenerator().Key(recipe);
         if (!_barks.TryGetValue(key, out var material))
@@ -213,7 +215,7 @@ internal sealed class ForestAssets : IDisposable
                 OcclusionTexture = orm,
                 HeightTexture = Texture(maps.Height),
                 Metallic = 1,
-                TextureScale = new float2(1, 4),
+                TextureScale = scale,
             };
             _barks.Add(key, material);
         }
@@ -221,7 +223,9 @@ internal sealed class ForestAssets : IDisposable
         return material;
     }
 
-    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage.
+    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage. Fully rough: a baked atlas's own
+    // roughness and occlusion turned the canopy blue-grey with sky sheen at the Close stop, away from the Reference
+    // Set's greens (N5d's sheets).
     private Material Leaves(in MaterialRecipe recipe)
     {
         var key = new MaterialTextureGenerator().Key(recipe);
