@@ -262,6 +262,7 @@ public sealed class MeshDraftTests
             var read = DetailLevel.FromMeshFile(file, level.Error, level.SwitchScreenHeight);
             Assert.Equal(file, MeshFile.Write(read.ToMeshFileContent([Bark])));
             Assert.Equal((level.Error, level.SwitchScreenHeight), (read.Error, read.SwitchScreenHeight));
+            Assert.Throws<InvalidDataException>(() => DetailLevel.FromMeshFile(file.AsSpan(0, file.Length - 4)));
             Assert.True(Vector3.Min(level.BoundsMin, bundle.BoundsMin) == bundle.BoundsMin && Vector3.Max(level.BoundsMax, bundle.BoundsMax) == bundle.BoundsMax);
         }
 
