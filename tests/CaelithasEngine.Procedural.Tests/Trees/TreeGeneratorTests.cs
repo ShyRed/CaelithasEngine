@@ -33,7 +33,7 @@ public sealed class TreeGeneratorTests
     [InlineData("conifer", "level2", null)]
     [InlineData("conifer", "level3", null)]
     [InlineData("conifer", "wind", null)]
-    [InlineData("birch", "skeleton", "3474b4b5e6a2ae0aeafacdebfc315d40")]
+    [InlineData("birch", "skeleton", "f1d553e0e7bfa39fe3cfa525dfa251c7")]
     [InlineData("birch", "level0", null)]
     [InlineData("birch", "level1", null)]
     [InlineData("birch", "level2", null)]
@@ -82,9 +82,7 @@ public sealed class TreeGeneratorTests
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("broadleaf")]
-    [InlineData("birch")]
     [InlineData("broadleaf-stand")]
-    [InlineData("birch-stand")]
     public void SelfOrganised_AnySeed_KeepsItsBudgetAndPipeRuleAndShedsShadedLimbs(string species)
     {
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
@@ -145,12 +143,10 @@ public sealed class TreeGeneratorTests
     // Crowns thin inside and a stand grows a clear bole (N7a, docs/research/nature-growth-reference.md): over 32 Seeds,
     // an open-grown tree's leaves in the inner half of its crown's ellipsoid are under 0.35 times as dense as in the
     // outer half (space colonisation filled it at about 0.5), and a tree in a closed stand carries its lowest leaves
-    // higher than the same tree in the open, by 15% of its height for the broadleaf and 6% for the birch, whose sparse
-    // crown already lets a stand's light set most of its base.
+    // higher than the same tree in the open, by 15% of its height.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("broadleaf", 0.15f)]
-    [InlineData("birch", 0.06f)]
     public void SelfOrganised_FixedSeeds_CrownThinsInsideAndStandRaisesItsBase(string species, float raise)
     {
         var (thinning, openBase, standBase) = (0.0, 0.0, 0.0);
@@ -580,8 +576,7 @@ public sealed class TreeGeneratorTests
         "birch" => TreeSpecies.Birch(Seed.From(seed)),
         "broadleaf-low-poly" => TreeSpecies.Broadleaf(Seed.From(seed)) with { Details = DetailBudgets.Tree with { LowPoly = true } },
         "broadleaf-stand" => TreeSpecies.Broadleaf(Seed.From(seed)) with { StandShade = 1 },
-        "birch-stand" => TreeSpecies.Birch(Seed.From(seed)) with { StandShade = 1 },
-        _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer, birch, broadleaf-low-poly, broadleaf-stand or birch-stand."),
+        _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer, birch, broadleaf-low-poly or broadleaf-stand."),
     };
 
     // The branch weight on a limb's axis at the node nearest to a point on it.

@@ -304,12 +304,16 @@ public static class TreeSpecies
         Leaves = MaterialRecipe.From(MaterialTemplate.Needles, Seed.From(12), 1024),
     };
 
-    /// <summary>A slender birch-like tree grown in the open: a tall, narrow crown of thin, drooping limbs, about 15 m tall.</summary>
+    /// <summary>
+    /// A slender birch-like tree grown by space colonisation: a tall, narrow crown of thin, drooping limbs, about 15 m
+    /// tall. It moves to self-organising growth with its species architecture (N7b).
+    /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
     public static TreeRecipe Birch(Seed seed) => new()
     {
         Seed = seed,
+        Growth = TreeGrowth.SpaceColonisation,
         Height = 15,
         TrunkRadius = 0.18f,
         CrownBase = 0.35f,
@@ -318,10 +322,6 @@ public static class TreeSpecies
         SegmentLength = 0.3f,
         InfluenceRadius = 5,
         Tropism = -0.15f,
-        ShedThreshold = 0.15f,
-        LeafShade = 0.5f,
-        BranchAngle = 0.6f,
-        LateGravitropism = -0.3f,
         PipeExponent = 2.8f,
         LeafAreaIndex = 2,
         FlareStrength = 0.2f,
