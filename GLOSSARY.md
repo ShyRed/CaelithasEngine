@@ -70,6 +70,62 @@ _Avoid_: node error (it was the spacing), geometric error (in prose), screen-spa
 **Atmosphere**:
 The air around an Orbital Body that scatters light, carries sound, causes drag and holds weather.
 
+**Bake**:
+The one-time generation of an Orbital Body's Body Map: height from plates and large Stamps, then the annual Climate, then drainage, erosion and the River Network, then Biomes. It is Gameplay Output, cached in the Asset Cache, and runs at cook time for pinned bodies or on a body's first visit. Other bakes say what they bake (an Impostor Atlas, a Leaf Cluster).
+_Avoid_: world generation, simulation (it runs once, not over time)
+
+**Body Map**:
+An Orbital Body's coarse cube-sphere maps that the Bake writes: height and drainage at 1024² per face, Climate at 256², with a 256² far tier ready first. Surface Chunks add finer detail on top.
+_Avoid_: world map, heightmap (it holds more than height), planet texture
+
+**Landform**:
+A recognisable shape of the ground, such as a crater, volcano, canyon, dune field or glacial valley, made by a Stamp or by a Bake process. A game can pin one by name and position.
+_Avoid_: feature (that is a host Feature), POI
+
+**Stamp**:
+A Landform placed as a pure function with a finite reach and known height range, such as a crater or a volcano. Stamps smaller than a Body Map cell are evaluated per Node without the Bake; larger ones go into the Bake before erosion. They combine in (age, id) order, so the order they are found in never matters.
+_Avoid_: decal, brush, splat
+
+**Resurfacing Age**:
+How long an Orbital Body's surface has kept its craters, which sets the density of crater Stamps: old for the Moon, young for Earth. Derived from the body and overridable.
+_Avoid_: crater count, planet age
+
+**River Network**:
+The rivers of an Orbital Body as smoothed curves with discharge, width and a water surface that never rises downstream, derived from the Body Map's drainage. One pure function carves them into Surface Chunks, so heights, collision and the liquid layer agree.
+_Avoid_: river mesh, river spline (alone), flow map (that is drawn)
+
+**Liquid Kind**:
+What a body's liquid layer is made of, with the density, viscosity, refractive index, absorption and freezing point that buoyancy, waves and drawing read: water, and later methane or lava.
+_Avoid_: water type, fluid
+
+**Climate**:
+An Orbital Body's long-run weather: temperature, moisture, rainfall, prevailing winds and storm statistics. The Bake stores its annual mean and seasonal swing; the season comes from Universe Time.
+_Avoid_: weather (that is what happens on one day), environment
+
+**Biome**:
+The kind of ground and life the Climate and height give a place on a body with life, picked from a Whittaker-style table. It sets the ground's materials and the Scatter rules. One row of the Surface Class table.
+_Avoid_: zone (a Zone is a simulation volume), region, ecosystem
+
+**Surface Class**:
+What covers the ground at a place on any Orbital Body: a Biome where there is life, otherwise regolith, ice, lava plain, dune sea and so on. One table serves every body, so alien bodies add rows, not code.
+_Avoid_: terrain type, ground type
+
+**Weather System**:
+One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
+_Avoid_: storm (one kind of it), weather event, weather state
+
+**Weather Kind**:
+A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. A body's Recipe lists its Weather Kinds.
+_Avoid_: weather type, weather preset
+
+**Weather Override**:
+A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, a Weather Kind and a strength. With lightning strikes, the only weather state that is sent.
+_Avoid_: weather event, forced weather
+
+**Weather Map**:
+The cube-sphere texture the renderer builds on the GPU from the weather's Gameplay fields: cloud coverage, precipitation and cloud type. Clouds, rain and fog read it. It is Visual Output.
+_Avoid_: cloud map, weather texture
+
 **Star Id**:
 A star's address in a Galaxy: its Sector and its index there, which names its Star Tier. The star's Seed comes from it, so the star in the sky and its Star System are the same, and a save stores only the Star Id and the Generator Version.
 _Avoid_: star index (alone), catalogue number

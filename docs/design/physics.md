@@ -51,7 +51,7 @@ An aircraft is a rigid body plus `AeroSurface` entries (wings, flaps, stabiliser
 | Kind | Mechanism |
 | --- | --- |
 | Wheeled | Jolt `VehicleConstraint` with `WheeledVehicleController`; Jolt's `WheelSettings`/`WheelSettingsWV` are filled from our engine type `WheelDescription` (radius, suspension, friction, motor and brake links) |
-| Boat | Rigid body plus buoyancy sample points (8-32 per hull): force `ρ_w·g·V_submerged` per point from the water height at that point (`ISurface.Liquid` plus the CPU wave function that rendering also uses), plus drag and rudder |
+| Boat | Rigid body plus buoyancy sample points (8-32 per hull): force `ρ_w·g·V_submerged` per point from the water height at that point (`ISurface.Liquid` plus the deterministic Gameplay wave sum, not the drawn FFT ocean: [water.md](water.md)), plus drag and rudder |
 | Aircraft, airship | The flight model above |
 | Spacecraft | Thrusters and RCS in vacuum; aero terms vanish by density |
 | Mount | One capsule or compound collider driven by a gait speed and turn input; leg motion is visual only ([animation.md](animation.md)) |
