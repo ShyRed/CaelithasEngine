@@ -95,9 +95,12 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _glareShader = null!;
     private readonly CompiledShader _localExposureShader = null!;
     private readonly CompiledShader _taaShader = null!;
+    private readonly CompiledShader _sharpenShader = null!;
     private TemporalAa? _taa;
-    private GraphPass? _taaSourcePass;
+    private Upscaling? _upscaling;
+    private GraphPass? _sceneCopyPass;
     private GraphPass? _taaPass;
+    private GraphPass? _sharpenPass;
     private BloomPass? _bloom;
     private GraphPass? _bloomPass;
     private GlarePass? _glare;
@@ -138,6 +141,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
+    private int2 _preparedRenderSize;
     private bool _disposed;
 
     internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger, TimeProvider time)
@@ -152,7 +156,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -172,9 +176,10 @@ public sealed unsafe partial class Renderer : IDisposable
         _occlusionShader = shaders[16];
         _canopyShader = shaders[17];
         _taaShader = shaders[18];
-        _meshShaders = [.. shaders.Skip(19).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(19 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(19 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
+        _sharpenShader = shaders[19];
+        _meshShaders = [.. shaders.Skip(20).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(20 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(20 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -220,22 +225,25 @@ public sealed unsafe partial class Renderer : IDisposable
             assets.AddLoader(new TextureLoader(Streaming, checker));
             assets.AddLoader(new MeshLoader(Streaming, _fallbackMesh));
 
-            SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat);
+            SceneTarget = Graph.CreateTarget("scene", VkFormat.R16G16B16A16SFloat, TargetSize.Scaled);
+            PostTarget = Graph.CreateTarget("post", VkFormat.R16G16B16A16SFloat);
             UiTarget = Graph.CreateTarget("ui", VkFormat.R8G8B8A8UNorm);
-            DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat);
+            DepthTarget = Graph.CreateTarget("depth", ViewPass.DepthFormat, TargetSize.Scaled);
             GBuffer = new ThinGBuffer(
-                Graph.CreateTarget("normals", ThinGBuffer.NormalFormat), Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat), Graph.CreateTarget("motion", ThinGBuffer.MotionFormat));
+                Graph.CreateTarget("normals", ThinGBuffer.NormalFormat, TargetSize.Scaled),
+                Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat, TargetSize.Scaled),
+                Graph.CreateTarget("motion", ThinGBuffer.MotionFormat, TargetSize.Scaled));
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
-            TaaSource = Graph.CreateTarget("taa source", TemporalAa.HistoryFormat);
             BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
             GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
-            _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, SceneTarget, UiTarget, OutputImage, BloomTarget, GridAtlas);
+            _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, PostTarget, UiTarget, OutputImage, BloomTarget, GridAtlas);
             cleanup.Add(_output);
             _screenshots = new ScreenshotReadback(Gpu, OutputImage, assets);
             cleanup.Add(_screenshots);
             Graph.AddPass("scene clear", RenderPhase.Scene, ClearScene, this).Use(SceneTarget, ResourceAccess.ColorWrite);
+            UpdateTemporalAa();
             _outputPass = Graph.AddPass("output", RenderPhase.Output, OutputPass.Record, _output)
-                .Use(SceneTarget, ResourceAccess.Sampled)
+                .Use(PostTarget, ResourceAccess.Sampled)
                 .UseIfWritten(UiTarget, ResourceAccess.Sampled)
                 .UseIfWritten(BloomTarget, ResourceAccess.Sampled)
                 .UseIfWritten(GridAtlas, ResourceAccess.Sampled)
@@ -266,6 +274,12 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The cull and Views passes' state once a View was added, for tests that read the cull back.
     internal ViewPass? ViewPass => _views;
+
+    // The upscaler seam once TAA was first turned on: tests set its sharpness, and a plug-in its upscaler.
+    internal Upscaling? Upscaling => _upscaling;
+
+    // TAA's own resolve, the default upscaler, once TAA was first turned on.
+    internal TemporalAa? TemporalAaResolve => _taa;
 
     /// <summary>
     /// How long the last Frame waited on the main thread at the swapchain: to begin, for its slot's earlier commands to
@@ -328,8 +342,19 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>The plan the Frames run, compiled from <see cref="Graph"/>.</summary>
     public RenderPlan Plan => _plan;
 
-    /// <summary>The scene target: <c>R16G16B16A16_SFLOAT</c>, linear Rec. 709, 1.0 = paper white, 0.18 = middle grey.</summary>
+    /// <summary>The scene target, which the Scene passes draw into: <c>R16G16B16A16_SFLOAT</c>, linear Rec. 709, 1.0 = paper white, 0.18 = middle grey.</summary>
+    /// <remarks>
+    /// Its size is <see cref="TargetSize.Scaled"/>: the output's times <see cref="RenderingSettings.RenderScale"/> while
+    /// TAA is on. Post passes read <see cref="PostTarget"/> instead.
+    /// </remarks>
     public GraphResource SceneTarget { get; }
+
+    /// <summary>The Post Target: <see cref="SceneTarget"/> at the output's size, anti-aliased and upscaled by TAA, or copied while TAA is off.</summary>
+    /// <remarks>
+    /// <c>R16G16B16A16_SFLOAT</c> in the same units. The exposure histogram, the sun's glare, bloom, local exposure and
+    /// the final pass read it; a pass in <see cref="RenderPhase.PostProcess"/> reads or writes it.
+    /// </remarks>
+    public GraphResource PostTarget { get; }
 
     /// <summary>The UI target: <c>R8G8B8A8_UNORM</c>, sRGB-encoded, premultiplied alpha, composited at paper white.</summary>
     /// <remarks>Allocated only while a pass writes it; the final pass reads it with <see cref="GraphPass.UseIfWritten"/>.</remarks>
@@ -337,7 +362,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The depth target: <c>D32_SFLOAT_S8_UINT</c>, reversed-Z with an infinite far plane, cleared to 0 (infinitely far).</summary>
     /// <remarks>
-    /// Allocated only while a pass uses it, as the Views pass does once there is a View. Nearer is greater: the near plane
+    /// The size of <see cref="SceneTarget"/>. Allocated only while a pass uses it, as the Views pass does once there is a View. Nearer is greater: the near plane
     /// is 1 and depth is <c>near / distance</c>. Draw with <c>GREATER</c>; the sky draws at 0 with <c>GREATER_OR_EQUAL</c>.
     /// Stencil bit 0 marks ground, which terrain sets and every other surface clears. A shader samples depth through
     /// <see cref="GraphImages.SampledView"/>, the depth aspect alone; a copy names one aspect, such as
@@ -348,9 +373,6 @@ public sealed unsafe partial class Renderer : IDisposable
     // The depth pre-pass's thin G-buffer beside the depth target: its normal and material targets, allocated while the
     // Views pass draws.
     internal ThinGBuffer GBuffer { get; }
-
-    // The Scene Target as the Scene passes left it, which TAA's resolve reads; allocated only while TAA is on.
-    internal GraphResource TaaSource { get; }
 
     /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
@@ -446,14 +468,14 @@ public sealed unsafe partial class Renderer : IDisposable
             }
             else
             {
-                _exposure ??= new ExposurePass(Gpu, _exposureShader, _pipelineCache.Handle, SceneTarget, _content.Time);
+                _exposure ??= new ExposurePass(Gpu, _exposureShader, _pipelineCache.Handle, PostTarget, _content.Time);
                 _exposure.Settings = value;
                 if (_exposurePass is null)
                 {
                     _exposure.Ev100 = _content.Exposure.Ev100;
                     _exposure.Reset();
                     _exposurePass = Graph.AddPass("exposure", RenderPhase.PostProcess, ExposurePass.Record, _exposure)
-                        .Use(SceneTarget, ResourceAccess.Sampled)
+                        .Use(PostTarget, ResourceAccess.Sampled)
                         .KeepAlive();
                 }
             }
@@ -1318,6 +1340,10 @@ public sealed unsafe partial class Renderer : IDisposable
             _exposure.FrameEv100 = _exposure.Ev100;
         }
 
+        // The Render Scale's size of the targets before TAA, this Frame.
+        var output = MainSwapchain.Extent;
+        var render = RenderSizeOf(output);
+
         // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset. The
         // Atmosphere first, since it lights the Views' meshes.
         if (_atmospherePass is not null)
@@ -1333,9 +1359,11 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.Shadows = _settings.Value.Shadows;
             _content.TemporalAa = _taaPass is not null;
             _content.Msaa = _content.TemporalAa ? Msaa.Off : _settings.Value.Msaa;
+            _content.JitterPhases = TemporalAa.PhasesAt(render, output);
+            _content.GradientScale = TemporalAa.GradientScale(render, output, _upscaling?.Upscaler.MipBiasOffset ?? 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
             _content.ClearColor = SceneClear;
-            _views!.Prepare(MainSwapchain.Extent);
+            _views!.Prepare(render);
         }
 
         var post = _postEffects;
@@ -1343,7 +1371,7 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_glarePass is not null)
         {
             _glare!.Strength = settings.SunGlare ? post.GlareStrength : 0f;
-            _glare.Prepare(_atmosphere!, MainSwapchain.Extent);
+            _glare.Prepare(_atmosphere!, render, output);
         }
 
         var waitStart = _content.Time.GetTimestamp();
@@ -1354,7 +1382,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        if (_preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation)
+        if (_preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation || _preparedRenderSize != RenderSizeOf(frame.Extent))
         {
             Prepare(frame);
         }
@@ -1385,9 +1413,9 @@ public sealed unsafe partial class Renderer : IDisposable
             (_bloom.Strength, _bloom.Threshold, _bloom.Knee) = (bloomStrength, post.BloomThreshold, post.BloomKnee);
         }
 
-        if (_taa is not null)
+        if (_upscaling is not null)
         {
-            _taa.Exposure = (float)_content.Exposure.Scale;
+            _upscaling.PreExposure = (float)_content.Exposure.Scale;
         }
 
         _output.Post = new PostFrame(
@@ -1475,15 +1503,15 @@ public sealed unsafe partial class Renderer : IDisposable
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(sky.SkyView, ResourceAccess.Sampled);
             _content.Atmosphere = sky;
-            _glare ??= new GlarePass(Gpu, _glareShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, SceneTarget, DepthTarget, _content);
+            _glare ??= new GlarePass(Gpu, _glareShader, _pipelineCache.Handle, Graph.Resources[PostTarget.Index].Format, PostTarget, DepthTarget, _content);
             _glarePass = Graph.AddPass("glare", PostPhases.Glare, GlarePass.Record, _glare)
                 .Use(DepthTarget, ResourceAccess.Sampled)
-                .Use(SceneTarget, ResourceAccess.ColorBlend);
+                .Use(PostTarget, ResourceAccess.ColorBlend);
         }
 
-        _bloom ??= new BloomPass(Gpu, _bloomShader, _pipelineCache.Handle, SceneTarget, BloomTarget);
+        _bloom ??= new BloomPass(Gpu, _bloomShader, _pipelineCache.Handle, PostTarget, BloomTarget);
         _bloomPass = Graph.AddPass("bloom", PostPhases.Bloom, BloomPass.Record, _bloom)
-            .Use(SceneTarget, ResourceAccess.Sampled)
+            .Use(PostTarget, ResourceAccess.Sampled)
             .Use(BloomTarget, ResourceAccess.StorageWrite);
         UpdatePostPasses();
     }
@@ -1506,41 +1534,70 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        _localExposure ??= new LocalExposurePass(Gpu, _localExposureShader, _pipelineCache.Handle, SceneTarget, GridAtlas);
+        _localExposure ??= new LocalExposurePass(Gpu, _localExposureShader, _pipelineCache.Handle, PostTarget, GridAtlas);
         _localExposurePass = Graph.AddPass("local exposure", PostPhases.LocalExposure, LocalExposurePass.Record, _localExposure)
-            .Use(SceneTarget, ResourceAccess.Sampled)
+            .Use(PostTarget, ResourceAccess.Sampled)
             .Use(GridAtlas, ResourceAccess.StorageWrite);
     }
 
-    // TAA's two passes after every Scene pass (docs/design/temporal-aa.md): the copy of the Scene Target its resolve reads,
-    // then the resolve, which writes the Scene Target back.
+    // Between the Scene passes and the post passes (docs/design/render-scale.md): TAA's resolve of the Scene Target into
+    // the Post Target and its sharpening, while there is a View and the settings ask for TAA; otherwise a copy of one
+    // into the other, which then have one size.
     private void UpdateTemporalAa()
     {
         var wants = _viewsPass is not null && _settings.Value.TemporalAa;
-        if (wants == (_taaPass is not null))
+        if (wants == (_taaPass is not null) && (wants || _sceneCopyPass is not null))
         {
             return;
         }
 
         if (!wants)
         {
-            Graph.Remove(_taaSourcePass!);
-            Graph.Remove(_taaPass!);
-            _taaSourcePass = _taaPass = null;
-            _taa!.Release();
+            if (_taaPass is not null)
+            {
+                Graph.Remove(_taaPass);
+                Graph.Remove(_sharpenPass!);
+                _taaPass = _sharpenPass = null;
+                _upscaling!.Upscaler.Release();
+            }
+
+            _sceneCopyPass = Graph.AddPass("scene copy", PostPhases.TemporalAa, CopyScene, this)
+                .Use(SceneTarget, ResourceAccess.TransferSource)
+                .Use(PostTarget, ResourceAccess.TransferDestination);
             return;
         }
 
-        _taa ??= new TemporalAa(Gpu, _taaShader, _pipelineCache.Handle, _views!, SceneTarget, TaaSource, DepthTarget, GBuffer);
-        _taaSourcePass = Graph.AddPass("taa source", PostPhases.TemporalAaSource, TemporalAa.RecordSource, _taa)
-            .Use(SceneTarget, ResourceAccess.TransferSource)
-            .Use(TaaSource, ResourceAccess.TransferDestination);
-        _taaPass = Graph.AddPass("taa", PostPhases.TemporalAa, TemporalAa.Record, _taa)
-            .Use(TaaSource, ResourceAccess.Sampled)
+        if (_sceneCopyPass is not null)
+        {
+            Graph.Remove(_sceneCopyPass);
+            _sceneCopyPass = null;
+        }
+
+        _taa ??= new TemporalAa(Gpu, _taaShader, _sharpenShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer);
+        _upscaling ??= new Upscaling(_views!, new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, PostTarget), _content.Time) { Upscaler = _taa };
+        _taaPass = Graph.AddPass("taa", PostPhases.TemporalAa, Upscaling.Record, _upscaling)
+            .Use(SceneTarget, ResourceAccess.Sampled)
             .Use(DepthTarget, ResourceAccess.Sampled)
             .Use(GBuffer.Motion, ResourceAccess.Sampled)
             .Use(GBuffer.Materials, ResourceAccess.Sampled)
-            .Use(SceneTarget, ResourceAccess.StorageWrite);
+            .Use(PostTarget, ResourceAccess.StorageWrite);
+        _sharpenPass = Graph.AddPass("taa sharpen", PostPhases.TemporalAaSharpen, TemporalAa.RecordSharpen, _taa)
+            .Use(PostTarget, ResourceAccess.StorageWrite);
+    }
+
+    // The size the Scene Target and the targets before TAA have for an output of the given size: the Render Scale's
+    // share while TAA resolves, the output's otherwise.
+    private int2 RenderSizeOf(int2 output) => _taaPass is not null ? TemporalAa.RenderSizeOf(output, _settings.Value.RenderScale) : output;
+
+    // The "scene copy" pass in TAA's place: the Scene Target into the Post Target, of one size.
+    private static void CopyScene(in PassContext pass)
+    {
+        var renderer = (Renderer)pass.State!;
+        var size = pass.Images.Size(renderer.PostTarget);
+        var layers = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, LayerCount = 1 };
+        var region = new VkImageCopy { SrcSubresource = layers, DstSubresource = layers, Extent = new VkExtent3D(size.X, size.Y, 1) };
+        pass.Device!.PInvoke.vkCmdCopyImage.Invoke(
+            pass.Commands, pass.Images.Image(renderer.SceneTarget), VkImageLayout.TransferSrcOptimal, pass.Images.Image(renderer.PostTarget), VkImageLayout.TransferDstOptimal, 1, &region);
     }
 
     // Adds the screenshot pass once, if the swapchain can be copied from. Scripted Runs call it at Build, so the plan and
@@ -1634,7 +1691,8 @@ public sealed unsafe partial class Renderer : IDisposable
     private void Prepare(in SwapchainFrame frame)
     {
         Gpu.WaitIdle();
-        _targets.Resolve(_plan, frame.Extent, _images);
+        _preparedRenderSize = RenderSizeOf(frame.Extent);
+        _targets.Resolve(_plan, frame.Extent, _images, _preparedRenderSize);
         var (hasUi, hasBloom, hasGrid) = (false, false, false);
         foreach (var planned in _plan.Passes)
         {
@@ -1667,7 +1725,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_taaPass is not null)
         {
-            _taa!.Bind(_images);
+            _upscaling!.Upscaler.Bind(_images, _upscaling.Targets);
         }
 
         if (_atmospherePass is not null)

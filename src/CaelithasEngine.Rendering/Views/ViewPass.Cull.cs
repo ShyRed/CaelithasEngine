@@ -643,7 +643,8 @@ internal sealed unsafe partial class ViewPass
                 Ambient = ambient,
                 Wind = _wind[v],
                 // The calm follows the Detail Level bias as the switches do, and as the cascades' casters get it (PrepareWind).
-                WindTime = _windTime with { Y = camera.Projection.Y * _content.DetailScale },
+                // The texture gradients follow the Render Scale; a cascade's stay at 1.
+                WindTime = _windTime with { Y = camera.Projection.Y * _content.DetailScale, W = _content.TemporalAa ? _content.GradientScale : 1 },
                 ToLight2 = lighting.ToLight2,
                 Light2 = lighting.Light2,
                 Local0 = lighting.Local0,
@@ -658,7 +659,7 @@ internal sealed unsafe partial class ViewPass
             WritePrevious(
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
                 ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
-            WriteTemporal(v, ref constants, camera, offset, size);
+            WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }

@@ -413,8 +413,8 @@ void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 
 
     // One mip for all three frames, from the card's own footprint in a cell.
     float cellScale = input.sphere.z / input.sphere.y;
-    float2 dx = ddx(input.cardUv) * cellScale;
-    float2 dy = ddy(input.cardUv) * cellScale;
+    float2 dx = ddx(input.cardUv) * (cellScale * view->windTime.w);
+    float2 dy = ddy(input.cardUv) * (cellScale * view->windTime.w);
     albedo = float4(0.0);
     normalDepth = float4(0.0);
     sampleFrame(input.cells01.xy, input.frame0, input.weights.x, input.eye, ray, input.sphere, albedoSlot, normalSlot, dx, dy, albedo, normalDepth);

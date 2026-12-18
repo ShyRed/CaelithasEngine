@@ -1,5 +1,8 @@
-// TAA's resolve (CaelithasEngine.Rendering.Views.TemporalAa, docs/design/temporal-aa.md): per View, each pixel of this
-// Frame's jittered colour blends into its history, reprojected by the pre-pass's motion. Karis (SIGGRAPH 2014) and
+// TAA's resolve (CaelithasEngine.Rendering.Views.TemporalAa, docs/design/temporal-aa.md, docs/design/render-scale.md):
+// per View, each pixel of the output takes this Frame's jittered sample nearest its centre from the Scene Target, drawn
+// at the Render Scale, and blends it into its history at the output's size, reprojected by the pre-pass's motion. The
+// sample's weight falls as it lies farther from the pixel's centre, so the history accumulates a supersampled image at
+// the output's size (TAAU); at a Render Scale of 100% the nearest sample is always the pixel's own, at full weight. Karis (SIGGRAPH 2014) and
 // Salvi (GDC 2016) as docs/research/nature-taa.md reads them: the front-most motion of the 3 x 3; history read with a
 // Catmull-Rom filter from texel loads; clipped towards the neighbourhood's box (mean +- gamma sigma, inside its min
 // and max) in YCoCg; blended in the reversible c / (1 + luma) space, so a bright sample cannot dominate; a current
@@ -11,8 +14,11 @@
 
 [[vk::push_constant]] cbuffer Taa
 {
-    int2 offset;          // the View's area in the targets, in pixels: its top left corner
+    int2 offset;          // the View's area in the Post Target and the history, in pixels: its top left corner
     int2 size;            //   and its size
+    int4 input;           // its area in the Scene Target and the pre-pass's targets: xy the corner, zw the size
+    float4 jitter;        // xy: this Frame's jitter in pixels of the Scene Target, +y down; z: the sharpening's strength,
+                          // 0 to 1 (sharpenMain); w: unused
     float4 projection;    // this Frame's projection scales (f / aspect, f) and near plane, unjittered; w: how far the
                           // camera moved since the last Frame, in metres
     float4 previous;      // the last Frame's projection scales; z: this Frame's exposure over the last one's; w: 1 to reset
@@ -21,13 +27,13 @@
     float4 turn2;
 };
 
-[[vk::binding(0, 0)]] Texture2D<float4> source;          // this Frame's Scene Target, copied before the resolve
+[[vk::binding(0, 0)]] Texture2D<float4> source;          // this Frame's Scene Target, at the Render Scale
 [[vk::binding(1, 0)]] Texture2D<float> depthTarget;      // reversed-Z, 0 where nothing drew
 [[vk::binding(2, 0)]] Texture2D<float2> motionTarget;    // the pre-pass's motion (ThinGBuffer), unjittered
 [[vk::binding(3, 0)]] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer)
 [[vk::binding(4, 0)]] Texture2D<float4> history;         // the last Frame's result; a: its samples
 [[vk::binding(5, 0)]] Texture2D<float4> historyInfo;     // the last Frame's front-most motion (xy) and distance (z)
-[[vk::binding(6, 0)]] [format("rgba16f")] RWTexture2D<float4> scene;      // this Frame's result, alpha kept
+[[vk::binding(6, 0)]] [format("rgba16f")] RWTexture2D<float4> scene;      // the Post Target: this Frame's result, alpha kept
 [[vk::binding(7, 0)]] [format("rgba16f")] RWTexture2D<float4> historyOut;
 [[vk::binding(8, 0)]] [format("rgba16f")] RWTexture2D<float4> historyInfoOut;
 
@@ -39,6 +45,21 @@ static const float StillGamma = 2.5;
 
 // The least share of the current Frame: the history averages at most this many samples.
 static const float MostSamples = 16.0;
+
+
+// The most samples a pixel moving a pixel a Frame or more averages: its history is resampled fewer times, so it stays
+// sharper in motion (Unreal TSR's velocity weight clamping; docs/research/nature-render-scale.md).
+static const float MovingSamples = 8.0;
+
+// The least weight a restarted pixel's samples count as, however far they lie from the pixel's centre.
+static const float LeastSamples = 1.0 / MostSamples;
+
+// While upscaling, a sample's weight in a pixel: 1 within half an output pixel of its centre, in the larger axis, falling
+// to 0 at Reach: the pixel's box with a shoulder, so every pixel sees a sample most Frames.
+static const float Reach = 0.75;
+
+// RCAS's most negative lobe (FSR 1): 1/4 less 1/16, so the sharpened pixel's weights stay positive.
+static const float SharpenLimit = 0.1875;
 
 // Godot's disocclusion by motion: past this change, in pixels, each further pixel adds this to the current weight.
 static const float MotionSlack = 2.5;
@@ -102,6 +123,11 @@ float3 fromYCoCg(float3 y)
 int2 clampedToArea(int2 p)
 {
     return clamp(p, offset, offset + size - 1);
+}
+
+int2 clampedToInput(int2 p)
+{
+    return clamp(p, input.xy, input.xy + input.zw - 1);
 }
 
 // A pixel's own reprojection where nothing drew: the sky, turned by the camera alone. Its motion as the pre-pass
@@ -180,8 +206,26 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
     }
 
     int2 p = offset + int2(id.xy);
-    float4 own = source.Load(int3(p, 0));
+
+    // The Scene Target's texel whose jittered sample lies nearest this pixel's centre: texel i sampled the scene at
+    // i + 0.5 - jitter. At 100% that is the pixel's own texel, its sample within half a pixel, and the pixel takes it
+    // alone at a weight of 1. While upscaling, the pixel takes the 3 x 3 around it, each sample weighted by how near
+    // its centre it lies (Reach), and the Frame counts as their weights' sum, up to one sample (Filament, FSR 2).
+    int2 picked = input.xy + int2(id.xy);
+    float near = 1.0;
+    bool upscaling = any(input.zw != size);
+    float2 ratio = float2(input.zw) / float2(size);
+    float2 centre = (float2(id.xy) + 0.5) * ratio;
+    if (upscaling)
+    {
+        float2 texel = clamp(floor(centre + jitter.xy), float2(0.0), float2(input.zw - 1));
+        picked = input.xy + int2(texel);
+    }
+
+    float4 own = source.Load(int3(picked, 0));
     float3 current = tonemapped(sanitised(own.rgb));
+    float3 gathered = float3(0.0);
+    float gatheredWeight = 0.0;
 
     // The 3 x 3's moments in YCoCg, and its front-most surface (reversed-Z: the greatest depth), whose motion the pixel
     // takes, so an edge follows the nearer surface (Karis).
@@ -190,15 +234,25 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
     float3 low = float3(1e30);
     float3 high = float3(-1e30);
     float nearest = 0.0;
-    int2 front = p;
+    int2 front = picked;
     [unroll]
     for (int y = -1; y <= 1; y++)
     {
         [unroll]
         for (int x = -1; x <= 1; x++)
         {
-            int2 q = clampedToArea(p + int2(x, y));
-            float3 c = toYCoCg((x == 0 && y == 0) ? current : tonemapped(sanitised(source.Load(int3(q, 0)).rgb)));
+            int2 q = clampedToInput(picked + int2(x, y));
+            float3 t = (x == 0 && y == 0) ? current : tonemapped(sanitised(source.Load(int3(q, 0)).rgb));
+            if (upscaling && all(q == picked + int2(x, y)))
+            {
+                // A tap the area's edge clamped repeats a sample already counted.
+                float2 apart = abs((float2(q - input.xy) + 0.5 - jitter.xy - centre) / ratio);
+                float w = clamp((Reach - max(apart.x, apart.y)) / (Reach - 0.5), 0.0, 1.0);
+                gathered += t * w;
+                gatheredWeight += w;
+            }
+
+            float3 c = toYCoCg(t);
             sum += c;
             squares += c * c;
             low = min(low, c);
@@ -212,13 +266,19 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    if (upscaling)
+    {
+        current = gatheredWeight > 0.0 ? gathered / gatheredWeight : current;
+        near = min(gatheredWeight, 1.0);
+    }
+
     float2 uv = (float2(id.xy) + 0.5) / float2(size);
     float2 motion = nearest > 0.0 ? motionTarget.Load(int3(front, 0)) : skyMotion((uv * 2.0) - 1.0);
     float away = nearest > 0.0 ? min(projection.z / nearest, FarDistance) : FarDistance;
     float2 before = uv + motion;
 
     float3 result = current;
-    float samples = 1.0;
+    float samples = max(near, LeastSamples);
     bool onArea = all(before >= 0.0) && all(before <= 1.0);
     if (previous.w == 0.0 && onArea)
     {
@@ -232,7 +292,7 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
             max(historyInfo.Load(int3(clampedToArea(corner), 0)).z, historyInfo.Load(int3(clampedToArea(corner + int2(1, 0)), 0)).z),
             max(historyInfo.Load(int3(clampedToArea(corner + int2(0, 1)), 0)).z, historyInfo.Load(int3(clampedToArea(corner + int2(1, 1)), 0)).z));
         float had = history.Load(int3(texel, 0)).a;
-        if (farthest >= (away * NearerShare) - projection.w && had >= 1.0)
+        if (farthest >= (away * NearerShare) - projection.w && had > 0.0)
         {
             // The last Frame's history at this Frame's exposure.
             float3 old = toYCoCg(tonemapped(sanitised(historyAt(at) * previous.z)));
@@ -247,11 +307,11 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
             boxHigh = boxHigh + ((min(boxHigh, high) - boxHigh) * moving);
             old = clipped(old, min(boxLow, boxHigh), max(boxLow, boxHigh));
 
-            samples = min(had + 1.0, MostSamples);
-            float weight = 1.0 / samples;
+            samples = min(had + near, MostSamples + ((MovingSamples - MostSamples) * moving));
+            float weight = near / samples;
             float2 change = (motion - info.xy) * float2(size);
             weight += max(sqrt(dot(change, change)) - MotionSlack, 0.0) * MotionWeight;
-            uint material = materialTarget.Load(int3(p, 0)).y;
+            uint material = materialTarget.Load(int3(picked, 0)).y;
             if (((material >> 2) & 7u) == SurfaceOutline)
             {
                 weight = max(weight, ReactiveWeight);
@@ -267,4 +327,61 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
     scene[uint2(p)] = float4(colour, coverage);
     historyOut[uint2(p)] = float4(colour, samples);
     historyInfoOut[uint2(p)] = float4(motion, away, 0.0);
+}
+
+// Karis's reversible tonemap by the largest channel, which keeps every channel in [0, 1) as RCAS needs.
+float3 bounded(float3 c)
+{
+    return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+
+float3 unbounded(float3 t)
+{
+    return t / max(1.0 - max(t.r, max(t.g, t.b)), 1.0 / (1.0 + Brightest));
+}
+
+float3 historyTap(int2 q)
+{
+    return bounded(sanitised(historyOut[uint2(clampedToArea(q))].rgb));
+}
+
+// RCAS, the robust contrast-adaptive sharpening of FSR 1 (docs/research/nature-render-scale.md): per View, each pixel of
+// the history the resolve just wrote, with its four neighbours in a cross, into the Post Target. The negative lobe is
+// as large as keeps the result inside the cross's range, at most SharpenLimit, times the strength, and halved where the
+// cross looks like noise. In the bounded tonemapped space; only add, multiply, divide, min and max.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void sharpenMain(uint3 id : SV_DispatchThreadID)
+{
+    if (any(int2(id.xy) >= size))
+    {
+        return;
+    }
+
+    int2 p = offset + int2(id.xy);
+    float3 b = historyTap(p + int2(0, -1));
+    float3 d = historyTap(p + int2(-1, 0));
+    float3 e = historyTap(p);
+    float3 f = historyTap(p + int2(1, 0));
+    float3 h = historyTap(p + int2(0, 1));
+    float3 low = min(min(b, d), min(f, h));
+    float3 high = max(max(b, d), max(f, h));
+    float3 hitLow = min(low, e) / max(4.0 * high, float3(1e-6));
+    float3 hitHigh = (1.0 - max(high, e)) / min((4.0 * low) - 4.0, float3(-1e-6));
+    float3 lobes = max(-hitLow, hitHigh);
+    float lobe = max(-SharpenLimit, min(max(lobes.r, max(lobes.g, lobes.b)), 0.0)) * jitter.z;
+
+    // Noise: the centre far from its cross's mean, against the cross's range, in a luma of green and half red and blue.
+    float lb = b.g + (0.5 * (b.r + b.b));
+    float ld = d.g + (0.5 * (d.r + d.b));
+    float le = e.g + (0.5 * (e.r + e.b));
+    float lf = f.g + (0.5 * (f.r + f.b));
+    float lh = h.g + (0.5 * (h.r + h.b));
+    float range = max(max(max(lb, ld), max(lf, lh)), le) - min(min(min(lb, ld), min(lf, lh)), le);
+    float noise = range > 0.0 ? min(abs((0.25 * (lb + ld + lf + lh)) - le) / range, 1.0) : 0.0;
+    lobe *= 1.0 - (0.5 * noise);
+
+    float3 sharpened = ((lobe * (b + d + f + h)) + e) / ((4.0 * lobe) + 1.0);
+    float4 kept = scene[uint2(p)];
+    scene[uint2(p)] = float4(sanitised(unbounded(max(sharpened, float3(0.0)))), kept.a);
 }

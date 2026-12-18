@@ -56,6 +56,16 @@ public sealed record RenderingSettings
     /// </summary>
     public bool TemporalAa { get; init; }
 
+    /// <summary>
+    /// The share of the output's width and height the Views draw at while <see cref="TemporalAa"/> is on, which TAA then
+    /// upscales to the output: 1 (100%) by default, clamped to 0.5 to 1. The Views draw at 100% while TAA is off.
+    /// </summary>
+    /// <remarks>
+    /// Every target before TAA follows it (<see cref="Graph.TargetSize.Scaled"/>), and so does the texture mip bias.
+    /// Changing it resizes those targets and restarts TAA's history; the GPU idles once.
+    /// </remarks>
+    public float RenderScale { get; init; } = 1f;
+
     /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>, and off whatever it says while <see cref="TemporalAa"/> is on; changing it rebuilds the Views' pipelines once.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Msaa>))]
     public Msaa Msaa { get; init; }
