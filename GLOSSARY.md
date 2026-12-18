@@ -183,8 +183,12 @@ What a material Generator returns: tileable float maps at one size, namely albed
 _Avoid_: material set, texture set, PBR set
 
 **Tree Skeleton**:
-The limbs and nodes a tree or bush Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length and phase. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
+The limbs and nodes a tree or bush Generator grows before any mesh: each node's position, pipe-model radius and wind lever, each limb's parent, order, length, phase and light. Every Detail Level, the Wind Words and the colliders come from this one skeleton, so they agree.
 _Avoid_: rig, armature, bones (nothing skins to it)
+
+**Self-Organising Growth**:
+How a broadleaf's Tree Skeleton grows (Palubicki et al. 2009): buds compete for light through a shadow grid, resource follows the light with apical control, and a limb whose light per internode falls under its Recipe's shedding threshold is shed. Crowns thin inside, and a tree whose Recipe puts it in a stand keeps a clear bole.
+_Avoid_: procedural growth, L-system (it is not one)
 
 **Root Flare**:
 The widening of a tree's trunk towards the ground, which goes on below it so a slope meets bark. The tree mesher lays it on the trunk's lowest rings; it is not in the Tree Skeleton.

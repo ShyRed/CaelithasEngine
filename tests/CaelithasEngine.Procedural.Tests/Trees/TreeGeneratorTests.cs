@@ -21,25 +21,26 @@ public sealed class TreeGeneratorTests
     // words are Visual Output: each must come out the same twice, and the budget, silhouette, wind and root properties
     // below hold them, with the Preview drift bound on the flora sheets; no hash pins them.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "00486eb31d7536928f6c3f351e16123d")]
+    [InlineData("broadleaf", "skeleton", "bc2d752ef34dadea792463805e7333e5")]
     [InlineData("broadleaf", "level0", null)]
     [InlineData("broadleaf", "level1", null)]
     [InlineData("broadleaf", "level2", null)]
     [InlineData("broadleaf", "level3", null)]
     [InlineData("broadleaf", "wind", null)]
-    [InlineData("conifer", "skeleton", "61fb48e4e4de6193f00805dc4558686b")]
+    [InlineData("conifer", "skeleton", "57184fbe18ba14cbfc59566d38ebdf4d")]
     [InlineData("conifer", "level0", null)]
     [InlineData("conifer", "level1", null)]
     [InlineData("conifer", "level2", null)]
     [InlineData("conifer", "level3", null)]
     [InlineData("conifer", "wind", null)]
-    [InlineData("birch", "skeleton", "69f45c2d023196e94858b91699dcfaec")]
+    [InlineData("birch", "skeleton", "3474b4b5e6a2ae0aeafacdebfc315d40")]
     [InlineData("birch", "level0", null)]
     [InlineData("birch", "level1", null)]
     [InlineData("birch", "level2", null)]
     [InlineData("birch", "level3", null)]
     [InlineData("birch", "wind", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
+    [InlineData("broadleaf-stand", "skeleton", "679debe73128b98576aaabb81990a7d3")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
@@ -47,7 +48,7 @@ public sealed class TreeGeneratorTests
             switch (stage)
             {
                 case "skeleton":
-                    golden.Add<TreeNode>(tree.Skeleton.Nodes).Add<TreeLimb>(tree.Skeleton.Limbs);
+                    golden.Add<TreeNode>(tree.Skeleton.Nodes).Add<TreeLimb>(tree.Skeleton.Limbs).Add<float>(tree.Skeleton.Light);
                     golden.Add(tree.Mesh.Physics.Mass).Add<CapsuleCollider>(tree.Mesh.Physics.Capsules);
                     break;
                 case "wind":
@@ -70,7 +71,128 @@ public sealed class TreeGeneratorTests
         }
         else
         {
-            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 3, hash, write, Scratch);
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 4, hash, write, Scratch);
+        }
+    }
+
+    // Self-organising growth, open and in a closed stand, for 1,000 Seeds: the tree reaches its height within its node
+    // budget, so no internode is stretched past the two steps a shoot's internode may take; every node keeps the pipe
+    // rule, a limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but
+    // the trunk gathers at least the shedding threshold's light per internode, the rest having been shed.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("broadleaf")]
+    [InlineData("birch")]
+    [InlineData("broadleaf-stand")]
+    [InlineData("birch-stand")]
+    public void SelfOrganised_AnySeed_KeepsItsBudgetAndPipeRuleAndShedsShadedLimbs(string species)
+    {
+        Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
+        {
+            scratch.Reset();
+            var recipe = Recipe(species, (ulong)seed);
+            var tree = new TreeGenerator().Generate(recipe, new GenContext(scratch));
+            var (nodes, limbs, light) = (tree.Skeleton.Nodes.ToArray(), tree.Skeleton.Limbs.ToArray(), tree.Skeleton.Light.ToArray());
+            var children = new List<(int Limb, int At)>();
+            for (var l = 0; l < limbs.Length; l++)
+            {
+                var limb = limbs[l];
+                if (l > 0 && limb.Order == 0)
+                {
+                    continue; // a root
+                }
+
+                Assert.True(l == 0 || light[l] >= recipe.ShedThreshold, $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
+                for (var k = 1; k < limb.NodeCount; k++)
+                {
+                    var internode = System.Numerics.Vector3.Distance(nodes[limb.FirstNode + k].Position, nodes[limb.FirstNode + k - 1].Position);
+                    Assert.True(internode <= (2 * recipe.SegmentLength) + 1e-4f, $"{species} Seed {seed}: an internode is {internode} m, stretched past two steps.");
+                }
+
+                // The laterals growing from each node: their first node sits on it.
+                children.Clear();
+                for (var c = l + 1; c < limbs.Length; c++)
+                {
+                    if (limbs[c].Parent == l && limbs[c].Order > 0)
+                    {
+                        var start = nodes[limbs[c].FirstNode].Position;
+                        var at = Enumerable.Range(0, limb.NodeCount).First(k => nodes[limb.FirstNode + k].Position == start);
+                        children.Add((c, at));
+                    }
+                }
+
+                for (var k = 0; k < limb.NodeCount - 1; k++)
+                {
+                    var sum = MathF.Pow(nodes[limb.FirstNode + k + 1].Radius, recipe.PipeExponent);
+                    foreach (var (c, at) in children)
+                    {
+                        sum += at == k ? MathF.Pow(nodes[limbs[c].FirstNode].Radius, recipe.PipeExponent) : 0;
+                    }
+
+                    var own = MathF.Pow(nodes[limb.FirstNode + k].Radius, recipe.PipeExponent);
+                    Assert.True(MathF.Abs(own - sum) <= 1e-4f * own, $"{species} Seed {seed}: limb {l} node {k} breaks the pipe rule, {own} against {sum}.");
+                }
+            }
+
+            return scratch;
+        }, _ => { });
+    }
+
+    // Crowns thin inside and a stand grows a clear bole (N7a, docs/research/nature-growth-reference.md): over 32 Seeds,
+    // an open-grown tree's leaves in the inner half of its crown's ellipsoid are under 0.35 times as dense as in the
+    // outer half (space colonisation filled it at about 0.5), and a tree in a closed stand carries its lowest leaves
+    // higher than the same tree in the open, by 15% of its height for the broadleaf and 6% for the birch, whose sparse
+    // crown already lets a stand's light set most of its base.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("broadleaf", 0.15f)]
+    [InlineData("birch", 0.06f)]
+    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndStandRaisesItsBase(string species, float raise)
+    {
+        var (thinning, openBase, standBase) = (0.0, 0.0, 0.0);
+        const int seeds = 32;
+        for (var seed = 0UL; seed < seeds; seed++)
+        {
+            var open = Leaves(Recipe(species, seed));
+            thinning += InnerOverOuterDensity(open) / seeds;
+            openBase += CrownBase(open) / seeds;
+            standBase += CrownBase(Leaves(Recipe(species + "-stand", seed))) / seeds;
+        }
+
+        Assert.True(thinning < 0.35, $"{species}: leaves inside the crown are {thinning:F2} times as dense as outside.");
+        Assert.True(standBase >= openBase + raise, $"{species}: the crown starts at {openBase:P0} of the height in the open and {standBase:P0} in a stand.");
+
+        static System.Numerics.Vector3[] Leaves(TreeRecipe recipe)
+        {
+            var level = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))).Mesh.Levels[0];
+            var leaves = level.Submeshes.ToArray().First(m => m.Material == TreeGenerator.LeafSlot);
+            var indices = level.Indices.Slice((int)leaves.FirstIndex, (int)leaves.IndexCount).ToArray();
+            var centres = new System.Numerics.Vector3[indices.Length / 6];
+            for (var c = 0; c < centres.Length; c++)
+            {
+                centres[c] = 0.5f * (level.Vertices[(int)indices[6 * c]].Position + level.Vertices[(int)indices[(6 * c) + 2]].Position);
+            }
+
+            return centres;
+        }
+
+        // The crown's ellipsoid spans the 2nd to 98th percentile of the leaves on each axis; the inner half of its
+        // radius holds an eighth of its volume, and the outer half the rest, with the few leaves beyond it.
+        static double InnerOverOuterDensity(System.Numerics.Vector3[] leaves)
+        {
+            var (low, high) = (Percentile(leaves, 0.02f), Percentile(leaves, 0.98f));
+            var (middle, half) = (0.5f * (low + high), 0.5f * (high - low));
+            var inner = leaves.Count(c => ((c - middle) / half).Length() < 0.5f);
+            var outer = leaves.Length - inner;
+            return inner / (1.0 / 8) / (outer / (7.0 / 8));
+        }
+
+        static double CrownBase(System.Numerics.Vector3[] leaves) => Percentile(leaves, 0.02f).Y / leaves.Max(c => c.Y);
+
+        static System.Numerics.Vector3 Percentile(System.Numerics.Vector3[] leaves, float q)
+        {
+            var at = (int)(q * (leaves.Length - 1));
+            return new(leaves.Select(c => c.X).Order().ElementAt(at), leaves.Select(c => c.Y).Order().ElementAt(at), leaves.Select(c => c.Z).Order().ElementAt(at));
         }
     }
 
@@ -441,7 +563,9 @@ public sealed class TreeGeneratorTests
         "conifer" => TreeSpecies.Conifer(Seed.From(seed)),
         "birch" => TreeSpecies.Birch(Seed.From(seed)),
         "broadleaf-low-poly" => TreeSpecies.Broadleaf(Seed.From(seed)) with { Details = DetailBudgets.Tree with { LowPoly = true } },
-        _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer, birch or broadleaf-low-poly."),
+        "broadleaf-stand" => TreeSpecies.Broadleaf(Seed.From(seed)) with { StandShade = 1 },
+        "birch-stand" => TreeSpecies.Birch(Seed.From(seed)) with { StandShade = 1 },
+        _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer, birch, broadleaf-low-poly, broadleaf-stand or birch-stand."),
     };
 
     // The branch weight on a limb's axis at the node nearest to a point on it.
@@ -467,7 +591,7 @@ public sealed class TreeAllocationTests
 {
     private const int Scratch = 16 << 20;
 
-    // With its scratch memory warm, a tree allocates only its output: the levels' arrays, the skeleton and the colliders,
+    // With its scratch memory warm, a tree allocates only its output: the levels' arrays, the skeleton with its limbs' light and the colliders,
     // plus their object headers and the bundle objects (about 1.5 KB). The least of a few runs is taken, because a GC
     // or tiered JIT can land in any one run and count several KB against this thread (once 9.5 KB on Linux CI); an
     // allocation the Generator makes recurs in every run.
@@ -513,7 +637,7 @@ public sealed class TreeAllocationTests
 
     private static long Payload(TreeSkeleton? skeleton, MeshBundle mesh)
     {
-        var payload = ((skeleton?.Nodes.Length ?? 0) * 24L) + ((skeleton?.Limbs.Length ?? 0) * 24L) + (mesh.Physics.Capsules.Length * 28L);
+        var payload = ((skeleton?.Nodes.Length ?? 0) * 24L) + ((skeleton?.Limbs.Length ?? 0) * (24L + 4L)) + (mesh.Physics.Capsules.Length * 28L);
         DetailLevel? previous = null;
         foreach (var level in mesh.Levels)
         {

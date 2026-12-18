@@ -575,8 +575,9 @@ internal ref struct TreeMesher
         return TreeMaths.Normalize(TreeMaths.AddScaled(r, next, -TreeMaths.Dot(r, next)), TreeMaths.Perpendicular(next));
     }
 
-    // Level 0's cards: spread evenly along the leafy limbs, each facing out of the crown, with its wind from the
-    // skeleton. Their leaves' total area is the leaf area index over the crown's ground area. A leaf-cluster card is
+    // Level 0's cards: spread evenly along the leafy limbs, weighted by each limb's light up to full sky (1 unless the
+    // growth models light, so a self-organised crown's shaded twigs carry fewer), each facing out of the crown, with its
+    // wind from the skeleton. Their leaves' total area is the leaf area index over the crown's ground area. A leaf-cluster card is
     // LeafCluster across, and there are as many as that area needs, up to the budget's `count`; single leaves fill
     // the budget, each card one leaf.
     private void PlaceLeaves(int count, GenScratch scratch)
@@ -614,7 +615,7 @@ internal ref struct TreeMesher
         {
             for (var k = 1; k < limb.Count; k++)
             {
-                total += Leafy(limb, k, tipRadius) ? _nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance : 0;
+                total += Leafy(limb, k, tipRadius) ? (_nodes[limb.First + k].Distance - _nodes[limb.First + k - 1].Distance) * Math.Min(limb.Light, 1) : 0;
             }
         }
 
@@ -640,7 +641,7 @@ internal ref struct TreeMesher
 
                 var a = _nodes[limb.First + k - 1];
                 var b = _nodes[limb.First + k];
-                var length = b.Distance - a.Distance;
+                var length = (b.Distance - a.Distance) * (trunkOnly ? 1 : Math.Min(limb.Light, 1));
                 while (j < count)
                 {
                     // Sites sit at even steps of leafy length, jittered within their step; the last segment takes any
