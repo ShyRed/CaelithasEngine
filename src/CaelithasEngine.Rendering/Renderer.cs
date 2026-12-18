@@ -285,7 +285,7 @@ public sealed unsafe partial class Renderer : IDisposable
     // The cull and Views passes' state once a View was added, for tests that read the cull back.
     internal ViewPass? ViewPass => _views;
 
-    // The upscaler seam once TAA was first turned on: tests set its sharpness, and a plug-in its upscaler.
+    // The upscaler seam once TAA was first turned on, where a plug-in sets its upscaler.
     internal Upscaling? Upscaling => _upscaling;
 
     // TAA's own resolve, the default upscaler, once TAA was first turned on.
@@ -1460,6 +1460,7 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             _upscaling.PreExposure = (float)_content.Exposure.Scale;
             _upscaling.ClearColor = SceneClear;
+            _upscaling.Sharpness = settings.Sharpness;
         }
 
         _output.Post = new PostFrame(

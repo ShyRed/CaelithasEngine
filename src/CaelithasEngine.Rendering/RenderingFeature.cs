@@ -67,6 +67,13 @@ public sealed record RenderingSettings
     public float RenderScale { get; init; } = 1f;
 
     /// <summary>
+    /// How much the upscale is sharpened while <see cref="TemporalAa"/> is on, from 0 (not at all) to 1, clamped; null
+    /// (the default) for the Render Scale's own: 0.25 at 100%, rising to 0.5 at 67% and below. TAA's resolve and an
+    /// upscaler plug-in take it alike; changing it costs nothing.
+    /// </summary>
+    public float? Sharpness { get; init; }
+
+    /// <summary>
     /// The upscaler plug-in that upscales in place of TAA's own resolve while <see cref="TemporalAa"/> is on, by the
     /// name it was added under (<see cref="Renderer.AddUpscaler"/>), such as <c>"fsr"</c>; empty, the default, for TAA's own.
     /// </summary>

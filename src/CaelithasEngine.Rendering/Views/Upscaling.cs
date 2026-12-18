@@ -150,7 +150,8 @@ internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, 
     // The Scene Target's clear colour this Frame, which the output takes where no View draws; the renderer sets it.
     public float4 ClearColor { get; set; }
 
-    // How much the output is sharpened, or null (the default) for TemporalAa.SharpnessOf the Render Scale. Tests set it.
+    // How much the output is sharpened, or null (the default) for TemporalAa.SharpnessOf the Render Scale: the
+    // settings' Sharpness, which the renderer sets before recording.
     public float? Sharpness { get; set; }
 
     public static void Record(in PassContext pass) => ((Upscaling)pass.State!).RecordInto(pass);
@@ -237,7 +238,7 @@ internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, 
         for (var v = 0; v < temporal.Length; v++)
         {
             ref readonly var view = ref temporal[v];
-            var sharpness = Sharpness ?? TemporalAa.SharpnessOf(view.Size, view.Area.Pixels(output).Size);
+            var sharpness = Sharpness is { } set && float.IsFinite(set) ? Math.Clamp(set, 0f, 1f) : TemporalAa.SharpnessOf(view.Size, view.Area.Pixels(output).Size);
             _views[v] = UpscalerView.Of(view, v, output, PreExposure, frameTime, sharpness);
         }
 
