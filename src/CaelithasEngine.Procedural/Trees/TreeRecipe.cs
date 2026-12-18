@@ -38,7 +38,7 @@ public enum TreeColliders
 /// Lengths are in metres, angles in radians, and the roots' in trunk radii. The defaults make a 12 m open-grown
 /// broadleaf by self-organising growth, with a root flare and five surface roots; zero <see cref="FlareStrength"/>, <see cref="Roots"/> and <see cref="RootDepth"/>
 /// give a bare trunk standing on the ground. <see cref="TreeSpecies"/> holds the
-/// sample's species. Fields of one <see cref="Growth"/> are ignored by the other but still key the Recipe.
+/// sample's species. Fields of one <see cref="Growth"/> are ignored by the others but still key the Recipe.
 /// </remarks>
 /// <example>
 /// <code>
@@ -86,7 +86,10 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Space colonisation: attraction points in the crown; more give finer branching.</summary>
     public int AttractionPoints { get; init; } = 1_200;
 
-    /// <summary>Space colonisation and self-organising growth: the length of one growth step, an internode, in metres.</summary>
+    /// <summary>
+    /// Space colonisation and self-organising growth: the length of one growth step, an internode, in metres.
+    /// Self-organising growth takes at least a fiftieth of <see cref="Height"/>.
+    /// </summary>
     public float SegmentLength { get; init; } = 0.3f;
 
     /// <summary>Space colonisation: a point is reached within this many segment lengths.</summary>
@@ -121,8 +124,14 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Self-organising growth: a lateral bud's angle from its axis, in radians, from 0 to π.</summary>
     public float BranchAngle { get; init; } = 0.8f;
 
-    /// <summary>Self-organising growth: how strongly a shoot turns towards the least shaded way, from 0 to 2.</summary>
+    /// <summary>
+    /// Self-organising growth: how strongly a young tree's shoots turn towards the least shaded way, from 0 to 2. It
+    /// moves towards <see cref="LatePhototropism"/> as the tree grows.
+    /// </summary>
     public float Phototropism { get; init; } = 0.3f;
+
+    /// <summary>Self-organising growth: how strongly shoots turn towards light once the tree is at its full height, from 0 to 2.</summary>
+    public float LatePhototropism { get; init; } = 0.3f;
 
     /// <summary>
     /// Self-organising growth: a young tree's pull on each new internode, upwards when positive, from −1 to 1. It
@@ -257,6 +266,7 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(LateGravitropism);
         writer.Write(StandShade);
         writer.Write(LeafShade);
+        writer.Write(LatePhototropism);
     }
 }
 

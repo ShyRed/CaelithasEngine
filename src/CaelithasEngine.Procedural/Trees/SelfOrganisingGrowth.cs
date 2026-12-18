@@ -17,8 +17,11 @@ namespace CaelithasEngine.Procedural.Trees;
 /// internode is under <see cref="TreeRecipe.ShedThreshold"/> are shed, until none is; resource
 /// <c>α · Q</c> leaves the base and splits at every node between the axis and its lateral by
 /// <c>λQm : (1 − λ)Ql</c>; a bud with resource <c>v</c> grows <c>⌊v⌋</c> internodes, at most two, each
-/// <c>v / ⌊v⌋</c> steps long; then the new internodes cast their shadow. Growth stops when the leader reaches the
-/// Recipe's height, and the skeleton is scaled to it; shed nodes are dropped from the working arrays as they fill.
+/// <c>v / ⌊v⌋</c> steps long; then the new internodes cast their shadow. Growth stops when the tallest node reaches
+/// the Recipe's height, and the skeleton is scaled so its top is there; shed nodes are dropped from the working
+/// arrays as they fill. A step is <see cref="TreeRecipe.SegmentLength"/>, or longer for a tree more than
+/// <see cref="MaxStepsUp"/> of them tall. A crown that would need more than <see cref="MaxNodes"/> internodes stops
+/// early and is scaled up to its height, so its internodes lengthen.
 /// </para>
 /// <para>
 /// Deterministic by construction: the shadow grid holds integers, so adding and removing a pyramid is exact in any
@@ -31,8 +34,14 @@ namespace CaelithasEngine.Procedural.Trees;
 [Deterministic]
 internal static class SelfOrganisingGrowth
 {
-    /// <summary>The most nodes the growth makes before it stops.</summary>
+    /// <summary>
+    /// The most living nodes the growth holds before it stops. When its arrays fill, shed nodes are dropped and new
+    /// axes take phases by node index, so a change here changes Gameplay Output and bumps the Tree Generator's Version.
+    /// </summary>
     public const int MaxNodes = 12_288;
+
+    /// <summary>The most steps from the ground to the Recipe's height; a taller tree takes longer steps.</summary>
+    public const int MaxStepsUp = 50;
 
     private const int MaxCycles = 160;
     private const int MaxShoot = 2;
@@ -71,7 +80,7 @@ internal static class SelfOrganisingGrowth
         var seed = recipe.Seed.Derive("self-organising");
         var tree = new Tree(scratch, seed.Derive("phyllotaxis"));
         var grid = new ShadowGrid(scratch, recipe, seed.Derive("crown"));
-        var growth = new Growth(recipe, seed);
+        var growth = new Growth(recipe);
 
         // The seedling: the trunk's foot with one bud, leaning slightly.
         var lean = seed.Derive("lean");
@@ -79,7 +88,7 @@ internal static class SelfOrganisingGrowth
         tree.Add(Vector3.Zero, up, -1, order: 0, step: 0, phase: tree.NewPhase(), budDirection: up, suppressed: true);
         grid.Cast(tree.Cell[0] = grid.CellOf(Vector3.Zero), +1);
 
-        var leader = 0;
+        var top = 0f;
         var light = scratch.Take<float>(MaxNodes);
         var budResource = scratch.Take<float>(MaxNodes);
         var lateralResource = scratch.Take<float>(MaxNodes);
@@ -87,16 +96,15 @@ internal static class SelfOrganisingGrowth
         var layerShade = scratch.Take<float>(grid.Y);
         var remap = scratch.Take<int>(MaxNodes);
         var full = false;
-        for (var cycle = 0; cycle < MaxCycles && !full && tree.Position[leader].Y < recipe.Height; cycle++)
+        for (var cycle = 0; cycle < MaxCycles && !full && top < recipe.Height; cycle++)
         {
-            var top = tree.Position[leader].Y;
             grid.StandShade(layerShade, recipe.StandShade, top);
-            Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold);
+            Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, MaxSettle);
 
             // Shed nodes are dropped once they crowd the arrays, keeping the order, so children still follow parents.
             if (tree.Count > MaxNodes - (MaxNodes / 4))
             {
-                leader = tree.Compact(remap, leader);
+                tree.Compact(remap);
             }
 
             // Resource flows up from the base and splits at each node by apical control.
@@ -151,11 +159,7 @@ internal static class SelfOrganisingGrowth
 
                 if (tree.Main[n] < 0 && budResource[n] >= 1)
                 {
-                    var tip = GrowShoot(ref tree, grid, growth, n, tree.Direction[n], tree.Order[n], tree.Step[n], lateral: false, budResource[n], age, layerShade, ref full);
-                    if (n == leader)
-                    {
-                        leader = tip;
-                    }
+                    GrowShoot(ref tree, grid, growth, n, tree.Direction[n], tree.Order[n], tree.Step[n], lateral: false, budResource[n], age, layerShade, ref full);
                 }
 
                 if (tree.LateralBud[n] && !tree.Suppressed[n] && lateralResource[n] >= 1)
@@ -168,21 +172,31 @@ internal static class SelfOrganisingGrowth
             for (var n = count; n < tree.Count; n++)
             {
                 grid.Cast(tree.Cell[n] = grid.CellOf(tree.Position[n]), +1);
+                top = Math.Max(top, tree.Position[n].Y);
             }
         }
 
-        // The last shoots get their light, and shaded branches go, so every surviving limb is over the threshold.
-        grid.StandShade(layerShade, recipe.StandShade, tree.Position[leader].Y);
-        Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold);
+        // The last shoots get their light, and shaded branches go until none is left under the threshold, so every
+        // surviving limb is over it; each pass sheds at least one node, so this ends.
+        grid.StandShade(layerShade, recipe.StandShade, top);
+        Settle(ref tree, grid, light, layerShade, recipe.ShedThreshold, int.MaxValue);
 
-        var scale = tree.Position[leader].Y > 0 ? recipe.Height / tree.Position[leader].Y : 1;
+        // The tallest living node goes to the Recipe's height.
+        top = 0;
+        for (var n = 0; n < tree.Count; n++)
+        {
+            top = tree.Alive[n] ? Math.Max(top, tree.Position[n].Y) : top;
+        }
+
+        var scale = top > 0 ? recipe.Height / top : 1;
         ToLimbs(ref skeleton, tree, scratch, scale, recipe.PipeExponent, recipe.TrunkRadius);
     }
 
-    // Reads every bud's light, sums it down the tree, and sheds branches under the threshold until none is.
-    private static void Settle(ref Tree tree, scoped in ShadowGrid grid, Span<float> light, ReadOnlySpan<float> layerShade, float threshold)
+    // Reads every bud's light, sums it down the tree, and sheds branches under the threshold until none is or the
+    // passes run out; the sums always come from the last pass's living nodes.
+    private static void Settle(ref Tree tree, scoped in ShadowGrid grid, Span<float> light, ReadOnlySpan<float> layerShade, float threshold, int passes)
     {
-        for (var pass = 0; pass < MaxSettle; pass++)
+        for (var pass = 0; ; pass++)
         {
             var count = tree.Count;
             for (var n = 0; n < count; n++)
@@ -203,6 +217,11 @@ internal static class SelfOrganisingGrowth
                 tree.Ql[n] = lateral >= 0 ? tree.Q[lateral] : (tree.LateralBud[n] && !tree.Suppressed[n] ? light[n] : 0);
                 tree.Q[n] = tree.Qm[n] + tree.Ql[n];
                 tree.Internodes[n] = (n == 0 ? 0 : 1) + (main >= 0 ? tree.Internodes[main] : 0) + (lateral >= 0 ? tree.Internodes[lateral] : 0);
+            }
+
+            if (pass + 1 >= passes)
+            {
+                return;
             }
 
             // A lateral branch whose light per internode is under the threshold is shed whole.
@@ -240,8 +259,8 @@ internal static class SelfOrganisingGrowth
         }
     }
 
-    // Grows up to MaxShoot internodes from node `from`'s bud; returns the shoot's tip.
-    private static int GrowShoot(ref Tree tree, scoped in ShadowGrid grid, in Growth growth, int from, Vector3 direction, int order, int step, bool lateral, float resource, float age, ReadOnlySpan<float> layerShade, ref bool full)
+    // Grows up to MaxShoot internodes from node `from`'s bud.
+    private static void GrowShoot(ref Tree tree, scoped in ShadowGrid grid, in Growth growth, int from, Vector3 direction, int order, int step, bool lateral, float resource, float age, ReadOnlySpan<float> layerShade, ref bool full)
     {
         // ⌊v⌋ internodes, each v / ⌊v⌋ steps long as in the paper, at most MaxShoot of them.
         var whole = (int)resource;
@@ -249,18 +268,19 @@ internal static class SelfOrganisingGrowth
         var length = growth.Step * resource / whole;
         var tip = from;
         var gravitropism = growth.Gravitropism + ((growth.LateGravitropism - growth.Gravitropism) * age);
+        var phototropism = growth.Phototropism + ((growth.LatePhototropism - growth.Phototropism) * age);
         var phase = lateral ? tree.NewPhase() : tree.Phase[from];
         for (var k = 0; k < internodes; k++)
         {
             if (tree.Count == MaxNodes)
             {
                 full = true;
-                return tip;
+                return;
             }
 
             var p = tree.Position[tip];
             var optimal = grid.Optimal(p, direction, layerShade);
-            var d = TreeMaths.AddScaled(TreeMaths.AddScaled(direction, optimal, growth.Phototropism), Vector3.UnitY, gravitropism);
+            var d = TreeMaths.AddScaled(TreeMaths.AddScaled(direction, optimal, phototropism), Vector3.UnitY, gravitropism);
             direction = TreeMaths.Normalize(d, direction);
             var position = TreeMaths.AddScaled(p, direction, length);
             step++;
@@ -285,9 +305,10 @@ internal static class SelfOrganisingGrowth
 
             tip = node;
         }
-
-        return tip;
     }
+
+    // One internode's length: the Recipe's step, or longer so the height takes at most MaxStepsUp of them.
+    private static float StepOf(in TreeRecipe recipe) => Math.Max(recipe.SegmentLength, recipe.Height / MaxStepsUp);
 
     private static Vector3[] UnitNeighbours()
     {
@@ -367,17 +388,19 @@ internal static class SelfOrganisingGrowth
         public readonly float Step;
         public readonly float Lambda;
         public readonly float Phototropism;
+        public readonly float LatePhototropism;
         public readonly float Gravitropism;
         public readonly float LateGravitropism;
         public readonly float CrownBase;
         private readonly float _cosAngle;
         private readonly float _sinAngle;
 
-        public Growth(in TreeRecipe recipe, Seed seed)
+        public Growth(in TreeRecipe recipe)
         {
-            Step = recipe.SegmentLength;
+            Step = StepOf(recipe);
             Lambda = recipe.ApicalControl;
             Phototropism = recipe.Phototropism;
+            LatePhototropism = recipe.LatePhototropism;
             Gravitropism = recipe.Gravitropism;
             LateGravitropism = recipe.LateGravitropism;
             CrownBase = recipe.CrownBase * recipe.Height;
@@ -464,8 +487,8 @@ internal static class SelfOrganisingGrowth
             return n;
         }
 
-        // Drops shed nodes, keeping the rest in order with their links renumbered; returns node `keep`'s new index.
-        public int Compact(Span<int> remap, int keep)
+        // Drops shed nodes, keeping the rest in order with their links renumbered.
+        public void Compact(Span<int> remap)
         {
             var k = 0;
             for (var n = 0; n < Count; n++)
@@ -501,7 +524,6 @@ internal static class SelfOrganisingGrowth
             }
 
             Count = k;
-            return remap[keep];
         }
 
         // A new axis's phase, from the Seed and the index its first node will take.
@@ -530,8 +552,9 @@ internal static class SelfOrganisingGrowth
             var crownBase = recipe.CrownBase * height;
             var radiusX = recipe.CrownRadius * height * (1 + (0.1f * TreeMaths.Signed(shape, 0)));
             var radiusZ = recipe.CrownRadius * height * (1 + (0.1f * TreeMaths.Signed(shape, 1)));
-            var reach = Math.Max(radiusX, radiusZ) + (2 * recipe.SegmentLength);
-            _cell = Math.Max(recipe.SegmentLength, Math.Max(2 * reach, height + (2 * recipe.SegmentLength)) / (MaxCellsPerAxis - 1));
+            var step = StepOf(recipe);
+            var reach = Math.Max(radiusX, radiusZ) + (2 * step);
+            _cell = Math.Max(step, Math.Max(2 * reach, height + (2 * step)) / (MaxCellsPerAxis - 1));
             _origin = new Vector3(-reach, -_cell, -reach);
             X = Z = Math.Min(MaxCellsPerAxis, (int)(2 * reach / _cell) + 1);
             Y = Math.Min(MaxCellsPerAxis, (int)((height + (2 * _cell)) / _cell) + 1);
@@ -549,7 +572,7 @@ internal static class SelfOrganisingGrowth
 
             // The envelope: an ellipsoid from the crown base to the top, its lower half widened to a cylinder down to the
             // ground, so an open-grown tree may keep limbs low; outside it, a bud gets no light.
-            // Its top clears the height by two cells, so the leader is never dark on its way there.
+            // Its top clears the height by two cells, so the leader is not dark on its way there.
             var centreY = crownBase + (0.5f * (height - crownBase));
             var halfY = height + (2 * _cell) - centreY;
             for (var z = 0; z < Z; z++)
@@ -645,8 +668,8 @@ internal static class SelfOrganisingGrowth
             return best;
         }
 
-        // A stand's shade by layer, from the layer's top so the leader's own layer is lit: neighbours as tall as the
-        // tree's leader leave e^(−K · depth / height) of the light.
+        // A stand's shade by layer, from the layer's top so the tallest shoot's own layer is lit: neighbours as tall
+        // as the tree leave e^(−K · depth / height) of the light.
         public void StandShade(Span<float> layerShade, float stand, float top)
         {
             for (var y = 0; y < Y; y++)

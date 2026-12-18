@@ -76,8 +76,8 @@ public sealed class TreeGeneratorTests
     }
 
     // Self-organising growth, open and in a closed stand, for 1,000 Seeds: the tree reaches its height within its node
-    // budget, so no internode is stretched past the two steps a shoot's internode may take; every node keeps the pipe
-    // rule, a limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but
+    // budget, so its top is at the Recipe's height and no internode is stretched past the two steps a shoot's internode
+    // may take; every node keeps the pipe rule, a limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but
     // the trunk gathers at least the shedding threshold's light per internode, the rest having been shed.
     [Theory]
     [Trait("Category", "Slow")]
@@ -94,6 +94,7 @@ public sealed class TreeGeneratorTests
             var tree = new TreeGenerator().Generate(recipe, new GenContext(scratch));
             var (nodes, limbs, light) = (tree.Skeleton.Nodes.ToArray(), tree.Skeleton.Limbs.ToArray(), tree.Skeleton.Light.ToArray());
             var children = new List<(int Limb, int At)>();
+            var top = 0f;
             for (var l = 0; l < limbs.Length; l++)
             {
                 var limb = limbs[l];
@@ -102,11 +103,12 @@ public sealed class TreeGeneratorTests
                     continue; // a root
                 }
 
-                Assert.True(l == 0 || light[l] >= recipe.ShedThreshold, $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
+                Assert.True(l == 0 || light[l] >= recipe.ShedThreshold * (1 - 1e-6f), $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
                 for (var k = 1; k < limb.NodeCount; k++)
                 {
                     var internode = System.Numerics.Vector3.Distance(nodes[limb.FirstNode + k].Position, nodes[limb.FirstNode + k - 1].Position);
                     Assert.True(internode <= (2 * recipe.SegmentLength) + 1e-4f, $"{species} Seed {seed}: an internode is {internode} m, stretched past two steps.");
+                    top = Math.Max(top, nodes[limb.FirstNode + k].Position.Y);
                 }
 
                 // The laterals growing from each node: their first node sits on it.
@@ -133,6 +135,8 @@ public sealed class TreeGeneratorTests
                     Assert.True(MathF.Abs(own - sum) <= 1e-4f * own, $"{species} Seed {seed}: limb {l} node {k} breaks the pipe rule, {own} against {sum}.");
                 }
             }
+
+            Assert.Equal(recipe.Height, top, 1e-4f * recipe.Height);
 
             return scratch;
         }, _ => { });
@@ -472,11 +476,15 @@ public sealed class TreeGeneratorTests
         }, iter: 6);
     }
 
-    // Every Recipe the Generator accepts grows a tree within its budgets, down to the extremes it allows.
+    // Every Recipe the Generator accepts grows a tree within its budgets, down to the extremes it allows, and a
+    // self-organised tree's top is at its height even when it grows tall or apical control lets laterals overtop it.
     [Theory]
     [InlineData("conifer", "no-twigs")]
     [InlineData("broadleaf", "smallest-budgets")]
     [InlineData("conifer", "smallest-low-poly")]
+    [InlineData("broadleaf", "tall")]
+    [InlineData("broadleaf", "decurrent")]
+    [InlineData("broadleaf", "excurrent")]
     public void Recipe_ExtremeButValid_GrowsWithinItsBudgets(string species, string edit)
     {
         var least = TreeGenerator.MinLevelBudget;
@@ -484,6 +492,8 @@ public sealed class TreeGeneratorTests
         var recipe = basis with
         {
             Twigs = edit == "no-twigs" ? 0 : basis.Twigs,
+            Height = edit == "tall" ? 30 : basis.Height,
+            ApicalControl = edit switch { "decurrent" => 0.3f, "excurrent" => 0.7f, _ => basis.ApicalControl },
             Details = edit switch
             {
                 "smallest-budgets" => new DetailBudgets(least, least, least, least),
@@ -492,11 +502,17 @@ public sealed class TreeGeneratorTests
             },
         };
 
-        var levels = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))).Mesh.Levels;
+        var tree = new TreeGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
+        var levels = tree.Mesh.Levels;
 
         for (var l = 0; l < levels.Length; l++)
         {
             Assert.InRange(levels[l].Triangles, 1, recipe.Details.Of(l));
+        }
+
+        if (recipe.Growth == TreeGrowth.SelfOrganising)
+        {
+            Assert.Equal(recipe.Height, tree.Skeleton.Nodes.ToArray().Max(n => n.Position.Y), 1e-4f * recipe.Height);
         }
     }
 

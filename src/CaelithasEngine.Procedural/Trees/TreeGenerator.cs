@@ -19,7 +19,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// <para>
 /// Submeshes use material slot <see cref="BarkSlot"/> for the bark and <see cref="LeafSlot"/> for the alpha-tested
 /// leaves; the materials are the Recipe's <see cref="TreeRecipe.Bark"/> and <see cref="TreeRecipe.Leaves"/>. The
-/// scratch memory needs about 450 bytes per triangle of Level 0's budget plus 5 MiB for self-organising growth; 16 MiB holds the default
+/// scratch memory needs about 450 bytes per triangle of Level 0's budget plus up to 7 MiB for self-organising growth; 16 MiB holds the default
 /// budgets. Apart from its output's own arrays, a run allocates nothing.
 /// </para>
 /// </remarks>
@@ -114,6 +114,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.ShedThreshold, 0, 1, nameof(TreeRecipe.ShedThreshold));
         Range(recipe.BranchAngle, 0, MathF.PI, nameof(TreeRecipe.BranchAngle));
         Range(recipe.Phototropism, 0, 2, nameof(TreeRecipe.Phototropism));
+        Range(recipe.LatePhototropism, 0, 2, nameof(TreeRecipe.LatePhototropism));
         Range(recipe.Gravitropism, -1, 1, nameof(TreeRecipe.Gravitropism));
         Range(recipe.LateGravitropism, -1, 1, nameof(TreeRecipe.LateGravitropism));
         Range(recipe.StandShade, 0, 1, nameof(TreeRecipe.StandShade));
