@@ -26,6 +26,7 @@ A phase between M3 and M4, added when M3 closed (2026-12-17). M3's forest works 
 
 - **Goal:** the reference look of a photoreal meadow and forest, from generated content, within a budget that leaves the rest of the Frame to M4 to M7.
 - **Exit criterion:** the NF row's sample slice, in full in the [plan](../plans/nature-foundation.md#exit-criterion).
+- **Progressive content** ([ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md), [design](progressive-content.md)): PC1 shares one Generation pool and pauses it while the Authority is behind, merged with risk 12's terrain-streaming session; PC2 makes the sample's forest arrive coarse first and nearest first. Both land before the Worlds phase.
 - **Risks:** TAA smearing wind-blown leaves and dithered fades; grass cost; ADR 0029's migration of golden tests; the budget overrunning as look slices land; calibration skewed by the laptop's and integrated GPU's power limits; the FSR plug-in's native build on Linux and under NativeAOT. Each has a descope point in the [risk register](../plans/nature-foundation-risks.md).
 
 ## Worlds
@@ -54,6 +55,8 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | M4 | Motion vectors and normals from every skinned and Vehicle vertex path, as the Nature foundation's rule requires | Nature foundation |
 | M4 | Water's transparency, refraction and SSR on the pre-pass, built on P0's transparent pass ([particles.md](particles.md)), with the boat's water ([water.md](water.md)) | Nature foundation |
 | M4 | Characters, Mounts and Vehicles write their contacts into the grass interaction field's hook, so grass bends and is trampled under them | Nature foundation N6d |
+| M4 | PC3: Tree Skeletons, colliders and rock hulls as their own Gameplay stage, so physics never waits for a mesh ([progressive-content.md](progressive-content.md)) | Progressive content (ADR 0031) |
+| M4 | PC4: generated Pack entries for fixed Recipes and a menu warm-up into the Asset Cache; may go any time after PC2 ([progressive-content.md](progressive-content.md)) | Progressive content (ADR 0031) |
 | M5 | An exposure per View, for splitscreen | M2 slice 19 |
 | M5 | Post Effects and the tone curve per View | M3 slice 15 |
 | M5 | A Canopy map per View | M3 slice 21 |

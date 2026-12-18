@@ -1,6 +1,6 @@
-# Nature foundation sessions: determinism and leaves
+# Nature foundation sessions: determinism, leaves and progressive content
 
-Status: **accepted**, N3a to N3c done · Session briefs N3a to N5d, the start of the content lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, N3a to N3c done · Session briefs N3a to N5d, the start of the content lane, and PC1 and PC2 ([ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)) of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; L runs on the laptop queue; C takes the local GPU briefly for captures; – needs none.
 
 ## N3. The determinism boundary
 
@@ -78,3 +78,25 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 - **Tests:** the sample's existing forest tests; nothing new unless a behaviour changes.
 - **Goldens:** the scene goldens, with the art.
 - **Depends on:** N5b, N5c, N2b, N4a, and N9c, so the sheets show calibrated forest light · **GPU:** C, plus one measuring run · **Effort:** 2 days.
+
+## PC. Progressive content
+
+Design: [progressive-content.md](../design/progressive-content.md). Research, done: [progressive-generation.md](../research/progressive-generation.md). Both measure a before and after on the laptop, not the desktop.
+
+### PC1. One Generation pool and the throttle
+
+- **Goal:** risk 12's terrain-streaming session, merged with the shared pool. Generators, Surface Chunks and the forest's Scatter Nodes run on one Generation pool with one priority scale, sized by the host's core split. While the Authority has catch-up Ticks pending, no new run starts. In menus and while paused, the pool takes every core but the owners'. Terrain chunks are requested nearest and in view first.
+- **Scope:** `Core` (`GenerationScheduler`, `SurfaceChunkScheduler`, `WorkerOptions`, the Tick loop's lag), `Rendering` (`TerrainOptions`, the request order), the sample's `ForestStreamer` and `ForestAssets` threads. Docs: `threading.md`, `app-host.md`, `procedural.md`, `terrain-streaming.md`.
+- **Measure first:** today's laptop start-up, cold and warm, plus catch-up Ticks and background threads.
+- **Done when:** the laptop's warm terrain start-up is under 2 s and cold under 15 s (risk 12's bars); no catch-up Tick during start-up; Settled no worse than N4a's 41.3 s cold and 14.1 s warm; the thread count is recorded before and after.
+- **Tests:** a run started while the Authority is behind completes, and none starts until the Ticks catch up (fake time); the shared pool runs a chunk and a Generator by one priority order. Extend `GenerationSchedulerTests` and `TerrainStreamingTests`.
+- **Depends on:** N4a · **GPU:** L · **Effort:** 3 to 4 days.
+
+### PC2. The sample's forest arrives progressively
+
+- **Goal:** the forest draws as its Assets arrive, coarse first and nearest first. Materials are Ladders (64², then 1024²). `CpuScatterLayers` takes variant slots filled later, and an empty slot draws a ready sibling of its species. Arrivals and swaps fade over 0.25 s in every pass, shadows included. Impostors bake by projected size. The canopy's shape comes from the Recipes. `Forest.Readiness` reports Placed, Visible and Settled.
+- **Scope:** `Core` (Ladder requests), `Rendering` (`CpuScatterLayers`, `Material` texture swaps, the cull's arrival fade, `ImpostorBaker`'s order), the sample's `ForestAssets` and `Forest`, `--measure 0:`. Docs: `progressive-content.md`, `gpu-culling.md`, `impostors.md`, `sample-measuring.md`.
+- **Done when:** on the laptop, the first tree draws within 1 s cold and 0.5 s warm, and Visible arrives within 3 s cold; Settled no worse than before; no Frame below 60 fps from Generation work; Bench `Material.*` at Size 64 records the coarse rung's cost; the maintainer sees a capture of the forest arriving, with no pop.
+- **Tests:** the forest draws a Stand-in before its own variant exists; a coarse rung integrates before its fine one; an arrival fades over 0.25 s. Fake time and a Generator that finishes when told; extend `KingdomsTests` and `GenerationSchedulerTests`.
+- **Goldens:** none change: goldens wait on Settled.
+- **Depends on:** PC1, N5d · **GPU:** L, plus one capture · **Effort:** 3 to 4 days.
