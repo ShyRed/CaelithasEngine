@@ -1,6 +1,6 @@
 # Nature foundation sessions: determinism and leaves
 
-Status: **accepted**, N3a and N3b done · Session briefs N3a to N5d, the start of the content lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, N3a to N3c done · Session briefs N3a to N5d, the start of the content lane of the [nature foundation](nature-foundation.md). What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
 
 ## N3. The determinism boundary
 
