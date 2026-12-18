@@ -28,6 +28,10 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     public const float FinalValuePower = 2.2f;
     public const float DepthMipOffset = 3.30f;
 
+    // The blur's reach in half-resolution texels on each side: 5 x 5 without TAA, 3 x 3 under it.
+    public const uint DenoiseRadius = 2;
+    public const uint TemporalDenoiseRadius = 1;
+
     private const VkFormat DepthFormat = VkFormat.R32SFloat;
     private const VkFormat PackedFormat = VkFormat.R32UInt;
     private const int Bindings = 6;
@@ -270,12 +274,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
 
-        var (slices, steps) = quality switch
-        {
-            OcclusionQuality.Low => (1u, 2u),
-            OcclusionQuality.High => (3u, 3u),
-            _ => (2u, 2u),
-        };
+        var (slices, steps) = SlicesAndSteps(quality, view.Phase >= 0);
         var push = PushFor(view, slices, steps);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _depthPipeline);
@@ -350,6 +349,19 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
+    // XeGTAO's presets: Low one slice of two steps a side, Medium two, High three of three. Under TAA one slice fewer
+    // (none under one), as each jitter phase turns the slices and TAA's history averages the eight phases' noise.
+    public static (uint Slices, uint Steps) SlicesAndSteps(OcclusionQuality quality, bool temporal)
+    {
+        var (slices, steps) = quality switch
+        {
+            OcclusionQuality.Low => (1u, 2u),
+            OcclusionQuality.High => (3u, 3u),
+            _ => (2u, 2u),
+        };
+        return (temporal ? Math.Max(slices - 1, 1u) : slices, steps);
+    }
+
     private Push PushFor(in OcclusionView view, uint slices, uint steps) => new()
     {
         Projection = view.Projection,
@@ -357,6 +369,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         Full = view.Full,
         Params = new float4(EffectRadius, FalloffRange, FinalValuePower, DepthMipOffset),
         Quality = new uint4(slices, steps, (uint)Size.X, (uint)Size.Y),
+        Temporal = view.Phase >= 0 ? new uint4((uint)view.Phase, TemporalDenoiseRadius, 0, 0) : new uint4(0, DenoiseRadius, 0, 0),
     };
 
     private VkDescriptorSet SetFor(int slot, VkImageView depthView, VkImageView normalsView)
@@ -495,9 +508,10 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         public int4 Full;
         public float4 Params;
         public uint4 Quality;
+        public uint4 Temporal;
     }
 }
 
-// One View for GTAO: its area in half-resolution texels and in the depth target's pixels, and its projection scales and
-// near plane.
-internal readonly record struct OcclusionView(int4 Area, int4 Full, float4 Projection);
+// One View for GTAO: its area in half-resolution texels and in the depth target's pixels, its projection scales and
+// near plane, and its TAA jitter phase this Frame, which steps the noise, or -1 without TAA.
+internal readonly record struct OcclusionView(int4 Area, int4 Full, float4 Projection, int Phase);

@@ -38,6 +38,11 @@ internal sealed partial class ViewPass
         _jitterPhases[v] = phase;
         var jitter = TemporalAa.NdcJitterOf(phase, size);
         constants.Jitter = new float4(jitter.X, jitter.Y, TemporalAa.CutoutOffset(phase), TemporalAa.FadeOffset(phase));
+        if (_occlusionThisFrame)
+        {
+            // After WriteOcclusionArea: GTAO's noise steps with the jitter, and TAA's history accumulates it.
+            _occlusionViews[v] = _occlusionViews[v] with { Phase = phase };
+        }
 
         // The turn from this Frame's view axes into the last Frame's, by which the resolve reprojects the sky: row i is
         // the last camera's axis i in this camera's axes.
