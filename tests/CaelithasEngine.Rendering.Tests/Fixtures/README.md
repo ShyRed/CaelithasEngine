@@ -17,7 +17,7 @@ Cook's `Ktx2Writer` (every level a Zstandard frame), and their blocks read back 
 | `meadow-level-0..3.mesh` | `GrassSpecies.Meadow(Seed.From(3))` | Switch heights 0.12, 0.06, 0.025, 0 |
 | `flowers-level-0..3.mesh` | `GrassSpecies.Flowers(Seed.From(4))`: blades on slot 0, petals on slot 1 | As the meadow |
 | `twig-albedo.ktx2`, `twig-normal.ktx2` | `MaterialTemplate.Twig`, `Seed.From(3)`, 128 texels: BC7 sRGB, BC5 | The tree's leaf atlas |
-| `rock-*.ktx2`, `bark-*.ktx2` | `MaterialTemplate.Rock` and `.Bark`, `Seed.From(5)`, 64 texels: albedo, normal, height and occlusion-roughness-metallic | `materials-spheres`, byte for byte what it drew before |
+| `rock-*.ktx2`, `bark-*.ktx2` | `MaterialTemplate.Rock` and `.Bark`, `Seed.From(5)`, 64 texels: albedo, normal, height and occlusion-roughness-metallic | `materials-spheres`: the blocks as generated on Windows x64, which match its lavapipe golden within the rule (run 50266357381) |
 | `leaf-albedo.ktx2`, `leaf-normal.ktx2` | `MaterialTemplate.Leaf`, `Seed.From(5)`, 64 texels | As above |
 
 The bark and grass draw flat colours (`FixtureContent.Bark`, `Blade`, `Petals`), not frozen maps.
