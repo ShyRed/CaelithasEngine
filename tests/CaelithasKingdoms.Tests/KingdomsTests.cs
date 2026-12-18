@@ -43,28 +43,29 @@ public sealed class KingdomsTests
         Assert.Equal(Enumerable.Repeat(host.Authority.TicksRun * 1000, 3), Treasuries(host));
     }
 
-    // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the
-    // Star System's checks all holding; the Rise Search's place on open land above the shore's 40 m, where that moon
-    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before.
     // The Quality table (N4a, docs/design/sample-game.md): each Graphics Quality, read from the settings file, sets
-    // the budget research's Render Scale, sharpness, cascades, grass reach and GTAO; the file's own values win.
+    // the budget research's Render Scale, the Shadow Quality, grass reach and GTAO, and leaves the sharpness to the
+    // Render Scale's own rule; the file's own values win.
     [Theory]
-    [InlineData("""{ "Quality": "Lavapipe" }""", false, 1f, 0.25f, ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low)]
-    [InlineData("""{ "Quality": "Low" }""", true, 0.5f, 0.5f, ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off)]
-    [InlineData("""{ "Quality": "Medium" }""", true, 0.67f, 0.5f, ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium)]
-    [InlineData("""{ }""", true, 0.67f, 0.5f, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
-    [InlineData("""{ "Quality": "Ultra" }""", true, 1f, 0.25f, ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High)]
+    [InlineData("""{ "Quality": "Lavapipe" }""", false, 1f, null, ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low)]
+    [InlineData("""{ "Quality": "Low" }""", true, 0.5f, null, ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off)]
+    [InlineData("""{ "Quality": "Medium" }""", true, 0.67f, null, ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium)]
+    [InlineData("""{ }""", true, 0.67f, null, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
+    [InlineData("""{ "Quality": "Ultra" }""", true, 1f, null, ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High)]
     [InlineData("""{ "Quality": "High", "RenderScale": 0.2, "Sharpness": 0.1, "TemporalAa": false }""", false, 0.5f, 0.1f, ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High)]
     public void Each_Graphics_Quality_sets_its_row_of_the_Quality_table(
-        string json, bool taa, float scale, float sharpness, ShadowQuality shadows, ScatterQuality grass, OcclusionQuality occlusion)
+        string json, bool taa, float scale, float? sharpness, ShadowQuality shadows, ScatterQuality grass, OcclusionQuality occlusion)
     {
         var graphics = System.Text.Json.JsonSerializer.Deserialize(json, CaelithasKingdoms.Game.KingdomsGraphicsJson.Default.KingdomsGraphics)!;
         var settings = CaelithasKingdoms.Game.QualityLevel.Of(graphics).Apply(new RenderingSettings());
         Assert.Equal(
-            (taa, scale, (float?)sharpness, shadows, grass, occlusion),
+            (taa, scale, sharpness, shadows, grass, occlusion),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion));
     }
 
+    // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the
+    // Star System's checks all holding; the Rise Search's place on open land above the shore's 40 m, where that moon
+    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before.
     [Fact]
     public void The_sample_morning_puts_a_five_degree_crescent_moon_in_the_east_three_hours_before_sunrise_over_land()
     {

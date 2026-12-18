@@ -16,7 +16,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 ## Percentile: p50 or p95
 
 - [S] Mozilla's Perfherder compares medians of about 12 revisions each side with a t-test and an effect-size threshold, and is adding Mann-Whitney U (https://wiki.mozilla.org/TestEngineering/Performance/Sheriffing, https://github.com/mozilla/treeherder/pull/9997). A regression alarm wants a robust centre first.
-- [S] At equal sample counts a median is about eight times as precise as a p99 (https://diogoribeiro7.github.io/statistics/percentile_metrics_latency_experiments/). [calc] A 60 s walk at 2 ms is about 30,000 Frames on the 5090, so the frame count is not the limit: run-to-run differences are (the path, the cache's state, which Frame a far cascade redraws in).
+- [S] At equal sample counts a median is about eight times as precise as a p99 (https://diogoribeiro7.github.io/statistics/percentile_metrics_latency_experiments/). [calc] A 60 s walk keeps 3,600 Frames at a 60 Hz cap and about 4,600 on the laptop, some 180 to 230 past the p95, so the Frame count is not the limit: run-to-run differences are (the path, the cache's state, which Frame a far cascade redraws in, and on a capped GPU its clocks).
 - [V] N2c: `taa`'s p95 doubled below 100% on the laptop while its work is the same at every scale; on the 5090 the 100% run had the spike ([nature-results-core-2.md](../plans/nature-results-core-2.md)).
 
 [A] **The rule, per pass:**
@@ -36,7 +36,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | solid shading | solid shading, finish | p95 | 0.20 ms |
 | shadows | `shadows` | p95 | 0.45 ms |
 | GTAO | occlusion | p50 | 0.03 ms |
-| TAA | `upscaler inputs`, `post clear`, `taa`, `taa sharpen` | p50 | 0.20 ms (FSR's 0.18 fits) |
+| TAA | `upscaler inputs`, `post clear`, `taa`, `taa sharpen`, `scene copy` | p50 | 0.20 ms (FSR's 0.18 fits) |
 | sky | `atmosphere`, `sky`, `sky objects` | p50 | 0.12 ms |
 | post | exposure, glare, bloom, local exposure, output | p50 | 0.10 ms |
 | grass blades (N6b) | held | p95 | 0.30 ms |

@@ -6,6 +6,11 @@ namespace CaelithasKingdoms.Game;
 /// One group of passes a measuring run checks against its share of the GPU Frame on the RTX 5090 at 1920 × 1080 output:
 /// a regression alarm on the local GPU, not the budget itself (docs/plans/nature-results-baseline.md).
 /// </summary>
+/// <remarks>
+/// They are the phase's targets, not today's costs: at N4a's baseline the GPU Frame, shadows, foliage and early draw
+/// are over at High, so until the phase's levers land a flag is read against the last recorded run's numbers. The
+/// local 5090 is capped at 60 fps by its driver, so it idles most of a Frame and its runs spread by about 20%.
+/// </remarks>
 /// <param name="Name">The group's name in the output.</param>
 /// <param name="Tail">Whether it is checked at p95, for work that changes along the walk; otherwise at p50, for
 /// full-screen work that is the same every Frame, whose p95 shows only clocks and contention.</param>

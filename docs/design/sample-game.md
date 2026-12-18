@@ -65,7 +65,7 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
 
-| Graphics Quality | Render Scale | Sharpness | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
+| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m |
 | Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km |

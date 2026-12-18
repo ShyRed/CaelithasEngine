@@ -72,7 +72,7 @@ public sealed record KingdomsGraphics
 /// <param name="Occlusion">GTAO's quality.</param>
 /// <param name="TemporalAa">Whether TAA smooths edges and leaves over Frames; MSAA is off while it is on.</param>
 /// <param name="RenderScale">The share of the output's width and height the Views draw at while TAA is on, which TAA then upscales.</param>
-/// <param name="Sharpness">How much the upscale is sharpened, 0 to 1, while TAA is on.</param>
+/// <param name="Sharpness">How much the upscale is sharpened, 0 to 1, while TAA is on; null for the Render Scale's own rule.</param>
 /// <param name="Msaa">Samples per pixel.</param>
 /// <param name="ParallaxSteps">Parallax occlusion mapping's most steps.</param>
 /// <param name="DetailBias">How much sooner meshes switch to coarser Detail Levels.</param>
@@ -84,7 +84,7 @@ public readonly record struct QualityLevel(
     OcclusionQuality Occlusion,
     bool TemporalAa,
     float RenderScale,
-    float Sharpness,
+    float? Sharpness,
     Msaa Msaa,
     int ParallaxSteps,
     float DetailBias,
@@ -93,17 +93,18 @@ public readonly record struct QualityLevel(
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
-    /// The sharpness is the Render Scale's own (RenderingSettings.Sharpness): 0.5 from 67% down, 0.25 at 100%. Cascades
+    /// No Quality sets the sharpness: the Render Scale's own rule applies (RenderingSettings.Sharpness), 0.5 from 67% down
+    /// and 0.25 at 100%, so a Render Scale from the settings file sharpens as its scale asks. Cascades
     /// stay the Shadow Quality's: fewer than the budget's 2 at Low and 3 at Medium would move Level 3 casters into the
     /// cascades drawn every Frame, which costs more here (docs/plans/nature-results-baseline.md).
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, 0.25f, Msaa.Off, 0, 1f, 0.35, 400),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, 0.5f, Msaa.Off, 8, 1f, 0.6, 1_000),
-        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, 0.5f, Msaa.Off, 16, 0.5f, 0.8, 1_500),
-        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, 0.25f, Msaa.X4, 32, -0.5f, 1, 3_000),
-        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, 0.5f, Msaa.Off, 32, 0f, 1, 2_000),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000),
+        GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500),
+        GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000),
+        _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000),
     };
 
     /// <summary>The settings of <paramref name="graphics"/>'s Quality, with its density, TAA, Render Scale and sharpness if it sets them.</summary>

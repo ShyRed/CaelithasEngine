@@ -17,7 +17,7 @@ Status: running record · What N4a of the [nature foundation](nature-foundation.
 
 ### High at 67%
 
-Times are ms, the median of three walks, p50 / p95. Content is equal: 10.8M (5090) and 10.1M (laptop) triangles at p50, 232,000 visible instances.
+Times are ms, the median of three walks per pass, p50 / p95; factors are from the unrounded medians. Content is close: 10.8M (5090) and 10.1M (laptop) triangles at p50, 232,000 visible instances on both.
 
 | Group | RTX 5090 | Laptop RTX 3070 | Factor p50 / p95 | Tripwire (5090) |
 | --- | --- | --- | --- | --- |
@@ -29,15 +29,16 @@ Times are ms, the median of three walks, p50 / p95. Content is equal: 10.8M (509
 | early draw group (with `cull`) | – / 0.28 | – / 1.21 | 4.3 at p95 | 0.20 p95: **over** |
 | solid shading | 0.17 / 0.20 | 1.00 / 1.62 | 6.0 / 8.2 | 0.20 p95: at it |
 | GTAO | 0.018 | 0.087 | 4.8 | 0.03 p50 |
-| TAA (`taa` + `taa sharpen`) | 0.092 | 0.532 | 5.8 | 0.20 p50 |
+| TAA group (`taa` and `taa sharpen`; `upscaler inputs`, `post clear` and `scene copy` near 0) | 0.092 | 0.532 | 5.8 | 0.20 p50 |
 | sky (`atmosphere`, `sky`, `sky objects`) | 0.098 | 0.240 | 2.4 | 0.12 p50 |
 | post | 0.071 | 0.337 | 4.7 | 0.10 p50 |
 
-- **Against M3's close:** the 5090's Frame fell from 4.15 / 5.52 ms at 100% ([nature-calibration.md](../research/nature-calibration.md)) to 2.57 / 3.76 at 67%, and the laptop's from 21.72 / 29.22 to 12.24 / 19.72: 44% off its p50 and 33% off its p95.
+- **Against M3's close:** the 5090's Frame fell from 4.15 / 5.52 ms at 100% ([nature-calibration.md](../research/nature-calibration.md)) to 2.57 / 3.76 at 67%, and the laptop's from 21.72 / 29.22 to 12.24 / 19.72: 38% and 32% off the 5090's p50 and p95, 44% and 33% off the laptop's.
 - **Against the World share (11.5 ms on the laptop):** the p50 is 6% over, the p95 71% over. Shadows are most of the tail: 12.1 ms of the laptop's 19.7 ms p95, 2.7 times their p50, from the far cascades' redraws. N9a's Caster Levels and shadow cache are the lever.
 - **Factors:** 4.8 at p50 and 5.2 at p95 on the whole Frame, as N0b's 5.2 and 5.3; shadows 6.7 at p95, as N0b's 6.8. So N0b's 2.2 ms (11.5 ÷ 5.3) and the plan's 2.3 ms differ by less than the 5090's run-to-run spread (below).
 - **The 5090's spread:** its three walks' p50 are 3.06 (cold), 2.57 and 2.15 ms. It ran 3,600 Frames a walk, 60 a second: the desktop's driver caps the Frame rate at 60, so the 5090 idles about 85% of each Frame at High and its clocks move. Uncapped presents do not lift it (an `ImmediateKHR` smoke walk still ran at 16.7 ms), and no session changes driver settings; the maintainer keeps the cap. The laptop, GPU-bound at about 80 fps, spread 12.18 to 12.31. So a tripwire on the 5090 flags only changes over about 20%, and the laptop is the precise check.
 - **Earlier 5090 baselines** (M3's, N0b's, N1a's, N2c's) ran under the same 60 Hz pacing, so their absolute numbers may read high; comparisons within one set of runs stand.
+- **Flags at the baseline:** at High the GPU Frame, shadows, foliage and early draw are over their tripwires, and every Quality's Frame is over its own: the tripwires are the phase's targets, so until its levers land a flag is read against these numbers, not as a regression by itself. They hold only for a Quality as the table sets it (no override, Photoreal, TAA's own upscale).
 - **p50 or p95:** `taa`'s p95 spiked to 0.42 ms in the cold run against its 0.08 p50, as N2c saw; the full-screen groups stay on p50. `shadows`' p95 is 2.3 to 2.7 times its p50 on both GPUs in every run: real redraws, so p95.
 
 ### Medium and Low on the 5090 and the laptop
@@ -51,7 +52,7 @@ One warm walk each at 1080p output (the laptop's Low also at 720p). ms p50 / p95
 | Low at 720p output | – | 3.60 / 4.30 | | |
 
 - **Medium's tail is shadows too:** 10.1 ms p95 on the laptop, as Medium keeps four 2048² cascades.
-- **Low on the laptop** is close to its World share: 4.9 ms p50, 5.8 p95, against N0b's estimate of 7.0 / 8.2 for M3's Low at 50%. Its shadows (three 1024² cascades) cost 0.79 / 1.81 ms. Its Frame interval ran 10 to 20% above its GPU time, at the same Frame count at 720p and 1080p: at Low the laptop is no longer GPU-bound.
+- **Low on the laptop** is close to its World share: 4.9 ms p50, 5.8 p95, against N0b's estimate of 7.0 / 8.2 for M3's Low at 50%. Its shadows (three 1024² cascades) cost 0.79 / 1.81 ms, by chance the 5090's at High. Its Frame interval ran 10 to 20% above its GPU time, at the same Frame count at 720p and 1080p: at Low the laptop is no longer GPU-bound.
 - **Low on the 5090** idles about 93% of each 60 Hz Frame. Its p95, three times its p50, is the clocks ramping, not work; its p50 of 1.10 ms is near the 1.0 ms tripwire.
 
 ### Cascades: why the budget's counts were not taken
@@ -78,7 +79,7 @@ Low as the table sets it (50%, three 1024² cascades, grass to 40 m, no GTAO, 60
 | --- | --- | --- |
 | **GPU Frame** | **63.6** (15.7 fps) | **96.4** (10.4 fps) |
 | `shadows` | 12.7 | 45.3 |
-| early draw (`EarlyDraw`) | 12.2 | 12.4 |
+| early draw part (`EarlyDraw`) | 12.2 | 12.4 |
 | foliage (draw 9.5, shading 7.9, cull 0.8) | 18.3 | 21.6 |
 | solid shading | 9.9 | 11.3 |
 | TAA (`taa` 4.4, `taa sharpen` 0.8) | 5.2 | |
@@ -96,7 +97,7 @@ Low as the table sets it (50%, three 1024² cascades, grass to 40 m, no GTAO, 60
 
 [A] For the maintainer, who fixes it:
 
-1. **Recommended: Low's target is the 3060 class's,** its World share of **5 ms p95 at 1080p output and 50%**, measured on the laptop: 5.81 ms today, 16% over, with shadows 1.81 of it. The 5090 tripwire stays 1.0 ms. The **iGPU gets a floor**, not the budget: **20 fps (50 ms p95) at 720p output**, 1.9 times under today's 96 ms, from N9a's shadow cache (the tail) and a Low-only cut in triangles, recorded at N11 with the caveats above.
+1. **Recommended: Low's target is the 3060 class's,** its World share of **5 ms p95 at 1080p output and 50%**, measured on the laptop: 5.81 ms today, 16% over, with shadows 1.81 of it. The 5090 tripwire stays 1.0 ms. The **iGPU gets a floor**, not the budget: **20 fps (50 ms p95) at 720p output**, 1.9 times under today's 96 ms is 1.9 times that floor; from N9a's shadow cache (the tail) and a Low-only cut in triangles, recorded at N11 with the caveats above.
 2. Lower the iGPU's target to 15 fps (66.7 ms p95) at 720p: met at p50 today, not at p95.
 3. Keep 30 fps at 720p on the iGPU: a cut of about two thirds, which means a different Low (Minimal shadows, far less density and reach), not the budget's look.
 

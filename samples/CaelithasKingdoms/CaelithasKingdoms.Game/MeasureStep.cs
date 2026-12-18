@@ -10,7 +10,8 @@ namespace CaelithasKingdoms.Game;
 // --measure 60:out/walk.json: records every Frame for 60 s of real time, then writes percentiles of the GPU Frame, each
 // graph pass and the first View's parts, the main thread's time a Frame less its wait at the swapchain, and the draw
 // counts, with what the forest held, and each pass group against its tripwire (Tripwire). It presents uncapped
-// meanwhile (RenderingSettings.VSync off, restored after), so the GPU never idles for the display.
+// meanwhile (Swapchain.VSync off, never saved), so the GPU does not idle for the display, unless a driver caps the
+// Frame rate.
 // --measure 0:out/start.json records from now until the forest has settled and the terrain is quiet: the forest Assets'
 // time, the terrain's start-up and the Frames slower than 60 fps meanwhile, under the game's own vsync. Put right after
 // Play, it measures start-up. M3's exit criterion and the nature foundation's baseline are measured with it
@@ -60,7 +61,6 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _slowMs = new double[SlowKept];
     private readonly double[] _slowCpu = new double[SlowKept];
     private double _worst;
-    private bool _vsyncBefore = true;
     private VkPresentModeKHR _presentMode;
     private int _quiet;
     private double _terrainQuietAt = -1;
@@ -69,6 +69,7 @@ internal sealed class MeasureStep : IScriptedStep
     private int _mostIntegrated;
     private long _integrated;
     private int _framesIntegrating;
+    private long _framesSeen;
 
     public MeasureStep(GameContext game, DawnScene scene, string value)
     {
@@ -81,6 +82,17 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         _path = value[(colon + 1)..];
+        foreach (var tripwire in Tripwire.All)
+        {
+            foreach (var name in tripwire.Passes)
+            {
+                if (Array.IndexOf(Passes, name) < 0)
+                {
+                    throw new InvalidOperationException($"Tripwire '{tripwire.Name}' names the pass '{name}', which --measure does not record.");
+                }
+            }
+        }
+
         for (var i = 0; i < _passes.Length; i++)
         {
             _passes[i] = new double[Capacity];
@@ -105,23 +117,23 @@ internal sealed class MeasureStep : IScriptedStep
         if (_started == 0)
         {
             renderer.Timings.MeasureViewParts = true;
-
-            // A timed measurement presents uncapped, so a fast GPU never idles for the display and its clocks hold;
-            // start-up keeps the game's vsync, as its Frame rate paces the streaming it measures.
-            _vsyncBefore = renderer.Settings.VSync;
-            if (_seconds > 0 && _vsyncBefore)
-            {
-                renderer.Settings = renderer.Settings with { VSync = false };
-            }
-
             _started = now;
             _last = now;
             return StepStatus.Running;
         }
 
+        // A timed measurement presents uncapped on the swapchain alone, never in the settings the game saves, so a run
+        // that ends inside the window leaves the player's VSync as it was. Setting it again is free, and holds against
+        // a settings change meanwhile. Start-up keeps the game's vsync, as its Frame rate paces what it measures.
+        if (_seconds > 0)
+        {
+            renderer.MainSwapchain.VSync = false;
+        }
+
         // The last Frame: its main-thread time is the time between two of these calls less its wait to begin.
         var interval = time.GetElapsedTime(_last, now).TotalMilliseconds;
         _last = now;
+        _framesSeen++;
         if (_frames < Capacity)
         {
             var f = _frames++;
@@ -179,10 +191,7 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         renderer.Timings.MeasureViewParts = false;
-        if (renderer.Settings.VSync != _vsyncBefore)
-        {
-            renderer.Settings = renderer.Settings with { VSync = _vsyncBefore };
-        }
+        renderer.MainSwapchain.VSync = renderer.Settings.VSync;
 
         try
         {
@@ -256,6 +265,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteString("presentMode"u8, _presentMode.ToString());
         json.WriteNumber("seconds"u8, elapsed);
         json.WriteNumber("frames"u8, _frames);
+        json.WriteNumber("framesNotKept"u8, Math.Max(0, _framesSeen - _frames));
         json.WriteNumber("framesSlowerThan60Fps"u8, _slow);
         json.WriteNumber("worstFrameMs"u8, _worst);
         if (forest is not null)
@@ -289,8 +299,13 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         json.WriteEndObject();
-        WriteTripwires(json, graphics.Quality, renderer.Gpu.Info.Name, renderer.MainSwapchain.Extent.X, renderer.MainSwapchain.Extent.Y, from, span);
+        // The tripwires hold for a Quality as the table sets it: no override, Photoreal and TAA's own upscale.
+        var asSet = graphics is { Density: null, TemporalAa: null, RenderScale: null, Sharpness: null, Shading: Shading.Photoreal }
+            && renderer.Settings.Upscaler.Length == 0;
+        var extent = renderer.MainSwapchain.Extent;
+        WriteTripwires(json, graphics.Quality, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
         json.WriteStartObject("terrain"u8);
+        json.WriteBoolean("gaveUp"u8, _seconds == 0 && elapsed >= GiveUpSeconds);
         json.WriteNumber("secondsToFirstDrawn"u8, _terrainDrawnAt);
         json.WriteNumber("secondsToComplete"u8, _terrainQuietAt);
         json.WriteNumber("mostChunksInFlight"u8, _mostInFlight);
@@ -320,10 +335,11 @@ internal sealed class MeasureStep : IScriptedStep
     }
 
     // Each pass group's p50 or p95 against its tripwire at the run's Quality, and the groups over theirs. The flags hold
-    // only on the GPU and output the tripwires were set on; elsewhere the numbers are written and nothing is flagged.
-    private void WriteTripwires(Utf8JsonWriter json, GraphicsQuality quality, string gpu, int width, int height, int from, int span)
+    // only for a Quality as the table sets it, on the GPU and output the tripwires were set on; elsewhere the numbers
+    // are written and nothing is flagged.
+    private void WriteTripwires(Utf8JsonWriter json, GraphicsQuality quality, bool applies, int from, int span)
     {
-        var apply = Tripwire.Apply(gpu, width, height) && Tripwire.FrameMs(quality) > 0;
+        var apply = applies && Tripwire.FrameMs(quality) > 0;
         var sums = new double[span];
         var over = new List<string>();
         json.WriteBoolean("tripwiresApply"u8, apply);

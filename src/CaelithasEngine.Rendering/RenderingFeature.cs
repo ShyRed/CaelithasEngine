@@ -20,7 +20,8 @@ public sealed record RenderingSettings
     /// <summary>
     /// Whether presents wait for the display's vertical blank, which caps the Frame rate at its refresh rate. True by
     /// default. False presents uncapped (immediate, else mailbox), as measuring runs do, so the GPU does not idle between
-    /// Frames and change its clocks; it may tear. Changing it recreates the swapchain before the next Frame.
+    /// Frames and change its clocks, unless a driver setting caps the Frame rate anyway; it may tear. Changing it
+    /// recreates the swapchain before the next Frame.
     /// </summary>
     public bool VSync { get; init; } = true;
 
