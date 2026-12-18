@@ -8,6 +8,7 @@ namespace CaelithasEngine.Rendering.Post;
 // then the bloom and local exposure read it (docs/design/hdr-output.md, "Post passes").
 internal static class PostPhases
 {
+    public const RenderPhase UpscalerInputs = (RenderPhase)1930;
     public const RenderPhase TemporalAaClear = (RenderPhase)1940;
     public const RenderPhase TemporalAa = (RenderPhase)1950;
     public const RenderPhase TemporalAaSharpen = (RenderPhase)1960;

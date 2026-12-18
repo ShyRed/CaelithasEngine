@@ -298,8 +298,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
         table.vkDestroyShaderModule.Invoke(handle, _sharpenModule, null);
     }
 
-    // The resolve of every View: their dispatches (views) in the seam's terms, and what only TAA's resolve reads of them,
-    // their projections and turns (ViewPass.TemporalViews), by the same index.
+    // The resolve of its Views: their dispatches (views) in the seam's terms, and what only TAA's resolve reads of them,
+    // their projections and turns (ViewPass.TemporalViews), by each dispatch's View index. A View a plug-in upscaled this
+    // Frame is neither resolved nor sharpened, and restarts when it comes back.
     [HotPath]
     public void Record(in PassContext pass, in UpscalerTargets targets, ReadOnlySpan<UpscalerView> views)
     {
@@ -334,11 +335,17 @@ internal sealed unsafe class TemporalAa : IUpscaler
             Barrier(commands);
         }
 
-        if (_areas.Length < views.Length)
+        if (_areas.Length < temporal.Length)
         {
-            Array.Resize(ref _areas, Math.Max(views.Length, 4));
+            Array.Resize(ref _areas, Math.Max(temporal.Length, 4));
             Array.Resize(ref _inputs, _areas.Length);
             Array.Resize(ref _sharpness, _areas.Length);
+        }
+
+        // Every View this resolve does not take this Frame: no sharpening, and a restart when it comes back.
+        for (var v = 0; v < _areas.Length; v++)
+        {
+            _sharpness[v] = -1f;
         }
 
         var exposure = views.Length > 0 ? views[0].PreExposure : 1f;
@@ -347,9 +354,10 @@ internal sealed unsafe class TemporalAa : IUpscaler
         var set = _sets[parity];
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _pipeline);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        for (var v = 0; v < views.Length; v++)
+        for (var i = 0; i < views.Length; i++)
         {
-            ref readonly var dispatch = ref views[v];
+            ref readonly var dispatch = ref views[i];
+            var v = dispatch.View;
             ref readonly var view = ref temporal[v];
             var (offset, size) = (dispatch.OutputOffset, dispatch.OutputSize);
             var area = new int4(offset.X, offset.Y, size.X, size.Y);
@@ -370,7 +378,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
                 Turn1 = view.Turn1,
                 Turn2 = view.Turn2,
             };
-            if (v > 0)
+            if (i > 0)
             {
                 // A later View may overlap an earlier one, such as an inset: its writes follow the earlier one's.
                 Barrier(commands);
@@ -380,11 +388,14 @@ internal sealed unsafe class TemporalAa : IUpscaler
             table.vkCmdDispatch.Invoke(commands, (size.X + 7) / 8, (size.Y + 7) / 8, 1);
         }
 
-        for (var v = views.Length; v < _areas.Length; v++)
+        for (var v = 0; v < _areas.Length; v++)
         {
-            _areas[v] = default;
-            _inputs[v] = default;
-            _sharpness[v] = 0;
+            if (_sharpness[v] < 0f)
+            {
+                _areas[v] = default;
+                _inputs[v] = default;
+                _sharpness[v] = 0;
+            }
         }
 
         _parity = parity;

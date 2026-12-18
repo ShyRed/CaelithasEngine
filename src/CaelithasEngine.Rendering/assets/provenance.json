@@ -331,6 +331,15 @@
       "licence": "MIT",
       "notes": "Written from the published methods of Karis (SIGGRAPH 2014), Salvi (GDC 2016) and Pedersen (GDC 2016); no code copied.",
       "modified": false
+    },
+    {
+      "path": "engine/shaders/upscaler-inputs.slang",
+      "kind": "shader",
+      "title": "A plug-in upscaler's inputs: the sky's motion and the reactive mask",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Reprojects the sky as taa.slang does; the reactive mask follows the contract of AMD's FSR 3.1 documentation. No code copied.",
+      "modified": false
     }
   ]
 }

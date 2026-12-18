@@ -115,4 +115,7 @@ public enum DeviceFeatures : long
 
     /// <summary><c>depthClamp</c> (Vulkan 1.0): shadow casters between the sun and a cascade's near plane clamped onto it, not clipped. Optional: without it, they are clipped.</summary>
     DepthClamp = 1L << 38,
+
+    /// <summary><c>separateDepthStencilLayouts</c> (Vulkan 1.2): barriers on a depth-stencil target's depth alone, as FSR 3.1's records. Optional: without it, an upscaler plug-in that needs it is unavailable.</summary>
+    SeparateDepthStencilLayouts = 1L << 39,
 }

@@ -123,6 +123,7 @@ internal static unsafe class DeviceQuery
         Set(ref result, DeviceFeatures.ShaderInt64, all.Features.ShaderInt64);
         Set(ref result, DeviceFeatures.FillModeNonSolid, all.Features.FillModeNonSolid);
         Set(ref result, DeviceFeatures.DepthClamp, all.Features.DepthClamp);
+        Set(ref result, DeviceFeatures.SeparateDepthStencilLayouts, v12.SeparateDepthStencilLayouts);
         Set(ref result, DeviceFeatures.Multiview, v11.Multiview);
         Set(ref result, DeviceFeatures.MemoryBudget, physical.SupportsExtension("VK_EXT_memory_budget"u8));
         Set(ref result, DeviceFeatures.Swapchain, physical.SupportsExtension("VK_KHR_swapchain"u8));

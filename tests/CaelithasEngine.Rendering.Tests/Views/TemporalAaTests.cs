@@ -145,7 +145,8 @@ public sealed class TemporalAaTests : IDisposable
     }
 
     // At a Render Scale of 50%, every target before the resolve is half the output's size and the Post Target the output's.
-    // The upscaler seam hands its upscaler each View's dispatch in FSR's terms. From a cut, the still tree upscaled over
+    // The upscaler seam hands a plug-in picked by name each View's dispatch in FSR's terms, and one that cannot bind leaves
+    // TAA's resolve upscaling with one warning. From a cut, the still tree upscaled over
     // its 32 jitter phases converges on the supersampled reference drawn at 100%: under two thirds of one 50% Frame's
     // mean error and under 0.025 (0.018 on the RTX 5090; a jitter the wrong way round measured 0.036). Sharpening is off
     // for that comparison. Then at 67%, sharpened, the converged tree matches its golden, and a Frame allocates nothing.
@@ -202,10 +203,20 @@ public sealed class TemporalAaTests : IDisposable
         Assert.Equal([half, half, half, half, half, Size], sizes.Sizes);
 
         var seam = new RecordingUpscaler();
-        upscaling.Upscaler = seam;
+        renderer.AddUpscaler("recording", _ => seam);
+        renderer.Settings = renderer.Settings with { Upscaler = "recording" };
         host.Client.RunFrame();
-        upscaling.Upscaler = renderer.TemporalAaResolve!;
+        renderer.Settings = renderer.Settings with { Upscaler = "" };
         var dispatch = Assert.Single(seam.Views);
+
+        // A plug-in that cannot bind, as FSR on lavapipe: one warning, and TAA's resolve upscales that Frame and on.
+        renderer.AddUpscaler("unbindable", _ => new RecordingUpscaler { BindFails = true });
+        renderer.Settings = renderer.Settings with { Upscaler = "unbindable" };
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        Assert.Same(renderer.TemporalAaResolve, upscaling.Upscaler);
+        Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.StartsWith("Upscaler 'unbindable' is unavailable", StringComparison.Ordinal));
+        renderer.Settings = renderer.Settings with { Upscaler = "" };
         Assert.Equal((half, Size, new float2(half.X, half.Y)), (dispatch.RenderSize, dispatch.OutputSize, dispatch.MotionScale));
 
         views.HeldJitter = 0;
@@ -308,15 +319,22 @@ public sealed class TemporalAaTests : IDisposable
         return path;
     }
 
-    // A fake upscaler at the seam: keeps the dispatches of the Frame it recorded and draws nothing.
+    // A fake upscaler at the seam: keeps the dispatches of the Frame it recorded and draws nothing, or fails to bind.
     private sealed class RecordingUpscaler : IUpscaler
     {
         public UpscalerView[] Views { get; private set; } = [];
+
+        // Whether Bind throws, as a plug-in on a device it cannot run on.
+        public bool BindFails { get; init; }
 
         public float MipBiasOffset => -1f;
 
         public void Bind(GraphImages images, in UpscalerTargets targets)
         {
+            if (BindFails)
+            {
+                throw new InvalidOperationException("this device cannot run it");
+            }
         }
 
         public void Release()
