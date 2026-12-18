@@ -22,7 +22,7 @@ Sources: FSR 2's `ffx_fsr2.h` (https://github.com/GPUOpen-Effects/FidelityFX-FSR
 - [V] Filament's TAA (https://github.com/google/filament, `taa.mat`) does the same: 3 × 3 texels, Lanczos-2 offsets times the upscale ratio, `confidence = Σw` multiplying the blend factor, and a trig-free Lanczos-2 polynomial.
 - [V] Call of Duty's upsampler (Jimenez, https://www.activision.com/cdn/research/Dynamic_Temporal_Antialiasing_and_Upsampling_in_Call_of_Duty_v4.pdf) is SMAA T2x with a virtual 2× image, for exact 2×; not a template for 1.5×.
 - [M] Unreal's TAAU weights a 3 × 3 by a Gaussian-like kernel and scales the current weight by the sum.
-- [calc] At 67% a render pixel is 1.5 output pixels, so each output pixel's box holds `1 / 1.5² = 0.44` samples a Frame. Over FSR's 18 phases that is about 8, as 100% gets from 8 phases.
+- [calc] At 67% a render pixel is 1.5 output pixels, so each output pixel's box holds `1 / 1.5² = 0.44` samples a Frame. Over FSR's 18 phases that is about 8, as 100% gets from 8 phases. [V] DLSS's table gives 24 at 1.724×.
 - [A] At a non-integer ratio each output pixel sees a different, unstratified subset of the phases, so its converged estimate differs from the 100% one by a fixed pattern that more Frames do not remove. Measured below: the still error at 67% stays put from 48 to 96 Frames.
 
 ## 3. Softness in motion
@@ -35,7 +35,7 @@ Sources: FSR 2's `ffx_fsr2.h` (https://github.com/GPUOpen-Effects/FidelityFX-FSR
 ## 4. What N2c builds
 
 - [A] **Render Scale:** `RenderingSettings.RenderScale`, 1 by default, clamped to 0.5 to 1, while TAA is on. The Scene Target, depth and the thin G-buffer are `TargetSize.Scaled`; GTAO, the Hi-Z pyramid and the canopy follow them. A new **Post Target** at the output's size is what TAA resolves into and what exposure, Glare, bloom, local exposure and the final pass read. Without TAA a copy fills it.
-- [A] **Jitter:** FSR's `ceil(8 r²)` phases for the ratio of widths: 8, 18 and 32 at 100, 67 and 50%. The cut-out and fade offsets keep their period of 8.
+- [A] **Jitter:** at least FSR's `ceil(8 r²)` phases for the ratio of widths, rounded up to whole periods of the cut-out and fade offsets' 8: 8, 24 and 32 at 100, 67 and 50%. With 18, two offsets would come three times a cycle and the rest twice. The measurements below ran with 18.
 - [A] **Reconstruction:** at 100% the pixel's own texel alone, at a weight of 1, bit-identical to N2a. While upscaling, the 3 × 3 render texels around the nearest sample, each weighted by its distance from the pixel's centre in output pixels: 1 inside the pixel's box (Chebyshev 0.5), falling to 0 at 0.75. The Frame counts as the weight sum, up to one sample, as in FSR 2 and Filament. The box with a shoulder was kept over Lanczos: it converges to the box filter that 100% converges to, and needs no negative lobes before clipping.
 - [A] **Mip bias:** texture gradients scaled by `render / output`, a bias of `log2(render / output)` as XeSS; the upscaler adds its own offset (FSR −1).
 - [A] **Motion:** a pixel moving a pixel a Frame averages at most 8 samples, against 16 when still.

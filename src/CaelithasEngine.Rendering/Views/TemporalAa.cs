@@ -173,12 +173,13 @@ internal sealed unsafe class TemporalAa : IUpscaler
         return new int2(Math.Max(1, (int)MathF.Round(output.X * s)), Math.Max(1, (int)MathF.Round(output.Y * s)));
     }
 
-    // How many jitter phases a View cycles through when drawn at render for an output: FSR's ceil(8 r^2) for the ratio
-    // r of the widths, so each output pixel sees about eight samples a cycle; 8 at 100%, 18 at 67%, 32 at 50%.
+    // How many jitter phases a View cycles through when drawn at render for an output: at least FSR's ceil(8 r^2) for
+    // the ratio r of the widths, so each output pixel sees about eight samples a cycle, rounded up to whole periods of
+    // the cut-out and fade offsets (Phases), so each offset comes as often; 8 at 100%, 24 at 67%, 32 at 50%.
     public static int PhasesAt(int2 render, int2 output)
     {
         var ratio = output.X / (double)Math.Max(render.X, 1);
-        return Math.Clamp((int)Math.Ceiling((Phases * ratio * ratio) - 1e-9), Phases, MostPhases);
+        return Math.Clamp(Phases * (int)Math.Ceiling((ratio * ratio) - 1e-9), Phases, MostPhases);
     }
 
     // The factor on every texture's gradients when drawn at render for an output: 2^mip bias with a bias of

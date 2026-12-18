@@ -43,7 +43,7 @@ public enum ResourceAccess
     /// <summary>Copies from it.</summary>
     TransferSource,
 
-    /// <summary>Copies into all of it, ignoring what was there.</summary>
+    /// <summary>Copies into or clears all of it, ignoring what was there.</summary>
     TransferDestination,
 
     /// <summary>Tests and writes it as the depth attachment, clearing it first (load op clear or don't care).</summary>
@@ -65,13 +65,13 @@ public enum TargetSize
     /// <summary>A quarter of the output's width and height, rounded up.</summary>
     Quarter,
 
-    /// <summary>The output's size times the Render Scale, rounded: what the Views draw at before TAA upscales them to the output.</summary>
-    /// <remarks>The same as <see cref="Full"/> at a Render Scale of 100% and whenever TAA is off (<see cref="RenderingSettings.RenderScale"/>).</remarks>
-    Scaled,
-
     /// <summary>A fixed extent that does not follow the output, such as a lookup table; a depth above 1 makes a 3D image.</summary>
     /// <remarks>Declared with <see cref="RenderGraph.CreateTarget(string, VkFormat, Brutal.Numerics.int3)"/>.</remarks>
     Fixed,
+
+    /// <summary>The output's size times the Render Scale, rounded: what the Views draw at before TAA upscales them to the output.</summary>
+    /// <remarks>The same as <see cref="Full"/> at a Render Scale of 100% and whenever TAA is off (<see cref="RenderingSettings.RenderScale"/>).</remarks>
+    Scaled,
 }
 
 /// <summary>An image the graph uses but does not own, such as the swapchain image: its state on entry and on exit.</summary>

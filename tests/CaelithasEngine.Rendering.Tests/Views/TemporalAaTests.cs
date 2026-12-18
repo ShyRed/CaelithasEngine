@@ -32,8 +32,8 @@ public sealed class TemporalAaTests : IDisposable
     // through untouched, averaged per pixel with Karis's 1 / (1 + luma) weights, the supersampling TAA approximates.
     // Then from a cut, eight Frames of the still tree converge on it: their mean error is under a third of one Frame's
     // and under 1/100 of the [0, 1) range TAA blends in. A cut then restarts the history: the next Frame is exactly
-    // its phase rendered alone. The converged tree matches its goldens, Photoreal and Anime, MSAA asked for but off, and
-    // a Frame under TAA allocates nothing.
+    // its phase rendered alone. Sharpening is off until then. The converged tree, sharpened, matches its goldens,
+    // Photoreal and Anime, MSAA asked for but off, and a Frame under TAA allocates nothing.
     [Fact]
     public void A_still_tree_converges_to_its_supersampled_reference_a_cut_restarts_its_history_and_it_matches_its_goldens()
     {
@@ -58,6 +58,8 @@ public sealed class TemporalAaTests : IDisposable
             .KeepAlive();
         host.Client.RunFrame();
         Assert.Equal(1, views.Samples);
+        var upscaling = renderer.Upscaling!;
+        upscaling.Sharpness = 0;
 
         float3[] Read()
         {
@@ -120,6 +122,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(turnedResolved < turnedSingle * 1.5, $"Turning, TAA's mean error {turnedResolved:F5} is not under 1.5 times one Frame's {turnedSingle:F5}.");
         camera.Orientation = facing;
 
+        upscaling.Sharpness = null;
         var photoreal = Converged(host, folder, view, "taa-foliage", TemporalAa.Phases);
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Converged(host, folder, view, "taa-foliage-anime", TemporalAa.Phases);
@@ -146,6 +149,8 @@ public sealed class TemporalAaTests : IDisposable
     // its 32 jitter phases converges on the supersampled reference drawn at 100%: under two thirds of one 50% Frame's
     // mean error and under 0.025 (0.018 on the RTX 5090; a jitter the wrong way round measured 0.036). Sharpening is off
     // for that comparison. Then at 67%, sharpened, the converged tree matches its golden, and a Frame allocates nothing.
+    // A View that leaves part of the output uncovered leaves it the scene's clear colour, not what the last Frames drew
+    // there. With TAA off, every target is the output's size again.
     [Fact]
     public void At_half_the_Render_Scale_the_Views_draw_at_half_size_and_TAA_upscales_the_tree_to_its_supersampled_reference()
     {
@@ -232,6 +237,23 @@ public sealed class TemporalAaTests : IDisposable
             },
             "the Impostor");
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        var corner = Read()[0];
+        Assert.True(corner.X > 0 || corner.Y > 0 || corner.Z > 0, $"The corner {corner} drew nothing before the inset.");
+        view.Area = new ViewArea(0.25f, 0.25f, 0.5f, 0.5f);
+        host.Client.RunFrame();
+        var inset = Read();
+        var clear = renderer.Upscaling!.ClearColor;
+        foreach (var i in (ReadOnlySpan<int>)[0, Size.X - 1, (Size.Y - 1) * Size.X, inset.Length - 1])
+        {
+            Assert.Equal(new float3(clear.X, clear.Y, clear.Z), inset[i]);
+        }
+
+        view.Area = ViewArea.Full;
+        renderer.Settings = renderer.Settings with { TemporalAa = false };
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        Assert.Equal([Size, Size, Size, Size, Size, Size], sizes.Sizes);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

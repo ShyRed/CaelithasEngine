@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Graph;
 
@@ -78,8 +79,10 @@ internal readonly record struct UpscalerView(
     }
 }
 
-// The "taa" pass's state: the upscaler in use and each View's dispatch, rebuilt each Frame into one array.
-internal sealed class Upscaling(ViewPass views, UpscalerTargets targets, TimeProvider time)
+// The "taa" pass's state: the upscaler in use and each View's dispatch, rebuilt each Frame into one array. And the
+// "post clear" pass's before it: where no View's area reaches, the output takes the scene's clear colour, as the copy
+// without TAA would leave it, so no upscaler leaves those pixels undefined.
+internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, TimeProvider time)
 {
     private UpscalerView[] _views = new UpscalerView[4];
     private long _last = -1;
@@ -92,10 +95,15 @@ internal sealed class Upscaling(ViewPass views, UpscalerTargets targets, TimePro
     // The Scene Target's exposure scale this Frame (Exposure.Scale); the renderer sets it before recording.
     public float PreExposure { get; set; } = 1f;
 
+    // The Scene Target's clear colour this Frame, which the output takes where no View draws; the renderer sets it.
+    public float4 ClearColor { get; set; }
+
     // How much the output is sharpened, or null (the default) for TemporalAa.SharpnessOf the Render Scale. Tests set it.
     public float? Sharpness { get; set; }
 
     public static void Record(in PassContext pass) => ((Upscaling)pass.State!).RecordInto(pass);
+
+    public static void RecordClear(in PassContext pass) => ((Upscaling)pass.State!).RecordClearInto(pass);
 
     [HotPath]
     private void RecordInto(in PassContext pass)
@@ -118,5 +126,46 @@ internal sealed class Upscaling(ViewPass views, UpscalerTargets targets, TimePro
         }
 
         Upscaler.Record(pass, targets, _views.AsSpan(0, temporal.Length));
+    }
+
+    // Clears the output, in TRANSFER_DST, unless the Views' areas of it tile it.
+    [HotPath]
+    private void RecordClearInto(in PassContext pass)
+    {
+        var output = pass.Images.Size(targets.Output);
+        if (Tiles(views.TemporalViews, output))
+        {
+            return;
+        }
+
+        var colour = new VkClearColorValue();
+        colour.Float32[0] = ClearColor.X;
+        colour.Float32[1] = ClearColor.Y;
+        colour.Float32[2] = ClearColor.Z;
+        colour.Float32[3] = ClearColor.W;
+        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 };
+        pass.Device!.PInvoke.vkCmdClearColorImage.Invoke(
+            pass.Commands, pass.Images.Image(targets.Output), VkImageLayout.TransferDstOptimal, &colour, 1, &range);
+    }
+
+    // Whether the Views' output areas cover the output exactly once: their areas add up to it and none overlap.
+    private static bool Tiles(ReadOnlySpan<TemporalView> views, int2 output)
+    {
+        var covered = 0L;
+        for (var v = 0; v < views.Length; v++)
+        {
+            var (aOffset, aSize) = views[v].Area.Pixels(output);
+            covered += (long)aSize.X * aSize.Y;
+            for (var w = 0; w < v; w++)
+            {
+                var (bOffset, bSize) = views[w].Area.Pixels(output);
+                if (aOffset.X < bOffset.X + bSize.X && bOffset.X < aOffset.X + aSize.X && aOffset.Y < bOffset.Y + bSize.Y && bOffset.Y < aOffset.Y + aSize.Y)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return covered == (long)output.X * output.Y;
     }
 }

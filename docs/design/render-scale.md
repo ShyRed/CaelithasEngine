@@ -12,7 +12,7 @@ The **Render Scale** is the share of the output's width and height the Views dra
 | Sizes | Each axis `round(output · scale)`, at least 1 px | 67% of 1920 × 1080 is 1286 × 724 |
 | Scaled targets | The Scene Target, depth, normals, materials and motion are `TargetSize.Scaled`; GTAO's half-size images and the Hi-Z pyramid follow the depth target | Every per-pixel pass before the resolve costs about the area ratio |
 | Post Target | A new output-size target: TAA resolves into it, or `scene copy` copies the Scene Target into it while TAA is off. Exposure, Glare, bloom, local exposure and the final pass read it | The Scene Target stays what the Scene passes draw into, whatever its size |
-| Jitter phases | FSR's `ceil(8 r²)` for the ratio of widths: 8, 18 and 32 at 100, 67 and 50% | About eight samples per output pixel a cycle at any scale |
+| Jitter phases | At least FSR's `ceil(8 r²)` for the ratio of widths, in whole periods of 8: 8, 24 and 32 at 100, 67 and 50% | About eight samples per output pixel a cycle; each cut-out and fade offset comes equally often (DLSS also takes 24 near 67%) |
 | Reconstruction | At 100%, the pixel's own texel at a weight of 1, as N2a. Upscaling, the 3 × 3 render samples around the nearest one, weighted 1 inside the pixel's box and down to 0 at 0.75 px, the Frame counting as their weight sum | FSR 2's and Filament's weight-driven blend; converges to the box filter 100% converges to |
 | Mip bias | Texture gradients times `render / output`, a bias of `log2(render / output)`, plus the upscaler's offset | The output's mips at any scale; FSR's −1 extra is FSR's to ask for |
 | Motion | A pixel moving a pixel a Frame or more averages at most 8 samples, 16 when still | Fewer resamplings of a moving history, after TSR's velocity clamp |
@@ -23,6 +23,7 @@ The **Render Scale** is the share of the output's width and height the Views dra
 
 Between the Scene passes and `exposure`:
 
+- **`post clear`** (`PostPhases.TemporalAaClear`): clears the Post Target to the scene's clear colour unless the Views' areas tile the output, so a View that leaves part of it uncovered, such as an inset alone, never shows an undefined pixel there. It records nothing when they tile.
 - **`taa`** (`PostPhases.TemporalAa`): `Upscaling.Record` turns each View's `TemporalView` into an `UpscalerView` and calls the upscaler. TAA's resolve reads the Scene Target, depth, motion and material targets at the Render Scale, and writes the Post Target and its history at the output's size.
 - **`taa sharpen`** (`PostPhases.TemporalAaSharpen`): RCAS over each View's area of the history the resolve wrote, into the Post Target, keeping its alpha. Its own pass, so N4a times it apart.
 - **`scene copy`**, in `taa`'s place while TAA is off: a plain copy, so every non-TAA golden is unchanged. It replaces N2a's `taa source` copy, which the resolve no longer needs: it reads the Scene Target and writes another image.
@@ -56,6 +57,9 @@ N2d decides these with the plug-in.
 - **Sharpening is a fixed rule,** not a player setting; N4a's Quality table can expose it.
 - **A Render Scale change** resizes the scaled targets and restarts TAA's history; the GPU idles once.
 - **GTAO's half-size texels** are still up to a pixel off at an odd View offset, as N1b left them: a full-screen View has none at any scale.
+- **RCAS at an inset's edge:** an earlier View's sharpening reads the history inside a later, overlapping View, a one-pixel ring.
+- **Swapping upscalers** binds and releases only the upscaler in use, and `taa sharpen` belongs to TAA's resolve; N2d owns both when it plugs FSR in.
+- **A resize Frame** prepares the Views and the Glare at the size before the resize, a Frame stale, as before N2c.
 
 ## Tests
 
@@ -65,3 +69,4 @@ N2d decides these with the plug-in.
 - A recording fake at the seam receives FSR-shaped dispatches.
 - The still tree upscaled from 50% converges on the 100% reference: 0.017 against one 50% Frame's 0.035 on the RTX 5090.
 - At 67% the tree matches the `taa-foliage-67` golden and a Frame allocates nothing.
+- An inset View leaves the rest of the Post Target the clear colour, not the last Frames' sky; with TAA off every target is the output's size again.

@@ -101,6 +101,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _sceneCopyPass;
     private GraphPass? _taaPass;
     private GraphPass? _sharpenPass;
+    private GraphPass? _postClearPass;
     private BloomPass? _bloom;
     private GraphPass? _bloomPass;
     private GlarePass? _glare;
@@ -1416,6 +1417,7 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_upscaling is not null)
         {
             _upscaling.PreExposure = (float)_content.Exposure.Scale;
+            _upscaling.ClearColor = SceneClear;
         }
 
         _output.Post = new PostFrame(
@@ -1555,9 +1557,10 @@ public sealed unsafe partial class Renderer : IDisposable
         {
             if (_taaPass is not null)
             {
+                Graph.Remove(_postClearPass!);
                 Graph.Remove(_taaPass);
                 Graph.Remove(_sharpenPass!);
-                _taaPass = _sharpenPass = null;
+                _postClearPass = _taaPass = _sharpenPass = null;
                 _upscaling!.Upscaler.Release();
             }
 
@@ -1575,6 +1578,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _taa ??= new TemporalAa(Gpu, _taaShader, _sharpenShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer);
         _upscaling ??= new Upscaling(_views!, new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, PostTarget), _content.Time) { Upscaler = _taa };
+        _postClearPass = Graph.AddPass("post clear", PostPhases.TemporalAaClear, Upscaling.RecordClear, _upscaling)
+            .Use(PostTarget, ResourceAccess.TransferDestination);
         _taaPass = Graph.AddPass("taa", PostPhases.TemporalAa, Upscaling.Record, _upscaling)
             .Use(SceneTarget, ResourceAccess.Sampled)
             .Use(DepthTarget, ResourceAccess.Sampled)

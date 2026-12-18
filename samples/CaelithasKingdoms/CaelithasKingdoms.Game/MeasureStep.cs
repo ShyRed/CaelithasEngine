@@ -24,7 +24,7 @@ internal sealed class MeasureStep : IScriptedStep
     private const int SlowKept = 64;
 
     // The graph passes reported by name, and the View's parts.
-    private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output"];
+    private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output"];
 
     private readonly GameContext _game;
     private readonly DawnScene _scene;

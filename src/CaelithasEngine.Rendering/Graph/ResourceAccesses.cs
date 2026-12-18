@@ -45,7 +45,7 @@ public static class ResourceAccesses
         ResourceAccess.TransferSource => new(
             VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit, VkImageLayout.TransferSrcOptimal, IsWrite: false, Discards: false, ReadsContent: true),
         ResourceAccess.TransferDestination => new(
-            VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, IsWrite: true, Discards: true, ReadsContent: false),
+            VkPipelineStageFlags2.CopyBit | VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, IsWrite: true, Discards: true, ReadsContent: false),
         ResourceAccess.DepthWrite => new(
             DepthTests, DepthAccess, VkImageLayout.DepthStencilAttachmentOptimal, IsWrite: true, Discards: true, ReadsContent: false),
         ResourceAccess.DepthTest => new(

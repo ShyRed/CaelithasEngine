@@ -9,13 +9,13 @@ public sealed class RenderScaleTests
 {
     private static readonly int2 Output = new(1920, 1080);
 
-    // A Render Scale, clamped to 50 to 100%, sizes the Views by rounding each axis; the jitter cycles FSR's ceil(8 r^2)
-    // phases, each in [-0.5, 0.5) pixels of the inputs and never (0, 0); the texture gradients shrink by the scale, a mip
-    // bias of log2(render / output); and a View's dispatch hands an upscaler its areas, its jitter, motion scaled to
-    // pixels of the inputs, the near plane and the vertical field of view.
+    // A Render Scale, clamped to 50 to 100%, sizes the Views by rounding each axis. The jitter cycles at least FSR's
+    // ceil(8 r^2) phases in whole periods of 8, each in [-0.5, 0.5) pixels of the inputs and never (0, 0). The texture
+    // gradients shrink by the scale, a mip bias of log2(render / output). A View's dispatch hands an upscaler its areas,
+    // its jitter, motion scaled to pixels of the inputs, the near plane and the vertical field of view.
     [Theory]
     [InlineData(1f, 1920, 1080, 8)]
-    [InlineData(0.67f, 1286, 724, 18)]
+    [InlineData(0.67f, 1286, 724, 24)]
     [InlineData(0.5f, 960, 540, 32)]
     [InlineData(0.25f, 960, 540, 32)]
     [InlineData(float.NaN, 1920, 1080, 8)]
