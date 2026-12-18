@@ -93,13 +93,16 @@ Low as the table sets it (50%, three 1024² cascades, grass to 40 m, no GTAO, 60
 - **Caveats:** two RDNA 2 compute units at 2.2 GHz sharing DDR5-5600 (89.6 GB/s) and the package's power with the CPU ([nature-calibration.md](../research/nature-calibration.md)); it presents to a window on the 5090's display, a cross-adapter copy; a display-class GPU below the GTX 1650 and RTX 3050 the budget's Low row names. Start-up there: terrain complete in 3.9 to 4.0 s warm.
 - **A hang:** two of the three runs did not end after their walk: the closing `--settle`, in the forest's interior, did not finish within 7 minutes at about 16 fps, and the runs were stopped after `walk.json` was written; the third ended normally. A follow-up.
 
-### Proposed Low target
+### Low's target
 
-[A] For the maintainer, who fixes it:
+**Fixed by the maintainer (2026-12-18): Low keeps the budget's 30 fps, 33.3 ms p95, on the AMD integrated GPU at 720p output.** There is no lower floor for the iGPU, and the 3060 class's 5 ms World share does not replace it. N4a proposed a 20 fps floor beside the class's 5 ms; the maintainer chose the plan's figure.
 
-1. **Recommended: Low's target is the 3060 class's,** its World share of **5 ms p95 at 1080p output and 50%**, measured on the laptop: 5.81 ms today, 16% over, with shadows 1.81 of it. The 5090 tripwire stays 1.0 ms. The **iGPU gets a floor**, not the budget: **20 fps (50 ms p95) at 720p output**, 1.9 times under today's 96 ms is 1.9 times that floor; from N9a's shadow cache (the tail) and a Low-only cut in triangles, recorded at N11 with the caveats above.
-2. Lower the iGPU's target to 15 fps (66.7 ms p95) at 720p: met at p50 today, not at p95.
-3. Keep 30 fps at 720p on the iGPU: a cut of about two thirds, which means a different Low (Minimal shadows, far less density and reach), not the budget's look.
+- **Where it stands:** 96.4 ms p95 today, 2.9 times over, so [risk 7](nature-foundation-risks.md) stays triggered: Low must become plainer.
+- **The levers** a plainer Low needs, from the iGPU's numbers (follow-up work, not N4a's; Low's content is unchanged here):
+  - **The shadow tail:** `shadows` 12.7 ms p50 and 45.3 ms p95, the far cascades' redraws. N9a's shadow cache takes the tail toward the p50.
+  - **Triangles:** 4.4M at p50, which the early draw (12.2 ms, depth only at 360p), the foliage (18.3 ms) and solid shading (9.9 ms) all pay for. The density (60%), the reach (1 km) and the Detail Level bias (1) cut them.
+  - **Cascades:** Low's three 1024² cascades with 1.6M shadow triangles at p50. Fewer cascades or Minimal's one need Impostor casters in an every-Frame cascade first (above), which N9a owns.
+- **Not a lever there:** the Render Scale and the output. At 360p the per-pixel passes are already small (TAA 5.2 ms, post 2.0, sky 1.2).
 
 **Tested:** `KingdomsTests` reads each Graphics Quality from the settings file and checks its row of the table, and that the file's Render Scale, sharpness and TAA win. `TemporalAaTests` sets sharpness through the settings, and the recording fake checks that it reaches a plug-in.
 
