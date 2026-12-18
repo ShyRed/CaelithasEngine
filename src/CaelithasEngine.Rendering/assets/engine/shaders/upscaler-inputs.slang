@@ -19,7 +19,7 @@
 };
 
 [[vk::binding(0, 0)]] Texture2D<float> depthTarget;      // reversed-Z, 0 where nothing drew
-[[vk::binding(1, 0)]] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer)
+[[vk::binding(1, 0)]] [format("rg8ui")] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer): R8G8_UINT
 [[vk::binding(2, 0)]] [format("rg16f")] RWTexture2D<float2> motionTarget; // the pre-pass's motion, unjittered
 [[vk::binding(3, 0)]] [format("r8")] RWTexture2D<float> reactiveTarget;
 

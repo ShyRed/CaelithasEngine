@@ -41,6 +41,7 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 - A Slang update that changes output under the same package version: bump the options version in `ShaderCompiler`.
 - A game that pins another `Ahwoo.BRUTAL.Slang.Native` than the engine package was built with keeps the engine's version in the key: run once with `--rebuild-cache`.
 - Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
+- Slang declares a sampled integer texture in its element type's 32-bit format (`Texture2D<uint2>` is `Rg32ui`). Loads through a view of another format are undefined, and validation only warns, so a texture with a narrower view declares its format, as `[format("rg8ui")]` on the thin G-buffer's material target.
 
 ## Tests and measurements
 
