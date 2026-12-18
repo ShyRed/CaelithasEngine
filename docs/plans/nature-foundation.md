@@ -25,7 +25,7 @@ A second pair holds the low end, on **an AMD integrated GPU (RDNA)**, a real mea
 
 ## Sessions
 
-One session is one slice and one pull request, run as M3 was: research first, an Opus review, merge on green CI, and the maintainer's approval for anything a player sees. How: [nature-foundation-sessions.md](nature-foundation-sessions.md). Briefs: [rendering core](nature-foundation-sessions-core.md), [determinism and leaves](nature-foundation-sessions-content.md), [grass](nature-foundation-sessions-grass.md), [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md). What each N builds: [nature-foundation-slices.md](nature-foundation-slices.md). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
+One session is one slice and one pull request, run as M3 was: research first, an Opus review, merge on green CI, and the maintainer's approval for anything a player sees. How: [nature-foundation-sessions.md](nature-foundation-sessions.md). Briefs: [rendering core](nature-foundation-sessions-core.md), [determinism, leaves and progressive content](nature-foundation-sessions-content.md), [grass](nature-foundation-sessions-grass.md), [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md). What each N builds: [nature-foundation-slices.md](nature-foundation-slices.md). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
 
 **GPU:** M measures on the desktop queue (the 5090 or the integrated GPU), and no two M sessions run there at once; L runs on the laptop queue (a laptop RTX 3070 (115 W)), which is independent; C takes the desktop GPU briefly for captures, between M runs; – needs none. Effort is in nominal working days.
 
@@ -63,6 +63,8 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
+| PC1 | One Generation pool and the throttle, merged with risk 12's terrain-streaming session ([design](../design/progressive-content.md)) | Core | 3–4 | N4a | L |
+| PC2 | The sample's forest arrives progressively: Ladders, Stand-ins, arrival fades; before the Worlds phase | Content | 3–4 | PC1, N5d | L |
 | N11 | The exit run | Exit | 2–3 | all | M, L |
 
 ## Lanes and the critical path
@@ -80,6 +82,7 @@ The local GPU is the bottleneck. After N4a every look slice that measures joins 
 3. **After N3a:** N3b, N5a, N5c, N6a and N7a together (all –). **After N1b and N1c:** N2a.
 4. **Then:** N3c, N5b and N7b as their parents merge; N2b, then N2c.
 5. **After N2c:** N4a, then N4b, N9c, N5d and N8b, then the GPU queue. N9c lands before N5d, so the new trees are judged in calibrated light. N7c follows N5d, N6d follows N6b.
+6. **Progressive content:** PC1 now that N4a has landed, on the laptop queue, as risk 12's session; PC2 after PC1 and N5d. Both land before the Worlds phase.
 
 The orchestrator runs at most four sessions at once (D2), only one of them M. Runs on the integrated GPU are M too: it shares the CPU, so no build, test or other heavy job runs beside them. The laptop queue runs beside the desktop's: N0b's and N4a's laptop runs, the HDR checks, and from N4a on, each look slice's laptop measurement, one at a time. The laptop has the Vulkan SDK and its validation layer since 2026-12-17.
 

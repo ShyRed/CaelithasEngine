@@ -18,6 +18,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/procedural.md](design/procedural.md) | Generators: building blocks, Scatter, terrain, sounds, creatures, execution |
 | [design/generator-contract.md](design/generator-contract.md) | The Generator contract, Recipes, Seeds, determinism, Golden Tests and Visual Output checks, the Preview tool and its Drift Bound |
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
+| [design/progressive-content.md](design/progressive-content.md) | Generated content arrives coarse first and nearest first, with Ladders, Stand-ins and Readiness, one Generation pool and a throttle |
+| [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/terrain.md](design/terrain.md) | Gradient noise and fBm, the terrain Surface, its bounds and Surface Chunks, Generation and Integration, the selection budget |

@@ -1,0 +1,102 @@
+# Progressive content
+
+Status: designed, not built · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
+
+The game keeps running while generated Assets build. Content appears coarse first and nearest first, and no feature waits until a whole set is built. This holds for every kind of generated content; the forest is the first one built. This builds on what exists: `GenerationScheduler` ([procedural.md](procedural.md#execution)), the Asset Cache, `GpuStreaming`'s budgets ([gpu-upload.md](gpu-upload.md)), the Fade Band ([gpu-culling.md](gpu-culling.md#fade-band)) and the Impostor fallback ([impostors.md](impostors.md)).
+
+## Why
+
+- The sample's forest draws nothing until every species' mesh exists (`ForestAssets.IsReady`). After N5d that took 10.3 s cold on a laptop RTX 3070 (115 W) machine ([nature-results-content.md](../plans/nature-results-content.md)). Settled took 41.3 s cold there, and in M3's cold run on the RTX 5090, 352 of 1,490 start-up Frames fell below 60 fps ([nature-results-baseline.md](../plans/nature-results-baseline.md#start-up), [m3-results-sample.md](../plans/m3-results-sample.md)).
+- **Meshes are not the cost.** A tree takes 30 to 36 ms, with 12 to 16 ms of it growth ([nature-results-trees.md](../plans/nature-results-trees.md)). A 1024² twig material takes 2.1 to 2.2 s with its encode ([nature-twig-generator.md](../research/nature-twig-generator.md#5-cost-and-start-up)). So materials and Impostor bakes gate the forest.
+- **Three pools compete.** The sample starts `ForestAssets`' Generation threads (half the cores, 2 to 8), the forest streamer's planner and builders (cores less 4, 2 to 12) and the terrain's 2. All are below normal, beside the Frame workers. On 16 logical cores that is 23 background threads [calc] (risk 12 in [nature-foundation-risks.md](../plans/nature-foundation-risks.md)).
+
+## Decisions
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Gate | No feature gates on a set. Each Asset is ready on its own, and a consumer draws or uses the coarsest thing that exists | Unreal and Unity draw placeholders while compiling, Godot an ubershader, and Nanite and streamers keep the coarsest level resident (research §2, §3) |
+| Coarse first | A **Ladder** is a short list of Recipes for one Asset, coarse to fine. A material's coarse rung is the same `MaterialRecipe` at `Size` 64 | `MaterialRecipe`'s pattern is the same at every size, so the rung is an ordinary Recipe with its own key. Purity and keys don't change |
+| Keys | A rung comes from the material's Recipe, never the tree's. The tree's Recipe keeps naming its 1024² materials, and the renderer binds the rungs | A tree Recipe nests its material Recipes. Changing them would change the mesh's key and regenerate an identical mesh |
+| Order | Strict priority of (rung, projected size): every coarse rung before any fine one, then nearest and largest on screen first | The texture Tail before the streamed levels, applied to generation. A coarse 64² rung costs about 1/256 of the fine one's texels [calc] |
+| Stand-in | An instance whose variant is missing draws a ready variant of the same layer and species. With none ready, it draws nothing. A swap applies in every pass at once, shadows included | Placements are Gameplay Output and exist without meshes. Substitution is visual only. Unreal readies a component's passes together (research §2) |
+| Arrival | A variant or material that arrives fades in over 0.25 s with the Fade Band's dither, starting from its arrival Frame. That is one word per mesh, not per instance | No pop, and no per-instance state. Unreal's dithered LOD fade is also 0.25 s (research §6) |
+| Impostors | Bake order by the variant's largest projected size, then its instance count. The last mesh level draws until the bake is ready, as today | Nothing made from a coarse rung or a Stand-in is cached: Unity warns of baked placeholders (research §2, [impostors.md](impostors.md#decisions)) |
+| Gameplay first | A thing's Gameplay Output is generated as its own stage, with its own key and `Version` only: Tree Skeleton and colliders, rock hull and mass. Visual stages read it | ADR 0029 lets Visual Output read Gameplay Output. A look change then never regenerates colliders, and physics can exist before the mesh |
+| Interaction | The Authority waits per Zone for the Gameplay Output in it, never the Frame. The client puts visuals in interaction reach first. A collider in reach with no visual draws its Stand-in or Level 3 at the coarse rung | Only exact outputs may block, and they are cheap. Unreal's editor plays once physics meshes near the player exist, and Minecraft ticks only full chunks (research §5) |
+| Pool | One Generation pool for Generators, Surface Chunks and Scatter Nodes, sized by the host's core split, with one priority scale | Ends the three-pool oversubscription. It was left open in [generation-scheduler.md](../research/generation-scheduler.md#still-open) |
+| Throttle | While the Authority is behind (catch-up Ticks pending), Generation threads start no new run. Running runs finish to their next stage edge | The `Generation` row in [threading.md](threading.md) promises it. Cancelling wastes the work done |
+| Idle boost | In menus and while the client is paused, the pool takes every core but the owners' | Unreal suggests more PSO threads while loading and fewer in play (research §6) |
+| Per-Frame caps | Unchanged: 1 to 2 ms of integration, 8 MiB and 2 ms of upload, one Impostor row, one new mesh a Frame | Already built. Progressive arrival spreads the same work over more Frames |
+| Ahead of time | Three layers: Packs carry generated entries for fixed Recipes, the menu warms the world's Recipes into the Asset Cache, and the rest generates on the fly behind Ladders | Steam processes Vulkan pipelines ahead, Unreal ships a DDC Pak (research §7). On-the-fly stays the base, because Recipes follow the world's Seed |
+
+## API sketch
+
+```csharp
+// Core: a Ladder is requested as one. Rungs integrate in order; a finer rung landing withdraws the coarser ones still queued.
+var bark = materials.RequestLadder([tree.Bark with { Size = 64 }, tree.Bark], priority, out LadderRequest request);
+materials.SetPriority(request, projectedSize);          // one priority, rung bands added by the scheduler
+
+// Rendering: layers start with empty variant slots; instances of an empty slot draw a sibling of their species.
+var layers = renderer.AddScatter(scatter, centre, variantCount: 18, species: speciesOfVariant);
+layers.SetVariant(index, mesh);                         // fades in over 0.25 s from this Frame
+layers.Wanted(sizes);                                   // per variant, the largest projected size this Frame: its priority
+
+material.SetTextures(fineMaps);                         // swaps from the coarse rung's maps, through the hot-reload path
+
+// Readiness (Core), for code and tests; the Frame never waits on it. Any content kind reports one.
+Readiness r = forest.Readiness;                         // None < Placed < Visible < Settled
+```
+
+**Readiness** is one scale for every content kind, reported per kind and region:
+
+- **Placed:** its Gameplay Output in reach exists, such as ground points, placements, skeletons, colliders or a Body Map.
+- **Visible:** everything placed shows itself or a Stand-in, at least at its coarse rung.
+- **Settled:** everything is at the rung and Detail Level its Views want, with Impostors baked.
+
+The sample's forest is one instance: its `Readiness` replaces today's `Forest.IsSettled`, which becomes Settled.
+
+## Every kind of generated content
+
+The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progressive-content-kinds.md](progressive-content-kinds.md). It covers every kind, from terrain to generative AI. Two kinds are already coarse first: terrain through its Detail Levels, and the planet Bake through its 256² far tier. Generative AI's fallback is already required. A new Generator's design doc names all four, or says why it needs none ([generator-contract.md](generator-contract.md#progressive-arrival)).
+
+## What the sample changes
+
+- `ForestAssets` asks per variant, not for a set. `Forest.Frame` creates the layers at once, places Nodes as they arrive, and fills variant slots as meshes are made, one a Frame as now.
+- Materials are requested as Ladders. Trees first draw with 64² bark and twig maps, then swap to 1024².
+- The canopy's shape comes from the tree Recipes' crown radius and height, so it no longer waits for meshes.
+- The forest streamer's builders, `ForestAssets`' threads and the terrain's threads become one pool.
+- The main menu warms the forest's Recipes into the Asset Cache while it shows.
+
+## Tests and Scripted Runs
+
+- **Players wait for nothing.** Play starts once the ground under the camera is Placed. A test or Scripted Run waits on the Readiness its question needs: screenshots and goldens on Settled, as `--settle` does today, and start-up checks on Visible.
+- **Behaviour tests** (CPU, fake time, a Generator that finishes only when told): the forest draws a Stand-in before its own variant exists; a coarse rung integrates before its fine one; an arrival fades over the 0.25 s; a run started while the Authority is behind completes, but none starts until the Ticks catch up. That is four test methods, each extending the nearest existing class.
+- **Scripted Runs** keep `--settle` for screenshots, and `--measure 0:` gains the time to the first tree drawn, to Visible and to Settled.
+
+## How it is measured
+
+On the laptop, a relative before and after, cold and warm, with `--measure 0:` from Play ([sample-measuring.md](sample-measuring.md)):
+
+| Measure | Today (laptop) | Proposed bar |
+| --- | --- | --- |
+| First tree drawn, cold / warm | 10.3 s / about 1.0 s (Assets made) | ≤ 1 s / ≤ 0.5 s |
+| Visible, cold | not recorded | ≤ 3 s |
+| Settled, cold / warm | 41.3 s / 14.1 s | no worse |
+| Frames below 60 fps from Play to Settled | 352 cold on the RTX 5090 (M3) | 0 caused by Generation work: integration and uploads within their budgets |
+| Catch-up Ticks during start-up | not recorded | 0 |
+
+The bars are proposals [A]. The first slice records the missing numbers before it changes anything. The Bench adds `Material.*` at Size 64 to check the 1/256 estimate, since the twig bake's raster may not scale with texels.
+
+## Not in scope
+
+- GPU generation of Visual Output (Horizon's placement), which has its own design ([procedural-content.md](procedural-content.md#scatter)).
+- Mesh Detail Levels as separate Recipes. A whole tree costs 30 ms, so a mesh ladder buys nothing yet.
+
+## Where the slices live
+
+ADR 0031 was accepted on 2026-12-18, and the slices were placed:
+
+1. **PC1, the pool and the throttle (Core, app-host):** in the Nature foundation, merged with risk 12's terrain-streaming session ([plan](../plans/nature-foundation.md), [brief](../plans/nature-foundation-sessions-content.md#pc1-one-generation-pool-and-the-throttle)).
+2. **PC2, the sample's forest arrives progressively (Rendering, sample):** in the Nature foundation after PC1 and N5d, before the Worlds phase ([brief](../plans/nature-foundation-sessions-content.md#pc2-the-samples-forest-arrives-progressively)).
+3. **PC3, Gameplay stages (Procedural):** M4, with Zones and Jolt, the first consumer of trees' colliders ([roadmap](roadmap.md#carried-over)).
+4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)). It is the cheapest cold-start win, but it hides the problem PC2 solves, so it follows PC2.
