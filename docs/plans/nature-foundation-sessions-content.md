@@ -77,4 +77,4 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 - **Done when:** the maintainer approves the Close and Edge sheets; the foliage draw's change in GPU time is recorded against its N4a share.
 - **Tests:** the sample's existing forest tests; nothing new unless a behaviour changes.
 - **Goldens:** the scene goldens, with the art.
-- **Depends on:** N5b, N5c, N2b, N4a · **GPU:** C, plus one measuring run · **Effort:** 2 days.
+- **Depends on:** N5b, N5c, N2b, N4a, and N9c, so the sheets show calibrated forest light · **GPU:** C, plus one measuring run · **Effort:** 2 days.
