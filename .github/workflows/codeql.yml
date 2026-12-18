@@ -75,7 +75,8 @@ jobs:
             all=$(jq '[.runs[].results[]] | length' "$sarif")
             ours=$(jq '[.runs[].results[]] | length' "$sarif.filtered")
             echo "$(basename "$sarif"): $all results, $ours in our code"
-            jq -r '.runs[].results[] | "  \(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' "$sarif.filtered"
+            echo "Every result, ours or not:"
+            jq -r '.runs[].results[] | "  \(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' "$sarif"
             mv "$sarif.filtered" "$sarif"
           done
       - if: matrix.language == 'c-cpp'
