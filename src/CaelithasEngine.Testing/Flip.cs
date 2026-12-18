@@ -390,3 +390,45 @@ public sealed class FlipErrorMap
         return _sorted[Math.Max(rank, 1) - 1];
     }
 }
+
+/// <summary>
+/// How far a <see cref="Flip"/> comparison may go and still pass: a cap on its mean and on its 99th and 99.9th
+/// percentiles. <see cref="Drift"/> is the Drift Bound.
+/// </summary>
+/// <param name="Mean">The most the mean error may be.</param>
+/// <param name="Percentile99">The most the 99th percentile may be.</param>
+/// <param name="Percentile999">The most the 99.9th percentile may be.</param>
+/// <example>
+/// <code>
+/// var map = Flip.Compare(golden.Pixels, shot.Pixels, width, height);
+/// Assert.True(FlipBound.Drift.Holds(map), FlipBound.Drift.Describe(map));
+/// </code>
+/// </example>
+public readonly record struct FlipBound(double Mean, double Percentile99, double Percentile999)
+{
+    /// <summary>
+    /// The Drift Bound: a mean of at most 0.003, a 99th percentile of at most 0.02 and a 99.9th of at most 0.05. It
+    /// passes what float maths moves on another machine and fails a look change over more than a few pixels.
+    /// </summary>
+    public static FlipBound Drift => new(0.003, 0.02, 0.05);
+
+    /// <summary>Whether <paramref name="map"/> stays within every cap.</summary>
+    /// <param name="map">The comparison.</param>
+    /// <returns>True when its mean and both percentiles are at most their caps.</returns>
+    public bool Holds(FlipErrorMap map)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return map.Mean <= Mean && map.Percentile(0.99) <= Percentile99 && map.Percentile(0.999) <= Percentile999;
+    }
+
+    /// <summary>The comparison's numbers beside this bound's, for a failure message.</summary>
+    /// <param name="map">The comparison.</param>
+    /// <returns>Such as "FLIP mean 0.00120, 99th percentile 0.0100, 99.9th 0.0300, max 0.2000; the bound is 0.003, 0.02 and 0.05".</returns>
+    public string Describe(FlipErrorMap map)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"FLIP mean {map.Mean:0.00000}, 99th percentile {map.Percentile(0.99):0.0000}, 99.9th {map.Percentile(0.999):0.0000}, max {map.Max:0.0000}; the bound is {Mean}, {Percentile99} and {Percentile999}");
+    }
+}

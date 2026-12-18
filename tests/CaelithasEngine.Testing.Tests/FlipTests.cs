@@ -6,12 +6,13 @@ public sealed class FlipTests
     // the error is the redistributed HyAB colour distance, 0.9674. The square, moved a pixel and made greener over a
     // gradient, was measured by a separate two-dimensional (non-separable) implementation of the paper's reference
     // pipeline in NumPy and SciPy at the default viewing condition, written for this test: it is not NVIDIA's flip tool,
-    // so it checks the separable filters and the port against the paper, not against the reference's own numbers.
+    // so it checks the separable filters and the port against the paper, not against the reference's own numbers. Only
+    // the identical pair is within the Drift Bound.
     [Theory]
-    [InlineData("identical", 0.0, 0.0)]
-    [InlineData("black and white", 0.967380, 0.967380)]
-    [InlineData("square moved and greener", 0.057231, 0.471466)]
-    public void Compare_KnownPair_GivesTheReferenceError(string pair, double mean, double max)
+    [InlineData("identical", 0.0, 0.0, true)]
+    [InlineData("black and white", 0.967380, 0.967380, false)]
+    [InlineData("square moved and greener", 0.057231, 0.471466, false)]
+    public void Compare_KnownPair_GivesTheReferenceErrorAndDriftBoundVerdict(string pair, double mean, double max, bool withinDrift)
     {
         const int size = 24;
         var (reference, test) = pair switch
@@ -27,6 +28,7 @@ public sealed class FlipTests
         Assert.InRange(map.Mean, mean - 2e-4, mean + 2e-4);
         Assert.InRange(map.Max, max - 2e-4, max + 2e-4);
         Assert.InRange(map.Percentile(1.0), max - 2e-4, max + 2e-4);
+        Assert.Equal(withinDrift, FlipBound.Drift.Holds(map));
     }
 
     private static byte[] Uniform(int size, byte value)
