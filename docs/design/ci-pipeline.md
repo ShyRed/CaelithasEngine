@@ -46,6 +46,7 @@ Rules:
 - **Trusted Publishing setup** is one-time and manual: a nuget.org policy naming this repository, `release.yml` and the `release` environment, plus a `NUGET_USER` repository variable. The steps are at the top of `release.yml`.
 - **Git LFS** holds a sample's source Assets (`samples/*/assets/`) and third-party test Assets (`tests/*/Assets/gltf/`); engine Assets, own fuzz seeds and renderer fixture content (`tests/*/Fixtures/`) stay in plain git ([.gitattributes](../../.gitattributes)). Jobs check out pointers, whose oid is the content's SHA-256, which `NoticeTests` and `Cook --check` read. Only `lfs-assets` and the nightly's Linux `aot-publish` fetch content, sharing one `.git/lfs` cache keyed on the oids. `lfs-assets` runs `git lfs fsck`, cooks the Pack, compares its lock ([asset-cook.md](asset-cook.md#ci)) and runs the `Lfs`-trait tests.
 - **SourceLink** is on. It needs the .NET 11 SDK, the first to accept SHA-256 commit ids ([ADR 0016](../adr/0016-target-dotnet-11.md), [ci-cd.md](../research/ci-cd.md#5-sourcelink-on-sha-256-repos)).
+- **The analyzer's Roslyn follows the SDK.** `Microsoft.CodeAnalysis.CSharp` and `.Workspaces` stay at the Roslyn version the SDK pinned in `global.json` ships (5.12 for 11.0.1xx): an analyzer cannot reference a newer compiler than the one that loads it (CS9057). A change that moves the SDK to a new feature band raises them in the same change; Dependabot ignores their major and minor updates.
 
 ## Gpu tests and goldens
 
