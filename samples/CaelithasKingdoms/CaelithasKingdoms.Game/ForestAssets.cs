@@ -2,7 +2,6 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
-using CaelithasEngine.Procedural.Bark;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Rocks;
@@ -156,7 +155,7 @@ internal sealed class ForestAssets : IDisposable
         if (step < trees.Length)
         {
             var tree = _trees[step]!;
-            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark), Leaves(trees[step].Leaves)])));
+            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark, new float2(1, 1)), Leaves(trees[step].Leaves, baked: true)])));
             var mesh = tree.Mesh;
             _crown += new Vector2(Math.Max(mesh.BoundsMax.X - mesh.BoundsMin.X, mesh.BoundsMax.Z - mesh.BoundsMin.Z) * 0.5f, mesh.BoundsMax.Y);
             return false;
@@ -166,7 +165,7 @@ internal sealed class ForestAssets : IDisposable
         var shrubs = _recipe.Shrubs;
         if (step < shrubs.Length)
         {
-            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark), Leaves(shrubs[step].Leaves)])));
+            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark, new float2(1, 4)), Leaves(shrubs[step].Leaves, baked: false)])));
             return false;
         }
 
@@ -198,25 +197,16 @@ internal sealed class ForestAssets : IDisposable
         return true;
     }
 
-    // The species' generated bark tiles by their material's key: each is square on the trunk, as the tree's
-    // BarkTileMetres is the tile's, and its parallax reaches the tile's true relief.
-    private static readonly Dictionary<UInt128, BarkRecipe> BarkTiles = new()
-    {
-        [new MaterialTextureGenerator().Key(BarkMaterials.Tile(TreeSpecies.BeechBark))] = TreeSpecies.BeechBark,
-        [new MaterialTextureGenerator().Key(BarkMaterials.Tile(TreeSpecies.SpruceBark))] = TreeSpecies.SpruceBark,
-        [new MaterialTextureGenerator().Key(BarkMaterials.Tile(TreeSpecies.BirchBark))] = TreeSpecies.BirchBark,
-    };
-
-    // The trees' and shrubs' bark: a species' bark tile at its true size and relief, or the shrub's older template
-    // repeating four times up the stem.
-    private Material Bark(in MaterialRecipe recipe)
+    // The trees' and shrubs' bark: the species' bark tiles once, square on the trunk, as the tree's BarkTileMetres is the
+    // tile's; the shrub's older template repeating four times up the stem. A tree is a Foliage mesh, which takes no
+    // parallax, so the tile's relief shows through its normals and occlusion only.
+    private Material Bark(in MaterialRecipe recipe, float2 scale)
     {
         var key = new MaterialTextureGenerator().Key(recipe);
         if (!_barks.TryGetValue(key, out var material))
         {
             var maps = _maps[key];
             var orm = Texture(maps.OcclusionRoughnessMetallic);
-            var tiled = BarkTiles.TryGetValue(key, out var tile);
             material = new Material
             {
                 BaseColorTexture = Texture(maps.Albedo),
@@ -225,8 +215,7 @@ internal sealed class ForestAssets : IDisposable
                 OcclusionTexture = orm,
                 HeightTexture = Texture(maps.Height),
                 Metallic = 1,
-                TextureScale = tiled ? new float2(1, 1) : new float2(1, 4),
-                HeightScale = tiled ? (float)(BarkMaterials.DepthMetres(tile) / tile.TileMetres) : Material.Default.HeightScale,
+                TextureScale = scale,
             };
             _barks.Add(key, material);
         }
@@ -234,22 +223,22 @@ internal sealed class ForestAssets : IDisposable
         return material;
     }
 
-    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage, with the atlas's occlusion where
-    // leaves overlap and its roughness.
-    private Material Leaves(in MaterialRecipe recipe)
+    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage; a tree's baked atlas also with its
+    // occlusion where leaves overlap and its roughness.
+    private Material Leaves(in MaterialRecipe recipe, bool baked)
     {
         var key = new MaterialTextureGenerator().Key(recipe);
         if (!_leaves.TryGetValue(key, out var material))
         {
             var maps = _maps[key];
-            var orm = Texture(maps.OcclusionRoughnessMetallic);
+            var orm = baked ? new MaterialTexture(Texture(maps.OcclusionRoughnessMetallic)) : default;
             material = new Material
             {
                 BaseColorTexture = Texture(maps.Albedo),
                 NormalTexture = Texture(maps.Normal),
                 MetallicRoughnessTexture = orm,
                 OcclusionTexture = orm,
-                Metallic = 1,
+                Metallic = baked ? 1 : 0,
                 AlphaMode = AlphaMode.Mask,
                 DoubleSided = true,
                 Foliage = true,
