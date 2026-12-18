@@ -17,6 +17,13 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<HdrMode>))]
     public HdrMode Hdr { get; init; } = HdrMode.Auto;
 
+    /// <summary>
+    /// Whether presents wait for the display's vertical blank, which caps the Frame rate at its refresh rate. True by
+    /// default. False presents uncapped (immediate, else mailbox), as measuring runs do, so the GPU does not idle between
+    /// Frames and change its clocks; it may tear. Changing it recreates the swapchain before the next Frame.
+    /// </summary>
+    public bool VSync { get; init; } = true;
+
     /// <summary>Part of the name of the GPU to render with, such as "RTX"; empty for the best one.</summary>
     public string Device { get; init; } = "";
 
