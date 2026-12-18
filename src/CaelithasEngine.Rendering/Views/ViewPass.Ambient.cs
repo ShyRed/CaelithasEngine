@@ -115,7 +115,7 @@ internal sealed unsafe partial class ViewPass
         var area = new int4(offset.X / 2, offset.Y / 2, half.X, half.Y);
         lighting.OcclusionArea = new float4(area.X, area.Y, area.Z, area.W);
         var projection = camera.Projection;
-        _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0));
+        _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0), -1);
     }
 
     // In the Views pass, between View v's depth pre-pass and its shading, before a later View draws over its area: its

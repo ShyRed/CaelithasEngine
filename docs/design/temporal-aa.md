@@ -50,7 +50,7 @@ The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 
 - **Memory:** the history is four RGBA16F images the size of the Scene Target, 66 MB at 1080p, freed when TAA turns off (the GPU idles once).
 - **Disocclusion by depth** allows for the camera's own step: a surface the camera backs away from keeps its history, one moving away by itself faster than 10% of its distance a Frame loses it.
 - **Hi-Z:** the pyramid is built from jittered depth and tested with the unjittered projection, so a sphere's box can be up to half a pixel off. Bounding spheres are conservative, so at most a sliver of an object can be missed for a Frame.
-- **Fades and cut-out dither** are not reactive and do not yet change per Frame, so TAA averages a fixed screen-space pattern: N2b makes the dither temporal.
+- **Fades and cut-out dither** are not reactive. Their thresholds step with the jitter phase (N2b, [foliage.md](foliage.md#msaa)), so a still pixel averages to its coverage over eight Frames; in fast motion the clipping can still hold a phase's pattern for a Frame or two. GTAO's noise steps with the phase too ([sky-ambient.md](sky-ambient.md#occlusion)).
 - **Sky objects** (the sun's disc, the moon and the stars) are drawn unjittered, so their edges are as sharp, and as aliased, as without TAA.
 
 ## Tests

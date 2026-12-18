@@ -216,6 +216,89 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A Detail Level fade shades each pixel once (docs/design/depth-prepass.md): two levels of the same quad, the finer
+    // red and the coarser green, halfway up their fade band, so their triangles coincide. The pre-pass keeps each pixel
+    // in one level by the fade's dither, and the shading must shade it in that level alone: the red pixels are exactly
+    // those whose dither lies below one threshold, and each colour holds a fair share. Without TAA the dither takes no
+    // offset; under TAA, the Frame just after a cut in jitter phase 3 takes that phase's.
+    [Fact]
+    public void In_a_Detail_Level_fade_each_pixel_shades_only_the_level_its_dither_keeps_with_and_without_TAA()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " fade", folder, new int2(96, 96));
+        var renderer = host.Game.Rendering;
+        const uint Red = 0xFF0000FF;
+        const uint Green = 0xFF00FF00;
+        MeshVertex[] vertices =
+        [
+            new(new float3(-1, -1, 0), float3.UnitZ, Color: Red), new(new float3(1, -1, 0), float3.UnitZ, Color: Red),
+            new(new float3(1, 1, 0), float3.UnitZ, Color: Red), new(new float3(-1, 1, 0), float3.UnitZ, Color: Red),
+            new(new float3(-1, -1, 0), float3.UnitZ, Color: Green), new(new float3(1, -1, 0), float3.UnitZ, Color: Green),
+            new(new float3(1, 1, 0), float3.UnitZ, Color: Green), new(new float3(-1, 1, 0), float3.UnitZ, Color: Green),
+        ];
+        uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        const float Switch = 0.5f;
+        var mesh = renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, 6, Switch), new MeshDetailLevel(6, 6, 0.1f)]);
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 };
+        var view = renderer.AddView(camera);
+        view.SkyColor = new float3(0, 0, 0.5f);
+
+        // The cull's measure, focal * radius / distance, halfway between the switch and the band's top.
+        var distance = mesh.Sphere.W / Math.Tan(camera.VerticalFieldOfView / 2) / (Switch * (1 + (InstanceCull.FadeBand / 2)));
+        renderer.AddMesh(mesh, new UniversePosition(frame, new double3(0, 0, -distance)));
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+
+        var size = renderer.MainSwapchain.Extent;
+        using var readback = new TargetReadback(renderer.Gpu, size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("scene readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.SceneTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        host.Client.RunFrame();
+
+        string? Check(string label, uint offset)
+        {
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var (red, green) = (0, 0);
+            var (redHighest, greenLowest) = (-1, 128);
+            for (var y = 0; y < size.Y; y++)
+            {
+                for (var x = 0; x < size.X; x++)
+                {
+                    var i = 4 * ((y * size.X) + x);
+                    var (r, g, b) = ((float)BitConverter.UInt16BitsToHalf(halves[i]), (float)BitConverter.UInt16BitsToHalf(halves[i + 1]), (float)BitConverter.UInt16BitsToHalf(halves[i + 2]));
+                    var dither = (int)InstanceCull.Dither((uint)x, (uint)y, offset);
+                    if (r > g && r > b)
+                    {
+                        (red, redHighest) = (red + 1, Math.Max(redHighest, dither));
+                    }
+                    else if (g > r && g > b)
+                    {
+                        (green, greenLowest) = (green + 1, Math.Min(greenLowest, dither));
+                    }
+                }
+            }
+
+            var total = red + green;
+            return total < 400 || red < total / 4 || green < total / 4 || redHighest >= greenLowest
+                ? $"{label}: {red} red and {green} green pixels, red dither up to {redHighest}, green from {greenLowest}: a pixel shaded in a level the dither did not keep."
+                : null;
+        }
+
+        var off = Check("Without TAA", 0);
+        renderer.Settings = renderer.Settings with { TemporalAa = true };
+        renderer.ViewPass!.HeldJitter = 3;
+        host.Client.RunFrame();
+        view.Cut();
+        var on = Check("Under TAA", TemporalAa.FadeOffset(3));
+        Assert.Multiple(() => Assert.Null(off), () => Assert.Null(on));
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // The depth pre-pass's thin G-buffer against a CPU ray cast: a cube turned off every axis, seen by a camera turned too,
     // under Photoreal single-sampled and under Anime with 4x MSAA, resolved to sample 0. Each pixel whose neighbours see
     // the same face holds that face's normal in the camera's axes, the material's roughness and a solid surface's

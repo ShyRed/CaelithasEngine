@@ -97,3 +97,26 @@ Under the brief's 0.1 ms. The walks' whole GPU Frame varied more between runs (p
 - **The Close stop** waits for N4b's named poses; the sheets show Meadow, Edge and the walk's end.
 - **Sky objects** draw unjittered; the HDR checklist runs again on the laptop now that bloom, Glare and exposure follow the resolve.
 
+## N2b. Temporal dither, fades and GTAO
+
+**Result:** Built ([foliage.md](../design/foliage.md#msaa), [sky-ambient.md](../design/sky-ambient.md#occlusion); research [nature-temporal-dither.md](../research/nature-temporal-dither.md)). Under TAA each jitter phase offsets every cut-out's threshold (bit-reversed eighths) and the fade's dither (sixteenths 3k mod 8), so a still pixel's eight thresholds are stratified and the history averages it to its coverage within 1/8. Without TAA the dither is unchanged; every non-TAA golden is. GTAO under TAA takes XeGTAO's spatio-temporal noise by the jitter phase, one slice fewer and a 3 × 3 blur; a View's first Frame after a cut keeps the full preset. **The fade band's double shading is removed:** the coarser level's clip depth is scaled by 1 − 2⁻¹⁵ in the placement both passes share, so only the level the pre-pass kept passes `EQUAL` (`ViewTests` fails without it: 1296 of 1296 pixels shaded twice).
+
+**Measured** on the laptop RTX 3070 (115 W, driver 617.14) at 1920 × 1080, High, Photoreal, TAA on, 20 s walks, before (main 6cb7a09) and after (ae2f05f) alternating twice after a warm-up each; ms, mean of two runs, p50 / p95:
+
+| Pass | Before | After |
+| --- | --- | --- |
+| GTAO (`Occlusion`) | 0.210 / 0.233 | **0.145 / 0.160** |
+| `taa` | 0.403 / 0.459 | 0.391 / 0.429 |
+| GPU Frame | 12.17 / 17.96 | 12.16 / 18.08 |
+
+GTAO falls 31% at Medium; the Frame is unchanged within noise, as GTAO is under 2% of it. No 5090 number: the change is relative, and N1b's 5090 GTAO of about 0.044 ms puts the saving near 0.014 ms there.
+
+**Tested:** `InstanceCullTests` holds every pixel's cut-out and fade share over the eight phases within one phase, and the fade's one-level and 8 × 8 promises under every phase's offset. `TemporalAaTests` converges the tree to 0.0033 against one Frame's 0.0210 (RTX 5090; the reference now averages the dither too). `taa-foliage` and `taa-foliage-anime` recaptured; the tree's leaf edges read as soft coverage.
+
+**Changed from the plan:**
+- **Orders, not blue noise:** the per-phase offsets keep the interleaved gradient noise and R2 and step them in orders searched over all 8! permutations, rather than a blue-noise texture; the joint pass of a cut-out edge inside a fade can still miss the product by up to 2.7 of 8 phases.
+- **Shadow casters** keep the static dither: cascades have no jitter and no history.
+
+**Follow-ups:**
+- **Fast motion:** TAA's clipping can hold one phase's pattern for a Frame or two while the camera moves fast; judge in N2c's motion checks.
+- **The Close stop** is reached with `--advance 120` from the Edge still until N4b's poses.

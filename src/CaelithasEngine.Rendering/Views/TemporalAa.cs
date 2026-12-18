@@ -170,6 +170,17 @@ internal sealed unsafe class TemporalAa : IDisposable
         return new float2(2f * pixels.X / size.X, 2f * pixels.Y / size.Y);
     }
 
+    // A phase's offset of every cut-out's threshold (ViewConstants.jitter.z, instances.slang's cutoutThreshold): the
+    // eight multiples of 1/8 in bit-reversed order, Halton base 2 at index phase, so over the phases each pixel's
+    // thresholds are stratified and its coverage averages to within 1/8 (docs/research/nature-temporal-dither.md).
+    [HotPath]
+    public static float CutoutOffset(int phase) => Halton(phase, 2);
+
+    // A phase's offset of the Detail Level fade's dither in 1/128ths (ViewConstants.jitter.w, instances.slang's dither,
+    // InstanceCull.Dither): sixteenths 3k mod 8, which visit all eight 16 apart with neighbours far apart.
+    [HotPath]
+    public static uint FadeOffset(int phase) => (uint)((3 * phase) & 7) * 16;
+
     public static void RecordSource(in PassContext pass) => ((TemporalAa)pass.State!).RecordSourceInto(pass);
 
     public static void Record(in PassContext pass) => ((TemporalAa)pass.State!).RecordInto(pass);

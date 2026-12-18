@@ -404,12 +404,6 @@ void sampleFrame(
     normalDepth += sampleAtlas(normalSlot, at, dx, dy) * weight;
 }
 
-// Interleaved gradient noise (Jimenez 2014), as mesh.slang's ditherAt: a cut-out's edge reads as partial coverage.
-float ditherAt(float2 pixel)
-{
-    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
-}
-
 // The three frames' albedo with coverage and normal with depth at a card's pixel, blended by their weights.
 void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 normalDepth)
 {
@@ -433,7 +427,7 @@ void sampleFrames(Frames input, MaterialRecord m, out float4 albedo, out float4 
 bool covers(float4 position, uint fade, float4 albedo)
 {
     float coverage = saturate(((albedo.a - 0.5) / max(fwidth(albedo.a), 1e-4)) + 0.5);
-    return coverage > ditherAt(position.xy) && keeps(uint2(position.xy), fade);
+    return coverage > cutoutThreshold(view, position.xy) && keeps(view, uint2(position.xy), fade);
 }
 
 // The stored normal of the blended frames in view axes.

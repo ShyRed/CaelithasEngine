@@ -1,8 +1,9 @@
 // Ground-truth ambient occlusion at half resolution (CaelithasEngine.Rendering.Views.AmbientOcclusion), between a
 // View's depth pre-pass and its shading, which reads it in the same Frame (ambient.slang): a port of Intel's XeGTAO (MIT,
 // (c) 2016-2021 Intel Corporation; notices/XeGTAO-LICENSE.txt), the algorithm of Jimenez et al. 2016, with its default
-// constants, bent normals, the pre-pass's normals and spatial noise only, as there is no TAA. docs/design/sky-ambient.md
-// gives the reasons.
+// constants, bent normals and the pre-pass's normals. Without TAA its noise is spatial only; under TAA it is XeGTAO's
+// spatio-temporal noise, stepped by the View's jitter phase, with fewer slices and a smaller blur, and TAA's history
+// accumulates it with the shaded colour. docs/design/sky-ambient.md gives the reasons.
 //
 // XeGTAO's view space is left-handed (z into the screen); ours looks down -z. The passes work in XeGTAO's, G = (x, y,
 // -z) of ours, and turn the bent normal back.
@@ -16,6 +17,8 @@
     float4 params;       // x: the effect radius in metres; y: the falloff range, a share of it; z: the final value's
                          // power; w: the depth MIP sampling offset
     uint4 quality;       // x: slices; y: steps per side; zw: the half-resolution images' size
+    uint4 temporal;      // x: the noise's phase, the View's TAA jitter phase, 0 without TAA; y: the blur's reach in
+                         // texels on each side; zw: unused
 };
 
 [[vk::binding(0, 0)]] Sampler2D<float> depthTarget;                       // reversed-Z, 0 at infinity; nearest
@@ -36,8 +39,7 @@ static const float FarDepth = 1.0e6;
 // radius there is nothing to sample.
 static const float PixelTooCloseThreshold = 1.3;
 
-// The denoiser's reach in texels on each side, and how far a neighbour's depth may differ, as a share of the centre's.
-static const int DenoiseRadius = 2;
+// How far a neighbour's depth may differ in the denoiser, as a share of the centre's.
 static const float DenoiseDepthShare = 0.03;
 
 float viewDepthOf(float raw)
@@ -248,7 +250,8 @@ void gtaoMain(uint3 id : SV_DispatchThreadID)
         visibility = saturate((10.0 - screenRadius) / 100.0) * 0.5;
         bent = float3(0.0);
         float minS = PixelTooCloseThreshold / screenRadius;
-        float noiseIndex = float(hilbertIndex(uint(texel.x) & 63u, uint(texel.y) & 63u));
+        // XeGTAO_SpatioTemporalNoise: each phase moves the Hilbert index by 288 along the R2 sequence.
+        float noiseIndex = float(hilbertIndex(uint(texel.x) & 63u, uint(texel.y) & 63u) + (288u * (temporal.x & 63u)));
         float noiseSlice = frac(0.5 + (noiseIndex * 0.75487766624669276005));
         float noiseSample = frac(0.5 + (noiseIndex * 0.5698402909980532659114));
         uint slices = quality.x;
@@ -316,8 +319,9 @@ void gtaoMain(uint3 id : SV_DispatchThreadID)
     working[texel] = packOcclusion(float3(bent.x, bent.y, -bent.z), visibility);
 }
 
-// A small depth-aware blur in place of XeGTAO's denoiser and TAA: the 5 x 5 texels around, each counted only while
-// its depth is the centre's surface, bent normals averaged and renormalised.
+// A small depth-aware blur in place of XeGTAO's denoiser: the 5 x 5 texels around without TAA, 3 x 3 under it, whose
+// history does the rest, each counted only while its depth is the centre's surface, bent normals averaged and
+// renormalised.
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void gtaoDenoise(uint3 id : SV_DispatchThreadID)
@@ -331,9 +335,10 @@ void gtaoDenoise(uint3 id : SV_DispatchThreadID)
     float z = depthAt(texel);
     float4 sum = float4(0.0);
     float weights = 0.0;
-    for (int y = -DenoiseRadius; y <= DenoiseRadius; y++)
+    int radius = int(temporal.y);
+    for (int y = -radius; y <= radius; y++)
     {
-        for (int x = -DenoiseRadius; x <= DenoiseRadius; x++)
+        for (int x = -radius; x <= radius; x++)
         {
             int2 t = clamp(texel + int2(x, y), area.xy, area.xy + area.zw - 1);
             float w = saturate(1.0 - (abs(depthAt(t) - z) / (DenoiseDepthShare * z)));

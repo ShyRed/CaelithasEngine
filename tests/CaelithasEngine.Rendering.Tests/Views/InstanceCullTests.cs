@@ -255,9 +255,11 @@ public sealed class InstanceCullTests
     [Fact]
     public void In_a_Detail_Level_fade_each_pixel_shows_exactly_one_level_and_each_8_by_8_block_shows_the_finer_in_proportion()
     {
-        Gen.Select(Gen.UInt[0, 1u << 20], Gen.UInt[0, 1u << 20], Gen.Int[1, 127]).Sample(
-            (left, top, q) =>
+        // Under every TAA phase's fade offset as well as without TAA's (0).
+        Gen.Select(Gen.UInt[0, 1u << 20], Gen.UInt[0, 1u << 20], Gen.Int[1, 127], Gen.Int[-1, TemporalAa.Phases - 1]).Sample(
+            (left, top, q, phase) =>
             {
+                var offset = phase < 0 ? 0 : TemporalAa.FadeOffset(phase);
                 var finer = (byte)q;
                 var coarser = (byte)(q | InstanceCull.FadeCoarser);
                 var kept = 0;
@@ -265,14 +267,40 @@ public sealed class InstanceCullTests
                 {
                     for (var x = left; x < left + 8; x++)
                     {
-                        var showsFiner = InstanceCull.Keeps(x, y, finer);
-                        Assert.True(showsFiner != InstanceCull.Keeps(x, y, coarser), $"Pixel ({x}, {y}) at threshold {q} shows both levels or neither.");
+                        var showsFiner = InstanceCull.Keeps(x, y, finer, offset);
+                        Assert.True(showsFiner != InstanceCull.Keeps(x, y, coarser, offset), $"Pixel ({x}, {y}) at threshold {q} and offset {offset} shows both levels or neither.");
                         kept += showsFiner ? 1 : 0;
                     }
                 }
 
                 // R2's dither puts each 8 x 8 block within 3 of 64 pixels of the share.
                 Assert.InRange(kept, (q / 2.0) - 3, (q / 2.0) + 3);
+            },
+            iter: 20_000);
+    }
+
+    // Under TAA the thresholds step with the jitter's phases (TemporalAa.CutoutOffset and FadeOffset, which
+    // instances.slang's cutoutThreshold adds to a pixel's own threshold and its dither to the R2 value): over one period
+    // a pixel passes a cut-out's coverage, whatever its own threshold, and keeps the finer level of a fade, in
+    // proportion to within one phase of eight. So the history averages both to soft coverage.
+    [Fact]
+    public void Over_TAAs_jitter_phases_each_pixels_cut_out_and_fade_thresholds_average_to_its_coverage()
+    {
+        Gen.Select(Gen.UInt[0, 1u << 20], Gen.UInt[0, 1u << 20], Gen.Int[1, 127], Gen.Float[0f, 1f], Gen.Float[0f, 0.99999994f]).Sample(
+            (x, y, q, coverage, own) =>
+            {
+                var (passed, finer) = (0, 0);
+                for (var phase = 0; phase < TemporalAa.Phases; phase++)
+                {
+                    var threshold = own + TemporalAa.CutoutOffset(phase);
+                    threshold -= threshold >= 1f ? 1f : 0f;
+                    passed += coverage > threshold ? 1 : 0;
+
+                    finer += InstanceCull.Keeps(x, y, (byte)q, TemporalAa.FadeOffset(phase)) ? 1 : 0;
+                }
+
+                Assert.InRange(passed, (coverage * TemporalAa.Phases) - 1, (coverage * TemporalAa.Phases) + 1);
+                Assert.InRange(finer, (q / 128.0 * TemporalAa.Phases) - 1, (q / 128.0 * TemporalAa.Phases) + 1);
             },
             iter: 20_000);
     }

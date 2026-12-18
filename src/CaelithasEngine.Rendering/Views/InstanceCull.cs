@@ -221,12 +221,13 @@ internal static class InstanceCull
         return new CullPick(mesh.Impostor != 0 ? (int)mesh.Levels : -1, 0, v, radius);
     }
 
-    // mesh.slang's keeps: whether a pixel of an instance drawn with this fade shows.
-    public static bool Keeps(uint x, uint y, byte fade) =>
-        fade == 0 || ((Dither(x, y) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
+    // instances.slang's keeps: whether a pixel of an instance drawn with this fade shows, under the View's fade offset
+    // this Frame (TemporalAa.FadeOffset, 0 without TAA).
+    public static bool Keeps(uint x, uint y, byte fade, uint offset = 0) =>
+        fade == 0 || ((Dither(x, y, offset) < (fade & 127u)) != ((fade & FadeCoarser) != 0));
 
-    // instances.slang's dither: Roberts' R2 sequence in 32-bit fixed point, 0 to 127.
-    public static uint Dither(uint x, uint y) => unchecked((x * 3242174889u) + (y * 2447445414u)) >> 25;
+    // instances.slang's dither: Roberts' R2 sequence in 32-bit fixed point, moved by the offset in 1/128ths, 0 to 127.
+    public static uint Dither(uint x, uint y, uint offset = 0) => unchecked((x * 3242174889u) + (y * 2447445414u) + (offset << 25)) >> 25;
 
     // instances.slang's rotate: v + 2w (u x v) + 2 u x (u x v).
     [HotPath]
