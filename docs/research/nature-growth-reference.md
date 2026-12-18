@@ -65,12 +65,12 @@ Note 1: the study's crop trees were selected for stem quality and are not typica
 
 What N7a's generated beech (the sample's broadleaf) and birch must hit, and what they reached (16 Seeds, Level 0's leaf cards; [results](../plans/nature-results-trees.md)).
 
-| Target | Beech | Birch | N7a reached (broadleaf / birch) | Checked by |
+| Target | Beech | Birch | N7a reached (broadleaf; the birch stays on space colonisation until N7b) | Checked by |
 | --- | --- | --- | --- | --- |
-| Open-grown crown ratio | 0.75 to 1.0 [M] | 0.7 to 1.0 [M] | 0.69 / 0.56: short | Contact Sheet; the Recipe's `CrownBase` floor (0.3, 0.35) caps it, as space colonisation's 0.64 / 0.60 did |
-| Stand-grown crown ratio | 0.4 to 0.55 | 0.45 to 0.65 | 0.42 / 0.48 | `SelfOrganised_FixedSeeds_CrownThinsInsideAndStandRaisesItsBase` (crown base rises by at least 15% / 6% of the height) |
-| Stand-grown clear-bole share of height | 0.45 to 0.6 | 0.35 to 0.55 | 0.58 / 0.52 | the same test; Contact Sheet |
+| Open-grown crown ratio | 0.75 to 1.0 [M] | 0.7 to 1.0 [M] | 0.69: short | Contact Sheet; the Recipe's `CrownBase` floor (0.3) caps it, as space colonisation's 0.64 did |
+| Stand-grown crown ratio | 0.4 to 0.55 | 0.45 to 0.65 | 0.42 | `SelfOrganised_FixedSeeds_CrownThinsInsideAndStandRaisesItsBase` (crown base rises by at least 15% of the height) |
+| Stand-grown clear-bole share of height | 0.45 to 0.6 | 0.35 to 0.55 | 0.58 | the same test; Contact Sheet |
 | Stand-grown dead stubs on the clear bole | none beyond 1 m above the live crown | none beyond 1 m above the live crown | shed limbs leave no stub | not modelled: a shed limb goes whole |
-| Interior leaf density against the outer shell (crown depth over 3 m) | under 0.25 of the shell's | under 0.4 of the shell's | inner half of the crown 0.22 / 0.26 of the outer half (space colonisation: 0.49 / 0.44) | the same test (under 0.35 over 32 Seeds) |
+| Interior leaf density against the outer shell (crown depth over 3 m) | under 0.25 of the shell's | under 0.4 of the shell's | inner half of the crown 0.22 of the outer half (space colonisation: 0.49) | the same test (under 0.35 over 32 Seeds) |
 | Relative light, 5 m below the crown top | 0.1 to 0.2 | 0.25 to 0.5 [M] | not measured | – |
-| Crown form, open-grown | Wide, rounded, near-horizontal limbs | Narrower, ascending limbs, hanging ends | rounded; birch narrow, its ends droop late | Contact Sheet |
+| Crown form, open-grown | Wide, rounded, near-horizontal limbs | Narrower, ascending limbs, hanging ends | rounded, ends droop late; a self-organised birch was rejected as broom-like | Contact Sheet |

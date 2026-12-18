@@ -114,16 +114,16 @@ The self-organising model has no envelope and no phyllotaxis of its own, so thes
 | --- | --- | --- |
 | Cell | one internode (`SegmentLength`, 0.3 m) | the paper's |
 | Shadow | a = 1, b = 2, q_max = 5, filled pyramid, integers (a = 4,096) | exact add and lift in any order, so shedding and hashes agree on every CPU |
-| C | 16 a, over `LeafShade` (1 broadleaf, 0.5 birch) | 3 a shaded the crown dark in 7 cycles and left 300 internodes; 16 a gives 1,000 to 5,000. A birch's sparse, small-leaved crown at 1 kept leaves only on its top third (crown ratio 0.48); at 0.5 it keeps 0.56 |
+| C | 16 a, over `LeafShade` (1) | 3 a shaded the crown dark in 7 cycles and left 300 internodes; 16 a gives 1,000 to 5,000. A trial birch at `LeafShade` 1 kept leaves only on its top third (crown ratio 0.48), at 0.5 still crowded its top (0.56): the maintainer rejected it, and the birch stays on space colonisation until N7b |
 | V | least-shadow neighbour in the bud's half-space, the most aligned on a tie | the paper's second option; no gradient noise |
 | α | 2 | Fig. 7 |
 | λ | `ApicalControl`, 0.5 | neutral, as for a decurrent beech |
 | Shoot | ⌊v⌋ internodes of v / ⌊v⌋ steps, at most 2 | the paper's rule, capped so the leader climbs about 0.6 m a cycle and the crown gets 20 to 25 cycles |
-| Shedding | lateral branch with Q / internodes under `ShedThreshold` (0.2 broadleaf, 0.15 birch), repeated until none | guarantees every surviving limb is over the threshold |
-| Tropism | `Phototropism` 0.3 moving to `LatePhototropism` (0.3); `Gravitropism` 0.15 moving to `LateGravitropism` (−0.05 broadleaf, −0.3 birch), both as the tallest shoot nears the height | age-dependent droop, Fig. 13 |
-| Branching | `BranchAngle` 0.8 rad broadleaf, 0.6 birch; divergence 137.5° | Weber and Penn's rotation |
+| Shedding | lateral branch with Q / internodes under `ShedThreshold` (0.2), repeated until none | guarantees every surviving limb is over the threshold |
+| Tropism | `Phototropism` 0.3 moving to `LatePhototropism` (0.3); `Gravitropism` 0.15 moving to `LateGravitropism` (−0.05), both as the tallest shoot nears the height | age-dependent droop, Fig. 13 |
+| Branching | `BranchAngle` 0.8 rad; divergence 137.5° | Weber and Penn's rotation |
 | Envelope | the Recipe's crown ellipsoid, its lower half a cylinder to the ground, as cells with no light | Weber and Penn's pruning envelope, as light, so limbs bend away from it |
-| Stand | `StandShade` × (1 − e^(−2.5 · depth / leader height)) taken from each layer's light, measured from the layer's top so the leader stays lit | neighbours as tall as the tree; crown ratio in a closed stand 0.42 broadleaf, 0.48 birch, against 0.47 to 0.50 and 0.45 to 0.65 measured |
+| Stand | `StandShade` × (1 − e^(−2.5 · depth / leader height)) taken from each layer's light, measured from the layer's top so the leader stays lit | neighbours as tall as the tree; crown ratio in a closed stand 0.42, against 0.47 to 0.50 measured in beech |
 | Width | pipe model on the surviving limbs, scaled to `TrunkRadius` | no memory of shed wood; the Recipe fixes the trunk anyway |
 
 Not built: the priority model, reiteration, species architecture and light context by name (N7b), phantom neighbour crowns (a light falloff by depth replaces them).
