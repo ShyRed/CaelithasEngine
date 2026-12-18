@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Brutal.VulkanApi;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Timings;
@@ -8,15 +9,16 @@ namespace CaelithasKingdoms.Game;
 
 // --measure 60:out/walk.json: records every Frame for 60 s of real time, then writes percentiles of the GPU Frame, each
 // graph pass and the first View's parts, the main thread's time a Frame less its wait at the swapchain, and the draw
-// counts, with what the forest held, and each pass group against its tripwire (Tripwire). --measure 0:out/start.json
-// records from now until the forest has settled and the terrain is quiet: the forest Assets' time, the terrain's
-// start-up and the Frames slower than 60 fps meanwhile. Put right after Play, it measures start-up. M3's exit criterion
-// and the nature foundation's baseline are measured with it (docs/plans/nature-results-baseline.md). Allocates nothing
-// per Frame: its buffers are made when it is created.
+// counts, with what the forest held, and each pass group against its tripwire (Tripwire). It presents uncapped
+// meanwhile (RenderingSettings.VSync off, restored after), so the GPU never idles for the display.
+// --measure 0:out/start.json records from now until the forest has settled and the terrain is quiet: the forest Assets'
+// time, the terrain's start-up and the Frames slower than 60 fps meanwhile, under the game's own vsync. Put right after
+// Play, it measures start-up. M3's exit criterion and the nature foundation's baseline are measured with it
+// (docs/plans/nature-results-baseline.md). Allocates nothing per Frame: its buffers are made when it is created.
 internal sealed class MeasureStep : IScriptedStep
 {
-    // The most Frames one measurement keeps: over a minute at 300 fps.
-    private const int Capacity = 20_000;
+    // The most Frames one measurement keeps: three minutes at 360 fps, as an uncapped walk on a fast GPU runs.
+    private const int Capacity = 65_536;
 
     // A Frame slower than 60 fps: one 60 Hz interval and a millisecond of the display's and the clock's jitter, so a
     // Frame paced by vsync counts as on time and one that misses it does not.
@@ -58,6 +60,8 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _slowMs = new double[SlowKept];
     private readonly double[] _slowCpu = new double[SlowKept];
     private double _worst;
+    private bool _vsyncBefore = true;
+    private VkPresentModeKHR _presentMode;
     private int _quiet;
     private double _terrainQuietAt = -1;
     private double _terrainDrawnAt = -1;
@@ -101,6 +105,15 @@ internal sealed class MeasureStep : IScriptedStep
         if (_started == 0)
         {
             renderer.Timings.MeasureViewParts = true;
+
+            // A timed measurement presents uncapped, so a fast GPU never idles for the display and its clocks hold;
+            // start-up keeps the game's vsync, as its Frame rate paces the streaming it measures.
+            _vsyncBefore = renderer.Settings.VSync;
+            if (_seconds > 0 && _vsyncBefore)
+            {
+                renderer.Settings = renderer.Settings with { VSync = false };
+            }
+
             _started = now;
             _last = now;
             return StepStatus.Running;
@@ -116,6 +129,7 @@ internal sealed class MeasureStep : IScriptedStep
             _cpu[f] = Math.Max(0, interval - renderer.FrameWait.TotalMilliseconds);
             var timings = renderer.Timings;
             _gpu[f] = timings.LastFrameMilliseconds;
+            _presentMode = renderer.MainSwapchain.PresentMode;
             var names = timings.Passes;
             for (var p = 0; p < Passes.Length; p++)
             {
@@ -165,6 +179,11 @@ internal sealed class MeasureStep : IScriptedStep
         }
 
         renderer.Timings.MeasureViewParts = false;
+        if (renderer.Settings.VSync != _vsyncBefore)
+        {
+            renderer.Settings = renderer.Settings with { VSync = _vsyncBefore };
+        }
+
         try
         {
             Write(elapsed);
@@ -234,6 +253,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteString("quality"u8, graphics.Quality.ToString());
         json.WriteString("shading"u8, graphics.Shading.ToString());
         json.WriteString("size"u8, string.Create(CultureInfo.InvariantCulture, $"{renderer.MainSwapchain.Extent.X}x{renderer.MainSwapchain.Extent.Y}"));
+        json.WriteString("presentMode"u8, _presentMode.ToString());
         json.WriteNumber("seconds"u8, elapsed);
         json.WriteNumber("frames"u8, _frames);
         json.WriteNumber("framesSlowerThan60Fps"u8, _slow);
