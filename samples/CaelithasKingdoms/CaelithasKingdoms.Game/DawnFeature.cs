@@ -1,14 +1,19 @@
 using System.Globalization;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed class DawnFeature : Feature
+internal sealed partial class DawnFeature : Feature
 {
     private const long Minute = 60_000_000;
+
+    // What the --measure-… steps read so far set for the next --measure.
+    private MeasurePlan _plan = new();
+    private MeasuredSettings? _measured;
 
     public DawnScene? Scene { get; private set; }
 
@@ -20,30 +25,102 @@ internal sealed class DawnFeature : Feature
     {
         Scene = new DawnScene(game);
         game.Client.Add(Scene);
+        _measured = new MeasuredSettings();
+        game.Services.Add(_measured);
         var scene = Scene;
-        game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene));
+        var logger = game.Logging.CreateLogger("CaelithasKingdoms.Dawn");
+        game.ScriptedRun.AddStep("--settle", () => new SettleStep(game, scene, logger));
         game.ScriptedRun.AddStep("--until", value => new UntilStep(scene, value), example: "moonrise+40m");
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
-        game.ScriptedRun.AddStep("--measure", value => new MeasureStep(game, scene, value), example: "60:out/forest-walk.json");
+        game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json");
+        game.ScriptedRun.AddStep("--measure-segment", value => Plan(AddSegment, MeasureSegment.Parse(value)), example: "medium:Quality=Medium");
+        game.ScriptedRun.AddStep("--measure-repeat", value => Plan(repeat => _plan.Repeat = repeat, Rounds(value)), example: "2");
+        game.ScriptedRun.AddStep("--measure-warm-up", value => Plan(warmUp => _plan.WarmUp = warmUp, WarmUp(value)), example: "10");
+        game.ScriptedRun.AddStep("--measure-settle", value => Plan(settle => _plan.SettleSeconds = settle, SettleSeconds(value)), example: "2");
+    }
+
+    // --measure, segmented when --measure-segment, -repeat, -warm-up or -settle came before it (SegmentedMeasure), which
+    // then start a new plan for a later --measure.
+    private IScriptedStep Measure(GameContext game, DawnScene scene, string value)
+    {
+        if (!_plan.IsSet)
+        {
+            return new MeasureStep(game, scene, value);
+        }
+
+        var plan = _plan;
+        _plan = new MeasurePlan();
+        var measure = new SegmentedMeasure(game, scene, value, plan);
+        _measured!.Add(measure);
+        return measure;
+    }
+
+    // A step that sets the next --measure's plan while the command line is read. When run it does nothing, or fails the
+    // run if no --measure came after it to take the plan.
+    private PlannedStep Plan<T>(Action<T> set, T value)
+    {
+        set(value);
+        return new PlannedStep(_plan.Set());
+    }
+
+    private void AddSegment(MeasureSegment segment)
+    {
+        foreach (var other in _plan.Segments)
+        {
+            if (other.Name == segment.Name)
+            {
+                throw new ArgumentException($"--measure-segment {segment.Name} is named twice; each segment's name names its files.", nameof(segment));
+            }
+        }
+
+        _plan.Segments.Add(segment);
+    }
+
+    private static MeasureLength WarmUp(string value)
+    {
+        var warmUp = MeasureLength.Parse("--measure-warm-up", value);
+        return warmUp.Seconds > 0 || warmUp.Frames > 0
+            ? warmUp
+            : throw new ArgumentException("--measure-warm-up needs a length above zero, such as --measure-warm-up 10.", nameof(value));
+    }
+
+    private static int Rounds(string value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var rounds) && rounds is > 0 and <= 100
+            ? rounds
+            : throw new ArgumentException($"--measure-repeat needs how many times each segment runs, 1 to 100, such as --measure-repeat 2, not '{value}'.", nameof(value));
+
+    private static double SettleSeconds(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 0 and <= 600
+            ? seconds
+            : throw new ArgumentException($"--measure-settle needs the least seconds a segment settles before it measures, 0 to 600, such as --measure-settle 2, not '{value}'.", nameof(value));
+
+    // An exposure that never held still, as dappled light under a windy canopy can make it: the step goes on without it.
+    [LoggerMessage(1, LogLevel.Warning, "{Step} went on without the exposure holding still: it still moved after {Seconds:F0} s, at EV {Ev:F3}")]
+    internal static partial void LogExposureMoving(ILogger logger, string step, double seconds, double ev);
+
+    [LoggerMessage(2, LogLevel.Warning, "The player's rendering settings could not be put back after a measuring segment: {Reason}")]
+    internal static partial void LogSettingsNotRestored(ILogger logger, string reason);
+
+    private sealed class PlannedStep(MeasurePlan plan) : IScriptedStep
+    {
+        public StepStatus Advance() => plan.Taken
+            ? StepStatus.Done
+            : StepStatus.Failed("--measure-segment, -repeat, -warm-up and -settle set the next --measure: put a --measure after them.");
     }
 
     // --settle: holds Universe Time while the terrain streams and the ground textures, the model, the stars and the
-    // forest (its Assets, Impostors and every Node in reach) arrive, then while the exposure closes on what it meters,
-    // and lets it run again. Screenshots after it see the same Frame
-    // on any machine. Held still, the scene meters one target, which adaptation nears exponentially with a time
-    // constant of at most 1.5 s (ExposureMeter.Adapt): a step under 0.0001 EV a Frame leaves the EV within
-    // 0.0001 · 1.5 s / Frame time of it, 0.0006 EV at the Scripted Run's 4 Frames a second, however long streaming took.
-    // While streaming or the stars hold it, it is Waiting: how many Frames that takes depends on the machine (about 13 s
-    // of Generation at a 165 Hz panel's Frame rate on an RTX 3070 laptop), so a test's fixed-step clock stands still
-    // and only the exposure's Frames spend the run's --timeout.
-    private sealed class SettleStep(GameContext game, DawnScene scene) : IScriptedStep
+    // forest (its Assets, Impostors and every Node in reach) arrive, then while the exposure closes on what it meters
+    // (ExposureSettle: still by the game's clock, at any Frame rate, or given up after 30 s with a log line), and lets it
+    // run again. Screenshots after it see the same Frame on any machine. While streaming or the stars hold it, it is
+    // Waiting: how many Frames that takes depends on the machine (about 13 s of Generation at a 165 Hz panel's Frame
+    // rate on an RTX 3070 laptop), so a test's fixed-step clock stands still and only the exposure's Frames spend the
+    // run's --timeout.
+    private sealed class SettleStep(GameContext game, DawnScene scene, ILogger logger) : IScriptedStep
     {
-        private const double StillStep = 0.0001;
-
         private int _quiet;
-        private int _still;
-        private double _ev = double.NaN;
+        private long _last;
+        private ExposureSettle _exposure;
 
         public StepStatus Advance()
         {
@@ -53,42 +130,30 @@ internal sealed class DawnFeature : Feature
             }
 
             scene.IsHeld = true;
-            var terrain = scene.Terrain!;
-            _quiet = terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident(scene) && scene.Forest is null or { IsSettled: true } ? _quiet + 1 : 0;
-            var ev = game.Rendering.Exposure.Ev100;
-            _still = _quiet >= 3 && Math.Abs(ev - _ev) < StillStep ? _still + 1 : 0;
-            _ev = ev;
+            _quiet = scene.IsStreamedIn ? _quiet + 1 : 0;
+            var now = game.Time.GetTimestamp();
             if (_quiet < 3 || !scene.HasStars)
             {
+                _exposure.Reset();
+                _last = now;
                 return StepStatus.Waiting;
             }
 
-            if (_still < 10)
+            var stillness = _exposure.Step(game.Rendering.Exposure.Ev100, game.Time.GetElapsedTime(_last, now).TotalSeconds);
+            _last = now;
+            if (stillness == Stillness.Moving)
             {
                 return StepStatus.Running;
+            }
+
+            if (stillness == Stillness.GaveUp)
+            {
+                LogExposureMoving(logger, "--settle", _exposure.Waited, game.Rendering.Exposure.Ev100);
             }
 
             scene.IsHeld = false;
             return StepStatus.Done;
         }
-
-        private static bool IsResident(DawnScene scene)
-        {
-            var material = scene.Terrain!.Material!;
-            foreach (var layer in (ReadOnlySpan<CaelithasEngine.Rendering.Terrain.TerrainLayer>)[material.Shore, material.Flat, material.Steep])
-            {
-                if (!Settled(layer.Colour) || !Settled(layer.Normal))
-                {
-                    return false;
-                }
-            }
-
-            var model = scene.ModelMesh;
-            return model.HasFailed || (model.IsReady && model.Value.IsResident);
-        }
-
-        private static bool Settled(CaelithasEngine.Core.Assets.Handle<CaelithasEngine.Rendering.Streaming.Texture> texture) =>
-            texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
     }
 
     // --face 255: turns the player to face that azimuth, in degrees clockwise from north; 255 faces the forest's hill.

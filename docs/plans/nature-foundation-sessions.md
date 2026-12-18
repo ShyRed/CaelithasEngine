@@ -23,7 +23,7 @@ M3's lessons.
 - **Measure no more than the question needs** (maintainer, 2026-12-18). Most of a measured run is start-up, not measurement, so:
   - **runs:** one per side for a difference over about 10%; two, alternating A/B/A/B, for a normal comparison; three only for a number recorded as a baseline or tripwire;
   - **walk length:** about 3,000 measured Frames, so 10–20 s on the RTX 5090 and the laptop and up to 60 s on the integrated GPU. A baseline compared with an earlier 60 s walk keeps 60 s;
-  - **one launch:** measure several settings in one process with the sample's multi-segment `--measure` once it lands, warming up once;
+  - **one launch:** measure several settings in one process, warming up once: `--measure-segment high:Quality=High --measure-segment medium:Quality=Medium --measure-repeat 2 --measure-warm-up 10 --measure 20:out/quality.json` runs A/B/A/B after one discarded warm-up ([sample-measuring.md](../design/sample-measuring.md));
   - **report:** the pull request gives each hold's wall time.
 - **Goldens:** capture through CI, never locally:
   - `gh workflow run gpu-tests.yml --ref <branch> -f classes="<Classes>" -f capture=true`;

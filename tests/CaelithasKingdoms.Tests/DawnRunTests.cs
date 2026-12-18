@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
@@ -179,6 +180,92 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Allocations.AssertNone(app.Context.Client.RunFrame, runs: 10);
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+    }
+
+    // One launch measures two segments in alternating rounds after a warm-up (docs/design/sample-measuring.md):
+    // Photoreal, then Anime with fewer parallax steps, each round walking from the same mark after a settle the measurement
+    // leaves out.
+    // Each measured run writes its own --measure JSON with the settings it switched to, the index lists the runs in
+    // order, and the player's settings come back at the end, the renderer's too, vsync included, though every window
+    // presented uncapped. With the walk replayed on the fake clock,
+    // both rounds of a segment draw the same triangles, give or take a Node or chunk a worker integrates a Frame apart.
+    [Fact]
+    public void One_launch_measures_segments_in_alternating_rounds_from_the_same_walk_after_a_settle()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The measurement needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var index = folder.Combine("out", "ab.json");
+        var store = new InMemorySettingsStore { Text = Settings };
+        string[] args =
+        [
+            "--expect-focus", "Play", "--press", "Key/Enter", "--hold", "Key/W",
+            "--measure-segment", "photo:Shading=Photoreal",
+            "--measure-segment", "anime:Shading=Anime,ParallaxSteps=4,Length=6f",
+            "--measure-repeat", "2", "--measure-warm-up", "4f",
+            "--measure", "8f:" + index,
+            "--release", "Key/W", "--quit",
+            "--validation", "--timeout", "1800",
+        ];
+        var time = new FakeTimeProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = store;
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Segments", Size = new int2(320, 180) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+        });
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+        using var runs = JsonDocument.Parse(File.ReadAllText(index));
+        var order = runs.RootElement.GetProperty("runs"u8).EnumerateArray()
+            .Select(run => (run.GetProperty("name"u8).GetString(), run.GetProperty("round"u8).GetInt32(), run.GetProperty("file"u8).GetString()))
+            .ToArray();
+        Assert.Equal<(string?, int, string?)>(
+            [("photo", 0, null), ("photo", 1, "ab.photo.1.json"), ("anime", 1, "ab.anime.1.json"), ("photo", 2, "ab.photo.2.json"), ("anime", 2, "ab.anime.2.json")],
+            order);
+        var triangles = new Dictionary<string, double>();
+        foreach (var (name, round, file) in order.Skip(1))
+        {
+            using var run = JsonDocument.Parse(File.ReadAllText(folder.Combine("out", file!)));
+            var root = run.RootElement;
+            var segment = root.GetProperty("segment"u8);
+
+            // The segment's measured Frames and the four the percentiles skip: the settle's Frames are its own.
+            Assert.Equal((name == "anime" ? 6 : 8) + 4, root.GetProperty("frames"u8).GetInt32());
+            Assert.InRange(segment.GetProperty("settleFrames"u8).GetInt32(), 30, int.MaxValue);
+            Assert.InRange(segment.GetProperty("settleSeconds"u8).GetDouble(), 1, double.MaxValue);
+            Assert.Equal(name == "anime" ? "Anime" : "Photoreal", root.GetProperty("shading"u8).GetString());
+            Assert.NotEqual("FifoKHR", root.GetProperty("presentMode"u8).GetString());
+            Assert.True(root.GetProperty("launchSeconds"u8).GetDouble() > 0);
+            var drawn = root.GetProperty("triangles"u8).GetProperty("p50"u8).GetDouble();
+            if (round == 1)
+            {
+                triangles[name!] = drawn;
+            }
+            else
+            {
+                Assert.InRange(drawn, triangles[name!] * 0.98, triangles[name!] * 1.02);
+            }
+        }
+
+        // The player's settings, not the last segment's, are what the run saved.
+        using var saved = JsonDocument.Parse(store.Text!);
+        var graphics = saved.RootElement.GetProperty("KingdomsGraphics"u8).Deserialize(KingdomsGraphicsJson.Default.KingdomsGraphics);
+        Assert.Equal(new KingdomsGraphics { Quality = GraphicsQuality.Lavapipe }, graphics);
+        var rendering = saved.RootElement.GetProperty("RenderingSettings"u8);
+        Assert.Equal(0, rendering.GetProperty("ParallaxSteps"u8).GetInt32());
+        Assert.True(!rendering.TryGetProperty("VSync"u8, out var vsync) || vsync.GetBoolean(), "The run saved the windows' VSync off.");
     }
 
     /// <summary>One Asset Cache for both runs: the forest's Generators and Impostor bakes take minutes on lavapipe, and

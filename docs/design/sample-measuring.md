@@ -1,0 +1,60 @@
+# Measuring the sample
+
+How the sample's Scripted Runs measure the GPU budget: `--measure` and its segments. The phase's rule for how much to measure is in [nature-foundation-sessions.md](../plans/nature-foundation-sessions.md) ("Measure no more than the question needs"). How the walk was first measured: [m3-results-sample.md](../plans/m3-results-sample.md).
+
+## One window: `--measure`
+
+`--measure <length>:<path>` records every Frame of a window and writes one JSON (`MeasureStep`): per-pass and View-part p50, p95, mean and max, GPU Frame, main-thread and Frame-interval times, draw and triangle counts, the forest's counts, slow Frames, the tripwires, and what it ran with (GPU, driver, Quality, size, TAA, Render Scale, upscaler). A length is seconds (`20`, `20s`) or measured Frames (`3000f`); the percentiles always skip the first 4 Frames, whose GPU timings belong to Frames before the window. `--measure 0:<path>` right after Play measures start-up instead, until the forest has settled and the terrain is quiet.
+
+A timed window presents uncapped, with the swapchain's VSync off and never saved, so a GPU the display would pace does not idle and change its clocks between Frames. Start-up keeps the game's vsync, as its Frame rate paces the streaming it measures. Every output names its `presentMode`. A display or driver cap still applies: the desktop's driver holds the RTX 5090 at 60 fps, a setting no run changes. GPU times there spread about 20%, so the 5090 catches only large changes, and precise GPU comparisons belong on the laptop, which is GPU-bound.
+
+Every output also carries `launchSeconds`, the wall time since the process started, and on NVIDIA GPUs `gpuSensors`: graphics and memory clocks, power and temperature over the window, from one `nvidia-smi` that prints them once a second (`--loop-ms`), read on a worker thread (`GpuSensors`), so no process starts inside a window. These are only read: no run changes a GPU's clocks, power limits or driver settings. On other GPUs, or without `nvidia-smi` (the AMD integrated GPU, lavapipe), the measurement goes on without `gpuSensors` and logs why, once.
+
+## Several settings in one launch: segments
+
+Most of a measured run is start-up: launching, loading or generating Assets, streaming the terrain, warping to the morning and walking to the forest. A launch per setting repeats all of that, so one launch measures a list of **segments** instead:
+
+```text
+--expect-focus Play --press Key/Enter --press Key/T --until sunrise+150m --press Key/T --face 255 --settle
+--hold Key/W --hold Key/ShiftLeft
+--measure-segment high:Quality=High --measure-segment medium:Quality=Medium
+--measure-repeat 2 --measure-warm-up 10
+--measure 20:out/quality.json
+--release Key/ShiftLeft --release Key/W --quit --timeout 1800
+```
+
+| Step | Sets, for the next `--measure` |
+| --- | --- |
+| `--measure-segment <name>:<Key>=<Value>,…` | One segment: its name, used in its file names, and its settings by the settings file's own names. `KingdomsGraphics` first (Quality, Shading, Density, TemporalAa, RenderScale, Sharpness), then `RenderingSettings` (Upscaler, Shadows, AmbientOcclusion and the rest). `Rendering.<Key>` names the renderer's where both have one. A segment presents uncapped unless it names `VSync`, so `VSync=true` measures it capped on purpose. `Length=3000f` gives the segment its own length. Names are unique. |
+| `--measure-repeat <n>` | Rounds: every segment runs `n` times, round-robin, so two segments give A, B, A, B. |
+| `--measure-warm-up <length>` | One run of the first segment before the first round, above zero, measured and discarded. |
+| `--measure-settle <seconds>` | The least settle before each run, 1 s by default. |
+
+Without any of these steps, `--measure` works as before. With only `--measure-repeat` or `--measure-warm-up`, it repeats the current settings: a baseline's three runs in one launch. A key or value the settings file would not take fails when the command line is read, not at the end of a long run, and these steps without a `--measure` after them fail the run.
+
+### The same walk
+
+The first Frame of a segmented `--measure` marks the walk (`DawnScene.MarkWalk`): the player's place, heading, pitch and pace, the eye's ease over the ground, and Universe Time with its rate. Each run returns there (`DawnScene.ReturnTo`) before it measures, with the walk and Universe Time held. The held Actions (`--hold Key/W`) then carry the player along the same straight line at the same pace, so every segment walks the same path under the same sun. The return cuts the camera, so TAA's history starts again in the settle and never in the window. The settle holds Universe Time's rate too, so a mark taken while time warp eases still starts every window at the same rate.
+
+When the segments place different forests (their density, reach or grass differ), every run places its forest anew at the mark, so each round of a segment starts from a fresh placement rather than from what the run before streamed along the path. When they all place the same forest, it stays, warm from the warm-up.
+
+### Settling between runs
+
+A run switches its settings over the player's on its first Frame: the `KingdomsGraphics` and `RenderingSettings` records, the forest placed again when its fields change, a new Ground Camera. Whatever a setting recreates (targets for a new Render Scale, the upscaler, pipelines for a new MSAA, the swapchain for uncapped presents) is recreated then. The run then settles at the mark, unmeasured, until all of these hold:
+
+- streaming is quiet for 3 Frames in a row, as `--settle` waits: no Surface Chunk requested or integrated, ground textures and the model resident, the forest settled;
+- the exposure holds still by the game's clock, as `--settle`'s does (`ExposureSettle`): its half-second means move under 0.01 EV a second twice in a row. A meter that never holds still, as dappled light under wind makes it on a slow GPU, gives up after 30 s with a log line, and the run's `exposureStill` is false;
+- at least 30 Frames and `--measure-settle` seconds have passed, so TAA has converged and new pipelines are warm.
+
+Only then do the walk and Universe Time go on and the window opens. Settling and measuring Frames allocate nothing. Each run's settle Frames and seconds are in its output, apart from the window's.
+
+### Output
+
+`--measure 20:out/quality.json` writes `out/quality.<segment>.<round>.json` per measured run, in the one-window format with a `segment` object (name, round, settings, length, settle). `out/quality.json` is the launch's index: every run in order, the warm-up first, with its file, settle, window, GPU Frame p50 and p95, `launchSeconds` for the whole launch and `segmentedSeconds` from the mark to the end. The player's settings come back after the last run, so the settings file keeps them.
+
+### Limits
+
+- Settings that take effect only at the next start, such as `Device`, cannot be segmented.
+- The settle waits for streaming like `--settle`. Segments that place different forests (High against Medium differ in density) place one at every switch, with the Asset Cache warm: 10 to 60 s of settle on the RTX 5090. Segments with the same forest, such as TAAU against FSR or two Render Scales, settle in seconds.
+- One A/B/A/B pair of 20 s walks with a 10 s warm-up took 482 s of wall time on the RTX 5090, 227 s of it start-up. Four launches would take about 990 s, and each further segment or round costs about 20 s plus a settle instead of a launch.
+- Runs on one launch share its heat: a laptop's clocks still drift over the launch, which is why rounds alternate and `gpuSensors` is recorded.
