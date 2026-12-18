@@ -1,0 +1,7 @@
+# CodeQL configuration for codeql.yml. The default query suite and threat model, as default setup ran.
+# paths-ignore applies to languages analysed without a build (actions, csharp). For c-cpp, built manually, CodeQL ignores
+# it, and codeql.yml filters third-party results out of the SARIF instead.
+name: CaelithasEngine
+paths-ignore:
+  - '**/vendor/**'
+  - artifacts
