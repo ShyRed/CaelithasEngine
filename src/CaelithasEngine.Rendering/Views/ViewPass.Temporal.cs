@@ -38,9 +38,10 @@ internal sealed partial class ViewPass
         _jitterPhases[v] = phase;
         var jitter = TemporalAa.NdcJitterOf(phase, size);
         constants.Jitter = new float4(jitter.X, jitter.Y, TemporalAa.CutoutOffset(phase), TemporalAa.FadeOffset(phase));
-        if (_occlusionThisFrame)
+        if (_occlusionThisFrame && _follows[v])
         {
-            // After WriteOcclusionArea: GTAO's noise steps with the jitter, and TAA's history accumulates it.
+            // After WriteOcclusionArea: GTAO's noise steps with the jitter, and TAA's history accumulates it. A View
+            // whose history restarts has nothing to accumulate into, so it keeps GTAO's full preset this Frame.
             _occlusionViews[v] = _occlusionViews[v] with { Phase = phase };
         }
 
