@@ -86,6 +86,12 @@ internal sealed unsafe class Canopy : IDisposable
     // The texels over which the darkening fades out towards the map's edge.
     public const float EdgeTexels = 32;
 
+    // The deepest cover canopy.slang stores: a transmittance of 1/1,000, below every measured stand's.
+    public const float MaxDepth = 6.9f;
+
+    // A crown in its Node's buffer: two float4s.
+    private const int CrownBytes = 2 * 16;
+
     // The camera may stray this far from the anchor before the map's plane moves with it.
     private const double AnchorReach = 128;
 
@@ -240,21 +246,23 @@ internal sealed unsafe class Canopy : IDisposable
         if (entry.Capacity < crowns.Length)
         {
             entry.Release(_gpu);
-            entry.Buffer = CreateBuffer(Math.Max(crowns.Length, 64) * sizeof(float4), host: true);
+            entry.Buffer = CreateBuffer(Math.Max(crowns.Length, 64) * CrownBytes, host: true);
             entry.Capacity = Math.Max(crowns.Length, 64);
         }
 
+        // Per crown two float4s, as canopy.slang reads them: its top and radius, then the optical depth of its full cover.
         var target = (float4*)entry.Buffer.Mapped;
         for (var i = 0; i < crowns.Length; i++)
         {
             var c = crowns[i];
-            target[i] = new float4(c.Top, c.Radius);
+            target[2 * i] = new float4(c.Top, c.Radius);
+            target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), 0, 0, 0);
         }
 
         // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.
         if (crowns.Length > 0)
         {
-            GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * sizeof(float4))), "vmaFlushAllocation");
+            GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * CrownBytes)), "vmaFlushAllocation");
         }
 
         entry.Origin = origin;
@@ -582,6 +590,10 @@ internal sealed unsafe class Canopy : IDisposable
             Capacity = 0;
         }
     }
+
+    // The optical depth of a crown's full cover, -ln T, within 0 and MaxDepth: what the map averages, so partial cover
+    // dims the sky as Beer and Lambert do in leaf area.
+    internal static float DepthOf(float transmittance) => Math.Clamp(-MathF.Log(transmittance), 0f, MaxDepth);
 
     // canopy.slang's CanopyNode.
     [StructLayout(LayoutKind.Sequential)]

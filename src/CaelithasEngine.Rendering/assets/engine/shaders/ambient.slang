@@ -12,12 +12,10 @@
 [[vk::binding(2, 1)]] Texture2D<uint> occlusionResult;
 [[vk::binding(3, 1)]] Texture2D<float> occlusionDepth;
 
-// The forest canopy over the first View's ground (Canopy): x the crowns' cover, 0 to 1, blurred over a few metres; y
-// their tops' height above the map's plane in metres. Linear, clamped.
+// The forest canopy over the first View's ground (Canopy): x the crowns' optical depth, -ln of the sky they let through
+// under full cover times their cover, blurred over a few metres; y their tops' height above the map's plane in metres.
+// Linear, clamped.
 [[vk::binding(4, 1)]] Sampler2D<float2> canopyMap;
-
-// How far the canopy's full cover lets sky light through: exp(-CanopyDensity), a fifth (docs/design/sky-ambient.md).
-static const float CanopyDensity = 1.6;
 
 // Below a crown's top, its cover takes hold over this many metres, so a crown's own upper leaves are not darkened.
 static const float CanopyDepth = 3.0;
@@ -163,7 +161,7 @@ float canopyAt(ViewConstants* view, float3 p)
 
     float2 crowns = canopyMap.SampleLevel(m.xy / side, 0);
     float under = saturate((crowns.y - m.z) / CanopyDepth) * saturate(edge / info.z);
-    return exp(-CanopyDensity * crowns.x * under);
+    return exp(-crowns.x * under);
 }
 
 // The ambient at a lit point: its position p, camera-relative in view axes, and its interpolated vertex normal, both
@@ -183,6 +181,7 @@ AmbientSample ambientAt(ViewConstants* view, SurfaceData s, float3 p, float3 ver
     sample.irradiance = shWhite(a->sh, toLocal(view, n));
     sample.radiance = skyLightAt(a, toLocal(view, r), s.perceptualRoughness) * (horizon * horizon);
     sample.average = max(a->sh[0].rgb, float3(0.0));
-    sample.visibility = visibility * canopyAt(view, p);
+    sample.visibility = visibility;
+    sample.canopy = canopyAt(view, p);
     return sample;
 }

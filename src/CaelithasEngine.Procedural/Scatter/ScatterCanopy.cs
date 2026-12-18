@@ -7,14 +7,27 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// The crown a Scatter layer's instances spread over the ground at scale 1, such as a tree species': what shades the
 /// forest floor from the sky (<see cref="ScatterCanopy"/>).
 /// </summary>
+/// <remarks>
+/// <see cref="Transmittance"/> is a closed stand's measured floor light: the share of the open sky's diffuse light that
+/// reaches the ground where crowns of this layer cover it fully, interreflection included, so the renderer applies no
+/// bounce on top. Measured under overcast skies in full leaf (docs/research/nature-forest-light.md): closed old beech
+/// 0.013, young dense Norway spruce about 0.04, closed silver birch 0.15. Where cover is partial, as at an edge or in a
+/// gap, the light follows Beer and Lambert in the cover, as it does in leaf area.
+/// </remarks>
 /// <param name="Radius">The crown's radius in metres, seen from above; 0 for a layer that casts no canopy, such as rocks.</param>
 /// <param name="Height">The crown's top in metres above the instance's ground point.</param>
-public readonly record struct CanopyShape(float Radius, float Height);
+/// <param name="Transmittance">The share of the sky's light that full cover lets through to the ground, above 0 and at most 1: 0.05 by default, a closed stand between beech's 0.013 and birch's 0.15.</param>
+public readonly record struct CanopyShape(float Radius, float Height, float Transmittance = CanopyShape.ClosedStand)
+{
+    /// <summary>The default <see cref="Transmittance"/>, 0.05: a closed stand of broadleaves and conifers, between beech and birch.</summary>
+    public const float ClosedStand = 0.05f;
+}
 
-/// <summary>One crown seen from above: its top point and its radius, both scaled with its instance.</summary>
+/// <summary>One crown seen from above: its top point and its radius, both scaled with its instance, and its layer's transmittance.</summary>
 /// <param name="Top">The crown's top in metres from <see cref="ScatterChunk.Origin"/>, in the body-fixed axes.</param>
 /// <param name="Radius">Its radius in metres.</param>
-public readonly record struct CanopyCrown(float3 Top, float Radius);
+/// <param name="Transmittance">The share of the sky's light its full cover lets through (<see cref="CanopyShape.Transmittance"/>).</param>
+public readonly record struct CanopyCrown(float3 Top, float Radius, float Transmittance = CanopyShape.ClosedStand);
 
 /// <summary>
 /// The forest canopy of one Node's Scatter: a crown per instance of every layer that has a shape, so the renderer can
@@ -32,14 +45,14 @@ public static class ScatterCanopy
     /// <summary>
     /// Writes a crown for each instance of a layer whose shape has a radius above 0, layer by layer in the chunk's
     /// order: its ground point raised along <see cref="ScatterChunk.Up"/> by the shape's height, and the shape's radius,
-    /// each times the instance's scale.
+    /// each times the instance's scale, with the shape's transmittance.
     /// </summary>
     /// <param name="chunk">A placed Node.</param>
     /// <param name="shapes">One per layer of the chunk's Scatter, in its order; layers past the end cast no canopy.</param>
     /// <param name="crowns">Room for at least the instances of the layers with a shape.</param>
     /// <returns>The crowns written.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="chunk"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="crowns"/> is too short, or a shape is negative or not finite.</exception>
+    /// <exception cref="ArgumentException"><paramref name="crowns"/> is too short, or a shape is negative or not finite, or a crowned shape's transmittance is not above 0 and at most 1.</exception>
     public static int Crowns(ScatterChunk chunk, ReadOnlySpan<CanopyShape> shapes, Span<CanopyCrown> crowns)
     {
         ArgumentNullException.ThrowIfNull(chunk);
@@ -62,6 +75,11 @@ public static class ScatterCanopy
                 continue;
             }
 
+            if (!(shape.Transmittance > 0) || !(shape.Transmittance <= 1))
+            {
+                throw new ArgumentException($"Layer {layer}'s canopy shape needs a transmittance above 0 and at most 1, such as {CanopyShape.ClosedStand}; it is {shape}.", nameof(shapes));
+            }
+
             var instances = chunk.Layer(layer);
             if (crowns.Length - count < instances.Length)
             {
@@ -73,7 +91,7 @@ public static class ScatterCanopy
                 var scale = instance.Scale;
                 var rise = shape.Height * scale;
                 var p = instance.Position;
-                crowns[count++] = new CanopyCrown(new float3(p.X + (upX * rise), p.Y + (upY * rise), p.Z + (upZ * rise)), shape.Radius * scale);
+                crowns[count++] = new CanopyCrown(new float3(p.X + (upX * rise), p.Y + (upY * rise), p.Z + (upZ * rise)), shape.Radius * scale, shape.Transmittance);
             }
         }
 

@@ -421,8 +421,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // Slice 21's occlusion: under a flat sky light and no direct light, the ground 15 cm from a block's foot, seen from
     // 2 m up and 4 m back, is darker than open ground with ambient occlusion on and alike with it off. GTAO reads the
     // same Frame's pre-pass (N1b), so in the very Frame the block moves 2.5 m west, its new crease is as dark as once
-    // settled. The ground beneath a crown's full cover sees exp(-1.6) of the sky, which multi-bounce at the ground's albedo of 0.5 raises to
-    // 0.349 (Jimenez et al. 2016, equation 10), within 0.03.
+    // settled. The ground beneath a closed beech crown's full cover sees its measured floor light, 0.013 of the open sky
+    // (Hagemeier and Leuschner 2019), within 0.001: the measured light holds its own bounces, so GTAO's multi-bounce at the
+    // ground's albedo of 0.5 does not lift it (N9c).
     [Fact]
     public void Ambient_occlusion_and_a_canopy_shade_the_ground_from_the_sky()
     {
@@ -441,12 +442,14 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 1, -2)));
         block.Scale = 2;
 
-        // One crown 20 m across with its top 10 m up, 60 m east, on a body whose centre is 6,400 km down.
+        // One crown 20 m across with its top 10 m up, 60 m east, on a body whose centre is 6,400 km down: a closed beech
+        // stand's, which lets 1.3% of the sky through.
         const double Radius = 6_400_000;
-        var canopy = renderer.AddCanopy(new UniversePosition(zone, new double3(0, -Radius, 0)), [new CanopyShape(20, 10)]);
+        const float Beech = 0.013f;
+        var canopy = renderer.AddCanopy(new UniversePosition(zone, new double3(0, -Radius, 0)), [new CanopyShape(20, 10, Beech)]);
         // A Node without trees first, as a forest's edge places one: it has nothing to draw (M3 slice 23 crashed on it).
         canopy.PlaceCrowns(new NodeId(1, 0, 0, 0), new double3(0, Radius, 0), []);
-        canopy.PlaceCrowns(new NodeId(0, 0, 0, 0), new double3(0, Radius, 0), [new CanopyCrown(new float3(60, 10, 0), 20)]);
+        canopy.PlaceCrowns(new NodeId(0, 0, 0, 0), new double3(0, Radius, 0), [new CanopyCrown(new float3(60, 10, 0), 20, Beech)]);
 
         const double Pitch = -0.4;
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, Pitch), Position = new UniversePosition(zone, new double3(0, 2, 3)) };
@@ -482,9 +485,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.InRange(crease / open, 0.3, 0.9);
         Assert.Equal(settledCrease / settledOpen, movedCrease / movedOpen, 0.02);
         Assert.Equal(1, creaseOff / openOff, 0.02);
-        var visibility = Math.Exp(-1.6);
-        var bounced = ((((((2.0404 * 0.5) - 0.3324) * visibility) + ((-4.7951 * 0.5) + 0.6417)) * visibility) + ((2.7552 * 0.5) + 0.6903)) * visibility;
-        Assert.Equal(bounced, covered / openOff, 0.03);
+        Assert.Equal(Beech, covered / openOff, 0.001);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

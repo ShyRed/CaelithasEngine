@@ -18,7 +18,7 @@ The light that does not come straight from the sun: the sky's, the moon's, the n
 | Moonlight | A second directional light | Moonlit nights without a second shadow map |
 | Caster | The stronger of sun and moon after transmittance, swapped once the other is 5% stronger; its shadow fades in from equal light to twice the other's | Twilight swaps without a step, and a ratio near 1 does not redraw the cascades every Frame |
 | Occlusion | XeGTAO (MIT) at half resolution from the pre-pass's depth and normals, between the pre-pass and the shading; bent normals, multi-bounce at the diffuse colour | Contact shading; 0.5 m scale; no Frame of lag |
-| Canopy | Crowns from the CPU Scatter, splatted into a 1 km map around the first View | Forest floors shaded at scale, which GTAO cannot see |
+| Canopy | Crowns from the CPU Scatter, splatted into a 1 km map around the first View; full cover lets through a measured floor light per layer, after multi-bounce (N9c) | Forest floors shaded at scale, which GTAO cannot see, as dark as real stands |
 
 ## Sky light
 
@@ -38,7 +38,9 @@ The moon's light is its disc's: the sunlit part from the phase law plus earthshi
 
 The shading reads the same Frame's result at its own point, projected into its View's half-resolution area: the four nearest texels, bilinear, each kept only where its depth is within 6% (plus 2 cm) of the point's, a depth-aware upsample. Where none match the point is unoccluded. Every View's passes write the area its own shading then reads before a later View draws, so one set of images serves every View, and an inset never changes what the View beneath it reads. A resize or a quality change shows occlusion in its first Frame. The bent normal turns the shading normal by as much as it turned the geometric one. Visibility goes through Jimenez's multi-bounce (2016, equation 10) at the surface's diffuse colour, and into Lagarde's specular occlusion.
 
-**Canopy.** A game gives `Renderer.AddCanopy` a crown shape per Scatter layer (`CanopyShape`: radius and top height at scale 1) and calls `CanopyLayer.Place` for each Node its Scatter places. `ScatterCanopy.Crowns` turns the placed instances into crowns, a pure function of the chunk. The renderer keeps each Node's crowns in a small buffer. In the cull pass it splats those within reach into a 512² map of 2 m texels around the first View's camera, on the plane square to the body's radius: per texel, the greatest cover and highest top. A 7 × 7 average then gives cover and top in RG16F. A crown covers its disc fully to 70% of its radius, then fades to its edge. The map is redrawn only when its centre moves a texel or a Node changes. A point `h` metres above the plane sees `exp(−1.6 · cover · saturate((top − h) / 3 m))` of the sky, fading to 1 over the map's outer 32 texels. The canopy multiplies the GTAO visibility, so multi-bounce lifts it too: full cover over ground of albedo 0.5 shows 0.35 of the open sky's light, not 0.2.
+**Canopy.** A game gives `Renderer.AddCanopy` a crown shape per Scatter layer (`CanopyShape`: radius and top height at scale 1, and the transmittance `T` of its full cover) and calls `CanopyLayer.Place` for each Node its Scatter places. `ScatterCanopy.Crowns` turns the placed instances into crowns, a pure function of the chunk. The renderer keeps each Node's crowns in a small buffer. In the cull pass it splats those within reach into a 512² map of 2 m texels around the first View's camera, on the plane square to the body's radius: per texel, the greatest optical depth `cover · −ln T` and the highest top. A 7 × 7 average then gives depth and top in RG16F. A crown covers its disc fully to 70% of its radius, then fades to its edge. The map is redrawn only when its centre moves a texel or a Node changes. A point `h` metres above the plane sees `exp(−depth · saturate((top − h) / 3 m))` of the sky, fading to 1 over the map's outer 32 texels.
+
+`T` is a closed stand's measured floor light, the share of the open sky's light on the floor in full leaf: closed old beech 0.013, young dense Norway spruce about 0.04, closed silver birch 0.15 ([nature-forest-light.md](../research/nature-forest-light.md)); 0.05 by default. It is a layer's, not a renderer constant, because species differ tenfold and a game may scatter them as separate layers. Averaging depth rather than cover is Beer and Lambert in leaf area, which the same measurements fit, so half the cover lets `√T` through. A floor sensor counts the canopy's inter-reflection, so the canopy multiplies both ambient lobes after GTAO's multi-bounce, not inside it: full cover shows `T` of the open sky whatever the ground's albedo. Before N9c a fixed `exp(−1.6)` went through multi-bounce at the ground's albedo, so full cover over ground of 0.5 showed 0.35, 27 times a beech stand's light.
 
 One canopy at a time; a second needs the first removed.
 
@@ -57,10 +59,12 @@ Measured on the local RTX 5090 at 2560 × 1440 (`Bench`): see [m3-results-light.
 ## Tests
 
 - `SkyIrradianceTests`: a uniform sky lights every normal alike, a hemisphere gives `π L (1 + n·z) / 2`, and a dawn sky is within 3% mean and 9% maximum of brute force.
-- `AtmosphereTests`: the GPU's harmonics of its own table match `SkyIrradiance` within 1%; a moonlit pixel within 10%; Aerial Perspective on patches at 1, 8 and 64 km; GTAO darkens a crease, and follows its block in the very Frame the block moves; a canopy darkens the ground beneath it.
+- `AtmosphereTests`: the GPU's harmonics of its own table match `SkyIrradiance` within 1%; a moonlit pixel within 10%; Aerial Perspective on patches at 1, 8 and 64 km; GTAO darkens a crease, and follows its block in the very Frame the block moves; a closed beech crown leaves the ground beneath it 0.013 of the open sky, within 0.001.
 
 ## Not done
 
 - The moon's glow in the sky and its in-scatter on the Aerial Perspective.
 - Reflection probes; a GGX-convolved specular chain.
 - A canopy per View, and more than one canopy.
+- The sun's light that leaves pass to the floor beneath, which tints real shade green ([nature-forest-light.md](../research/nature-forest-light.md#1-what-reaches-a-closed-forests-floor)); the canopy dims the sky's blue light only. A transmittance per variant within a layer.
+- The canopy in the Aerial Perspective's in-scatter: shade at 30 to 100 m keeps a veil of 1 to 5% as if under open sky.

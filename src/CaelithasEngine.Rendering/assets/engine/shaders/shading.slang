@@ -37,8 +37,10 @@ struct AmbientSample
     float3 radiance;              // the sky prefiltered for the surface's roughness in its mirror direction, with the
                                   // horizon term: what a perfect mirror of that roughness shows
     float3 average;               // what a white Lambertian shows on average over every way it could face
-    float visibility;             // how much of the sky the scene leaves the point, 0 to 1: GTAO's visibility times the
-                                  // forest canopy's; the material's own occlusion is SurfaceData.occlusion
+    float visibility;             // how much of the sky the scene nearby leaves the point, 0 to 1: GTAO's visibility; the
+                                  // material's own occlusion is SurfaceData.occlusion. Multi-bounce lifts it
+    float canopy;                 // how much of the sky the forest canopy above lets through, 0 to 1: a measured floor
+                                  // light, interreflection included, so it multiplies after multi-bounce
 };
 
 #include "brdf.slang"
