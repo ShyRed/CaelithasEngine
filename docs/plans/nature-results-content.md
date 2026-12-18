@@ -4,7 +4,7 @@ What the content sessions of the [nature foundation](nature-foundation.md) built
 
 ## N5d. The sample's species and the Close-stop approval
 
-**Result:** Built ([flora-generators.md](../design/flora-generators.md), [flora-surfaces.md](../design/flora-surfaces.md), [sample-game.md](../design/sample-game.md#the-forest-m3)). Approval: pending.
+**Result:** Built ([flora-generators.md](../design/flora-generators.md), [flora-surfaces.md](../design/flora-surfaces.md), [sample-game.md](../design/sample-game.md#the-forest-m3)). **Maintainer's verdict, 2026-12-18:** approved, on the Close and Edge sheets.
 
 - **Cards from the measured footprint:** `TreeRecipe.LeafClusterFootprint` carries where an atlas's leaves are, its one-twig cells' and dense cell's 4 × 4 blocks in twentieths, measured where alpha passes the cut-off (`LeafClusterFootprint.Measure`). Level 0 counts its cards by its coverage, and the coarser levels match Level 0's silhouette by its blocks. `LeafClusterFootprint.Splatted` holds the old tables, so a splatted atlas's tree is unchanged.
 - **The species** (`TreeSpecies`) wear N5b's baked atlases of N5a's leaves and N5c's bark tiles at 1,024, square on the trunk. Their footprints, measured on their own atlases at 1,024, are pinned by a `Slow` test, and a PR-tier test fails when the Twig Generator's output moves.
