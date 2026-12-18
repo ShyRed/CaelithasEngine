@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
@@ -40,6 +41,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double ModelSink = 0.1;
 
     private const double Degree = Math.PI / 180;
+
+    // The morning's exposure under the trees: held at open ground's level while the scene darkens 2 EV, as a forest's
+    // shade does, so it reads as shade with bright sunflecks; open ground, sunrise and the night meter as before
+    // (docs/design/exposure.md).
+    private static readonly ImmutableArray<ExposureCompensation> ForestCurve = [new(7, 0), new(9, -2), new(10.5, -2), new(12.5, 0)];
     private const double TwilightAltitude = -6 * Degree;
     private const double WalkSpeed = 1.4;
     private const double RunSpeed = 3.0;
@@ -195,7 +201,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _menuBrightness = objects.Brightness;
         objects.Brightness = new SkyBrightness(recipe.Moonlight, Starlight, GalaxyGlow);
         renderer.Exposure = new Exposure(-4);
-        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15 };
+        renderer.AutoExposure = new AutoExposure { MinEv100 = -4, MaxEv100 = 15, CompensationCurve = ForestCurve };
 
         // A worker builds the Galaxy's sky and queries it once from the home star into this Play's own StarQuery; the
         // main thread hands it over. Main menu drops the query without waiting, and a later Play starts its own.
