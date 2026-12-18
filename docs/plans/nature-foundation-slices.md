@@ -131,7 +131,7 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
 
 - **What:**
   - the canopy's sky light calibrated to measured understory light under closed stands, outside GTAO's multi-bounce;
-  - auto exposure that keeps a dark scene dark, and local exposure defaults for sunflecks;
+  - auto exposure that keeps a dark scene dark against the open light; local exposure checked for sunflecks;
   - aerial perspective checked at forest range.
 - **Absorbs:** the maintainer's 2026-12-18 note that the forest interior is pale and flat.
 

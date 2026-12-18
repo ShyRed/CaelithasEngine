@@ -67,7 +67,7 @@ Tick each box, or write down what you saw instead.
 **8. Forest at noon.** Still with HDR on, Play, time-warp on to noon, turn west-south-west and walk uphill into the forest (M3 slice 23), at the High Quality preset in Photoreal, then once more in Anime.
 
 - [ ] Sunlit leaves and grass stay below the sun's own brightness; only specular glints off rock and leaves reach towards the peak, and none flicker.
-- [ ] Shade under the canopy reads as dark green and brown, not grey or black: sky light and the sun's bounce reach it.
+- [ ] Shade under the canopy reads as dark: trunks and litter near black beside bright sunflecks, as in the forest-interior Reference Set ([nature-forest-light.md](../research/nature-forest-light.md#5-reference-set)), not lifted to grey.
 - [ ] Looking from the forest out at the bright meadow and back, exposure follows within a few seconds with no pumping.
 - [ ] Anime: flat bands of light and shade, highlights no brighter than in Photoreal, the UI still at paper white.
 

@@ -142,7 +142,8 @@ internal sealed class ForestAssets : IDisposable
 
     // The floor light of the forest's mixed stand under full cover: its species' measured shares of the open sky, closed
     // beech 0.013, young dense Norway spruce 0.04 and closed birch 0.15, weighted by ForestRecipe's 45, 30 and 25 hundredths
-    // (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance, not of its log.
+    // of the trees, not by crown area (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance,
+    // as the canopy map averages it, not of its log.
     private const float MixedStand = (0.45f * 0.013f) + (0.30f * 0.04f) + (0.25f * 0.15f);
 
     // Makes one mesh a call, so that no Frame uploads them all; true once every one is made. Trees, shrubs and rocks

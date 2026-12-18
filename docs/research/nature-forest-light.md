@@ -15,7 +15,7 @@ Relative light on the floor under full summer leaf, as a share of the open sky's
 | Norway spruce, young dense stand | – | overcast daily mean **3.6–4.8%**; clear days 0.9–1.5% of total incident PAR | 30 cosine sensors, 400–700 nm, April to October | Marková and Kubásek 2013, Table II [V] |
 | Norway spruce, unthinned, Sweden | – | 1–3% (3–14% heavily thinned) | irradiance against open | abstract only [S] |
 
-- **Beer and Lambert fit.** The same paper's diffuse extinction coefficients reproduce its floor light: beech k = 0.51, so `exp(−0.51 × 8.4)` = 1.4% against 1.3% measured; birch k = 0.37, `exp(−0.37 × 4.6)` = 18% against 14.8% [V, calc]. So a canopy's light falls as `exp(−k · LAI)`, and a share of the cover is a share of the leaf area.
+- **Beer and Lambert fit.** The same paper's diffuse extinction coefficients reproduce its floor light: beech k = 0.51, so `exp(−0.51 × 8.4)` = 1.4% against 1.3% measured; birch k = 0.37, `exp(−0.37 × 4.6)` = 18% against 14.8% [V, calc]. So a canopy's light falls as `exp(−k · LAI)` with the leaf area above a point: down through a crown. Across a gap or an edge, a point sees a mix of open and covered sky, which adds linearly [A].
 - **These are final values.** Floor sensors measure what arrives, inter-reflection between floor and canopy included. Measured floor albedo is low, 0.064–0.092 in visible and PAR (boreal understoreys, Remote Sens. 7:1359) [V], and leaves 0.15–0.17 [V], so the floor–canopy bounce adds about 1% [calc]. A Jimenez multi-bounce at a floor albedo of 0.5 (×1.75 at visibility 0.2) has no counterpart under a canopy.
 - **Overcast against clear.** Hagemeier's values are overcast. Marková's spruce gives 3–4 times more under overcast than on clear days, where the beam counts in the total [V]. For the sky's diffuse light alone, overcast values are an upper bound [A].
 - **Spectrum.** Leaves pass 3.4–7.2% of PAR, most of it at 500–600 nm; birch about twice linden's green [V, Hagemeier §3.1]. Canopy-level visible transmittance exceeds leaf level (Rautiainen et al. 2024) [V]. No photopic-to-PAR ratio for floor light was found; the green cast is a modest factor, not an order of magnitude [A].
@@ -65,7 +65,7 @@ Across them [A, by eye]: shaded trunks under beech and spruce read near black, f
 | --- | --- | --- |
 | Full cover's floor light, closed beech | 0.013 of the open sky, unbounced | `AtmosphereTests`, within 0.001 |
 | The sample's mixed stand (45% beech, 30% spruce, 25% birch) | 0.055, the light-weighted mean of 0.013, 0.04 and 0.15 [calc] | the Interior sheet |
-| Forest held below grey; meadow and sunrise as before | the sample's curve holds the exposure while the scene darkens 2 EV below 12.5 | `ExposureMeterTests`; the Edge and Interior sheets |
+| Forest held below grey; open ground as before, at any hour | the sample's curve holds the exposure at the open ground's while the scene darkens up to 2 EV below the open light | `ExposureMeterTests`, `ExposureTests`; the Edge and Interior sheets |
 | Haze | unchanged | §4 |
 
 ## Sources

@@ -42,10 +42,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private const double Degree = Math.PI / 180;
 
-    // The morning's exposure under the trees: held at open ground's level while the scene darkens 2 EV, as a forest's
-    // shade does, so it reads as shade with bright sunflecks; open ground, sunrise and the night meter as before
-    // (docs/design/exposure.md).
-    private static readonly ImmutableArray<ExposureCompensation> ForestCurve = [new(7, 0), new(9, -2), new(10.5, -2), new(12.5, 0)];
+    // The morning's exposure under the trees: held at the open ground's while the scene darkens up to 2 EV below it, as a
+    // forest's shade does, so it reads as shade with bright sunflecks; whatever meters as bright as open ground, at night,
+    // dawn or noon, meters as before (docs/design/exposure.md).
+    private static readonly ImmutableArray<ExposureCompensation> ForestCurve = [new(-2, -2), new(0, 0)];
     private const double TwilightAltitude = -6 * Degree;
     private const double WalkSpeed = 1.4;
     private const double RunSpeed = 3.0;
