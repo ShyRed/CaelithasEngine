@@ -20,6 +20,11 @@ Each slice marks its own row done in the plan's table and writes its measured re
 M3's lessons.
 
 - **Two GPU queues.** The **desktop queue** is the RTX 5090 and the AMD integrated GPU, which share one CPU. The **laptop queue** is a laptop RTX 3070 (115 W), reached through a Remote Control session; it is independent of the desktop's. Before any GPU benchmark, check that no other Bench, game or `--measure` window is open on that machine, on the GPU or minimised. A throttled window doubles Frame intervals and voids the run. Within a queue, slices marked **M** (measurement-heavy) never run at the same time, and runs on the integrated GPU count as M: it shares the CPU, so nothing heavy runs beside them. **L** marks a run on the laptop queue. Slices marked **C** (capture) take the GPU for short eye checks and captures only, between an M slice's runs, after asking the orchestrator. Slices marked **–** use no local GPU.
+- **Measure no more than the question needs** (maintainer, 2026-12-18). Most of a measured run is start-up, not measurement, so:
+  - **runs:** one per side for a difference over about 10%; two, alternating A/B/A/B, for a normal comparison; three only for a number recorded as a baseline or tripwire;
+  - **walk length:** about 3,000 measured Frames, so 10–20 s on the RTX 5090 and the laptop and up to 60 s on the integrated GPU. A baseline compared with an earlier 60 s walk keeps 60 s;
+  - **one launch:** measure several settings in one process with the sample's multi-segment `--measure` once it lands, warming up once;
+  - **report:** the pull request gives each hold's wall time.
 - **Goldens:** capture through CI, never locally:
   - `gh workflow run gpu-tests.yml --ref <branch> -f classes="<Classes>" -f capture=true`;
   - `gh run download <run> -n goldens -D .`;

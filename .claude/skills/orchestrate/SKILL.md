@@ -32,6 +32,7 @@ The background states the goal, the decisions so far and how the slice fits, wri
 ## Run
 
 - **Slots.** One M session holds the desktop GPU at a time. A capture (**C**) session takes it briefly between M runs. A build or test run waits while an M run or an integrated-GPU run is going, because the integrated GPU shares the CPU. The laptop queue runs independently.
+- **Measure to the question.** Grant a hold for runs the brief's "Done when" needs, sized by the phase's measuring rule: one run per side for a large difference, two alternating for a normal one, three only for a recorded baseline; walks sized by Frame count; several settings in one launch. Ask a session to trim a plan that repeats start-up for no new information.
 - **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
 - **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
 - **Blocking decisions land first.** When the maintainer changes what blocks merges, open the minimal pull request yourself within the hour. The full rework follows in its own session.
