@@ -46,7 +46,8 @@ else()
   target_compile_options(caelithas_texenc PRIVATE -ffp-contract=off -fno-fast-math -O2 -include cstdint)
   target_link_options(caelithas_texenc PRIVATE -static-libstdc++ -static-libgcc)
   if(NOT CAELITHAS_NATIVE_SANITIZE)
-    # Clang links the sanitizer runtimes into the executable only, so a sanitized library leaves their symbols open.
+    # Clang links the sanitizer runtimes into the executable only (GCC links libasan into the library too), so a library
+    # sanitized by Clang leaves their symbols open.
     target_link_options(caelithas_texenc PRIVATE -Wl,--no-undefined)
   endif()
 endif()

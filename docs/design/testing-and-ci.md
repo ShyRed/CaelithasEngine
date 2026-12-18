@@ -99,7 +99,7 @@ Our C and C++ shims ([native-code.md](native-code.md)) are tested twice. Their b
 - **Calls every exported entry point directly**, not through P/Invoke, on heap buffers of exactly the size its contract gives, so AddressSanitizer catches any read or write past them. An entry point that needs a GPU device gets its argument and error paths here; its GPU work is covered by the package's `Gpu` tests.
 - **Asserts behaviours, as C# tests do:** round trips within a stated error bound, results that depend only on their inputs, empty input writing nothing. Never the bytes of one encoder version: the C# goldens pin those.
 - **Plain C++ with CTest, no test framework:** a `main` that returns non-zero on failure, registered with `add_test`. It builds with the package's strict warnings.
-- **Runs three ways:** GCC and Clang with ASan and UBSan, halting on the first report (`-fno-sanitize-recover=all`; UBSan's `float-cast-overflow` named, as it is outside the `undefined` group, [Clang UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html)), and MSVC without sanitizers. The harness fails to build if the sanitizers were asked for but are off.
+- **Runs three ways:** GCC and Clang with ASan and UBSan, halting on the first report (`-fno-sanitize-recover=all`, [Clang UBSan](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html); `float-cast-overflow` named, as GCC's `undefined` group leaves it out, [GCC](https://gcc.gnu.org/onlinedocs/gcc/Instrumentation-Options.html)), and MSVC without sanitizers. The harness fails to build if the sanitizers were asked for but are off.
 - **Stays fast:** `texenc`'s builds and runs in under a minute a job. A harness over about 10 s of run time moves its slow cases to the nightly.
 
 ## CI and CD

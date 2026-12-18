@@ -18,9 +18,9 @@ A native package is a `src/<Package>/native/CMakeLists.txt`. The CI jobs find ev
 1. **Includes `cmake/CaelithasNative.cmake`** and calls `caelithas_native_own_sources` on its own sources (`/W4 /WX` on MSVC, `-Wall -Wextra -Werror` on GCC and Clang), `caelithas_native_third_party_includes` on third-party header folders (system headers, so their warnings stay out), and `caelithas_native_sanitize` on each target. Third-party sources keep their own warning flags. Warning flags change no bytes: `texenc`'s DLL is identical with or without them.
 2. **Has a CTest harness behind `CAELITHAS_NATIVE_TESTS`** that calls the exported entry points directly on exact-size buffers ([testing-and-ci.md](testing-and-ci.md#native-code)). `ctest --no-tests=error` fails a package with none.
 3. **Configures with CMake alone on Linux (GCC and Clang) and Windows (MSVC)**, after a plain checkout. Sources it fetches, it fetches in its configure step at a pinned commit into the build tree. If its full build needs more, such as generated shaders, `CAELITHAS_NATIVE_TESTS` builds what does not: the shim and the harness.
-4. **Passes clang-format and clang-tidy** with the repository's `.clang-format` and `.clang-tidy`. A `vendor/` folder carries a `.clang-format` that turns formatting off.
+4. **Passes clang-format and clang-tidy** with the repository's `.clang-format` and `.clang-tidy`. A `vendor/` folder carries a `.clang-format` that turns formatting off. clang-tidy checks a header through our sources that include it, so a stand-in header only vendored code includes (`DirectXTexP.h`) gets clang-format alone.
 
-Suppressing a finding needs a reason next to it: `NOLINT(check)` with a comment for clang-tidy, a dismissal reason on the alert for CodeQL. Today's suppressions are the SAL stand-in's reserved names, the test decoders' rounding, and `texenc.cpp`'s int32 block offsets (safe for arrays `Texenc.cs` can pass; they widen at the next `TexencVersion`).
+Suppressing a finding needs a reason next to it: `NOLINT(check)` with a comment for clang-tidy, a dismissal reason on the alert for CodeQL. Today's suppressions are the SAL stand-in's reserved names, the rounding in `texenc_decode_bc7` (a decoder for tests and PSNR), and `texenc.cpp`'s int32 block offsets (safe for arrays `Texenc.cs` can pass; they widen at the next `TexencVersion`).
 
 ## CodeQL
 

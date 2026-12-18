@@ -37,7 +37,7 @@ function(caelithas_native_sanitize target)
     return()
   endif()
   # Halt on the first report, and keep frame pointers and line tables for stack traces. float-cast-overflow is outside
-  # Clang's "undefined" group, so it is named.
+  # GCC's "undefined" group (Clang's includes it), so it is named.
   set(flags -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
   target_compile_options(${target} PRIVATE ${flags})
   # Lets a harness fail to build if the sanitizers are not actually on.

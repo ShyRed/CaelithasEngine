@@ -1,6 +1,5 @@
-# clang-format and clang-tidy for ci.yml's native-lint job (docs/design/native-code.md), pinned with the hashes of
-# their manylinux x86_64 wheels on PyPI. Dependabot keeps them current.
-# Locally: pip install clang-format==23.1.4 clang-tidy==23.1.6
+# clang-format and clang-tidy for ci.yml's native-lint job (docs/design/native-code.md), pinned by version and by the
+# hashes of their release files on PyPI. Dependabot keeps them current. Locally, pip install the versions below.
 clang-format==23.1.4 \
     --hash=sha256:cef37c9b8516bacc7ce45ef7d5794c1aa7943707eb7277e7bb648f46b745d303
 clang-tidy==23.1.6 \
