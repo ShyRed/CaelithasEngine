@@ -155,7 +155,7 @@ internal sealed class ForestAssets : IDisposable
         if (step < trees.Length)
         {
             var tree = _trees[step]!;
-            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark, new float2(1, 1)), Leaves(trees[step].Leaves, baked: true)])));
+            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark, new float2(1, 1)), Leaves(trees[step].Leaves)])));
             var mesh = tree.Mesh;
             _crown += new Vector2(Math.Max(mesh.BoundsMax.X - mesh.BoundsMin.X, mesh.BoundsMax.Z - mesh.BoundsMin.Z) * 0.5f, mesh.BoundsMax.Y);
             return false;
@@ -165,7 +165,7 @@ internal sealed class ForestAssets : IDisposable
         var shrubs = _recipe.Shrubs;
         if (step < shrubs.Length)
         {
-            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark, new float2(1, 4)), Leaves(shrubs[step].Leaves, baked: false)])));
+            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark, new float2(1, 4)), Leaves(shrubs[step].Leaves)])));
             return false;
         }
 
@@ -223,22 +223,19 @@ internal sealed class ForestAssets : IDisposable
         return material;
     }
 
-    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage; a tree's baked atlas also with its
-    // occlusion where leaves overlap and its roughness.
-    private Material Leaves(in MaterialRecipe recipe, bool baked)
+    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage. Fully rough: a baked atlas's own
+    // roughness and occlusion turned the canopy blue-grey with sky sheen at the Close stop, away from the Reference
+    // Set's greens (N5d's sheets).
+    private Material Leaves(in MaterialRecipe recipe)
     {
         var key = new MaterialTextureGenerator().Key(recipe);
         if (!_leaves.TryGetValue(key, out var material))
         {
             var maps = _maps[key];
-            var orm = baked ? new MaterialTexture(Texture(maps.OcclusionRoughnessMetallic)) : default;
             material = new Material
             {
                 BaseColorTexture = Texture(maps.Albedo),
                 NormalTexture = Texture(maps.Normal),
-                MetallicRoughnessTexture = orm,
-                OcclusionTexture = orm,
-                Metallic = baked ? 1 : 0,
                 AlphaMode = AlphaMode.Mask,
                 DoubleSided = true,
                 Foliage = true,
