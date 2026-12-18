@@ -13,6 +13,17 @@ Core defines one small contract, `Generator<TRecipe, TOutput>`, with `Id`, `Vers
 - **Recipe** holds the Seed plus parameters. Parameters that are other content are referenced by Recipe (nested) or by Asset hash, never by object identity. `IRecipe.Write` writes canonical bytes (declaration order, floats as raw bits, text as length plus UTF-8), so the key never depends on JSON formatting.
 - The cache key, `generator.Key(recipe)`, is 128 bits of SHA-256 over Id, Version, Look Revision and the Recipe bytes (input Asset hashes included). A Look Revision of 0 adds nothing, so older keys hold. Never hash pointers or timestamps.
 
+### Progressive arrival
+
+No feature waits for a whole set of a Generator's output ([ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)). A Generator's design doc therefore names four things, or says why it needs none:
+
+- its **Ladder**, the Recipes coarse to fine;
+- its **Stand-in** while the output is missing;
+- its Gameplay stage, the exact part the Authority may wait for;
+- what each **Readiness** step (Placed, Visible, Settled) means for it.
+
+Every kind so far is listed in [progressive-content-kinds.md](progressive-content-kinds.md). A rung is an ordinary Recipe with its own key. Nothing made from a Stand-in or a coarse rung is cached as a finer one.
+
 ## Seeds and determinism
 Child Seeds come from `seed.Derive("trunk")` (keyed hash, per Recipe, so a name is stable across versions) and `seed.At(index)` (SplitMix64-style mix, allocation-free, per instance). Order-independent: asking for instance 900 never needs instances 0-899. `ToUnitDouble()` turns a Seed into [0, 1).
 

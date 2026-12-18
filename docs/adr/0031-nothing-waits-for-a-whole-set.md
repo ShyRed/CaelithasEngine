@@ -8,6 +8,8 @@ Refines how [ADR 0006](0006-pure-deterministic-generators.md)'s Generators are c
 
 A feature never gates on a set of generated Assets. Each Asset is ready on its own, and a consumer draws or uses the coarsest thing that exists.
 
+- **Every kind.** This applies to every kind of generated content, not only the forest: terrain, Scatter, meshes, materials, Impostors, the planet Bake, creatures, buildings, sound, music and generative AI. The design's table lists each kind ([progressive-content-kinds.md](../design/progressive-content-kinds.md)).
+
 - **Coarse first.** An Asset may be requested as a **Ladder**: a few Recipes coarse to fine, such as a material at 64² and then 1024². Each rung is an ordinary Recipe with its own cache key, so purity and keys are unchanged. Every coarse rung runs before any fine one, then nearest and largest on screen first.
 - **Stand-ins.** A placed instance whose own Visual Output is missing draws a ready sibling of its kind, or nothing. Arrivals fade in with the Fade Band's dither.
 - **Gameplay Output first and apart.** Exact outputs, such as Tree Skeletons, colliders and rock hulls, are their own Generator stage with their own key. Visual Output is never required for gameplay. The Authority may wait for the Gameplay Output in a Zone. The Frame never waits.

@@ -2,7 +2,7 @@
 
 Status: designed, not built · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
 
-The game keeps running while generated Assets build. Content appears coarse first and nearest first, and no feature waits until a whole set is built. This builds on what exists: `GenerationScheduler` ([procedural.md](procedural.md#execution)), the Asset Cache, `GpuStreaming`'s budgets ([gpu-upload.md](gpu-upload.md)), the Fade Band ([gpu-culling.md](gpu-culling.md#fade-band)) and the Impostor fallback ([impostors.md](impostors.md)).
+The game keeps running while generated Assets build. Content appears coarse first and nearest first, and no feature waits until a whole set is built. This holds for every kind of generated content; the forest is the first one built. This builds on what exists: `GenerationScheduler` ([procedural.md](procedural.md#execution)), the Asset Cache, `GpuStreaming`'s budgets ([gpu-upload.md](gpu-upload.md)), the Fade Band ([gpu-culling.md](gpu-culling.md#fade-band)) and the Impostor fallback ([impostors.md](impostors.md)).
 
 ## Why
 
@@ -43,13 +43,21 @@ layers.Wanted(sizes);                                   // per variant, the larg
 
 material.SetTextures(fineMaps);                         // swaps from the coarse rung's maps, through the hot-reload path
 
-// Readiness, for code and tests; the Frame never waits on it.
-ForestReadiness r = forest.Readiness;                   // Placed < Visible < Settled
+// Readiness (Core), for code and tests; the Frame never waits on it. Any content kind reports one.
+Readiness r = forest.Readiness;                         // None < Placed < Visible < Settled
 ```
 
-- **Placed:** the Gameplay Output in reach exists: placements, skeletons, colliders.
-- **Visible:** every placed instance draws its own variant or a Stand-in, at least at the coarse rung.
-- **Settled:** every Asset is at the rung and Detail Level its Views want, and every Impostor is baked. This is today's `Forest.IsSettled`.
+**Readiness** is one scale for every content kind, reported per kind and region:
+
+- **Placed:** its Gameplay Output in reach exists, such as ground points, placements, skeletons, colliders or a Body Map.
+- **Visible:** everything placed shows itself or a Stand-in, at least at its coarse rung.
+- **Settled:** everything is at the rung and Detail Level its Views want, with Impostors baked.
+
+The sample's forest is one instance: its `Readiness` replaces today's `Forest.IsSettled`, which becomes Settled.
+
+## Every kind of generated content
+
+The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progressive-content-kinds.md](progressive-content-kinds.md). It covers every kind, from terrain to generative AI. Two kinds are already coarse first: terrain through its Detail Levels, and the planet Bake through its 256² far tier. Generative AI's fallback is already required. A new Generator's design doc names all four, or says why it needs none ([generator-contract.md](generator-contract.md#progressive-arrival)).
 
 ## What the sample changes
 

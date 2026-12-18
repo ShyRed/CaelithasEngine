@@ -356,7 +356,7 @@ What draws in place of a generated Asset that is not ready yet: a ready sibling 
 _Avoid_: placeholder, fallback mesh
 
 **Readiness**:
-How far a region's generated content has arrived, in three steps: **Placed** (its Gameplay Output exists: placements, skeletons, colliders), **Visible** (every placed thing draws itself or a Stand-in) and **Settled** (every Asset is at the rung and Detail Level its Views want, and every Impostor is baked). Tests wait on the step they need; the Frame never waits.
+How far one kind of generated content has arrived in a region, on one scale for every kind, in three steps. **Placed:** its Gameplay Output exists, such as ground points, placements, colliders or a Body Map. **Visible:** everything placed shows or plays itself or a Stand-in. **Settled:** everything is at the rung and Detail Level its Views want. Tests wait on the step they need; the Frame never waits.
 _Avoid_: loaded, done
 
 **Pack**:
