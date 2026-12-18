@@ -1,50 +1,86 @@
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The upscaler seam (docs/design/render-scale.md): what turns each View's jittered Scene Target, drawn at the Render
-// Scale, into anti-aliased colour in the Post Target at the output's size. Its inputs are those of FSR 3.1's upscale
-// dispatch (ffxDispatchDescUpscale, docs/research/nature-render-scale.md), so AMD's FSR can fill it as a plug-in (N2d)
-// beside TAA's own resolve (TemporalAa), the default. Depth is reversed-Z with an infinite far plane (FSR's
-// DEPTH_INVERTED and DEPTH_INFINITE), motion is unjittered and at the Render Scale, colour is linear HDR, pre-exposed.
-// Internal until that plug-in makes it public. Owned by the main thread; Record allocates nothing.
-internal interface IUpscaler : IDisposable
+/// <summary>
+/// An upscaler: turns each View's jittered Scene Target, drawn at the Render Scale, into anti-aliased colour in the
+/// Post Target at the output's size. TAA's own resolve is the default; a plug-in fills the seam through
+/// <see cref="Renderer.AddUpscaler"/>.
+/// </summary>
+/// <remarks>
+/// The seam takes exactly the inputs of AMD's FSR 3.1 (docs/design/render-scale.md, "The seam"). Depth is reversed-Z
+/// with an infinite far plane, motion is unjittered and at the Render Scale, colour is linear HDR, pre-exposed. A
+/// plug-in upscales the first View when it starts at the corner of the Scene Target and the output; TAA's resolve
+/// upscales every other View, after it. Owned by the main thread: <see cref="Record"/> runs every Frame and must
+/// allocate nothing.
+/// </remarks>
+public interface IUpscaler : IDisposable
 {
-    // The texture mip bias it wants on top of log2(render / output): 0 for TAA's resolve, -1 for FSR and DLSS.
+    /// <summary>The texture mip bias it wants on top of log2(render / output): 0 for TAA's resolve, -1 for FSR.</summary>
     float MipBiasOffset { get; }
 
-    // Points its state at the targets bound for this plan and output size. The GPU is idle.
+    /// <summary>Points its state at the targets bound for this plan and output size. The GPU is idle.</summary>
+    /// <param name="images">The images bound to the graph's resources.</param>
+    /// <param name="targets">The targets it reads and writes.</param>
+    /// <exception cref="InvalidOperationException">It cannot upscale on this device; the renderer falls back to TAA.</exception>
     void Bind(GraphImages images, in UpscalerTargets targets);
 
-    // Frees what it holds while TAA is off, once the GPU has finished with it.
+    /// <summary>Frees what it holds while it is not in use: TAA off, or another upscaler chosen. The GPU is idle.</summary>
     void Release();
 
-    // Records every View's upscale this Frame, in the "taa" pass: it reads the inputs and writes the output.
+    /// <summary>Records its Views' upscales this Frame in the <c>taa</c> pass: it reads the inputs and writes the output.</summary>
+    /// <param name="pass">The command buffer and the bound images.</param>
+    /// <param name="targets">The targets it reads and writes.</param>
+    /// <param name="views">Its Views' dispatches this Frame.</param>
     void Record(in PassContext pass, in UpscalerTargets targets, ReadOnlySpan<UpscalerView> views);
 }
 
-// The images an upscaler reads and writes, FSR's color, depth, motionVectors and output. FSR's exposure texture,
-// reactive mask and transparency-and-composition mask are optional and not given: pre-exposure is a value, the Anime
-// outline's reactivity stays TAA's own.
-internal readonly record struct UpscalerTargets(GraphResource Colour, GraphResource Depth, GraphResource Motion, GraphResource Output);
+/// <summary>The images an upscaler reads and writes: FSR's color, depth, motionVectors, reactive and output.</summary>
+/// <remarks>
+/// In the <c>taa</c> pass every input is in <c>SHADER_READ_ONLY_OPTIMAL</c> and the output in <c>GENERAL</c>, and an
+/// upscaler leaves them so. Their formats are fixed: <see cref="ColourFormat"/> and the others. FSR's exposure texture and
+/// transparency-and-composition mask are not given: pre-exposure is a value, and nothing alpha-blended is drawn before
+/// the upscale (docs/design/render-scale.md).
+/// </remarks>
+/// <param name="Colour">The Scene Target, at the Render Scale.</param>
+/// <param name="Depth">The depth target, at the Render Scale; its stencil carries Anime's line mask.</param>
+/// <param name="Motion">The motion target, at the Render Scale, in widths and heights of the View from this Frame to the last, +y down.</param>
+/// <param name="Reactive">How much each pixel trusts this Frame over its history, 0 to 1, at the Render Scale; written only while a plug-in upscales.</param>
+/// <param name="Output">The Post Target, at the output's size.</param>
+public readonly record struct UpscalerTargets(GraphResource Colour, GraphResource Depth, GraphResource Motion, GraphResource Reactive, GraphResource Output)
+{
+    /// <summary>The format of <see cref="Colour"/> and <see cref="Output"/>.</summary>
+    public const VkFormat ColourFormat = VkFormat.R16G16B16A16SFloat;
 
-// One View's dispatch, in FSR's terms:
-// - RenderOffset and RenderSize, its area of the inputs (renderSize; FSR takes no offset, so a plug-in that cannot
-//   upscales only Views at the corner, or copies);
-// - OutputOffset and OutputSize, its area of the output (upscaleSize);
-// - Jitter, this Frame's jitter in pixels of the inputs, +y down, never (0, 0) (jitterOffset);
-// - MotionScale, what the motion target's values are multiplied by to give pixels of the inputs, from this Frame's
-//   position to the last one's (motionVectorScale);
-// - PreExposure, what the colour was multiplied by (preExposure, Exposure.Scale);
-// - FrameTime, milliseconds since the last Frame (frameTimeDelta);
-// - Near, the near plane in metres, with an infinite far plane (cameraNear, cameraFar), and VerticalFov in radians
-//   (cameraFovAngleVertical);
-// - Reset, whether its history restarts (reset);
-// - Sharpness, 0 to 1, how much to sharpen after (sharpness).
-internal readonly record struct UpscalerView(
+    /// <summary>The format of <see cref="Depth"/>.</summary>
+    public const VkFormat DepthFormat = ViewPass.DepthFormat;
+
+    /// <summary>The format of <see cref="Motion"/>.</summary>
+    public const VkFormat MotionFormat = ThinGBuffer.MotionFormat;
+
+    /// <summary>The format of <see cref="Reactive"/>.</summary>
+    public const VkFormat ReactiveFormat = VkFormat.R8UNorm;
+}
+
+/// <summary>One View's upscale this Frame, in the terms of FSR 3.1's dispatch.</summary>
+/// <param name="RenderOffset">Its area of the inputs: the corner, in pixels.</param>
+/// <param name="RenderSize">Its area of the inputs: the size, in pixels (FSR's renderSize).</param>
+/// <param name="OutputOffset">Its area of the output: the corner, in pixels.</param>
+/// <param name="OutputSize">Its area of the output: the size, in pixels (FSR's upscaleSize).</param>
+/// <param name="Jitter">This Frame's jitter in pixels of the inputs, +y down, never (0, 0) (FSR's jitterOffset).</param>
+/// <param name="MotionScale">What the motion target's values are multiplied by to give pixels of the inputs (FSR's motionVectorScale).</param>
+/// <param name="PreExposure">What the colour was multiplied by (FSR's preExposure).</param>
+/// <param name="FrameTime">Milliseconds since the last Frame (FSR's frameTimeDelta).</param>
+/// <param name="Near">The near plane in metres, with an infinite far plane.</param>
+/// <param name="VerticalFov">The vertical field of view in radians (FSR's cameraFovAngleVertical).</param>
+/// <param name="Reset">Whether its history restarts (FSR's reset).</param>
+/// <param name="Sharpness">How strongly RCAS sharpens after, 0 to 1: the share of RCAS's full negative lobe.</param>
+/// <param name="View">Its index among this Frame's Views.</param>
+public readonly record struct UpscalerView(
     int2 RenderOffset,
     int2 RenderSize,
     int2 OutputOffset,
@@ -56,11 +92,12 @@ internal readonly record struct UpscalerView(
     float Near,
     float VerticalFov,
     bool Reset,
-    float Sharpness)
+    float Sharpness,
+    int View)
 {
-    // A View this Frame (ViewPass.TemporalViews) upscaled into an output of the given size.
+    // View v this Frame (ViewPass.TemporalViews) upscaled into an output of the given size.
     [HotPath]
-    public static UpscalerView Of(in TemporalView view, int2 output, float preExposure, float frameTime, float sharpness)
+    internal static UpscalerView Of(in TemporalView view, int v, int2 output, float preExposure, float frameTime, float sharpness)
     {
         var (offset, size) = view.Area.Pixels(output);
         return new UpscalerView(
@@ -75,22 +112,37 @@ internal readonly record struct UpscalerView(
             view.Projection.Z,
             2f * MathF.Atan(1f / view.Projection.Y),
             view.Cut,
-            sharpness);
+            sharpness,
+            v);
     }
 }
 
-// The "taa" pass's state: the upscaler in use and each View's dispatch, rebuilt each Frame into one array. And the
+/// <summary>The Vulkan objects a native upscaler plug-in records with: the engine's instance, physical device and device.</summary>
+/// <remarks>Raw handles for interop. The plug-in records only into the command buffers <see cref="IUpscaler.Record"/> gives it.</remarks>
+/// <param name="Instance">The <c>VkInstance</c>.</param>
+/// <param name="PhysicalDevice">The <c>VkPhysicalDevice</c>.</param>
+/// <param name="Device">The <c>VkDevice</c>.</param>
+/// <param name="GetInstanceProcAddr">A pointer to the loader's <c>vkGetInstanceProcAddr</c>.</param>
+/// <param name="Features">The features the device was created with.</param>
+public readonly record struct UpscalerDevice(nint Instance, nint PhysicalDevice, nint Device, nint GetInstanceProcAddr, DeviceFeatures Features);
+
+// The "taa" pass's state: the upscaler in use and each View's dispatch, rebuilt each Frame into one array; and the
 // "post clear" pass's before it: where no View's area reaches, the output takes the scene's clear colour, as the copy
-// without TAA would leave it, so no upscaler leaves those pixels undefined.
-internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, TimeProvider time)
+// without TAA would leave it, so no upscaler leaves those pixels undefined. A plug-in in use takes the first View when
+// it starts at the corner (Takes); TAA's resolve takes the rest after it, and is bound only while some View needs it.
+internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, TimeProvider time, TemporalAa taa)
 {
     private UpscalerView[] _views = new UpscalerView[4];
     private long _last = -1;
+    private long _pluginFrame = -2;
 
-    // TAA's own resolve unless a plug-in took its place.
-    public IUpscaler Upscaler { get; set; } = null!;
+    // TAA's resolve unless a plug-in took its place: Swap changes it.
+    public IUpscaler Upscaler { get; private set; } = taa;
 
     public UpscalerTargets Targets => targets;
+
+    // Whether TAA's resolve is bound: always while it is the upscaler, and while a View needs it beside a plug-in.
+    public bool FallbackBound { get; private set; }
 
     // The Scene Target's exposure scale this Frame (Exposure.Scale); the renderer sets it before recording.
     public float PreExposure { get; set; } = 1f;
@@ -104,6 +156,70 @@ internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, 
     public static void Record(in PassContext pass) => ((Upscaling)pass.State!).RecordInto(pass);
 
     public static void RecordClear(in PassContext pass) => ((Upscaling)pass.State!).RecordClearInto(pass);
+
+    // Whether a plug-in upscales this View: the first, at the corner of the inputs and the output, where FSR's dispatch,
+    // which takes no offset, reads and writes.
+    [HotPath]
+    public static bool Takes(in UpscalerView view) => view.View == 0 && view.RenderOffset == default && view.OutputOffset == default;
+
+    // Whether Views laid out in these areas need TAA's resolve beside a plug-in: any but a lone View at the corner.
+    public static bool NeedsFallback(ReadOnlySpan<ViewArea> areas) => areas.Length != 1 || areas[0].X > 0f || areas[0].Y > 0f;
+
+    // Puts another upscaler in use, releasing the one before if it was a plug-in. The GPU is idle; Bind follows.
+    public void Swap(IUpscaler upscaler)
+    {
+        if (Upscaler != taa)
+        {
+            Upscaler.Release();
+        }
+
+        Upscaler = upscaler;
+        _pluginFrame = -2;
+    }
+
+    // Binds the upscaler in use, and TAA's resolve unless a plug-in takes every View. The GPU is idle. A plug-in's
+    // InvalidOperationException passes through, with TAA's resolve bound: the renderer then takes the plug-in out.
+    public void Bind(GraphImages images, bool needsFallback)
+    {
+        _pluginFrame = -2;
+        if (Upscaler == taa || needsFallback)
+        {
+            taa.Bind(images, targets);
+            FallbackBound = true;
+        }
+        else if (FallbackBound)
+        {
+            taa.Release();
+            FallbackBound = false;
+        }
+
+        if (Upscaler != taa)
+        {
+            try
+            {
+                Upscaler.Bind(images, targets);
+            }
+            catch (InvalidOperationException)
+            {
+                taa.Bind(images, targets);
+                FallbackBound = true;
+                throw;
+            }
+        }
+    }
+
+    // Frees every upscaler's state while TAA is off. The GPU is idle.
+    public void Release()
+    {
+        if (Upscaler != taa)
+        {
+            Upscaler.Release();
+        }
+
+        taa.Release();
+        FallbackBound = false;
+        _pluginFrame = -2;
+    }
 
     [HotPath]
     private void RecordInto(in PassContext pass)
@@ -122,10 +238,44 @@ internal sealed unsafe class Upscaling(ViewPass views, UpscalerTargets targets, 
         {
             ref readonly var view = ref temporal[v];
             var sharpness = Sharpness ?? TemporalAa.SharpnessOf(view.Size, view.Area.Pixels(output).Size);
-            _views[v] = UpscalerView.Of(view, output, PreExposure, frameTime, sharpness);
+            _views[v] = UpscalerView.Of(view, v, output, PreExposure, frameTime, sharpness);
         }
 
-        Upscaler.Record(pass, targets, _views.AsSpan(0, temporal.Length));
+        var all = _views.AsSpan(0, temporal.Length);
+        if (Upscaler == taa)
+        {
+            taa.Record(pass, targets, all);
+            return;
+        }
+
+        var taken = all.Length > 0 && Takes(all[0]) ? 1 : 0;
+        if (taken == 1)
+        {
+            // The plug-in's history restarts whenever it did not upscale the Frame before: just bound, or TAA had the View.
+            var frame = views.Frame;
+            all[0] = all[0] with { Reset = all[0].Reset || _pluginFrame != frame - 1 };
+            Upscaler.Record(pass, targets, all[..1]);
+            _pluginFrame = frame;
+        }
+
+        if (taken < all.Length && FallbackBound)
+        {
+            if (taken == 1)
+            {
+                // TAA's resolve writes the Post Target after the plug-in: an inset over the first View is drawn last.
+                var barrier = new VkMemoryBarrier2
+                {
+                    SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+                    SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+                    DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+                    DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit,
+                };
+                var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
+                pass.Device!.PInvoke.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+            }
+
+            taa.Record(pass, targets, all[taken..]);
+        }
     }
 
     // Clears the output, in TRANSFER_DST, unless the Views' areas of it tile it.

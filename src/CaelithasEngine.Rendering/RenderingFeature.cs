@@ -66,6 +66,16 @@ public sealed record RenderingSettings
     /// </remarks>
     public float RenderScale { get; init; } = 1f;
 
+    /// <summary>
+    /// The upscaler plug-in that upscales in place of TAA's own resolve while <see cref="TemporalAa"/> is on, by the
+    /// name it was added under (<see cref="Renderer.AddUpscaler"/>), such as <c>"fsr"</c>; empty, the default, for TAA's own.
+    /// </summary>
+    /// <remarks>
+    /// Changing it idles the GPU. A plug-in that is not added, or cannot upscale on this device, logs one warning
+    /// and TAA's own resolve upscales instead (docs/design/render-scale.md).
+    /// </remarks>
+    public string Upscaler { get; init; } = "";
+
     /// <summary>How many samples each pixel of the Views keeps, for smooth edges and cut-out leaves. Defaults to <see cref="Msaa.Off"/>, and off whatever it says while <see cref="TemporalAa"/> is on; changing it rebuilds the Views' pipelines once.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<Msaa>))]
     public Msaa Msaa { get; init; }

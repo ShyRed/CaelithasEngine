@@ -31,6 +31,7 @@ flowchart TD
         Rendering --> Platform
         Audio --> Platform
         AudioOpenAL[Audio.OpenAL] --> Audio
+        RenderingFsr[Rendering.Fsr] --> Rendering
     end
     subgraph Headless["Headless layer"]
         Gameplay --> Physics
@@ -64,7 +65,7 @@ Rules:
 - `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) `Microsoft.Extensions.Logging` with its console provider, which BRUTAL Logging brings in, and Arch for the ECS ([ADR 0005](../adr/0005-ecs.md)), only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
 - Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
-- Backend adapters (`*.RakNet`, `*.OpenAL`) depend on their seam's package, and nothing depends on an adapter except the app that picks it.
+- Backend adapters (`*.RakNet`, `*.OpenAL`) and plug-ins (`Rendering.Fsr`, at the upscaler seam) depend on their seam's package, and nothing depends on one except the app that picks it.
 - Cross-area bridges sit in the client package that needs them: `Audio` carries Voice Chat between the microphone and `Networking`, and queries `Physics` for acoustic rays.
 - `Editor` may depend on anything. Nothing depends on `Editor`. Editor hooks into a feature through that feature's public inspection interface.
 - `tools/*` may reference any package. Nothing references a tool, and tools never ship.

@@ -6,6 +6,7 @@ using Brutal.VulkanApi.Abstractions;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Views;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Devices;
@@ -80,7 +81,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         QueueFamily = queueFamily;
         _firstSurface = (window, surface);
 
-        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp);
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp | DeviceFeatures.SeparateDepthStencilLayouts);
         EnabledFeatures = DeviceChoice.Required | optional;
         var granularityHeight = 1;
         TransferFamily = transferQueue ? DeviceQuery.TransferFamily(physical, queueFamily, out granularityHeight) : -1;
@@ -141,6 +142,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public bool IsLost => _lost;
 
     internal Instance Instance { get; }
+
+    // What an upscaler plug-in records with (Renderer.AddUpscaler): the raw handles and the loader's vkGetInstanceProcAddr.
+    internal UpscalerDevice UpscalerDevice => new(
+        (nint)Instance.Handle.VkHandle, (nint)Physical.Handle.VkHandle, (nint)Device.Handle.VkHandle, (nint)Vulkan.GetInstanceProcAddr.Invoke, EnabledFeatures);
 
     internal PhysicalDevice Physical { get; }
 
@@ -538,6 +543,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
             DescriptorBindingStorageBufferUpdateAfterBind = true,
             DrawIndirectCount = true,
             ShaderSampledImageArrayNonUniformIndexing = true,
+            SeparateDepthStencilLayouts = (optional & DeviceFeatures.SeparateDepthStencilLayouts) != 0,
         };
         var v11 = new VkPhysicalDeviceVulkan11Features { Next = &v12, Multiview = true, ShaderDrawParameters = true };
         var features = new VkPhysicalDeviceFeatures2 { Next = &v11 };

@@ -1,6 +1,6 @@
 # Native code
 
-Status: decided 2026-12-18 · Packages: every package with a `native/` folder (today `CaelithasEngine.Procedural`'s `caelithas_texenc`) · Gates: `cmake/CaelithasNative.cmake`, `.clang-format`, `.clang-tidy`, `ci.yml`'s `native-lint` and `native-test`, `codeql.yml`
+Status: decided 2026-12-18 · Packages: every package with a `native/` folder (today `CaelithasEngine.Procedural`'s `caelithas_texenc` and `CaelithasEngine.Rendering.Fsr`'s `caelithas_fsr`) · Gates: `cmake/CaelithasNative.cmake`, `.clang-format`, `.clang-tidy`, `ci.yml`'s `native-lint` and `native-test`, `codeql.yml`
 
 The engine is C#. Native C or C++ ships only where a proven third-party library has no managed equal, such as the block encoders. This doc holds the rules for that code, the gates it passes, and the third-party native code we build. What CI runs is in [ci-pipeline.md](ci-pipeline.md#ci-and-cd), and the test policy in [testing-and-ci.md](testing-and-ci.md#native-code).
 
@@ -45,6 +45,8 @@ Every library is pinned to an upstream commit. Each vendored file and `LICENSE` 
 | [richgel999/bc7enc_rdo](https://github.com/richgel999/bc7enc_rdo) | `caelithas_texenc` (BC7, BC5) | `b9438627eef73a1157e84201b6fa6eb2ffd6d9f0` | 5 files in `Procedural/native/vendor/bc7enc_rdo/` | MIT or Unlicense; we take MIT | `Procedural/notices/bc7enc_rdo-LICENSE.txt` |
 | [microsoft/DirectXTex](https://github.com/microsoft/DirectXTex) | `caelithas_texenc` (BC6H) | `ff64b719055b2a7fba3940f20e8e2ea330c05fc4` | `BC6HBC7.cpp`, `BC.h` in `Procedural/native/vendor/DirectXTex/` | MIT | `Procedural/notices/DirectXTex-LICENSE.txt` |
 | [microsoft/DirectXMath](https://github.com/microsoft/DirectXMath) | `caelithas_texenc` (DirectXTex's maths) | `df93130cf34b844ade7edd47998ed57884369176` | 7 headers in `Procedural/native/vendor/DirectXMath/` | MIT | `Procedural/notices/DirectXMath-LICENSE.txt` |
+| [GPUOpen-LibrariesAndSDKs/FidelityFX-SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) v1.1.4 | `caelithas_fsr` (FSR 3.1.4's upscaler and Vulkan backend) | `c6efa6bf7f2027b3ec94f28578bb5965eabb9e55` | Fetched at configure: `sdk/include`, `sdk/src/shared`, `sdk/src/backends/shared`, `sdk/src/backends/vk`, `sdk/src/components/fsr3upscaler`. Its `FidelityFX_SC.exe` and `glslangValidator.exe` only build the shaders | MIT | `Rendering.Fsr/notices/FidelityFX-SDK-LICENSE.txt` |
+| [KhronosGroup/Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) `vulkan-sdk-1.4.363.0` | `caelithas_fsr` (Vulkan's types) | `6802bb4733b63ed5efd3adb308a6c885ef180ea1` | Fetched at configure: `include/` | Apache-2.0 OR MIT; we take MIT | `Rendering.Fsr/notices/Vulkan-Headers-LICENSE.txt` |
 
 A package that adds native code adds its rows here in the same change. The build tools (CMake, the runner's compilers, clang-format and clang-tidy pinned in `.github/native-tools/requirements.txt`) ship nothing.
 

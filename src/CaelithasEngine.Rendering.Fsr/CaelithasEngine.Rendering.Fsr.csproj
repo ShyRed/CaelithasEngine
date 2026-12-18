@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>AMD FidelityFX Super Resolution 3.1 as an upscaler plug-in for the Vulkan renderer; TAA's own upscale stays the default and fallback.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CaelithasEngine.Rendering.Fsr.Tests" />
+  </ItemGroup>
+
+  <!--
+    caelithas_fsr, FSR 3.1's upscaler and Vulkan backend (Interop/FsrNative.cs), built from native/ by
+    .github/workflows/fsr.yml and committed with their Provenance in runtimes/README.md. They ship beside every app that
+    uses this package: flat in the output and publish folders of projects that reference it, and in
+    runtimes/<rid>/native/ of the package, which NuGet copies the same way. A missing library is no error: TAA upscales.
+  -->
+  <ItemGroup>
+    <None Include="runtimes/win-x64/native/caelithas_fsr.dll" Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64'" Link="caelithas_fsr.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/win-x64/native/" />
+    <None Include="runtimes/linux-x64/native/libcaelithas_fsr.so" Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'linux-x64'" Link="libcaelithas_fsr.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+  </ItemGroup>
+</Project>

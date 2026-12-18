@@ -15,6 +15,7 @@
     <Project Path="src/CaelithasEngine.Platform/CaelithasEngine.Platform.csproj" />
     <Project Path="src/CaelithasEngine.Procedural/CaelithasEngine.Procedural.csproj" />
     <Project Path="src/CaelithasEngine.Rendering/CaelithasEngine.Rendering.csproj" />
+    <Project Path="src/CaelithasEngine.Rendering.Fsr/CaelithasEngine.Rendering.Fsr.csproj" />
     <Project Path="src/CaelithasEngine.Testing/CaelithasEngine.Testing.csproj" />
     <Project Path="src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
     <Project Path="src/CaelithasEngine.Universe/CaelithasEngine.Universe.csproj" />
@@ -36,6 +37,7 @@
     <Project Path="tests/CaelithasEngine.Platform.Tests/CaelithasEngine.Platform.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Preview.Tests/CaelithasEngine.Preview.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Procedural.Tests/CaelithasEngine.Procedural.Tests.csproj" />
+    <Project Path="tests/CaelithasEngine.Rendering.Fsr.Tests/CaelithasEngine.Rendering.Fsr.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Rendering.Tests/CaelithasEngine.Rendering.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.Testing.Tests/CaelithasEngine.Testing.Tests.csproj" />
     <Project Path="tests/CaelithasEngine.UI.Tests/CaelithasEngine.UI.Tests.csproj" />

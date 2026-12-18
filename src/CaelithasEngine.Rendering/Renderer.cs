@@ -96,8 +96,14 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _localExposureShader = null!;
     private readonly CompiledShader _taaShader = null!;
     private readonly CompiledShader _sharpenShader = null!;
+    private readonly CompiledShader _inputsShader = null!;
     private TemporalAa? _taa;
     private Upscaling? _upscaling;
+    private UpscalerInputs? _inputs;
+    private GraphPass? _inputsPass;
+
+    private readonly UpscalerPlugins _plugins = null!;
+    private ViewArea[] _areas = [];
     private GraphPass? _sceneCopyPass;
     private GraphPass? _taaPass;
     private GraphPass? _sharpenPass;
@@ -153,11 +159,12 @@ public sealed unsafe partial class Renderer : IDisposable
         _atmosphereList = _content.Atmospheres.AsReadOnly();
         _terrainList = _content.Terrains.AsReadOnly();
         _settings = section;
+        _plugins = new UpscalerPlugins(logger);
         var settings = section.Value;
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -178,9 +185,10 @@ public sealed unsafe partial class Renderer : IDisposable
         _canopyShader = shaders[17];
         _taaShader = shaders[18];
         _sharpenShader = shaders[19];
-        _meshShaders = [.. shaders.Skip(20).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(20 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(20 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
+        _inputsShader = shaders[20];
+        _meshShaders = [.. shaders.Skip(21).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(21 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(21 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -234,6 +242,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 Graph.CreateTarget("normals", ThinGBuffer.NormalFormat, TargetSize.Scaled),
                 Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat, TargetSize.Scaled),
                 Graph.CreateTarget("motion", ThinGBuffer.MotionFormat, TargetSize.Scaled));
+            ReactiveTarget = Graph.CreateTarget("reactive", UpscalerTargets.ReactiveFormat, TargetSize.Scaled);
             OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
             BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
             GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
@@ -374,6 +383,9 @@ public sealed unsafe partial class Renderer : IDisposable
     // The depth pre-pass's thin G-buffer beside the depth target: its normal and material targets, allocated while the
     // Views pass draws.
     internal ThinGBuffer GBuffer { get; }
+
+    // The reactive mask a plug-in upscaler reads (UpscalerTargets.Reactive), at the Render Scale.
+    internal GraphResource ReactiveTarget { get; }
 
     /// <summary>The Reference Frame chain that places meshes, cameras and the light, read on the main thread before each Frame records.</summary>
     /// <remarks>
@@ -561,6 +573,31 @@ public sealed unsafe partial class Renderer : IDisposable
             MainSwapchain.Mode = value.Hdr;
             UpdatePostPasses();
         }
+    }
+
+    /// <summary>Adds an upscaler plug-in under a name, which <see cref="RenderingSettings.Upscaler"/> then picks in place of TAA's own.</summary>
+    /// <remarks>
+    /// The renderer creates it the first time the settings name it while TAA is on, and calls <c>create</c> with the
+    /// device's Vulkan objects. If <c>create</c> or the upscaler's first <see cref="IUpscaler.Bind"/> throws
+    /// <see cref="InvalidOperationException"/>, the renderer logs one warning and TAA's own resolve upscales for the rest
+    /// of the run. A plug-in package's <c>Use…</c> call adds it, such as <c>UseFsr()</c>.
+    /// </remarks>
+    /// <param name="name">The name the settings use, such as <c>"fsr"</c>.</param>
+    /// <param name="create">Makes the upscaler for the device; called once, on the main thread.</param>
+    /// <exception cref="ArgumentException">The name is empty, or another upscaler has it.</exception>
+    /// <example>
+    /// <code>
+    /// renderer.AddUpscaler("fsr", device => new FsrUpscaler(device));
+    /// renderer.Settings = renderer.Settings with { TemporalAa = true, RenderScale = 0.67f, Upscaler = "fsr" };
+    /// </code>
+    /// </example>
+    public void AddUpscaler(string name, Func<UpscalerDevice, IUpscaler> create)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _plugins.Add(name, create);
+        UpdatePostPasses();
     }
 
     /// <summary>A test pattern the final pass draws over the scene and the UI at absolute nits, for an HDR calibration Screen; null for none.</summary>
@@ -1288,6 +1325,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _glare?.Dispose();
         _localExposure?.Dispose();
         _taa?.Dispose();
+        _plugins.Current?.Dispose();
+        _inputs?.Dispose();
         _noise?.Dispose();
         foreach (var terrain in _content.Terrains)
         {
@@ -1361,7 +1400,8 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.TemporalAa = _taaPass is not null;
             _content.Msaa = _content.TemporalAa ? Msaa.Off : _settings.Value.Msaa;
             _content.JitterPhases = TemporalAa.PhasesAt(render, output);
-            _content.GradientScale = TemporalAa.GradientScale(render, output, _upscaling?.Upscaler.MipBiasOffset ?? 0f);
+            // The upscaler's extra bias while one upscales: a View TAA resolves beside a plug-in takes the plug-in's too.
+            _content.GradientScale = TemporalAa.GradientScale(render, output, _taaPass is not null ? _upscaling!.Upscaler.MipBiasOffset : 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
@@ -1383,7 +1423,9 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        if (_preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation || _preparedRenderSize != RenderSizeOf(frame.Extent))
+        // A plug-in upscales alone until a View needs TAA's resolve beside it, which binds it then.
+        var unbound = _taaPass is not null && !_upscaling!.FallbackBound && Upscaling.NeedsFallback(ViewAreas());
+        if (unbound || _preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation || _preparedRenderSize != RenderSizeOf(frame.Extent))
         {
             Prepare(frame);
         }
@@ -1542,29 +1584,23 @@ public sealed unsafe partial class Renderer : IDisposable
             .Use(GridAtlas, ResourceAccess.StorageWrite);
     }
 
-    // Between the Scene passes and the post passes (docs/design/render-scale.md): TAA's resolve of the Scene Target into
-    // the Post Target and its sharpening, while there is a View and the settings ask for TAA; otherwise a copy of one
-    // into the other, which then have one size.
+    // Between the Scene passes and the post passes (docs/design/render-scale.md): the upscaler's resolve of the Scene
+    // Target into the Post Target and TAA's sharpening, while there is a View and the settings ask for TAA, with the
+    // upscaler inputs pass first while a plug-in upscales; otherwise a copy of one into the other, which then have one
+    // size. A change of upscaler idles the GPU once.
     private void UpdateTemporalAa()
     {
         var wants = _viewsPass is not null && _settings.Value.TemporalAa;
-        if (wants == (_taaPass is not null) && (wants || _sceneCopyPass is not null))
-        {
-            return;
-        }
-
         if (!wants)
         {
             if (_taaPass is not null)
             {
-                Graph.Remove(_postClearPass!);
-                Graph.Remove(_taaPass);
-                Graph.Remove(_sharpenPass!);
-                _postClearPass = _taaPass = _sharpenPass = null;
-                _upscaling!.Upscaler.Release();
+                RemoveTemporalAaPasses();
+                Gpu.WaitIdle();
+                _upscaling!.Release();
             }
 
-            _sceneCopyPass = Graph.AddPass("scene copy", PostPhases.TemporalAa, CopyScene, this)
+            _sceneCopyPass ??= Graph.AddPass("scene copy", PostPhases.TemporalAa, CopyScene, this)
                 .Use(SceneTarget, ResourceAccess.TransferSource)
                 .Use(PostTarget, ResourceAccess.TransferDestination);
             return;
@@ -1577,7 +1613,36 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _taa ??= new TemporalAa(Gpu, _taaShader, _sharpenShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer);
-        _upscaling ??= new Upscaling(_views!, new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, PostTarget), _content.Time) { Upscaler = _taa };
+        var targets = new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, ReactiveTarget, PostTarget);
+        _upscaling ??= new Upscaling(_views!, targets, _content.Time, _taa);
+        var upscaler = ChosenUpscaler();
+        var plugin = upscaler != _taa;
+        if (_taaPass is not null && _upscaling.Upscaler == upscaler && plugin == (_inputsPass is not null))
+        {
+            return;
+        }
+
+        if (_taaPass is not null)
+        {
+            RemoveTemporalAaPasses();
+        }
+
+        if (_upscaling.Upscaler != upscaler)
+        {
+            Gpu.WaitIdle();
+            _upscaling.Swap(upscaler);
+        }
+
+        if (plugin)
+        {
+            _inputs ??= new UpscalerInputs(Gpu, _inputsShader, _pipelineCache.Handle, _views!, targets, GBuffer.Materials);
+            _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, _inputs)
+                .Use(DepthTarget, ResourceAccess.Sampled)
+                .Use(GBuffer.Materials, ResourceAccess.Sampled)
+                .Use(GBuffer.Motion, ResourceAccess.StorageWrite)
+                .Use(ReactiveTarget, ResourceAccess.StorageWrite);
+        }
+
         _postClearPass = Graph.AddPass("post clear", PostPhases.TemporalAaClear, Upscaling.RecordClear, _upscaling)
             .Use(PostTarget, ResourceAccess.TransferDestination);
         _taaPass = Graph.AddPass("taa", PostPhases.TemporalAa, Upscaling.Record, _upscaling)
@@ -1586,8 +1651,45 @@ public sealed unsafe partial class Renderer : IDisposable
             .Use(GBuffer.Motion, ResourceAccess.Sampled)
             .Use(GBuffer.Materials, ResourceAccess.Sampled)
             .Use(PostTarget, ResourceAccess.StorageWrite);
+        if (plugin)
+        {
+            _taaPass.Use(ReactiveTarget, ResourceAccess.Sampled);
+        }
+
         _sharpenPass = Graph.AddPass("taa sharpen", PostPhases.TemporalAaSharpen, TemporalAa.RecordSharpen, _taa)
             .Use(PostTarget, ResourceAccess.StorageWrite);
+    }
+
+    private void RemoveTemporalAaPasses()
+    {
+        if (_inputsPass is not null)
+        {
+            Graph.Remove(_inputsPass);
+        }
+
+        Graph.Remove(_postClearPass!);
+        Graph.Remove(_taaPass!);
+        Graph.Remove(_sharpenPass!);
+        _inputsPass = _postClearPass = _taaPass = _sharpenPass = null;
+    }
+
+    // The upscaler RenderingSettings.Upscaler names: TAA's own resolve for none, or the plug-in added under that name.
+    // A plug-in it replaces is disposed once the GPU is done with it.
+    private IUpscaler ChosenUpscaler()
+    {
+        var chosen = _plugins.Choose(_settings.Value.Upscaler ?? "", () => Gpu.UpscalerDevice, out var replaced);
+        if (replaced is not null)
+        {
+            Gpu.WaitIdle();
+            if (_upscaling!.Upscaler == replaced)
+            {
+                _upscaling.Swap(_taa!);
+            }
+
+            replaced.Dispose();
+        }
+
+        return chosen ?? _taa!;
     }
 
     // The size the Scene Target and the targets before TAA have for an output of the given size: the Render Scale's
@@ -1730,7 +1832,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (_taaPass is not null)
         {
-            _upscaling!.Upscaler.Bind(_images, _upscaling.Targets);
+            BindUpscaler();
         }
 
         if (_atmospherePass is not null)
@@ -1750,6 +1852,42 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _preparedVersion = _plan.Version;
         _preparedGeneration = MainSwapchain.Generation;
+    }
+
+    // Binds the upscaler in use, and TAA's resolve where it is the fallback. A plug-in that cannot bind here is taken
+    // out: TAA's resolve upscales this Frame, and the next plan drops the upscaler inputs pass.
+    private void BindUpscaler()
+    {
+        if (_inputsPass is not null)
+        {
+            _inputs!.Bind(_images);
+        }
+        try
+        {
+            _upscaling!.Bind(_images, Upscaling.NeedsFallback(ViewAreas()));
+        }
+        catch (InvalidOperationException e) when (_upscaling!.Upscaler != _taa)
+        {
+            _plugins.TakeOut(_plugins.CurrentName, e.Message);
+            _upscaling.Swap(_taa!);
+            UpdateTemporalAa();
+        }
+    }
+
+    // The Views' areas this Frame, in a buffer reused across Frames.
+    private ReadOnlySpan<ViewArea> ViewAreas()
+    {
+        if (_areas.Length < _viewList.Count)
+        {
+            Array.Resize(ref _areas, Math.Max(_viewList.Count, 4));
+        }
+
+        for (var v = 0; v < _viewList.Count; v++)
+        {
+            _areas[v] = _viewList[v].Area;
+        }
+
+        return _areas.AsSpan(0, _viewList.Count);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Noise parity on {Device} ({Floats}): {Report}")]

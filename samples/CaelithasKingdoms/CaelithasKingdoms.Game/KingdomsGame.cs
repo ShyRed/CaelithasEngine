@@ -2,6 +2,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Fsr;
 using CaelithasEngine.UI;
 
 namespace CaelithasKingdoms.Game;
@@ -29,7 +30,9 @@ public static class KingdomsGame
             .UseClient(KingdomsActions.OnFoot)
             .Use(dawn)
             .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = KingdomsInfo.Title } })
-            .UseGameDefaults();
+            .UseGameDefaults()
+            // FSR 3.1, which RenderingSettings.Upscaler "fsr" picks in place of TAA's own upscale.
+            .UseFsr();
         configure?.Invoke(builder);
         var app = builder.Build();
         var scene = dawn.Scene!;

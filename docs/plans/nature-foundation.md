@@ -39,7 +39,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N2a | TAA: jitter, history, resolve. Done: 0.087 ms p50 on the RTX 5090 at 1080p, MSAA off under it ([results](nature-results-core.md#n2a-jitter-history-and-the-resolve)) | Core | 4 | N1b, N1c | M |
 | N2b | Temporal dither, fades and GTAO. Done: soft coverage under TAA, fades shade once, GTAO −31% under TAA ([results](nature-results-core.md#n2b-temporal-dither-fades-and-gtao)) | Core | 2–3 | N2a | C |
 | N2c | Render Scale and the upscaler seam. Done: TAAU from 50 to 100%; at 67% the Frame falls 22% on a laptop 3070 (12.4 to 9.7 ms p50), RCAS ([results](nature-results-core-2.md#n2c-render-scale-and-the-upscaler-seam)) | Core | 3–4 | N2b | M |
-| N2d | FSR 3.1 as an upscaler plug-in | Core | 4–5 | N2c | M, L |
+| N2d | FSR 3.1 as an upscaler plug-in. Done: FSR 3.1.4 behind the seam for win-x64 and linux-x64, TAAU the default and fallback; at 67% FSR's upscale costs 0.99 ms against TAAU's 0.53 on a laptop 3070 ([results](nature-results-core-2.md#n2d-fsr-31-as-an-upscaler-plug-in)) | Core | 4–5 | N2c | M, L |
 | N3a | Look Revision and the output split (**done**) | Content | 2–3 | – | – |
 | N3b | Test migration and FLIP drift checks (**done**) | Content | 3–4 | N3a | – |
 | N3c | Renderer goldens on fixture content (**done**) | Content | 2 | N3b | – |

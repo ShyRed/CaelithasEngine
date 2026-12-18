@@ -38,7 +38,7 @@ public sealed class RenderScaleTests
         var focal = 1f / MathF.Tan(MathF.PI / 6f);
         var view = new TemporalView(
             default, render, ViewArea.Full, TemporalAa.JitterOf(3), new float4(focal * render.Y / render.X, focal, 0.1f, 0), default, default, default, default, true);
-        var dispatch = UpscalerView.Of(view, Output, 2f, 16.7f, 0.5f);
+        var dispatch = UpscalerView.Of(view, 0, Output, 2f, 16.7f, 0.5f);
         Assert.Equal((default(int2), render, default(int2), Output), (dispatch.RenderOffset, dispatch.RenderSize, dispatch.OutputOffset, dispatch.OutputSize));
         Assert.Equal(TemporalAa.JitterOf(3), dispatch.Jitter);
         Assert.Equal(new float2(width, height), dispatch.MotionScale);

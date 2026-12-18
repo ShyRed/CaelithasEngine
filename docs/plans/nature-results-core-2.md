@@ -73,3 +73,27 @@ Status: running record · What each rendering-core slice of the [nature foundati
 - **N4a:** a sharpness setting in the Quality table, and the tripwires for `taa` and `taa sharpen`.
 - **GTAO's half-size texels at odd View offsets**, still open from N1b.
 - **Terrain's pixel error** follows the Render Scale; measure it with the terrain follow-up.
+
+## N2d. FSR 3.1 as an upscaler plug-in
+
+**Result:** Built ([fsr-upscaler.md](../design/fsr-upscaler.md); research [nature-fsr-plugin.md](../research/nature-fsr-plugin.md)).
+- **Package:** `CaelithasEngine.Rendering.Fsr`, `UseFsr()`, picked by `RenderingSettings.Upscaler = "fsr"`; TAAU stays the default and the fallback.
+- **Native:** FSR 3.1.4 from AMD's FidelityFX SDK v1.1.4, built by `fsr.yml` for win-x64 and linux-x64, reproducible byte for byte.
+- **Linux:** builds, loads and passes the headless tests on `ubuntu`. FSR does not run on lavapipe: its context creation returns `FFX_ERROR_BACKEND_API_ERROR`, and the fallback leaves TAAU upscaling with one warning. No Linux GPU is among the test machines.
+- **NativeAOT:** the sample publishes for win-x64 with the plug-in, without trim or AOT warnings, the library beside the executable.
+- **Quality, still tree at 67%** (`TemporalAaTests`, RTX 5090): FSR converges to a mean error of 0.0150 against the 100% reference, from one Frame's 0.0237.
+
+**Measured** on the walk, 1920 × 1080 output at a Render Scale of 67%, High, Photoreal, one 20 s walk each after a warm-up. The upscale is `upscaler inputs` + `taa` + `taa sharpen` (FSR sharpens inside `taa`). Times are ms, p50 (mean):
+
+| | GPU Frame | `upscaler inputs` | `taa` | `taa sharpen` | Upscale |
+| --- | --- | --- | --- | --- | --- |
+| RTX 5090, TAAU | 2.07 (2.27) | — | 0.081 (0.080) | 0.021 (0.021) | 0.10 |
+| RTX 5090, FSR | 2.20 (2.37) | 0.009 (0.010) | 0.172 (0.179) | 0 | 0.18 |
+| Laptop RTX 3070, TAAU | 9.94 (10.84) | — | 0.414 (0.459) | 0.114 (0.120) | 0.53 |
+| Laptop RTX 3070, FSR | 10.31 (11.25) | 0.029 (0.035) | 0.958 (1.031) | 0 | 0.99 |
+| AMD iGPU, TAAU | 236.0 (235.1) | — | 9.85 (9.86) | 1.82 (1.82) | 11.7 |
+| AMD iGPU, FSR | 246.7 (244.7) | 0.22 (0.23) | 15.89 (15.91) | 0 | 16.1 |
+
+- **Cost:** FSR's upscale costs about 1.8 times TAAU's on the NVIDIA GPUs (+0.08 ms on the 5090, +0.46 ms on the laptop, 3.8% of its Frame) and 1.4 times on the iGPU (+4.4 ms). Its shaders run their wave32 FP32 permutations: the engine enables neither FP16 nor subgroup size control.
+- **iGPU:** AMD driver 26.11.2, High at 1080p runs at about 4 Frames a second (82 to 86 Frames in 20 s), so only its pass ratios mean anything.
+- **Runs:** the 5090 and the iGPU in one desktop hold (16:29 to 16:56); the laptop (driver 617.14) through Remote Control, with a second FSR walk for `upscaler inputs` (0.029 ms) and a second TAAU one (9.97 ms GPU p50). No run logged an `Upscaler … unavailable` warning.
