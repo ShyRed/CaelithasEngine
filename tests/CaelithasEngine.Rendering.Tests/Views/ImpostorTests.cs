@@ -3,10 +3,10 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
-using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Tests.Fixtures;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Views;
 
-// Gpu: a generated tree's Impostor on the real device (lavapipe under Xvfb in the nightly job), under synchronization
+// Gpu: the fixture tree's Impostor on the real device (lavapipe under Xvfb in the nightly job), under synchronization
 // validation: baked from Level 0 with its materials, drawn past Level 3 at the switch distance, and kept in the Asset
 // Cache, where a bake on one GPU is the same atlas every time.
 [Trait("Category", "Gpu")]
@@ -107,21 +107,18 @@ public sealed class ImpostorTests : IDisposable
         return host;
     }
 
-    // A broadleaf tree, four times in a row and each turned a further 50 degrees, a little past the distance where its
-    // Impostor takes over, seen from slightly above.
+    // The fixture broadleaf tree, four times in a row and each turned a further 50 degrees, a little past the distance
+    // where its Impostor takes over, seen from slightly above.
     private static Mesh Forest(Renderer renderer)
     {
         var frame = new ReferenceFrames().Root;
         renderer.Light = new DirectionalLight(frame, new double3(-0.5, 0.8, 0.6), new float3(1.4f, 1.35f, 1.3f), 0.2f);
-        var context = new GenContext(new GenScratch(64 << 20));
-        var bundle = new TreeGenerator().Generate(TreeSpecies.Broadleaf(Seed.From(3)), context).Mesh;
-        var generator = new MaterialTextureGenerator();
-        var bark = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(3), 64), context), textureScale: new float2(1, 4));
-        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(3), 64), context);
+        var bundle = FixtureContent.Tree();
+        var bark = new Material { BaseColor = FixtureContent.Bark, Roughness = 0.9f };
         var leaf = new Material
         {
-            BaseColorTexture = renderer.CreateTexture(leafMaps.Albedo),
-            NormalTexture = renderer.CreateTexture(leafMaps.Normal),
+            BaseColorTexture = renderer.CreateTexture(FixtureContent.Map("twig-albedo")),
+            NormalTexture = renderer.CreateTexture(FixtureContent.Map("twig-normal")),
             AlphaMode = AlphaMode.Mask,
             DoubleSided = true,
         };

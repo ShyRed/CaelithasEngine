@@ -135,6 +135,17 @@ _Avoid_: validation, rule (alone)
 **Golden Test**:
 A test that pins the hash of a Generator's Gameplay Output for fixed Recipes, so any change in it is noticed and versioned. Visual Output is checked for purity and properties instead, and its pictures by the Drift Bound.
 
+**Renderer Golden**:
+A screenshot golden of a fixed scene that tests the renderer, drawn from Fixture Content and held to the pixel rule, so a Generator's look change never moves it.
+_Avoid_: art golden
+
+**Fixture Content**:
+Meshes and maps frozen once from a Generator and kept beside the tests with their Provenance, for Renderer Goldens. Never regenerated to follow the Generator.
+_Avoid_: test art
+
+**Scene Golden**:
+A screenshot golden of a single-Frame fixed scene of the sample's Generator art, compared by FLIP within a bound, that moves with the art's Look Revision.
+
 **Gameplay Output**:
 The part of a Generator's output that the simulation reads, that is saved or sent, or that feeds another Generator's Gameplay Output, such as ground heights, CPU Scatter placements and Tree Skeletons. It is exact on every machine: restricted arithmetic, Golden Tests and a `Version` ([ADR 0029](docs/adr/0029-exact-determinism-covers-gameplay-output.md)). Its types carry `[GameplayOutput]`.
 _Avoid_: simulation data, authoritative output

@@ -7,6 +7,7 @@ using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Tests.Fixtures;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -69,15 +70,13 @@ public sealed class MaterialTests : IDisposable
             }
         }
 
-        var context = new GenContext(new GenScratch(0));
-        var generator = new MaterialTextureGenerator();
-        var rock = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(5), 64), context));
-        var bark = renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(5), 64), context), textureScale: new float2(2, 1));
-        var leafMaps = generator.Generate(MaterialRecipe.From(MaterialTemplate.Leaf, Seed.From(5), 64), context);
+        // Rock, bark and leaf maps frozen from the Material Texture Generator, so a new look moves no golden here.
+        var rock = renderer.CreateMaterial(FixtureContent.Maps("rock"));
+        var bark = renderer.CreateMaterial(FixtureContent.Maps("bark"), textureScale: new float2(2, 1));
         var leaf = new Material
         {
-            BaseColorTexture = renderer.CreateTexture(leafMaps.Albedo),
-            NormalTexture = renderer.CreateTexture(leafMaps.Normal),
+            BaseColorTexture = renderer.CreateTexture(FixtureContent.Map("leaf-albedo")),
+            NormalTexture = renderer.CreateTexture(FixtureContent.Map("leaf-normal")),
             AlphaMode = AlphaMode.Mask,
             DoubleSided = true,
         };

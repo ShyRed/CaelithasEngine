@@ -23,7 +23,7 @@ host.Advance(TimeSpan.FromSeconds(1));                                          
 GoldenTest.Check(generator, recipe, version: 2, hash: "3f0c…", (output, h) => h.Add(output.Points));  // Gameplay Output
 GoldenTest.CheckPure(generator, recipe, (output, h) => h.Add(output.Vertices));                       // Visual Output
 var map = Flip.Compare(before, after, width, height);   // per-pixel perceptual error, 0 to 1 (FLIP, BSD-3-Clause)
-Assert.True(map.Mean <= 0.003 && map.Percentile(0.99) <= 0.02);
+Assert.True(FlipBound.Drift.Holds(map), FlipBound.Drift.Describe(map));  // the Drift Bound
 ```
 
 Part of [CaelithasEngine](https://github.com/ShyRed/CaelithasEngine). Design: see the repository's `docs/design/`.

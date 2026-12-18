@@ -32,7 +32,7 @@ namespace CaelithasEngine.Preview;
 internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWriter output, TextWriter error)
 {
     /// <summary>The perceptual drift a picture may show without a Look Revision change: FLIP's mean, and its 99th and 99.9th percentiles.</summary>
-    public static readonly (double Mean, double Percentile99, double Percentile999) DriftBound = (0.003, 0.02, 0.05);
+    public static readonly FlipBound DriftBound = FlipBound.Drift;
 
     public static PreviewLock Read(string path)
     {
@@ -261,7 +261,7 @@ internal sealed class LockRunner(IReadOnlyList<PreviewGenerator> catalog, TextWr
         var map = Flip.Compare(before.Pixels, after.Pixels, before.Width, before.Height);
         var (mean, p99, p999) = (map.Mean, map.Percentile(0.99), map.Percentile(0.999));
         var drift = string.Create(CultureInfo.InvariantCulture, $"FLIP mean {mean:0.00000}, 99th percentile {p99:0.0000}, 99.9th {p999:0.0000}, max {map.Max:0.0000}");
-        return mean <= DriftBound.Mean && p99 <= DriftBound.Percentile99 && p999 <= DriftBound.Percentile999
+        return DriftBound.Holds(map)
             ? (null, $" (drifted within the bound: {drift})", Change.Versioned)
             : (string.Create(CultureInfo.InvariantCulture, $"{changed}, past the Drift Bound ({drift}; the bound is a mean of {DriftBound.Mean}, a 99th percentile of {DriftBound.Percentile99} and a 99.9th of {DriftBound.Percentile999}): its look changed without a Look Revision bump."), "", Change.Redrawable);
     }

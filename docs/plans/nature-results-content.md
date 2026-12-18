@@ -2,6 +2,31 @@
 
 What the content sessions of the [nature foundation](nature-foundation.md) built and measured, N3 and N5 ([briefs](nature-foundation-sessions-content.md)).
 
+## N3c. Renderer goldens on fixture content
+
+**Result:** Built ([testing-and-ci.md](../design/testing-and-ci.md#screenshot-goldens)).
+- **Fixtures:** renderer goldens draw Fixture Content, 1.0 MB in 22 files under `tests/CaelithasEngine.Rendering.Tests/Fixtures/`, with their Provenance:
+  - the broadleaf tree's Levels 0 and 3 (851 KB and 36 KB);
+  - two grass clumps (46 KB);
+  - a 128-texel twig atlas (28 KB);
+  - `materials-spheres`' 64-texel maps (54 KB).
+- **Flat materials:** bark and grass draw flat colours.
+- **Recaptured** from run 50266357381: ten goldens (`foliage-*`, `impostor-trees*`, `scatter-grass`, `taa-foliage*`). `materials-spheres` matched its golden as it was.
+- **New API:** `DetailLevel.FromMeshFile` reads a frozen level back. `FlipBound.Drift` names the Drift Bound for Preview and goldens. `Goldens.AssertLooksLike` compares scene goldens of sample content by FLIP, for N4b.
+
+**Measured** (look changes, each with its Look Revision bump: the Material Generator's albedo red ×0.8, the tree mesher's leaf-cluster coverage 0.4 → 0.5, grass blades 20% wider on average):
+- **On this branch** (run 50268367471, every Gpu test across the five shards): only `materials-parallax` and `terrain-corner(-anime)` moved. They are the named exceptions ([#162](https://github.com/ShyRed/CaelithasEngine/issues/162)).
+- **The same change on main** (run 50268376267, the five re-pointed classes): it moved `foliage-*` (5), `impostor-trees-level-3`, `taa-foliage*` (2), `scatter-grass`, `materials-spheres*` (2) and `materials-parallax`.
+- **Done when:** a Look Revision bump of the Tree, Grass, Leaf, Bark or Twig Generator moves no renderer golden. A bump of the Material Texture Generator moves only #162's three goldens.
+
+**Changed from the plan:**
+- `materials-spheres` was frozen too: its maps are bark and leaf, which the nature slices change.
+- The tree fixture keeps Levels 0 and 3 only, since no golden draws Levels 1 and 2.
+
+**Follow-ups:**
+- #162: freeze the maps of `materials-parallax` and `terrain-corner*`.
+- The sun's glare PSF comes from the Glare Generator inside `GlarePass`, so a Glare look change moves every golden with a sun in the sky. That is renderer, not art.
+
 ## N3b. Test migration and FLIP drift checks
 
 **Result:** Built ([generator-contract.md](../design/generator-contract.md#checking-generator-output); research [nature-flip-drift.md](../research/nature-flip-drift.md)).
