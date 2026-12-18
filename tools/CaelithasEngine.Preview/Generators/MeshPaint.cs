@@ -25,8 +25,11 @@ internal static class MeshPaint
     /// <summary>Flower petals.</summary>
     public const uint Petal = 0xFF0A_95D5u;
 
-    /// <summary>The output of a mesh Generator: the hash and metrics of its own bundle, and a painted copy to draw, with any slot it cuts out.</summary>
-    public static PreviewOutput Output(MeshBundle mesh, Func<MeshBundle> painted, Cutout? cutout = null)
+    /// <summary>
+    /// The output of a mesh Generator: the hash and metrics of its own bundle, and a painted copy to draw, with any slot
+    /// it cuts out and any metrics of the Generator's own, such as a tree's branching.
+    /// </summary>
+    public static PreviewOutput Output(MeshBundle mesh, Func<MeshBundle> painted, Cutout? cutout = null, IEnumerable<Metric>? more = null)
     {
         using var hash = new ContentHash();
         var metrics = new List<Metric>();
@@ -44,6 +47,7 @@ internal static class MeshPaint
 
         metrics.Add(new("bytes", bytes));
         metrics.Add(new("capsules", mesh.Physics.Capsules.Length));
+        metrics.AddRange(more ?? []);
         return new PreviewOutput { Painted = painted, Hash = hash.Finish(), Metrics = metrics, Cutout = cutout };
     }
 

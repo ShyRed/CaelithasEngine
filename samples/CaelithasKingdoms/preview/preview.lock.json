@@ -34,20 +34,20 @@
     {
       "out": "flora/birch.png",
       "generator": "tree",
-      "generatorVersion": 4,
+      "generatorVersion": 5,
       "recipe": "flora/birch.json",
-      "recipeKey": "8f0ed3db8ef03c1b20fa8924b682fba4",
-      "hash": "9a93c9cbea9683367cbdaa07598ed77b",
+      "recipeKey": "1d0c2563056bf0dddf207023a718f732",
+      "hash": "0a99a0f80a6c71cbe97225398407dfbe",
       "seeds": "0..15",
       "sheet": "4x4"
     },
     {
       "out": "flora/broadleaf.png",
       "generator": "tree",
-      "generatorVersion": 4,
+      "generatorVersion": 5,
       "recipe": "flora/broadleaf.json",
-      "recipeKey": "ad9a9d60a2a43702a7f8b03b9303136a",
-      "hash": "2eff0e3138b82e01c6758cc40cfc1e69",
+      "recipeKey": "b7266f3246589ddb7bae79487ebbede2",
+      "hash": "485215a375a961e48c77d7c3da6e1d54",
       "seeds": "0..15",
       "sheet": "4x4"
     },
@@ -64,10 +64,10 @@
     {
       "out": "flora/conifer.png",
       "generator": "tree",
-      "generatorVersion": 4,
+      "generatorVersion": 5,
       "recipe": "flora/conifer.json",
-      "recipeKey": "318f70b0f40a3b6f2ff837105a20ac50",
-      "hash": "3089d121a5f76123afd0a18ee401f40f",
+      "recipeKey": "5a655bc31a5b6e14be4054433a3e99cb",
+      "hash": "c8196670eaa4a86d6c2fc036edc0939d",
       "seeds": "0..15",
       "sheet": "4x4"
     },

@@ -46,7 +46,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 4;
+    public override int Version => 5;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -112,16 +112,26 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.LeafLimbRadius, 1, 100, nameof(TreeRecipe.LeafLimbRadius));
         Range(recipe.ApicalControl, 0.3f, 0.7f, nameof(TreeRecipe.ApicalControl));
         Range(recipe.ShedThreshold, 0, 1, nameof(TreeRecipe.ShedThreshold));
-        Range(recipe.BranchAngle, 0, MathF.PI, nameof(TreeRecipe.BranchAngle));
         Range(recipe.Phototropism, 0, 2, nameof(TreeRecipe.Phototropism));
         Range(recipe.LatePhototropism, 0, 2, nameof(TreeRecipe.LatePhototropism));
-        Range(recipe.Gravitropism, -1, 1, nameof(TreeRecipe.Gravitropism));
-        Range(recipe.LateGravitropism, -1, 1, nameof(TreeRecipe.LateGravitropism));
-        Range(recipe.StandShade, 0, 1, nameof(TreeRecipe.StandShade));
         Range(recipe.LeafShade, 0.1f, 2, nameof(TreeRecipe.LeafShade));
+        Range(recipe.ReiterationAge, 0, 1, nameof(TreeRecipe.ReiterationAge));
+        Axis(recipe.TrunkAxis, nameof(TreeRecipe.TrunkAxis));
+        Axis(recipe.LimbAxis, nameof(TreeRecipe.LimbAxis));
+        Axis(recipe.TwigAxis, nameof(TreeRecipe.TwigAxis));
         if (!Enum.IsDefined(recipe.Growth))
         {
             throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Growth, "TreeRecipe.Growth must be a TreeGrowth.");
+        }
+
+        if (!Enum.IsDefined(recipe.Crown))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Crown, "TreeRecipe.Crown must be a TreeCrown.");
+        }
+
+        if (!Enum.IsDefined(recipe.Light))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Light, "TreeRecipe.Light must be a TreeLight.");
         }
 
         if (recipe.LeafCluster != 0)
@@ -171,6 +181,20 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
             if (!(value >= min && value <= max))
             {
                 throw new ArgumentOutOfRangeException(name, value, $"TreeRecipe.{name} must be from {min} to {max}.");
+            }
+        }
+
+        static void Axis(in TreeOrder axis, string name)
+        {
+            Range(axis.Angle, 0, MathF.PI, name + "." + nameof(TreeOrder.Angle));
+            Range(axis.Divergence, 0, 2 * MathF.PI, name + "." + nameof(TreeOrder.Divergence));
+            Range(axis.Gravitropism, -1, 1, name + "." + nameof(TreeOrder.Gravitropism));
+            Range(axis.LateGravitropism, -1, 1, name + "." + nameof(TreeOrder.LateGravitropism));
+            Count(axis.Whorl, 0, 8, name + "." + nameof(TreeOrder.Whorl));
+            Range(axis.Internode, 0.25f, 1, name + "." + nameof(TreeOrder.Internode));
+            if (!Enum.IsDefined(axis.Axes))
+            {
+                throw new ArgumentOutOfRangeException(name, axis.Axes, $"TreeRecipe.{name}.Axes must be a TreeAxes.");
             }
         }
 
