@@ -50,7 +50,7 @@ The Dawn sample's scene, a 5° moon rising before the sun over a generated terra
 ## Tests
 
 - `ExposureMeterTests` (headless): the trimmed mean at Middle Grey ignores a sun, dark ground and broken pixels, the clamp bounds it, and a black Frame meters nothing; the forest curve holds the exposure while the scene darkens and refuses a curve that rises faster than 1 stop per EV; adapting is frame-rate independent and never overshoots (CsCheck); an 8-stop step converges at 60 Frames a second in 212 Frames towards light and 634 towards dark.
-- `ExposureTests` (Gpu, synchronization validation): an 8-stop light step at noon on 10 Frames a second of fake time, with an allocation-free Frame; and the dawn over terrain at night, moonrise and sunrise against lavapipe goldens, allocation-free, with the sun the only white.
+- `ExposureTests` (Gpu, synchronization validation): an 8-stop light step at noon on 10 Frames a second of fake time, with an allocation-free Frame, then a compensation curve of slope 1 exposing by the open light alone, a grey card under the noon sky at grey whichever way the camera looks; and the dawn over terrain at night, moonrise and sunrise against lavapipe goldens, allocation-free, with the sun the only white.
 
 Measured on an RTX 5090 (617.14), 2560 × 1440, Release: `exposure` 0.013 ms. The light step settles at EV100 15.70 at noon and 7.76 with the sun 256 times dimmer (−7.94 EV, so the metering is linear); darker takes 95 Frames and lighter 33 at 10 Frames a second, readback included (slice 21, with sky ambient and the 60th percentile).
 
