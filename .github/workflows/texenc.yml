@@ -8,9 +8,9 @@ name: texenc
 on:
   workflow_dispatch:
   push:
-    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', '.github/workflows/texenc.yml']
+    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', 'cmake/**', '.github/workflows/texenc.yml']
   pull_request:
-    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', '.github/workflows/texenc.yml']
+    paths: ['src/CaelithasEngine.Procedural/native/**', 'src/CaelithasEngine.Procedural/runtimes/**', 'cmake/**', '.github/workflows/texenc.yml']
 
 permissions:
   contents: read

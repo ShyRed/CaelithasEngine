@@ -10,14 +10,10 @@
 #endif
 #include <DirectXMath.h>
 #include "BC.h"
+#include "texenc.h"
 
-#if defined(_WIN32)
-#define TEXENC_API extern "C" __declspec(dllexport)
-#else
-#define TEXENC_API extern "C" __attribute__((visibility("default")))
-#endif
-
-// Bump with any change to these sources, their flags or the parameters below: Cook's texture importer checks it.
+// Bump with any change to these sources, their flags or the parameters below that changes the built binaries
+// (texenc.yml fails its fresh-equals-committed check): Cook's texture importer checks it.
 static const int32_t TexencVersion = 1;
 
 TEXENC_API int32_t texenc_version() { return TexencVersion; }
@@ -34,7 +30,12 @@ TEXENC_API void texenc_init()
     }
 }
 
-// BC7 from RGBA8 with bc7enc at uber level 4, all 64 partitions, linear channel weights and no RDO, as slice 1c measured.
+// Block offsets multiply in int32_t. Texenc.cs passes managed arrays, which hold at most int.MaxValue elements, so
+// blocks * 64 always fits. Widening them changes the binaries, so it waits for the next TexencVersion (README.md).
+// NOLINTBEGIN(bugprone-implicit-widening-of-multiplication-result)
+
+// BC7 from RGBA8 with bc7enc at uber level 4, all 64 partitions, linear channel weights and no RDO, as slice 1c
+// measured.
 TEXENC_API void texenc_bc7(const uint8_t* texels, int32_t blocks, uint8_t* output)
 {
     bc7enc_compress_block_params params;
@@ -53,7 +54,8 @@ TEXENC_API void texenc_bc5(const uint8_t* texels, int32_t blocks, uint8_t* outpu
 {
     for (int32_t i = 0; i < blocks; i++)
     {
-        rgbcx::encode_bc5_hq(output + (i * 16), texels + (i * 64), 0, 1, 4, rgbcx::BC4_DEFAULT_SEARCH_RAD, rgbcx::BC4_USE_ALL_MODES);
+        rgbcx::encode_bc5_hq(output + (i * 16), texels + (i * 64), 0, 1, 4, rgbcx::BC4_DEFAULT_SEARCH_RAD,
+                             rgbcx::BC4_USE_ALL_MODES);
     }
 }
 
@@ -98,10 +100,13 @@ TEXENC_API void texenc_decode_bc7(const uint8_t* input, int32_t blocks, uint8_t*
             DirectX::XMFLOAT4 c;
             DirectX::XMStoreFloat4(&c, colours[t]);
             uint8_t* o = texels + (i * 64) + (t * 4);
+            // Rounds half up: right for the decoder's channels, which are in [0, 1].
+            // NOLINTBEGIN(bugprone-incorrect-roundings)
             o[0] = static_cast<uint8_t>((c.x * 255.0f) + 0.5f);
             o[1] = static_cast<uint8_t>((c.y * 255.0f) + 0.5f);
             o[2] = static_cast<uint8_t>((c.z * 255.0f) + 0.5f);
             o[3] = static_cast<uint8_t>((c.w * 255.0f) + 0.5f);
+            // NOLINTEND(bugprone-incorrect-roundings)
         }
     }
 }
@@ -119,3 +124,5 @@ TEXENC_API void texenc_decode_bc5(const uint8_t* input, int32_t blocks, uint8_t*
         }
     }
 }
+
+// NOLINTEND(bugprone-implicit-widening-of-multiplication-result)

@@ -1,0 +1,86 @@
+# CodeQL in advanced setup (docs/design/ci-pipeline.md, "CI and CD"; docs/design/native-code.md): GitHub Actions and C#
+# without a build, as default setup ran them, plus our own native C and C++ from a manual CMake build of every native
+# package. Non-blocking: no alert stops a merge. Default setup is off; the two cannot both upload.
+#
+# CodeQL analyses all the C and C++ a traced build compiles, and paths-ignore does not apply to built languages, so the
+# c-cpp results are filtered before upload: vendored code (any vendor/ folder) and fetched code (under artifacts/ or
+# outside the repository) never raise alerts. Their sources are still compiled, so data flow through them is seen.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: csharp
+            build-mode: none
+          - language: c-cpp
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+      # Every native package, its test harness included, as ci.yml's native jobs build it.
+      - if: matrix.build-mode == 'manual'
+        name: Build the native packages
+        shell: bash
+        run: |
+          for cmakelists in src/*/native/CMakeLists.txt; do
+            package=$(basename "$(dirname "$(dirname "$cmakelists")")")
+            cmake -S "$(dirname "$cmakelists")" -B "artifacts/codeql/$package" -DCMAKE_BUILD_TYPE=Release \
+              -DCAELITHAS_NATIVE_TESTS=ON
+            cmake --build "artifacts/codeql/$package" --parallel
+          done
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ matrix.language == 'c-cpp' && 'never' || 'always' }}
+          output: artifacts/codeql-sarif
+      - if: matrix.language == 'c-cpp'
+        name: Drop results in third-party code
+        shell: bash
+        run: |
+          for sarif in artifacts/codeql-sarif/*.sarif; do
+            jq '.runs[].results |= map(select(
+                  (.locations[0].physicalLocation.artifactLocation.uri // "") as $uri
+                  | ($uri | test("^(file:|/|[A-Za-z]:|artifacts/)|(^|/)vendor/") | not)))' "$sarif" > "$sarif.filtered"
+            all=$(jq '[.runs[].results[]] | length' "$sarif")
+            ours=$(jq '[.runs[].results[]] | length' "$sarif.filtered")
+            echo "$(basename "$sarif"): $all results, $ours in our code"
+            echo "Every result, ours or not:"
+            jq -r '.runs[].results[] | "  \(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' "$sarif"
+            mv "$sarif.filtered" "$sarif"
+          done
+      - if: matrix.language == 'c-cpp'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: artifacts/codeql-sarif
+          category: /language:c-cpp

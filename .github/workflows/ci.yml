@@ -38,6 +38,8 @@ jobs:
       # Pull requests that can change a picture run the PR tier's Gpu tests; merge groups always do, pushes to main never
       # (the nightly runs them all there).
       gpu: ${{ github.event_name == 'pull_request' && steps.gpu.outputs.gpu || github.event_name == 'merge_group' && 'true' || 'false' }}
+      # Pull requests that touch native C or C++, or its gates, run the native jobs; pushes and merge groups always do.
+      native: ${{ github.event_name == 'pull_request' && steps.filter.outputs.native || 'true' }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -64,6 +66,14 @@ jobs:
               # The native block encoders and the binaries built from them.
               - 'src/CaelithasEngine.Procedural/native/**'
               - 'src/CaelithasEngine.Procedural/runtimes/**'
+            native:
+              - 'src/*/native/**'
+              - '**/*.{c,cc,cpp,cxx,h,hpp,inl}'
+              - 'cmake/**'
+              - '.clang-format'
+              - '.clang-tidy'
+              - '.github/native-tools/**'
+              - '.github/workflows/ci.yml'
       # A file counts when it matches every pattern: inside a path below, and not Markdown.
       - id: gpu
         if: github.event_name == 'pull_request'
@@ -151,10 +161,77 @@ jobs:
     permissions:
       contents: read
 
-  # The only required status check: passes when build-test and gpu passed or were skipped by the path filter.
+  # Our own native C and C++ (docs/design/native-code.md): clang-format, then clang-tidy over every native package
+  # configured with Clang. Vendored and fetched sources are never formatted or checked.
+  native-lint:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned clang-format and clang-tidy
+        run: |
+          python3 -m venv artifacts/native-tools
+          artifacts/native-tools/bin/pip install --quiet --require-hashes --only-binary :all: -r .github/native-tools/requirements.txt
+          echo "$PWD/artifacts/native-tools/bin" >> "$GITHUB_PATH"
+      - name: clang-format
+        run: |
+          clang-format --version
+          git ls-files -z -- '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hpp' '*.inl' ':!:**/vendor/**' | xargs -0 -r clang-format --dry-run --Werror
+      - name: clang-tidy
+        run: |
+          clang-tidy --version
+          for cmakelists in src/*/native/CMakeLists.txt; do
+            native=$(dirname "$cmakelists")
+            build="artifacts/native-tidy/$(basename "$(dirname "$native")")"
+            cmake -S "$native" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCAELITHAS_NATIVE_TESTS=ON \
+              -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+            git ls-files -z -- "$native/*.c" "$native/*.cc" "$native/*.cpp" "$native/*.cxx" ':!:**/vendor/**' \
+              | xargs -0 -r clang-tidy -p "$build" --quiet
+          done
+
+  # Every native package built with strict warnings, and its CTest harness: under ASan and UBSan with GCC (the shipped
+  # Linux compiler) and Clang, and with MSVC (the shipped Windows compiler) without sanitizers.
+  native-test:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc-sanitizers
+            os: ubuntu-latest
+            configure: -DCMAKE_CXX_COMPILER=g++ -DCAELITHAS_NATIVE_SANITIZE=ON
+          - name: clang-sanitizers
+            os: ubuntu-latest
+            configure: -DCMAKE_CXX_COMPILER=clang++ -DCAELITHAS_NATIVE_SANITIZE=ON
+          - name: msvc
+            os: windows-latest
+            configure: ''
+    name: native-test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and run the harnesses
+        shell: bash
+        run: |
+          for cmakelists in src/*/native/CMakeLists.txt; do
+            native=$(dirname "$cmakelists")
+            build="artifacts/native-test/$(basename "$(dirname "$native")")"
+            cmake -S "$native" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCAELITHAS_NATIVE_TESTS=ON ${{ matrix.configure }}
+            cmake --build "$build" --config Release --parallel
+            ctest --test-dir "$build" -C Release --output-on-failure --no-tests=error
+          done
+
+  # The only required status check: passes when every other job passed or was skipped by the path filter.
   ci-gate:
     if: always()
-    needs: [changes, build-test, lfs-assets, gpu]
+    needs: [changes, build-test, lfs-assets, gpu, native-lint, native-test]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -162,4 +239,6 @@ jobs:
           if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
           if [ "${{ needs.lfs-assets.result }}" != "success" ]; then exit 1; fi
           case "${{ needs.build-test.result }}" in success|skipped) ;; *) exit 1 ;; esac
+          case "${{ needs.native-lint.result }}" in success|skipped) ;; *) exit 1 ;; esac
+          case "${{ needs.native-test.result }}" in success|skipped) ;; *) exit 1 ;; esac
           case "${{ needs.gpu.result }}" in success|skipped) exit 0 ;; *) exit 1 ;; esac
