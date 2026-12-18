@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Nothing waits for a whole set of generated Assets
 
-Refines how [ADR 0006](0006-pure-deterministic-generators.md)'s Generators are consumed, and builds on [ADR 0029](0029-exact-determinism-covers-gameplay-output.md). Research: [progressive-generation.md](../research/progressive-generation.md). Design: [progressive-content.md](../design/progressive-content.md).
+Refines how [ADR 0006](0006-pure-deterministic-generators.md)'s Generators are consumed, and builds on [ADR 0029](0029-exact-determinism-covers-gameplay-output.md). Research: [progressive-generation.md](../research/progressive-generation.md). Design: [progressive-content.md](../design/progressive-content.md). The maintainer accepted it on 2026-12-18.
 
 A feature never gates on a set of generated Assets. Each Asset is ready on its own, and a consumer draws or uses the coarsest thing that exists.
 
@@ -24,4 +24,4 @@ A feature never gates on a set of generated Assets. Each Asset is ready on its o
 - `GenerationScheduler` gains Ladder requests and a shared pool with Surface Chunks and Scatter, sized by the host. It throttles while the Authority is behind.
 - `CpuScatterLayers` accepts variants after it is created. `Material` can swap its textures. The cull gains a per-mesh arrival fade.
 - Tree and rock Generators split their Gameplay stage out. The split changes their cache keys, not their Gameplay Output, so their golden hashes hold.
-- `GLOSSARY.md` gains Ladder, Stand-in and the three Readiness names when this is accepted.
+- `GLOSSARY.md` defines Ladder, Stand-in and Readiness (Placed, Visible, Settled).

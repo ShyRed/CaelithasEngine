@@ -1,6 +1,6 @@
 # Progressive content
 
-Status: proposed, not built · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
+Status: designed, not built · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
 
 The game keeps running while generated Assets build. Content appears coarse first and nearest first, and no feature waits until a whole set is built. This builds on what exists: `GenerationScheduler` ([procedural.md](procedural.md#execution)), the Asset Cache, `GpuStreaming`'s budgets ([gpu-upload.md](gpu-upload.md)), the Fade Band ([gpu-culling.md](gpu-culling.md#fade-band)) and the Impostor fallback ([impostors.md](impostors.md)).
 
@@ -83,13 +83,12 @@ The bars are proposals [A]. The first slice records the missing numbers before i
 
 - GPU generation of Visual Output (Horizon's placement), which has its own design ([procedural-content.md](procedural-content.md#scatter)).
 - Mesh Detail Levels as separate Recipes. A whole tree costs 30 ms, so a mesh ladder buys nothing yet.
-- `GLOSSARY.md` gains **Ladder**, **Stand-in** and the three Readiness names when the ADR is accepted.
 
-## Proposed slot
+## Where the slices live
 
-For the maintainer to place. `roadmap.md` is unchanged.
+ADR 0031 was accepted on 2026-12-18, and the slices were placed:
 
-1. **PC1, the pool and the throttle (Core, app-host):** beside risk 12's terrain-streaming session, after it or merged into it. Both own Generation threads and the order of requests. Needs N4a's start-up metrics (done).
-2. **PC2, the sample's forest arrives progressively (Rendering, sample):** variant slots, Stand-ins, arrival fades, material Ladders, Impostor order. After PC1, and before the Worlds phase adds the Bake's own start-up work.
-3. **PC3, Gameplay stages (Procedural):** split skeleton and hull Generators out. Early M4, with Zones and Jolt, the first consumer of trees' colliders.
-4. **PC4, ahead of time (Cook, sample):** generated Pack entries and the menu warm-up. Any time after PC2. It is the cheapest cold-start win, but it hides the problem PC2 solves, so it goes second.
+1. **PC1, the pool and the throttle (Core, app-host):** in the Nature foundation, merged with risk 12's terrain-streaming session ([plan](../plans/nature-foundation.md), [brief](../plans/nature-foundation-sessions-content.md#pc1-one-generation-pool-and-the-throttle)).
+2. **PC2, the sample's forest arrives progressively (Rendering, sample):** in the Nature foundation after PC1 and N5d, before the Worlds phase ([brief](../plans/nature-foundation-sessions-content.md#pc2-the-samples-forest-arrives-progressively)).
+3. **PC3, Gameplay stages (Procedural):** M4, with Zones and Jolt, the first consumer of trees' colliders ([roadmap](roadmap.md#carried-over)).
+4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)). It is the cheapest cold-start win, but it hides the problem PC2 solves, so it follows PC2.

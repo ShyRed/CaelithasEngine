@@ -347,6 +347,18 @@ Content the engine can load by name: imported from a file or produced by a Gener
 **Asset Cache**:
 Stored compiled or generated Assets (shaders, meshes, textures), keyed by what produced them, so they are not built twice.
 
+**Ladder**:
+A short list of Recipes for one Asset, coarse to fine, requested together, such as a material at 64² and then 1024². Each rung is an ordinary Recipe with its own cache key; every coarse rung runs before any fine one.
+_Avoid_: tier, LOD chain
+
+**Stand-in**:
+What draws in place of a generated Asset that is not ready yet: a ready sibling variant of the same species, or the Asset's own coarser rung. Nothing made from a Stand-in is cached. Not an Impostor, which is the content's own far form.
+_Avoid_: placeholder, fallback mesh
+
+**Readiness**:
+How far a region's generated content has arrived, in three steps: **Placed** (its Gameplay Output exists: placements, skeletons, colliders), **Visible** (every placed thing draws itself or a Stand-in) and **Settled** (every Asset is at the rung and Detail Level its Views want, and every Impostor is baked). Tests wait on the step they need; the Frame never waits.
+_Avoid_: loaded, done
+
 **Pack**:
 One file of cooked Assets that a game ships (`.cpack`), read by `PackSource` and written by `Cook`.
 _Avoid_: archive

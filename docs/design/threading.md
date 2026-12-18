@@ -18,7 +18,7 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 | --- | --- | --- |
 | `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
 | `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
-| `Generation` | Generators (`GenerationScheduler`) and Surface Chunks (`SurfaceChunkScheduler`), each on its own threads | Below normal, best priority first, pauses when the Authority falls behind (not yet built, [proposed](progressive-content.md)) |
+| `Generation` | Generators (`GenerationScheduler`) and Surface Chunks (`SurfaceChunkScheduler`), each on its own threads | Below normal, best priority first, pauses when the Authority falls behind (designed in [progressive-content.md](progressive-content.md), not built) |
 | `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes | Below normal, I/O-bound, best priority first within a byte budget |
 | `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
 | `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
