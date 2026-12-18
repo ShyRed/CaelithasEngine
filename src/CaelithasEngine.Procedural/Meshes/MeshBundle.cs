@@ -232,4 +232,46 @@ public sealed class DetailLevel
     /// <returns>The content, which borrows this level's arrays.</returns>
     public MeshFileContent ToMeshFileContent(ReadOnlySpan<MeshFileMaterial> materials) => new(
         _vertices, _indices, _submeshes, _meshlets, _meshletVertices, _meshletTriangles, materials, [], [], BoundsMin, BoundsMax, Sphere);
+
+    /// <summary>Reads a level back from a Cooked Mesh, such as one written from <see cref="ToMeshFileContent"/>: the inverse, byte for byte.</summary>
+    /// <remarks>
+    /// The file's materials and textures are left out: its Submeshes' material numbers become the level's slots. The
+    /// error and switch hint are not in the file, so they are given here. For frozen test content, or an imported
+    /// mesh's levels made into a <see cref="MeshBundle"/> with an Impostor.
+    /// </remarks>
+    /// <param name="file">The whole Cooked Mesh file.</param>
+    /// <param name="error">How far it strays from Level 0, in metres; see <see cref="Error"/>.</param>
+    /// <param name="switchScreenHeight">The switch-distance hint; see <see cref="SwitchScreenHeight"/>.</param>
+    /// <returns>The level, with its own copies of the file's arrays.</returns>
+    /// <exception cref="InvalidDataException">The file is not a valid Cooked Mesh of this <see cref="MeshFile.Version"/>, or has no triangles.</exception>
+    /// <example>
+    /// <code>
+    /// var level = DetailLevel.FromMeshFile(File.ReadAllBytes("tree-level-0.mesh"), switchScreenHeight: 0.5f);
+    /// </code>
+    /// </example>
+    public static DetailLevel FromMeshFile(ReadOnlySpan<byte> file, float error = 0, float switchScreenHeight = 0)
+    {
+        if (!MeshFile.TryRead(file, out var header, out var problem))
+        {
+            throw new InvalidDataException(problem);
+        }
+
+        if (header.IndexCount == 0)
+        {
+            throw new InvalidDataException("A Detail Level needs at least one triangle, and this Cooked Mesh has none.");
+        }
+
+        return new DetailLevel(
+            MeshFile.Vertices(file, header).ToArray(),
+            MeshFile.Indices(file, header).ToArray(),
+            MeshFile.Submeshes(file, header).ToArray(),
+            MeshFile.Meshlets(file, header).ToArray(),
+            MeshFile.MeshletVertices(file, header).ToArray(),
+            MeshFile.MeshletTriangles(file, header).ToArray(),
+            header.BoundsMin,
+            header.BoundsMax,
+            header.Sphere,
+            error,
+            switchScreenHeight);
+    }
 }

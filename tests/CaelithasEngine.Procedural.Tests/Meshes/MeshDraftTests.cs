@@ -235,7 +235,7 @@ public sealed class MeshDraftTests
     }
 
     [Fact]
-    public void Create_LevelsSimplifiedFromLevel0_AreCookedMeshesInsideOneBoundAndWithinBudget()
+    public void Create_LevelsSimplifiedFromLevel0_AreCookedMeshesThatReadBackByteForByteInsideOneBoundAndWithinBudget()
     {
         var scratch = new GenScratch(64 << 20);
         var mesh = NoisySphere.Take(scratch, Size, seed: 11);
@@ -259,6 +259,9 @@ public sealed class MeshDraftTests
             var file = MeshFile.Write(level.ToMeshFileContent([Bark]));
             Assert.True(MeshFile.TryRead(file, out var header, out var problem), problem);
             Assert.Equal(level.Triangles * 3, header.IndexCount);
+            var read = DetailLevel.FromMeshFile(file, level.Error, level.SwitchScreenHeight);
+            Assert.Equal(file, MeshFile.Write(read.ToMeshFileContent([Bark])));
+            Assert.Equal((level.Error, level.SwitchScreenHeight), (read.Error, read.SwitchScreenHeight));
             Assert.True(Vector3.Min(level.BoundsMin, bundle.BoundsMin) == bundle.BoundsMin && Vector3.Max(level.BoundsMax, bundle.BoundsMax) == bundle.BoundsMax);
         }
 
