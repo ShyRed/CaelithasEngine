@@ -48,19 +48,19 @@ Means over 16 open-grown Seeds of `TreeSkeleton.Branching`: insertion angle in d
 
 | Target | Beech | Birch | Spruce |
 | --- | --- | --- | --- |
-| Order 1 angle | 30 to 60 [S]: **50** | 25 to 55 [M]: **43** | 70 to 95 [V]: **78** |
-| Order 2 angle | 35 to 75 [M]: **51** | 40 to 85 [M]: **71** | 40 to 70 [V, young]: **52** |
-| Order 1 length / parent | 0.2 to 0.5 [M]: **0.32** | 0.25 to 0.5 [M]: **0.37** | 0.1 to 0.3 [M]: **0.16** |
-| Order 2 length / parent | 0.3 to 0.7 [M]: **0.52** | 0.2 to 0.5 [M]: **0.38** | 0.1 to 0.35 [M]: **0.22** |
-| Order 1 width / parent | 0.35 to 0.7 [M]: **0.53** | 0.3 to 0.7 [M]: **0.55** | 0.1 to 0.3 [M]: **0.22** |
-| Order 2 width / parent | 0.5 to 0.9 [M]: **0.75** | 0.5 to 0.9 [M]: **0.71** | 0.25 to 0.6 [M]: **0.35** |
+| Order 1 angle | 30 to 60 [S]: **49** | 25 to 55 [M]: **43** | 70 to 95 [V]: **79** |
+| Order 2 angle | 35 to 75 [M]: **48** | 40 to 85 [M]: **71** | 40 to 70 [V, young]: **52** |
+| Order 1 length / parent | 0.2 to 0.5 [M]: **0.36** | 0.25 to 0.5 [M]: **0.37** | 0.1 to 0.3 [M]: **0.15** |
+| Order 2 length / parent | 0.3 to 0.7 [M]: **0.53** | 0.2 to 0.5 [M]: **0.38** | 0.1 to 0.35 [M]: **0.22** |
+| Order 1 width / parent | 0.35 to 0.7 [M]: **0.54** | 0.3 to 0.7 [M]: **0.55** | 0.1 to 0.3 [M]: **0.22** |
+| Order 2 width / parent | 0.5 to 0.9 [M]: **0.69** | 0.5 to 0.9 [M]: **0.71** | 0.25 to 0.6 [M]: **0.35** |
 
 Crowns by light context (32 Seeds; crown ratio from Level 0's leaves, held by `SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt`):
 
 | Target | Beech | Birch | Spruce |
 | --- | --- | --- | --- |
-| Open crown ratio | 0.75 to 1.0 [M]: **0.77** | 0.7 to 1.0 [M]: **0.76** | 0.85 to 1.0 [M]: **0.95** |
-| Interior crown ratio | 0.4 to 0.55 [V]: **0.52** | 0.45 to 0.65 [V]: **0.64** | 0.4 to 0.65 [M]: **0.57** |
-| Edge lean to the open side | over 0.04 of the height [A]: **0.10** | **0.08** | **0.08** |
+| Open crown ratio | 0.75 to 1.0 [M]: **0.76** | 0.7 to 1.0 [M]: **0.76** | 0.85 to 1.0 [M]: **0.95** |
+| Interior crown ratio | 0.4 to 0.55 [V]: **0.55** | 0.45 to 0.65 [V]: **0.64** | 0.4 to 0.65 [M]: **0.49** |
+| Edge lean to the open side | over 0.04 of the height [A]: **0.11** | **0.08** | **0.08** |
 
 **Misses and gaps:** the spruce's thickest limb at 2 to 3 m is 0.16 of the stem's radius against 0.09 to 0.10 measured [V]: the pipe model, even at exponent 2, thickens a spruce's limbs, whose stem holds more wood than its limbs' pipes. Limb lengths by order, birch and beech widths and a birch architecture analysis stay unmeasured. Branch stubs on stand-grown boles are not modelled.

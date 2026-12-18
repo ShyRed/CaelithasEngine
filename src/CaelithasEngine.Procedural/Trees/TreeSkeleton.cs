@@ -69,7 +69,9 @@ public sealed class TreeSkeleton
 
     /// <summary>
     /// Each limb's light per internode, one per limb: the light its buds and its own limbs' buds gathered in the last
-    /// growth cycle over its internodes, where a bud in open sky gathers 1. Self-organising growth sheds a limb
+    /// growth cycle over its internodes, where a bud in open sky gathers 1. Internodes count by length in full growth
+    /// steps, so a limb of shorter internodes (<see cref="TreeOrder.Internode"/>), with more buds a step, may hold over 1.
+    /// Self-organising growth sheds a limb
     /// whose light falls under <see cref="TreeRecipe.ShedThreshold"/>, so every limb but the trunk holds at least that.
     /// Growths that do not model light give every limb 1; roots get 0.
     /// </summary>

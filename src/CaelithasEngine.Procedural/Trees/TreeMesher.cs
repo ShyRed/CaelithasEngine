@@ -42,10 +42,10 @@ internal ref struct TreeMesher
     // average about 0.4, so a card carries 0.4 of its area in leaves.
     private const float LeafClusterCoverage = 0.4f;
 
-    // A leaf-cluster atlas's dense cell, which merged cards show.
     // The lowest a self-organised tree's leaf card reaches, in metres above the ground.
     private const float CardFloor = 0.02f;
 
+    // A leaf-cluster atlas's dense cell, which merged cards show.
     private const int DenseCell = 3;
 
     private readonly Span<SkeletonDraft.Node> _nodes;

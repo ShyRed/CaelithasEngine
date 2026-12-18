@@ -79,7 +79,7 @@ public enum TreeAxes
 /// The architecture of one order of a self-organised tree's axes (Hallé and Oldeman's terms): how it continues, where
 /// its lateral buds sit, at what angle they leave it, and how gravity bends it as the tree grows.
 /// </summary>
-/// <remarks>Angles are in radians. The defaults are a beech-like broadleaf's limbs.</remarks>
+/// <remarks>Angles are in radians. The defaults are monopodial axes with one bud a node in a golden-angle spiral, leaving at 0.8 rad, a little upright when young and drooping late.</remarks>
 public readonly record struct TreeOrder : IRecipe
 {
     /// <summary>Creates the default order: monopodial axes leaving at 0.8 rad in a golden-angle spiral, one bud a node.</summary>
@@ -235,7 +235,8 @@ public readonly record struct TreeRecipe : IRecipe
 
     /// <summary>
     /// Self-organising growth: how much shade each internode's leaves cast on the buds below, from 0.1 to 2, 1 for a
-    /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light.
+    /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light. A
+    /// stand (<see cref="Light"/>) is of the tree's own kind, so it darkens the stand's shade too.
     /// </summary>
     public float LeafShade { get; init; } = 1;
 
@@ -431,7 +432,8 @@ public static class TreeSpecies
     public static TreeRecipe Broadleaf(Seed seed) => new()
     {
         Seed = seed,
-        CrownBase = 0.2f,
+        CrownBase = 0.18f,
+        ApicalControl = 0.53f,
         TrunkAxis = new() { Axes = TreeAxes.Monopodial, Gravitropism = 0.15f, LateGravitropism = -0.05f },
         LimbAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.85f, Gravitropism = 0.05f, LateGravitropism = -0.1f },
         TwigAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.9f, Divergence = MathF.PI, Gravitropism = 0, LateGravitropism = -0.1f },
@@ -461,7 +463,7 @@ public static class TreeSpecies
         PipeExponent = 2,
         TrunkAxis = new() { Axes = TreeAxes.Monopodial, Whorl = 6, Divergence = 2.399963f, Gravitropism = 0.6f, LateGravitropism = 0.6f },
         LimbAxis = new() { Axes = TreeAxes.Monopodial, Angle = 1.35f, Whorl = 2, Internode = 0.3f, Divergence = 0, Gravitropism = 0.05f, LateGravitropism = -0.1f },
-        TwigAxis = new() { Axes = TreeAxes.Monopodial, Angle = 0.9f, Internode = 0.3f, Divergence = 0, Gravitropism = -0.15f, LateGravitropism = -0.3f },
+        TwigAxis = new() { Axes = TreeAxes.Monopodial, Angle = 0.9f, Internode = 0.3f, Divergence = MathF.PI, Gravitropism = -0.15f, LateGravitropism = -0.3f },
         Phototropism = 0.15f,
         LatePhototropism = 0.15f,
         LeafAreaIndex = 4,

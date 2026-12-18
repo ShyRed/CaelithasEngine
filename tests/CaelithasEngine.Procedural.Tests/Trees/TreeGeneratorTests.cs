@@ -21,13 +21,13 @@ public sealed class TreeGeneratorTests
     // words are Visual Output: each must come out the same twice, and the budget, silhouette, wind and root properties
     // below hold them, with the Preview drift bound on the flora sheets; no hash pins them.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "5cb59c2f1790794a9a86d58ec1c4a257")]
+    [InlineData("broadleaf", "skeleton", "3e4f6c3c8e2b12d9b0e57f8df840990a")]
     [InlineData("broadleaf", "level0", null)]
     [InlineData("broadleaf", "level1", null)]
     [InlineData("broadleaf", "level2", null)]
     [InlineData("broadleaf", "level3", null)]
     [InlineData("broadleaf", "wind", null)]
-    [InlineData("conifer", "skeleton", "0ef6ba353f5aa7ee6c9d419012a88a55")]
+    [InlineData("conifer", "skeleton", "7e9c20302dd61a0d8fa0757459065cc9")]
     [InlineData("conifer", "level0", null)]
     [InlineData("conifer", "level1", null)]
     [InlineData("conifer", "level2", null)]
@@ -40,8 +40,8 @@ public sealed class TreeGeneratorTests
     [InlineData("birch", "level3", null)]
     [InlineData("birch", "wind", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
-    [InlineData("broadleaf-interior", "skeleton", "21c87ef773f3aff49335dffe357972ec")]
-    [InlineData("conifer-edge", "skeleton", "ada1ac72f05dde10491286e1a5632694")]
+    [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
+    [InlineData("conifer-edge", "skeleton", "e22ac743cb6046b0c532aaec22fc5adf")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
@@ -108,6 +108,7 @@ public sealed class TreeGeneratorTests
                 }
 
                 Assert.True(l == 0 || light[l] >= recipe.ShedThreshold * (1 - 1e-6f), $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
+                Assert.True(float.IsFinite(light[l]) && light[l] <= 1 / Math.Min(Math.Min(recipe.LimbAxis.Internode, recipe.TwigAxis.Internode), recipe.TrunkAxis.Internode) * 8, $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode.");
                 for (var k = 1; k < limb.NodeCount; k++)
                 {
                     var internode = System.Numerics.Vector3.Distance(nodes[limb.FirstNode + k].Position, nodes[limb.FirstNode + k - 1].Position);
@@ -215,6 +216,7 @@ public sealed class TreeGeneratorTests
     // open-grown Seeds, the mean insertion angle, length over the parent's and radius over the parent's, of the limbs
     // on the trunk and of their laterals, are each within the species' TreeTargets.
     [Theory]
+    [Trait("Category", "Slow")]
     [InlineData("broadleaf")]
     [InlineData("birch")]
     [InlineData("conifer")]

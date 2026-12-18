@@ -92,6 +92,8 @@ Targets, min to max. "wide" marks a range widened for thin data; a cell with no 
 | Spruce 2 | 40 to 70 [V, young] | gap | gap |
 | Spruce 3+ | 35 to 65 (wide, [V] falls with order) | gap | gap |
 
+N7b adopted these with three changes, kept in [nature-species-reference.md](nature-species-reference.md#targets): birch order 1 is 25 to 55 [M], from the Reference Set's leafless birches (limbs at 30 to 60°), as the [S] 50 to 90° has an unverified convention; beech order 1 is 30 to 60, closer to the [S] 31 to 56; and the targets' width is a mean over all limbs where each leaves its parent, not the thickest limb at 2.2 m, so the spruce's [V] 0.09 to 0.10 is checked separately and recorded as a miss.
+
 ## Gaps
 
 No branch length by order for any species. No birch order-2 or diameter data. Beech angles by order untraced. Spruce interwhorl branches, whorl spacing and per-order angle means. Sylleptic against proleptic for beech and spruce. A B. pendula architecture analysis. Pipe exponent per species (the range 2 to 3 in [nature-self-organising-growth.md](nature-self-organising-growth.md) stands). Paywalled papers (Bayer 2013, Mäkinen 2002 and 2003, Kantola and Mäkelä 2004, Nicolini 1998 and 2000) were not read.

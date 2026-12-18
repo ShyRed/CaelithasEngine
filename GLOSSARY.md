@@ -263,7 +263,7 @@ _Avoid_: tree style, branching preset
 
 **Light Context**:
 The coarse light a tree's Recipe grows it in: open, at a forest edge (shaded from one side) or in a stand's interior. It stands in for real neighbours, so trees stay instanced and cached; a forest picks one per tree from the stand's density.
-_Avoid_: neighbourhood, competition map, stand shade
+_Avoid_: neighbourhood, competition map
 
 **Root Flare**:
 The widening of a tree's trunk towards the ground, which goes on below it so a slope meets bark. The tree mesher lays it on the trunk's lowest rings; it is not in the Tree Skeleton.

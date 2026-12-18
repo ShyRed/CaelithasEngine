@@ -74,7 +74,8 @@ internal static class SelfOrganisingGrowth
     // The most a limb's or twig's two ranks tilt from the horizontal, in radians.
     private const float RankTilt = 0.6f;
 
-    // A stand's leaf area times the extinction coefficient: light under neighbours of the same height falls as
+    // A stand's leaf area times the extinction coefficient, for a stand whose leaves shade as a beech's (LeafShade 1;
+    // the stand is of the tree's own kind, so it scales with LeafShade): light under neighbours of the same height falls as
     // e^(−K · depth / height).
     private const double StandExtinction = 2.5;
 
@@ -341,12 +342,13 @@ internal static class SelfOrganisingGrowth
 
             // A shoot that would sink under two steps above the ground levels off and runs along it, as a spruce's
             // lowest limbs skirt the ground; the leaves hanging from it then stay above it.
-            if (p.Y + (d.Y * length) < 2 * growth.Step && d.Y < 0)
+            var floored = p.Y + (d.Y * length) < 2 * growth.Step && d.Y < 0;
+            if (floored)
             {
                 d = d with { Y = 0 };
             }
 
-            direction = TreeMaths.Normalize(d, direction);
+            direction = TreeMaths.Normalize(d, floored ? TreeMaths.Perpendicular(Vector3.UnitY) : direction);
             var position = TreeMaths.AddScaled(p, direction, length);
             step++;
             var whorl = k == internodes - 1;
@@ -433,7 +435,7 @@ internal static class SelfOrganisingGrowth
         var queueAt = scratch.Take<int>(count);
         var (head, tail) = (0, 0);
         skeleton.StartLimb(-1, -1);
-        skeleton.SetLight(0, tree.Q[0] / Math.Max(tree.Internodes[0] / FullWeight, 1));
+        skeleton.SetLight(0, tree.Q[0] * FullWeight / (float)Math.Max(tree.Internodes[0], FullWeight));
         var n0 = 0;
         while (true)
         {
@@ -460,7 +462,7 @@ internal static class SelfOrganisingGrowth
 
             n0 = queueNode[head];
             var started = skeleton.StartLimb(queueLimb[head], queueAt[head]);
-            skeleton.SetLight(started, tree.Q[n0] / (tree.Internodes[n0] / FullWeight));
+            skeleton.SetLight(started, tree.Q[n0] * FullWeight / (float)tree.Internodes[n0]);
             skeleton.AddNode(skeleton.Nodes[queueAt[head]].Position, radius[n0] * radiusScale);
             head++;
         }
@@ -725,6 +727,10 @@ internal static class SelfOrganisingGrowth
             var halfY = height + (2 * _cell) - centreY;
             var apex = height + (2 * _cell);
             var conical = recipe.Crown == TreeCrown.Conical;
+
+            // The cone keeps a cell and a half of radius at its tip, so the leader's column stays lit to the top
+            // wherever the grid's cells fall about it.
+            var coneTip = 1.5f * _cell / Math.Max(radiusX, radiusZ);
             for (var z = 0; z < Z; z++)
             {
                 for (var y = 0; y < Y; y++)
@@ -734,7 +740,7 @@ internal static class SelfOrganisingGrowth
                         var c = Centre(x, y, z);
                         var (ex, ez) = (c.X / radiusX, c.Z / radiusZ);
                         var ey = c.Y > centreY ? (c.Y - centreY) / halfY : 0;
-                        var cone = Math.Clamp((apex - c.Y) / (apex - crownBase), 0, 1);
+                        var cone = Math.Max(Math.Clamp((apex - c.Y) / (apex - crownBase), 0, 1), coneTip);
                         _outside[Index(x, y, z)] = c.Y < 0 || (conical
                             ? (ex * ex) + (ez * ez) > cone * cone
                             : (ex * ex) + (ey * ey) + (ez * ez) > 1);
@@ -823,7 +829,7 @@ internal static class SelfOrganisingGrowth
         }
 
         // A stand's shade by layer, from the layer's top so the tallest shoot's own layer is lit: neighbours as tall
-        // as the tree leave e^(−K · depth / height) of the light.
+        // as the tree leave e^(−K · LeafShade · depth / height) of the light.
         public void StandShade(Span<float> layerShade, float stand, float top)
         {
             for (var y = 0; y < Y; y++)
