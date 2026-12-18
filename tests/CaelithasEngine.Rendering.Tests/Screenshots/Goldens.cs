@@ -20,16 +20,36 @@ internal static class Goldens
     public static string RendererOf(string driver) => driver.Split(' ', 2)[0].ToLowerInvariant();
 
     // Passes when the screenshot matches the renderer's golden: no channel more than 16/255 off, and at most 0.1% of
-    // pixels more than 2/255 off (docs/research/screenshots.md section 1). On a mismatch, or without a golden, the
-    // screenshot is saved under artifacts/screenshots/<renderer>/ for the nightly to upload, and again at its golden's
-    // path under artifacts/goldens/, which CI uploads as the goldens artefact. In capture mode it is recorded, not failed.
-    public static void AssertMatches(string actualPath, string renderer, string name)
+    // pixels more than 2/255 off (docs/research/screenshots.md section 1). For renderer goldens, which draw fixture
+    // content (Fixtures/README.md). On a mismatch, or without a golden, the screenshot is saved under
+    // artifacts/screenshots/<renderer>/ for the nightly to upload, and again at its golden's path under
+    // artifacts/goldens/, which CI uploads as the goldens artefact. In capture mode it is recorded, not failed.
+    public static void AssertMatches(string actualPath, string renderer, string name) => Check(actualPath, renderer, name, null);
+
+    // Passes when FLIP finds the screenshot within bound of the renderer's golden, the Drift Bound unless the test names
+    // its own. For scene goldens of sample content: single-Frame fixed scenes that draw Generator art, whose Visual
+    // Output may drift as float maths does (docs/design/testing-and-ci.md, "Screenshot goldens"). 8-bit pictures only.
+    // Saved and captured as AssertMatches.
+    public static void AssertLooksLike(string actualPath, string renderer, string name, FlipBound? bound = null) =>
+        Check(actualPath, renderer, name, bound ?? FlipBound.Drift);
+
+    // Passes when two screenshots of one run match within the golden tolerance, as the same scene from different places must.
+    public static void AssertAlike(string actualPath, string expectedPath, string what)
+    {
+        var actual = PngImage.Read(actualPath);
+        var expected = PngImage.Read(expectedPath);
+        AssertSameShape(actual, expected);
+        var (within, detail) = Verdict(actual, expected, null);
+        Assert.True(within, $"{what}: {detail}.");
+    }
+
+    private static void Check(string actualPath, string renderer, string name, FlipBound? flip)
     {
         var golden = Path.Combine(AppContext.BaseDirectory, "Goldens", renderer, name + ".png");
         var actual = PngImage.Read(actualPath);
         if (Capture)
         {
-            Record(actualPath, actual, golden, renderer, name);
+            Record(actualPath, actual, golden, renderer, name, flip);
             return;
         }
 
@@ -44,30 +64,19 @@ internal static class Goldens
         }
 
         var expected = PngImage.Read(golden);
-        var (far, worst) = Compare(actual, expected);
-        if (!Within(actual, far, worst))
+        AssertSameShape(actual, expected);
+        var (within, detail) = Verdict(actual, expected, flip);
+        if (!within)
         {
             var saved = Save(actualPath, renderer, name);
-            Assert.Fail(
-                $"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), " +
-                $"the worst channel by {worst} of {actual.Max}. The screenshot is at {saved}.");
+            Assert.Fail($"{name} differs from the {renderer} golden in tests/{Project}/Goldens: {detail}. The screenshot is at {saved}.");
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {far} pixels off by more than 2/255, worst {worst}.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {detail}.");
     }
 
-    // Passes when two screenshots of one run match within the golden tolerance, as the same scene from different places must.
-    public static void AssertAlike(string actualPath, string expectedPath, string what)
-    {
-        var actual = PngImage.Read(actualPath);
-        var (far, worst) = Compare(actual, PngImage.Read(expectedPath));
-        Assert.True(
-            Within(actual, far, worst),
-            $"{what}: {far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), the worst channel by {worst} of {actual.Max}.");
-    }
-
-    // Capture mode: saves a screenshot that has no golden or differs from it, as AssertMatches would fail on, and logs it.
-    private static void Record(string actualPath, PngImage actual, string golden, string renderer, string name)
+    // Capture mode: saves a screenshot that has no golden or differs from it, as Check would fail on, and logs it.
+    private static void Record(string actualPath, PngImage actual, string golden, string renderer, string name, FlipBound? flip)
     {
         string why;
         if (!File.Exists(golden))
@@ -83,19 +92,54 @@ internal static class Goldens
             }
             else
             {
-                var (far, worst) = Compare(actual, expected);
-                if (Within(actual, far, worst))
+                var (within, detail) = Verdict(actual, expected, flip);
+                if (within)
                 {
-                    TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {far} pixels off by more than 2/255, worst {worst}.");
+                    TestContext.Current.TestOutputHelper?.WriteLine($"{name} matches the {renderer} golden: {detail}.");
                     return;
                 }
 
-                why = $"{far} pixels off by more than 2/255, worst {worst}";
+                why = detail;
             }
         }
 
         var saved = Save(actualPath, renderer, name);
         TestContext.Current.TestOutputHelper?.WriteLine($"Captured {renderer}/{name}.png ({why}): {saved}");
+    }
+
+    // Whether two pictures of one shape match, by the pixel rule or within a FLIP bound, and the numbers that say so.
+    private static (bool Within, string Detail) Verdict(PngImage actual, PngImage expected, FlipBound? flip)
+    {
+        if (flip is { } bound)
+        {
+            var map = Flip.Compare(Rgba8(expected), Rgba8(actual), actual.Width, actual.Height);
+            return (bound.Holds(map), bound.Describe(map));
+        }
+
+        var (far, worst) = Compare(actual, expected);
+        return (Within(actual, far, worst), $"{far} pixels off by more than 2/255 (at most {Allowed(actual)} allowed), the worst channel by {worst} of {actual.Max}");
+    }
+
+    // A picture as FLIP takes it: 8-bit sRGB RGBA rows from the top.
+    private static byte[] Rgba8(PngImage image)
+    {
+        if (image.BitDepth != 8 || image.Channels < 3)
+        {
+            Assert.Fail($"FLIP compares 8-bit RGB or RGBA pictures; this one has {image.Channels} channels at {image.BitDepth} bits.");
+        }
+
+        var pixels = new byte[image.Width * image.Height * 4];
+        for (var p = 0; p < image.Width * image.Height; p++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                pixels[(p * 4) + c] = (byte)image.Samples[(p * image.Channels) + c];
+            }
+
+            pixels[(p * 4) + 3] = 255;
+        }
+
+        return pixels;
     }
 
     // The golden rule: at most 0.1% of pixels more than 2/255 off, and no channel more than 16/255 off.
@@ -107,8 +151,7 @@ internal static class Goldens
     private static bool SameShape(PngImage actual, PngImage expected) =>
         (actual.Width, actual.Height, actual.BitDepth, actual.Channels) == (expected.Width, expected.Height, expected.BitDepth, expected.Channels);
 
-    // How many pixels differ by more than 2/255 in any channel, and the largest channel difference.
-    private static (int Far, int Worst) Compare(PngImage actual, PngImage expected)
+    private static void AssertSameShape(PngImage actual, PngImage expected)
     {
         if (!SameShape(actual, expected))
         {
@@ -116,7 +159,11 @@ internal static class Goldens
                 $"The screenshot is {actual.Width} x {actual.Height} at {actual.BitDepth} bits, " +
                 $"the golden {expected.Width} x {expected.Height} at {expected.BitDepth} bits.");
         }
+    }
 
+    // How many pixels differ by more than 2/255 in any channel, and the largest channel difference.
+    private static (int Far, int Worst) Compare(PngImage actual, PngImage expected)
+    {
         var near = 2 * (actual.Max / 255);
         var far = 0;
         var worst = 0;
