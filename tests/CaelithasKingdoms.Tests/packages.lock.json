@@ -496,6 +496,12 @@
           "CaelithasEngine.Procedural": "[1.0.0, )"
         }
       },
+      "caelithasengine.rendering.fsr": {
+        "type": "Project",
+        "dependencies": {
+          "CaelithasEngine.Rendering": "[1.0.0, )"
+        }
+      },
       "caelithasengine.testing": {
         "type": "Project",
         "dependencies": {
@@ -535,6 +541,7 @@
         "dependencies": {
           "CaelithasEngine": "[1.0.0, )",
           "CaelithasEngine.Editor": "[1.0.0, )",
+          "CaelithasEngine.Rendering.Fsr": "[1.0.0, )",
           "CaelithasEngine.XR": "[1.0.0, )",
           "CaelithasKingdoms": "[1.0.0, )"
         }
