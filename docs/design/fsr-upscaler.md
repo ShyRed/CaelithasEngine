@@ -41,6 +41,7 @@ AMD's FidelityFX Super Resolution 3.1 upscaler fills the [upscaler seam](render-
 - **Baseline paths only:** without the engine enabling FP16 and subgroup size control, FSR runs its wave32 FP32 shaders, slower on AMD's RDNA than AMD's own builds.
 - **The library is 3.6 MB (Windows) and 5.3 MB (Linux):** every shader permutation FSR may pick is compiled in.
 - **Not on lavapipe:** FSR's context creation there returns `FFX_ERROR_BACKEND_API_ERROR`, so its Gpu test is `LocalGpu`; on lavapipe the fallback runs instead, with its one warning.
+- **The luma history's format is undefined behaviour:** the SDK's shaders declare `rw_luma_history` `rgba8`, over the `R16G16B16A16_SFLOAT` image the SDK makes for it, so the validation layer warns that its loads and stores are undefined. The bug is in AMD's pinned v1.1.4 code; fixing it means patching their shaders and rebuilding the committed binaries.
 - **Linux on a real GPU is untested:** no Linux GPU is among the test machines. The shared object builds, loads and passes the headless tests on `ubuntu-26.04`.
 
 ## Tests
@@ -48,4 +49,4 @@ AMD's FidelityFX Super Resolution 3.1 upscaler fills the [upscaler seam](render-
 - `native/tests/fsr_tests.cpp` (CTest, `ci.yml`'s `native-test`, under ASan and UBSan): the versions, and each entry point refusing what it cannot use.
 - `FsrUpscalerTests` (headless, run by `fsr.yml` on each fresh build): the library loads as FSR 3.1.4; a device without `separateDepthStencilLayouts` is refused; the sharpness mapping.
 - `UpscalerPluginsTests` (headless): a plug-in that cannot load, or a name nobody added, leaves TAA with one warning.
-- `TemporalAaTests` (`LocalGpu`): at 67% FSR upscales the still tree to within 0.025 of the 100% reference and closer than one Frame; switching upscalers at run time and Frames under either allocate nothing; an inset goes to TAA; no validation errors.
+- `TemporalAaTests` (`LocalGpu`): at 67% FSR upscales the still tree to within 0.025 of the 100% reference and closer than one Frame; switching upscalers at run time and Frames under either allocate nothing; an inset goes to TAA; no validation errors and no validation warnings except the luma history's.

@@ -25,7 +25,20 @@ public sealed class TemporalAaTests : IDisposable
 
     private readonly RecordingLoggerProvider _log = new();
 
-    private string ValidationErrors => string.Join('\n', _log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message));
+    // The validation layer's errors and its warnings: a sampled image whose view's format differs from the shader's
+    // declared one is a warning, not an error, though its loads are undefined (the spec's "Image Format Validation").
+    private string ValidationMessages => Validation(_ => true);
+
+    // The same, less one warning in AMD's pinned FidelityFX SDK v1.1.4 (docs/design/fsr-upscaler.md, "Known limits"): its
+    // shaders declare the luma history rgba8 over the R16G16B16A16_SFLOAT image it creates. The layer's notice that it
+    // stops repeating a message goes too; it follows ten of them, so it hides nothing the rest would not show.
+    private string ValidationMessagesBesideFidelityFx => Validation(message =>
+        !message.Contains("\"rw_luma_history\"", StringComparison.Ordinal) && !message.Contains("duplicate_message_limit", StringComparison.Ordinal));
+
+    private string Validation(Func<string, bool> kept) => string.Join('\n', _log.Entries
+        .Where(e => e.Level == LogLevel.Error || (e.Level == LogLevel.Warning && e.Message.StartsWith("Vulkan validation:", StringComparison.Ordinal)))
+        .Select(e => e.Message)
+        .Where(kept));
 
     public void Dispose() => _log.Dispose();
 
@@ -142,7 +155,7 @@ public sealed class TemporalAaTests : IDisposable
             },
             "the Impostor");
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
     }
 
     // At a Render Scale of 50%, every target before the resolve is half the output's size and the Post Target the output's.
@@ -266,7 +279,7 @@ public sealed class TemporalAaTests : IDisposable
         host.Client.RunFrame();
         host.Client.RunFrame();
         Assert.Equal([Size, Size, Size, Size, Size, Size], sizes.Sizes);
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
     }
 
     // FSR 3.1 (CaelithasEngine.Rendering.Fsr) at the seam, picked by name at a Render Scale of 67%: from a cut, the still
@@ -375,7 +388,7 @@ public sealed class TemporalAaTests : IDisposable
         Assert.Equal(new float3(clear.X, clear.Y, clear.Z), inset[0]);
         var middle = inset[((Size.Y / 2) * Size.X) + (Size.X / 2)];
         Assert.True(middle.X > 0 || middle.Y > 0 || middle.Z > 0, "The inset drew nothing.");
-        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessagesBesideFidelityFx.Length == 0, ValidationMessagesBesideFidelityFx);
     }
 
     // The reference: each of the eight jitter phases rendered alone, each just after a cut, which the resolve must pass

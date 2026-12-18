@@ -26,7 +26,7 @@
 [[vk::binding(2, 0)]] Sampler2D<float> depthMips;                         // the same, every mip; nearest, clamped
 [[vk::binding(3, 0)]] [format("r32ui")] RWTexture2D<uint> working;        // the main pass's packed result
 [[vk::binding(4, 0)]] [format("r32ui")] RWTexture2D<uint> result;         // the denoised result the shading reads
-[[vk::binding(5, 0)]] Texture2D<uint2> normals;                           // the pre-pass's normal target (ThinGBuffer)
+[[vk::binding(5, 0)]] [format("rg16ui")] Texture2D<uint2> normals;         // the pre-pass's normal target (ThinGBuffer): R16G16_UINT
 
 static const float Pi = 3.14159265358979;
 static const float HalfPi = 1.57079632679490;

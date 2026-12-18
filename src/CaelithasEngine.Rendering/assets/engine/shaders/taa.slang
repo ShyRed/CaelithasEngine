@@ -30,7 +30,7 @@
 [[vk::binding(0, 0)]] Texture2D<float4> source;          // this Frame's Scene Target, at the Render Scale
 [[vk::binding(1, 0)]] Texture2D<float> depthTarget;      // reversed-Z, 0 where nothing drew
 [[vk::binding(2, 0)]] Texture2D<float2> motionTarget;    // the pre-pass's motion (ThinGBuffer), unjittered
-[[vk::binding(3, 0)]] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer)
+[[vk::binding(3, 0)]] [format("rg8ui")] Texture2D<uint2> materialTarget;   // roughness and the material byte (ThinGBuffer): R8G8_UINT
 [[vk::binding(4, 0)]] Texture2D<float4> history;         // the last Frame's result; a: its samples
 [[vk::binding(5, 0)]] Texture2D<float4> historyInfo;     // the last Frame's front-most motion (xy) and distance (z)
 [[vk::binding(6, 0)]] [format("rgba16f")] RWTexture2D<float4> scene;      // the Post Target: this Frame's result, alpha kept
