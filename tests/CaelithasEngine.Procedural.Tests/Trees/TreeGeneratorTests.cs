@@ -21,26 +21,27 @@ public sealed class TreeGeneratorTests
     // words are Visual Output: each must come out the same twice, and the budget, silhouette, wind and root properties
     // below hold them, with the Preview drift bound on the flora sheets; no hash pins them.
     [Theory]
-    [InlineData("broadleaf", "skeleton", "bc2d752ef34dadea792463805e7333e5")]
+    [InlineData("broadleaf", "skeleton", "3e4f6c3c8e2b12d9b0e57f8df840990a")]
     [InlineData("broadleaf", "level0", null)]
     [InlineData("broadleaf", "level1", null)]
     [InlineData("broadleaf", "level2", null)]
     [InlineData("broadleaf", "level3", null)]
     [InlineData("broadleaf", "wind", null)]
-    [InlineData("conifer", "skeleton", "57184fbe18ba14cbfc59566d38ebdf4d")]
+    [InlineData("conifer", "skeleton", "7e9c20302dd61a0d8fa0757459065cc9")]
     [InlineData("conifer", "level0", null)]
     [InlineData("conifer", "level1", null)]
     [InlineData("conifer", "level2", null)]
     [InlineData("conifer", "level3", null)]
     [InlineData("conifer", "wind", null)]
-    [InlineData("birch", "skeleton", "f1d553e0e7bfa39fe3cfa525dfa251c7")]
+    [InlineData("birch", "skeleton", "41c19e26f3f180f5798ec9db9e111d29")]
     [InlineData("birch", "level0", null)]
     [InlineData("birch", "level1", null)]
     [InlineData("birch", "level2", null)]
     [InlineData("birch", "level3", null)]
     [InlineData("birch", "wind", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
-    [InlineData("broadleaf-stand", "skeleton", "679debe73128b98576aaabb81990a7d3")]
+    [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
+    [InlineData("conifer-edge", "skeleton", "e22ac743cb6046b0c532aaec22fc5adf")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
@@ -71,18 +72,23 @@ public sealed class TreeGeneratorTests
         }
         else
         {
-            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 4, hash, write, Scratch);
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 5, hash, write, Scratch);
         }
     }
 
-    // Self-organising growth, open and in a closed stand, for 1,000 Seeds: the tree reaches its height within its node
-    // budget, so its top is at the Recipe's height and no internode is stretched past the two steps a shoot's internode
-    // may take; every node keeps the pipe rule, a limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but
-    // the trunk gathers at least the shedding threshold's light per internode, the rest having been shed.
+    // Self-organising growth, every species open and in a stand, for 1,000 Seeds: the tree reaches its height within
+    // its node budget, so its top is at the Recipe's height and no internode is stretched past the two steps a shoot's
+    // internode may take (a step is SegmentLength, or a fiftieth of the height); every node keeps the pipe rule, a
+    // limb's radius to the pipe exponent being the sum of its next node's and its laterals'; and every limb but the
+    // trunk gathers at least the shedding threshold's light per internode, the rest having been shed.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("broadleaf")]
-    [InlineData("broadleaf-stand")]
+    [InlineData("broadleaf-interior")]
+    [InlineData("birch")]
+    [InlineData("birch-interior")]
+    [InlineData("conifer")]
+    [InlineData("conifer-edge")]
     public void SelfOrganised_AnySeed_KeepsItsBudgetAndPipeRuleAndShedsShadedLimbs(string species)
     {
         Parallel.For(0, 1_000, () => new GenScratch(Scratch), (seed, _, scratch) =>
@@ -102,10 +108,11 @@ public sealed class TreeGeneratorTests
                 }
 
                 Assert.True(l == 0 || light[l] >= recipe.ShedThreshold * (1 - 1e-6f), $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode, under the threshold {recipe.ShedThreshold}.");
+                Assert.True(float.IsFinite(light[l]) && light[l] <= 1 / Math.Min(Math.Min(recipe.LimbAxis.Internode, recipe.TwigAxis.Internode), recipe.TrunkAxis.Internode) * 8, $"{species} Seed {seed}: limb {l} gathers {light[l]} light per internode.");
                 for (var k = 1; k < limb.NodeCount; k++)
                 {
                     var internode = System.Numerics.Vector3.Distance(nodes[limb.FirstNode + k].Position, nodes[limb.FirstNode + k - 1].Position);
-                    Assert.True(internode <= (2 * recipe.SegmentLength) + 1e-4f, $"{species} Seed {seed}: an internode is {internode} m, stretched past two steps.");
+                    Assert.True(internode <= (2 * Math.Max(recipe.SegmentLength, recipe.Height / 50)) + 1e-4f, $"{species} Seed {seed}: an internode is {internode} m, stretched past two steps.");
                     top = Math.Max(top, nodes[limb.FirstNode + k].Position.Y);
                 }
 
@@ -140,27 +147,36 @@ public sealed class TreeGeneratorTests
         }, _ => { });
     }
 
-    // Crowns thin inside and a stand grows a clear bole (N7a, docs/research/nature-growth-reference.md): over 32 Seeds,
-    // an open-grown tree's leaves in the inner half of its crown's ellipsoid are under 0.35 times as dense as in the
-    // outer half (space colonisation filled it at about 0.5), and a tree in a closed stand carries its lowest leaves
-    // higher than the same tree in the open, by 15% of its height.
+    // Crowns thin inside, and the light context shapes them (N7a and N7b, docs/research/nature-growth-reference.md and
+    // nature-species-reference.md): over 32 Seeds, an open-grown tree's leaves in the inner half of its crown's
+    // ellipsoid are under the row's share as dense as in the outer half (space colonisation filled a broadleaf's at
+    // about 0.5; a spruce's cone is not hollow, so it has no bound); an open-grown crown ratio is within the row's
+    // range and an interior tree's within its stand range, its lowest leaves higher by at least the row's share of the
+    // height; and an edge tree's leaves lean towards the open side, +X, by over 4% of its height.
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("broadleaf", 0.15f)]
-    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndStandRaisesItsBase(string species, float raise)
+    [InlineData("broadleaf", 0.35, 0.75, 1.0, 0.4, 0.55, 0.15)]
+    [InlineData("birch", 0.45, 0.7, 1.0, 0.45, 0.65, 0.08)]
+    [InlineData("conifer", double.PositiveInfinity, 0.85, 1.0, 0.4, 0.65, 0.3)]
+    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt(string species, double thinned, double openLeast, double openMost, double interiorLeast, double interiorMost, double raise)
     {
-        var (thinning, openBase, standBase) = (0.0, 0.0, 0.0);
+        var (thinning, openBase, interiorBase, lean) = (0.0, 0.0, 0.0, 0.0);
         const int seeds = 32;
         for (var seed = 0UL; seed < seeds; seed++)
         {
             var open = Leaves(Recipe(species, seed));
             thinning += InnerOverOuterDensity(open) / seeds;
             openBase += CrownBase(open) / seeds;
-            standBase += CrownBase(Leaves(Recipe(species + "-stand", seed))) / seeds;
+            interiorBase += CrownBase(Leaves(Recipe(species + "-interior", seed))) / seeds;
+            var edge = Leaves(Recipe(species + "-edge", seed));
+            lean += edge.Average(c => c.X) / edge.Max(c => c.Y) / seeds;
         }
 
-        Assert.True(thinning < 0.35, $"{species}: leaves inside the crown are {thinning:F2} times as dense as outside.");
-        Assert.True(standBase >= openBase + raise, $"{species}: the crown starts at {openBase:P0} of the height in the open and {standBase:P0} in a stand.");
+        Assert.True(thinning < thinned, $"{species}: leaves inside the crown are {thinning:F2} times as dense as outside.");
+        Assert.InRange(1 - openBase, openLeast, openMost);
+        Assert.InRange(1 - interiorBase, interiorLeast, interiorMost);
+        Assert.True(interiorBase >= openBase + raise, $"{species}: the crown starts at {openBase:P0} of the height in the open and {interiorBase:P0} inside a stand.");
+        Assert.True(lean > 0.04, $"{species}: an edge tree's leaves lean {lean:P1} of its height towards the open side.");
 
         static System.Numerics.Vector3[] Leaves(TreeRecipe recipe)
         {
@@ -194,6 +210,40 @@ public sealed class TreeGeneratorTests
             var at = (int)(q * (leaves.Length - 1));
             return new(leaves.Select(c => c.X).Order().ElementAt(at), leaves.Select(c => c.Y).Order().ElementAt(at), leaves.Select(c => c.Z).Order().ElementAt(at));
         }
+    }
+
+    // Each species' branches meet its targets by order (N7b, docs/research/nature-species-reference.md): over 16
+    // open-grown Seeds, the mean insertion angle, length over the parent's and radius over the parent's, of the limbs
+    // on the trunk and of their laterals, are each within the species' TreeTargets.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("broadleaf")]
+    [InlineData("birch")]
+    [InlineData("conifer")]
+    public void Species_FixedSeeds_BranchesMeetTheirTargets(string species)
+    {
+        const int seeds = 16;
+        var (angle, length, width) = (new double[2], new double[2], new double[2]);
+        for (var seed = 0UL; seed < seeds; seed++)
+        {
+            var skeleton = new TreeGenerator().Generate(Recipe(species, seed), new GenContext(new GenScratch(Scratch))).Skeleton;
+            for (var order = 1; order <= 2; order++)
+            {
+                var b = skeleton.Branching(order);
+                (angle[order - 1], length[order - 1], width[order - 1]) = (angle[order - 1] + (b.Angle / seeds), length[order - 1] + (b.LengthRatio / seeds), width[order - 1] + (b.WidthRatio / seeds));
+            }
+        }
+
+        var t = Recipe(species, 0).Targets;
+        Within(angle[0], t.Angle.Order1, "order 1 angle");
+        Within(angle[1], t.Angle.Order2, "order 2 angle");
+        Within(length[0], t.LengthRatio.Order1, "order 1 length ratio");
+        Within(length[1], t.LengthRatio.Order2, "order 2 length ratio");
+        Within(width[0], t.WidthRatio.Order1, "order 1 width ratio");
+        Within(width[1], t.WidthRatio.Order2, "order 2 width ratio");
+
+        void Within(double value, (double Min, double Max) target, string what) =>
+            Assert.True(value >= target.Min && value <= target.Max, $"{species}: {what} {value:F3} is outside {target.Min} to {target.Max}.");
     }
 
     // A bush grows on the tree code and splits like a tree: its skeleton with its colliders is pinned, and its near and
@@ -569,15 +619,27 @@ public sealed class TreeGeneratorTests
         return (new TreeGenerator().Generate(recipe, context), recipe.Details);
     }
 
-    internal static TreeRecipe Recipe(string species, ulong seed) => species switch
+    // A species, optionally low-poly or in another light: "broadleaf", "conifer-interior", "birch-edge", ...
+    internal static TreeRecipe Recipe(string species, ulong seed)
     {
-        "broadleaf" => TreeSpecies.Broadleaf(Seed.From(seed)),
-        "conifer" => TreeSpecies.Conifer(Seed.From(seed)),
-        "birch" => TreeSpecies.Birch(Seed.From(seed)),
-        "broadleaf-low-poly" => TreeSpecies.Broadleaf(Seed.From(seed)) with { Details = DetailBudgets.Tree with { LowPoly = true } },
-        "broadleaf-stand" => TreeSpecies.Broadleaf(Seed.From(seed)) with { StandShade = 1 },
-        _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer, birch, broadleaf-low-poly or broadleaf-stand."),
-    };
+        var dash = species.IndexOf('-', StringComparison.Ordinal);
+        var recipe = (dash < 0 ? species : species[..dash]) switch
+        {
+            "broadleaf" => TreeSpecies.Broadleaf(Seed.From(seed)),
+            "conifer" => TreeSpecies.Conifer(Seed.From(seed)),
+            "birch" => TreeSpecies.Birch(Seed.From(seed)),
+            _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer or birch, then -low-poly, -edge or -interior."),
+        };
+
+        return (dash < 0 ? "" : species[(dash + 1)..]) switch
+        {
+            "" => recipe,
+            "low-poly" => recipe with { Details = DetailBudgets.Tree with { LowPoly = true } },
+            "edge" => recipe with { Light = TreeLight.Edge },
+            "interior" => recipe with { Light = TreeLight.Interior },
+            _ => throw new ArgumentOutOfRangeException(nameof(species), species, "Pick broadleaf, conifer or birch, then -low-poly, -edge or -interior."),
+        };
+    }
 
     // The branch weight on a limb's axis at the node nearest to a point on it.
     private static float LeverAt(ReadOnlySpan<TreeNode> nodes, TreeLimb limb, System.Numerics.Vector3 point)

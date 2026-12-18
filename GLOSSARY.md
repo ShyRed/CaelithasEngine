@@ -254,8 +254,16 @@ The limbs and nodes a tree or bush Generator grows before any mesh: each node's 
 _Avoid_: rig, armature, bones (nothing skins to it)
 
 **Self-Organising Growth**:
-How a broadleaf's Tree Skeleton grows (Palubicki et al. 2009): buds compete for light through a shadow grid, resource follows the light with apical control, and a limb whose light per internode falls under its Recipe's shedding threshold is shed. Crowns thin inside, and a tree whose Recipe puts it in a stand keeps a clear bole.
+How a tree's Tree Skeleton grows (Palubicki et al. 2009): buds compete for light through a shadow grid, resource follows the light with apical control, and a limb whose light per internode falls under its Recipe's shedding threshold is shed. Crowns thin inside, and a tree whose Light Context puts it inside a stand keeps a clear bole. Its Species Architecture shapes it.
 _Avoid_: procedural growth, L-system (it is not one)
+
+**Species Architecture**:
+A tree species' branching rules in its Recipe, after Hallé and Oldeman's models: for the trunk, the limbs and the twigs, whether an axis is monopodial or sympodial, branches continuously or in whorls, at what angle and divergence, and how gravity bends it young and old; with apical control, the shedding threshold and the reiteration age.
+_Avoid_: tree style, branching preset
+
+**Light Context**:
+The coarse light a tree's Recipe grows it in: open, at a forest edge (shaded from one side) or in a stand's interior. It stands in for real neighbours, so trees stay instanced and cached; a forest picks one per tree from the stand's density.
+_Avoid_: neighbourhood, competition map
 
 **Root Flare**:
 The widening of a tree's trunk towards the ground, which goes on below it so a slope meets bark. The tree mesher lays it on the trunk's lowest rings; it is not in the Tree Skeleton.

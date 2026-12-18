@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
 
 namespace CaelithasEngine.Procedural.Trees;
 
@@ -27,6 +28,17 @@ public readonly record struct TreeNode(Vector3 Position, float Radius, int Limb,
 /// <param name="Phase">Its wind phase, 0 to 1; a twig's is near its limb's.</param>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct TreeLimb(int FirstNode, int NodeCount, int Parent, int Order, float Length, float Phase);
+
+/// <summary>What one order of a Tree Skeleton's limbs measures, against the axes they grow from.</summary>
+/// <param name="Count">The limbs of the order.</param>
+/// <param name="Angle">
+/// Their mean insertion angle, in degrees: between the parent's axis where a limb leaves it, the chord from the node
+/// before to the node after, and the limb's first half metre.
+/// </param>
+/// <param name="Length">Their mean length along the axis, in metres.</param>
+/// <param name="LengthRatio">Their mean length over their parent's.</param>
+/// <param name="WidthRatio">Their mean radius where they leave the parent over the parent's radius there.</param>
+public readonly record struct BranchStatistics(int Count, double Angle, double Length, double LengthRatio, double WidthRatio);
 
 /// <summary>
 /// A tree's Tree Skeleton: limbs as runs of nodes with radii and wind weights. Every Detail Level, the wind data and
@@ -57,11 +69,61 @@ public sealed class TreeSkeleton
 
     /// <summary>
     /// Each limb's light per internode, one per limb: the light its buds and its own limbs' buds gathered in the last
-    /// growth cycle over its internodes, where a bud in open sky gathers 1. Self-organising growth sheds a limb
+    /// growth cycle over its internodes, where a bud in open sky gathers 1. Internodes count by length in full growth
+    /// steps, so a limb of shorter internodes (<see cref="TreeOrder.Internode"/>), with more buds a step, may hold over 1.
+    /// Self-organising growth sheds a limb
     /// whose light falls under <see cref="TreeRecipe.ShedThreshold"/>, so every limb but the trunk holds at least that.
     /// Growths that do not model light give every limb 1; roots get 0.
     /// </summary>
     public ReadOnlySpan<float> Light => _light;
+
+    /// <summary>
+    /// Measures the limbs of one order, 1 for the limbs on the trunk and 2 for theirs, as forestry measures branches:
+    /// insertion angle, length and width against the parent. Roots are not counted.
+    /// </summary>
+    /// <param name="order">The order, at least 1.</param>
+    /// <returns>The order's statistics; a count of 0 and zeros if it has no limbs.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="order"/> is under 1.</exception>
+    public BranchStatistics Branching(int order)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(order, 1);
+        var (count, angle, length, lengthRatio, widthRatio) = (0, 0.0, 0.0, 0.0, 0.0);
+        foreach (var limb in _limbs)
+        {
+            if (limb.Order != order || limb.Parent < 0)
+            {
+                continue;
+            }
+
+            var parent = _limbs[limb.Parent];
+            var start = _nodes[limb.FirstNode].Position;
+            var at = 0;
+            var nearest = float.MaxValue;
+            for (var k = 0; k < parent.NodeCount; k++)
+            {
+                var d = Vector3.DistanceSquared(_nodes[parent.FirstNode + k].Position, start);
+                (at, nearest) = d < nearest ? (k, d) : (at, nearest);
+            }
+
+            // The parent's axis there: its chord across the node, so a zig-zag does not count as the limb's angle.
+            var along = _nodes[parent.FirstNode + Math.Min(at + 1, parent.NodeCount - 1)].Position - _nodes[parent.FirstNode + Math.Max(at - 1, 0)].Position;
+            var reach = Math.Min(0.5f, 0.5f * limb.Length);
+            var tip = 1;
+            while (tip < limb.NodeCount - 1 && Vector3.Distance(_nodes[limb.FirstNode + tip].Position, start) < reach)
+            {
+                tip++;
+            }
+
+            var chord = Vector3.Normalize(_nodes[limb.FirstNode + tip].Position - start) - Vector3.Normalize(along);
+            count++;
+            angle += 2 * DetMath.Asin(Math.Min(1, chord.Length() / 2)) * (180 / Math.PI);
+            length += limb.Length;
+            lengthRatio += limb.Length / Math.Max(parent.Length, 1e-6f);
+            widthRatio += _nodes[limb.FirstNode].Radius / Math.Max(_nodes[parent.FirstNode + at].Radius, 1e-6f);
+        }
+
+        return count == 0 ? default : new BranchStatistics(count, angle / count, length / count, lengthRatio / count, widthRatio / count);
+    }
 }
 
 /// <summary>A Tree Skeleton being built in a Generator's scratch memory, and the wind weights baked onto it.</summary>

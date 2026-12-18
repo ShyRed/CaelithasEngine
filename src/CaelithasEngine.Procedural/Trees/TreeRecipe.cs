@@ -33,6 +33,121 @@ public enum TreeColliders
     Limbs,
 }
 
+/// <summary>
+/// The coarse light a tree grows in: the Recipe never sees its real neighbours, so trees stay instanced and cached,
+/// and a forest picks one of these per tree from the stand's density around it.
+/// </summary>
+public enum TreeLight
+{
+    /// <summary>Open-grown: light reaches the crown from every side, so it keeps limbs low.</summary>
+    Open,
+
+    /// <summary>
+    /// At a forest edge: neighbours as tall as the tree stand on its −X side, open ground on its +X side. The crown
+    /// grows out over the open side and sheds its shaded limbs on the forest side; turn the instance so +X faces the clearing.
+    /// </summary>
+    Edge,
+
+    /// <summary>Inside a closed stand: neighbours as tall as the tree on every side, so lower limbs are shed and the bole is clear.</summary>
+    Interior,
+}
+
+/// <summary>The shape of a self-organised tree's crown envelope, outside which no bud is lit.</summary>
+public enum TreeCrown
+{
+    /// <summary>An ellipsoid from the crown base to the top, its lower half a cylinder down to the ground: a broadleaf's dome.</summary>
+    Rounded,
+
+    /// <summary>A cone from its full radius at the crown base to a point at the top, a cylinder below: a spruce's spire.</summary>
+    Conical,
+}
+
+/// <summary>How an axis of a self-organised tree continues from one growth unit to the next.</summary>
+public enum TreeAxes
+{
+    /// <summary>Its terminal bud goes on growing, so the axis stays straight: a spruce's leader and limbs.</summary>
+    Monopodial,
+
+    /// <summary>
+    /// Its terminal bud dies at the end of each growth unit and the last lateral bud takes over, so the axis zig-zags
+    /// from unit to unit: a beech's or a birch's shoots.
+    /// </summary>
+    Sympodial,
+}
+
+/// <summary>
+/// The architecture of one order of a self-organised tree's axes (Hallé and Oldeman's terms): how it continues, where
+/// its lateral buds sit, at what angle they leave it, and how gravity bends it as the tree grows.
+/// </summary>
+/// <remarks>Angles are in radians. The defaults are monopodial axes with one bud a node in a golden-angle spiral, leaving at 0.8 rad, a little upright when young and drooping late.</remarks>
+public readonly record struct TreeOrder : IRecipe
+{
+    /// <summary>Creates the default order: monopodial axes leaving at 0.8 rad in a golden-angle spiral, one bud a node.</summary>
+    public TreeOrder()
+    {
+    }
+
+    /// <summary>Monopodial or sympodial.</summary>
+    public TreeAxes Axes { get; init; } = TreeAxes.Monopodial;
+
+    /// <summary>A lateral of this order leaves its parent axis at this angle, from 0 to π. Ignored for the trunk.</summary>
+    public float Angle { get; init; } = 0.8f;
+
+    /// <summary>
+    /// The turn about the axis between successive lateral buds (continuous branching) or successive whorls (rhythmic),
+    /// from 0 to 2π: 2.4 (the golden angle) for a spiral, π for two ranks. On a limb or twig the turn counts from the
+    /// horizontal, so π lays its laterals flat to either side, as a beech's or a spruce's spray.
+    /// </summary>
+    public float Divergence { get; init; } = 2.399963f;
+
+    /// <summary>
+    /// 0 for continuous branching, one lateral bud at every node; from 1 to 8 for rhythmic branching, this many buds in a
+    /// whorl at the top of each growth unit and none between, as a spruce's tiers.
+    /// </summary>
+    public int Whorl { get; init; }
+
+    /// <summary>
+    /// This order's internode as a share of the growth step, from 0.25 to 1: a spruce's limbs grow units a third as
+    /// long as its leader's, so its crown tapers to a spire.
+    /// </summary>
+    public float Internode { get; init; } = 1;
+
+    /// <summary>
+    /// A young tree's pull on this order's new internodes, from −1 to 1: positive grows them up (orthotropic), about 0
+    /// keeps their angle (plagiotropic), negative hangs them (pendulous). It moves towards <see cref="LateGravitropism"/>
+    /// as the tree grows.
+    /// </summary>
+    public float Gravitropism { get; init; } = 0.15f;
+
+    /// <summary>The pull on this order's new internodes once the tree is at its full height, from −1 to 1.</summary>
+    public float LateGravitropism { get; init; } = -0.05f;
+
+    /// <inheritdoc />
+    public void Write(ref RecipeWriter writer)
+    {
+        writer.Write((int)Axes);
+        writer.Write(Angle);
+        writer.Write(Divergence);
+        writer.Write(Whorl);
+        writer.Write(Internode);
+        writer.Write(Gravitropism);
+        writer.Write(LateGravitropism);
+    }
+}
+
+/// <summary>
+/// What a species' branches measure, by order, from its Reference Set: the tests and Preview's flora report hold the
+/// skeleton's <see cref="TreeSkeleton.Branching"/> to them. They do not change the output, so they are not part of the
+/// Recipe's key. A range of 0 to 0 means "none".
+/// </summary>
+/// <param name="Angle">Each order's mean insertion angle from its parent axis, in degrees: order 1, then order 2.</param>
+/// <param name="LengthRatio">Each order's mean length over its parent axis's length: order 1, then order 2.</param>
+/// <param name="WidthRatio">Each order's mean base radius over its parent's radius where it leaves it: order 1, then order 2.</param>
+public readonly record struct TreeTargets(
+    ((double Min, double Max) Order1, (double Min, double Max) Order2) Angle,
+    ((double Min, double Max) Order1, (double Min, double Max) Order2) LengthRatio,
+    ((double Min, double Max) Order1, (double Min, double Max) Order2) WidthRatio);
+
 /// <summary>The input of a <see cref="TreeGenerator"/>: a Seed, how the skeleton grows, its crown, leaves, budgets and materials.</summary>
 /// <remarks>
 /// Lengths are in metres, angles in radians, and the roots' in trunk radii. The defaults make a 12 m open-grown
@@ -70,6 +185,9 @@ public readonly record struct TreeRecipe : IRecipe
 
     /// <summary>The crown's radius, as a share of the height.</summary>
     public float CrownRadius { get; init; } = 0.35f;
+
+    /// <summary>Self-organising growth: the crown envelope's shape.</summary>
+    public TreeCrown Crown { get; init; } = TreeCrown.Rounded;
 
     /// <summary>Weber–Penn: limbs on the trunk.</summary>
     public int Limbs { get; init; } = 40;
@@ -117,12 +235,25 @@ public readonly record struct TreeRecipe : IRecipe
 
     /// <summary>
     /// Self-organising growth: how much shade each internode's leaves cast on the buds below, from 0.1 to 2, 1 for a
-    /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light.
+    /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light. A
+    /// stand (<see cref="Light"/>) is of the tree's own kind, so it darkens the stand's shade too.
     /// </summary>
     public float LeafShade { get; init; } = 1;
 
-    /// <summary>Self-organising growth: a lateral bud's angle from its axis, in radians, from 0 to π.</summary>
-    public float BranchAngle { get; init; } = 0.8f;
+    /// <summary>Self-organising growth: the trunk's architecture; its <see cref="TreeOrder.Angle"/> is unused.</summary>
+    public TreeOrder TrunkAxis { get; init; } = new();
+
+    /// <summary>Self-organising growth: the architecture of the limbs on the trunk, order 1.</summary>
+    public TreeOrder LimbAxis { get; init; } = new() { Axes = TreeAxes.Sympodial };
+
+    /// <summary>Self-organising growth: the architecture of every finer order, the limbs' laterals and theirs.</summary>
+    public TreeOrder TwigAxis { get; init; } = new() { Axes = TreeAxes.Sympodial };
+
+    /// <summary>
+    /// Self-organising growth: the share of the height, from 0 to 1, past which the tree reiterates: limbs on the trunk
+    /// grow upright as the trunk does and the leader loses its lead, so an old crown becomes several. 1 never.
+    /// </summary>
+    public float ReiterationAge { get; init; } = 1;
 
     /// <summary>
     /// Self-organising growth: how strongly a young tree's shoots turn towards the least shaded way, from 0 to 2. It
@@ -134,19 +265,10 @@ public readonly record struct TreeRecipe : IRecipe
     public float LatePhototropism { get; init; } = 0.3f;
 
     /// <summary>
-    /// Self-organising growth: a young tree's pull on each new internode, upwards when positive, from −1 to 1. It
-    /// moves towards <see cref="LateGravitropism"/> as the tree grows, so late shoots can droop.
+    /// Self-organising growth: the light the tree grows in. Neighbours shade it from the side as a stand as tall as
+    /// the tree would, so its shaded lower limbs are shed: an interior tree keeps a high crown and a clear bole.
     /// </summary>
-    public float Gravitropism { get; init; } = 0.15f;
-
-    /// <summary>Self-organising growth: the pull on new internodes once the tree is at its full height, from −1 to 1.</summary>
-    public float LateGravitropism { get; init; } = -0.05f;
-
-    /// <summary>
-    /// Self-organising growth: how much a stand's neighbours, as tall as the tree, shade it from the side, from 0 in
-    /// the open to 1 in a closed stand. Shaded lower limbs are shed, so a stand-grown tree has a high crown and a clear bole.
-    /// </summary>
-    public float StandShade { get; init; }
+    public TreeLight Light { get; init; } = TreeLight.Open;
 
     /// <summary>The pipe model's exponent: a limb's radius to this power is the sum of its children's, usually 2 to 3.</summary>
     public float PipeExponent { get; init; } = 2.5f;
@@ -217,6 +339,9 @@ public readonly record struct TreeRecipe : IRecipe
     /// </summary>
     public DetailBudgets Details { get; init; } = DetailBudgets.Tree;
 
+    /// <summary>The species' branch statistics by order from its Reference Set; not part of the key.</summary>
+    public TreeTargets Targets { get; init; } = TreeSpecies.BeechTargets;
+
     /// <summary>The bark material, drawn on material slot <see cref="TreeGenerator.BarkSlot"/>.</summary>
     public MaterialRecipe Bark { get; init; } = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(1), 1024);
 
@@ -260,70 +385,123 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(Leaves);
         writer.Write(ApicalControl);
         writer.Write(ShedThreshold);
-        writer.Write(BranchAngle);
         writer.Write(Phototropism);
-        writer.Write(Gravitropism);
-        writer.Write(LateGravitropism);
-        writer.Write(StandShade);
+        writer.Write((int)Light);
         writer.Write(LeafShade);
         writer.Write(LatePhototropism);
+        writer.Write(TrunkAxis);
+        writer.Write(LimbAxis);
+        writer.Write(TwigAxis);
+        writer.Write(ReiterationAge);
+        writer.Write((int)Crown);
     }
 }
 
-/// <summary>The sample's tree species, each a <see cref="TreeRecipe"/> written in C#.</summary>
+/// <summary>
+/// The sample's tree species, each a <see cref="TreeRecipe"/> written in C#: its architecture (Hallé and Oldeman's
+/// model), branch angles by order and light response from its Reference Set, with the targets its branches are held to
+/// (docs/research/nature-species-architecture.md).
+/// </summary>
 public static class TreeSpecies
 {
-    /// <summary>A broad, rounded deciduous tree grown by self-organising growth in the open, about 12 m tall.</summary>
+    /// <summary>
+    /// European beech's branch targets by order, open-grown: limbs ascend at 31° to 56° in measured stands, widened;
+    /// lengths and widths are estimates from the Reference Set's leafless crowns (no measured numbers were found).
+    /// </summary>
+    public static readonly TreeTargets BeechTargets = new(((30, 60), (35, 75)), ((0.2, 0.5), (0.3, 0.7)), ((0.35, 0.7), (0.5, 0.9)));
+
+    /// <summary>
+    /// Silver birch's branch targets by order, open-grown: ascending limbs and wide-angled hanging branchlets, from the
+    /// Reference Set's photographs; no measured numbers by order were found.
+    /// </summary>
+    public static readonly TreeTargets BirchTargets = new(((25, 55), (40, 85)), ((0.25, 0.5), (0.2, 0.5)), ((0.3, 0.7), (0.5, 0.9)));
+
+    /// <summary>
+    /// Norway spruce's branch targets by order, open-grown: limbs at 83° to 84° measured, laterals at 40° to 70°;
+    /// lengths and widths are estimates from the Reference Set's crowns.
+    /// </summary>
+    public static readonly TreeTargets SpruceTargets = new(((70, 95), (40, 70)), ((0.1, 0.3), (0.1, 0.35)), ((0.1, 0.3), (0.25, 0.6)));
+
+    /// <summary>
+    /// A European beech grown in the open, about 12 m tall: Troll's model, with sympodial limbs ascending from a
+    /// straight trunk, their finest shoots two-ranked in sloping sprays, under a decurrent, rounded crown that
+    /// reiterates as it ages.
+    /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
-    public static TreeRecipe Broadleaf(Seed seed) => new() { Seed = seed };
+    public static TreeRecipe Broadleaf(Seed seed) => new()
+    {
+        Seed = seed,
+        CrownBase = 0.18f,
+        ApicalControl = 0.53f,
+        TrunkAxis = new() { Axes = TreeAxes.Monopodial, Gravitropism = 0.15f, LateGravitropism = -0.05f },
+        LimbAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.85f, Gravitropism = 0.05f, LateGravitropism = -0.1f },
+        TwigAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.9f, Divergence = MathF.PI, Gravitropism = 0, LateGravitropism = -0.1f },
+        ShedThreshold = 0.12f,
+        ReiterationAge = 0.7f,
+        Targets = BeechTargets,
+    };
 
-    /// <summary>A spruce-like conifer grown by Weber–Penn tiers, about 18 m tall.</summary>
+    /// <summary>
+    /// A Norway spruce grown in the open, about 18 m tall: between Rauh's and Massart's models, a monopodial leader with
+    /// a whorl of six near-horizontal limbs each growth unit, their laterals in sloping pairs that hang as they age,
+    /// and a conical crown to the ground.
+    /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
     public static TreeRecipe Conifer(Seed seed) => new()
     {
         Seed = seed,
-        Growth = TreeGrowth.WeberPenn,
         Height = 18,
         TrunkRadius = 0.32f,
-        CrownBase = 0.12f,
-        CrownRadius = 0.22f,
-        Limbs = 56,
-        LimbAngle = 1.45f,
-        Droop = 0.35f,
-        Twigs = 7,
+        CrownBase = 0.05f,
+        CrownRadius = 0.25f,
+        Crown = TreeCrown.Conical,
+        ApicalControl = 0.7f,
+        ShedThreshold = 0.1f,
+        LeafShade = 1.4f,
+        PipeExponent = 2,
+        TrunkAxis = new() { Axes = TreeAxes.Monopodial, Whorl = 6, Divergence = 2.399963f, Gravitropism = 0.6f, LateGravitropism = 0.6f },
+        LimbAxis = new() { Axes = TreeAxes.Monopodial, Angle = 1.35f, Whorl = 2, Internode = 0.3f, Divergence = 0, Gravitropism = 0.05f, LateGravitropism = -0.1f },
+        TwigAxis = new() { Axes = TreeAxes.Monopodial, Angle = 0.9f, Internode = 0.3f, Divergence = MathF.PI, Gravitropism = -0.15f, LateGravitropism = -0.3f },
+        Phototropism = 0.15f,
+        LatePhototropism = 0.15f,
         LeafAreaIndex = 4,
+        LeafLimbRadius = 20,
         FlareStrength = 0.3f,
         Roots = 4,
         RootLength = 3.5f,
         RootRadius = 0.45f,
         ButtressChance = 0.05f,
         LeafCluster = 0.55f,
+        Targets = SpruceTargets,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(11), 1024),
         Leaves = MaterialRecipe.From(MaterialTemplate.Needles, Seed.From(12), 1024),
     };
 
     /// <summary>
-    /// A slender birch-like tree grown by space colonisation: a tall, narrow crown of thin, drooping limbs, about 15 m
-    /// tall. It moves to self-organising growth with its species architecture (N7b).
+    /// A silver birch grown in the open, about 15 m tall: Rauh's model made sympodial, an excurrent leader, ascending
+    /// limbs in a 2/5 spiral and long, thin pendulous branchlets that carry leaves down most of a light, sparse crown.
     /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
     public static TreeRecipe Birch(Seed seed) => new()
     {
         Seed = seed,
-        Growth = TreeGrowth.SpaceColonisation,
         Height = 15,
         TrunkRadius = 0.18f,
-        CrownBase = 0.35f,
-        CrownRadius = 0.2f,
-        AttractionPoints = 900,
-        SegmentLength = 0.3f,
-        InfluenceRadius = 5,
-        Tropism = -0.15f,
+        CrownBase = 0.22f,
+        CrownRadius = 0.28f,
+        SegmentLength = 0.35f,
+        ApicalControl = 0.5f,
+        ShedThreshold = 0.18f,
+        LeafShade = 0.65f,
+        TrunkAxis = new() { Axes = TreeAxes.Monopodial, Divergence = 2.513274f, Gravitropism = 0.3f, LateGravitropism = 0.15f },
+        LimbAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.85f, Divergence = 2.513274f, Gravitropism = 0.25f, LateGravitropism = 0.1f },
+        TwigAxis = new() { Axes = TreeAxes.Sympodial, Angle = 0.9f, Divergence = 2.513274f, Gravitropism = -0.5f, LateGravitropism = -0.7f },
         PipeExponent = 2.8f,
         LeafAreaIndex = 2,
+        LeafLimbRadius = 12,
         FlareStrength = 0.2f,
         FlareHeight = 2,
         Roots = 3,
@@ -331,6 +509,7 @@ public static class TreeSpecies
         RootRadius = 0.4f,
         ButtressChance = 0,
         LeafCluster = 0.4f,
+        Targets = BirchTargets,
         Bark = MaterialRecipe.From(MaterialTemplate.Bark, Seed.From(21), 1024),
         Leaves = MaterialRecipe.From(MaterialTemplate.Twig, Seed.From(22), 1024),
     };

@@ -39,3 +39,34 @@ What the tree sessions of the [nature foundation](nature-foundation.md) built an
 **Maintainer's verdict** (2026-12-18): the broadleaf is approved as it is. The self-organised birch crowded its leaves at the top on thin, nearly bare lower limbs, like a broom, where a silver birch carries leaves along long hanging branchlets down most of its crown. So the birch keeps space colonisation until N7b gives it its architecture. Its tuning (`LeafShade` 0.5, `ShedThreshold` 0.15) is recorded in the research write-up.
 
 **Not done:** dead stubs on a clear bole (a shed limb goes whole); relative light in the crown as a statistic; species architecture and light contexts by name (N7b).
+
+## N7b. Species architecture and light context
+
+**Result:** Built ([flora-generators.md](../design/flora-generators.md#trees); research [nature-species-architecture.md](../research/nature-species-architecture.md), Reference Set [nature-species-reference.md](../research/nature-species-reference.md)).
+
+- All three species grow by Self-Organising Growth, each from its Species Architecture: three `TreeOrder`s (trunk, limbs, twigs) with monopodial or sympodial axes, continuous branching or whorls, angle, divergence, internode length and tropisms young and late; with λ, the shedding threshold and `ReiterationAge`. Beech is Troll's model, birch Rauh's made sympodial with pendulous twigs, spruce between Rauh's and Massart's with whorls of six under a conical envelope (`TreeCrown.Conical`).
+- `TreeLight` (open, edge, interior) replaces `StandShade`. Edge shades the −X side only, so the crown leans to +X; interior shades every side, its stand as dark as the species' own leaves (`LeafShade`).
+- The Tree Generator's `Version` is 5: every species' skeleton changed. `TreeSkeleton.Branching` measures branches by order, and `TreeRecipe.Targets` holds each species' ranges, which Preview's flora report prints beside the statistics.
+- The birch moves to Self-Organising Growth. Its leaves hang on pendulous twigs down most of the crown, under ascending limbs: no broom. The spruce leaves Weber–Penn for a cone of whorls to the ground with a needled leader.
+
+**Branch statistics by order** (16 open-grown Seeds, means; targets in brackets, [V] measured, [S] secondary, [M] from the photographs):
+
+| Species | Order 1 angle | Order 2 angle | Length / parent, 1 and 2 | Width / parent, 1 and 2 |
+| --- | --- | --- | --- | --- |
+| Beech | 49° (30 to 60 [S]) | 48° (35 to 75) | 0.36, 0.53 (0.2 to 0.5, 0.3 to 0.7 [M]) | 0.54, 0.69 (0.35 to 0.7, 0.5 to 0.9 [M]) |
+| Birch | 43° (25 to 55 [M]) | 71° (40 to 85) | 0.37, 0.38 (0.25 to 0.5, 0.2 to 0.5 [M]) | 0.55, 0.71 (0.3 to 0.7, 0.5 to 0.9 [M]) |
+| Spruce | 79° (70 to 95 [V]) | 52° (40 to 70 [V]) | 0.15, 0.22 (0.1 to 0.3, 0.1 to 0.35 [M]) | 0.22, 0.35 (0.1 to 0.3, 0.25 to 0.6 [M]) |
+
+**Crown ratio by light context** (32 Seeds, Level 0's leaves): beech 0.76 open, 0.75 edge, 0.55 interior; birch 0.76, 0.75, 0.64; spruce 0.95, 0.87, 0.49. Edge crowns lean 8 to 11% of the height to the open side. N7a's broadleaf reached 0.69 open, short of the photographs' 0.75; the beech's lower crown base (0.18), spiral limbs and slightly stronger apical control (0.53) now reach 0.76 with limbs spread through the crown.
+
+**Misses:** the spruce's thickest limb at 2 to 3 m is 0.16 of the stem's radius against 0.09 to 0.10 measured; its pipe exponent is 2 (da Vinci's rule), and the pipe model still thickens a spruce's limbs. Exactly two-ranked sprays stacked into opaque layers in the 0.3 m shadow grid, so a limb's or twig's two ranks tilt up to 0.6 rad. Branch stubs on stand-grown boles are still not modelled.
+
+**Cost** (Bench `Tree.*`, five alternating rounds against main, laptop RTX 3070 machine): beech 35.6 ms before and 29.8 ms after (noise floor 3%), spruce 14.9 and 35.5 ms, birch 13.0 and 33.9 ms; each allocates only its output, 1.9, 2.3 and 2.1 MB. The spruce and birch now cost what a self-organised beech does.
+
+**Start-up** (laptop, High at 1280 × 720; Play, warp to 150 minutes after sunrise, face 255°, settle, `--measure 10`; cold with `--rebuild-cache`): the forest's Assets took 6.1 s cold and 1.01 s warm, against main's 6.1 s and 0.92 s and the bars of 20 s and 2 s, with no Frame slower than 60 fps in either window. The run went through a test host whose clock may follow the game rather than the wall, so the cold figure cannot show N7b's added work: six of the sample's nine tree variants are spruce or birch, about 6 × 21 ms ≈ 0.13 s more worker time on that machine.
+
+**Smoke run:** `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu` on the laptop: Passed, 2 of 2. The full `dotnet test` on the desktop passed 1,816 of 1,816, the sample's Scripted Runs on its RTX 5090 included.
+
+**What a player sees:** the beech's crown is fuller and rounder and starts lower; the birch's crown is a wider ovoid with leaves hanging in curtains down most of it; the spruce is a dense cone to the ground instead of a thin spire. Heights, leaf materials and the open-grown placement are unchanged; N7c gives the forest its contexts and N5d its new leaves.
+
+**ICTree** cannot serve as a Preview report: its repository is MIT, but its project page forbids commercial use without permission and its weights carry no licence. Nothing of it enters the repository.

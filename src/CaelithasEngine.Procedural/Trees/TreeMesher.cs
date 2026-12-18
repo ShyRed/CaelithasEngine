@@ -42,6 +42,9 @@ internal ref struct TreeMesher
     // average about 0.4, so a card carries 0.4 of its area in leaves.
     private const float LeafClusterCoverage = 0.4f;
 
+    // The lowest a self-organised tree's leaf card reaches, in metres above the ground.
+    private const float CardFloor = 0.02f;
+
     // A leaf-cluster atlas's dense cell, which merged cards show.
     private const int DenseCell = 3;
 
@@ -694,10 +697,15 @@ internal ref struct TreeMesher
 
     // Weber–Penn trees carry needles on their twigs and the outer 80% of their limbs; space-colonised trees on limbs
     // up to LeafLimbRadius times the finest twig's radius, where a limb holds no more than about that to the pipe
-    // exponent's power of tips: 10 reaches into the crown, 4 keeps the leaves at the tips.
-    private readonly bool Leafy(in SkeletonDraft.Limb limb, int k, float tipRadius) => _recipe.Growth == TreeGrowth.WeberPenn
-        ? limb.Order >= 2 || (limb.Order == 1 && _nodes[limb.First + k].Distance >= 0.2f * limb.Length)
-        : limb.Order >= 1 && _nodes[limb.First + k].Radius <= _recipe.LeafLimbRadius * tipRadius;
+    // exponent's power of tips: 10 reaches into the crown, 4 keeps the leaves at the tips. A self-organised leader's
+    // top fifth is leafy by the same rule, as a spruce's is to its tip; roots never are.
+    private readonly bool Leafy(in SkeletonDraft.Limb limb, int k, float tipRadius) => _recipe.Growth switch
+    {
+        TreeGrowth.WeberPenn => limb.Order >= 2 || (limb.Order == 1 && _nodes[limb.First + k].Distance >= 0.2f * limb.Length),
+        TreeGrowth.SelfOrganising => (limb.Order >= 1 || (limb.Parent < 0 && _nodes[limb.First + k].Distance >= 0.8f * limb.Length))
+            && _nodes[limb.First + k].Radius <= _recipe.LeafLimbRadius * tipRadius,
+        _ => limb.Order >= 1 && _nodes[limb.First + k].Radius <= _recipe.LeafLimbRadius * tipRadius,
+    };
 
     // Card g of a level of `cards`: the run of Level 0's sites it stands for, merged. It casts the members' summed
     // shadow along each axis times the gain. A merged leaf-cluster card shows the atlas's dense cell where its members stand,
@@ -729,7 +737,16 @@ internal ref struct TreeMesher
         var inward = TreeMaths.Normalize(TreeMaths.Sub(centre, _crownCentre), Vector3.UnitY);
         centre = _recipe.LeafCluster > 0 ? centre : TreeMaths.AddScaled(centre, inward, -Math.Max(0, half - (0.5f * MathF.Sqrt(_siteArea))));
         var cell = members > 1 && _recipe.LeafCluster > 0 ? DenseCell : first.Cell;
-        return new Card(centre, normal, up, half, cell, lever / members, first.Phase, size / members);
+        var card = new Card(centre, normal, up, half, cell, lever / members, first.Phase, size / members);
+        if (_recipe.Growth != TreeGrowth.SelfOrganising)
+        {
+            return card;
+        }
+
+        // A self-organised crown may reach the ground, as a spruce's does: a card that would dip under it sits on it.
+        var (a, b, c, d) = card.Corners();
+        var lowest = Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y));
+        return lowest >= CardFloor ? card : card with { Centre = card.Centre with { Y = card.Centre.Y + CardFloor - lowest } };
     }
 
     // A two-sided card, stem at the bottom, showing one cell of the 2 × 2 leaf atlas with its tip at the top.
