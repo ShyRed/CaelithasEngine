@@ -10,8 +10,14 @@ public enum TreeGrowth
     /// <summary>Weber and Penn's parametric stems: a leader with tiers of limbs and twigs, for conifers.</summary>
     WeberPenn,
 
-    /// <summary>Runions et al.'s space colonisation: limbs grow towards points in the crown, for broadleaves.</summary>
+    /// <summary>Runions et al.'s space colonisation: limbs grow towards points in the crown; bushes still grow this way.</summary>
     SpaceColonisation,
+
+    /// <summary>
+    /// Palubicki et al.'s self-organising growth, for broadleaves: buds compete for light, resource follows it, and
+    /// shaded limbs are shed, so crowns thin inside and a stand-grown tree keeps a clear bole.
+    /// </summary>
+    SelfOrganising,
 }
 
 /// <summary>Which colliders a <see cref="TreeGenerator"/> fits to the Tree Skeleton.</summary>
@@ -29,10 +35,10 @@ public enum TreeColliders
 
 /// <summary>The input of a <see cref="TreeGenerator"/>: a Seed, how the skeleton grows, its crown, leaves, budgets and materials.</summary>
 /// <remarks>
-/// Lengths are in metres, angles in radians, and the roots' in trunk radii. The defaults make a 12 m broadleaf with a
-/// root flare and five surface roots; zero <see cref="FlareStrength"/>, <see cref="Roots"/> and <see cref="RootDepth"/>
+/// Lengths are in metres, angles in radians, and the roots' in trunk radii. The defaults make a 12 m open-grown
+/// broadleaf by self-organising growth, with a root flare and five surface roots; zero <see cref="FlareStrength"/>, <see cref="Roots"/> and <see cref="RootDepth"/>
 /// give a bare trunk standing on the ground. <see cref="TreeSpecies"/> holds the
-/// sample's species. Fields of one <see cref="Growth"/> are ignored by the other but still key the Recipe.
+/// sample's species. Fields of one <see cref="Growth"/> are ignored by the others but still key the Recipe.
 /// </remarks>
 /// <example>
 /// <code>
@@ -42,7 +48,7 @@ public enum TreeColliders
 /// </example>
 public readonly record struct TreeRecipe : IRecipe
 {
-    /// <summary>Creates the default Recipe: a 12 m broadleaf grown by space colonisation.</summary>
+    /// <summary>Creates the default Recipe: a 12 m open-grown broadleaf grown by self-organising growth.</summary>
     public TreeRecipe()
     {
     }
@@ -51,7 +57,7 @@ public readonly record struct TreeRecipe : IRecipe
     public Seed Seed { get; init; }
 
     /// <summary>How the skeleton grows.</summary>
-    public TreeGrowth Growth { get; init; } = TreeGrowth.SpaceColonisation;
+    public TreeGrowth Growth { get; init; } = TreeGrowth.SelfOrganising;
 
     /// <summary>The height of the tree, in metres.</summary>
     public float Height { get; init; } = 12;
@@ -80,7 +86,10 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>Space colonisation: attraction points in the crown; more give finer branching.</summary>
     public int AttractionPoints { get; init; } = 1_200;
 
-    /// <summary>Space colonisation: the length of one growth step, in metres.</summary>
+    /// <summary>
+    /// Space colonisation and self-organising growth: the length of one growth step, an internode, in metres.
+    /// Self-organising growth takes at least a fiftieth of <see cref="Height"/>.
+    /// </summary>
     public float SegmentLength { get; init; } = 0.3f;
 
     /// <summary>Space colonisation: a point is reached within this many segment lengths.</summary>
@@ -91,6 +100,53 @@ public readonly record struct TreeRecipe : IRecipe
 
     /// <summary>Space colonisation: a pull upwards (positive) or downwards (negative) added to each step.</summary>
     public float Tropism { get; init; } = 0.1f;
+
+    /// <summary>
+    /// Self-organising growth: apical control, λ in the Borchert–Honda split, from 0.3 to 0.7. At each node resource
+    /// splits between the axis and its lateral as λ times the axis's light to 1 − λ times the lateral's: above 0.5 the
+    /// leader dominates (excurrent), below it the laterals catch up and the crown spreads (decurrent).
+    /// </summary>
+    public float ApicalControl { get; init; } = 0.5f;
+
+    /// <summary>
+    /// Self-organising growth: a lateral limb is shed when the light its buds gather, over its internodes, falls under
+    /// this, from 0 to 1; a bud in open sky gathers 1. Higher thins the crown inside and raises a stand-grown tree's
+    /// crown base.
+    /// </summary>
+    public float ShedThreshold { get; init; } = 0.2f;
+
+    /// <summary>
+    /// Self-organising growth: how much shade each internode's leaves cast on the buds below, from 0.1 to 2, 1 for a
+    /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light.
+    /// </summary>
+    public float LeafShade { get; init; } = 1;
+
+    /// <summary>Self-organising growth: a lateral bud's angle from its axis, in radians, from 0 to π.</summary>
+    public float BranchAngle { get; init; } = 0.8f;
+
+    /// <summary>
+    /// Self-organising growth: how strongly a young tree's shoots turn towards the least shaded way, from 0 to 2. It
+    /// moves towards <see cref="LatePhototropism"/> as the tree grows.
+    /// </summary>
+    public float Phototropism { get; init; } = 0.3f;
+
+    /// <summary>Self-organising growth: how strongly shoots turn towards light once the tree is at its full height, from 0 to 2.</summary>
+    public float LatePhototropism { get; init; } = 0.3f;
+
+    /// <summary>
+    /// Self-organising growth: a young tree's pull on each new internode, upwards when positive, from −1 to 1. It
+    /// moves towards <see cref="LateGravitropism"/> as the tree grows, so late shoots can droop.
+    /// </summary>
+    public float Gravitropism { get; init; } = 0.15f;
+
+    /// <summary>Self-organising growth: the pull on new internodes once the tree is at its full height, from −1 to 1.</summary>
+    public float LateGravitropism { get; init; } = -0.05f;
+
+    /// <summary>
+    /// Self-organising growth: how much a stand's neighbours, as tall as the tree, shade it from the side, from 0 in
+    /// the open to 1 in a closed stand. Shaded lower limbs are shed, so a stand-grown tree has a high crown and a clear bole.
+    /// </summary>
+    public float StandShade { get; init; }
 
     /// <summary>The pipe model's exponent: a limb's radius to this power is the sum of its children's, usually 2 to 3.</summary>
     public float PipeExponent { get; init; } = 2.5f;
@@ -202,13 +258,22 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(Details);
         writer.Write(Bark);
         writer.Write(Leaves);
+        writer.Write(ApicalControl);
+        writer.Write(ShedThreshold);
+        writer.Write(BranchAngle);
+        writer.Write(Phototropism);
+        writer.Write(Gravitropism);
+        writer.Write(LateGravitropism);
+        writer.Write(StandShade);
+        writer.Write(LeafShade);
+        writer.Write(LatePhototropism);
     }
 }
 
 /// <summary>The sample's tree species, each a <see cref="TreeRecipe"/> written in C#.</summary>
 public static class TreeSpecies
 {
-    /// <summary>A broad, rounded deciduous tree grown by space colonisation, about 12 m tall.</summary>
+    /// <summary>A broad, rounded deciduous tree grown by self-organising growth in the open, about 12 m tall.</summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
     public static TreeRecipe Broadleaf(Seed seed) => new() { Seed = seed };
@@ -239,12 +304,16 @@ public static class TreeSpecies
         Leaves = MaterialRecipe.From(MaterialTemplate.Needles, Seed.From(12), 1024),
     };
 
-    /// <summary>A slender birch-like tree: a tall, narrow crown of thin, drooping limbs, about 15 m tall.</summary>
+    /// <summary>
+    /// A slender birch-like tree grown by space colonisation: a tall, narrow crown of thin, drooping limbs, about 15 m
+    /// tall. It moves to self-organising growth with its species architecture (N7b).
+    /// </summary>
     /// <param name="seed">Picks the individual.</param>
     /// <returns>The Recipe.</returns>
     public static TreeRecipe Birch(Seed seed) => new()
     {
         Seed = seed,
+        Growth = TreeGrowth.SpaceColonisation,
         Height = 15,
         TrunkRadius = 0.18f,
         CrownBase = 0.35f,

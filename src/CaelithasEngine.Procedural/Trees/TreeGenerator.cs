@@ -11,15 +11,15 @@ namespace CaelithasEngine.Procedural.Trees;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Conifers grow by Weber–Penn and broadleaves by space colonisation, both written from the papers
-/// (docs/research/flora-generators.md). The levels are made by rule from the one skeleton, so their silhouettes and
+/// Conifers grow by Weber–Penn and broadleaves by self-organising growth, both written from the papers
+/// (docs/research/flora-generators.md, docs/research/nature-self-organising-growth.md). The levels are made by rule from the one skeleton, so their silhouettes and
 /// sway agree: each lands just under its budget, and every level keeps the same total leaf area
 /// (docs/design/flora-generators.md, "Trees").
 /// </para>
 /// <para>
 /// Submeshes use material slot <see cref="BarkSlot"/> for the bark and <see cref="LeafSlot"/> for the alpha-tested
 /// leaves; the materials are the Recipe's <see cref="TreeRecipe.Bark"/> and <see cref="TreeRecipe.Leaves"/>. The
-/// scratch memory needs about 450 bytes per triangle of Level 0's budget plus 2 MiB; 16 MiB holds the default
+/// scratch memory needs about 450 bytes per triangle of Level 0's budget plus up to 7 MiB for self-organising growth; 16 MiB holds the default
 /// budgets. Apart from its output's own arrays, a run allocates nothing.
 /// </para>
 /// </remarks>
@@ -46,7 +46,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -54,16 +54,25 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     {
         Validate(recipe);
         var scratch = context.Scratch;
-        var (nodes, limbs) = recipe.Growth == TreeGrowth.WeberPenn ? WeberPenn.Capacity(recipe) : SpaceColonisation.Capacity;
+        var (nodes, limbs) = recipe.Growth switch
+        {
+            TreeGrowth.WeberPenn => WeberPenn.Capacity(recipe),
+            TreeGrowth.SelfOrganising => SelfOrganisingGrowth.Capacity,
+            _ => SpaceColonisation.Capacity,
+        };
         var (rootNodes, roots) = TreeRoots.Capacity(recipe);
         var skeleton = SkeletonDraft.Take(scratch, nodes + rootNodes, limbs + roots);
-        if (recipe.Growth == TreeGrowth.WeberPenn)
+        switch (recipe.Growth)
         {
-            WeberPenn.Grow(ref skeleton, recipe);
-        }
-        else
-        {
-            SpaceColonisation.Grow(ref skeleton, recipe, scratch);
+            case TreeGrowth.WeberPenn:
+                WeberPenn.Grow(ref skeleton, recipe);
+                break;
+            case TreeGrowth.SelfOrganising:
+                SelfOrganisingGrowth.Grow(ref skeleton, recipe, scratch);
+                break;
+            default:
+                SpaceColonisation.Grow(ref skeleton, recipe, scratch);
+                break;
         }
 
         TreeRoots.Grow(ref skeleton, recipe);
@@ -101,6 +110,20 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.RootDepth, 0, 10, nameof(TreeRecipe.RootDepth));
         Range(recipe.ButtressChance, 0, 1, nameof(TreeRecipe.ButtressChance));
         Range(recipe.LeafLimbRadius, 1, 100, nameof(TreeRecipe.LeafLimbRadius));
+        Range(recipe.ApicalControl, 0.3f, 0.7f, nameof(TreeRecipe.ApicalControl));
+        Range(recipe.ShedThreshold, 0, 1, nameof(TreeRecipe.ShedThreshold));
+        Range(recipe.BranchAngle, 0, MathF.PI, nameof(TreeRecipe.BranchAngle));
+        Range(recipe.Phototropism, 0, 2, nameof(TreeRecipe.Phototropism));
+        Range(recipe.LatePhototropism, 0, 2, nameof(TreeRecipe.LatePhototropism));
+        Range(recipe.Gravitropism, -1, 1, nameof(TreeRecipe.Gravitropism));
+        Range(recipe.LateGravitropism, -1, 1, nameof(TreeRecipe.LateGravitropism));
+        Range(recipe.StandShade, 0, 1, nameof(TreeRecipe.StandShade));
+        Range(recipe.LeafShade, 0.1f, 2, nameof(TreeRecipe.LeafShade));
+        if (!Enum.IsDefined(recipe.Growth))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Growth, "TreeRecipe.Growth must be a TreeGrowth.");
+        }
+
         if (recipe.LeafCluster != 0)
         {
             Range(recipe.LeafCluster, 0.05f, 4, nameof(TreeRecipe.LeafCluster));

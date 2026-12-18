@@ -40,11 +40,13 @@ public sealed class TreeSkeleton
 {
     private readonly TreeNode[] _nodes;
     private readonly TreeLimb[] _limbs;
+    private readonly float[] _light;
 
-    internal TreeSkeleton(TreeNode[] nodes, TreeLimb[] limbs)
+    internal TreeSkeleton(TreeNode[] nodes, TreeLimb[] limbs, float[] light)
     {
         _nodes = nodes;
         _limbs = limbs;
+        _light = light;
     }
 
     /// <summary>Every limb's nodes, limb by limb.</summary>
@@ -52,6 +54,14 @@ public sealed class TreeSkeleton
 
     /// <summary>The limbs, trunk first, each after its parent.</summary>
     public ReadOnlySpan<TreeLimb> Limbs => _limbs;
+
+    /// <summary>
+    /// Each limb's light per internode, one per limb: the light its buds and its own limbs' buds gathered in the last
+    /// growth cycle over its internodes, where a bud in open sky gathers 1. Self-organising growth sheds a limb
+    /// whose light falls under <see cref="TreeRecipe.ShedThreshold"/>, so every limb but the trunk holds at least that.
+    /// Growths that do not model light give every limb 1; roots get 0.
+    /// </summary>
+    public ReadOnlySpan<float> Light => _light;
 }
 
 /// <summary>A Tree Skeleton being built in a Generator's scratch memory, and the wind weights baked onto it.</summary>
@@ -95,9 +105,12 @@ internal ref struct SkeletonDraft
         }
 
         var order = parent < 0 ? 0 : _limbs[parent].Order + 1;
-        _limbs[LimbCount] = new Limb { First = NodeCount, Parent = parent, ParentNode = parentNode, Order = order, Tall = 1 };
+        _limbs[LimbCount] = new Limb { First = NodeCount, Parent = parent, ParentNode = parentNode, Order = order, Tall = 1, Light = 1 };
         return LimbCount++;
     }
+
+    /// <summary>Sets limb <paramref name="limb"/>'s light per internode; a new limb has 1.</summary>
+    public readonly void SetLight(int limb, float light) => _limbs[limb].Light = light;
 
     /// <summary>Adds a node to the last limb started.</summary>
     public void AddNode(Vector3 position, float radius)
@@ -160,7 +173,7 @@ internal ref struct SkeletonDraft
         }
     }
 
-    /// <summary>Copies the skeleton out, the only allocation it makes.</summary>
+    /// <summary>Copies the skeleton out, its only allocations.</summary>
     public readonly TreeSkeleton ToSkeleton()
     {
         var nodes = new TreeNode[NodeCount];
@@ -171,13 +184,15 @@ internal ref struct SkeletonDraft
         }
 
         var limbs = new TreeLimb[LimbCount];
+        var light = new float[LimbCount];
         for (var l = 0; l < LimbCount; l++)
         {
             var limb = _limbs[l];
             limbs[l] = new TreeLimb(limb.First, limb.Count, limb.Parent, limb.Order, limb.Length, limb.Phase);
+            light[l] = IsRoot(l) ? 0 : limb.Light;
         }
 
-        return new TreeSkeleton(nodes, limbs);
+        return new TreeSkeleton(nodes, limbs, light);
     }
 
     private static float Fraction(float x) => x - MathF.Floor(x);
@@ -204,5 +219,8 @@ internal ref struct SkeletonDraft
 
         /// <summary>A root's height over its width where it leaves the trunk, 1 for a round limb; it eases to 1 at the tip.</summary>
         public float Tall;
+
+        /// <summary>The limb's light per internode; 1 where the growth does not model light.</summary>
+        public float Light;
     }
 }

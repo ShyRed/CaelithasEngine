@@ -8,10 +8,11 @@ using CaelithasEngine.Procedural.Trees;
 
 namespace CaelithasEngine.Preview.Generators;
 
-/// <summary>A tree's Recipe file: one of the sample's species, optionally low-poly.</summary>
+/// <summary>A tree's Recipe file: one of the sample's species, optionally low-poly or grown in a stand.</summary>
 /// <param name="Species">broadleaf, conifer or birch.</param>
 /// <param name="LowPoly">The low-poly variant: budgets one level down, flat-shaded.</param>
-internal sealed record TreeFile(string Species = "broadleaf", bool LowPoly = false);
+/// <param name="StandShade">The Recipe's <see cref="TreeRecipe.StandShade"/>: 0 in the open, 1 in a closed stand.</param>
+internal sealed record TreeFile(string Species = "broadleaf", bool LowPoly = false, float StandShade = 0);
 
 /// <summary>
 /// <see cref="TreeGenerator"/> in the tool: turntables, GLBs and sheets, bark brown and leaves green, lighter where they
@@ -31,7 +32,7 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
 
     public override int LookRevision => Generator.LookRevision;
 
-    public override string Summary => """a tree of one of the sample's species: {"species": "broadleaf|conifer|birch", "lowPoly": false}""";
+    public override string Summary => """a tree of one of the sample's species: {"species": "broadleaf|conifer|birch", "lowPoly": false, "standShade": 0}""";
 
     protected override JsonTypeInfo<TreeFile> FileType => File;
 
@@ -85,6 +86,7 @@ internal sealed class TreePreview : PreviewGenerator<TreeFile>
                 "birch" => TreeSpecies.Birch(s),
                 _ => TreeSpecies.Broadleaf(s),
             };
+            recipe = recipe with { StandShade = file.StandShade };
             return file.LowPoly ? recipe with { Details = recipe.Details with { LowPoly = true } } : recipe;
         }
     }
