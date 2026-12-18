@@ -14,7 +14,7 @@ What the content sessions of the [nature foundation](nature-foundation.md) built
 - **Recaptured** from run 50266357381: ten goldens (`foliage-*`, `impostor-trees*`, `scatter-grass`, `taa-foliage*`). `materials-spheres` matched its golden as it was.
 - **New API:** `DetailLevel.FromMeshFile` reads a frozen level back. `FlipBound.Drift` names the Drift Bound for Preview and goldens. `Goldens.AssertLooksLike` compares scene goldens of sample content by FLIP, for N4b.
 
-**Measured** (look changes, each with its Look Revision bump: the Material Generator's albedo red ×0.8, tree leaf cards at 0.5 coverage, grass blades 25% wider):
+**Measured** (look changes, each with its Look Revision bump: the Material Generator's albedo red ×0.8, the tree mesher's leaf-cluster coverage 0.4 → 0.5, grass blades 20% wider on average):
 - **On this branch** (run 50268367471, every Gpu test across the five shards): only `materials-parallax` and `terrain-corner(-anime)` moved. They are the named exceptions ([#162](https://github.com/ShyRed/CaelithasEngine/issues/162)).
 - **The same change on main** (run 50268376267, the five re-pointed classes): it moved `foliage-*` (5), `impostor-trees-level-3`, `taa-foliage*` (2), `scatter-grass`, `materials-spheres*` (2) and `materials-parallax`.
 - **Done when:** a Look Revision bump of the Tree, Grass, Leaf, Bark or Twig Generator moves no renderer golden. A bump of the Material Texture Generator moves only #162's three goldens.
