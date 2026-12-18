@@ -34,13 +34,13 @@ public sealed class PresentTests
         Assert.True(renderer.Gpu.IsValidating, "The Khronos validation layer is not installed.");
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
         Assert.Equal(61, renderer.FramesPresented);
-        Assert.Equal(["scene clear", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "scene copy", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
 
         // Timestamps are read two Frames late through availability bits, so all but the last Frames are measured.
         var report = renderer.Timings.Report();
         Assert.True(renderer.Timings.IsSupported, "The graphics queue writes no timestamps.");
         Assert.InRange(report.Frames + report.DroppedFrames, 55, 61);
-        Assert.Equal(["scene clear", "output"], report.Passes.Select(p => p.Pass));
+        Assert.Equal(["scene clear", "scene copy", "output"], report.Passes.Select(p => p.Pass));
         Assert.All(report.Passes, pass => Assert.True(pass.Min >= 0 && pass.Max >= pass.Min, $"{pass.Pass}: {pass.Min} to {pass.Max} ms"));
         Assert.Contains(renderer.Gpu.Info.Name, report.ToJson(), StringComparison.Ordinal);
         Assert.True(report.TimestampPeriodNanoseconds > 0);

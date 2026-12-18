@@ -54,6 +54,9 @@ internal sealed unsafe class GlarePass : IDisposable
     private readonly bool[] _drawn = new bool[MaxViews];
     private readonly bool[] _wasDrawn = new bool[MaxViews];
     private readonly float4[] _ndc = new float4[MaxViews];
+
+    // Per View, its area of the target the glare draws into, the Post Target: (left, top, right, bottom).
+    private readonly float4[] _drawAreas = new float4[MaxViews];
     private bool _uploaded;
     private int _viewCount;
     private long _prepared;
@@ -216,10 +219,11 @@ internal sealed unsafe class GlarePass : IDisposable
         _fresh = true;
     }
 
-    // Before the Frame acquires: where each View sees the sun, after the Atmosphere prepared its sun. A View whose camera
-    // faces away, or a strength of 0, draws nothing; one that starts drawing again jumps to what it sees.
+    // Before the Frame acquires: where each View sees the sun, after the Atmosphere prepared its sun, in the depth
+    // target of size target (the Render Scale's) and in the Post Target of size output. A View whose camera faces away,
+    // or a strength of 0, draws nothing; one that starts drawing again jumps to what it sees.
     [HotPath]
-    public void Prepare(Atmospheres.AtmospherePass atmosphere, int2 target)
+    public void Prepare(Atmospheres.AtmospherePass atmosphere, int2 target, int2 output)
     {
         var now = _content.Time.GetTimestamp();
         var seconds = _content.Time.GetElapsedTime(_prepared, now).TotalSeconds;
@@ -232,6 +236,8 @@ internal sealed unsafe class GlarePass : IDisposable
         for (var v = 0; v < _viewCount; v++)
         {
             var (offset, size) = views[v].Area.Pixels(target);
+            var (drawOffset, drawSize) = views[v].Area.Pixels(output);
+            _drawAreas[v] = new float4(drawOffset.X, drawOffset.Y, drawOffset.X + drawSize.X, drawOffset.Y + drawSize.Y);
             var camera = new CameraView(views[v].Camera, (double)size.X / size.Y);
             var sun = atmosphere.Sun(v);
             var d = sun.Direction;
@@ -378,7 +384,7 @@ internal sealed unsafe class GlarePass : IDisposable
             }
 
             var push = _views[v];
-            var area = push.Area;
+            var area = _drawAreas[v];
             var viewport = new VkViewport { X = area.X, Y = area.Y, Width = area.Z - area.X, Height = area.W - area.Y, MaxDepth = 1 };
             var scissor = new VkRect2D { Offset = new VkOffset2D((int)area.X, (int)area.Y), Extent = new VkExtent2D((int)(area.Z - area.X), (int)(area.W - area.Y)) };
             table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);

@@ -14,7 +14,7 @@ using TargetReadback = CaelithasEngine.Rendering.Tests.Views.ViewTests.TargetRea
 namespace CaelithasEngine.Rendering.Tests.Views;
 
 // Gpu: TAA (TemporalAa, taa.slang) on the real device (lavapipe under Xvfb in CI), under synchronization validation,
-// on the backlit tree of FoliageTests, whose cut-out leaves shimmer without it. The Scene Target after the resolve is
+// on the backlit tree of FoliageTests, whose cut-out leaves shimmer without it. The Post Target after the resolve is
 // read back as half floats.
 [Trait("Category", "Gpu")]
 [Collection(SerialTests.Name)]
@@ -32,8 +32,8 @@ public sealed class TemporalAaTests : IDisposable
     // through untouched, averaged per pixel with Karis's 1 / (1 + luma) weights, the supersampling TAA approximates.
     // Then from a cut, eight Frames of the still tree converge on it: their mean error is under a third of one Frame's
     // and under 1/100 of the [0, 1) range TAA blends in. A cut then restarts the history: the next Frame is exactly
-    // its phase rendered alone. The converged tree matches its goldens, Photoreal and Anime, MSAA asked for but off, and
-    // a Frame under TAA allocates nothing.
+    // its phase rendered alone. Sharpening is off until then. The converged tree, sharpened, matches its goldens,
+    // Photoreal and Anime, MSAA asked for but off, and a Frame under TAA allocates nothing.
     [Fact]
     public void A_still_tree_converges_to_its_supersampled_reference_a_cut_restarts_its_history_and_it_matches_its_goldens()
     {
@@ -54,10 +54,12 @@ public sealed class TemporalAaTests : IDisposable
 
         using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
         renderer.Graph.AddPass("scene readback", RenderPhase.Capture, TargetReadback.Record, readback)
-            .Use(renderer.SceneTarget, ResourceAccess.TransferSource)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
         Assert.Equal(1, views.Samples);
+        var upscaling = renderer.Upscaling!;
+        upscaling.Sharpness = 0;
 
         float3[] Read()
         {
@@ -74,34 +76,7 @@ public sealed class TemporalAaTests : IDisposable
             return pixels;
         }
 
-        (float3[][] Phases, float3[] Reference) Supersampled()
-        {
-            var phases = new float3[TemporalAa.Phases][];
-            for (var k = 0; k < TemporalAa.Phases; k++)
-            {
-                views.HeldJitter = k;
-                view.Cut();
-                phases[k] = Read();
-            }
-
-            views.HeldJitter = null;
-            var reference = new float3[phases[0].Length];
-            for (var i = 0; i < reference.Length; i++)
-            {
-                var (sum, weights) = (default(float3), 0f);
-                foreach (var phase in phases)
-                {
-                    var weight = 1f / (1f + Luma(phase[i]));
-                    (sum, weights) = (sum + (phase[i] * weight), weights + weight);
-                }
-
-                reference[i] = sum * (1f / weights);
-            }
-
-            return (phases, reference);
-        }
-
-        var (phases, reference) = Supersampled();
+        var (phases, reference) = Supersampled(view, views, Read);
 
         var jittered = phases[0].Zip(phases[1]).Count(pair => Distance(pair.First, pair.Second) > 1e-3f);
         Assert.True(jittered > 200, $"Only {jittered} pixels changed between two jitter phases: the projection did not jitter.");
@@ -141,15 +116,16 @@ public sealed class TemporalAaTests : IDisposable
 
         camera.Orientation = Rotation.Compose(Rotation.About(double3.UnitY, TemporalAa.Phases * Yaw), facing);
         var turned = Read();
-        var (turnedPhases, turnedReference) = Supersampled();
+        var (turnedPhases, turnedReference) = Supersampled(view, views, Read);
         var (turnedSingle, turnedResolved) = (MeanError(turnedPhases[0], turnedReference), MeanError(turned, turnedReference));
         TestContext.Current.TestOutputHelper?.WriteLine($"Turning, mean error against the reference: one Frame {turnedSingle:F5}, TAA after {TemporalAa.Phases} {turnedResolved:F5}");
         Assert.True(turnedResolved < turnedSingle * 1.5, $"Turning, TAA's mean error {turnedResolved:F5} is not under 1.5 times one Frame's {turnedSingle:F5}.");
         camera.Orientation = facing;
 
-        var photoreal = Converged(host, folder, view, "taa-foliage");
+        upscaling.Sharpness = null;
+        var photoreal = Converged(host, folder, view, "taa-foliage", TemporalAa.Phases);
         view.ShadingPreset = ShadingPreset.Anime;
-        var anime = Converged(host, folder, view, "taa-foliage-anime");
+        var anime = Converged(host, folder, view, "taa-foliage-anime", TemporalAa.Phases);
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
         Assert.Multiple(
             () => Goldens.AssertMatches(photoreal, driver, "taa-foliage"),
@@ -168,11 +144,153 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
-    // The screenshot of the eighth Frame after a cut, from jitter phase 0: every phase once.
-    private static string Converged(TestHost host, TemporaryFolder folder, View view, string name)
+    // At a Render Scale of 50%, every target before the resolve is half the output's size and the Post Target the output's.
+    // The upscaler seam hands its upscaler each View's dispatch in FSR's terms. From a cut, the still tree upscaled over
+    // its 32 jitter phases converges on the supersampled reference drawn at 100%: under two thirds of one 50% Frame's
+    // mean error and under 0.025 (0.018 on the RTX 5090; a jitter the wrong way round measured 0.036). Sharpening is off
+    // for that comparison. Then at 67%, sharpened, the converged tree matches its golden, and a Frame allocates nothing.
+    // A View that leaves part of the output uncovered leaves it the scene's clear colour, not what the last Frames drew
+    // there. With TAA off, every target is the output's size again.
+    [Fact]
+    public void At_half_the_Render_Scale_the_Views_draw_at_half_size_and_TAA_upscales_the_tree_to_its_supersampled_reference()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { TemporalAa = true };
+        var (mesh, view, _) = FoliageTests.Tree(renderer);
+        var views = renderer.ViewPass!;
+        views.WindSeconds = 10;
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return mesh.MaterialSlots.All(material => FoliageTests.Whole(material.BaseColorTexture) && FoliageTests.Whole(material.NormalTexture));
+            },
+            "every map at full detail");
+
+        using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("post readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        var gbuffer = renderer.GBuffer;
+        var sizes = new TargetSizes([renderer.SceneTarget, renderer.DepthTarget, gbuffer.Normals, gbuffer.Materials, gbuffer.Motion, renderer.PostTarget]);
+        renderer.Graph.AddPass("target sizes", RenderPhase.Capture, TargetSizes.Record, sizes).KeepAlive();
+        var upscaling = renderer.Upscaling!;
+        upscaling.Sharpness = 0;
+        host.Client.RunFrame();
+
+        float3[] Read()
+        {
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var pixels = new float3[Size.X * Size.Y];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = new float3(Half(halves[4 * i]), Half(halves[(4 * i) + 1]), Half(halves[(4 * i) + 2]));
+            }
+
+            return pixels;
+        }
+
+        var (_, reference) = Supersampled(view, views, Read);
+        renderer.Settings = renderer.Settings with { RenderScale = 0.5f };
+        host.Client.RunFrame();
+        var half = Size / 2;
+        Assert.Equal([half, half, half, half, half, Size], sizes.Sizes);
+
+        var seam = new RecordingUpscaler();
+        upscaling.Upscaler = seam;
+        host.Client.RunFrame();
+        upscaling.Upscaler = renderer.TemporalAaResolve!;
+        var dispatch = Assert.Single(seam.Views);
+        Assert.Equal((half, Size, new float2(half.X, half.Y)), (dispatch.RenderSize, dispatch.OutputSize, dispatch.MotionScale));
+
+        views.HeldJitter = 0;
+        view.Cut();
+        var single = MeanError(Read(), reference);
+        views.HeldJitter = null;
+        view.Cut();
+        for (var f = 1; f < TemporalAa.MostPhases; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var resolved = MeanError(Read(), reference);
+        TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, mean error against the 100% reference: one Frame {single:F5}, TAA after {TemporalAa.MostPhases} {resolved:F5}");
+        Assert.True(resolved < single * 2 / 3, $"At 50%, TAA's mean error {resolved:F5} is not under two thirds of one Frame's {single:F5}.");
+        Assert.True(resolved < 0.025, $"At 50%, TAA's mean error {resolved:F5} is not under 0.025.");
+
+        upscaling.Sharpness = null;
+        renderer.Settings = renderer.Settings with { RenderScale = 0.67f };
+        host.Client.RunFrame();
+        var golden = Converged(host, folder, view, "taa-foliage-67", TemporalAa.PhasesAt(TemporalAa.RenderSizeOf(Size, 0.67f), Size));
+        Goldens.AssertMatches(golden, Goldens.RendererOf(renderer.Timings.Report().Driver), "taa-foliage-67");
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                Assert.NotEqual(ImpostorState.Failed, mesh.Impostor!.State);
+                return mesh.Impostor.State == ImpostorState.Ready;
+            },
+            "the Impostor");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        var corner = Read()[0];
+        Assert.True(corner.X > 0 || corner.Y > 0 || corner.Z > 0, $"The corner {corner} drew nothing before the inset.");
+        view.Area = new ViewArea(0.25f, 0.25f, 0.5f, 0.5f);
+        host.Client.RunFrame();
+        var inset = Read();
+        var clear = renderer.Upscaling!.ClearColor;
+        foreach (var i in (ReadOnlySpan<int>)[0, Size.X - 1, (Size.Y - 1) * Size.X, inset.Length - 1])
+        {
+            Assert.Equal(new float3(clear.X, clear.Y, clear.Z), inset[i]);
+        }
+
+        view.Area = ViewArea.Full;
+        renderer.Settings = renderer.Settings with { TemporalAa = false };
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+        Assert.Equal([Size, Size, Size, Size, Size, Size], sizes.Sizes);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The reference: each of the eight jitter phases rendered alone, each just after a cut, which the resolve must pass
+    // through untouched, averaged per pixel with Karis's 1 / (1 + luma) weights, the supersampling TAA approximates.
+    private static (float3[][] Phases, float3[] Reference) Supersampled(View view, ViewPass views, Func<float3[]> read)
+    {
+        var phases = new float3[TemporalAa.Phases][];
+        for (var k = 0; k < TemporalAa.Phases; k++)
+        {
+            views.HeldJitter = k;
+            view.Cut();
+            phases[k] = read();
+        }
+
+        views.HeldJitter = null;
+        var reference = new float3[phases[0].Length];
+        for (var i = 0; i < reference.Length; i++)
+        {
+            var (sum, weights) = (default(float3), 0f);
+            foreach (var phase in phases)
+            {
+                var weight = 1f / (1f + Luma(phase[i]));
+                (sum, weights) = (sum + (phase[i] * weight), weights + weight);
+            }
+
+            reference[i] = sum * (1f / weights);
+        }
+
+        return (phases, reference);
+    }
+
+    // The screenshot of the last of a cycle of jitter phases after a cut, from phase 0: every phase once.
+    private static string Converged(TestHost host, TemporaryFolder folder, View view, string name, int phases)
     {
         view.Cut();
-        for (var f = 1; f < TemporalAa.Phases; f++)
+        for (var f = 1; f < phases; f++)
         {
             host.Client.RunFrame();
         }
@@ -188,6 +306,45 @@ public sealed class TemporalAaTests : IDisposable
             name);
         Assert.True(shot.IsWritten, shot.Failure);
         return path;
+    }
+
+    // A fake upscaler at the seam: keeps the dispatches of the Frame it recorded and draws nothing.
+    private sealed class RecordingUpscaler : IUpscaler
+    {
+        public UpscalerView[] Views { get; private set; } = [];
+
+        public float MipBiasOffset => -1f;
+
+        public void Bind(GraphImages images, in UpscalerTargets targets)
+        {
+        }
+
+        public void Release()
+        {
+        }
+
+        public void Record(in PassContext pass, in UpscalerTargets targets, ReadOnlySpan<UpscalerView> views) => Views = views.ToArray();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // The size each of some targets is bound at, read as the plan records.
+    private sealed class TargetSizes(GraphResource[] targets)
+    {
+        private readonly GraphResource[] _targets = targets;
+
+        public int2[] Sizes { get; } = new int2[targets.Length];
+
+        public static void Record(in PassContext pass)
+        {
+            var state = (TargetSizes)pass.State!;
+            for (var t = 0; t < state._targets.Length; t++)
+            {
+                state.Sizes[t] = pass.Images.Size(state._targets[t]);
+            }
+        }
     }
 
     private static float Half(ushort bits) => (float)BitConverter.UInt16BitsToHalf(bits);

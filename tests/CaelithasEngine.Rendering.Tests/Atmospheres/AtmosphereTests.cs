@@ -188,7 +188,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(shot.IsWritten, shot.Failure);
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-dawn");
-        Assert.Equal(["scene clear", "atmosphere", "cull", "shadows", "views", "sky", "sky objects", "glare", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "atmosphere", "cull", "shadows", "views", "sky", "sky objects", "scene copy", "glare", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
         // A splitscreen player joining and leaving keeps the pass set, so the graph is not rebuilt.
         var version = renderer.Graph.Version;
         renderer.RemoveView(renderer.AddView(new Camera { Position = front.Position }, new ViewArea(0, 0, 0.25f, 0.25f)));

@@ -1,6 +1,6 @@
 # Temporal anti-aliasing
 
-Status: built in N2a of the [nature foundation](../plans/nature-foundation.md), at a Render Scale of 100% · Package: `CaelithasEngine.Rendering` (`TemporalAa`, `ViewPass.Temporal`, `View.Cut`, `RenderingSettings.TemporalAa`; `taa.slang`, `instances.slang`)
+Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); upscaling from the Render Scale and sharpening added in N2c ([render-scale.md](render-scale.md)) · Package: `CaelithasEngine.Rendering` (`TemporalAa`, `ViewPass.Temporal`, `View.Cut`, `RenderingSettings.TemporalAa`; `taa.slang`, `instances.slang`)
 
 **TAA** jitters every View's projection by a fraction of a pixel each Frame and blends each Frame into an accumulated history, reprojected by the depth pre-pass's motion. Over eight Frames of a still scene that is eight samples per pixel, at the cost of one: it smooths what MSAA leaves alone, which is shading, sub-pixel leaves and the dither of cut-outs and fades. It replaces MSAA, which cost 1.0 to 1.7 ms on the RTX 5090 in slice 23's walk ([visual-foundation-rendering.md](../research/visual-foundation-rendering.md#1-temporal-anti-aliasing-and-upscaling-f)). Research and its sources: [nature-taa.md](../research/nature-taa.md). Measured: 0.087 ms p50 on the RTX 5090 at 1080p ([nature-results-core.md](../plans/nature-results-core.md#n2a-jitter-history-and-the-resolve)).
 
@@ -9,17 +9,17 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md), 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Setting | `RenderingSettings.TemporalAa`, off by default; MSAA is off while it is on | Renderer goldens keep their single-sample look; the sample's Quality table turns it on from Low up |
-| Jitter | Halton (2, 3) from index 1, 8 phases, ±0.5 px, in `ViewConstants.jitter` | Unreal's and Bevy's choice at 100%; FSR's phase count formula gives 8 there |
+| Jitter | Halton (2, 3) from index 1, ±0.5 px, in `ViewConstants.jitter`; 8 phases at 100%, FSR's `ceil(8 r²)` below | Unreal's and Bevy's choice at 100%; FSR's phase count formula gives 8 there |
 | Where it applies | Added to every placement's clip position, this Frame's and the last's | Motion stays unjittered, a still vertex still gives the same bits twice, `EQUAL` holds |
 | Unjittered | Cull, Hi-Z test, shadows, GTAO, the sky and the Atmosphere's rays | Jitter is a separate constant, so only the vertex paths see it |
 | Order | After every Scene pass, before exposure, Glare, bloom, local exposure and the UI | TAA is their firewall: none of them sees an aliased or jittered Frame |
-| History | Two RGBA16F pairs the size of the Scene Target, ping-ponged; colour with its sample count, and each pixel's front-most motion and distance | The count makes a still scene converge to the mean of its 8 phases, where clipping leaves the history alone; the second pair tells disocclusion |
+| History | Two RGBA16F pairs the size of the Post Target, ping-ponged; colour with its sample count, and each pixel's front-most motion and distance | The count makes a still scene converge to the mean of its 8 phases, where clipping leaves the history alone; the second pair tells disocclusion |
 | Resolve | 3 × 3 YCoCg moments, history clipped towards the box's centre: mean ± 1σ inside the 3 × 3's min and max once a pixel moves a pixel a Frame, ± 2.5σ unbounded when still | Salvi's variance clipping and Playdead's clip; a still pixel's twig that only some phases see stays |
-| Weights | Current share `1 / samples` down to 1/16, blended in `c / (1 + luma)` | Fast convergence after a reset; Karis's weight stops a bright sample from flickering |
+| Weights | Current share `1 / samples` down to 1/16, or 1/8 for a pixel moving a pixel a Frame, blended in `c / (1 + luma)` | Fast convergence after a reset; Karis's weight stops a bright sample from flickering; fewer resamplings in motion |
 | History filter | Catmull-Rom over 4 × 4 texel loads | Sharper than bilinear under motion, and no driver's filter precision in the result |
 | Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth as the disocclusion test |
 | Reactive | The Anime hull's lines take at least half of the current Frame | Their line has no motion of its own |
-| Sharpening | None | Catmull-Rom has a negative lobe and nothing is upscaled at 100% |
+| Sharpening | RCAS after the resolve, from the history into the Post Target: 0.25 at 100%, 0.5 from 67% down ([render-scale.md](render-scale.md)) | Wins back the motion's softness; never feeds the history |
 
 ## Jitter and motion
 
@@ -27,8 +27,8 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md), 
 
 ## The two passes
 
-- **`taa source`** (`PostPhases.TemporalAaSource`): copies the Scene Target into the **TAA source** target, since the resolve writes the Scene Target while it reads a 3 × 3 around each pixel.
-- **`taa`** (`PostPhases.TemporalAa`): one compute dispatch per View over its area. It reads the source, depth, motion and material targets and the last Frame's history, and writes the Scene Target (`StorageWrite`), the history and its motion and distance. Alpha is kept as the source had it: coverage. A barrier separates Views, since an inset may overlap.
+- **`taa`** (`PostPhases.TemporalAa`): one compute dispatch per View over its area of the output. It reads the Scene Target, depth, motion and material targets at the Render Scale and the last Frame's history, and writes the Post Target (`StorageWrite`), the history and its motion and distance. Alpha is kept as the Scene Target had it: coverage. A barrier separates Views, since an inset may overlap. It is the default upscaler behind the seam ([render-scale.md](render-scale.md)).
+- **`taa sharpen`** (`PostPhases.TemporalAaSharpen`): RCAS from the history just written into the Post Target.
 
 Where nothing drew, the motion target holds 0, and the resolve reprojects the pixel by the camera's turn alone, through the last Frame's projection. Every colour read or filtered is cleaned: NaN and negatives become 0, and the rest, infinity too, are capped at 60,000. The motion the history keeps is clamped to ±64 Views, as the motion target's. So neither the Scene Target nor the history can carry a NaN or an infinity. History drawn at another exposure is scaled by this Frame's `Exposure.Scale` over the last one's ([hdr-output.md](hdr-output.md)).
 
@@ -45,7 +45,7 @@ The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 
 
 ## Known limits
 
-- **Softer in motion:** each Frame resamples the history with Catmull-Rom, so a moving image is softer than a still one. Against the sharp reference, a camera turning 0.4 px a Frame keeps 1.1 times one Frame's error where a still one reaches 0.17 times. The image is stable, not aliased, but loses fine leaf detail while it moves; N2c's reconstruction and a sharpening pass are where to win it back.
+- **Softer in motion:** each Frame resamples the history with Catmull-Rom, so a moving image is softer than a still one: turning 0.4 px a Frame kept 0.86 of the reference's detail in N2a. N2c's sample cap in motion and RCAS bring it to 0.92 ([nature-render-scale.md](../research/nature-render-scale.md#5-measured)); a history above the output's size is the remaining remedy.
 - **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame.
 - **Memory:** the history is four RGBA16F images the size of the Scene Target, 66 MB at 1080p, freed when TAA turns off (the GPU idles once).
 - **Disocclusion by depth** allows for the camera's own step: a surface the camera backs away from keeps its history, one moving away by itself faster than 10% of its distance a Frame loses it.

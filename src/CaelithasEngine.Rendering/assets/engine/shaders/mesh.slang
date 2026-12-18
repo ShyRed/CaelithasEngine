@@ -430,8 +430,10 @@ Coords coordsOf(MaterialRecord m, float2 uv)
 {
     Coords c;
     c.uv = uv * unpackHalf2(m.textureScale);
-    c.dx = ddx(c.uv);
-    c.dy = ddy(c.uv);
+    // Scaled by the Render Scale's mip bias (windTime.w): a View drawn at a lower Render Scale picks the mips the output
+    // would, as TAA upscales it.
+    c.dx = ddx(c.uv) * view->windTime.w;
+    c.dy = ddy(c.uv) * view->windTime.w;
     return c;
 }
 

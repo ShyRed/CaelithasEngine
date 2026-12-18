@@ -70,6 +70,12 @@ internal sealed class ViewContent
     // then jitter (TemporalAa).
     public bool TemporalAa;
 
+    // While TAA is on: how many jitter phases a View cycles through (TemporalAa.PhasesAt), and the factor on every
+    // texture's gradients, 2^mip bias (TemporalAa.GradientScale), from the Render Scale each Frame; 8 and 1 at 100%.
+    public int JitterPhases = CaelithasEngine.Rendering.Views.TemporalAa.Phases;
+    public float GradientScale = 1;
+
+
     // How many samples the Views keep, from the settings each Frame (off while TAA is on), and what their multisampled
     // colour starts as: the Scene Target's clear colour.
     public Msaa Msaa;
@@ -448,7 +454,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var wrapped = seconds % FoliageWind.Period;
-        _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 0);
+        _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 1);
     }
 
     // Every MeshInstance's and group's transform relative to a camera, a View's or a shadow cascade's, from first on.

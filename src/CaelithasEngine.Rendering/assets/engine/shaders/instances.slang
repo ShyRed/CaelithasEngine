@@ -53,7 +53,8 @@ struct ViewConstants
     float4 windTime;     // x: seconds into WindPeriod; y: the focal length (projection.y) of the camera whose distance
                          // calms instances near their Impostor's switch, times the Detail Level bias's factor (as
                          // scatter.w); z: parallax's most steps
-                         // (RenderingSettings.ParallaxSteps); w: unused
+                         // (RenderingSettings.ParallaxSteps); w: the factor on every texture's gradients, 2^mip
+                         // bias, which follows the Render Scale under TAA (TemporalAa.GradientScale); 1 at 100%
     float4 toLight2;     // xyz: unit direction towards the second light, which casts no shadow, in view axes
     float4 light2;       // rgb: what a white surface facing it shows; 0 for none
     float4 local0;       // rows of the turn from view axes into the sky's local axes (z up, x towards the sun's azimuth)

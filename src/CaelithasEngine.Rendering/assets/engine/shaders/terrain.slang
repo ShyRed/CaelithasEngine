@@ -584,8 +584,9 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float3 n = normalize(input.bodyNormal);
     float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
-    float3 tdx = ddx(t);
-    float3 tdy = ddy(t);
+    // Scaled by the Render Scale's mip bias, as mesh.slang's coordsOf.
+    float3 tdx = ddx(t) * view->windTime.w;
+    float3 tdy = ddy(t) * view->windTime.w;
     float3 side = select(n >= 0.0, float3(1.0, 1.0, 1.0), float3(-1.0, -1.0, -1.0));
 
     float3 planes = max(abs(n) - PlaneTighten, 0.0);

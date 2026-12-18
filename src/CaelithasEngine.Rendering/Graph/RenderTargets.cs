@@ -12,17 +12,20 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
 {
     private readonly List<Target> _targets = [];
 
-    // A target's width, height and depth for an output of the given size.
-    public static int3 ExtentOf(in GraphResourceInfo info, int2 output) => info.Size switch
+    // A target's width, height and depth for an output of the given size, and the given render size for a Scaled one
+    // (the output's when none is given).
+    public static int3 ExtentOf(in GraphResourceInfo info, int2 output, int2 render = default) => info.Size switch
     {
+        TargetSize.Scaled => render == default ? new int3(output.X, output.Y, 1) : new int3(render.X, render.Y, 1),
         TargetSize.Half => new int3((output.X + 1) / 2, (output.Y + 1) / 2, 1),
         TargetSize.Quarter => new int3((output.X + 3) / 4, (output.Y + 3) / 4, 1),
         TargetSize.Fixed => info.Extent,
         _ => new int3(output.X, output.Y, 1),
     };
 
-    // Binds an image to every target the plan uses, at the output's size.
-    public void Resolve(RenderPlan plan, int2 output, GraphImages images)
+    // Binds an image to every target the plan uses, at the output's size, its Scaled targets at the render size (the
+    // output's when none is given).
+    public void Resolve(RenderPlan plan, int2 output, GraphImages images, int2 render = default)
     {
         images.Resize(plan.Resources.Length);
         var usages = new VkImageUsageFlags[plan.Resources.Length];
@@ -43,7 +46,7 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
                 continue;
             }
 
-            var key = (info.Format, Size: ExtentOf(info, output), Usage: usages[r], info.Is3D);
+            var key = (info.Format, Size: ExtentOf(info, output, render), Usage: usages[r], info.Is3D);
             var index = _targets.FindIndex(t => t.Format == key.Format && t.Size == key.Size && t.Usage == key.Usage && t.Is3D == key.Is3D);
             Target target;
             if (index >= 0)

@@ -44,11 +44,11 @@ The Scene Target is pre-exposed. Scene passes write light already multiplied by 
 
 ## Post passes
 
-Between the scene and the final pass, the **Post Effects** of `Renderer.PostEffects` work on the pre-exposed Scene Target. A Shading Preset picks a record (`ShadingPreset.PostEffects`): `PostEffects.Photoreal` (the default), `Anime` or `None`; the record also names the tone curve. The player's `RenderingSettings.Bloom`, `SunGlare`, `LocalExposure` and `NightVision` turn each effect off; reduced motion should turn off `SunGlare`. Changing a value costs nothing. Turning local exposure on or off adds or removes its pass and so compiles the graph. Research: [bloom-and-night-vision.md](../research/bloom-and-night-vision.md), with its [sources](../research/bloom-and-night-vision-sources.md).
+Between the scene and the final pass, the **Post Effects** of `Renderer.PostEffects` work on the pre-exposed **Post Target**, the Scene Target resolved by TAA or copied ([render-scale.md](render-scale.md)). A Shading Preset picks a record (`ShadingPreset.PostEffects`): `PostEffects.Photoreal` (the default), `Anime` or `None`; the record also names the tone curve. The player's `RenderingSettings.Bloom`, `SunGlare`, `LocalExposure` and `NightVision` turn each effect off; reduced motion should turn off `SunGlare`. Changing a value costs nothing. Turning local exposure on or off adds or removes its pass and so compiles the graph. Research: [bloom-and-night-vision.md](../research/bloom-and-night-vision.md), with its [sources](../research/bloom-and-night-vision-sources.md).
 
 | Order | Pass | What it does |
 | --- | --- | --- |
-| `PostProcess` − 100 | `taa source`, `taa` | While TAA is on: the resolve writes the Scene Target before anything reads it ([temporal-aa.md](temporal-aa.md)) |
+| `PostProcess` − 60 | `post clear`, `taa`, `taa sharpen` or `scene copy` | TAA resolves the Scene Target into the Post Target, upscaling it from the Render Scale, and sharpens it; without TAA a copy ([temporal-aa.md](temporal-aa.md), [render-scale.md](render-scale.md)) |
 | `PostProcess` | `exposure` | Counts the histogram first, so neither glare nor bloom biases the meter ([exposure.md](exposure.md)) |
 | `PostProcess` + 100 | `glare` | Per View, 16 depth taps over the sun's disc give its visible fraction, eased with a 0.15 s time constant on the GPU. Then one additive quad of the sun's glare PSF, scaled by the sun's light at the camera, the strength (0.05) and that fraction |
 | `PostProcess` + 200 | `bloom` | Call of Duty's chain on private FP16 images, one per level: 13-tap down with Karis weights on level 0, then a 3 × 3 tent up into the half-size **Bloom Target**. There are `clamp(⌊log2(height / 16)⌋, 1, 8)` levels: 6 at 1080p and 1440p |

@@ -21,7 +21,7 @@ public sealed class RenderGraphTests
     [InlineData(ResourceAccess.StorageWrite, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkImageLayout.General, true, false, false)]
     [InlineData(ResourceAccess.StorageWrite, VkPipelineStageFlags2.FragmentShaderBit, VkAccessFlags2.ShaderStorageWriteBit, VkImageLayout.General, true, false, false)]
     [InlineData(ResourceAccess.TransferSource, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit, VkImageLayout.TransferSrcOptimal, false, false, true)]
-    [InlineData(ResourceAccess.TransferDestination, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, true, true, false)]
+    [InlineData(ResourceAccess.TransferDestination, VkPipelineStageFlags2.CopyBit | VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit, VkImageLayout.TransferDstOptimal, true, true, false)]
     [InlineData(ResourceAccess.DepthWrite, VkPipelineStageFlags2.EarlyFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, true, false)]
     [InlineData(ResourceAccess.DepthWrite, VkPipelineStageFlags2.LateFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, true, false)]
     [InlineData(ResourceAccess.DepthTest, VkPipelineStageFlags2.EarlyFragmentTestsBit, VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit, VkImageLayout.DepthStencilAttachmentOptimal, true, false, true)]
@@ -89,11 +89,13 @@ public sealed class RenderGraphTests
             plan.ExportBarriers.ToArray());
     }
 
-    // The pool keys targets on this extent and dimension: a 3D target never shares a 2D one's image.
+    // The pool keys targets on this extent and dimension: a 3D target never shares a 2D one's image. A Scaled target
+    // follows the render size, the Render Scale's share of the output, and every other one the output.
     [Theory]
     [InlineData(TargetSize.Full, 0, 0, 0, 1920, 1080, 1, false)]
     [InlineData(TargetSize.Half, 0, 0, 0, 960, 540, 1, false)]
     [InlineData(TargetSize.Quarter, 0, 0, 0, 480, 270, 1, false)]
+    [InlineData(TargetSize.Scaled, 0, 0, 0, 1286, 724, 1, false)]
     [InlineData(TargetSize.Fixed, 192, 864, 1, 192, 864, 1, false)]
     [InlineData(TargetSize.Fixed, 256, 32, 32, 256, 32, 32, true)]
     public void CreateTarget_EachSize_ResolvesToItsExtentAndDimensionAtAnyOutput(TargetSize size, int x, int y, int z, int width, int height, int depth, bool is3D)
@@ -104,7 +106,7 @@ public sealed class RenderGraphTests
             : graph.CreateTarget("target", VkFormat.R16G16B16A16SFloat, size);
         var info = graph.Resources[target.Index];
 
-        Assert.Equal(new int3(width, height, depth), RenderTargets.ExtentOf(info, new int2(1920, 1080)));
+        Assert.Equal(new int3(width, height, depth), RenderTargets.ExtentOf(info, new int2(1920, 1080), new int2(1286, 724)));
         Assert.Equal(is3D, info.Is3D);
         Assert.Throws<ArgumentOutOfRangeException>(() => graph.CreateTarget("empty", VkFormat.R16G16B16A16SFloat, new int3(8, 8, 0)));
     }

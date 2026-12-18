@@ -46,7 +46,7 @@ public sealed class ScreenshotRunTests
 
         using var report = JsonDocument.Parse(File.ReadAllText(timings));
         var passes = report.RootElement.GetProperty("passes"u8).EnumerateArray().Select(p => p.GetProperty("pass"u8).GetString());
-        Assert.Equal(["scene clear", "output", "screenshot"], passes);
+        Assert.Equal(["scene clear", "scene copy", "output", "screenshot"], passes);
         Assert.True(report.RootElement.GetProperty("frames"u8).GetInt64() > 0 || !renderer.Timings.IsSupported);
         Goldens.AssertMatches(screenshot, Goldens.RendererOf(renderer.Timings.Report().Driver), "clear-colour");
 

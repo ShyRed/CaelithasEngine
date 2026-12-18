@@ -1,0 +1,75 @@
+# Nature foundation results: rendering core, continued
+
+Status: running record · What each rendering-core slice of the [nature foundation](nature-foundation.md) measured, from N2c on. N1a to N2b are in [nature-results-core.md](nature-results-core.md).
+
+## N2c. Render Scale and the upscaler seam
+
+**Result:** Built ([render-scale.md](../design/render-scale.md); research [nature-render-scale.md](../research/nature-render-scale.md)).
+- **Render Scale:** `RenderingSettings.RenderScale`, 50 to 100% while TAA is on, sizes the Scene Target, depth and the thin G-buffer.
+- **Post Target:** TAA's resolve upscales into a new output-size Post Target, which the post passes read.
+- **Reconstruction:** a 3 × 3 gather weighted by distance in output pixels, the Frame counting as its weight sum. Jitter cycles 8, 24 or 32 phases. The mip bias follows the scale.
+- **Motion and sharpening:** a moving pixel averages at most 8 samples. RCAS sharpens at 0.25 at 100%, rising to 0.5 from 67% down.
+- **Upscaler seam:** an internal seam takes FSR 3.1's inputs per View.
+
+**Measured** on the RTX 5090 (driver 617.14) at 1920 × 1080 output, High, Photoreal, TAA on. One 20 s walk at each scale, run during a desktop hold, after a warm-up. Times are ms, p50 / p95:
+
+| Pass | 100% | 67% | 50% |
+| --- | --- | --- | --- |
+| GPU Frame | 2.73 / 4.57 | 2.14 / 3.96 | 2.00 / 3.10 |
+| `views` | 1.92 / 2.40 | 1.21 / 2.43 | 1.09 / 1.22 |
+| solid shading | 0.296 / 0.639 | 0.181 / 0.197 | 0.145 / 0.160 |
+| foliage shading | 0.576 / 0.934 | 0.384 / 1.215 | 0.344 / 0.413 |
+| foliage draw (pre-pass) | 0.571 / 0.940 | 0.421 / 0.489 | 0.379 / 0.441 |
+| GTAO | 0.029 / 0.032 | 0.018 / 0.019 | 0.013 / 0.014 |
+| sky | 0.029 / 0.030 | 0.015 / 0.020 | 0.010 / 0.011 |
+| `taa` | 0.083 / 0.294 | 0.083 / 0.087 | 0.081 / 0.083 |
+| `taa sharpen` | 0.020 / 0.023 | 0.021 / 0.023 | 0.022 / 0.024 |
+
+- **Area ratio:** the passes that are only per-pixel fall about with the area ratio (0.45 and 0.25): sky to 0.52 and 0.34 of their 100% time, GTAO to 0.62 and 0.45. Shading falls to 0.61 to 0.67 at 67%, because its vertex and draw work does not scale. The Frame falls to 0.79 and 0.73 of 100%.
+- **TAA's cost:** `taa` stays at 0.08 ms whatever the scale, because it works at the output's size. `taa sharpen` adds 0.02 ms.
+- **Content:** about 231,000 to 236,000 visible instances and 7.0M triangles at each scale.
+
+**Laptop RTX 3070** (115 W, driver 617.14) on the same walk, 1920 × 1080, two rounds alternating 100, 67 and 50% after a warm-up, GPU busy 99% throughout. Times are ms, mean of the two rounds' p50 (p95):
+
+| Pass | 100% | 67% | 50% |
+| --- | --- | --- | --- |
+| GPU Frame | 12.42 (18.17) | 9.70 (15.48) | 8.53 (14.24) |
+| `views` | 7.88 (8.59) | 5.42 (6.14) | 4.42 (5.08) |
+| `taa` | 0.44 (0.47) | 0.42 (0.90) | 0.40 (0.89) |
+| `taa sharpen` | 0.12 (0.12) | 0.12 (0.12) | 0.11 (0.12) |
+| bloom | 0.17 (0.18) | 0.17 (0.20) | 0.17 (0.18) |
+
+- **The Frame:** 67% saves 22% of it (2.7 ms) and 50% saves 31%. `views` falls 31% and 44%, closer to the area ratio than on the 5090, as the laptop is more bound by pixels.
+- **TAA's cost:** the laptop owed N2a's TAA timing. `taa` takes 0.44 ms at 100% and 0.42 at 67%, and `taa sharpen` adds 0.12. That is 5.3 times the 5090, as N0b's factor predicts.
+- **p95 spikes:** `taa`'s p95 doubles below 100% on the laptop, while on the 5090 the 100% run had the spike (0.29). The shader does the same work at every scale, so N4a's tripwires should watch p50.
+- **Glare and local exposure** read 0 on both GPUs: the sun is out of view at these stops, and Photoreal's local exposure is the identity.
+- **The AMD iGPU** was not measured.
+
+**Tested:**
+- `RenderScaleTests`: sizes, phases, mip bias, jitter range and the FSR-shaped dispatch.
+- `RenderGraphTests`: a Scaled target follows the render size.
+- `TemporalAaTests` at 50%:
+  - every target before the resolve is half the output;
+  - a fake upscaler at the seam receives FSR's inputs;
+  - the still tree converges to 0.017 against one 50% Frame's 0.035 (RTX 5090);
+  - `taa-foliage-67` matches its golden;
+  - an inset View leaves the clear colour around it;
+  - turning TAA off restores full-size targets;
+  - a Frame allocates nothing.
+- The 100% tree converges to 0.0032 (unsharpened) and turns at 0.0124 against one Frame's 0.0210.
+- Non-TAA goldens are unchanged. `taa-foliage` and `taa-foliage-anime` moved by 0.19 of 255 on average from the sharpening.
+
+**Changed from the plan:**
+- **Sharpening at 100% too:** RCAS at 0.25 and the motion sample cap answer N2a's softness in motion. On the test tree, turning detail rose from 0.86 to 0.92 of the reference.
+- **Post Target:** the Scene Target stays what Scene passes draw into. Post passes moved to a new target, which is breaking for a game's own post passes.
+- **The seam is internal** until N2d's plug-in makes it public.
+- **Review fixes:**
+  - the Post Target is cleared where no View reaches;
+  - phases come in whole periods of 8;
+  - `TargetSize.Scaled` comes after `Fixed`.
+
+**Follow-ups:**
+- **N2d:** sky motion in the motion target, a reactive mask, inset offsets, and binding or sharpening per upscaler.
+- **N4a:** a sharpness setting in the Quality table, and the tripwires for `taa` and `taa sharpen`.
+- **GTAO's half-size texels at odd View offsets**, still open from N1b.
+- **Terrain's pixel error** follows the Render Scale; measure it with the terrain follow-up.

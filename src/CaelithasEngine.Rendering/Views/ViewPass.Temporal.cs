@@ -5,8 +5,8 @@ namespace CaelithasEngine.Rendering.Views;
 
 // TAA's side of the Views (docs/design/temporal-aa.md): while it is on, each View's projection moves by its jitter
 // phase's sub-pixel offset this Frame (ViewConstants.jitter), and TemporalAa reads what it needs of each View. A View's
-// phases run 0 to TemporalAa.Phases - 1 and round again, from 0 whenever it has no last Frame, so a cut View converges
-// from a known phase.
+// phases run 0 to ViewContent.JitterPhases - 1 (TemporalAa.PhasesAt: 8 at a Render Scale of 100%) and round again,
+// from 0 whenever it has no last Frame, so a cut View converges from a known phase.
 internal sealed partial class ViewPass
 {
     // Per View: its jitter phase in the last Frame it was recorded, and what TAA reads of it this Frame.
@@ -25,7 +25,7 @@ internal sealed partial class ViewPass
 
     // In WriteRing, once View v's constants hold this Frame's camera and the last one's: its jitter, and what TAA reads.
     [HotPath]
-    private void WriteTemporal(int v, ref ViewConstants constants, in CameraView camera, int2 offset, int2 size)
+    private void WriteTemporal(int v, ref ViewConstants constants, in CameraView camera, ViewArea area, int2 offset, int2 size)
     {
         if (!_content.TemporalAa)
         {
@@ -34,7 +34,7 @@ internal sealed partial class ViewPass
             return;
         }
 
-        var phase = HeldJitter ?? (_follows[v] ? (_jitterPhases[v] + 1) % TemporalAa.Phases : 0);
+        var phase = HeldJitter ?? (_follows[v] ? (_jitterPhases[v] + 1) % Math.Max(_content.JitterPhases, 1) : 0);
         _jitterPhases[v] = phase;
         var jitter = TemporalAa.NdcJitterOf(phase, size);
         constants.Jitter = new float4(jitter.X, jitter.Y, TemporalAa.CutoutOffset(phase), TemporalAa.FadeOffset(phase));
@@ -53,6 +53,8 @@ internal sealed partial class ViewPass
         _temporalViews[v] = new TemporalView(
             offset,
             size,
+            area,
+            TemporalAa.JitterOf(phase),
             new float4(camera.Projection.X, camera.Projection.Y, camera.Projection.Z, step),
             new float2(constants.PreviousProjection.X, constants.PreviousProjection.Y),
             TurnRow(last.AxisX, camera),
