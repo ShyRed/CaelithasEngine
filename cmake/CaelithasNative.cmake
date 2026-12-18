@@ -40,5 +40,7 @@ function(caelithas_native_sanitize target)
   # Clang's "undefined" group, so it is named.
   set(flags -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
   target_compile_options(${target} PRIVATE ${flags})
+  # Lets a harness fail to build if the sanitizers are not actually on.
+  target_compile_definitions(${target} PRIVATE CAELITHAS_NATIVE_SANITIZE=1)
   target_link_options(${target} PRIVATE -fsanitize=address,undefined,float-cast-overflow)
 endfunction()

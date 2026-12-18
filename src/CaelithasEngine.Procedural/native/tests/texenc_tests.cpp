@@ -9,6 +9,14 @@
 
 #include "texenc.h"
 
+#if defined(CAELITHAS_NATIVE_SANITIZE) && !defined(__SANITIZE_ADDRESS__)
+#if !defined(__has_feature)
+#error "CAELITHAS_NATIVE_SANITIZE is on, but this compiler did not turn AddressSanitizer on"
+#elif !__has_feature(address_sanitizer)
+#error "CAELITHAS_NATIVE_SANITIZE is on, but this compiler did not turn AddressSanitizer on"
+#endif
+#endif
+
 namespace
 {
     constexpr size_t TexelsPerBlock = 16;
