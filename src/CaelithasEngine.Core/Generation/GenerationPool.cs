@@ -108,10 +108,14 @@ public sealed class GenerationPool : IDisposable
             Active = options.Threads,
         };
         _scheduler.Keep(options.GroundThreads, (int)GenerationBand.Ground);
+        GroundThreads = options.GroundThreads;
     }
 
     /// <summary>Threads that run requests in play.</summary>
     public int Threads => _threads;
+
+    /// <summary>Threads kept for the Ground band's own lanes (<see cref="GenerationPoolOptions.GroundThreads"/>).</summary>
+    public int GroundThreads { get; private set; }
 
     /// <summary>Threads that run requests while <see cref="Boosted"/>: every thread the pool made.</summary>
     public int BoostedThreads => _boostedThreads;
@@ -208,7 +212,7 @@ public sealed class GenerationLane : IDisposable
 
     /// <summary>Queues <paramref name="work"/> in another band than the lane's, such as a forest's nearest Nodes in the
     /// Ground band beside the Surface Chunks they stand on (docs/design/progressive-content.md). Its priority must then be
-    /// on that band's scale.</summary>
+    /// on that band's scale. It never takes the threads kept for the Ground band's own lanes.</summary>
     /// <param name="work">The work; the pool keeps it until the request ends.</param>
     /// <param name="priority">Higher runs sooner within <paramref name="band"/>.</param>
     /// <param name="band">The band it runs in; it still finishes into this lane.</param>

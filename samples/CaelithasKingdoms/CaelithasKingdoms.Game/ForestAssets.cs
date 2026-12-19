@@ -35,7 +35,8 @@ internal sealed class ForestAssets : IDisposable
     // view ones included (their priorities reach about -3).
     private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -4f;
 
-    // Fine maps running at once: about 2 s each and never preempted, so the Node builds keep the other threads.
+    // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
+    // small pool (_fineRuns).
     private const int FineRuns = 3;
 
     // Frames before priorities follow the layers even with no Node placed, as where the forest does not grow.
@@ -71,6 +72,7 @@ internal sealed class ForestAssets : IDisposable
     private readonly List<Mesh> _made = [];
     private readonly float[] _wanted;
     private readonly double _nearReach;
+    private readonly int _fineRuns;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private int _built;
@@ -80,6 +82,7 @@ internal sealed class ForestAssets : IDisposable
         _renderer = renderer;
         _layers = layers;
         _nearReach = nearReach;
+        _fineRuns = Math.Clamp(pool.Threads - pool.GroundThreads - 1, 1, FineRuns);
         _time = time;
         Started = time.GetTimestamp();
         _scheduler = new GenerationScheduler(
@@ -280,10 +283,18 @@ internal sealed class ForestAssets : IDisposable
         var running = 0;
         foreach (var maps in _maps)
         {
+            // A fine map whose Generator failed is abandoned, so it never holds a place: its material stays at 64², and
+            // Settled never comes, as the Recipe is broken.
+            if (maps.FineAsked && !maps.FineLanded && _materialRequests.HasFailed(maps.Key))
+            {
+                maps.FineLanded = true;
+                _materialRequests.Withdraw(maps.FineRequest);
+            }
+
             running += maps.FineAsked && !maps.FineLanded ? 1 : 0;
         }
 
-        while (running < FineRuns)
+        while (running < _fineRuns)
         {
             Maps? next = null;
             foreach (var maps in _maps)
@@ -300,8 +311,14 @@ internal sealed class ForestAssets : IDisposable
             }
 
             next.FineAsked = true;
-            _materialRequests.Request(next.Fine!.Value, 0, out _);
-            running++;
+            if (_materialRequests.Request(next.Fine!.Value, 0, out next.FineRequest))
+            {
+                running++;
+            }
+            else
+            {
+                next.FineLanded = true;
+            }
         }
     }
 
@@ -517,8 +534,11 @@ internal sealed class ForestAssets : IDisposable
 
         public LadderRequest Request;
 
+        public GenerationRequest FineRequest;
+
         public bool FineAsked;
 
+        // The fine maps arrived, or their Generator failed and they were given up.
         public bool FineLanded;
     }
 

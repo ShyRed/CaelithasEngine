@@ -128,6 +128,10 @@ public sealed partial class GenerationScheduler : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
         ArgumentOutOfRangeException.ThrowIfNegative(options.ScratchBytes);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.IntegrationBudget, TimeSpan.Zero);
+        if (options.CoarseBand is { } low && low < options.Band)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), low, "A Ladder's coarse rungs run ahead of its fine ones: CoarseBand is at least Band.");
+        }
         Cache = cache;
         Logger = logger ?? NullLogger.Instance;
         _time = time ?? TimeProvider.System;
@@ -140,11 +144,6 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _lane = pool.AddLane(options.Band);
-        if (options.CoarseBand is { } low && low < options.Band)
-        {
-            throw new ArgumentOutOfRangeException(nameof(options), low, "A Ladder's coarse rungs run ahead of its fine ones: CoarseBand is at least Band.");
-        }
-
         CoarseBand = options.CoarseBand is { } coarse ? (int)coarse : (int)options.Band + GenerationLane.CoarseRung;
     }
 

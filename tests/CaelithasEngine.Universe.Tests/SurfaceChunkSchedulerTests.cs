@@ -23,7 +23,7 @@ public sealed class SurfaceChunkSchedulerTests
     {
         var surface = new GatedSurface();
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1, Priority = ThreadPriority.Normal });
-        using var generation = new GenerationScheduler(new GenerationOptions { CoarseBand = GenerationBand.Ground }, pool: pool);
+        using var generation = new GenerationScheduler(pool: pool);
         var generator = new ChunksSeenGenerator(surface);
         var meshes = generation.Add(generator, generator);
         using var chunks = new SurfaceChunkScheduler(surface, OneThread, pool: pool);
@@ -67,7 +67,7 @@ public sealed class SurfaceChunkSchedulerTests
         var surface = new GatedSurface();
         surface.Gate.Set();
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, GroundThreads = 1, Priority = ThreadPriority.Normal });
-        using var generation = new GenerationScheduler(pool: pool);
+        using var generation = new GenerationScheduler(new GenerationOptions { CoarseBand = GenerationBand.Ground }, pool: pool);
         var generator = new ChunksSeenGenerator(surface);
         generator.Gate.Reset();
         var meshes = generation.Add(generator, generator);
@@ -80,6 +80,7 @@ public sealed class SurfaceChunkSchedulerTests
             meshes.RequestLadder([new SeedRecipe(Seed.From(2))], priority: 1, out _); // a one-rung Ladder: the Ground band
             Assert.Equal((1, 1), (generator.Started, pool.Stats.Queued)); // the other thread is the Surface Chunks' own
 
+            // Behind the Ladder, which is first in the band but may not take the kept thread.
             chunks.Request(Node(0), distance: 10);
             Eventually.Until(() => Drain(chunks, sink) == 1, "the Surface Chunk builds while the Recipe still runs");
             Assert.Equal(1, generator.Started);

@@ -125,6 +125,9 @@ public sealed class StreamingScheduler : IDisposable
     private int _active;
     private int _kept;
     private int _keptBand = int.MaxValue;
+
+    // Queued requests that may take the kept threads (IsKept), so Startable scans only when one could.
+    private int _keptQueued;
     private long _sequence;
     private long _bytesInFlight;
     private bool _held;
@@ -189,15 +192,20 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    /// <summary>Keeps <paramref name="threads"/> of the active threads for requests of <paramref name="band"/> or higher:
-    /// a lower band starts only while more threads than that are free, so a long run of a low band never makes a high one
-    /// wait for a thread.</summary>
+    /// <summary>Keeps <paramref name="threads"/> of the active threads for kept lanes' requests of <paramref name="band"/>
+    /// or higher (<see cref="AddLane"/>): any other request starts only while more threads than that are free, so a long
+    /// run of other work never makes a kept lane's request wait for a thread.</summary>
     internal void Keep(int threads, int band)
     {
         lock (_lock)
         {
             _kept = Math.Max(0, threads);
             _keptBand = band;
+            _keptQueued = 0;
+            for (var i = 0; i < _heapCount; i++)
+            {
+                _keptQueued += IsKept(_heap[i]) ? 1 : 0;
+            }
             Monitor.PulseAll(_lock);
         }
     }
@@ -353,10 +361,12 @@ public sealed class StreamingScheduler : IDisposable
             }
 
             ref var slot = ref _slots[request.Slot];
+            _keptQueued -= IsKept(request.Slot) ? 1 : 0;
             var newBand = band ?? slot.Band;
             var raised = newBand > slot.Band || (newBand == slot.Band && priority > slot.Priority);
             slot.Band = newBand;
             slot.Priority = priority;
+            _keptQueued += IsKept(request.Slot) ? 1 : 0;
             if (raised)
             {
                 SiftUp(slot.HeapIndex);
@@ -545,6 +555,7 @@ public sealed class StreamingScheduler : IDisposable
             slot.State = State.Queued;
             slot.HeapIndex = _heapCount;
             _heap[_heapCount++] = index;
+            _keptQueued += IsKept(index) ? 1 : 0;
             SiftUp(slot.HeapIndex);
             Monitor.Pulse(_lock);
             return new StreamingRequest(index, slot.Generation);
@@ -645,7 +656,6 @@ public sealed class StreamingScheduler : IDisposable
         return true;
     }
 
-    // A request below the kept band starts only while more threads than the kept ones may still start.
     // The heap position of the request a free thread may start: the best one, unless only kept threads are free and it
     // may not take them; then the best a kept lane holds, so a Surface Chunk never waits behind work that may not run.
     // -1 for none.
@@ -654,6 +664,12 @@ public sealed class StreamingScheduler : IDisposable
         if (MayStart(_heap[0]))
         {
             return 0;
+        }
+
+        // Nothing a kept lane queued: no scan.
+        if (_keptQueued == 0)
+        {
+            return -1;
         }
 
         var best = -1;
@@ -667,6 +683,9 @@ public sealed class StreamingScheduler : IDisposable
 
         return best;
     }
+
+    // Whether a request may take the kept threads: a kept lane's, in the kept band or above.
+    private bool IsKept(int index) => _slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept;
 
     private bool MayStart(int index) => (_slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept) || _running < _active - _kept;
 
@@ -787,6 +806,7 @@ public sealed class StreamingScheduler : IDisposable
 
     private void RemoveFromHeap(int position)
     {
+        _keptQueued -= IsKept(_heap[position]) ? 1 : 0;
         var last = _heap[--_heapCount];
         if (position == _heapCount)
         {
