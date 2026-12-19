@@ -90,6 +90,7 @@ Decided in M1 slice 12 ([research](../research/screenshots.md)):
 - **No clock:** `Stopwatch`, `Thread.Sleep` and `DateTime.Now` are banned in tests by analyzer (`tests/BannedSymbols.txt`). Use `Eventually.Until(condition)` and fake time.
 - **Share expensive fixtures** (a generated Surface, a compiled shader set) through xUnit collection or assembly fixtures. Results that are pure can be cached on disk under `artifacts/test-cache/`, keyed like the Asset Cache.
 - **Parallel by default.** Tests that measure allocations or use process-wide state go in one serial collection.
+- **`Gpu` tests run one process at a time** on a machine (#206). A whole-solution `dotnet test` starts test projects at once, and GPU tests sharing a GPU failed validation and goldens that pass alone. Before its first `Gpu`-trait test, a test process takes a per-user, machine-wide named mutex and holds it until it exits (`GpuTestLockAttribute` in `tests/Common`). Tests outside the serial collection never wait, and the lock also holds between worktrees, which `--max-parallel-test-modules 1` cannot: that flag orders one run's modules only, and serialises the headless ones too. So a `Gpu` test goes in the serial collection and starts its GPU device and window inside the test method: xUnit runs constructors and fixtures before the lock is taken. The type's remarks give its limits: hang dumps, `TMPDIR` on Linux, other accounts.
 - **Watch the clock:** CI prints the ten slowest tests. Any test that drifts over its size limit gets fixed or moved within a week.
 
 ## Native code

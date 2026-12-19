@@ -122,12 +122,16 @@ jobs:
   # NoticeTests check against Provenance by their oids; this job alone fetches the content, so a missing or corrupt LFS
   # object fails the PR, and it cooks the sample's Pack and runs the Lfs-trait tests (the glTF importer's goldens). The
   # cache keeps LFS bandwidth to one download per change of the Asset set (docs/design/ci-pipeline.md, "Git LFS").
+  # It runs on every pull request, docs-only ones too, so it also lints doc sizes and line endings, a few seconds off
+  # ci-gate's critical path (docs/design/ci-pipeline.md, "Docs lint").
   lfs-assets:
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # HEAD^ is the base: on a pull request's merge commit, a merge group's and a push to main alike
       - run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -151,6 +155,12 @@ jobs:
         run: dotnet run --no-build -c Release --project tools/CaelithasEngine.Cook -- samples/CaelithasKingdoms/assets --check --out artifacts/packs/caelithaskingdoms.cpack
       - if: needs.changes.outputs.code == 'true'
         run: dotnet test -c Release --project tests/CaelithasEngine.Cook.Tests --filter-trait Category=Lfs
+      # Fails on a doc over 16 KiB or a committed CRLF; warns on a changed doc over 12 KiB. Last, and even when an LFS
+      # step failed, so neither failure hides the other.
+      - name: Lint doc sizes and line endings
+        if: success() || failure()
+        shell: bash
+        run: git diff --name-only -z HEAD^ HEAD | xargs -0 python3 .github/scripts/lint-docs.py
 
   # The PR tier's Gpu tests on lavapipe under validation: fixed scenes over a few Frames, sharded. Whole-game walks
   # (LocalGpu) run on real GPUs only; goldens are captured by dispatching gpu-tests.yml (docs/design/ci-pipeline.md).
