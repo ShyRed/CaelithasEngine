@@ -384,8 +384,11 @@ internal sealed class MeasureStep : IScriptedStep
                 json.WriteNumber("forestMeshSeconds"u8, assets.TotalSeconds);
             }
 
-            // From the window's start: right after Play, from Play. -1 for a step not reached.
+            // From the window's start: right after Play, from Play. -1 for a step not reached. The first trees also from
+            // when the first Node holding trees was placed, and the reach Placed and Visible look at (Forest.MeshReach).
             json.WriteNumber("firstTreeSeconds"u8, _firstTreeAt);
+            json.WriteNumber("firstTreeFromNodeSeconds"u8, _firstTreeAt >= 0 && forest.TreeNodePlacedAt is { } placed ? _firstTreeAt - _game.Time.GetElapsedTime(_started, placed).TotalSeconds : -1);
+            json.WriteNumber("forestVisibleReachMetres"u8, forest.MeshReach ?? -1);
             json.WriteNumber("forestPlacedSeconds"u8, _forestPlacedAt);
             json.WriteNumber("forestVisibleSeconds"u8, _forestVisibleAt);
             json.WriteNumber("forestSettledSeconds"u8, _forestSettledAt);

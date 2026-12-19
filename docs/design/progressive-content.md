@@ -49,11 +49,11 @@ Readiness r = forest.Readiness;                         // None < Placed < Visib
 
 **Readiness** is one scale for every content kind, reported per kind and region:
 
-- **Placed:** its Gameplay Output in reach exists, such as ground points, placements, skeletons, colliders or a Body Map.
-- **Visible:** everything placed shows itself or a Stand-in, at least at its coarse rung.
-- **Settled:** everything is at the rung and Detail Level its Views want, with Impostors baked.
+- **Placed:** its Gameplay Output in its near reach exists, such as ground points, placements, skeletons, colliders or a Body Map.
+- **Visible:** everything placed in that near reach shows itself or a Stand-in, at least at its coarse rung.
+- **Settled:** everything in its whole reach is placed and at the rung and Detail Level its Views want, with Impostors baked.
 
-The sample's forest is one instance: its `Readiness` replaces today's `Forest.IsSettled`, which becomes Settled.
+Each kind names its near reach. The sample's forest's is how far its trees draw as real meshes before their Impostors take over, at the current Quality (the maintainer's decision, 2026-12-19): each tree mesh's bounding sphere, at the trees' largest scale, times the camera's focal length and the Quality's Detail Level factor (2^-DetailBias), over the mesh's last level's switch height, the largest over the trees (`Forest.MeshReach`). The far Nodes count only towards Settled. `Forest.Readiness` replaced `Forest.IsSettled`, which became Settled.
 
 ## Every kind of generated content
 
@@ -72,7 +72,7 @@ The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progress
 
 - **Players wait for nothing.** Play starts once the ground under the camera is Placed. A test or Scripted Run waits on the Readiness its question needs: screenshots and goldens on Settled, as `--settle` does today, and start-up checks on Visible.
 - **Behaviour tests** (CPU, fake time, a Generator that finishes only when told): the forest draws a Stand-in before its own variant exists; a coarse rung integrates before its fine one; an arrival fades over the 0.25 s; a run started while the Authority is behind completes, but none starts until the Ticks catch up. That is four test methods, each extending the nearest existing class.
-- **Scripted Runs** keep `--settle` for screenshots, and `--measure 0:` gains the time to the first tree drawn, to Visible and to Settled.
+- **Scripted Runs** keep `--settle` for screenshots, and `--measure 0:` gains the time to the first tree drawn, from Play and from its Node's placement, to Visible and to Settled.
 
 ## How it is measured
 

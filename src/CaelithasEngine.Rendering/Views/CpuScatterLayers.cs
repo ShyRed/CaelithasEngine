@@ -149,6 +149,72 @@ public sealed class CpuScatterLayers
         }
     }
 
+    /// <summary>
+    /// Whether every placed Node within <paramref name="metres"/> of <paramref name="direction"/> along the ground draws
+    /// whole: its instances on the GPU, its fade-in over, and every instance drawing its own mesh or a Stand-in. The near
+    /// part of Visible (<c>Readiness.Visible</c>).
+    /// </summary>
+    /// <param name="direction">Where the eye is, a direction from <see cref="Centre"/> in its frame's axes.</param>
+    /// <param name="metres">How far along the ground from it a Node's origin may lie and still count: its angle from the
+    /// direction times its distance from the centre.</param>
+    [HotPath]
+    public bool ShowsWithin(double3 direction, double metres)
+    {
+        var length = Math.Sqrt(double3.Dot(direction, direction));
+        foreach (var node in _nodes.Values)
+        {
+            var origin = node.Origin;
+            var radius = Math.Sqrt(double3.Dot(origin, origin));
+            var cos = radius > 0 && length > 0 ? Math.Clamp(double3.Dot(origin, direction) / (radius * length), -1, 1) : 1;
+            if (Math.Acos(cos) * radius > metres)
+            {
+                continue;
+            }
+
+            if (!node.Group.Uploaded || node.Group.Arrival != 0)
+            {
+                return false;
+            }
+
+            var scales = node.Scales;
+            for (var v = 0; v < scales.Length; v++)
+            {
+                if (scales[v] > 0 && _slots[v].Target is null)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a placed Node on the GPU draws an instance of <paramref name="layer"/>, its own mesh or a Stand-in.</summary>
+    /// <param name="layer">The CPU layer, from 0 to <see cref="SurfaceScatter.CpuLayers"/> less one.</param>
+    [HotPath]
+    public bool Draws(int layer)
+    {
+        var first = _firstVariant[layer];
+        var end = layer + 1 < _firstVariant.Length ? _firstVariant[layer + 1] : _slots.Length;
+        foreach (var node in _nodes.Values)
+        {
+            if (!node.Group.Uploaded)
+            {
+                continue;
+            }
+
+            for (var v = first; v < end; v++)
+            {
+                if (node.Scales[v] > 0 && _slots[v].Target is not null)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     internal bool Removed;
 
     internal ReadOnlySpan<Mesh> Slots => _slots;

@@ -73,6 +73,7 @@ internal sealed class ForestAssets : IDisposable
     private readonly float[] _wanted;
     private readonly double _nearReach;
     private readonly int _fineRuns;
+    private readonly int _trees;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private int _built;
@@ -115,6 +116,7 @@ internal sealed class ForestAssets : IDisposable
 
         var variants = new List<Variant>();
         var trees = recipe.Trees;
+        _trees = trees.Length;
         foreach (var tree in trees)
         {
             var variant = new Variant(variants.Count, Material(tree.Bark, Role.TreeBark), Material(tree.Leaves, Role.Leaves));
@@ -159,6 +161,25 @@ internal sealed class ForestAssets : IDisposable
 
     // How long until every variant and Clump had its own mesh, once they have.
     public TimeSpan? MeshTime { get; private set; }
+
+    // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, over the tree meshes
+    // made so far: its bounding sphere at scale times the focal length and the Detail Level factor over its last mesh
+    // level's switch height. Null before the first tree mesh. focal: 1 / tan of half the vertical field of view;
+    // detail: 2^-DetailBias, as the renderer applies the Quality's bias.
+    public double? MeshReach(double focal, double detail, double scale)
+    {
+        double? reach = null;
+        foreach (var variant in _variants)
+        {
+            if (variant.Index < _trees && variant is { Mesh: { } mesh, Output: TreeBundle tree } && mesh.DetailLevels[^1].SwitchScreenHeight > 0)
+            {
+                var d = focal * detail * tree.Mesh.Sphere.W * scale / mesh.DetailLevels[^1].SwitchScreenHeight;
+                reach = Math.Max(reach ?? 0, d);
+            }
+        }
+
+        return reach;
+    }
 
     // The grass layer's Clumps, meadow then flowering, once both exist; null until then.
     public Mesh[]? Clumps { get; private set; }

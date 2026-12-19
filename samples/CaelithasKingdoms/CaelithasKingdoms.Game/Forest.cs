@@ -37,17 +37,27 @@ internal sealed class Forest : IDisposable
     private readonly CanopyLayer _canopy;
     private readonly Action<ForestStreamer.Drop> _drop;
     private readonly Action<ForestStreamer.Item> _place;
+    private readonly TimeProvider _time;
+    private readonly double _focal;
+    private readonly double _detail;
+    private readonly double _treeScale;
     private ForestStreamer? _streamer;
     private GpuScatterLayer? _grass;
+    private double3 _eye;
 
-    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, TimeProvider time)
+    // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
+    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time)
     {
+        _time = time;
+        _focal = 1 / Math.Tan(verticalFieldOfView / 2);
+        _detail = Math.Pow(2, -Math.Clamp(quality.DetailBias, -2, 3));
         _pool = pool;
         _renderer = renderer;
         _ground = ground;
         _centre = centre;
         _quality = quality;
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
+        _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
         _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
         _layers.SetSink(ForestRecipe.RockLayer, RockSink);
@@ -60,24 +70,32 @@ internal sealed class Forest : IDisposable
     // How long until every variant had its own mesh, at a rung, once they have.
     public TimeSpan? AssetTime => _assets.MeshTime;
 
-    // How far the forest has arrived (Readiness): Placed once every Node in reach is placed and taken; Visible once each
-    // of them is on the GPU and every placed instance draws itself or a Stand-in; Settled once every variant draws its
-    // own mesh with its fine materials whole and its Impostor settled, and the grass is drawn too.
+    // How far trees draw as real meshes before their Impostors take over, at this Quality's Detail Level bias and the
+    // camera's field of view: the near forest Placed and Visible look at (ForestAssets.MeshReach). Null before the first
+    // tree mesh exists.
+    public double? MeshReach => _assets.MeshReach(_focal, _detail, _treeScale);
+
+    // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
+    // every Node within MeshReach is placed and taken; Visible once each of those is on the GPU, faded in, and every
+    // instance in it draws its own mesh or a Stand-in; Settled once every Node in the forest's whole reach is placed and
+    // drawn, every variant draws its own mesh with its fine materials whole and its Impostor settled, and the grass is
+    // drawn too.
     public Readiness Readiness
     {
         get
         {
-            if (_streamer is null || !_streamer.IsSettled)
+            if (_streamer is null || MeshReach is not { } near || !_streamer.IsPlacedWithin(near))
             {
                 return Readiness.None;
             }
 
-            if (_layers.Drawn < _layers.Nodes || !_layers.Showing)
+            if (!_layers.ShowsWithin(_eye, near))
             {
                 return Readiness.Placed;
             }
 
-            if (_grass is null || _grass.Drawn < _grass.Nodes || !_assets.IsSettled)
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || _grass is null || _grass.Drawn < _grass.Nodes
+                || !_assets.IsSettled)
             {
                 return Readiness.Visible;
             }
@@ -86,8 +104,11 @@ internal sealed class Forest : IDisposable
         }
     }
 
-    // Whether the CPU layers draw anything: the first trees, shrubs or rocks on screen, their own or a Stand-in.
-    public bool Drawing => _layers.Drawn > 0 && _layers.Shown > 0;
+    // Whether a tree draws: a placed Node on the GPU with a tree drawing its own mesh or a Stand-in.
+    public bool Drawing => _layers.Draws(ForestRecipe.TreeLayer);
+
+    // When the first Node holding trees was placed, as a TimeProvider timestamp; null before.
+    public long? TreeNodePlacedAt { get; private set; }
 
     // The CPU layers' instances placed now, and the grass's.
     public long Trees => _layers.Instances;
@@ -100,6 +121,7 @@ internal sealed class Forest : IDisposable
     // then the Nodes placed and dropped around eye. Nodes start placing once the grass's Clumps exist, which come first.
     public void Frame(double3 eye)
     {
+        _eye = eye;
         _assets.Update(eye * _ground.Radius);
         if (_streamer is null)
         {
@@ -171,6 +193,11 @@ internal sealed class Forest : IDisposable
     {
         if (item.Cpu)
         {
+            if (TreeNodePlacedAt is null && item.Chunk.Layer(ForestRecipe.TreeLayer).Length > 0)
+            {
+                TreeNodePlacedAt = _time.GetTimestamp();
+            }
+
             _layers.Place(item.Chunk);
             _canopy.Place(item.Chunk);
         }

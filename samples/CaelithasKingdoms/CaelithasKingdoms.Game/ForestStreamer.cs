@@ -137,6 +137,28 @@ internal sealed class ForestStreamer : IDisposable
         }
     }
 
+    // Whether every wanted Node within metres of the player's place, by the last plan, has its CPU layers placed and taken.
+    public bool IsPlacedWithin(double metres)
+    {
+        lock (_lock)
+        {
+            if (_moved || _planning || _entries.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.Distance <= metres && (!entry.Cpu || entry.Building is not null))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     public void Start(double3 eye)
     {
         lock (_lock)
@@ -410,6 +432,8 @@ internal sealed class ForestStreamer : IDisposable
                     entries.Add(node, entry);
                 }
 
+                entry.Distance = distance;
+
                 var grass = distance <= grassReach;
                 if (entry.Building is not null || (entry.Cpu && (entry.Grass || !grass)))
                 {
@@ -447,6 +471,8 @@ internal sealed class ForestStreamer : IDisposable
     // What one Node has: its CPU layers placed, its grass placed, and its build in progress.
     internal sealed class Entry
     {
+        // Its centre's distance from the player's place at the last plan, in metres along the ground.
+        public double Distance;
         public bool Cpu;
         public bool Grass;
         public Job? Building;
