@@ -1,6 +1,6 @@
 # Impostors
 
-Status: built (M3 slice 18) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering.md#detail-levels-and-impostors)
+Status: built (M3 slice 18) · Package: `CaelithasEngine.Rendering` · Split out of [rendering.md](rendering-scene.md#detail-levels-and-impostors)
 
 How the renderer bakes an octahedral Impostor of a Mesh Bundle and draws it as the Detail Level past the bundle's last mesh level. Research: [impostors.md](../research/impostors.md) (spike 1a) and [impostor-baking.md](../research/impostor-baking.md); results in [m3-results-forest.md](../plans/m3-results-forest.md#18-impostor-baking-and-drawing).
 

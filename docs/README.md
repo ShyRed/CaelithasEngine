@@ -36,7 +36,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime (split out of rendering.md and asset-streaming.md) |
 | [design/gpu-workarounds.md](design/gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk the engine works around or knows of: cause, workaround, the test that guards it and on which GPU, when to remove it |
-| [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, materials, Shading Presets, Surfaces, Atmosphere, Sky Objects, HDR, VR |
+| [design/rendering.md](design/rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, streaming, shaders, HDR, VR |
+| [design/rendering-scene.md](design/rendering-scene.md) | Detail Levels and Impostors, Scatter, materials, Shading Presets, lighting, Surfaces, water, Atmosphere and Sky Objects (split out of rendering.md) |
 | [design/water.md](design/water.md) | Oceans, lakes, rivers and underwater, from the body's liquid layer; not built (split out of rendering.md) |
 | [design/particles.md](design/particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
 | [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |

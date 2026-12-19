@@ -21,7 +21,7 @@ Scope: M3 slice 17's anti-aliasing of alpha-tested leaf cards, and MSAA in the f
 - [A] A2C only for leaf cut-out edges of masked materials, and only when the target has 2 or more samples. At 1 sample the existing dithered `discard` stays, as there is no vendor-neutral 1-sample A2C. That is two pipeline variants chosen by sample count.
 - [A] Sharpen alpha with Golus's line, using coverage-preserving mips (Castaño), so the card's mass survives distance. Output the sharpened alpha in `.a` of `Scene Target` location 0 (it is `R16G16B16A16_SFLOAT`, so alpha exists); an RGB-only target would break A2C.
 - [A] A2C covers the depth write per covered sample. The foliage pass therefore must not use a depth-equal test against an earlier pass that discarded; it draws after the pyramid with its own depth write ([rendering.md](../design/rendering.md)).
-- [A] The Detail Level fade ([rendering.md](../design/rendering.md#detail-levels-and-impostors)) says A2C replaces its dither under MSAA. The evidence says keep the noise `discard` for the fade: A2C gives only 3 or 5 levels and a vendor-defined pattern. Use A2C for the cut-out edge and the fade's discard on top, one noise source. This changes a design line; the slice should decide.
+- [A] The Detail Level fade ([rendering.md](../design/rendering-scene.md#detail-levels-and-impostors)) says A2C replaces its dither under MSAA. The evidence says keep the noise `discard` for the fade: A2C gives only 3 or 5 levels and a vendor-defined pattern. Use A2C for the cut-out edge and the fade's discard on top, one noise source. This changes a design line; the slice should decide.
 - [A] Do not take hashed alpha (patent, TAA-free noise stays visible) for M3.
 
 ## 2. MSAA targets and resolve

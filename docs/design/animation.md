@@ -77,7 +77,7 @@ If Speech carries timing ([audio.md](audio.md#speech)), a `VisemeTrack` maps pho
 | Half | 3% to 10% | Every 2nd frame, IK off past 25 m, interpolated between updates |
 | Quarter | 1% to 3% | Every 4th frame, fewer bones (rig Detail Level), no IK |
 | Frozen | Smaller than 1% or outside every View | Pose held; time still advances so phase is right on return |
-| Impostor | Impostor Detail Level | Does not animate; the baked Impostor is static ([rendering.md](rendering.md#detail-levels-and-impostors)) |
+| Impostor | Impostor Detail Level | Does not animate; the baked Impostor is static ([rendering.md](rendering-scene.md#detail-levels-and-impostors)) |
 
 The level is chosen from the largest screen size across all **Views** (splitscreen and VR eyes included), with hysteresis, and updates are staggered by entity id. Optional vertex animation textures bake a gait cycle for far herds: the GPU samples it per instance with a phase offset, so a draw costs no CPU pose work.
 
