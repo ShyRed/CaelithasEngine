@@ -18,7 +18,7 @@ Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-fore
 
 `--output-size 1920x1080` renders at that size whatever the window's (`RenderingOptions.OutputSize`, N4c): every target follows it, the Render Scale's included, and `size` in the output says it. A `present` pass then blits it into the window, timed in the per-pass list: about 0.04 ms for 1080p into 1280 × 720 on a laptop RTX 3070, unmeasured ([results](../plans/nature-results-core-2.md#n4c-engine-captures)). It is the one difference from a 1080p window, so runs at `--output-size 1920x1080` compare with 1080p windows less that pass. The sample's window is 1280 × 720 real pixels (it is DPI-aware), so on the laptop's 150% panel only `--output-size` reaches 1080p.
 
-Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen grab: PNGs at a fixed clock step of 1/30 s, then ffmpeg for a `.mp4` or `.webm`, in SDR. It can't share a launch with `--measure`. A run started with `dotnet run` after a cook finds the Pack: the build copies `artifacts/packs/*.cpack` beside the executable.
+Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen grab: PNGs at a fixed clock step of 1/30 s, then ffmpeg for a `.mp4` or `.webm`, in SDR. `--turn <degrees a second>` pans the camera steadily for one, as across the clouds (`--turn 6`). It can't share a launch with `--measure`. A run started with `dotnet run` after a cook finds the Pack: the build copies `artifacts/packs/*.cpack` beside the executable.
 
 ## Several settings in one launch: segments
 

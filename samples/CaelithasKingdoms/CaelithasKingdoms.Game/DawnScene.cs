@@ -373,6 +373,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    /// <summary>How fast the Ground Camera turns right on its own, in degrees a second, as a held look would: for clips that pan slowly (<c>--turn</c>); 0, the default, for none.</summary>
+    public double TurnDegrees { get; set; }
+
     /// <summary>
     /// The morning's wind speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/>: 0 for still air, null for the
     /// recipe's. Applies at once while the morning runs, else when it starts.
@@ -516,6 +519,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (Math.Abs(_turn.X) > 1e-4)
         {
             walker.Turn(-_turn.X * TurnRate * seconds);
+        }
+
+        if (TurnDegrees != 0)
+        {
+            walker.Turn(-TurnDegrees * Degree * seconds);
         }
 
         if (Math.Abs(_turn.Y) > 1e-4)

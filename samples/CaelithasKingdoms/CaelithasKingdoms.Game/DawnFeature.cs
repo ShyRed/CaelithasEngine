@@ -35,6 +35,7 @@ internal sealed partial class DawnFeature : Feature
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value)), example: "edge");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
+        game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
         game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
         game.ScriptedRun.AddStep("--measure-segment", value => Plan(AddSegment, MeasureSegment.Parse(value)), example: "medium:Quality=Medium");
         game.ScriptedRun.AddStep("--measure-repeat", value => Plan(repeat => _plan.Repeat = repeat, Rounds(value)), example: "2");
@@ -219,6 +220,22 @@ internal sealed partial class DawnFeature : Feature
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) && speed is >= 0 and <= 100
             ? speed
             : throw new ArgumentException($"--wind needs a speed in m/s from 0 (still air) to 100 (nothing sways further past 30), such as --wind 7, not '{value}'.", nameof(value));
+
+    // --turn 6: the Ground Camera turns right at that many degrees a second from now on, left below 0, as a slow pan for
+    // a clip; 0 stops it.
+    internal static double TurnDegrees(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees) && degrees is >= -360 and <= 360
+            ? degrees
+            : throw new ArgumentException($"--turn needs degrees a second from -360 to 360, right above 0, such as --turn 6, not '{value}'.", nameof(value));
+
+    private sealed class TurnStep(DawnScene scene, double degrees) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            scene.TurnDegrees = degrees;
+            return StepStatus.Done;
+        }
+    }
 
     private sealed class WindStep(DawnScene scene, double speed) : IScriptedStep
     {
