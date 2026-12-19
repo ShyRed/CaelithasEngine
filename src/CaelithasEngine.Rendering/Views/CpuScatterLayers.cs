@@ -113,6 +113,21 @@ public sealed class CpuScatterLayers
         }
     }
 
+    /// <summary>The placed instances that drew themselves or a Stand-in in the last Frame, on the GPU or on their way.</summary>
+    public long Shown
+    {
+        get
+        {
+            var shown = 0L;
+            foreach (var slot in _slots)
+            {
+                shown += slot.Target is null ? 0 : slot.Placed;
+            }
+
+            return shown;
+        }
+    }
+
     /// <summary>
     /// Whether every placed instance drew itself or a Stand-in in the last Frame: no variant with instances drew nothing.
     /// With <see cref="Drawn"/> equal to <see cref="Nodes"/>, the layers are Visible (<c>Readiness.Visible</c>).
