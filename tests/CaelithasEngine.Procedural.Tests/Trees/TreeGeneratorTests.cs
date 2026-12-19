@@ -27,18 +27,21 @@ public sealed class TreeGeneratorTests
     [InlineData("broadleaf", "level2", null)]
     [InlineData("broadleaf", "level3", null)]
     [InlineData("broadleaf", "wind", null)]
+    [InlineData("broadleaf", "caster", null)]
     [InlineData("conifer", "skeleton", "7e9c20302dd61a0d8fa0757459065cc9")]
     [InlineData("conifer", "level0", null)]
     [InlineData("conifer", "level1", null)]
     [InlineData("conifer", "level2", null)]
     [InlineData("conifer", "level3", null)]
     [InlineData("conifer", "wind", null)]
+    [InlineData("conifer", "caster", null)]
     [InlineData("birch", "skeleton", "41c19e26f3f180f5798ec9db9e111d29")]
     [InlineData("birch", "level0", null)]
     [InlineData("birch", "level1", null)]
     [InlineData("birch", "level2", null)]
     [InlineData("birch", "level3", null)]
     [InlineData("birch", "wind", null)]
+    [InlineData("birch", "caster", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
     [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
     [InlineData("conifer-edge", "skeleton", "e22ac743cb6046b0c532aaec22fc5adf")]
@@ -60,7 +63,7 @@ public sealed class TreeGeneratorTests
 
                     break;
                 default:
-                    var detail = tree.Mesh.Levels[stage[^1] - '0'];
+                    var detail = stage == "caster" ? tree.Mesh.Caster! : tree.Mesh.Levels[stage[^1] - '0'];
                     golden.Add<MeshFileVertex>(detail.Vertices).Add<uint>(detail.Indices).Add<MeshFileSubmesh>(detail.Submeshes);
                     break;
             }
@@ -330,6 +333,30 @@ public sealed class TreeGeneratorTests
                 {
                     var ratio = Silhouette.Coverage(levels[l], axis, first.BoundsMin, first.BoundsMax, leaves) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax, leaves);
                     Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: Level {l} covers {ratio:P0} of Level 0 along axis {axis}.");
+                }
+            }
+
+            // A tree's caster Level is opaque and still: everything in the bark slot, which no alpha test cuts, no wind
+            // word, at most Level 3's budget, and Level 0's silhouette as the other levels keep it. A bush has none.
+            var caster = tree.Mesh.Caster;
+            Assert.Equal(bush, caster is null);
+            if (caster is not null)
+            {
+                Assert.InRange(caster.Triangles, 1, details.Of(3));
+                foreach (var submesh in caster.Submeshes)
+                {
+                    Assert.True(submesh.IndexCount == 0 || submesh.Material == TreeGenerator.BarkSlot, $"{species} Seed {seed}: the caster Level draws slot {submesh.Material}.");
+                }
+
+                foreach (var vertex in caster.Vertices)
+                {
+                    Assert.Equal(0u, vertex.Color);
+                }
+
+                for (var axis = 0; axis < 3; axis++)
+                {
+                    var ratio = Silhouette.Coverage(caster, axis, first.BoundsMin, first.BoundsMax, leaves) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax, leaves);
+                    Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: the caster Level covers {ratio:P0} of Level 0 along axis {axis}.");
                 }
             }
 
@@ -709,7 +736,7 @@ public sealed class TreeAllocationTests
 {
     private const int Scratch = 16 << 20;
 
-    // With its scratch memory warm, a tree allocates only its output: the levels' arrays, the skeleton with its limbs' light and the colliders,
+    // With its scratch memory warm, a tree allocates only its output: the levels' and caster Level's arrays, the skeleton with its limbs' light and the colliders,
     // plus their object headers and the bundle objects (about 1.5 KB). The least of a few runs is taken, because a GC
     // or tiered JIT can land in any one run and count several KB against this thread (once 9.5 KB on Linux CI); an
     // allocation the Generator makes recurs in every run.
@@ -765,10 +792,13 @@ public sealed class TreeAllocationTests
             }
 
             previous = level;
-            payload += (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)
-                + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
+            payload += Bytes(level);
         }
 
-        return payload;
+        // A tree's caster Level is output too.
+        return payload + (mesh.Caster is { } caster ? Bytes(caster) : 0);
+
+        static long Bytes(DetailLevel level) => (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)
+            + (level.MeshletVertices.Length * 4L) + level.MeshletTriangles.Length;
     }
 }

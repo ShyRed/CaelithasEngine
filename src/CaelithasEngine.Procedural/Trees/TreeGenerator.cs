@@ -49,7 +49,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override int Version => 5;
 
     /// <inheritdoc />
-    public override int LookRevision => 1;
+    public override int LookRevision => 2;
 
     /// <inheritdoc />
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is out of its range; the message names it.</exception>
@@ -84,9 +84,9 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         var levels = new DetailLevel[MeshBundle.LevelCount];
         Span<TreeMesher.MeshLevel> plan = stackalloc TreeMesher.MeshLevel[MeshBundle.LevelCount];
         TreeMesher.TreePlan(recipe.Details, plan);
-        TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context, floor: 0);
+        var caster = TreeMesher.Build(skeleton, recipe, scratch, plan, levels, context, floor: 0, caster: true);
         var physics = TreePhysics.Fit(skeleton, recipe.Colliders, recipe.Height);
-        var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero));
+        var mesh = MeshBundle.Create(levels, recipe.Details, physics, ImpostorRequest.For(Vector3.Zero), caster);
         return new TreeBundle(mesh, skeleton.ToSkeleton(), recipe.WindStiffness);
     }
 
