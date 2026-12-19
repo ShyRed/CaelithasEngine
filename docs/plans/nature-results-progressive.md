@@ -76,3 +76,27 @@ What the progressive-content sessions of the [nature foundation](nature-foundati
 **Smoke:** `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu` on the laptop at `9726d89`: Passed, 3 of 3.
 
 **Changed from the plan:** shadow cascades swap at an arrival's midpoint ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)). The streamer starts once the grass's Clumps exist, as it places grass with each Node. `Material` stays immutable: a swap is `Mesh.SetMaterials`.
+
+### PC2's second round
+
+The maintainer asked for three changes (2026-12-19): the nearest forest ahead of far terrain, on one scale; the fine maps beside the Node builds; and a fade-in for newly placed Nodes.
+
+- **One scale:** the plan, the Nodes within the grass's reach, the Clumps and every variant's coarse rungs and mesh run in the Ground band, each by its distance over the near forest's reach, as the terrain takes its own. The threads kept for Ground stay the Surface Chunks' own (`GenerationLane` kept lanes), and a free kept thread takes the best Surface Chunk past a blocked head.
+- **Fine maps** run in the Placement band, at most three at once, nearest first.
+- **Nodes** fade in over 0.25 s from their first drawn Frame (`GroupView` row 1 w).
+
+Measured as above, at `c80c9b8`, one run a side. The final head `ae67d62` changes only failure handling, a cap that stays 3 on the laptop and a cheaper scan.
+
+| | Before, cold / warm | Round 1, cold / warm | Round 2, cold / warm | Bar |
+| --- | --- | --- | --- | --- |
+| First trees drawn | 9.77 s / 2.23 s | 1.58 s / 1.65 s | 1.70 s / 1.69 s | ≤ 1 s / ≤ 0.5 s: missed |
+| Visible | 32.7 s / 16.0 s | 16.3 s / 15.5 s | 29.9 s / 16.1 s | ≤ 3 s cold: missed |
+| Settled | 42.9 s / 16.0 s | 45.8 s / 15.5 s | **41.7 s** / 16.1 s | no worse: met cold, warm within 0.15 s |
+| First terrain Node drawn | 0.57 s / 0.25 s | 0.26 s / 0.28 s | 0.26 s / 0.29 s | no regression |
+| Terrain complete | 3.42 s / 1.75 s | 1.52 s / 1.86 s | 1.64 s / 1.86 s | no regression from 1.75 s warm: 0.11 s over |
+| Frames slower than 60 fps | 243 / 11 | 235 / 10 | 198 / 5 | |
+
+- **First trees** still draw as the terrain completes: the forest's nearest trees stand 100 m and more from the treeless start, so on one scale with the terrain they rank behind most of the ground in view. In the capture, where the terrain was already resident, the replanted forest edge showed 1.2 s after the replant.
+- **Visible** moved from 16.3 s to 29.9 s cold: three fine maps of about 2 s each now share the pool with the Node builds, which took every thread before. Warm it holds at 16.1 s. Visible's definition, every Node in reach placed, is the maintainer's open question.
+- **Settled cold** is back under main's 42.9 s.
+- A first second-round head (`caab27e`) divided the near forest by the whole forest's reach and let it take the kept threads: terrain complete rose to 3.24 s cold and 2.13 s warm. The review caught it, and `c80c9b8` fixed it.
