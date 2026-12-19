@@ -97,6 +97,25 @@ Measured as above, at `c80c9b8`, one run a side. The final head `ae67d62` change
 | Frames slower than 60 fps | 243 / 11 | 235 / 10 | 198 / 5 | |
 
 - **First trees** still draw as the terrain completes: the forest's nearest trees stand 100 m and more from the treeless start, so on one scale with the terrain they rank behind most of the ground in view. In the capture, where the terrain was already resident, the replanted forest edge showed 1.2 s after the replant.
-- **Visible** moved from 16.3 s to 29.9 s cold: three fine maps of about 2 s each now share the pool with the Node builds, which took every thread before. Warm it holds at 16.1 s. Visible's definition, every Node in reach placed, is the maintainer's open question.
+- **Visible** moved from 16.3 s to 29.9 s cold: three fine maps of about 2 s each now share the pool with the Node builds, which took every thread before. Warm it holds at 16.1 s. The maintainer then narrowed Visible to near trees (below).
 - **Settled cold** is back under main's 42.9 s.
 - A first second-round head (`caab27e`) divided the near forest by the whole forest's reach and let it take the kept threads: terrain complete rose to 3.24 s cold and 2.13 s warm. The review caught it, and `c80c9b8` fixed it.
+
+### Near-only Visible
+
+The maintainer approved the round-2 capture and decided Visible's definition on 2026-12-19: near trees only. Placed and Visible now look at the Nodes within `Forest.MeshReach`, how far trees draw as real meshes before their Impostors at the current Quality: 236 m at High with the sample's 65° field of view. Far Nodes count only towards Settled. A Node counts from its first drawn Frame, as a fade-in never gates Readiness: the LocalGpu tests' clock stands still while `--settle` waits, and a first head that waited for fades (`cae60f1`) hung there.
+
+Measured as above, one run a side. `cae60f1` gated Visible on the fades; `288d4a1` is the final behaviour. "First trees" now counts trees only, where the earlier rows also counted shrubs and rocks.
+
+| | `cae60f1`, cold / warm | `288d4a1`, cold / warm | Bar |
+| --- | --- | --- | --- |
+| First trees drawn, from Play | 3.26 s / 2.09 s | 3.39 s / 2.02 s | ≤ 1 s / ≤ 0.5 s: missed |
+| First trees drawn, from their Node placed | 1.56 s / 0.02 s | 1.90 s / 0.00 s | the maintainer picks the bar |
+| Placed (near) | 2.48 s / 2.40 s | 2.56 s / 2.39 s | |
+| Visible (near) | 3.65 s / 2.66 s | 4.16 s / 2.39 s | ≤ 3 s cold: missed |
+| Settled | 41.4 s / 16.0 s | 41.9 s / 15.9 s | met |
+| Terrain complete | 1.48 s / 2.06 s | 1.54 s / 2.01 s | |
+| Frames slower than 60 fps | 216 / 6 | 194 / 8 | |
+
+- **Cold Visible** waits for the tree meshes: the last made at 3.8 s and 4.3 s in the two runs, against Visible at 3.65 s and 4.16 s. The two cold runs differ by half a second, more than the fix can move. Warm Visible is the near Nodes' placement, 2.4 s, behind the terrain on one scale.
+- **First trees from their Node** take 0.00 s warm, as the meshes already exist, and 1.6 to 1.9 s cold, the time to make the first tree meshes after their Node is placed.
