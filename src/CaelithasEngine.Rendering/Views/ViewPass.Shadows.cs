@@ -156,6 +156,7 @@ internal sealed unsafe partial class ViewPass
 
             var origin = group.Origin;
             stamp = Mix(stamp, group.Uploaded ? group.Count : -1);
+            stamp = Mix(stamp, group.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 1 : 0);
             stamp = Mix(stamp, _content.ToCamera(origin.Frame, frame), origin.Offset);
         }
 
@@ -163,7 +164,14 @@ internal sealed unsafe partial class ViewPass
         var rows = _meshes.Rows;
         for (var r = 0; r < rows.Count; r++)
         {
-            stamp = Mix(stamp, rows[r] is { } mesh ? (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0) : 0);
+            stamp = Mix(stamp, rows[r] switch
+            {
+                null => 0,
+
+                // A variant slot casts its target, or in an arrival's first half the mesh it replaced (cull.slang).
+                { IsProxy: true } proxy => ((proxy.Target?.Row ?? -1) * 8L) + (proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5),
+                { } mesh => (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0),
+            });
         }
 
         return Mix(stamp, _content.Terrain?.ShadowStamp ?? 0);

@@ -6,9 +6,10 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// Places the forest around the player Node by Node on the Generation pool, in its Placement band: after the terrain's
-// Surface Chunks, before the Assets, nearest first. A plan, itself a pool request, keeps the Nodes within the reach of
-// the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
+// Places the forest around the player Node by Node on the Generation pool, nearest first on one scale with the
+// terrain, its distance over its reach (ADR 0031): the plan and the Nodes within the grass's reach, the forest around
+// the player, in the Ground band beside the Surface Chunks they stand on, and the rest in the Placement band. A plan,
+// itself a pool request, keeps the Nodes within the reach of the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
 // each wanted Node's ground and CPU layers build as one pool request into a pooled item; the main thread queues the
 // plans and builds, takes what finished and the Nodes to drop with Take, and hands them to the renderer. Every shared
 // field is behind _lock, which may be taken before the pool's own lock, never after it. The main thread's side
@@ -18,7 +19,7 @@ internal sealed class ForestStreamer : IDisposable
     // Placed Nodes waiting for the main thread, and builds in flight, at most: each holds a ground of about 1.3 MB.
     private const int Items = 32;
 
-    // The plan runs before every Node build of the band.
+    // The plan runs before every Node build, and beside the first Surface Chunks: it is cheap and gates the forest.
     private const float PlanPriority = float.MaxValue;
 
     private readonly ISurface _surface;
@@ -136,6 +137,29 @@ internal sealed class ForestStreamer : IDisposable
         }
     }
 
+    // Whether every wanted Node whose centre lies within metres of the player's place, by the last plan, has its CPU
+    // layers placed and taken. A grass-only rebuild of a placed Node keeps it placed.
+    public bool IsPlacedWithin(double metres)
+    {
+        lock (_lock)
+        {
+            if (_entries.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.Distance <= metres && !entry.Cpu)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     public void Start(double3 eye)
     {
         lock (_lock)
@@ -224,7 +248,7 @@ internal sealed class ForestStreamer : IDisposable
                 item.Job = job;
                 job.Item = item;
                 _inFlight++;
-                item.Request = _lane.Enqueue(item, (float)-job.Distance);
+                item.Request = _lane.Enqueue(item, Priority(job), job.Grass ? GenerationBand.Ground : GenerationBand.Placement);
             }
         }
     }
@@ -248,6 +272,8 @@ internal sealed class ForestStreamer : IDisposable
                 }
             }
         }
+
+        _lane.Dispose();
     }
 
     // Under the lock: queues a plan when the player moved and none is in flight.
@@ -256,9 +282,14 @@ internal sealed class ForestStreamer : IDisposable
         if (_started && _moved && !_planning && !_stopping)
         {
             _planning = true;
-            _planRequest = _lane.Enqueue(_plan, PlanPriority);
+            _planRequest = _lane.Enqueue(_plan, PlanPriority, GenerationBand.Ground);
         }
     }
+
+    // A build's priority: its Node's distance over a reach, negated, as the terrain's Surface Chunks take their distance
+    // over their level's reach. Near Nodes, in the Ground band, use the grass's reach, the near forest's, so a Node 100 m
+    // away runs beside the Surface Chunks needed there; the others, in the Placement band, the forest's.
+    private float Priority(Job job) => -(float)(job.Distance / (job.Grass ? _grassReach : _reach));
 
     // After a plan: builds still queued move to their Nodes' new distances.
     private void MoveQueued()
@@ -267,7 +298,7 @@ internal sealed class ForestStreamer : IDisposable
         {
             if (item.Job is { } job)
             {
-                _lane.SetPriority(item.Request, (float)-job.Distance);
+                _lane.SetPriority(item.Request, Priority(job));
             }
         }
     }
@@ -402,6 +433,8 @@ internal sealed class ForestStreamer : IDisposable
                     entries.Add(node, entry);
                 }
 
+                entry.Distance = distance;
+
                 var grass = distance <= grassReach;
                 if (entry.Building is not null || (entry.Cpu && (entry.Grass || !grass)))
                 {
@@ -439,6 +472,8 @@ internal sealed class ForestStreamer : IDisposable
     // What one Node has: its CPU layers placed, its grass placed, and its build in progress.
     internal sealed class Entry
     {
+        // Its centre's distance from the player's place at the last plan, in metres along the ground.
+        public double Distance;
         public bool Cpu;
         public bool Grass;
         public Job? Building;

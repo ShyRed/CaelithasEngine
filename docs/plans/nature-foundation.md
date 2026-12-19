@@ -64,7 +64,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
 | PC1 | One Generation pool and the throttle, merged with risk 12's terrain-streaming session ([design](../design/progressive-content.md)). Done: laptop warm terrain 4.58 to 1.75 s, 23 to 15 Generation threads ([results](nature-results-progressive.md#pc1-one-generation-pool-and-the-throttle)) | Core | 3–4 | N4a | L |
-| PC2 | The sample's forest arrives progressively: Ladders, Stand-ins, arrival fades; before the Worlds phase | Content | 3–4 | PC1, N5d | L |
+| PC2 | The sample's forest arrives progressively: Ladders, Stand-ins, arrival fades; before the Worlds phase. Built in two rounds: laptop first trees 9.8 to 1.7 s cold, cold Settled 42.9 to 41.7 s; the 1 s, 0.5 s and Visible bars missed ([results](nature-results-progressive.md#pc2-the-samples-forest-arrives-progressively)) | Content | 3–4 | PC1, N5d | L |
 | N11 | The exit run | Exit | 2–3 | all | M, L |
 
 ## Lanes and the critical path

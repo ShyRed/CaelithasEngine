@@ -49,6 +49,14 @@ public sealed record GenerationOptions
     /// <summary>The band its requests run in on the pool. Default <see cref="GenerationBand.Assets"/>.</summary>
     public GenerationBand Band { get; init; } = GenerationBand.Assets;
 
+    /// <summary>
+    /// The band a Ladder's coarse rungs run in (<see cref="GeneratorRequests{TRecipe,TOutput}.RequestLadder"/>), ahead of
+    /// <see cref="Band"/>'s fine requests; null for 50 above <see cref="Band"/>, between it and the next band. A game may
+    /// name a higher band, such as Ground for the coarse forms its nearest content needs at once. A priority set on a
+    /// Ladder applies to every rung, so both bands' priorities must share a scale.
+    /// </summary>
+    public GenerationBand? CoarseBand { get; init; }
+
     /// <summary>Scratch memory per Generation thread (<see cref="GenScratch"/>): one call's memory budget. Default 16 MiB.</summary>
     public int ScratchBytes { get; init; } = 16 << 20;
 
@@ -112,13 +120,18 @@ public sealed partial class GenerationScheduler : IDisposable
     /// <param name="logger">Hears of Generators that throw; nobody when null.</param>
     /// <param name="pool">The pool to run on, such as <c>game.Generation</c>; a pool of its own, disposed with it, when
     /// null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, or a budget of zero or less.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, a budget of zero or less, or a
+    /// coarse band below the band.</exception>
     public GenerationScheduler(GenerationOptions? options = null, AssetCache? cache = null, TimeProvider? time = null, ILogger? logger = null, GenerationPool? pool = null)
     {
         options ??= new GenerationOptions();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
         ArgumentOutOfRangeException.ThrowIfNegative(options.ScratchBytes);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.IntegrationBudget, TimeSpan.Zero);
+        if (options.CoarseBand is { } low && low < options.Band)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), low, "A Ladder's coarse rungs run ahead of its fine ones: CoarseBand is at least Band.");
+        }
         Cache = cache;
         Logger = logger ?? NullLogger.Instance;
         _time = time ?? TimeProvider.System;
@@ -131,6 +144,7 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _lane = pool.AddLane(options.Band);
+        CoarseBand = options.CoarseBand is { } coarse ? (int)coarse : (int)options.Band + GenerationLane.CoarseRung;
     }
 
     /// <summary>What the pool holds now, over all its lanes: queued, running, and finished but not yet integrated.</summary>
@@ -141,6 +155,9 @@ public sealed partial class GenerationScheduler : IDisposable
     internal ILogger Logger { get; }
 
     internal GenerationLane Lane => _lane;
+
+    // The band a Ladder's coarse rungs run in, by number.
+    internal int CoarseBand { get; }
 
     /// <summary>The Asset Cache key a Generator's output for the Recipe with <paramref name="key"/> is stored under.</summary>
     /// <remarks>Section <see cref="AssetCacheSection.Generated"/>, the Generator's id and version as producer, and
@@ -238,6 +255,7 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _inline.Clear();
+        _lane.Dispose();
         _ownPool?.Dispose();
     }
 
@@ -250,7 +268,8 @@ public sealed partial class GenerationScheduler : IDisposable
     internal void RemoveInline(GenerationJob job) => _inline.Remove(job);
 
     // At most one per Generation thread is taken at once, so there are never more workspaces than threads, and each
-    // keeps only its own largest cache entry's bytes.
+    // keeps only its own largest cache entry's bytes. Only as many as the pool runs in play are kept: those a boost
+    // made, as in a menu, go once returned, so a 64 MiB scratch costs its threads in play, not every core (#189).
     internal GenWorkspace RentWorkspace()
     {
         lock (_scratchGate)
@@ -268,7 +287,10 @@ public sealed partial class GenerationScheduler : IDisposable
     {
         lock (_scratchGate)
         {
-            _workspaces.Push(workspace);
+            if (_workspaces.Count < _lane.Pool.Threads)
+            {
+                _workspaces.Push(workspace);
+            }
         }
     }
 

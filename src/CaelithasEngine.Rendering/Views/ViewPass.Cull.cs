@@ -413,11 +413,24 @@ internal sealed unsafe partial class ViewPass
             }
         }
 
-        // A mesh that is not resident draws as the fallback, so its instances count towards the fallback's runs.
+        // A variant slot's instances draw in its target's runs, and in the replaced mesh's while the target fades in
+        // (ResolveProxies, which made both resident or null). A mesh that is not resident draws as the fallback, so
+        // its instances count towards the fallback's runs.
         var fallback = _fallback.Row;
         for (var r = 0; r < rowCount; r++)
         {
-            if (r != fallback && rows[r] is { IsResident: false })
+            if (rows[r] is { IsProxy: true } proxy)
+            {
+                if (_rowInstances[r] > 0 && proxy.Target is { } target)
+                {
+                    _rowInstances[target.Row] += _rowInstances[r];
+                    if (proxy.Arrival != 0 && proxy.Previous is { IsResident: true, IsDisposed: false } previous)
+                    {
+                        _rowInstances[previous.Row] += _rowInstances[r];
+                    }
+                }
+            }
+            else if (r != fallback && rows[r] is { IsResident: false })
             {
                 _rowInstances[fallback] += _rowInstances[r];
             }
@@ -512,7 +525,7 @@ internal sealed unsafe partial class ViewPass
         for (var r = 0; r < rowCount; r++)
         {
             var mesh = rows[r];
-            var drawn = mesh is null ? -1 : mesh.IsResident ? r : fallback;
+            var drawn = mesh is null ? -1 : mesh.IsProxy ? mesh.Target?.Row ?? -1 : mesh.IsResident ? r : fallback;
             var first = drawn < 0 ? -1 : _rowCommand[drawn];
             if (first < 0)
             {
@@ -528,10 +541,16 @@ internal sealed unsafe partial class ViewPass
             var last = impostor == 0 && source.Impostor is not null ? levels.Length - 1 : InstanceCull.MaxLevels;
             var heights = new float4(Height(levels, 0, last), Height(levels, 1, last), Height(levels, 2, last), Height(levels, 3, last));
 
+            // A slot fading in to its target names the mesh it replaced, by row, if that still has runs.
+            var arrival = mesh!.IsProxy ? mesh.Arrival : (byte)0;
+            var previous = arrival != 0 && mesh.Previous is { IsResident: true, IsDisposed: false, Row: >= 0 } replaced && _rowCommand[replaced.Row] >= 0
+                ? (uint)replaced.Row + 1
+                : 0;
             _meshRows[r] = new MeshRow
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
                 Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere, Wind = WindRow(source, strength, gusts),
+                Arrival = arrival, ArrivalPrevious = previous,
             };
         }
 

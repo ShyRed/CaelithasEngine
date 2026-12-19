@@ -53,6 +53,38 @@ public sealed class GenerationSchedulerTests : IDisposable
         Assert.Equal(0, queue.Requested);
     }
 
+    // A Ladder (ADR 0031): its coarse rung runs ahead of every fine request, whatever their priorities, and integrates
+    // before its own fine rung; a fine rung that lands first withdraws the coarse one, which never integrates.
+    [Fact]
+    public void RequestLadder_CoarseRungIntegratesBeforeEveryFineOne_AndAFineRungLandingFirstWithdrawsIt()
+    {
+        var generator = new GatedGenerator();
+        using var scheduler = new GenerationScheduler(OneThread);
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        queue.Request(Recipe(0), 1f, out _);
+        Eventually.Until(() => generator.Started == 1, "the first Recipe holds the only thread");
+        queue.Request(Recipe(1), priority: 10f, out _);
+        Assert.True(queue.RequestLadder([Recipe(2), Recipe(3)], priority: 0.1f, out var ladder));
+        Assert.True(queue.SetPriority(ladder, 0.2f));
+        generator.Gate.Set();
+
+        Eventually.Until(() => Drain(scheduler, sink) == 4, "all four integrate");
+        Assert.Equal([0, 2, 1, 3], sink.Seeds);
+        Assert.False(queue.Withdraw(ladder), "its last rung integrated");
+
+        // The fine rung is already running when the Ladder asks for it, so it lands first.
+        generator.Gate.Reset();
+        queue.Request(Recipe(5), 1f, out _);
+        Eventually.Until(() => generator.Started == 5, "the fine Recipe holds the only thread");
+        Assert.True(queue.RequestLadder([Recipe(4), Recipe(5)], 1f, out _));
+        generator.Gate.Set();
+
+        Eventually.Until(() => Drain(scheduler, sink) == 5, "the fine rung integrates");
+        Assert.Equal(0, queue.Requested);
+        Assert.Equal([0, 2, 1, 3, 5], sink.Seeds);
+    }
+
     // The throttle: while the Authority runs catch-up Ticks the host's Generation pool is held. A run already generating
     // completes, but a Recipe requested meanwhile starts only once the Ticks have caught up.
     [Fact]

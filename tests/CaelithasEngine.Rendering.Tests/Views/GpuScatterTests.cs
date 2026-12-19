@@ -153,6 +153,114 @@ public sealed class GpuScatterTests : IDisposable
         Assert.Equal(0, grass.Drawn);
     }
 
+    // The CPU layers' Stand-ins (ADR 0031): a placed Node, which fades in over its first quarter second on the GPU, draws
+    // nothing while no rock of its species has a mesh; then
+    // both variants draw the first mesh to arrive; then the variant whose own mesh arrives draws it and the Stand-in
+    // together, on the two sides of the arrival's dither, until CpuScatterLayers.ArrivalSeconds have passed.
+    [Fact]
+    public void CPU_Scatter_instances_draw_a_Stand_in_of_their_species_before_their_own_variant_exists_then_fade_over_to_it()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        var centre = new UniversePosition(new ReferenceFrames().Root, default);
+        var recipe = new ScatterRecipe(Seed.From(7), Ground.Radius, [new ScatterLayer("rocks", 2) { Density = 0.3, Weights = [1, 1], MinScale = 1, MaxScale = 1 }]);
+        var scatter = new ScatterGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
+        var layers = renderer.AddScatter(scatter, centre, [new ScatterVariant(0, VertexKind.Static), new ScatterVariant(0, VertexKind.Static)]);
+
+        // Straight down from 300 m over the middle of a Node of face 1, which the View holds whole.
+        var side = 1 << scatter.Level;
+        var node = new NodeId(1, scatter.Level, side / 2, side / 2);
+        var direction = CubeSphere.Direction(1, (node.X + 0.5) / side, (node.Y + 0.5) / side);
+        var walker = new GroundCamera(Ground, centre, direction, CubeSphere.Direction(1, (node.X + 0.5) / side, (node.Y + 0.9) / side) - direction)
+        {
+            EyeHeight = 300,
+            Pitch = -Math.PI / 2,
+        };
+        walker.Camera.VerticalFieldOfView = 1.2;
+        renderer.AddView(walker.Camera);
+        var ground = new ScatterGround();
+        ground.Build(Ground, node);
+        var chunk = new ScatterChunk(scatter);
+        scatter.Place(ground, chunk);
+        var first = 0;
+        var second = 0;
+        foreach (var rock in chunk.Layer(0))
+        {
+            first += rock.Variant == 0 ? 1 : 0;
+            second += rock.Variant == 1 ? 1 : 0;
+        }
+
+        Assert.True(first > 0 && second > 0, $"{first} and {second} rocks of each variant.");
+        layers.Place(chunk);
+        Eventually.Until(() => Run(host, () => layers.Drawn == 1), "the Node reaches the GPU");
+        Assert.False(layers.Showing);
+        Assert.False(layers.Draws(0));
+        Assert.Equal(0, Settled(host).ViewInstances);
+
+        // The Node's own fade-in from its first Frame on the GPU ends first, so only the variants' arrivals fade below.
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds));
+
+        // The second variant's mesh: every rock draws it, the first variant's as its Stand-in.
+        var small = Cubes(renderer, 1);
+        var large = Cubes(renderer, 2);
+        layers.SetVariant(1, large);
+        Eventually.Until(() => Run(host, () => layers.Showing), "the Stand-in shows");
+        Assert.Equal(first + second, Settled(host).ViewInstances);
+        Assert.True(layers.Draws(0));
+        Assert.True(layers.ShowsWithin(direction, 100), "the Node shows whole near the eye, its Stand-in still fading in on a clock that stands still");
+
+        // The first variant's own mesh: fading in, both it and the Stand-in draw its rocks while the clock stands still.
+        layers.SetVariant(0, small);
+        Assert.Equal((2 * first) + second, Settled(host).ViewInstances);
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds));
+        var settled = Settled(host);
+        Assert.Equal(first + second, settled.ViewInstances);
+        Assert.Equal((first * 12L) + (second * 24L), settled.ViewTriangles);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+        Assert.True(renderer.RemoveScatter(layers));
+    }
+
+    // One Frame, then the condition.
+    private static bool Run(TestHost host, Func<bool> condition)
+    {
+        host.Client.RunFrame();
+        return condition();
+    }
+
+    // The draw counts once the GPU has finished the Frames recorded with what the CPU holds now.
+    private static DrawCounts Settled(TestHost host)
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            host.Client.RunFrame();
+        }
+
+        return host.Game.Rendering.DrawCounts;
+    }
+
+    // Cubes side by side, 1 m each, standing on the origin: 12 triangles a cube.
+    private static Mesh Cubes(Renderer renderer, int cubes)
+    {
+        uint[] faces = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+        var vertices = new MeshVertex[cubes * 8];
+        var indices = new uint[cubes * faces.Length];
+        for (var c = 0; c < cubes; c++)
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                vertices[(c * 8) + i] = new MeshVertex(new float3(c + (i & 1) - 0.5f, (i >> 1) & 1, ((i >> 2) & 1) - 0.5f), new float3(0, 1, 0));
+            }
+
+            for (var i = 0; i < faces.Length; i++)
+            {
+                indices[(c * faces.Length) + i] = faces[i] + (uint)(c * 8);
+            }
+        }
+
+        return renderer.CreateMesh(vertices, indices);
+    }
+
     // The mirror's grass as the GPU probe reports it: each cell's key, its priority from the layer's Seed, and the
     // variant, in key order.
     private static ScatterProbe[] Probes(ScatterChunk chunk)

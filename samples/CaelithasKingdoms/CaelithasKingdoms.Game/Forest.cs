@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Views;
@@ -9,9 +10,11 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// The sample's forest in the renderer (docs/research/forest-sample.md): its Assets generated, then its trees, shrubs
-// and rocks placed Node by Node, both on the host's Generation pool, around the player out to the Graphics Quality's reach, with grass on the nearer Nodes
-// and the canopy's shade beneath the crowns. Owned by the main thread; once the Assets exist, a Frame allocates
+// The sample's forest in the renderer (docs/research/forest-sample.md), arriving progressively (ADR 0031): its CPU
+// layers and canopy made at once, its trees, shrubs and rocks placed Node by Node on the host's Generation pool around
+// the player out to the Graphics Quality's reach, with grass on the nearer Nodes, while its Assets generate on the same
+// pool, coarse first and nearest first, and fill the layers' variants as they arrive. Placed instances draw a Stand-in
+// of their species until their own mesh exists. Owned by the main thread; once the Assets exist, a Frame allocates
 // nothing.
 internal sealed class Forest : IDisposable
 {
@@ -27,96 +30,111 @@ internal sealed class Forest : IDisposable
     private readonly ISurface _ground;
     private readonly UniversePosition _centre;
     private readonly QualityLevel _quality;
-    private readonly TimeProvider _time;
     private readonly GenerationPool _pool;
     private readonly ForestAssets _assets;
     private readonly SurfaceScatter _scatter;
+    private readonly CpuScatterLayers _layers;
+    private readonly CanopyLayer _canopy;
     private readonly Action<ForestStreamer.Drop> _drop;
     private readonly Action<ForestStreamer.Item> _place;
+    private readonly TimeProvider _time;
+    private readonly double _focal;
+    private readonly double _detail;
+    private readonly double _treeScale;
+    private readonly double _nodeSlack;
     private ForestStreamer? _streamer;
-    private CpuScatterLayers? _layers;
     private GpuScatterLayer? _grass;
-    private CanopyLayer? _canopy;
     private double3 _eye;
 
-    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, TimeProvider time)
+    // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
+    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time)
     {
+        _time = time;
+        _focal = 1 / Math.Tan(verticalFieldOfView / 2);
+        _detail = Math.Pow(2, -Math.Clamp(quality.DetailBias, -2, 3));
         _pool = pool;
         _renderer = renderer;
         _ground = ground;
         _centre = centre;
         _quality = quality;
-        _time = time;
-        _assets = new ForestAssets(renderer, cache, pool, recipe, time);
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
+        _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
+        _nodeSlack = NodeSide(ground, _scatter) * 0.75;
+        _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
+        _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
+        _layers.SetSink(ForestRecipe.RockLayer, RockSink);
+        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time);
+        _canopy = renderer.AddCanopy(centre, _assets.Canopy);
         _drop = Drop;
         _place = Place;
     }
 
-    // Whether the Assets exist and the Nodes are being placed.
-    public bool IsStreaming => _streamer is not null;
+    // How long until every variant had its own mesh, at a rung, once they have.
+    public TimeSpan? AssetTime => _assets.MeshTime;
 
-    // How long generating the Assets took, once they exist.
-    public TimeSpan? AssetTime { get; private set; }
+    // How far trees draw as real meshes before their Impostors take over, at this Quality's Detail Level bias and the
+    // camera's field of view: the near forest Placed and Visible look at, with the Nodes whose centres lie up to a
+    // half-diagonal beyond it (ForestAssets.MeshReach). Null until every tree's Generator output exists.
+    public double? MeshReach => _assets.MeshReach(_focal, _detail, _treeScale);
 
-    // Whether every Asset exists, every mesh's textures are whole and its Impostor drawn, and every Node in reach is placed.
-    public bool IsSettled
+    // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
+    // every Node within MeshReach is placed and taken; Visible once each of those is on the GPU, fading in or whole, and every
+    // instance in it draws its own mesh or a Stand-in; Settled once every Node in the forest's whole reach is placed and
+    // drawn, every variant draws its own mesh with its fine materials whole and its Impostor settled, and the grass is
+    // drawn too.
+    public Readiness Readiness
     {
         get
         {
-            if (_streamer is null || !_streamer.IsSettled || _grass is null || _grass.Drawn < _grass.Nodes)
+            // A Node whose centre lies up to its half-diagonal beyond the reach may hold trees inside it.
+            if (_streamer is null || MeshReach is not { } reach || !_streamer.IsPlacedWithin(reach + _nodeSlack))
             {
-                return false;
+                return Readiness.None;
             }
 
-            foreach (var mesh in _assets.Variants)
+            if (!_layers.ShowsWithin(_eye, reach + _nodeSlack))
             {
-                if (!mesh.IsResident || !mesh.IsImpostorSettled)
-                {
-                    return false;
-                }
+                return Readiness.Placed;
             }
 
-            foreach (var texture in _assets.Textures)
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || _grass is null || _grass.Drawn < _grass.Nodes
+                || !_assets.IsSettled)
             {
-                if (texture.ResidentLevel != 0)
-                {
-                    return false;
-                }
+                return Readiness.Visible;
             }
 
-            return true;
+            return Readiness.Settled;
         }
     }
 
+    // Whether a tree draws: a placed Node on the GPU with a tree drawing its own mesh or a Stand-in.
+    public bool Drawing => _layers.Draws(ForestRecipe.TreeLayer);
+
+    // When the first Node holding trees was placed, as a TimeProvider timestamp; null before.
+    public long? TreeNodePlacedAt { get; private set; }
+
     // The CPU layers' instances placed now, and the grass's.
-    public long Trees => _layers?.Instances ?? 0;
+    public long Trees => _layers.Instances;
 
     public long Clumps => _grass?.Instances ?? 0;
 
-    public int Nodes => _layers?.Nodes ?? 0;
+    public int Nodes => _layers.Nodes;
 
-    // Once a Frame, before the renderer draws: takes the Assets that arrived, then the Nodes placed and dropped around
-    // eye, a direction from the body's centre.
+    // Once a Frame, before the renderer draws, eye a direction from the body's centre: takes the Assets that arrived,
+    // then the Nodes placed and dropped around eye. Nodes start placing once the grass's Clumps exist, which come first.
     public void Frame(double3 eye)
     {
         _eye = eye;
+        _assets.Update(eye * _ground.Radius);
         if (_streamer is null)
         {
-            _assets.Update();
-            if (!_assets.IsReady)
+            if (_assets.Clumps is not { } clumps)
             {
                 return;
             }
 
-            AssetTime = _time.GetElapsedTime(_assets.Started);
-            _layers = _renderer.AddScatter(_scatter, _centre, _assets.Variants);
-            _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
-            _layers.SetSink(ForestRecipe.RockLayer, RockSink);
-            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, _assets.Clumps);
-            _canopy = _renderer.AddCanopy(_centre, _assets.Canopy);
-            var far = ScatterReach(_quality.Grass);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, _pool);
+            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool);
             _streamer.Start(eye);
         }
 
@@ -127,30 +145,45 @@ internal sealed class Forest : IDisposable
     public void Dispose()
     {
         _streamer?.Dispose();
-        if (_layers is not null)
-        {
-            _renderer.RemoveScatter(_layers);
-        }
-
+        _renderer.RemoveScatter(_layers);
         if (_grass is not null)
         {
             _renderer.RemoveScatter(_grass);
         }
 
-        if (_canopy is not null)
+        _renderer.RemoveCanopy(_canopy);
+        _assets.Dispose();
+    }
+
+    // The CPU layers' variants, layer by layer: each tree species' individuals stand in for each other, as do the
+    // shrubs, the boulders and the slabs.
+    private static ScatterVariant[] Variants(ForestRecipe recipe)
+    {
+        var variants = new List<ScatterVariant>();
+        for (var i = 0; i < recipe.Trees.Length; i++)
         {
-            _renderer.RemoveCanopy(_canopy);
+            variants.Add(new ScatterVariant(i / recipe.Individuals, VertexKind.Foliage));
         }
 
-        _assets.Dispose();
+        foreach (var _ in recipe.Shrubs)
+        {
+            variants.Add(new ScatterVariant(0, VertexKind.Foliage));
+        }
+
+        foreach (var rock in recipe.Rocks)
+        {
+            variants.Add(new ScatterVariant(rock.Shape == RockShape.Slab ? 1 : 0, VertexKind.Static));
+        }
+
+        return [.. variants];
     }
 
     private void Drop(ForestStreamer.Drop drop)
     {
         if (drop.Cpu)
         {
-            _layers!.Remove(drop.Node);
-            _canopy!.Remove(drop.Node);
+            _layers.Remove(drop.Node);
+            _canopy.Remove(drop.Node);
         }
 
         if (drop.Grass)
@@ -163,8 +196,13 @@ internal sealed class Forest : IDisposable
     {
         if (item.Cpu)
         {
-            _layers!.Place(item.Chunk);
-            _canopy!.Place(item.Chunk);
+            if (TreeNodePlacedAt is null && item.Chunk.Layer(ForestRecipe.TreeLayer).Length > 0)
+            {
+                TreeNodePlacedAt = _time.GetTimestamp();
+            }
+
+            _layers.Place(item.Chunk);
+            _canopy.Place(item.Chunk);
         }
 
         if (item.Grass)
@@ -174,7 +212,7 @@ internal sealed class Forest : IDisposable
     }
 
     // Grass draws to the Scatter Quality's far distance; a Node's centre may lie a Node's diagonal beyond its grass.
-    private double ScatterReach(ScatterQuality quality)
+    private static double ScatterReach(ISurface ground, SurfaceScatter scatter, ScatterQuality quality)
     {
         var far = quality switch
         {
@@ -183,7 +221,9 @@ internal sealed class Forest : IDisposable
             ScatterQuality.Ultra => 130,
             _ => 100,
         };
-        var side = 2 * _ground.Radius * Math.PI / (4 << _scatter.Level);
-        return far + (side * 1.5);
+        return far + (NodeSide(ground, scatter) * 1.5);
     }
+
+    // A Scatter Node's side at the equator of a cube face, in metres.
+    private static double NodeSide(ISurface ground, SurfaceScatter scatter) => 2 * ground.Radius * Math.PI / (4 << scatter.Level);
 }

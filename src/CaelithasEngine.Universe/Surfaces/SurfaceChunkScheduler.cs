@@ -253,6 +253,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         }
 
         _requested.Clear();
+        _streaming.Dispose();
         _ownPool?.Dispose();
     }
 

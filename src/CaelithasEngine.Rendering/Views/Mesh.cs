@@ -323,6 +323,17 @@ public sealed unsafe class Mesh : IDisposable
         Upload = new MeshUpload(this);
     }
 
+    // A CPU Scatter variant slot's row (CpuScatterLayers): no data of its own. Its instances draw what ViewPass resolves
+    // each Frame, its own mesh once that is resident, else a resident Stand-in, else nothing, fading over an arrival.
+    internal Mesh(VertexKind kind)
+    {
+        IsProxy = true;
+        VertexKind = kind;
+        _levels = [];
+        _draws = [];
+        _materials = [];
+    }
+
     /// <summary>The Asset name of a loaded mesh; empty for a created one.</summary>
     public AssetName Name { get; }
 
@@ -361,6 +372,54 @@ public sealed unsafe class Mesh : IDisposable
     internal (int First, int Count) Draw(int level, int submesh) => _draws[(level * _materials.Length) + submesh];
 
     internal Material[] MaterialSlots => _materials;
+
+    /// <summary>
+    /// Swaps every Submesh's material at once, from the next Frame: such as a Ladder's fine maps in place of its coarse
+    /// rung (<see cref="Material.Coarse"/>), once the fine textures are resident (<see cref="Texture.IsResident"/>), so the
+    /// swap shows the fine texture's tail, the same 64² as the coarse rung, and sharpens as its levels stream in.
+    /// </summary>
+    /// <remarks>Its Impostor bakes from the materials it has when its textures are whole and none is coarse; one whose
+    /// bake already began bakes and keeps the materials it began with.</remarks>
+    /// <param name="materials">One per Submesh, as many as <see cref="Materials"/> holds.</param>
+    /// <exception cref="ArgumentException">Another count of materials, or a null one.</exception>
+    /// <exception cref="ObjectDisposedException">The mesh was disposed of.</exception>
+    public void SetMaterials(ReadOnlySpan<Material> materials)
+    {
+        ThrowIfDisposed();
+        if (materials.Length != _materials.Length)
+        {
+            throw new ArgumentException($"The mesh has {_materials.Length} Submeshes and {materials.Length} materials were given.", nameof(materials));
+        }
+
+        foreach (var material in materials)
+        {
+            ArgumentNullException.ThrowIfNull(material, nameof(materials));
+        }
+
+        materials.CopyTo(_materials);
+    }
+
+    // A variant slot's row (CpuScatterLayers), never resident: what it draws is resolved each Frame (ViewPass.ResolveProxies).
+    internal bool IsProxy { get; }
+
+    // A slot's own mesh, once set, and the sibling of its species that stands in for it meanwhile.
+    internal Mesh? Own;
+    internal Mesh? StandIn;
+
+    // What the slot draws this Frame, what it drew before the last change, the change's time (the content's clock), and
+    // this Frame's arrival threshold (InstanceCull.ArrivalThreshold), 0 once the fade is over.
+    internal Mesh? Target;
+    internal Mesh? Previous;
+    internal long ArrivedAt;
+    internal byte Arrival;
+
+    // How many placed instances name this slot's row: a change with none placed shows nobody a fade.
+    internal long Placed;
+
+    // How much a View wants its Impostor this Frame, for the bake order: its largest projected size, then its instances.
+    internal long BakeFrame = -1;
+    internal float WantedSize;
+    internal int WantedCount;
 
     // Its Impostor, for a mesh bundle that asked for one: baked on first use, drawn past its last level once ready.
     internal MeshImpostor? Impostor { get; }
@@ -432,6 +491,14 @@ public sealed unsafe class Mesh : IDisposable
         _buffer!.Gpu.WaitIdle();
         _buffer.Delete(this);
         _buffer = null;
+    }
+
+    // A slot's row given back, with no data to wait for: a Frame in flight reads its own copy of the mesh table.
+    internal void ReleaseProxy(MeshBuffer buffer)
+    {
+        _disposed = true;
+        Own = StandIn = Target = Previous = null;
+        buffer.Delete(this);
     }
 
     /// <inheritdoc/>

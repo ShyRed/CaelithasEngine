@@ -15,13 +15,36 @@ using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasKingdoms.Game;
 
-// The forest's meshes and materials: every Generator of the ForestRecipe run on the host's Generation pool, in its
-// Assets band,
-// the material maps read from the Asset Cache when an earlier run stored them, then put on the GPU on the main thread
-// once all have arrived, one mesh a Frame. Ready once every mesh exists; the meshes' textures and Impostors then stream in and bake as Views
-// draw them. Owned by the main thread.
+// The forest's meshes and materials, each arriving on its own (ADR 0031, docs/design/progressive-content.md): every
+// Generator of the ForestRecipe runs on the host's Generation pool, read from the Asset Cache when an earlier run stored
+// it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
+// Ground band beside the Surface Chunks and the nearest Nodes, the Clumps' foremost, each by its nearest instance's
+// distance over the near forest's reach. The fine maps run in the Placement band beside the other Nodes' builds, at most
+// FineRuns at once, nearest first, so neither waits for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
+// in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
+// resident, so it shows the same 64² first and sharpens as its levels stream. Owned by the main thread.
 internal sealed class ForestAssets : IDisposable
 {
+    // A material's coarse rung: its Recipe at this size, 1/256 of a 1024² map's texels.
+    private const int CoarseSize = 64;
+
+    // Priorities in the Ground band are a distance over the near forest's reach (the grass's), negated, as the near
+    // Nodes and the terrain's Surface Chunks take theirs over their own reach (ForestStreamer), so the band orders them on
+    // one scale. The Clumps, which the Nodes wait for, run as if 5% of that reach away; a variant before any Node is
+    // placed as if 10%; one placed by its nearest instance; one no placed Node holds behind every Surface Chunk, out of
+    // view ones included (their priorities reach about -3).
+    private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -4f;
+
+    // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
+    // small pool (_fineRuns).
+    private const int FineRuns = 3;
+
+    // Frames before priorities follow the layers even with no Node placed, as where the forest does not grow.
+    private const int PlacementFrames = 120;
+
+    // Frames between priority updates from what the layers want.
+    private const int PriorityFrames = 15;
+
     // Linear RGB of a rock's stone and of the moss on its upward faces (RockGenerator's masks).
     private static readonly Vector3 Granite = new(0.20f, 0.19f, 0.18f);
     private static readonly Vector3 Sandstone = new(0.30f, 0.24f, 0.17f);
@@ -31,104 +54,207 @@ internal sealed class ForestAssets : IDisposable
     private static readonly Material Stone = new() { Roughness = 0.85f };
 
     private readonly Renderer _renderer;
-    private readonly ForestRecipe _recipe;
+    private readonly TimeProvider _time;
+    private readonly CpuScatterLayers _layers;
     private readonly GenerationScheduler _scheduler;
-    private readonly Dictionary<UInt128, MaterialTextures> _maps = [];
-    private readonly TreeBundle?[] _trees;
-    private readonly TreeBundle?[] _shrubs;
-    private readonly MeshBundle?[] _rocks;
-    private readonly MeshBundle?[] _grass;
-    private readonly Dictionary<UInt128, int> _treeKeys = [];
-    private readonly Dictionary<UInt128, int> _shrubKeys = [];
-    private readonly Dictionary<UInt128, int> _rockKeys = [];
-    private readonly Dictionary<UInt128, int> _grassKeys = [];
+    private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _materialRequests;
+    private readonly GeneratorRequests<TreeRecipe, TreeBundle> _treeRequests;
+    private readonly GeneratorRequests<BushRecipe, TreeBundle> _shrubRequests;
+    private readonly GeneratorRequests<RockRecipe, MeshBundle> _rockRequests;
+    private readonly GeneratorRequests<GrassRecipe, MeshBundle> _grassRequests;
+    private readonly List<Maps> _maps = [];
+    private readonly Dictionary<UInt128, (Maps Maps, bool Fine)> _mapKeys = [];
+    private readonly Dictionary<(UInt128 Key, Role Role), Slot> _materials = [];
+    private readonly List<Slot> _slots = [];
+    private readonly Variant[] _variants;
+    private readonly Variant[] _clumps;
+    private readonly Dictionary<UInt128, Variant> _meshKeys = [];
     private readonly List<Mesh> _made = [];
-    private readonly List<Texture> _textures = [];
-    private readonly List<Mesh> _variants = [];
-    private readonly List<Mesh> _clumps = [];
-    private readonly Dictionary<UInt128, Material> _barks = [];
-    private readonly Dictionary<UInt128, Material> _leaves = [];
-    private Vector2 _crown;
+    private readonly float[] _wanted;
+    private readonly double _nearReach;
+    private readonly int _fineRuns;
+    private readonly int _trees;
+    private readonly Material[] _swap = new Material[2];
+    private int _frames;
     private int _built;
-    private int _waiting;
 
-    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, TimeProvider time)
+    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time)
     {
         _renderer = renderer;
-        _recipe = recipe;
+        _layers = layers;
+        _nearReach = nearReach;
+        _fineRuns = Math.Clamp(pool.Threads - pool.GroundThreads - 1, 1, FineRuns);
+        _time = time;
         Started = time.GetTimestamp();
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { ScratchBytes = 64 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(2) },
+            new GenerationOptions
+            {
+                // The coarse rungs and meshes, cheap and what every placed tree needs to show, beside the Surface Chunks
+                // and the nearest Nodes; the fine maps beside the other Nodes' builds.
+                Band = GenerationBand.Placement,
+                CoarseBand = GenerationBand.Ground,
+                ScratchBytes = 64 << 20,
+                IntegrationBudget = TimeSpan.FromMilliseconds(2),
+            },
             cache,
             pool: pool);
-        var trees = recipe.Trees;
-        var shrubs = recipe.Shrubs;
-        var rocks = recipe.Rocks;
-        var grass = recipe.Grass;
-        _trees = new TreeBundle?[trees.Length];
-        _shrubs = new TreeBundle?[shrubs.Length];
-        _rocks = new MeshBundle?[rocks.Length];
-        _grass = new MeshBundle?[grass.Length];
+        _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>(TakeMaps), MaterialTextures.Codec);
+        _treeRequests = _scheduler.Add(new TreeGenerator(), new Sink<TreeRecipe, TreeBundle>((key, tree) => _meshKeys[key].Output = tree));
+        _shrubRequests = _scheduler.Add(new BushGenerator(), new Sink<BushRecipe, TreeBundle>((key, shrub) => _meshKeys[key].Output = shrub));
+        _rockRequests = _scheduler.Add(new RockGenerator(), new Sink<RockRecipe, MeshBundle>((key, rock) => _meshKeys[key].Output = rock));
+        _grassRequests = _scheduler.Add(new GrassGenerator(), new Sink<GrassRecipe, MeshBundle>((key, clump) => _meshKeys[key].Output = clump));
 
-        // The maps first, as they take longest: about a second each at 1024² on one thread.
-        var materials = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>(this, (key, maps) => _maps[key] = maps), MaterialTextures.Codec);
+        // The Clumps first, then the CPU layers' variants layer by layer: trees, shrubs, rocks.
+        var grass = recipe.Grass;
+        _clumps = new Variant[grass.Length];
+        for (var i = 0; i < grass.Length; i++)
+        {
+            var clump = new Variant(-1, Material(grass[i].BladeMaterial, Role.Blade), Material(grass[i].HeadMaterial, Role.Blade));
+            _clumps[i] = clump;
+            Ask(_grassRequests, grass[i], clump, ClumpPriority);
+        }
+
+        var variants = new List<Variant>();
+        var trees = recipe.Trees;
+        _trees = trees.Length;
         foreach (var tree in trees)
         {
-            Ask(materials, tree.Bark, 2);
-            Ask(materials, tree.Leaves, 2);
+            var variant = new Variant(variants.Count, Material(tree.Bark, Role.TreeBark), Material(tree.Leaves, Role.Leaves));
+            variants.Add(variant);
+            Ask(_treeRequests, tree, variant, NearPriority);
         }
 
-        foreach (var shrub in shrubs)
+        foreach (var shrub in recipe.Shrubs)
         {
-            Ask(materials, shrub.Bark, 2);
-            Ask(materials, shrub.Leaves, 2);
+            var variant = new Variant(variants.Count, Material(shrub.Bark, Role.ShrubBark), Material(shrub.Leaves, Role.Leaves));
+            variants.Add(variant);
+            Ask(_shrubRequests, shrub, variant, NearPriority);
         }
 
-        foreach (var clump in grass)
+        foreach (var rock in recipe.Rocks)
         {
-            Ask(materials, clump.BladeMaterial, 2);
-            Ask(materials, clump.HeadMaterial, 2);
+            var variant = new Variant(variants.Count, null, null) { Slab = rock.Shape == RockShape.Slab };
+            variants.Add(variant);
+            Ask(_rockRequests, rock, variant, NearPriority);
         }
 
-        Ask(_scheduler.Add(new TreeGenerator(), new Sink<TreeRecipe, TreeBundle>(this, (key, tree) => _trees[_treeKeys[key]] = tree)), trees, _treeKeys);
-        Ask(_scheduler.Add(new BushGenerator(), new Sink<BushRecipe, TreeBundle>(this, (key, shrub) => _shrubs[_shrubKeys[key]] = shrub)), shrubs, _shrubKeys);
-        Ask(_scheduler.Add(new RockGenerator(), new Sink<RockRecipe, MeshBundle>(this, (key, rock) => _rocks[_rockKeys[key]] = rock)), rocks, _rockKeys);
-        Ask(_scheduler.Add(new GrassGenerator(), new Sink<GrassRecipe, MeshBundle>(this, (key, clump) => _grass[_grassKeys[key]] = clump)), grass, _grassKeys);
+        _variants = [.. variants];
+        _wanted = new float[_variants.Length];
+        foreach (var maps in _maps)
+        {
+            _materialRequests.RequestLadder([maps.Coarse], maps.Priority, out maps.Request);
+        }
+
+        // The canopy's shape from the tree Recipes, so it never waits for a mesh: their crowns' mean radius and height.
+        var crown = Vector2.Zero;
+        foreach (var tree in trees)
+        {
+            crown += new Vector2(tree.Height * tree.CrownRadius, tree.Height);
+        }
+
+        crown /= trees.Length;
+        Canopy = [new CanopyShape(crown.X * 0.8f, crown.Y, MixedStand), default, default];
     }
 
     // When generating started, as a TimeProvider timestamp.
     public long Started { get; }
 
-    // Whether every mesh exists: then Variants, Clumps and Canopy hold them.
-    public bool IsReady { get; private set; }
+    // How long until every variant and Clump had its own mesh, once they have.
+    public TimeSpan? MeshTime { get; private set; }
 
-    // One mesh per variant of every CPU layer, layer by layer: trees, shrubs, rocks.
-    public Mesh[] Variants { get; private set; } = [];
-
-    // The grass layer's Clumps: meadow, then flowering.
-    public Mesh[] Clumps { get; private set; } = [];
-
-    // Every texture the materials use, to wait on until each is whole.
-    public IReadOnlyList<Texture> Textures => _textures;
-
-    // Each CPU layer's crown at scale 1: the trees' mean, none for shrubs and rocks.
-    public CanopyShape[] Canopy { get; private set; } = [];
-
-    // Takes in what the Generation threads finished, within the scheduler's budget, and makes the meshes once all have.
-    public void Update()
+    // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, the largest over the
+    // tree species' individuals: its bounding sphere at scale times the focal length and the Detail Level factor over its
+    // last mesh level's switch height. Null until every tree's Generator output exists, so the reach never grows once
+    // known. focal: 1 / tan of half the vertical field of view; detail: 2^-DetailBias, as the renderer applies the
+    // Quality's bias.
+    public double? MeshReach(double focal, double detail, double scale)
     {
-        if (IsReady)
+        var reach = 0.0;
+        foreach (var variant in _variants)
         {
-            return;
+            if (variant.Index >= _trees)
+            {
+                continue;
+            }
+
+            if (variant.Output is not TreeBundle tree)
+            {
+                return null;
+            }
+
+            var levels = tree.Mesh.Levels;
+            var last = levels[^1].SwitchScreenHeight;
+            if (last > 0)
+            {
+                reach = Math.Max(reach, focal * detail * tree.Mesh.Sphere.W * scale / last);
+            }
         }
 
+        return reach;
+    }
+
+    // The grass layer's Clumps, meadow then flowering, once both exist; null until then.
+    public Mesh[]? Clumps { get; private set; }
+
+    // Each CPU layer's crown at scale 1: the trees' mean from their Recipes, none for shrubs and rocks.
+    public CanopyShape[] Canopy { get; }
+
+    // Whether every variant and Clump has its own mesh, every material its fine maps with each texture whole, and every
+    // Impostor is settled: the Assets' part of the forest's Settled.
+    public bool IsSettled
+    {
+        get
+        {
+            if (MeshTime is null)
+            {
+                return false;
+            }
+
+            foreach (var variant in _variants)
+            {
+                if (variant.Mesh is { IsImpostorSettled: false } or { IsResident: false })
+                {
+                    return false;
+                }
+            }
+
+            foreach (var slot in _slots)
+            {
+                if (!slot.IsFine || !Whole(slot.Textures))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    // Once a Frame, eye an offset from the body's centre in its frame's axes: takes in what the Generation threads
+    // finished, within the scheduler's budget; now and then sets each request's priority by what the layers want; then
+    // swaps in the fine materials whose textures arrived, and makes at most one mesh.
+    public void Update(double3 eye)
+    {
         _scheduler.Integrate();
-        if (_waiting > 0)
+        if (++_frames % PriorityFrames == 0 && (_layers.Nodes > 0 || _frames > PlacementFrames))
         {
-            return;
+            Prioritise(eye);
         }
 
-        IsReady = Build();
+        AskFine();
+
+        foreach (var slot in _slots)
+        {
+            if (!slot.IsFine && slot.Pending is not null && Resident(slot.PendingTextures))
+            {
+                Swap(slot);
+            }
+        }
+
+        if (MeshTime is null)
+        {
+            Build();
+        }
     }
 
     public void Dispose()
@@ -148,120 +274,242 @@ internal sealed class ForestAssets : IDisposable
     // as the canopy map averages it, not of its log.
     private const float MixedStand = (0.45f * 0.013f) + (0.30f * 0.04f) + (0.25f * 0.15f);
 
-    // Makes one mesh a call, so that no Frame uploads them all; true once every one is made. Trees, shrubs and rocks
-    // become the CPU layers' variants in that order, then the grass layer's Clumps.
-    private bool Build()
+    // Each variant's and material's priority, from the layers' projected sizes: nearest first. The fine maps follow the
+    // same order (AskFine).
+    private void Prioritise(double3 eye)
     {
-        var step = _built++;
-        var trees = _recipe.Trees;
-        if (step < trees.Length)
+        _layers.Wanted(eye, _wanted);
+        foreach (var maps in _maps)
         {
-            var tree = _trees[step]!;
-            _variants.Add(Made(_renderer.CreateMesh(tree, [Bark(trees[step].Bark, new float2(1, 1)), Leaves(trees[step].Leaves)])));
-            var mesh = tree.Mesh;
-            _crown += new Vector2(Math.Max(mesh.BoundsMax.X - mesh.BoundsMin.X, mesh.BoundsMax.Z - mesh.BoundsMin.Z) * 0.5f, mesh.BoundsMax.Y);
-            return false;
+            maps.Priority = maps.Clump ? ClumpPriority : FarPriority;
         }
 
-        step -= trees.Length;
-        var shrubs = _recipe.Shrubs;
-        if (step < shrubs.Length)
+        for (var v = 0; v < _variants.Length; v++)
         {
-            _variants.Add(Made(_renderer.CreateMesh(_shrubs[step]!, [Bark(shrubs[step].Bark, new float2(1, 4)), Leaves(shrubs[step].Leaves)])));
-            return false;
+            var variant = _variants[v];
+
+            // Its nearest instance's distance, about its largest scale (about 1) over its projected size.
+            var size = _wanted[v] > 0 ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
+            if (variant.Output is null)
+            {
+                variant.SetPriority(variant.Request, size);
+            }
+
+            foreach (var slot in variant.Materials)
+            {
+                if (slot is not null)
+                {
+                    slot.Maps.Priority = Math.Max(slot.Maps.Priority, size);
+                }
+            }
         }
 
-        // Rocks have no texture coordinates: their masks become colours, which multiply a plain rough material.
-        step -= shrubs.Length;
-        var rocks = _recipe.Rocks;
-        if (step < rocks.Length)
+        foreach (var maps in _maps)
         {
-            var colour = rocks[step].Shape == RockShape.Slab ? Sandstone : Granite;
-            _variants.Add(Made(_renderer.CreateMesh(_rocks[step]!.Recolour(v => Paint(v.Color, colour)), [Stone])));
-            return false;
+            _materialRequests.SetPriority(maps.Request, maps.Priority);
+        }
+    }
+
+    // Asks for the nearest fine maps not asked for yet, while fewer than FineRuns are on their way.
+    private void AskFine()
+    {
+        var running = 0;
+        foreach (var maps in _maps)
+        {
+            // A fine map whose Generator failed is abandoned, so it never holds a place: its material stays at 64², and
+            // Settled never comes, as the Recipe is broken.
+            if (maps.FineAsked && !maps.FineLanded && _materialRequests.HasFailed(maps.Key))
+            {
+                maps.FineLanded = true;
+                _materialRequests.Withdraw(maps.FineRequest);
+            }
+
+            running += maps.FineAsked && !maps.FineLanded ? 1 : 0;
         }
 
-        step -= rocks.Length;
-        var grass = _recipe.Grass;
-        if (step < grass.Length)
+        while (running < _fineRuns)
         {
-            var blade = Blade(grass[step].BladeMaterial);
-            var head = Blade(grass[step].HeadMaterial);
-            _clumps.Add(Made(_renderer.CreateMesh(_grass[step]!, [blade, head], VertexKind.Foliage)));
-            return false;
+            Maps? next = null;
+            foreach (var maps in _maps)
+            {
+                if (maps.Fine is not null && !maps.FineAsked && (next is null || maps.Priority > next.Priority))
+                {
+                    next = maps;
+                }
+            }
+
+            if (next is null)
+            {
+                return;
+            }
+
+            next.FineAsked = true;
+            if (_materialRequests.Request(next.Fine!.Value, 0, out next.FineRequest))
+            {
+                running++;
+            }
+            else
+            {
+                next.FineLanded = true;
+            }
+        }
+    }
+
+    // Makes the first variant whose output and materials have arrived, Clumps first: one a call, so no Frame uploads
+    // them all. Once the last one is made, MeshTime records when.
+    private void Build()
+    {
+        if (Clumps is null && _clumps[0].Ready && _clumps[1].Ready)
+        {
+            var clumps = new Mesh[_clumps.Length];
+            for (var i = 0; i < clumps.Length; i++)
+            {
+                var clump = _clumps[i];
+                clump.Mesh = Made(_renderer.CreateMesh((MeshBundle)clump.Output!, [clump.Materials[0]!.Current!, clump.Materials[1]!.Current!], VertexKind.Foliage));
+                clumps[i] = clump.Mesh;
+            }
+
+            Clumps = clumps;
+            _built += clumps.Length;
+            return;
         }
 
-        _crown /= trees.Length;
-        Variants = [.. _variants];
-        Clumps = [.. _clumps];
-        Canopy = [new CanopyShape(_crown.X * 0.8f, _crown.Y, MixedStand), default, default];
-        _maps.Clear();
+        foreach (var variant in _variants)
+        {
+            if (variant.Mesh is not null || !variant.Ready)
+            {
+                continue;
+            }
+
+            variant.Mesh = Made(variant.Output switch
+            {
+                TreeBundle tree => _renderer.CreateMesh(tree, [variant.Materials[0]!.Current!, variant.Materials[1]!.Current!]),
+
+                // Rocks have no texture coordinates: their masks become colours, which multiply a plain rough material.
+                MeshBundle rock => _renderer.CreateMesh(rock.Recolour(v => Paint(v.Color, variant.Slab ? Sandstone : Granite)), [Stone]),
+                _ => throw new InvalidOperationException("A forest variant is a tree, a shrub or a rock."),
+            });
+            _layers.SetVariant(variant.Index, variant.Mesh);
+            _built++;
+            break;
+        }
+
+        if (_built == _variants.Length + _clumps.Length)
+        {
+            MeshTime = _time.GetElapsedTime(Started);
+        }
+    }
+
+    // A fine material in place of its coarse rung, on every mesh that uses it.
+    private void Swap(Slot slot)
+    {
+        slot.IsFine = true;
+        slot.Current = slot.Pending;
+        slot.Pending = null;
+        (slot.Textures, slot.PendingTextures) = (slot.PendingTextures, slot.Textures);
+        foreach (var variant in _variants)
+        {
+            Swap(variant, slot);
+        }
+
+        foreach (var clump in _clumps)
+        {
+            Swap(clump, slot);
+        }
+    }
+
+    private void Swap(Variant variant, Slot slot)
+    {
+        if (variant.Mesh is null || (variant.Materials[0] != slot && variant.Materials[1] != slot))
+        {
+            return;
+        }
+
+        _swap[0] = variant.Materials[0]!.Current!;
+        _swap[1] = variant.Materials[1]!.Current!;
+        variant.Mesh.SetMaterials(_swap);
+    }
+
+    // A material's maps arrived: the coarse rung becomes the material its meshes start with, and the fine maps a
+    // material that waits until its textures' tails are resident. Each makes only the textures its roles sample.
+    private void TakeMaps(UInt128 key, MaterialTextures maps)
+    {
+        var (entry, fine) = _mapKeys[key];
+        entry.FineLanded |= fine;
+        foreach (var slot in _slots)
+        {
+            if (slot.Maps != entry)
+            {
+                continue;
+            }
+
+            if (fine)
+            {
+                slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
+            }
+            else if (slot.Current is null)
+            {
+                slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+            }
+        }
+    }
+
+    // Whether every texture of a material has its tail on the GPU, so a swap to it shows no untextured Frame.
+    private static bool Resident(List<Texture> textures)
+    {
+        foreach (var texture in textures)
+        {
+            if (!texture.IsResident)
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
-    // The trees' and shrubs' bark: the species' bark tiles once, square on the trunk, as the tree's BarkTileMetres is the
-    // tile's; the shrub's older template repeating four times up the stem. A tree is a Foliage mesh, which takes no
-    // parallax, so the tile's relief shows through its normals and occlusion only.
-    private Material Bark(in MaterialRecipe recipe, float2 scale)
+    // Whether every texture of a material is whole on the GPU, its level 0 too.
+    private static bool Whole(List<Texture> textures)
     {
-        var key = new MaterialTextureGenerator().Key(recipe);
-        if (!_barks.TryGetValue(key, out var material))
+        foreach (var texture in textures)
         {
-            var maps = _maps[key];
-            var orm = Texture(maps.OcclusionRoughnessMetallic);
-            material = new Material
+            if (texture.ResidentLevel != 0)
             {
-                BaseColorTexture = Texture(maps.Albedo),
-                NormalTexture = Texture(maps.Normal),
-                MetallicRoughnessTexture = orm,
-                OcclusionTexture = orm,
-                HeightTexture = Texture(maps.Height),
-                Metallic = 1,
-                TextureScale = scale,
-            };
-            _barks.Add(key, material);
+                return false;
+            }
         }
 
-        return material;
+        return true;
     }
 
-    // Leaves: cut out by their coverage, seen from both sides, lit through as foliage. Fully rough: a baked atlas's own
-    // roughness and occlusion turned the canopy blue-grey with sky sheen at the Close stop, away from the Reference
-    // Set's greens (N5d's sheets).
-    private Material Leaves(in MaterialRecipe recipe)
+    // The material of a Recipe in a role, made once for every mesh that uses it; its maps a Ladder, asked for once.
+    private Slot Material(in MaterialRecipe recipe, Role role)
     {
-        var key = new MaterialTextureGenerator().Key(recipe);
-        if (!_leaves.TryGetValue(key, out var material))
+        var key = _materialRequests.Generator.Key(recipe);
+        if (_materials.TryGetValue((key, role), out var slot))
         {
-            var maps = _maps[key];
-            material = new Material
-            {
-                BaseColorTexture = Texture(maps.Albedo),
-                NormalTexture = Texture(maps.Normal),
-                AlphaMode = AlphaMode.Mask,
-                DoubleSided = true,
-                Foliage = true,
-            };
-            _leaves.Add(key, material);
+            return slot;
         }
 
-        return material;
-    }
+        var maps = _maps.Find(m => m.Key == key);
+        if (maps is null)
+        {
+            // A Recipe of 64² or less is its own coarse rung, which counts as fine once it arrives.
+            var fine = recipe.Size > CoarseSize ? recipe : (MaterialRecipe?)null;
+            maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Clump = role == Role.Blade };
+            maps.Priority = maps.Clump ? ClumpPriority : NearPriority;
+            _maps.Add(maps);
+            _mapKeys[key] = (maps, true);
+            if (fine is not null)
+            {
+                _mapKeys[_materialRequests.Generator.Key(maps.Coarse)] = (maps, false);
+            }
+        }
 
-    // A grass blade's or a flower's colour, two-sided foliage.
-    private Material Blade(in MaterialRecipe recipe) => new()
-    {
-        BaseColorTexture = Texture(_maps[new MaterialTextureGenerator().Key(recipe)].Albedo),
-        DoubleSided = true,
-        Foliage = true,
-    };
-
-    // As Renderer.CreateMaterial makes them, each texture kept to wait on.
-    private Texture Texture(CompressedTexture texture)
-    {
-        var made = _renderer.CreateTexture(texture);
-        _textures.Add(made);
-        return made;
+        slot = new Slot(maps, role);
+        _materials.Add((key, role), slot);
+        _slots.Add(slot);
+        return slot;
     }
 
     private Mesh Made(Mesh mesh)
@@ -283,35 +531,139 @@ internal sealed class ForestAssets : IDisposable
         static uint Byte(float value) => (uint)Math.Clamp(MathF.Round(value * 255), 0, 255);
     }
 
-    private void Ask(GeneratorRequests<MaterialRecipe, MaterialTextures> materials, in MaterialRecipe recipe, float priority)
+    private void Ask<TRecipe, TOutput>(GeneratorRequests<TRecipe, TOutput> requests, in TRecipe recipe, Variant variant, float priority)
+        where TRecipe : IRecipe
     {
-        var key = materials.Generator.Key(recipe);
-        if (!materials.IsRequested(key) && !_maps.ContainsKey(key))
+        _meshKeys[requests.Generator.Key(recipe)] = variant;
+        // A one-rung Ladder: a mesh is its own coarsest form, so it runs ahead of every fine material of the band, with the
+        // coarse rungs, as a tree takes about 30 ms and a fine twig material about 2 s.
+        requests.RequestLadder([recipe], priority, out var request);
+        variant.Request = request;
+        variant.SetPriority = requests.SetPriority;
+    }
+
+    // What a material is for: the maps are the same, the factors differ.
+    private enum Role
+    {
+        TreeBark,
+        ShrubBark,
+        Leaves,
+        Blade,
+    }
+
+    // One material Recipe's maps: its coarse rung, a one-rung Ladder, and its fine maps, asked for in turn (AskFine);
+    // none for a Recipe that is its own coarse rung.
+    private sealed class Maps(UInt128 key, MaterialRecipe coarse, MaterialRecipe? fine)
+    {
+        public UInt128 Key { get; } = key;
+
+        public MaterialRecipe Coarse { get; } = coarse;
+
+        public MaterialRecipe? Fine { get; } = fine;
+
+        public bool Clump { get; init; }
+
+        public float Priority;
+
+        public LadderRequest Request;
+
+        public GenerationRequest FineRequest;
+
+        public bool FineAsked;
+
+        // The fine maps arrived, or their Generator failed and they were given up.
+        public bool FineLanded;
+    }
+
+    // One material in one role: the coarse rung's until the fine maps swap in.
+    private sealed class Slot(Maps maps, Role role)
+    {
+        public Maps Maps { get; } = maps;
+
+        public Material? Current;
+
+        // The fine maps' material, until its textures' tails are resident and it swaps in.
+        public Material? Pending;
+
+        // The textures Current and Pending sample.
+        public List<Texture> Textures = [];
+
+        public List<Texture> PendingTextures = [];
+
+        public bool IsFine;
+
+        // The trees' and shrubs' bark: the species' bark tiles once, square on the trunk, as the tree's BarkTileMetres is
+        // the tile's; the shrub's older template repeating four times up the stem. A tree is a Foliage mesh, which takes no
+        // parallax, so the tile's relief shows through its normals and occlusion only. Leaves: cut out by their coverage,
+        // seen from both sides, lit through as foliage, fully rough: a baked atlas's own roughness and occlusion turned the
+        // canopy blue-grey with sky sheen at the Close stop, away from the Reference Set's greens (N5d's sheets). A grass
+        // blade's or a flower's colour: two-sided foliage.
+        public Material Make(Renderer renderer, MaterialTextures maps, bool coarse, List<Texture> textures)
         {
-            _waiting++;
-            materials.Request(recipe, priority, out _);
+            textures.Clear();
+            Texture Made(CompressedTexture texture)
+            {
+                var made = renderer.CreateTexture(texture);
+                textures.Add(made);
+                return made;
+            }
+
+            switch (role)
+            {
+                case Role.TreeBark or Role.ShrubBark:
+                    var orm = Made(maps.OcclusionRoughnessMetallic);
+                    return new Material
+                    {
+                        BaseColorTexture = Made(maps.Albedo),
+                        NormalTexture = Made(maps.Normal),
+                        MetallicRoughnessTexture = orm,
+                        OcclusionTexture = orm,
+                        HeightTexture = Made(maps.Height),
+                        Metallic = 1,
+                        TextureScale = role == Role.TreeBark ? new float2(1, 1) : new float2(1, 4),
+                        Coarse = coarse,
+                    };
+                case Role.Leaves:
+                    return new Material
+                    {
+                        BaseColorTexture = Made(maps.Albedo),
+                        NormalTexture = Made(maps.Normal),
+                        AlphaMode = AlphaMode.Mask,
+                        DoubleSided = true,
+                        Foliage = true,
+                        Coarse = coarse,
+                    };
+                default:
+                    return new Material { BaseColorTexture = Made(maps.Albedo), DoubleSided = true, Foliage = true, Coarse = coarse };
+            }
         }
     }
 
-    private void Ask<TRecipe, TOutput>(GeneratorRequests<TRecipe, TOutput> requests, IReadOnlyList<TRecipe> recipes, Dictionary<UInt128, int> keys)
-        where TRecipe : IRecipe
+    // One mesh to make: a CPU layer's variant (its index) or a Clump (-1), its materials, its request and its output.
+    private sealed class Variant(int index, Slot? first, Slot? second)
     {
-        for (var i = 0; i < recipes.Count; i++)
-        {
-            _waiting++;
-            keys[requests.Generator.Key(recipes[i])] = i;
-            requests.Request(recipes[i], 1, out _);
-        }
+        public int Index { get; } = index;
+
+        public Slot?[] Materials { get; } = [first, second];
+
+        public bool Slab { get; init; }
+
+        public LadderRequest Request;
+
+        // Sets its request's priority through its Generator's requests, whatever their types.
+        public Func<LadderRequest, float, bool> SetPriority = null!;
+
+        public object? Output;
+
+        public Mesh? Mesh;
+
+        // Its output and a rung of each of its materials exist.
+        public bool Ready => Output is not null && Materials[0] is not { Current: null } && Materials[1] is not { Current: null };
     }
 
-    // Each output counts down what Build waits for.
-    private sealed class Sink<TRecipe, TOutput>(ForestAssets owner, Action<UInt128, TOutput> take) : IGenerationSink<TRecipe, TOutput>
+    private sealed class Sink<TRecipe, TOutput>(Action<UInt128, TOutput> take) : IGenerationSink<TRecipe, TOutput>
         where TRecipe : IRecipe
     {
-        public void Integrate(UInt128 key, in TRecipe recipe, TOutput output)
-        {
-            take(key, output);
-            owner._waiting--;
-        }
+        public void Integrate(UInt128 key, in TRecipe recipe, TOutput output) => take(key, output);
     }
 }
