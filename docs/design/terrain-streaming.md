@@ -22,8 +22,10 @@ How a terrain's Surface Chunks get into the Tile Pool and leave it: which Nodes 
 `TerrainStreamer` belongs to the main thread. Per Frame, `TerrainDraw.Prepare` (before the image is acquired) runs `BeginFrame`, then `Select` once per View, then `EndFrame`:
 
 - **Select** runs `DetailSelector.Select` with the streamer as gate. Each selected Node that is resident and in the frustum and above the horizon goes to the GPU cull ([terrain-culling.md](terrain-culling.md)); one that is not resident is wanted.
-- **MaySplit** wants the Node itself and its missing children, at priority distance over the Node's reach, and touches what is resident. It refuses unless all four children are resident.
-- **EndFrame** cancels what no View wanted this Frame, integrates up to 8 Surface Chunks through `SurfaceChunkScheduler`, then adjusts the budget.
+- **MaySplit** wants the Node itself and its missing children, at priority distance over the Node's reach, plus 2 when the Node is out of view (in the margin around the frustum), and touches what is resident. It refuses unless all four children are resident. A Node wanted twice in a Frame keeps the best priority any View gave.
+- **EndFrame** cancels what no View wanted this Frame, requests the Frame's new wants best first into the room the in-flight cap (`TerrainOptions.Chunks`, 64) leaves, integrates up to 8 Surface Chunks through `SurfaceChunkScheduler`, then adjusts the budget.
+
+**Order (PC1, risk 12).** New wants wait for `EndFrame` because the cap binds at start-up: the laptop held 64 in flight ([nature-results-baseline.md](../plans/nature-results-baseline.md#start-up)). Requested as selection met them, the cap filled with whatever came first, margin Nodes out of view included. Now Nodes in view go first, nearest first. Surface Chunks build on the host's Generation pool in its Ground band, ahead of every Scatter Node and Generator ([progressive-content.md](progressive-content.md)), on as many threads as the pool runs, where they had two of their own.
 
 A request is refused while the pending and touched Nodes would fill the pool. The budget scaling then raises the pixel error until what the Views keep fits. `TerrainStats.PixelError` reports the error in use.
 
@@ -75,6 +77,7 @@ It fits the default pool at 1440p, the plan's condition, but it is **not adopted
 ## Tests
 
 - CPU, a real terrain Surface and real Generation threads, faking only the upload: streaming draws only resident Nodes that never overlap, integrates at most 8 a Frame and settles on the error target and on the depth an ungated selection reaches.
+- After a jump to new ground, on a one-thread pool whose builds wait for permits: every Node split for the view builds before any in the margin out of view.
 - The same, with a small pool: selection coarsens, and every evicted Node was neither drawn nor an ancestor of a drawn Node, nor a root, and showed no more error than any resident Node kept but not in use; settled, selection still refines to the finest level it keeps under the camera.
 
 ## Gotchas

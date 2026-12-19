@@ -62,7 +62,8 @@ The host creates the `Simulation` scheduler when the app hosts an Authority and 
 
 - **Split.** Each owner thread (the Authority thread, the main thread) keeps one core, because it runs one job of every wave itself. The other cores go to the workers. With both roles in one process they are split evenly, and `Frame` gets the odd core because it runs more often. Each scheduler gets at least one worker. For example, 8 cores give an Authority-only server 7 `Simulation` workers, and a single-player game 3 `Simulation` and 3 `Frame` workers.
 - **Priority.** Workers run below normal priority by default, so a game's owner threads win the cores. Tests use normal priority, because Windows starves below-normal threads under load.
-- Both come from `builder.Workers` (`WorkerOptions`). The even split is a starting point until the Bench measures real Ticks and Frames. The background workers (`Generation`, `Streaming`, `Paths`, `AI`) are not counted yet and join the budget with the first Feature that needs each.
+- **Generation.** The host also makes `game.Generation`, the one Generation pool ([threading.md](threading.md)): in play it runs on half the cores the owner threads leave, rounded up, as the Frame and Simulation workers' jobs come in bursts beside it; while `Boosted` (menus, paused) on all of them. 16 cores give a client 15 Frame workers and 8 Generation threads, 15 in menus. Its threads start with the first request. `WorkerOptions.GenerationThreads` sets the in-play count.
+- Both come from `builder.Workers` (`WorkerOptions`). The even split is a starting point until the Bench measures real Ticks and Frames. The other background workers (`Streaming`, `Paths`, `AI`) are not counted yet and join the budget with the first Feature that needs each.
 
 ## Settings
 

@@ -326,8 +326,12 @@ The low-frequency noise layer of a terrain Surface that decides where land and s
 _Avoid_: landmass map, macro noise
 
 **Generation Scheduler**:
-The engine-owned threads that run Generator work below normal priority, best priority first and cancellable, merge requests for one Recipe into one run, serve output an earlier run stored in the Asset Cache, and return results for Integration (`GenerationScheduler`). Surface Chunks have their own (`SurfaceChunkScheduler`).
+The front end that runs Generator work on the Generation Pool, best priority first and cancellable, merges requests for one Recipe into one run, serves output an earlier run stored in the Asset Cache, and returns results for Integration (`GenerationScheduler`). Surface Chunks have their own front end on the same pool (`SurfaceChunkScheduler`).
 _Avoid_: job system, worker pool
+
+**Generation Pool**:
+The one set of below-normal engine threads that every kind of generated content runs on, Generators, Surface Chunks and Scatter Nodes alike, by band (Ground, then Placement, then Assets), then priority (`game.Generation`, `GenerationPool`). It is held while the Authority catches up and takes more cores in menus.
+_Avoid_: thread pool, worker pool
 
 **Integration**:
 Taking finished background work into the owner thread's state, such as uploading a built Surface Chunk, within a budget per Frame. A cancelled request is never integrated.
