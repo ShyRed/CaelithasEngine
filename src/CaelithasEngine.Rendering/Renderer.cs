@@ -1253,8 +1253,8 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     // Adds an Instance Group: records with positions from origin, in its frame's axes, each naming its mesh by row. The
-    // records reach the GPU over the next Frames, and Views draw the group once all have.
-    internal InstanceGroup AddInstances(UniversePosition origin, ReadOnlySpan<InstanceRecord> records)
+    // records reach the GPU over the next Frames, and Views draw the group once all have, fading it in when fades is set.
+    internal InstanceGroup AddInstances(UniversePosition origin, ReadOnlySpan<InstanceRecord> records, bool fades = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (records.IsEmpty)
@@ -1284,7 +1284,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         var group = _content.RentGroup();
-        group.Reset(origin, _instances.Allocate(records.Length), records.Length, foliage, scatter: false);
+        group.Reset(origin, _instances.Allocate(records.Length), records.Length, foliage, scatter: false, fades);
         foreach (var (row, count) in rows)
         {
             group.AddRow(row, count);

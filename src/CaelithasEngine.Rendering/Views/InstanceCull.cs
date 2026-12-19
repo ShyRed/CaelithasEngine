@@ -75,10 +75,12 @@ internal readonly struct InstanceRecord
 // instances.slang's GroupView: an Instance Group seen from one View. M turns and scales group axes into the camera
 // frame's axes; Row0.W is its largest scale. The offset is the hi/lo pair CameraView.Relative narrows.
 [StructLayout(LayoutKind.Sequential)]
-internal readonly struct GroupView(in CameraRelative relative, float scale)
+internal readonly struct GroupView(in CameraRelative relative, float scale, byte arrival = 0)
 {
     public readonly float4 Row0 = new(relative.Row0, scale);
-    public readonly float4 Row1 = new(relative.Row1, 0);
+
+    // W: a fading-in group's arrival threshold (InstanceGroup.Arrival), 0 when whole.
+    public readonly float4 Row1 = new(relative.Row1, arrival);
     public readonly float4 Row2 = new(relative.Row2, 0);
     public readonly float4 High = new(relative.OffsetHigh, 0);
     public readonly float4 Low = new(relative.OffsetLow, 0);

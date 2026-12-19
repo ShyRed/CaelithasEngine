@@ -285,7 +285,9 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
         bool scatter = (instance.mesh & FlagScatter) != 0;
         if (Mode == ModeShadow)
         {
-            if (!scatter)
+            // A Node fading in casts from its arrival's second half on, as cascades never fade.
+            uint groupFade = uint(group.row1.w);
+            if (!scatter && (groupFade == 0u || groupFade >= ArrivalShadowSwap))
             {
                 // An arrival's first half casts the mesh it replaced, if any, never as its Impostor (arrive).
                 MeshRow caster = meshes[instance.mesh & IndexMask];
@@ -364,6 +366,27 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
             uint meshLevels = mesh.info.y;
             uint level = uint(picked.level);
             uint impostor = mesh.info.x + (meshLevels * submeshes);
+
+            // A Node placed less than InstanceCull.ArrivalSeconds ago dissolves in: the level it picks, on the finer side
+            // of its threshold, with nothing on the other side.
+            uint groupFade = uint(group.row1.w);
+            if (groupFade != 0u)
+            {
+                if (level == meshLevels)
+                {
+                    append(impostor, slot, slice.group, groupFade);
+                }
+                else
+                {
+                    for (uint submesh = 0; submesh < submeshes; submesh++)
+                    {
+                        append(mesh.info.x + (level * submeshes) + submesh, slot, slice.group, groupFade);
+                    }
+                }
+
+                continue;
+            }
+
             if (mesh.arrival.x != 0u)
             {
                 arrive(instance, mesh, group, slot, slice.group, level, grow);

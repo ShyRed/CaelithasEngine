@@ -39,14 +39,25 @@ internal sealed class InstanceGroup
     // Whether every record reached the GPU: the cull skips it until then.
     public bool Uploaded { get; internal set; }
 
+    // Whether it fades in over InstanceCull.ArrivalSeconds from the first Frame it is drawn, as a CPU Scatter Node does;
+    // when that Frame came (the content's clock), and this Frame's threshold, 0 once whole (ViewPass.PrepareGroupArrivals).
+    public bool Fades { get; private set; }
+
+    public long ArrivedAt { get; set; }
+
+    public byte Arrival { get; set; }
+
     internal bool Removed;
 
     // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
     internal SeenGroup[] Seen = new SeenGroup[4];
 
     // Starts it afresh, with no rows and no last Frame.
-    internal void Reset(UniversePosition origin, long start, int count, int foliage, bool scatter)
+    internal void Reset(UniversePosition origin, long start, int count, int foliage, bool scatter, bool fades = false)
     {
+        Fades = fades;
+        ArrivedAt = long.MinValue;
+        Arrival = 0;
         Origin = origin;
         Start = start;
         Count = count;

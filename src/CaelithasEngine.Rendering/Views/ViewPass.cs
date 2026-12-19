@@ -310,6 +310,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         // Before the groups are counted: Nodes whose counts are back join them.
         _content.Scatter?.Update();
         ResolveProxies();
+        PrepareGroupArrivals();
         _materials.Use(Material.Default, _frame);
         UseMaterials(_fallback);
         var views = _content.Views;
@@ -433,6 +434,28 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 proxy.Previous = null;
                 proxy.ArrivedAt = long.MinValue;
             }
+        }
+    }
+
+    // Each fading group's arrival threshold: from the first Frame it is drawn, over InstanceCull.ArrivalSeconds by the
+    // content's clock, so a placed CPU Scatter Node dissolves in rather than popping (cull.slang).
+    [HotPath]
+    private void PrepareGroupArrivals()
+    {
+        var now = _content.Time.GetTimestamp();
+        foreach (var group in _content.Groups)
+        {
+            if (!group.Fades || !group.Uploaded)
+            {
+                continue;
+            }
+
+            if (group.ArrivedAt == long.MinValue)
+            {
+                group.ArrivedAt = now;
+            }
+
+            group.Arrival = InstanceCull.ArrivalThreshold(_content.Time.GetElapsedTime(group.ArrivedAt, now));
         }
     }
 
@@ -581,7 +604,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             var origin = groups[g].Origin;
             var relative = camera.Relative(_content.ToCamera(origin.Frame, camera.Frame), origin.Offset, doubleQuat.Identity, 1);
-            _groupViews[first + meshes.Count + g] = new GroupView(relative, 1);
+            _groupViews[first + meshes.Count + g] = new GroupView(relative, 1, groups[g].Arrival);
         }
     }
 

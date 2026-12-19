@@ -116,7 +116,7 @@ struct Instance
 struct GroupView
 {
     float4 row0;         // xyz: row 0 of M; w: M's largest scale, which a bounding radius grows by
-    float4 row1;
+    float4 row1;         // w: a fading-in group's arrival threshold (InstanceGroup.Arrival), 0 when whole
     float4 row2;
     float4 high;
     float4 low;
@@ -180,10 +180,11 @@ bool poseStill(ViewConstants* view, bool sways)
     return camera && (!sways || calm || (sameBits(view->wind, view->previousWind) && sameBits(view->windTime, view->previousWindTime)));
 }
 
-// Whether a group's transform from this View is as in the last Frame.
+// Whether a group's transform from this View is as in the last Frame. Row 1's w is its arrival fade, not its transform.
 bool groupStill(GroupView a, GroupView b)
 {
-    return sameBits(a.row0, b.row0) && sameBits(a.row1, b.row1) && sameBits(a.row2, b.row2) && sameBits(a.high, b.high) && sameBits(a.low, b.low);
+    return sameBits(a.row0, b.row0) && sameBits(float4(a.row1.xyz, 0.0), float4(b.row1.xyz, 0.0)) && sameBits(a.row2, b.row2)
+        && sameBits(a.high, b.high) && sameBits(a.low, b.low);
 }
 
 // A point in the camera frame's axes, camera-relative, into a pose's view axes.

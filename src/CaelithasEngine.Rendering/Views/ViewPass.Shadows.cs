@@ -156,6 +156,7 @@ internal sealed unsafe partial class ViewPass
 
             var origin = group.Origin;
             stamp = Mix(stamp, group.Uploaded ? group.Count : -1);
+            stamp = Mix(stamp, group.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 1 : 0);
             stamp = Mix(stamp, _content.ToCamera(origin.Frame, frame), origin.Offset);
         }
 

@@ -26,7 +26,8 @@ public readonly record struct ScatterVariant(int Species, VertexKind Kind);
 /// placed, so placements, which are Gameplay Output, never wait for meshes (ADR 0031). Until then its instances draw a
 /// <b>Stand-in</b>: a sibling of the same layer and species whose mesh is resident, or nothing when none is. When what a
 /// slot draws changes under placed instances, the new mesh fades in over <see cref="ArrivalSeconds"/> with the Fade
-/// Band's dither while the one it replaces fades out, in every View; shadow cascades swap at the fade's midpoint.
+/// Band's dither while the one it replaces fades out, in every View; shadow cascades swap at the fade's midpoint. A
+/// Node placed fades in the same way from nothing, from the first Frame it draws.
 /// </para>
 /// <para>
 /// Owned by the main thread. <see cref="Place"/> copies the chunk's instances at once, so the chunk may be reused
@@ -322,7 +323,7 @@ public sealed class CpuScatterLayers
             }
         }
 
-        node.Group = _renderer.AddInstances(Centre with { Offset = Centre.Offset + placed.Origin }, _records.AsSpan(0, count));
+        node.Group = _renderer.AddInstances(Centre with { Offset = Centre.Offset + placed.Origin }, _records.AsSpan(0, count), fades: true);
         node.Origin = placed.Origin;
         _nodes[placed.Node] = node;
         Instances += count;

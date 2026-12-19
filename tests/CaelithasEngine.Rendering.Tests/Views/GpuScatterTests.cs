@@ -153,7 +153,8 @@ public sealed class GpuScatterTests : IDisposable
         Assert.Equal(0, grass.Drawn);
     }
 
-    // The CPU layers' Stand-ins (ADR 0031): a placed Node draws nothing while no rock of its species has a mesh; then
+    // The CPU layers' Stand-ins (ADR 0031): a placed Node, which fades in over its first quarter second on the GPU, draws
+    // nothing while no rock of its species has a mesh; then
     // both variants draw the first mesh to arrive; then the variant whose own mesh arrives draws it and the Stand-in
     // together, on the two sides of the arrival's dither, until CpuScatterLayers.ArrivalSeconds have passed.
     [Fact]
@@ -195,6 +196,9 @@ public sealed class GpuScatterTests : IDisposable
         Eventually.Until(() => Run(host, () => layers.Drawn == 1), "the Node reaches the GPU");
         Assert.False(layers.Showing);
         Assert.Equal(0, Settled(host).ViewInstances);
+
+        // The Node's own fade-in from its first Frame on the GPU ends first, so only the variants' arrivals fade below.
+        host.Time.Advance(TimeSpan.FromSeconds(CpuScatterLayers.ArrivalSeconds));
 
         // The second variant's mesh: every rock draws it, the first variant's as its Stand-in.
         var small = Cubes(renderer, 1);
