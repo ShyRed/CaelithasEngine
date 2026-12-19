@@ -15,7 +15,7 @@ The engine's focus stays on generated content: every look slice improves the Gen
 
 The scripted walk from the meadow into the forest, Photoreal, **High at a 67% Render Scale to 1080p output**, meets both halves of one pair ([visual-foundation-budget.md](../research/visual-foundation-budget.md)):
 
-- **Look:** a dense meadow with flowers to 100 m and its colour continuing to the horizon; full crowns of generated leaves with venation, margins, translucency and twig structure, and branching that reads as the species; distant forest as continuous canopy; contact shadows; cumulus clouds; no visible aliasing or shimmer in motion. Three scene goldens at the walk's camera stops are approved by the maintainer.
+- **Look:** a dense meadow with flowers to 100 m and its colour continuing to the horizon; full crowns of generated leaves with venation, margins, translucency and twig structure, and branching that reads as the species; distant forest as continuous canopy; contact shadows; cumulus clouds; no visible aliasing or shimmer in motion. The look at the walk's camera stops is approved by the maintainer, on real-GPU sheets.
 - **Cost:** a GPU Frame of at most 2.3 ms p95 on the RTX 5090, as a tripwire. On a 3060-class GPU, measured on a laptop RTX 3070 (115 W), the walk meets the World share of 11.5 ms.
 
 A second pair holds the low end, on **an AMD integrated GPU (RDNA)**, a real measurement and a second vendor:
@@ -44,7 +44,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N3b | Test migration and FLIP drift checks (**done**) | Content | 3–4 | N3a | – |
 | N3c | Renderer goldens on fixture content (**done**) | Content | 2 | N3b | – |
 | N4a | Per-pass tripwires and the Quality table | Core | 2–3 | N2c, N0b | M, L |
-| N4b | Scene goldens at the camera stops | Core | 1–2 | N3c, N4a | – |
+| N4b | Camera stops as named poses. Done: `--stop meadow`, `edge`, `interior`, `close`; scene goldens dropped (maintainer, 2026-12-19) ([results](nature-results-core-2.md#n4b-camera-stops-as-named-poses)) | Core | 1–2 | N3c, N4a | – |
 | N5a | Leaf Generator | Content | 3–4 | N3a, N0a | – |
 | N5b | Twig Generator and baked atlas. Done: twigs baked on the CPU, 1.3 to 1.7 s a species, about 20 to 35% coverage at true size ([write-up](../research/nature-twig-generator.md)) | Content | 3–4 | N5a | – |
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |

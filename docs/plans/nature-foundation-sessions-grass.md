@@ -23,7 +23,7 @@ All grass is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers
 - **Research first:** Ghost of Tsushima's blades (shape, normals, specular anti-aliasing from the Clump normal); [grass-rendering.md](../research/grass-rendering.md) and [visual-foundation-content.md](../research/visual-foundation-content.md#1-grass).
 - **Done when:** near density is several hundred blades/m², measured; grass fits its N4a share at High 67%; the walk stays allocation-free.
 - **Tests:** blade placement for one tile against a CPU twin on lavapipe (a diagnostic, not a gate); the forest walk's counts on the local GPU (`LocalGpu`).
-- **Goldens:** `scatter-grass` (fixture); scene goldens.
+- **Goldens:** `scatter-grass` (fixture).
 - **Approval:** Meadow sheet and capture.
 - **Depends on:** N6a, N5a, N2b, N4a · **GPU:** M · **Effort:** 4 days.
 
@@ -32,7 +32,7 @@ All grass is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers
 - **Goal:** flower kinds whose heads come from N5a (petals are leaves with another contour), grouped in drifts; debris kinds; root darkening; grass-coloured ground under and past the blades, so the hand-over is invisible.
 - **Scope:** `Procedural/Grass`, `terrain.slang`, the sample's forest Recipe. Docs: `terrain-materials.md`, `foliage.md`.
 - **Done when:** the hand-over is invisible from the Meadow and Edge stops; the grass total stays within its share.
-- **Goldens:** scene goldens; `terrain-*` if the ground colour term reaches them.
+- **Goldens:** `terrain-*` if the ground colour term reaches them.
 - **Approval:** Meadow and Edge sheets and a capture of the walk.
 - **Depends on:** N6b · **GPU:** M · **Effort:** 3 days.
 

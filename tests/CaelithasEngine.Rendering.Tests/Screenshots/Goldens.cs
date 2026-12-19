@@ -28,8 +28,8 @@ internal static class Goldens
 
     // Passes when FLIP finds the screenshot within bound of the renderer's golden, the Drift Bound unless the test names
     // its own. For scene goldens of sample content: single-Frame fixed scenes that draw Generator art, whose Visual
-    // Output may drift as float maths does (docs/design/testing-and-ci.md, "Screenshot goldens"). N4b's camera stops are
-    // its first callers. 8-bit pictures only: a 16-bit one fails, in capture mode too. Saved and captured as AssertMatches.
+    // Output may drift as float maths does (docs/design/testing-and-ci.md, "Screenshot goldens"). None yet: the camera
+    // stops have no scene goldens (the maintainer, 2026-12-19). 8-bit pictures only: a 16-bit one fails, in capture mode too. Saved and captured as AssertMatches.
     public static void AssertLooksLike(string actualPath, string renderer, string name, FlipBound? bound = null) =>
         Check(actualPath, renderer, name, bound ?? FlipBound.Drift);
 

@@ -55,14 +55,14 @@ Status: **accepted** · What each part of the [nature foundation](nature-foundat
   - `GLOSSARY.md` and `procedural.md` updated.
 - **Done when:** changing the leaf atlas colour touches one integer and the regenerated sheets.
 
-### N4. Budget baseline and scene goldens (F)
+### N4. Budget baseline and camera stops (F)
 
 - **Goal:** a visual target and a budget measured together.
 - **What:**
   - the preset table from the budget research;
   - per-pass tripwires in the measuring run;
   - calibration on a laptop RTX 3070 (115 W) (mid-range) and an AMD integrated GPU (RDNA, low-spec), both measured, which replaces the 5.0 ratio (N0b);
-  - three scene goldens at the walk's camera stops, compared by FLIP.
+  - the walk's camera stops as named poses, for the sheets and the measuring run (no scene goldens, the maintainer, 2026-12-19).
 - **Done when:** the results doc shows per-pass numbers at High 67%, the laptop's per-pass factors, and Low on the integrated GPU.
 
 ## Look

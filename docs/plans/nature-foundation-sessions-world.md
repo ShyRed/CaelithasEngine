@@ -13,7 +13,7 @@ The Tree Skeleton and colliders stay Gameplay Output with exact hashes. The skel
 - **Research first:** Palubicki et al. 2009's parameters and their ranges; Weber and Penn's rules we keep; Unreal's Procedural Vegetation Editor for parameter names ([visual-foundation-generators.md](../research/visual-foundation-generators.md#1-branching-from-algorithm-to-species)).
 - **Done when:** crowns thin inside (leaf density by crown depth, recorded); tall boles appear in an interior context; M3's start-up bars still hold.
 - **Tests:** the skeleton's golden hash on Windows and Linux; across 1,000 Seeds (`Slow`), the budget and the pipe rule hold, and no surviving limb sits below the shedding threshold.
-- **Goldens:** Contact Sheets; scene goldens if N4b has landed.
+- **Goldens:** Contact Sheets.
 - **Depends on:** N3a · **GPU:** – · **Effort:** 4 days. Merges before or after N5b, never together (`TreeRecipe.cs`).
 
 ### N7b. Species architecture and light context
@@ -31,7 +31,7 @@ The Tree Skeleton and colliders stay Gameplay Output with exact hashes. The skel
 - **Scope:** `Procedural/Scatter` (the context class), the sample's forest Recipe. Docs: `procedural-content.md`, `sample-game.md`.
 - **Done when:** the maintainer approves the Edge and Interior sheets and a walk capture; the forest walk's triangle and command counts (local GPU, `LocalGpu`) hold or are re-budgeted with a reason.
 - **Tests:** the CPU Scatter's golden hash; a property that context follows local density.
-- **Goldens:** scene goldens.
+- **Goldens:** none; sheets at the camera stops.
 - **Depends on:** N7b, N5d · **GPU:** C, plus one measuring run · **Effort:** 2 days.
 
 ## N8. Terrain look and far field
@@ -45,7 +45,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Research first:** Frostbite's and Far Cry 5's terrain colour at range; Horizon's distant vegetation ([visual-foundation-look.md](../research/visual-foundation-look.md)).
 - **Done when:** the Meadow stop's horizon reads as continuous meadow and forest; the Impostors' cost at range and the shell decision are recorded.
 - **Tests:** a property that macro colour is continuous across Surface Chunk edges.
-- **Goldens:** `terrain-*` and scene goldens.
+- **Goldens:** `terrain-*`.
 - **Approval:** Meadow sheet and a capture panning to the horizon.
 - **Depends on:** N6c, N4a · **GPU:** M · **Effort:** 4 days.
 
@@ -56,7 +56,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Research first:** Heitz and Neyret 2018, Mikkelsen's hex tiling, biplanar mapping; [forest-review-terrain.md](../research/forest-review-terrain.md) for the sink.
 - **Done when:** no visible tiling at the Meadow stop; the biplanar choice has numbers; no rock or shrub floats on any slope the Scatter allows.
 - **Tests:** a property over slopes that every footprint's lowest point is below ground; the CPU Scatter's golden hash.
-- **Goldens:** `terrain-*`, `materials-*` if touched, scene goldens.
+- **Goldens:** `terrain-*`, `materials-*` if touched.
 - **Depends on:** N4a; shares `terrain.slang` with N6c and N8a, one at a time · **GPU:** C, plus one measuring run · **Effort:** 3 days.
 
 ## N9. Shadows and forest light
@@ -103,7 +103,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Research first:** Schneider 2015 and 2017, Hillaire 2016 and the cost of each at 720p ([visual-foundation-look.md](../research/visual-foundation-look.md#clouds)).
 - **Done when:** the cost fits its share; the maintainer approves cumulus at the Meadow stop and a camera pan without ghosting.
 - **Tests:** a Gpu test of coverage against the Recipe; allocation-free.
-- **Goldens:** `sky-*`, `dawn-*`, scene goldens.
+- **Goldens:** `sky-*`, `dawn-*`.
 - **Depends on:** N2c, N4a · **GPU:** M · **Effort:** 4 days.
 
 ### N10b. Cloud shadows and the flat layer
@@ -116,7 +116,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 
 ## N11. The exit run
 
-- **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the three scene goldens approved, no visible shimmer) and the cost half (at most 2.3 ms p95 on the 5090; the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low's target met on the integrated GPU).
+- **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the camera stops' sheets approved, no visible shimmer) and the cost half (at most 2.3 ms p95 on the 5090; the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low's target met on the integrated GPU).
 - **Scope:** a new `nature-results-exit.md`; the roadmap's status and Carried over rows; `sample-game.md`.
 - **Done when:** the numbers are recorded as measured; any miss goes through the risk register's descope order with the maintainer.
 - **Depends on:** all · **GPU:** M on the 5090 and the integrated GPU, L on the laptop, with the HDR checklist · **Effort:** 2 to 3 days.

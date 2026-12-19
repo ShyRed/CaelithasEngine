@@ -63,7 +63,7 @@ The maintainer is the best check of the look: sparse grass, floating rocks, root
 | Interior | 30 m into the forest, looking along the slope |
 | Close | 1 m from a Level 0 Leaf Cluster and a trunk, at eye height |
 
-Until N4b fixes them as named poses in the measuring run, a session reaches them with the sample's warp, `--face` and settle arguments, and records the arguments it used.
+A run reaches a stop with `--stop meadow`, `edge`, `interior` or `close` and then `--settle` (`CameraStop`, N4b): the stop's place and sunrise+150m at once, with no warp or walk. Sheets and measurements name the stop, not hand-rolled arguments.
 
 **The approval artefact:**
 
@@ -73,7 +73,7 @@ Until N4b fixes them as named poses in the measuring run, a session reaches them
 - **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores. The session shows it, then sends it to the maintainer through the orchestrator (D4). Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date.
 - **Outcomes:** approve, approve with a follow-up (filed as a `follow-up` issue), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
 
-N4b's three scene goldens are approved the same way, from CI's `goldens` artefact, and later look slices update them in the same pull request as the art.
+There are no scene goldens of the stops (the maintainer, 2026-12-19): lavapipe draws slowly, so CI keeps only the renderer's per-feature goldens on fixture content, and the look is judged on these sheets from a real GPU. Whoever changes a shader checks it on their own GPU.
 
 ## Spikes first
 
