@@ -60,7 +60,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N8a | Macro colour and the far field | Content | 4 | N6c, N4a | M |
 | N8b | Ground texturing and slope-aware sinks | Content | 3 | N4a | C |
 | N9a | Caster Levels and the shadow cache. Built: opaque, still Caster Levels and cached cascades from 1 on, redrawn by dirty rects; `shadows` −65% / −78% at p50 / p95 on a laptop 3070 at 1280 × 720 ([results](nature-results-world.md#n9a-caster-levels-and-the-shadow-cache)) | Core | 4 | N4a, N7b | M |
-| N9b | Contact shadows. Built: a jittered march over this Frame's depth that TAA averages, for grass and rocks; 0.097 ms p50 on a laptop 3070 at the pinned walk, +0.15 ms on the GPU Frame ([results](nature-results-world.md#n9b-contact-shadows)) | Core | 3 | N2b, N4a | M |
+| N9b | Contact shadows. Built: a jittered march over this Frame's depth that TAA averages, for grass and rocks, 30 cm thick after the maintainer's review; 0.097 ms p50 on a laptop 3070 at the pinned walk, about +0.3 ms on the GPU Frame ([results](nature-results-world.md#n9b-contact-shadows)) | Core | 3 | N2b, N4a | M |
 | N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
