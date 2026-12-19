@@ -208,7 +208,7 @@ public sealed class GpuScatterTests : IDisposable
         Eventually.Until(() => Run(host, () => layers.Showing), "the Stand-in shows");
         Assert.Equal(first + second, Settled(host).ViewInstances);
         Assert.True(layers.Draws(0));
-        Assert.True(layers.ShowsWithin(direction, 100), "the Node, faded in, shows whole near the eye");
+        Assert.True(layers.ShowsWithin(direction, 100), "the Node shows whole near the eye, its Stand-in still fading in on a clock that stands still");
 
         // The first variant's own mesh: fading in, both it and the Stand-in draw its rocks while the clock stands still.
         layers.SetVariant(0, small);

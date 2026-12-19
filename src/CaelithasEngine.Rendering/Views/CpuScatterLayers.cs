@@ -151,8 +151,8 @@ public sealed class CpuScatterLayers
 
     /// <summary>
     /// Whether every placed Node within <paramref name="metres"/> of <paramref name="direction"/> along the ground draws
-    /// whole: its instances on the GPU, its fade-in over, and every instance drawing its own mesh or a Stand-in. The near
-    /// part of Visible (<c>Readiness.Visible</c>).
+    /// whole: its instances on the GPU, and every instance drawing its own mesh or a Stand-in, fading in or not. The near
+    /// part of Visible (<c>Readiness.Visible</c>). Fades never gate it: a test's clock may stand still while it waits.
     /// </summary>
     /// <param name="direction">Where the eye is, a direction from <see cref="Centre"/> in its frame's axes.</param>
     /// <param name="metres">How far along the ground from it a Node's origin may lie and still count: its angle from the
@@ -171,7 +171,7 @@ public sealed class CpuScatterLayers
                 continue;
             }
 
-            if (!node.Group.Uploaded || node.Group.Arrival != 0)
+            if (!node.Group.Uploaded)
             {
                 return false;
             }

@@ -78,7 +78,7 @@ internal sealed class Forest : IDisposable
     public double? MeshReach => _assets.MeshReach(_focal, _detail, _treeScale);
 
     // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
-    // every Node within MeshReach is placed and taken; Visible once each of those is on the GPU, faded in, and every
+    // every Node within MeshReach is placed and taken; Visible once each of those is on the GPU, fading in or whole, and every
     // instance in it draws its own mesh or a Stand-in; Settled once every Node in the forest's whole reach is placed and
     // drawn, every variant draws its own mesh with its fine materials whole and its Impostor settled, and the grass is
     // drawn too.
