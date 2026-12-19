@@ -132,6 +132,10 @@ public sealed unsafe class Mesh : IDisposable
     // Each Detail Level's run of each Submesh, level by level: (first index, index count), a count of 0 for a Submesh
     // a level lacks.
     private readonly (int First, int Count)[] _draws;
+
+    // The caster Level's run (MeshBundle.Caster), every Submesh of it at once as it draws depth only; a count of 0 for
+    // none. Only the sun's cached cascades draw it.
+    private readonly (int First, int Count) _caster;
     private MeshBuffer? _buffer;
     private bool _disposed;
 
@@ -224,6 +228,13 @@ public sealed unsafe class Mesh : IDisposable
             levelCount++;
         }
 
+        var caster = bundle.Caster;
+        if (caster is not null)
+        {
+            vertexCount += caster.Vertices.Length;
+            indexCount += caster.Indices.Length;
+        }
+
         var packed = new PackedVertex[vertexCount];
         var indices = new uint[indexCount];
         _levels = new MeshDetailLevel[levelCount];
@@ -276,6 +287,27 @@ public sealed unsafe class Mesh : IDisposable
 
             _levels[unique] = new MeshDetailLevel(firstIndex, levelIndices.Length, level.SwitchScreenHeight);
             firstIndex += levelIndices.Length;
+        }
+
+        // The caster Level after the levels, its runs apart: the Views never pick it.
+        if (caster is not null)
+        {
+            var baseVertex = (uint)firstVertex;
+            foreach (var v in caster.Vertices)
+            {
+                packed[firstVertex++] = new PackedVertex(
+                    new float3(v.Position.X, v.Position.Y, v.Position.Z), new float3(v.Normal.X, v.Normal.Y, v.Normal.Z),
+                    new float4(v.Tangent.X, v.Tangent.Y, v.Tangent.Z, v.Tangent.W), new float2(v.TexCoord0.X, v.TexCoord0.Y), v.Color);
+            }
+
+            var casterIndices = caster.Indices;
+            for (var i = 0; i < casterIndices.Length; i++)
+            {
+                indices[firstIndex + i] = casterIndices[i] + baseVertex;
+            }
+
+            _caster = (firstIndex, casterIndices.Length);
+            firstIndex += casterIndices.Length;
         }
 
         if (bundle.Impostor is { } request)
@@ -372,6 +404,11 @@ public sealed unsafe class Mesh : IDisposable
     internal (int First, int Count) Draw(int level, int submesh) => _draws[(level * _materials.Length) + submesh];
 
     internal Material[] MaterialSlots => _materials;
+
+    // Whether it has a caster Level (MeshBundle.Caster), and that level's run of indices, all its Submeshes.
+    internal bool HasCaster => _caster.Count != 0;
+
+    internal (int First, int Count) CasterDraw => _caster;
 
     /// <summary>
     /// Swaps every Submesh's material at once, from the next Frame: such as a Ladder's fine maps in place of its coarse

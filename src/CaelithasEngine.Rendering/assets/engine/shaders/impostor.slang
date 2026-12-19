@@ -93,11 +93,12 @@ CardOut placedCard(CardIn input, uint drawn, uint draw)
 
     // The camera in the mesh's axes, from the sphere's centre: the centre's offset from the camera turned back
     // through the group (its rows are a rotation times its scale) and the instance. An orthographic View, a shadow
-    // cascade, looks from far back along its +Z, so every card faces the light and sees the sun's frames.
+    // cascade, looks from far back along its +Z, the same way from every centre, so every card faces the light, sees the
+    // sun's frames and draws the same wherever it sits in the cascade's box, as a cached cascade needs.
     float3 centre = placed(instance, g, q, mesh.impostorSphere.xyz);
     float groupScale = g.row0.w;
-    float3 camera = view->depth.w != 0.0 ? view->view2.xyz * OrthographicEye : float3(0.0);
-    float3 inGroup = unturn(g, camera - centre) / (groupScale * groupScale);
+    float3 toCamera = view->depth.w != 0.0 ? view->view2.xyz * OrthographicEye : -centre;
+    float3 inGroup = unturn(g, toCamera) / (groupScale * groupScale);
     float3 eye = rotate(float4(-q.xyz, q.w), inGroup) / instance.scale;
     float distance = max(length(eye), 1e-6);
     float3 toEye = eye / distance;

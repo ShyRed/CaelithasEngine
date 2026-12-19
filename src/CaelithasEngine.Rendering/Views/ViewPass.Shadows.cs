@@ -4,17 +4,23 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// The sun's shadows (docs/design/rendering.md#lighting): SunShadows fits and snaps the cascades on the CPU, ShadowMaps
-// holds them on the GPU. Each cascade drawn this Frame is one more cull view after the Views: its constants, group
-// transforms and part of the work buffer follow theirs, and the cull pass culls it in the shadow mode right after the
-// Views' early phase, with the same commands and compaction. The shadows pass then draws each into its layer, depth
-// only: its instances' solid buckets with no fragment shader, its cut-outs with their coverage, its Impostors as
-// cards turned to the sun, and the terrain's Nodes the first View selected, in view or not, culled against the
-// cascade's box (TerrainDraw.PrepareShadows). Every View's receivers read the maps in set 1 of their pipelines.
+// The sun's shadows (docs/design/sun-shadows.md): SunShadows fits and snaps the cascades on the CPU, ShadowMaps holds
+// them on the GPU. Each cascade drawn this Frame is one more cull view after the Views: its constants, group transforms
+// and part of the work buffer follow theirs, and the cull pass culls it right after the Views' early phase, with the
+// same commands and compaction. The shadows pass then draws each into its layer, depth only: its instances' solid
+// buckets with no fragment shader, its cut-outs with their coverage, its Impostors as cards turned to the sun, and the
+// terrain's Nodes the first View selected, in view or not (TerrainDraw.PrepareShadows).
+//
+// Cascade 0 draws whole every Frame, in the shadow mode, swaying. Every other cascade is cached (SunShadows): still
+// casters (Impostors, caster Levels, last levels, the rest pose, terrain with its morph pinned) in a layer that wraps,
+// so a scroll moves no texel. It redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls
+// the casters over its dirty rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and
+// draws those casters once per wrap quadrant a piece lies in. Every View's receivers read the maps in set 1.
 internal sealed unsafe partial class ViewPass
 {
     // The casters' slope-scaled depth bias, in their largest depth slope per texel: away from the sun, as reversed-Z
@@ -23,12 +29,29 @@ internal sealed unsafe partial class ViewPass
     private const float CasterSlopeBias = -1.5f;
 
     private readonly SunShadows _sun = new();
-    // Cascades 0 and 1 sway their casters with the wind, as the Views do; the cached far ones keep the rest pose, and
-    // their receivers look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
-    internal const int SwayingCascades = 2;
+    // Cascade 0 sways its casters with the wind, as the Views do; the cached ones keep the rest pose, and their receivers
+    // look a swaying point up where it rests (shadows.slang's SwayingCascades, docs/design/foliage.md).
+    internal const int SwayingCascades = 1;
 
-    // The first cascade whose casters draw their ready Impostor instead of a mesh level: the far, cached ones.
+    // The first cascade whose casters draw their ready Impostor instead of a mesh level.
     private const int ImpostorCascade = 2;
+
+    // What each MeshInstance last cast into the cached cascades, by index: a stamp of its placement and mesh, and its
+    // bounding sphere in the cascades' frame (radius 0: nothing).
+    private long[] _instanceStamps = [];
+    private (double3 Centre, double Radius)[] _instanceSpheres = [];
+    private int _stampedInstances;
+
+    // Per mesh row, what it casts as (RowSignature) last Frame, and whether that changed this Frame.
+    private long[] _rowSignatures = [];
+    private bool[] _rowChanged = [];
+
+    // Per drawn cascade this Frame: its run of the extended slice table (cached ones), and its draws per wrap quadrant.
+    private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxCascades];
+    private readonly int[] _cascadePasses = new int[ShadowSettings.MaxCascades];
+
+    // Per frame slot, the passes each drawn cascade made, which ReadDrawStats multiplies its counts by.
+    private readonly int[] _slotPasses = new int[ShadowSettings.MaxCascades * Swapchain.FramesInFlight];
 
     private readonly int[] _cascadeOf = new int[ShadowSettings.MaxCascades];
     // Per vertex kind, solid then cut-out: kind * 2 + masked.
@@ -39,8 +62,11 @@ internal sealed unsafe partial class ViewPass
     private int _preparedCascades;
     private int _culledCascades;
 
-    // For tests: the cascades on the CPU and the maps on the GPU.
+    // For tests: the cascades on the CPU and the maps on the GPU, and settings that replace the Shadow Quality's, so the
+    // software renderer can draw cached cascades.
     internal SunShadows Sun => _sun;
+
+    internal ShadowSettings? ShadowOverride { get; set; }
 
     internal ShadowMaps ShadowMaps => _shadowMaps;
 
@@ -88,7 +114,7 @@ internal sealed unsafe partial class ViewPass
     private void PrepareShadows(int2 target, int groupCount)
     {
         _preparedCascades = 0;
-        var settings = ShadowSettings.Of(_content.Shadows, _gpu.Info.Kind == DeviceKind.Cpu);
+        var settings = ShadowOverride ?? ShadowSettings.Of(_content.Shadows, _gpu.Info.Kind == DeviceKind.Cpu);
         _shadowMaps.Update(settings.Size, settings.Cascades);
         var views = _content.Views;
         if (views.Count == 0)
@@ -106,7 +132,10 @@ internal sealed unsafe partial class ViewPass
         var light = _content.Light;
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
         var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
-        _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default), ContentStamp(camera.Frame));
+        _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default));
+        InvalidateCasters(camera.Frame);
+        _content.Terrain?.InvalidateShadows(_sun);
+        _sun.Finish();
 
         var drawn = _sun.Drawn;
         for (var k = 0; k < drawn.Length; k++)
@@ -124,26 +153,75 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
-    // What casts, as far as the far cascades care: a change redraws them on their next turn. Each MeshInstance's and
-    // group's placement in the cascades' frame (its position, its frame's turn, its own rotation and scale, so a
-    // moving Reference Frame counts), its mesh, groups arriving and leaving, meshes and Impostors becoming ready, and
-    // the terrain's casting Nodes all count. The GPU Scatter's groups cast nothing (cull.slang's shadow mode skips
-    // them), so they do not. What this misses, the refresh every SunShadows.RefreshFrames catches.
+    // What changed under the cached cascades since last Frame, each change made dirty where it cast before and where it
+    // casts now (SunShadows.Invalidate): a MeshInstance's placement, rotation, scale or mesh; a CPU Scatter group's
+    // placement, its upload, its arrival's shadow swap, its rows' change or its removal; a mesh row's residency, Impostor,
+    // caster Level, Stand-in target or arrival phase, through every MeshInstance and group drawing it. The GPU Scatter's
+    // groups cast nothing (cull.slang's shadow modes skip them). What this misses, SunShadows' rolling refresh catches.
     [HotPath]
-    private long ContentStamp(FrameId frame)
+    private void InvalidateCasters(FrameId frame)
     {
-        var stamp = (long)_meshes.Rows.Count;
+        // The mesh rows first: a row that casts differently dirties everything that draws it.
+        var rows = _meshes.Rows;
+        if (_rowSignatures.Length < rows.Count)
+        {
+            Array.Resize(ref _rowSignatures, Math.Max(rows.Count * 2, 16));
+            Array.Resize(ref _rowChanged, _rowSignatures.Length);
+        }
+
+        for (var r = 0; r < rows.Count; r++)
+        {
+            var signature = RowSignature(rows[r]);
+            _rowChanged[r] = signature != _rowSignatures[r];
+            _rowSignatures[r] = signature;
+        }
+
+        var departed = _content.DepartedShadows;
+        for (var d = 0; d < departed.Count; d++)
+        {
+            _sun.Invalidate(departed[d].Centre, departed[d].Radius);
+        }
+
+        departed.Clear();
+
         var meshes = _content.Meshes;
+        if (_instanceStamps.Length < meshes.Count)
+        {
+            Array.Resize(ref _instanceStamps, Math.Max(meshes.Count * 2, 16));
+            Array.Resize(ref _instanceSpheres, _instanceStamps.Length);
+        }
+
         for (var i = 0; i < meshes.Count; i++)
         {
             var instance = meshes[i];
             var position = instance.Position;
-            stamp = Mix(stamp, _content.ToCamera(position.Frame, frame), position.Offset);
-            var rotation = instance.Rotation;
-            stamp = Mix(stamp, new double3(rotation.X, rotation.Y, rotation.Z));
-            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(rotation.W) ^ (BitConverter.DoubleToInt64Bits(instance.Scale) * 31));
-            stamp = Mix(stamp, instance.Written.MeshRow);
+            var toFrame = _content.ToCamera(position.Frame, frame);
+            var row = instance.Written.MeshRow;
+            var stamp = Mix(Mix((long)row, toFrame, position.Offset), new double3(instance.Rotation.X, instance.Rotation.Y, instance.Rotation.Z));
+            stamp = Mix(stamp, BitConverter.DoubleToInt64Bits(instance.Rotation.W) ^ (BitConverter.DoubleToInt64Bits(instance.Scale) * 31));
+            var sphere = SphereOf(rows[row], toFrame.Apply(position.Offset), Math.Abs(instance.Scale));
+            if (i < _stampedInstances && stamp == _instanceStamps[i] && !_rowChanged[row])
+            {
+                continue;
+            }
+
+            if (i < _stampedInstances)
+            {
+                Invalidate(_instanceSpheres[i]);
+            }
+
+            Invalidate(sphere);
+            _instanceStamps[i] = stamp;
+            _instanceSpheres[i] = sphere;
         }
+
+        // MeshInstances gone from the end of the list.
+        for (var i = meshes.Count; i < _stampedInstances; i++)
+        {
+            Invalidate(_instanceSpheres[i]);
+        }
+
+        _stampedInstances = meshes.Count;
 
         var groups = _content.Groups;
         for (var g = 0; g < groups.Count; g++)
@@ -154,28 +232,78 @@ internal sealed unsafe partial class ViewPass
                 continue;
             }
 
+            // A group casts once uploaded, from its arrival's shadow swap on (cull.slang).
+            var casts = group.Uploaded && (group.Arrival == 0 || group.Arrival >= InstanceCull.ArrivalShadowSwap);
             var origin = group.Origin;
-            stamp = Mix(stamp, group.Uploaded ? group.Count : -1);
-            stamp = Mix(stamp, group.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 1 : 0);
-            stamp = Mix(stamp, _content.ToCamera(origin.Frame, frame), origin.Offset);
-        }
-
-        // By index: the rows are an interface, whose enumerator would allocate.
-        var rows = _meshes.Rows;
-        for (var r = 0; r < rows.Count; r++)
-        {
-            stamp = Mix(stamp, rows[r] switch
+            var toFrame = _content.ToCamera(origin.Frame, frame);
+            var stamp = Mix(Mix(casts ? group.Count : -1, toFrame, origin.Offset), group.RowCount);
+            var changedRow = false;
+            var meshRadius = 0.0;
+            foreach (var row in group.MeshRows)
             {
-                null => 0,
+                changedRow |= _rowChanged[row];
+                meshRadius = Math.Max(meshRadius, ReachOf(rows[row]));
+            }
 
-                // A variant slot casts its target, or in an arrival's first half the mesh it replaced (cull.slang).
-                { IsProxy: true } proxy => ((proxy.Target?.Row ?? -1) * 8L) + (proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5),
-                { } mesh => (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0),
-            });
+            if (stamp == group.ShadowStamp && !changedRow)
+            {
+                continue;
+            }
+
+            var bounds = group.BoundsCentre;
+            var sphere = casts
+                ? (toFrame.Apply(origin.Offset + new double3(bounds.X, bounds.Y, bounds.Z)), group.BoundsRadius + (meshRadius * group.MostScale))
+                : default;
+            Invalidate((group.ShadowCentre, group.ShadowRadius));
+            Invalidate(sphere);
+            group.ShadowStamp = stamp;
+            (group.ShadowCentre, group.ShadowRadius) = sphere;
+        }
+    }
+
+    [HotPath]
+    private void Invalidate((double3 Centre, double Radius) sphere)
+    {
+        if (sphere.Radius > 0)
+        {
+            _sun.Invalidate(sphere.Centre, sphere.Radius);
+        }
+    }
+
+    // A mesh row's bounding sphere at an origin and scale, in the cascades' frame; a proxy's is its target's.
+    private static (double3 Centre, double Radius) SphereOf(Mesh? row, double3 origin, double scale)
+    {
+        var reach = ReachOf(row);
+        return reach > 0 ? (origin, reach * scale) : default;
+    }
+
+    // How far a row's mesh reaches from its origin, at scale 1: its sphere's centre's distance plus its radius. A proxy
+    // reaches as far as the farthest of the meshes it may draw.
+    private static double ReachOf(Mesh? row)
+    {
+        if (row is null)
+        {
+            return 0;
         }
 
-        return Mix(stamp, _content.Terrain?.ShadowStamp ?? 0);
+        if (row.IsProxy)
+        {
+            return Math.Max(Math.Max(ReachOf(row.Target), ReachOf(row.Previous)), Math.Max(ReachOf(row.Own), ReachOf(row.StandIn)));
+        }
+
+        var sphere = row.Sphere;
+        return Math.Sqrt((sphere.X * sphere.X) + (sphere.Y * sphere.Y) + (sphere.Z * sphere.Z)) + sphere.W;
     }
+
+    // What a mesh row casts as in a cached cascade: a variant slot's target and which side of its arrival's shadow swap
+    // it is on (cull.slang), or a mesh's residency, ready Impostor and caster Level.
+    [HotPath]
+    private long RowSignature(Mesh? row) => row switch
+    {
+        null => 0,
+        { IsProxy: true } proxy => ((proxy.Target?.Row ?? -1) * 8L) + (proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5) + ((proxy.Previous?.Row ?? -1) * 65536L),
+        { } mesh => (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0) + (mesh.HasCaster ? 8 : 0),
+    };
 
     // A placement: the point and the turn of the frame's axes, as the cascades' frame sees them.
     private static long Mix(long stamp, in FrameTransform toFrame, double3 offset)
@@ -190,6 +318,40 @@ internal sealed unsafe partial class ViewPass
 
     private static long Mix(long stamp, long value) => (stamp * 1_000_003) ^ value;
 
+    // After the tables are built, in the cull pass: each drawn cached cascade's slices, the MeshInstances' and groups'
+    // whose bounds reach what it redraws, copied after the base table from `from`; returns the table's new end.
+    [HotPath]
+    private int PrepareCascadeSlices(int from)
+    {
+        var end = from;
+        var meshes = _content.Meshes;
+        var groups = _content.Groups;
+        for (var k = 0; k < _preparedCascades; k++)
+        {
+            var cascade = _cascadeOf[k];
+            if (!SunShadows.Cached(cascade))
+            {
+                _cascadeSlices[k] = new int2(0, _scatterSlice);
+                continue;
+            }
+
+            var first = end;
+            for (var slice = 0; slice < _scatterSlice; slice++)
+            {
+                var index = (int)_slices[slice].Group;
+                var (centre, radius) = index < meshes.Count ? _instanceSpheres[index] : (groups[index - meshes.Count].ShadowCentre, groups[index - meshes.Count].ShadowRadius);
+                if (radius > 0 && _sun.Touches(cascade, centre, radius))
+                {
+                    _slices[end++] = _slices[slice];
+                }
+            }
+
+            _cascadeSlices[k] = new int2(first, end);
+        }
+
+        return end;
+    }
+
     // The cull pass's part, after the Views' early cull: each cascade drawn this Frame culled in the shadow mode, every
     // group but the Scatter's. The pyramid's set stays bound from the early cull.
     [HotPath]
@@ -201,25 +363,43 @@ internal sealed unsafe partial class ViewPass
         }
 
         ref var table = ref _device.PInvoke;
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[(int)CullMode.Shadow]);
+        var bound = -1;
         for (var k = 0; k < _culledCascades; k++)
         {
-            var push = CascadePushFor(_rings[slot].Address, _works[slot].Address, _culledViews + k, _cascadeOf[k]);
+            var (first, end) = (_cascadeSlices[k].X, _cascadeSlices[k].Y);
+            if (end == first)
+            {
+                continue;
+            }
+
+            var mode = SunShadows.Cached(_cascadeOf[k]) ? (int)CullMode.Cached : (int)CullMode.Shadow;
+            if (mode != bound)
+            {
+                bound = mode;
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[mode]);
+            }
+
+            var push = CascadePushFor(_rings[slot].Address, _works[slot].Address, _culledViews + k, k, first, end);
             table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
-            table.vkCmdDispatch.Invoke(commands, Math.Min(_scatterSlice, SliceRow), (_scatterSlice + SliceRow - 1) / SliceRow, 1);
+            var slices = end - first;
+            table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);
         }
     }
 
-    // cull.slang's shadow mode for one cascade: its box, its casters' Detail Level, and whether Impostors cast in it.
-    // Only the nearest cascade may ask for a finer level than the last; cascades from the third on cast Impostors, as
-    // a far cascade's footprint holds tens of thousands of trees (M3 slice 23).
-    private CullPush CascadePushFor(ulong ring, ulong work, int cullView, int cascade)
+    // cull.slang's shadow or cached mode for the k-th cascade drawn: its box, its casters' Detail Level, whether
+    // Impostors cast in it, its slices and, cached, its dirty rects. Only the nearest cascade may ask for a finer level
+    // than the last; cascades from the third on cast Impostors, as a far cascade's footprint holds tens of thousands of
+    // trees (M3 slice 23).
+    private CullPush CascadePushFor(ulong ring, ulong work, int cullView, int k, int firstSlice, int endSlice)
     {
+        var cascade = _cascadeOf[k];
         var start = work + (ulong)(cullView * _workLayout.Stride);
         var settings = _sun.Settings;
-        var extent = (float)_sun[cascade].Extent(settings.Size);
+        ref readonly var c = ref _sun[cascade];
+        var extent = (float)c.Extent(settings.Size);
         var level = cascade == 0 ? settings.NearLevel : ShadowSettings.LastLevel;
         var impostors = cascade >= ImpostorCascade ? 1u << 8 : 0u;
+        var cached = SunShadows.Cached(cascade);
         return new CullPush
         {
             Instances = _pool.Address,
@@ -230,12 +410,52 @@ internal sealed unsafe partial class ViewPass
             Visible = start + (ulong)_workLayout.Visible,
             Faded = start + (ulong)_workLayout.Faded,
             View = ring + (ulong)(cullView * sizeof(ViewConstants)),
-            Visibility = _visibility.Address,
-            SliceCount = (uint)_scatterSlice,
-            FirstSlice = 0,
+            Visibility = cached ? ring + (ulong)_ringLayout.CasterRects + (ulong)(k * CascadeRects * sizeof(float4)) : _visibility.Address,
+            Area = cached ? new int2(_cascadeRectCount[k], 0) : default,
+            SliceCount = (uint)endSlice,
+            FirstSlice = (uint)firstSlice,
             Levels = (uint)level | impostors,
-            Planes = new float4(extent, extent, extent + (float)SunShadows.Toward, 0),
+            Planes = new float4(extent, extent + (float)c.Slack, extent + (float)SunShadows.Toward, 0),
         };
+    }
+
+    // The most rects a cached cascade's cull reads: its own, or one for its whole box.
+    internal const int CascadeRects = SunShadows.MaxRects;
+
+    // Per drawn cascade this Frame, how many rects WriteCascadeRects wrote.
+    private readonly int[] _cascadeRectCount = new int[ShadowSettings.MaxCascades];
+
+    // Each drawn cached cascade's dirty rects in its light axes, metres from its centre, as castCached reads them: the
+    // whole box when it redraws whole.
+    [HotPath]
+    private void WriteCascadeRects(byte* rects)
+    {
+        var size = _sun.Settings.Size;
+        for (var k = 0; k < _preparedCascades; k++)
+        {
+            var cascade = _cascadeOf[k];
+            _cascadeRectCount[k] = 0;
+            if (!SunShadows.Cached(cascade))
+            {
+                continue;
+            }
+
+            var target = new Span<float4>(rects + (k * CascadeRects * sizeof(float4)), CascadeRects);
+            if (_sun.Update(cascade).Full)
+            {
+                target[0] = _sun.MetreRect(cascade, _sun[cascade].Box(size));
+                _cascadeRectCount[k] = 1;
+                continue;
+            }
+
+            var dirty = _sun.Rects(cascade);
+            for (var r = 0; r < dirty.Length; r++)
+            {
+                target[r] = _sun.MetreRect(cascade, dirty[r]);
+            }
+
+            _cascadeRectCount[k] = dirty.Length;
+        }
     }
 
     // A cascade's constants in the ring: its light axes as rows, orthographic, and the first View's camera's offset
@@ -255,19 +475,23 @@ internal sealed unsafe partial class ViewPass
             Depth = _sun.DepthRow(cascade),
             Origin = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
 
-            // The near cascades sway with the Views; the far ones keep the rest pose, so the wind never redraws them, and
-            // their receivers undo their own sway.
+            // The nearest cascade sways with the Views; the cached ones keep the rest pose, so the wind never redraws
+            // them, and their receivers undo their own sway.
             Wind = cascade < SwayingCascades ? WindIn(camera.Frame) : default,
             WindTime = _windTime,
         };
     }
 
     // The shadows pass: each cascade culled this Frame drawn into its layer, then every layer back to the receivers.
+    // Cascade 0 and a cached cascade redrawn whole clear their layer and draw once; a cached cascade otherwise keeps its
+    // layer, clears its dirty rects' pieces and draws their casters once per wrap quadrant a piece lies in, scissored
+    // to that quadrant's pieces.
     [HotPath]
     private void RecordShadowsInto(in PassContext pass)
     {
         var commands = pass.Commands;
         var maps = _shadowMaps;
+        _sun.Recorded();
         if (_culledCascades == 0)
         {
             if (maps.Fresh)
@@ -281,30 +505,91 @@ internal sealed unsafe partial class ViewPass
         maps.ToDrawing(commands);
         ref var table = ref _device.PInvoke;
         var size = maps.Size;
+        Span<int4> pieces = stackalloc int4[(SunShadows.MaxRects + 1) * 4];
+        Span<int> quadrants = stackalloc int[pieces.Length];
+        var clears = stackalloc VkClearRect[pieces.Length];
         for (var k = 0; k < _culledCascades; k++)
         {
             var cullView = _culledViews + k;
+            var cascade = _cascadeOf[k];
+            var whole = !SunShadows.Cached(cascade) || _sun.Update(cascade).Full;
             var depth = new VkRenderingAttachmentInfo
             {
-                ImageView = maps.Layer(_cascadeOf[k]),
+                ImageView = maps.Layer(cascade),
                 ImageLayout = VkImageLayout.DepthAttachmentOptimal,
-                LoadOp = VkAttachmentLoadOp.Clear,
+                LoadOp = whole ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
                 StoreOp = VkAttachmentStoreOp.Store,
             };
             depth.ClearValue.DepthStencil.Depth = 0f;
             var rendering = new VkRenderingInfo { RenderArea = new VkRect2D { Extent = new VkExtent2D(size, size) }, LayerCount = 1, DepthAttachment = &depth };
             table.vkCmdBeginRendering.Invoke(commands, &rendering);
-            var viewport = new VkViewport { Width = size, Height = size, MinDepth = 0, MaxDepth = 1 };
-            var scissor = Scissor(default, new int2(size, size));
-            table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
-            table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
             table.vkCmdSetDepthBias.Invoke(commands, 0, 0, CasterSlopeBias);
-            if (_commandCount > 0)
+            var count = 0;
+            if (!whole)
             {
-                DrawCasters(commands, pass.Slot, cullView);
+                foreach (var rect in _sun.Rects(cascade))
+                {
+                    count += _sun.Pieces(cascade, rect, pieces[count..], quadrants[count..]);
+                }
+
+                for (var p = 0; p < count; p++)
+                {
+                    var piece = pieces[p];
+                    clears[p] = new VkClearRect { Rect = new VkRect2D { Offset = new VkOffset2D(piece.X, piece.Y), Extent = new VkExtent2D(piece.Z, piece.W) }, LayerCount = 1 };
+                }
+
+                var clear = new VkClearAttachment { AspectMask = VkImageAspectFlags.DepthBit };
+                clear.ClearValue.DepthStencil.Depth = 0f;
+                table.vkCmdClearAttachments.Invoke(commands, 1, &clear, count, clears);
             }
 
-            _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView), k);
+            var passes = 0;
+            ref readonly var c = ref _sun[cascade];
+            for (var quadrant = 0; quadrant < 4; quadrant++)
+            {
+                // Its scissor: the whole layer, or the bounds of the quadrant's pieces.
+                var (x0, y0, x1, y1) = whole ? (0, 0, size, size) : (int.MaxValue, int.MaxValue, int.MinValue, int.MinValue);
+                if (!whole)
+                {
+                    for (var p = 0; p < count; p++)
+                    {
+                        if (quadrants[p] == quadrant)
+                        {
+                            var piece = pieces[p];
+                            (x0, y0, x1, y1) = (Math.Min(x0, piece.X), Math.Min(y0, piece.Y), Math.Max(x1, piece.X + piece.Z), Math.Max(y1, piece.Y + piece.W));
+                        }
+                    }
+                }
+                else if (quadrant > 0)
+                {
+                    break;
+                }
+
+                if (x1 <= x0)
+                {
+                    continue;
+                }
+
+                // The box drawn where its columns and rows land in the layer: before the wrap from the offset on, past it
+                // a layer's side earlier. Cascade 0 and a whole redraw have offset 0.
+                var (ox, oy) = SunShadows.Cached(cascade) ? (c.OffsetX(size), c.OffsetY(size)) : (0, 0);
+                var viewport = new VkViewport
+                {
+                    X = ox - ((quadrant & 1) * size), Y = oy - ((quadrant >> 1) * size), Width = size, Height = size, MinDepth = 0, MaxDepth = 1,
+                };
+                var scissor = new VkRect2D { Offset = new VkOffset2D(x0, y0), Extent = new VkExtent2D(x1 - x0, y1 - y0) };
+                table.vkCmdSetViewport.Invoke(commands, 0, 1, &viewport);
+                table.vkCmdSetScissor.Invoke(commands, 0, 1, &scissor);
+                if (_commandCount > 0)
+                {
+                    DrawCasters(commands, pass.Slot, cullView);
+                }
+
+                _content.Terrain?.DrawShadow(commands, pass.Slot, ViewAddress(pass.Slot, cullView), k);
+                passes++;
+            }
+
+            _slotPasses[(pass.Slot * ShadowSettings.MaxCascades) + k] = passes;
             table.vkCmdEndRendering.Invoke(commands);
         }
 

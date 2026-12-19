@@ -36,7 +36,7 @@ internal sealed unsafe partial class ViewPass
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
     private VkPipelineLayout _cullLayout;
-    private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Shadow + 1];
+    private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Cached + 1];
     private VkShaderModule _compactModule;
     private VkPipelineLayout _compactLayout;
     private VkPipeline _compactPipeline;
@@ -52,6 +52,9 @@ internal sealed unsafe partial class ViewPass
     // the draw commands with no instances yet.
     private int[] _rowInstances = [];
     private int[] _rowCommand = [];
+
+    // Each row's caster Level command from its first, plus 1; 0 for none (MeshRow.Caster).
+    private uint[] _rowCaster = [];
     private MeshRow[] _meshRows = [];
     private CullSlice[] _slices = [];
     private DrawCommand[] _commandTemplate = [];
@@ -159,7 +162,16 @@ internal sealed unsafe partial class ViewPass
         var cullViews = views + _preparedCascades;
         _commandCount = commandCount;
         _sliceCount = sliceCount;
-        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, rows, sliceCount, commandCount);
+
+        // The cached cascades' slices follow the table: as many again each, at most.
+        var cached = Math.Max(0, _preparedCascades - 1);
+        if (_slices.Length < sliceCount + (cached * _scatterSlice))
+        {
+            Array.Resize(ref _slices, (sliceCount + (cached * _scatterSlice)) * 2);
+        }
+
+        var tableSlices = PrepareCascadeSlices(sliceCount);
+        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, rows, tableSlices, commandCount, _preparedCascades);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -170,7 +182,7 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
-        WriteRing(ring, pass.Slot, _targetSize, rows, sliceCount, commandCount);
+        WriteRing(ring, pass.Slot, _targetSize, rows, tableSlices, commandCount);
         _culledViews = views;
         _culledCascades = _preparedCascades;
         if (commandCount == 0)
@@ -454,7 +466,7 @@ internal sealed unsafe partial class ViewPass
 
             var submeshes = mesh.SubmeshCount;
             var impostorWord = ImpostorWord(mesh);
-            var needed = commands + (mesh.DetailLevels.Length * submeshes) + 2;
+            var needed = commands + (mesh.DetailLevels.Length * submeshes) + 3;
             if (_commandTemplate.Length < needed)
             {
                 Array.Resize(ref _commandTemplate, needed * 2);
@@ -507,6 +519,28 @@ internal sealed unsafe partial class ViewPass
                 };
                 visible += _rowInstances[r];
             }
+
+            // The caster Level: past the Impostor, one command for all of it, solid, drawn only by the cached cascades
+            // (cull.slang's castCached), which draw depth alone and both sides of every face.
+            _rowCaster[r] = 0;
+            if (mesh.HasCaster)
+            {
+                var (first, count) = mesh.CasterDraw;
+                var bucket = kind + ((int)MeshShading.Solid * 2);
+                _bucketCommands[bucket]++;
+                _bucketCommands[FadedBucket(bucket)]++;
+                _rowCaster[r] = (uint)(commands - _rowCommand[r] + 1);
+                var row = _materials.RowOf(materials[0]) is var known and >= 0 ? known : fallbackMaterial;
+                _commandInfo[commands] = new CommandInfo((uint)row, (uint)bucket);
+                _commandTemplate[commands++] = new DrawCommand
+                {
+                    IndexCount = (uint)count,
+                    FirstIndex = (uint)(firstIndex + first),
+                    VertexOffset = (int)placement.Start,
+                    FirstInstance = (uint)visible,
+                };
+                visible += _rowInstances[r];
+            }
         }
 
         if (commands > 0)
@@ -550,7 +584,7 @@ internal sealed unsafe partial class ViewPass
             {
                 Sphere = source.Sphere, SwitchHeight = heights, FirstCommand = (uint)first, Levels = (uint)levels.Length, Submeshes = (uint)source.SubmeshCount,
                 Impostor = impostor, ImpostorSphere = impostor == 0 ? default : source.Impostor!.Sphere, Wind = WindRow(source, strength, gusts),
-                Arrival = arrival, ArrivalPrevious = previous,
+                Arrival = arrival, ArrivalPrevious = previous, Caster = _rowCaster[drawn],
             };
         }
 
@@ -588,8 +622,9 @@ internal sealed unsafe partial class ViewPass
             var length = Math.Max(rows * 2, 16);
             _rowInstances = new int[length];
             _rowCommand = new int[length];
+            _rowCaster = new uint[length];
             _meshRows = new MeshRow[length];
-            _commandTemplate = new DrawCommand[Math.Max(length * InstanceCull.MaxLevels, _commandTemplate.Length)];
+            _commandTemplate = new DrawCommand[Math.Max(length * (InstanceCull.MaxLevels + 2), _commandTemplate.Length)];
             _commandInfo = new CommandInfo[_commandTemplate.Length];
         }
 
@@ -706,6 +741,7 @@ internal sealed unsafe partial class ViewPass
         _commandTemplate.AsSpan(0, commands + 1).CopyTo(new Span<DrawCommand>(ring.Mapped + layout.Commands, commands + 1));
         _commandInfo.AsSpan(0, commands).CopyTo(new Span<CommandInfo>(ring.Mapped + layout.Infos, commands));
         _bucketStarts.AsSpan().CopyTo(new Span<uint>(ring.Mapped + layout.BucketStarts, Buckets));
+        WriteCascadeRects(ring.Mapped + layout.CasterRects);
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)layout.Bytes), "vmaFlushAllocation");
     }
 
@@ -869,7 +905,9 @@ internal sealed unsafe partial class ViewPass
             }
             else
             {
-                cascades += counted;
+                // A cached cascade draws its casters once per wrap quadrant its dirty pieces lie in.
+                var passes = _slotPasses[(slot * ShadowSettings.MaxCascades) + v - stats.Views];
+                cascades += new DrawStats(counted.Commands * passes, counted.Instances, counted.Triangles * passes, counted.OutlineCommands, counted.OutlineTriangles);
             }
         }
 
@@ -1015,7 +1053,7 @@ internal sealed unsafe partial class ViewPass
     private readonly struct RingLayout
     {
         // views: the Views' and cascades' constants; cameras: the Views alone, which write motion.
-        public RingLayout(int views, int cameras, int groups, int terrains, int rows, int slices, int commands)
+        public RingLayout(int views, int cameras, int groups, int terrains, int rows, int slices, int commands, int cascades = 0)
         {
             Groups = Align16(views * (long)sizeof(ViewConstants));
             PreviousGroups = Groups + Align16(views * (long)groups * sizeof(GroupView));
@@ -1027,8 +1065,12 @@ internal sealed unsafe partial class ViewPass
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
             BucketStarts = Infos + Align16(commands * (long)sizeof(CommandInfo));
             Ambient = BucketStarts + Align16(Buckets * sizeof(uint));
-            Bytes = Ambient + Align16(views * (long)sizeof(AmbientLight));
+            CasterRects = Ambient + Align16(views * (long)sizeof(AmbientLight));
+            Bytes = CasterRects + Align16(cascades * (long)CascadeRects * sizeof(float4));
         }
+
+        // Each drawn cascade's dirty rects for the cached cull (WriteCascadeRects), CascadeRects each.
+        public long CasterRects { get; }
 
         // Each View's flat AmbientLight, when no Atmosphere writes one.
         public long Ambient { get; }
@@ -1201,6 +1243,9 @@ internal enum CullMode : uint
     // Not a phase of its own: the GPU Scatter's instances, culled in the foliage phase.
     Scatter = 3,
 
-    // Not a phase of its own: a sun cascade's casters, culled with the early phase into the cascade's cull view.
+    // Not a phase of its own: the nearest sun cascade's casters, culled with the early phase into the cascade's cull view.
     Shadow = 4,
+
+    // Not a phase of its own: a cached sun cascade's casters over its dirty rects, culled with the early phase.
+    Cached = 5,
 }

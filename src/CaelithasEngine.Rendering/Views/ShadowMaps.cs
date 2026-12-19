@@ -7,7 +7,8 @@ using CaelithasEngine.Rendering.Swapchains;
 namespace CaelithasEngine.Rendering.Views;
 
 // The sun's shadow maps on the GPU (engine/shaders/shadows.slang): one D32_SFLOAT array image, a layer per cascade,
-// kept across Frames so a cascade that is not redrawn keeps its map; a view per layer to draw into and one of the
+// kept across Frames so a cached cascade keeps its map and redraws only its dirty rects (SunShadows), sampled with
+// wrap as a cached layer is stored; a view per layer to draw into and one of the
 // whole array to sample with a GREATER_OR_EQUAL compare sampler; and one descriptor set per frame slot, set 1 of every
 // receiver's pipeline layout, which also names what the ambient reads (ambient.slang): the sky radiance image, this
 // Frame's GTAO and its depth, and the canopy map, as ReceiverImages gives them. The image waits in SHADER_READ_ONLY between Frames; the shadows pass turns it into a
@@ -45,8 +46,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
             MagFilter = VkFilter.Linear,
             MinFilter = VkFilter.Linear,
             MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            // A cached cascade's layer wraps (SunShadows); shadows.slang holds every tap inside its cascade's box first.
+            AddressModeU = VkSamplerAddressMode.Repeat,
+            AddressModeV = VkSamplerAddressMode.Repeat,
             AddressModeW = VkSamplerAddressMode.ClampToEdge,
             CompareEnable = true,
             CompareOp = VkCompareOp.GreaterOrEqual,

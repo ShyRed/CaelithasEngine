@@ -334,7 +334,10 @@ public sealed unsafe partial class Renderer : IDisposable
             return new DrawCounts(
                 views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
-                (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands);
+                (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands)
+            {
+                ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
+            };
         }
     }
 
@@ -1290,6 +1293,7 @@ public sealed unsafe partial class Renderer : IDisposable
             group.AddRow(row, count);
         }
 
+        group.Bound(records);
         _instances.Write(group, records);
         _content.Groups.Add(group);
         return group;
@@ -1305,6 +1309,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         group.Removed = true;
+        _content.Departed(group);
         _instances.Cancel(group);
         _instances.Free(group.Start, group.Count);
         _content.ReturnGroup(group);
