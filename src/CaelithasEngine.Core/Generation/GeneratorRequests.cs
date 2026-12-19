@@ -36,9 +36,9 @@ public readonly record struct LadderRequest(int Slot, int Generation);
 /// </para>
 /// <para>
 /// A <b>Ladder</b> (ADR 0031) asks for one Asset as a few Recipes, coarse to fine, such as a material at 64² and then
-/// 1024² (<see cref="RequestLadder"/>). Each rung is an ordinary request with its own key. Every coarse rung runs
-/// <see cref="GenerationLane"/>'s coarse offset above the lane's band, so ahead of every fine rung and every
-/// request of the band, then by priority; the finest runs in the band. A rung that integrates withdraws the coarser
+/// 1024² (<see cref="RequestLadder"/>). Each rung is an ordinary request with its own key. Every coarse rung, and the
+/// only rung of a one-rung Ladder, runs in <see cref="GenerationOptions.CoarseBand"/>, ahead of every fine rung and
+/// every request of the scheduler's band, then by priority; the finest runs in the band. A rung that integrates withdraws the coarser
 /// rungs still held, so the sink never takes a coarser rung after a finer one, and nothing coarse is cached once a
 /// finer rung exists.
 /// </para>
@@ -105,7 +105,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
     {
         _scheduler.ThrowIfDisposed();
         ThrowIfNotFinite(priority);
-        return RequestCore(recipe, priority, bandOffset: 0, out request);
+        return RequestCore(recipe, priority, (int)_scheduler.Lane.Band, out request);
     }
 
     /// <summary>
@@ -141,7 +141,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         {
             // Every rung but the finest runs ahead; a Ladder of one rung too, as that rung is also its coarsest.
             var coarse = i < rungs.Length - 1 || rungs.Length == 1;
-            if (RequestCore(rungs[i], priority, coarse ? GenerationLane.CoarseRung : 0, out var rung))
+            if (RequestCore(rungs[i], priority, coarse ? _scheduler.CoarseBand : (int)_scheduler.Lane.Band, out var rung))
             {
                 any = true;
                 ref var requester = ref _requesters[rung.Slot];
@@ -205,7 +205,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         return true;
     }
 
-    private bool RequestCore(in TRecipe recipe, float priority, int bandOffset, out GenerationRequest request)
+    private bool RequestCore(in TRecipe recipe, float priority, int band, out GenerationRequest request)
     {
         var key = Generator.Key(recipe);
         if (_requested.TryGetValue(key, out var job))
@@ -237,7 +237,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         }
         else
         {
-            job.Request = _scheduler.Lane.Enqueue(job, priority, bandOffset);
+            job.Request = _scheduler.Lane.Enqueue(job, priority, band);
         }
 
         return true;

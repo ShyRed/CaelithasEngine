@@ -175,9 +175,8 @@ public sealed class GenerationPool : IDisposable
 /// </remarks>
 public sealed class GenerationLane : IDisposable
 {
-    // How far above its lane's band a Ladder's coarse rung runs: half the room the bands left, so an Assets lane's coarse
-    // rungs run between Assets and Placement. On a Ground lane they run above Ground, still Ground work, which the
-    // threads kept for Ground may take.
+    // How far above its scheduler's band a Ladder's coarse rung runs by default (GenerationOptions.CoarseBand): half the
+    // room the bands left, so an Assets scheduler's coarse rungs run between Assets and Placement.
     internal const int CoarseRung = 50;
 
     private readonly GenerationPool _pool;
@@ -203,14 +202,25 @@ public sealed class GenerationLane : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
     /// <exception cref="ObjectDisposedException">The pool or the lane is disposed.</exception>
     [HotPath]
-    public StreamingRequest Enqueue(IStreamingWork work, float priority) => Enqueue(work, priority, 0);
+    public StreamingRequest Enqueue(IStreamingWork work, float priority) => Enqueue(work, priority, (int)Band);
 
-    // A request bandOffset above the lane's band, such as a Ladder's coarse rung (CoarseRung).
+    /// <summary>Queues <paramref name="work"/> in another band than the lane's, such as a forest's nearest Nodes in the
+    /// Ground band beside the Surface Chunks they stand on (docs/design/progressive-content.md). Its priority must then be
+    /// on that band's scale.</summary>
+    /// <param name="work">The work; the pool keeps it until the request ends.</param>
+    /// <param name="priority">Higher runs sooner within <paramref name="band"/>.</param>
+    /// <param name="band">The band it runs in; it still finishes into this lane.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
+    /// <exception cref="ObjectDisposedException">The pool or the lane is disposed.</exception>
     [HotPath]
-    internal StreamingRequest Enqueue(IStreamingWork work, float priority, int bandOffset)
+    public StreamingRequest Enqueue(IStreamingWork work, float priority, GenerationBand band) => Enqueue(work, priority, (int)band);
+
+    // A request in a band by its number, such as a Ladder's coarse rung (GenerationOptions.CoarseBand).
+    [HotPath]
+    internal StreamingRequest Enqueue(IStreamingWork work, float priority, int band)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _pool.Scheduler.Enqueue(work, _lane, (int)Band + bandOffset, priority);
+        return _pool.Scheduler.Enqueue(work, _lane, band, priority);
     }
 
     /// <summary>Raises or lowers a queued request's priority.</summary>
