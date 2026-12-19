@@ -30,9 +30,9 @@ internal sealed record Tripwire(string Name, bool Tail, double HighMs, string[] 
         _ => 0,
     };
 
-    // The groups and their shares of High's 2.3 ms. Grass (N6b) and clouds (N10a) hold shares too, which their slices
-    // add as rows once they draw: until then M3's grass is in the foliage's. Contact shadows' share is the RTX 5090's,
-    // provisional until that GPU measures it (#221).
+    // The groups and their shares of High's 2.3 ms. Grass (N6b) holds a share too, which its slice adds as a row once it
+    // draws: until then M3's grass is in the foliage's. Contact shadows' and clouds' shares are the RTX 5090's,
+    // provisional until that GPU measures them (#221).
     public static readonly Tripwire[] All =
     [
         new("GPU Frame", true, 2.3, [], []),
@@ -44,6 +44,7 @@ internal sealed record Tripwire(string Name, bool Tail, double HighMs, string[] 
         new("contact shadows", false, 0.05, [], [ViewPart.ContactShadows]),
         new("TAA", false, 0.20, ["upscaler inputs", "post clear", "taa", "taa sharpen", "scene copy"], []),
         new("sky", false, 0.12, ["atmosphere", "sky", "sky objects"], []),
+        new("clouds", false, 0.15, ["clouds"], []),
         new("post", false, 0.10, ["exposure", "glare", "bloom", "local exposure", "output"], []),
     ];
 

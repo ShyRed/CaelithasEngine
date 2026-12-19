@@ -41,7 +41,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | post | exposure, glare, bloom, local exposure, output | p50 | 0.10 ms |
 | grass blades (N6b) | held | p95 | 0.30 ms |
 | contact shadows (N9b) | held | p50 | 0.05 ms |
-| clouds (N10a) | held | p50 | 0.15 ms |
+| clouds (N10a) | `clouds` | p50 | 0.15 ms |
 
 - [A] Low, Medium and Ultra scale each share by their Frame tripwire against High's (1.0, 1.7 and 3.5 ms against 2.3). A first cut: each look slice that measures records its own group's number at every Quality, and refines its row.
 - [A] The tripwires hold only on the RTX 5090 at 1920 × 1080 output, where they were set; elsewhere `--measure` writes the numbers and flags nothing. The budget proper is the 3060 class's World share (11.5 ms at High), which the laptop measures directly ([nature-calibration.md](nature-calibration.md)).
