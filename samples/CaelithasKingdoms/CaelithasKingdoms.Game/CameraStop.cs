@@ -1,0 +1,32 @@
+namespace CaelithasKingdoms.Game;
+
+// The camera stops of the morning (docs/plans/nature-foundation-sessions.md, "Camera stops"): named poses the
+// approval sheets and measurements reach with --stop, so every session sees the same places at the same sun. Each
+// counts from the start's place and heading: face Azimuth (degrees clockwise from north; none keeps the start's
+// heading, towards the moonrise), then go Metres ahead along the ground, at MinutesAfterSunrise of the morning.
+internal readonly record struct CameraStop(string Name, double? Azimuth, double Metres)
+{
+    // The walk's sun angle, the one every approval sheet since N2a used.
+    public const int MinutesAfterSunrise = 150;
+
+    // Open ground with the forest's edge ahead: slice 23's start still.
+    public static readonly CameraStop Meadow = new("meadow", null, 0);
+
+    // Facing the forest's hill to the west-south-west from the start: slice 23's forest-edge still.
+    public static readonly CameraStop Edge = new("edge", 255, 0);
+
+    // Into the forest, looking along the slope.
+    public static readonly CameraStop Interior = new("interior", 255, 100);
+
+    // Close to Leaf Clusters and trunks, as N9c's and N5d's sheets reached it.
+    public static readonly CameraStop Close = new("close", 255, 120);
+
+    public static CameraStop Parse(string value) => value switch
+    {
+        "meadow" => Meadow,
+        "edge" => Edge,
+        "interior" => Interior,
+        "close" => Close,
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior or close, not '{value}'.", nameof(value)),
+    };
+}

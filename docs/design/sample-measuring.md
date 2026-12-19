@@ -12,10 +12,10 @@ Every output also carries `launchSeconds`, the wall time since the process start
 
 ## Several settings in one launch: segments
 
-Most of a measured run is start-up: launching, loading or generating Assets, streaming the terrain, warping to the morning and walking to the forest. A launch per setting repeats all of that, so one launch measures a list of **segments** instead:
+Most of a measured run is start-up: launching, loading or generating Assets and streaming the terrain. `--stop <name>` puts the player at a [camera stop](../plans/nature-foundation-sessions.md#visual-checkpoints-with-the-maintainer) at once (`CameraStop`), so no run warps or walks there. A launch per setting repeats all of that, so one launch measures a list of **segments** instead:
 
 ```text
---expect-focus Play --press Key/Enter --press Key/T --until sunrise+150m --press Key/T --face 255 --settle
+--expect-focus Play --press Key/Enter --stop edge --settle
 --hold Key/W --hold Key/ShiftLeft
 --measure-segment high:Quality=High --measure-segment medium:Quality=Medium
 --measure-repeat 2 --measure-warm-up 10
