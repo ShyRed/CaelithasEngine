@@ -33,7 +33,7 @@ What the nature foundation's world sessions built and measured, from N9a on: [N9
 - **The main thread pays 0.55 ms** for stamping every MeshInstance and CPU Scatter group each Frame (`InvalidateCasters`). The walk stays GPU-bound (7.3 ms against 2.8).
 - **Deferred:** the RTX 5090 and the AMD integrated GPU ([#230](https://github.com/ShyRed/CaelithasEngine/issues/230)). The desktop was off limits (maintainer, 2026-12-19), so the plan's 1.4 ms bar on the 5090 and #205's 45 ms p95 on the iGPU wait.
 
-**Approval:** before and after sheets at the four stops beside the Reference Set, with no visible caster mismatch at any stop, and an 18 s capture running from the Edge into the forest with wind, in `artifacts/approvals/n9a/`. The maintainer's verdict is quoted in the PR.
+**Approval:** before and after sheets at the four stops beside the Reference Set, from the engine's `--stop … --screenshot`, with no visible caster mismatch at any stop, in `artifacts/approvals/n9a/`. The maintainer's verdict is quoted in the PR. The Edge capture with wind waits for the capture slice that adds `--record` (maintainer, 2026-12-19).
 
 **Misses and follow-ups:**
 
