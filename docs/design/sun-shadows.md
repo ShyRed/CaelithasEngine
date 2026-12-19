@@ -74,7 +74,7 @@ Each View's constants carry every cascade as its receivers read it: rows from th
 
 ## Budgets and tests
 
-- GPU: estimated 0.8 ms at 1440p on a high-end GPU and 1.5 ms on a mid-range one; measured on an RTX 5090 in [m3-results-light.md](../plans/m3-results-light.md#20-sun-shadows).
+- GPU: estimated 0.8 ms at 1440p on a high-end GPU and 1.5 ms on a mid-range one; measured on an RTX 5090 in [m3-results-light.md](../plans/m3-results-light.md#20-sun-shadows); with the cache, 1.38 / 2.26 ms (p50 / p95) on a laptop RTX 3070 (115 W) on the forest walk ([nature-results-world.md](../plans/nature-results-world.md#n9a-caster-levels-and-the-shadow-cache)).
 - `SunShadowsTests`: CsCheck properties on the CPU mirror. They check that a fixed point moves by whole texels under sub-texel camera motion 6,400 km from the frame's origin, that texels are constant under rotation, that every slice corner is in its box, that the cascade pick is continuous across the band, and that a cascade not yet drawn holds no point. For the cache: a simulated cached layer, followed through walks, jumps, sun turns, invalidations and unrecorded Frames, holds every cell where its wrap puts it, at its latest version, and the receivers' taps address it; a sun turn redraws whole only past 0.05°, and the held depth only past its slack.
 - `InstanceCullTests`: the cached mode's choice per instance (`InstanceCull.CastCached`). `ViewTests`: a cached cascade that a walk scrolled and a moving cube dirtied matches the same cascade drawn whole, with no allocation on the way.
 - `ViewTests`: two camera poses less than a texel apart draw the same nearest map, bit for bit. The llvmpipe goldens show Minimal's shadows.

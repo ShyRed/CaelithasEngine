@@ -1,0 +1,42 @@
+# Nature foundation results: terrain, shadows, light and sky
+
+What the nature foundation's world sessions built and measured, from N9a on: [N9](nature-foundation-sessions-world.md#n9-shadows-and-forest-light) and the slices after it. The plan is [nature-foundation.md](nature-foundation.md); N9c's light calibration is in [nature-results-core-2.md](nature-results-core-2.md).
+
+## N9a. Caster Levels and the shadow cache
+
+**Built** ([sun-shadows.md](../design/sun-shadows.md), research [nature-shadow-cache.md](../research/nature-shadow-cache.md)):
+
+- **Caster Levels:** a tree's `MeshBundle.Caster` is Level 3's tubes and cards, the cards solid and shrunk until they cover Level 0's silhouette, in the bark slot with no wind. Opaque and still, it draws with no fragment shader. `TreeGenerator`'s Look Revision went to 2; skeleton hashes and the Contact Sheets' pictures are unchanged.
+- **The cache covers every cascade from 1 on, not cascade 1 alone.** The baseline traced the tail to the far cascades' whole redraws ([nature-results-baseline.md](nature-results-baseline.md)): any terrain Node change anywhere redrew cascades 2 and 3 whole. A cached cascade lives in a layer that wraps, so the snap scrolls it and no texel moves. It holds its depth origin along the light, and each Frame it redraws only its dirty rects: the strips that scroll in, the bounds of whatever changed, and a rolling band. The cull's cached mode (`castCached`) draws the casters over the rects, from the slices whose bounds reach them. A grid change redraws a cascade whole, at most one a Frame.
+- **Cascade 0 is unchanged:** it redraws every Frame, cut out and swaying.
+
+**Measured** on a laptop RTX 3070 (115 W), driver 617.14, on N5d's pinned walk: slice 23's walk from the Edge still (`--face 255`, W and Shift held). Photoreal, TAA, SDR, the timed window uncapped (`ImmediateKHR`). One 600-Frame warm-up, then one 3,000-Frame window per segment, `high` (Render Scale 67%) then `low` (50%), in one launch a side. Before is main at `1aec6b7` and after the frozen head `16fecfa`. The window measures **1280 × 720** on this 150%-scaled panel, not 1080p ([#228](https://github.com/ShyRed/CaelithasEngine/issues/228)), so these numbers compare with each other, not with N5d's. Each launch took about 5 min of wall time (306 s and 315 s). GPU clocks agree within 2% across the launches (1,530 against 1,560 MHz at High), at 114.5 W both. Times are ms, p50 / p95.
+
+| High | Before | After | Change |
+| --- | --- | --- | --- |
+| GPU Frame | 9.39 / 16.34 | 7.27 / 9.04 | −23% / −45% |
+| `shadows` | 3.93 / 10.37 | 1.38 / 2.26 | −65% / −78% |
+| Shadow triangles | 3.63M / 5.09M | 1.48M / 2.51M | −59% / −51% |
+| `cull` | 0.16 / 0.50 | 0.11 / 0.42 | |
+| `views` | 4.42 / 5.44 | 5.10 / 6.06 | +15% / +12% |
+| Main thread | 2.25 / 2.64 | 2.80 / 3.24 | +0.55 / +0.60 |
+
+| Low (#205) | Before | After | Change |
+| --- | --- | --- | --- |
+| GPU Frame | 3.72 / 3.96 | 3.61 / 3.80 | −3% / −4% |
+| `shadows` | 0.46 / 1.08 | 0.07 / 0.25 | −84% / −77% |
+| Shadow triangles | 0.88M / 1.06M | 0.16M / 0.46M | |
+
+- **The tail is gone at High:** `shadows`' p95 fell from 2.6 times its p50 to 1.6 times. A cached cascade redrew whole on 3.7% of the walk's Frames at High and 1.1% at Low: the walk's jumps of the held depth and sun turns, staggered one a Frame.
+- **Against the World share** (11.5 ms on the laptop, at 1080p): the GPU Frame's p95 went from 16.3 to 9.0 ms here, from 42% over to 21% under, at 1280 × 720. The share is a 1080p figure, so the exit run (N11) measures it again at 1080p ([#228](https://github.com/ShyRed/CaelithasEngine/issues/228)).
+- **`views` grew 0.7 ms at p50,** in the foliage draw and shading (0.3 ms each), passes N9a changes only by four clamps per shadow tap. Its triangles fell. The GPU Frame, which sums every pass, is the net number.
+- **The main thread pays 0.55 ms** for stamping every MeshInstance and CPU Scatter group each Frame (`InvalidateCasters`). The walk stays GPU-bound (7.3 ms against 2.8).
+- **Deferred:** the RTX 5090 and the AMD integrated GPU ([#230](https://github.com/ShyRed/CaelithasEngine/issues/230)). The desktop was off limits (maintainer, 2026-12-19), so the plan's 1.4 ms bar on the 5090 and #205's 45 ms p95 on the iGPU wait.
+
+**Approval:** before and after sheets at the four stops beside the Reference Set, with no visible caster mismatch at any stop, and an 18 s capture running from the Edge into the forest with wind, in `artifacts/approvals/n9a/`. The maintainer's verdict is quoted in the PR.
+
+**Misses and follow-ups:**
+
+- A camera turn dirties the out-of-view terrain Nodes' ground ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229)).
+- A single-leaf tree's Caster Level casts as dense as its uncut cards ([#231](https://github.com/ShyRed/CaelithasEngine/issues/231)).
+- Arrivals still swap halfway in the cascades rather than fading ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)).
