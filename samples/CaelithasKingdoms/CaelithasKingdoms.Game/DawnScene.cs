@@ -204,8 +204,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall, its round foot a
         // little in the ground so it stands on the slope rather than touching it at one point. It joins the renderer
-        // once its mesh has loaded (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows
-        // would stand 20 m tall and shade the meadow (#212).
+        // once its mesh is resident (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows, or
+        // any View shows until the mesh streams in, would stand 20 m tall and shade the meadow (#212).
         var up = _walker.Direction;
         var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
         var height = world.Ground.Sample(spot).Height - ModelSink;
@@ -552,11 +552,19 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
-    // The model joins the renderer the Frame its mesh has loaded; a mesh that failed to load leaves it out for good.
+    // The model joins the renderer once its mesh is resident on the GPU, wanted each Frame until then, as nothing draws
+    // it to stream it in; a Frame earlier the Views would draw the unit fallback cube at the model's scale. A mesh that
+    // failed to load leaves it out for good.
     private void AddModel()
     {
         if (_model is not null || !ModelMesh.IsReady)
         {
+            return;
+        }
+
+        if (!ModelMesh.Value.IsResident)
+        {
+            _game.Rendering.Streaming.Want(ModelMesh.Value);
             return;
         }
 
