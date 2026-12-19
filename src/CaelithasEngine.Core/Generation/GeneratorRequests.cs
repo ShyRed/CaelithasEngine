@@ -115,7 +115,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         }
         else
         {
-            job.Request = _scheduler.Threads.Enqueue(job, priority, bytes: 0);
+            job.Request = _scheduler.Lane.Enqueue(job, priority);
         }
 
         return true;
@@ -190,7 +190,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         job.Priority = priority;
         if (!_inline)
         {
-            _scheduler.Threads.SetPriority(job.Request, priority);
+            _scheduler.Lane.SetPriority(job.Request, priority);
         }
     }
 
@@ -204,7 +204,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         }
 
         // Queued or finished, it ends now; running, it ends at its next stage edge or ThrowIfCancelled.
-        _scheduler.Threads.Cancel(job.Request);
+        _scheduler.Lane.Cancel(job.Request);
         if (job.HasEnded)
         {
             Return(job);

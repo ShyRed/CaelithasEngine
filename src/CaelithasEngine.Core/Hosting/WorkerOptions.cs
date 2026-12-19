@@ -5,10 +5,13 @@ namespace CaelithasEngine.Core.Hosting;
 /// The owner threads (the Authority thread, the main thread) each keep one core and run jobs too. The remaining cores
 /// go to the <see cref="GameContext.Simulation"/> and <see cref="GameContext.Frame"/> workers, split evenly when one
 /// process runs both, with the odd core to <see cref="GameContext.Frame"/>. Each scheduler gets at least one worker.
+/// The <see cref="GameContext.Generation"/> pool runs on half those cores in play, rounded up, and on all of them in
+/// menus and while paused (<see cref="Generation.GenerationPool.Boosted"/>).
 /// </remarks>
 public sealed record WorkerOptions
 {
     private readonly int _processorCount = Environment.ProcessorCount;
+    private readonly int? _generationThreads;
 
     /// <summary>The cores to share out; the machine's count by default.</summary>
     public int ProcessorCount
@@ -26,6 +29,32 @@ public sealed record WorkerOptions
     /// because Windows starves below-normal threads under load.
     /// </summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>The <see cref="GameContext.Generation"/> pool's threads in play; null for half the cores the owner
+    /// threads leave, rounded up. In menus and while paused it runs on all those cores, or this many if more.</summary>
+    public int? GenerationThreads
+    {
+        get => _generationThreads;
+        init
+        {
+            if (value is { } threads)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(threads, nameof(GenerationThreads));
+            }
+
+            _generationThreads = value;
+        }
+    }
+
+    // The Generation pool's threads for these roles: in play, half the cores the owner threads leave, rounded up, as the
+    // Frame and Simulation workers' jobs come in bursts beside it; boosted, all of them.
+    internal (int Play, int Boosted) GenerationSplit(ProcessRoles roles)
+    {
+        var owners = ((roles & ProcessRoles.Authority) != 0 ? 1 : 0) + ((roles & ProcessRoles.Client) != 0 ? 1 : 0);
+        var workers = Math.Max(1, ProcessorCount - owners);
+        var play = GenerationThreads ?? ((workers + 1) / 2);
+        return (play, Math.Max(play, workers));
+    }
 
     // The workers each scheduler gets for these roles: (Simulation, Frame), zero for a role the process lacks.
     internal (int Simulation, int Frame) Split(ProcessRoles roles)

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Brutal.Concurrency.Jobs;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -25,7 +26,8 @@ public sealed class GameContext
         AppSettings settings,
         ProcessRoles roles,
         JobScheduler? simulation,
-        JobScheduler? frame)
+        JobScheduler? frame,
+        GenerationPool generation)
     {
         Args = args;
         Time = time;
@@ -34,6 +36,7 @@ public sealed class GameContext
         Roles = roles;
         _simulation = simulation;
         _frame = frame;
+        Generation = generation;
         ScriptedRun = new ScriptedRun(this, logging.CreateLogger("CaelithasEngine.ScriptedRun"));
     }
 
@@ -79,6 +82,12 @@ public sealed class GameContext
     /// <exception cref="InvalidOperationException">The app hosts no Authority.</exception>
     public JobScheduler Simulation => _simulation ?? throw new InvalidOperationException(
         "The app hosts no Authority, so it has no Simulation scheduler. Call builder.UseAuthority() or builder.UseServerDefaults().");
+
+    /// <summary>The Generation pool: the threads every Generator, Surface Chunk and Scatter Node runs on, with one
+    /// priority order, sized by the core split (<see cref="WorkerOptions"/>). Its threads start with the first request.</summary>
+    /// <remarks>The Authority holds it while catch-up Ticks are pending. The client sets
+    /// <see cref="GenerationPool.Boosted"/> in menus and while paused.</remarks>
+    public GenerationPool Generation { get; }
 
     /// <summary>The client's worker scheduler, for Frame jobs. Owned by the main thread.</summary>
     /// <exception cref="InvalidOperationException">The app runs no client.</exception>

@@ -1,0 +1,213 @@
+using System.Diagnostics.CodeAnalysis;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+
+namespace CaelithasEngine.Core.Generation;
+
+/// <summary>The first key of the Generation pool's order: every request of a higher band runs before any of a lower one,
+/// whatever their priorities.</summary>
+/// <remarks>
+/// The values leave room between them for bands added later, such as a Ladder's coarse rungs ahead of its fine ones
+/// (docs/design/progressive-content.md). A priority compares only with others in its band, so each band's front end
+/// keeps the priority that suits it: the negated distance for Surface Chunks, the projected size for Generators.
+/// </remarks>
+[SuppressMessage("Design", "CA1008:Enums should have zero value", Justification = "Bands are spaced on purpose; there is no neutral one.")]
+public enum GenerationBand
+{
+    /// <summary>Visual Output that waits on nothing but its Recipe: meshes, materials, Impostor inputs.</summary>
+    Assets = 100,
+
+    /// <summary>Placements and other Gameplay Output that content stands on, such as a Scatter Node's points.</summary>
+    Placement = 200,
+
+    /// <summary>The ground itself: Surface Chunks, which everything placed stands on.</summary>
+    Ground = 300,
+}
+
+/// <summary>How a <see cref="GenerationPool"/> runs.</summary>
+public sealed record GenerationPoolOptions
+{
+    /// <summary>Threads that run requests in play; above zero.</summary>
+    public int Threads { get; init; } = 2;
+
+    /// <summary>Threads that run requests while <see cref="GenerationPool.Boosted"/>, in menus and while paused; at least
+    /// <see cref="Threads"/>. Null for as many as <see cref="Threads"/>.</summary>
+    public int? BoostedThreads { get; init; }
+
+    /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
+    public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+}
+
+/// <summary>
+/// The Generation pool: one set of below-normal threads for every kind of generated content, Generators, Surface Chunks
+/// and Scatter Nodes alike, with one priority order, so they never compete for cores as separate pools would.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each front end takes a <see cref="GenerationLane"/>: its requests run by band (<see cref="GenerationBand"/>), then by
+/// priority, highest first, across every lane, and each lane gets back only its own finished requests. The host makes
+/// one, <c>game.Generation</c>, sized by its core split (<see cref="Hosting.WorkerOptions"/>); its threads start with the
+/// first request. <see cref="GenerationScheduler"/> and <c>SurfaceChunkScheduler</c> make their own when given none.
+/// </para>
+/// <para>
+/// <b>Throttle:</b> while the Authority has catch-up Ticks pending it holds the pool: no thread starts a new request, and
+/// one running pauses at its next stage edge, between reading the Asset Cache and generating. Nothing running is
+/// cancelled, so no work is wasted. <b>Idle boost:</b> in menus and while the client is paused, the owner sets
+/// <see cref="Boosted"/> and <see cref="GenerationPoolOptions.BoostedThreads"/> run instead of
+/// <see cref="GenerationPoolOptions.Threads"/>.
+/// </para>
+/// <para>
+/// Threads: <see cref="Boosted"/> belongs to the client's main thread, holding to the Authority thread; both are safe
+/// from any thread and allocate nothing.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// var chunks = game.Generation.AddLane(GenerationBand.Ground);
+/// var request = chunks.Enqueue(build, priority: (float)-distance); // nearer first, ahead of every Assets request
+/// game.Generation.Boosted = game.Ui.Current is not null;           // a menu or the pause Screen shows
+/// </code>
+/// </example>
+public sealed class GenerationPool : IDisposable
+{
+    private readonly StreamingScheduler _scheduler;
+    private readonly int _threads;
+    private readonly int _boostedThreads;
+    private bool _boosted;
+    private bool _disposed;
+
+    /// <summary>Makes the pool; its threads start with the first request.</summary>
+    /// <param name="options">Threads in play and boosted, and their priority; the defaults when null.</param>
+    /// <exception cref="ArgumentOutOfRangeException">No threads, or fewer boosted threads than threads in play.</exception>
+    public GenerationPool(GenerationPoolOptions? options = null)
+    {
+        options ??= new GenerationPoolOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
+        var boosted = options.BoostedThreads ?? options.Threads;
+        ArgumentOutOfRangeException.ThrowIfLessThan(boosted, options.Threads, nameof(options.BoostedThreads));
+        _threads = options.Threads;
+        _boostedThreads = boosted;
+        _scheduler = new StreamingScheduler(new StreamingOptions
+        {
+            Threads = boosted,
+            Priority = options.Priority,
+            ThreadName = "Generation",
+            StartsOnFirstRequest = true,
+        })
+        {
+            Active = options.Threads,
+        };
+    }
+
+    /// <summary>Threads that run requests in play.</summary>
+    public int Threads => _threads;
+
+    /// <summary>Threads that run requests while <see cref="Boosted"/>: every thread the pool made.</summary>
+    public int BoostedThreads => _boostedThreads;
+
+    /// <summary>Whether the pool runs <see cref="BoostedThreads"/> rather than <see cref="Threads"/>: set it in menus and
+    /// while the client is paused. A thread past the limit when it is cleared finishes its request first.</summary>
+    public bool Boosted
+    {
+        get => Volatile.Read(ref _boosted);
+        set
+        {
+            if (Volatile.Read(ref _boosted) != value)
+            {
+                Volatile.Write(ref _boosted, value);
+                _scheduler.Active = value ? _boostedThreads : _threads;
+            }
+        }
+    }
+
+    /// <summary>Whether the pool is held: no new request starts, as while the Authority catches up.</summary>
+    public bool IsHeld => _scheduler.Held;
+
+    /// <summary>What the pool holds now, over every lane: queued, running, and finished but not yet taken.</summary>
+    public StreamingStats Stats => _scheduler.Stats;
+
+    internal StreamingScheduler Scheduler => _scheduler;
+
+    /// <summary>A lane for one front end, whose requests run in <paramref name="band"/>.</summary>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    public GenerationLane AddLane(GenerationBand band)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new GenerationLane(this, _scheduler.AddLane(), band);
+    }
+
+    /// <summary>Holds or releases the pool: while held, no thread starts a request, and one running pauses at its next
+    /// stage edge.</summary>
+    [HotPath]
+    internal void Hold(bool held) => _scheduler.Held = held;
+
+    /// <summary>Runs what is still queued, then stops the threads. Cancel the requests first: every front end does when
+    /// disposed.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _scheduler.Dispose();
+    }
+}
+
+/// <summary>One front end's requests on a <see cref="GenerationPool"/>, and the finished ones it alone takes back.</summary>
+/// <remarks>
+/// Its requests run in its <see cref="Band"/>, by priority (higher sooner), among every lane's. Work runs as
+/// <see cref="IStreamingWork"/> does on a <see cref="StreamingScheduler"/>: read, then decode, on one Generation thread,
+/// and a cancelled request stops at the next stage edge. All members belong to one owner thread, which takes finished
+/// requests with <see cref="TryTakeFinished"/> and ends each with <see cref="Release"/>. Allocates nothing while the
+/// pool's requests in flight fit its capacity.
+/// </remarks>
+public sealed class GenerationLane
+{
+    private readonly GenerationPool _pool;
+    private readonly int _lane;
+
+    internal GenerationLane(GenerationPool pool, int lane, GenerationBand band)
+    {
+        _pool = pool;
+        _lane = lane;
+        Band = band;
+    }
+
+    /// <summary>The band this lane's requests run in.</summary>
+    public GenerationBand Band { get; }
+
+    /// <summary>The pool the lane runs on.</summary>
+    public GenerationPool Pool => _pool;
+
+    /// <summary>Queues <paramref name="work"/> in the lane's band.</summary>
+    /// <param name="work">The work; the pool keeps it until the request ends.</param>
+    /// <param name="priority">Higher runs sooner within the band.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    [HotPath]
+    public StreamingRequest Enqueue(IStreamingWork work, float priority) => _pool.Scheduler.Enqueue(work, _lane, (int)Band, priority);
+
+    /// <summary>Raises or lowers a queued request's priority.</summary>
+    /// <returns>False when a thread already picked it, or it ended.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
+    [HotPath]
+    public bool SetPriority(StreamingRequest request, float priority) => _pool.Scheduler.SetPriority(request, band: null, priority);
+
+    /// <summary>Cancels a request, so it never finishes; its work's <see cref="IStreamingWork.Cancelled"/> runs once,
+    /// now when it is not running, or on its thread at the next stage edge.</summary>
+    /// <returns>False when it already ended.</returns>
+    [HotPath]
+    public bool Cancel(StreamingRequest request) => _pool.Scheduler.Cancel(request);
+
+    /// <summary>Takes one of this lane's finished requests, in the order they finished.</summary>
+    [HotPath]
+    public bool TryTakeFinished(out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work) =>
+        _pool.Scheduler.TakeFinished(_lane, out request, out work);
+
+    /// <summary>Ends a request taken with <see cref="TryTakeFinished"/>.</summary>
+    /// <exception cref="InvalidOperationException">The request was not taken, or already ended.</exception>
+    [HotPath]
+    public void Release(StreamingRequest request) => _pool.Scheduler.Release(request);
+}

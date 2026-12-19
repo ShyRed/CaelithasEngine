@@ -41,8 +41,12 @@ public sealed record StreamingOptions
     /// <summary>The threads' priority: below normal in a game, normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 
-    // The threads' name, numbered: the Generation Scheduler runs on its own StreamingScheduler.
+    // The threads' name, numbered: the Generation pool runs on its own StreamingScheduler.
     internal string ThreadName { get; init; } = "Streaming";
+
+    // Whether the threads start with the first request rather than at once: the host's Generation pool exists in every
+    // app, and only one that generates content needs its threads.
+    internal bool StartsOnFirstRequest { get; init; }
 }
 
 /// <summary>What a <see cref="StreamingScheduler"/> holds now, for a Debug View and tests.</summary>
@@ -62,6 +66,10 @@ public readonly record struct StreamingStats
 
     /// <summary>The best queued request waits because its bytes do not fit in the budget.</summary>
     public bool IsThrottled { get; init; }
+
+    /// <summary>The threads start no new request and pause at their next stage edge: a Generation pool held while the
+    /// Authority catches up.</summary>
+    public bool IsHeld { get; init; }
 }
 
 /// <summary>The Streaming scheduler: engine-owned threads that read and decode requests, best priority first.</summary>
@@ -98,6 +106,7 @@ public readonly record struct StreamingStats
 public sealed class StreamingScheduler : IDisposable
 {
     private const int InitialCapacity = 64;
+    private const int None = -1;
 
     private readonly object _lock = new();
     private readonly Thread[] _threads;
@@ -105,15 +114,18 @@ public sealed class StreamingScheduler : IDisposable
     private Slot[] _slots = new Slot[InitialCapacity];
     private int[] _heap = new int[InitialCapacity];
     private int[] _free = new int[InitialCapacity];
-    private int[] _finished = new int[InitialCapacity];
+    private Lane[] _lanes = [new Lane { Head = None, Tail = None }];
+    private int _laneCount = 1;
     private int _heapCount;
     private int _freeCount;
-    private int _finishedHead;
     private int _finishedCount;
     private int _running;
     private int _taken;
+    private int _active;
     private long _sequence;
     private long _bytesInFlight;
+    private bool _held;
+    private bool _started;
     private bool _stopping;
 
     /// <summary>Starts the Streaming threads.</summary>
@@ -126,10 +138,15 @@ public sealed class StreamingScheduler : IDisposable
         _budget = options.BudgetBytes;
         AddFreeSlots(0, InitialCapacity);
         _threads = new Thread[options.Threads];
+        _active = options.Threads;
         for (var i = 0; i < _threads.Length; i++)
         {
             _threads[i] = new Thread(Work) { IsBackground = true, Name = $"{options.ThreadName} {i}", Priority = options.Priority };
-            _threads[i].Start();
+        }
+
+        if (!options.StartsOnFirstRequest)
+        {
+            StartThreads();
         }
     }
 
@@ -140,7 +157,59 @@ public sealed class StreamingScheduler : IDisposable
         Running,
         Finished,
         Taken,
-        CancelledFinished,
+    }
+
+    /// <summary>The threads made, started or not.</summary>
+    internal int Threads => _threads.Length;
+
+    /// <summary>Whether the threads start no new request and pause at their next stage edge, until released.</summary>
+    internal bool Held
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _held;
+            }
+        }
+
+        set
+        {
+            lock (_lock)
+            {
+                if (_held != value)
+                {
+                    _held = value;
+                    Monitor.PulseAll(_lock);
+                }
+            }
+        }
+    }
+
+    /// <summary>How many threads may run requests at once, 1 to <see cref="Threads"/>; the rest wait. A thread above the
+    /// limit finishes its request first.</summary>
+    internal int Active
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _active;
+            }
+        }
+
+        set
+        {
+            var active = Math.Clamp(value, 1, _threads.Length);
+            lock (_lock)
+            {
+                if (_active != active)
+                {
+                    _active = active;
+                    Monitor.PulseAll(_lock);
+                }
+            }
+        }
     }
 
     /// <summary>What the scheduler holds now.</summary>
@@ -154,9 +223,10 @@ public sealed class StreamingScheduler : IDisposable
                 {
                     Queued = _heapCount,
                     Running = _running,
-                    Finished = _finishedCount + _taken - CountCancelledFinished(),
+                    Finished = _finishedCount + _taken,
                     BytesInFlight = _bytesInFlight,
                     IsThrottled = _heapCount > 0 && !Fits(_heap[0]),
+                    IsHeld = _held,
                 };
             }
         }
@@ -174,7 +244,7 @@ public sealed class StreamingScheduler : IDisposable
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ThrowIfNotFinite(priority);
-        return Add(work, null, priority, bytes, position: 0);
+        return Add(work, null, lane: 0, band: 0, priority, bytes, position: 0);
     }
 
     /// <summary>Queues <paramref name="work"/> that reads from a Pack: at equal priority, lower positions run first.</summary>
@@ -192,7 +262,30 @@ public sealed class StreamingScheduler : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ArgumentOutOfRangeException.ThrowIfNegative(position);
         ThrowIfNotFinite(priority);
-        return Add(work, null, priority, bytes, position);
+        return Add(work, null, lane: 0, band: 0, priority, bytes, position);
+    }
+
+    // Generation work for a lane: its own finished list, and its band ahead of its priority.
+    internal StreamingRequest Enqueue(IStreamingWork work, int lane, int band, float priority)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        ThrowIfNotFinite(priority);
+        return Add(work, null, lane, band, priority, bytes: 0, position: 0);
+    }
+
+    // A new lane: requests queued on it finish into its own list, which only TryTakeFinished(lane) reads.
+    internal int AddLane()
+    {
+        lock (_lock)
+        {
+            if (_laneCount == _lanes.Length)
+            {
+                Array.Resize(ref _lanes, _lanes.Length * 2);
+            }
+
+            _lanes[_laneCount] = new Lane { Head = None, Tail = None };
+            return _laneCount++;
+        }
     }
 
     /// <summary>Raises or lowers a queued request's priority.</summary>
@@ -200,6 +293,13 @@ public sealed class StreamingScheduler : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
     [HotPath]
     public bool SetPriority(StreamingRequest request, float priority)
+    {
+        ThrowIfNotFinite(priority);
+        return SetPriority(request, band: null, priority);
+    }
+
+    // Moves a queued request to a new priority, and to a new band when one is given.
+    internal bool SetPriority(StreamingRequest request, int? band, float priority)
     {
         ThrowIfNotFinite(priority);
         lock (_lock)
@@ -210,7 +310,9 @@ public sealed class StreamingScheduler : IDisposable
             }
 
             ref var slot = ref _slots[request.Slot];
-            var raised = priority > slot.Priority;
+            var newBand = band ?? slot.Band;
+            var raised = newBand > slot.Band || (newBand == slot.Band && priority > slot.Priority);
+            slot.Band = newBand;
             slot.Priority = priority;
             if (raised)
             {
@@ -259,12 +361,10 @@ public sealed class StreamingScheduler : IDisposable
                     Monitor.PulseAll(_lock); // the new head may fit the budget
                     break;
                 case State.Finished:
-                    // Still in the finished ring: TryTakeFinished frees the slot when it comes to it.
                     cancelled = slot.Work;
                     _bytesInFlight -= slot.Bytes;
-                    slot.State = State.CancelledFinished;
-                    slot.Work = null;
-                    slot.Generation++;
+                    Unlink(request.Slot);
+                    FreeSlot(request.Slot);
                     Monitor.PulseAll(_lock);
                     break;
                 default:
@@ -283,22 +383,20 @@ public sealed class StreamingScheduler : IDisposable
 
     /// <summary>Takes a decoded request, ready to upload. Its bytes count until <see cref="Release"/>.</summary>
     [HotPath]
-    public bool TryTakeFinished(out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work)
+    public bool TryTakeFinished(out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work) =>
+        TakeFinished(0, out request, out work);
+
+    // Takes the first request that finished on a lane, in the order they finished: TryTakeFinished for one lane.
+    [HotPath]
+    internal bool TakeFinished(int lane, out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work)
     {
         lock (_lock)
         {
-            while (_finishedCount > 0)
+            var index = _lanes[lane].Head;
+            if (index != None)
             {
-                var index = _finished[_finishedHead];
-                _finishedHead = (_finishedHead + 1) % _finished.Length;
-                _finishedCount--;
+                Unlink(index);
                 ref var slot = ref _slots[index];
-                if (slot.State == State.CancelledFinished)
-                {
-                    FreeSlot(index);
-                    continue;
-                }
-
                 slot.State = State.Taken;
                 _taken++;
                 request = new StreamingRequest(index, slot.Generation);
@@ -346,14 +444,17 @@ public sealed class StreamingScheduler : IDisposable
             Monitor.PulseAll(_lock);
         }
 
-        foreach (var thread in _threads)
+        if (_started)
         {
-            thread.Join();
+            foreach (var thread in _threads)
+            {
+                thread.Join();
+            }
         }
     }
 
     // File work for AssetLibrary: ahead of every priority, first in first out, and it ends on its thread.
-    internal void Enqueue(Action work) => Add(null, work, float.PositiveInfinity, 0, position: 0);
+    internal void Enqueue(Action work) => Add(null, work, lane: 0, band: int.MaxValue, float.PositiveInfinity, 0, position: 0);
 
     private static void ThrowIfNotFinite(float priority)
     {
@@ -364,11 +465,16 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    private StreamingRequest Add(IStreamingWork? work, Action? action, float priority, long bytes, long position)
+    private StreamingRequest Add(IStreamingWork? work, Action? action, int lane, int band, float priority, long bytes, long position)
     {
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
+            if (!_started)
+            {
+                StartThreads();
+            }
+
             if (_freeCount == 0)
             {
                 Grow();
@@ -378,6 +484,8 @@ public sealed class StreamingScheduler : IDisposable
             ref var slot = ref _slots[index];
             slot.Work = work;
             slot.Action = action;
+            slot.Lane = lane;
+            slot.Band = band;
             slot.Priority = priority;
             slot.Bytes = bytes;
             slot.Position = position;
@@ -401,7 +509,7 @@ public sealed class StreamingScheduler : IDisposable
             Action? action;
             lock (_lock)
             {
-                while (_heapCount == 0 || (!_stopping && !Fits(_heap[0])))
+                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]))))
                 {
                     if (_heapCount == 0 && _stopping)
                     {
@@ -434,6 +542,7 @@ public sealed class StreamingScheduler : IDisposable
                 {
                     _running--;
                     FreeSlot(index);
+                    Monitor.Pulse(_lock);
                 }
 
                 continue;
@@ -450,19 +559,25 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    // A stage edge. The check and the publish share one lock, so a cancel can't slip in between them.
+    // A stage edge. The check and the publish share one lock, so a cancel can't slip in between them. Between read and
+    // decode a held scheduler pauses the request until it is released or cancelled.
     private bool DropIfCancelled(int index, IStreamingWork work, bool publish)
     {
         lock (_lock)
         {
+            while (!publish && _held && !_stopping && !_slots[index].Cancelled)
+            {
+                Monitor.Wait(_lock);
+            }
+
             if (!_slots[index].Cancelled)
             {
                 if (publish)
                 {
                     _running--;
                     _slots[index].State = State.Finished;
-                    _finished[(_finishedHead + _finishedCount) % _finished.Length] = index;
-                    _finishedCount++;
+                    Append(index);
+                    Monitor.Pulse(_lock); // a thread over the active limit may go on
                 }
 
                 return false;
@@ -486,20 +601,61 @@ public sealed class StreamingScheduler : IDisposable
 
     private bool IsCurrent(StreamingRequest request) =>
         (uint)request.Slot < (uint)_slots.Length && _slots[request.Slot].Generation == request.Generation
-        && _slots[request.Slot].State is not (State.Free or State.CancelledFinished);
+        && _slots[request.Slot].State != State.Free;
 
-    private int CountCancelledFinished()
+    private void StartThreads()
     {
-        var count = 0;
-        for (var i = 0; i < _finishedCount; i++)
+        _started = true;
+        foreach (var thread in _threads)
         {
-            if (_slots[_finished[(_finishedHead + i) % _finished.Length]].State == State.CancelledFinished)
-            {
-                count++;
-            }
+            thread.Start();
+        }
+    }
+
+    // Puts a finished request at the end of its lane's list.
+    private void Append(int index)
+    {
+        ref var slot = ref _slots[index];
+        ref var lane = ref _lanes[slot.Lane];
+        slot.Prev = lane.Tail;
+        slot.Next = None;
+        if (lane.Tail == None)
+        {
+            lane.Head = index;
+        }
+        else
+        {
+            _slots[lane.Tail].Next = index;
         }
 
-        return count;
+        lane.Tail = index;
+        _finishedCount++;
+    }
+
+    // Takes a finished request out of its lane's list.
+    private void Unlink(int index)
+    {
+        ref var slot = ref _slots[index];
+        ref var lane = ref _lanes[slot.Lane];
+        if (slot.Prev == None)
+        {
+            lane.Head = slot.Next;
+        }
+        else
+        {
+            _slots[slot.Prev].Next = slot.Next;
+        }
+
+        if (slot.Next == None)
+        {
+            lane.Tail = slot.Prev;
+        }
+        else
+        {
+            _slots[slot.Next].Prev = slot.Prev;
+        }
+
+        _finishedCount--;
     }
 
     private void FreeSlot(int index)
@@ -520,14 +676,6 @@ public sealed class StreamingScheduler : IDisposable
         Array.Resize(ref _slots, capacity);
         Array.Resize(ref _heap, capacity);
         Array.Resize(ref _free, capacity);
-        var finished = new int[capacity];
-        for (var i = 0; i < _finishedCount; i++)
-        {
-            finished[i] = _finished[(_finishedHead + i) % _finished.Length];
-        }
-
-        _finished = finished;
-        _finishedHead = 0;
         AddFreeSlots(old, capacity);
     }
 
@@ -540,11 +688,16 @@ public sealed class StreamingScheduler : IDisposable
         }
     }
 
-    // Best first: the higher priority, then the lower position in a Pack, then the earlier sequence.
+    // Best first: the higher band, then the higher priority, then the lower position in a Pack, then the earlier sequence.
     private bool Before(int a, int b)
     {
         ref var x = ref _slots[a];
         ref var y = ref _slots[b];
+        if (x.Band != y.Band)
+        {
+            return x.Band > y.Band;
+        }
+
         return x.Priority > y.Priority
             || (x.Priority == y.Priority && (x.Position < y.Position || (x.Position == y.Position && x.Sequence < y.Sequence)));
     }
@@ -625,7 +778,18 @@ public sealed class StreamingScheduler : IDisposable
         public long Bytes;
         public int Generation;
         public int HeapIndex;
+        public int Band;
+        public int Lane;
+        public int Prev;
+        public int Next;
         public State State;
         public bool Cancelled;
+    }
+
+    // One lane's finished requests, oldest first, linked through their slots.
+    private struct Lane
+    {
+        public int Head;
+        public int Tail;
     }
 }
