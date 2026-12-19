@@ -287,8 +287,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             // Escape and Start are also the kit's Back: from Settings they return here, and only on the pause Screen
             // itself does the press resume.
-            _game.Generation.Boosted = !playing;
-        if (playing)
+            if (playing)
             {
                 ui.Show(_pause);
                 playing = false;
@@ -299,6 +298,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 playing = true;
             }
         }
+
+        // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
+        _game.Generation.Boosted = !playing;
 
         if (playing)
         {
