@@ -53,7 +53,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var night = folder.Combine("out", "night.png");
         var moonrise = folder.Combine("out", "moonrise.png");
         var sunrise = folder.Combine("out", "sunrise.png");
-        var store = new InMemorySettingsStore { Text = Settings };
+
+        // With TAA on, as the shipped Qualities above Lavapipe draw: each --settle still ends (#192).
+        var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"TemporalAa\": true", StringComparison.Ordinal) };
         string[] args =
         [
             // Play, pause, back to the main menu, and Play again: the morning stops and starts clean.
