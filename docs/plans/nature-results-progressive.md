@@ -40,3 +40,39 @@ What the progressive-content sessions of the [nature foundation](nature-foundati
 - `TerrainOptions` lost `Threads` and `Priority`: Surface Chunks build on the host's pool.
 
 **Follow-ups:** [#189](https://github.com/ShyRed/CaelithasEngine/issues/189) (64 MiB scratch per concurrent run), [#190](https://github.com/ShyRed/CaelithasEngine/issues/190) (pool lanes never released), [#191](https://github.com/ShyRed/CaelithasEngine/issues/191) (first terrain Node 0.4 s later cold), [#211](https://github.com/ShyRed/CaelithasEngine/issues/211) (warm Settled, absorbed by PC2).
+
+## PC2. The sample's forest arrives progressively
+
+**Result:** Built, with three of the brief's bars missed ([progressive-content.md](../design/progressive-content.md), [gpu-culling.md](../design/gpu-culling.md#arrivals), [impostors.md](../design/impostors.md#bake)).
+
+- **Ladders** (`GeneratorRequests.RequestLadder`): every forest material is its Recipe at 64², then as named. Coarse rungs, and meshes as one-rung Ladders, run 50 above the Assets band, ahead of every fine map. A rung that lands withdraws the coarser ones.
+- **Stand-ins:** each CPU Scatter variant is a row of its own in the mesh table. Each Frame the cull points it at the variant's mesh, a resident sibling of its species, or nothing, so Nodes place from Play and no record changes when a mesh arrives.
+- **Arrivals** fade over 0.25 s with the Fade Band's dither in every View. Shadow cascades swap halfway instead, a deviation from the brief ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)).
+- **Material swaps:** a fine material swaps in once its textures' 64² tails are resident, so the swap shows the same texels and sharpens as levels stream: the streamed Tail, with no fade. `Material.Coarse` keeps Impostors from baking until then.
+- **Order:** Impostors bake by projected size, then instance count. The canopy's shape comes from the tree Recipes.
+- **Readiness:** `Forest.Readiness` reports Placed, Visible and Settled, and `--measure 0:` writes each.
+
+**Measured** on a laptop RTX 3070 (115 W): `--measure 0:` from Play, High, Photoreal, SDR, vsync (FIFO), at the window's default 1280 × 720, as the sample has no size setting and PC1's 1920 × 1080 came from a harness. One run a side, cold (`--rebuild-cache`) then warm, before then after. Before is `dd6561a` (main with the new fields), after is `9726d89`. Wall time: about 60 s per cold run and 25 s per warm run.
+
+| | Before, cold / warm | After, cold / warm | Bar |
+| --- | --- | --- | --- |
+| First trees drawn | 9.77 s / 2.23 s | **1.58 s / 1.65 s** | ≤ 1 s / ≤ 0.5 s: missed |
+| Placed | 32.7 s / 16.0 s | 16.3 s / 15.5 s | |
+| Visible | 32.7 s / 16.0 s | 16.3 s / 15.5 s | ≤ 3 s cold: missed |
+| Settled | 42.9 s / 16.0 s | 45.8 s / 15.5 s | no worse: missed cold, met warm |
+| Own meshes at a rung (after), every Asset (before) | 9.9 s / 2.3 s | 16.5 s / 2.1 s | |
+| First terrain Node drawn | 0.57 s / 0.25 s | 0.26 s / 0.28 s | |
+| Terrain complete | 3.42 s / 1.75 s | 1.52 s / 1.86 s | |
+| Frames slower than 60 fps | 243 / 11 | 235 / 10 | 0 from Generation: not shown |
+| Worst Frame | 67 ms / 36 ms | 63 ms / 48 ms | |
+
+- **First trees** wait for the terrain: band order puts every Surface Chunk ahead of the forest's plan and Nodes, and the first trees draw just after the terrain completes (1.52 s and 1.58 s cold). Meeting 0.5 s needs the nearest Nodes and their meshes to run before far Surface Chunks.
+- **Visible** requires every Node in reach placed: 2,556 Nodes at High, which take 15.5 s even warm, bound by the Node builds on the pool. Before PC2 they took the same 16 s once the Assets existed. Visible at 3 s needs much cheaper Node builds, or a Visible measured over a nearer region.
+- **Settled cold** is 2.8 s later: the fine maps (2 s each) now wait behind the 15 s of Node builds, and the Impostors wait for the fine maps. Before, the maps ran first, while nothing else ran.
+- **Own meshes** at 16.5 s cold: the coarse rungs and meshes run in the Assets band's upper half, still below Placement. In view of that, Stand-ins carry the forest until then.
+- **First terrain Node** cold is back from 0.57 s to 0.26 s: the first second now runs only 10 to 17 ms coarse rungs and 30 ms meshes, not 2 s material runs. That answers [#191](https://github.com/ShyRed/CaelithasEngine/issues/191).
+- **Bench:** a compressed material at 64² costs 10 to 17 ms against 1.7 to 3.2 s at 1024², 1/170 to 1/200, close to the design's 1/256 (`Material.*Compressed64`, on the RTX 5090's desktop).
+
+**Smoke:** `dotnet test -c Release --project tests/CaelithasKingdoms.Tests --filter-trait Category=LocalGpu` on the laptop at `9726d89`: Passed, 3 of 3.
+
+**Changed from the plan:** shadow cascades swap at an arrival's midpoint ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)). The streamer starts once the grass's Clumps exist, as it places grass with each Node. `Material` stays immutable: a swap is `Mesh.SetMaterials`.
