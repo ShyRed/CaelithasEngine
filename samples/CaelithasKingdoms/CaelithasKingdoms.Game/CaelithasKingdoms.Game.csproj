@@ -4,7 +4,15 @@
     <!-- NativeAOT proves the engine stays AOT-ready (ADR 0009). Set here, not in Directory.Build.targets: the SDK decides SelfContained before that file loads. -->
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Per-monitor DPI aware on Windows, so the window's pixel size is real on a scaled panel (#228). -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <!-- A checkout's cooked Packs (artifacts/packs, docs/design/ci-pipeline.md "Local real-GPU runs") go beside the
+       executable, where UseAssets() looks, so `dotnet run` after a cook shows the cooked content, not fallbacks (#228). -->
+  <ItemGroup Condition="Exists('$(ArtifactsPath)/packs')">
+    <None Include="$(ArtifactsPath)/packs/*.cpack" Link="packs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="CaelithasKingdoms.Tests" />
