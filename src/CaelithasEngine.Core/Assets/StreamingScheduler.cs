@@ -353,6 +353,13 @@ public sealed class StreamingScheduler : IDisposable
                     }
 
                     slot.Cancelled = true;
+
+                    // A held request paused at its stage edge drops now rather than at the release.
+                    if (_held)
+                    {
+                        Monitor.PulseAll(_lock);
+                    }
+
                     return true;
                 case State.Queued:
                     RemoveFromHeap(slot.HeapIndex);

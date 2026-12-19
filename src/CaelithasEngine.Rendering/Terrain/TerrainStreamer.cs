@@ -22,8 +22,8 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
 // (docs/design/terrain-streaming.md).
 // Each Frame: BeginFrame, Select once per View, EndFrame. Selection runs with this streamer as its gate: a Node that error
 // would split splits only if it is in view and its four children are resident; otherwise the missing children are
-// requested and the Node is drawn whole. New requests wait for EndFrame, which asks for the best of them first, in view
-// before out of view and nearer before farther, into the room the in-flight cap leaves. So every drawn Node is resident, the drawn set is balanced with the selector's
+// requested and the Node is drawn whole. New requests wait for the end of each View's selection, which asks for the best
+// of them first, in view before out of view and nearer before farther, into the room the in-flight cap leaves. So every drawn Node is resident, the drawn set is balanced with the selector's
 // edge flags, and a Node merging back is still resident: it was touched every Frame its children were drawn. EndFrame
 // cancels requests no View wanted, then integrates at most MaxIntegrations Surface Chunks into free slots or, once the
 // pool is full, evicts by priority: among the Nodes no View touched this Frame or held, the one whose screen-space
@@ -234,6 +234,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _selected += selected.Length;
         _drawnTotal += count;
+
+        // Requested now, so they build while the rest of the Frame records, as the roots must for the first view.
+        RequestCandidates();
         return _drawn.AsSpan(0, count);
     }
 
@@ -486,13 +489,16 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 break;
             }
 
-            if (_scheduler.Request(candidate.Node, candidate.Priority))
+            // Refused only when every buffer is taken: Want already skips failed Nodes.
+            if (!_scheduler.Request(candidate.Node, candidate.Priority))
             {
-                _pending[_pendingCount] = candidate.Node;
-                _pendingWanted[_pendingCount] = _frame;
-                _pendingPriority[_pendingCount] = candidate.Priority;
-                _pendingCount++;
+                break;
             }
+
+            _pending[_pendingCount] = candidate.Node;
+            _pendingWanted[_pendingCount] = _frame;
+            _pendingPriority[_pendingCount] = candidate.Priority;
+            _pendingCount++;
         }
 
         _candidateCount = 0;

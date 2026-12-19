@@ -199,6 +199,8 @@ public sealed class TerrainStreamingTests
         Assert.Contains(children, child => !child.InView);
         var firstOutOfView = Array.FindIndex(children, child => !child.InView);
         Assert.All(children[firstOutOfView..], child => Assert.False(child.InView, "A Node in view built after one out of view."));
+        var inView = children[..firstOutOfView].Select(child => child.Distance).ToArray();
+        Assert.Equal(inView.Order(), inView);
     }
 
     // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.

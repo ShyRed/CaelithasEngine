@@ -17,7 +17,9 @@ namespace CaelithasEngine.Core.Hosting;
 /// </para>
 /// <para>
 /// While catch-up Ticks are pending, from a batch of more than one due Tick until a batch of one or a wait, it holds
-/// <see cref="GameContext.Generation"/>: no new Generation run starts, so background work never deepens the lag.
+/// <see cref="GameContext.Generation"/>: no new Generation run starts, so background work never deepens the lag. An
+/// Authority still behind after a second of Ticks lets Generation go on until it catches up, so a Tick that always
+/// overruns never starves the world's content.
 /// </para>
 /// <para>
 /// A stop request lets the current Tick finish and runs no more. A Tick System that throws ends the run, and
@@ -40,7 +42,9 @@ public sealed partial class Authority : IDisposable
     private ExceptionDispatchInfo? _failure;
     private int _state;
     private long _catchUpTicks;
+    private int _heldTicks;
     private bool _holding;
+    private bool _holdSpent;
     private bool _disposed;
 
     internal Authority(GameContext game, AuthoritySettings settings, long tickLimit, ILogger logger)
@@ -258,8 +262,8 @@ public sealed partial class Authority : IDisposable
         return ran;
     }
 
-    // Holds Generation from a batch of more than one due Tick (catch-up Ticks pending) until a batch of at most one, and
-    // counts the catch-up Ticks.
+    // Holds Generation from a batch of more than one due Tick (catch-up Ticks pending) until a batch of at most one, for
+    // at most a second of Ticks in a row, and counts the catch-up Ticks.
     [HotPath]
     private void HoldWhileBehind(int due)
     {
@@ -267,12 +271,23 @@ public sealed partial class Authority : IDisposable
         if (behind)
         {
             Interlocked.Add(ref _catchUpTicks, due - 1);
+            _heldTicks += due;
+            if (_heldTicks > TicksPerSecond)
+            {
+                _holdSpent = true;
+            }
+        }
+        else
+        {
+            _heldTicks = 0;
+            _holdSpent = false;
         }
 
-        if (behind != _holding)
+        var hold = behind && !_holdSpent;
+        if (hold != _holding)
         {
-            _holding = behind;
-            _game.Generation.Hold(behind);
+            _holding = hold;
+            _game.Generation.Hold(hold);
         }
     }
 
