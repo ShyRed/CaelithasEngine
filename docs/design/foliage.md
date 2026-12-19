@@ -37,7 +37,7 @@ Once the weather core exists, a GPU wind map derived from `IAtmosphere.Wind` set
 
 Normals do not turn with the bend. At these angles the lighting change is below what the cards' own noise shows.
 
-**Shadows:** cascade 0 draws its casters swayed, from the same constants. The cascades from 1 on are cached and redraw only what changes ([sun-shadows.md](sun-shadows.md#refresh)), so their casters keep the rest pose; a tree casts its still caster Level there. A Foliage vertex hands its fragments its move in the wind, and in those cascades a receiver looks its shadow up where it rests. Caster and receiver then agree, and a leaf's shadow sways with it instead of flickering over it. A leaf's lighting in them is its rest pose's, shifted with it.
+**Shadows:** cascade 0 draws its casters swayed, from the same constants. The cascades from 1 on are cached and redraw only what changes ([sun-shadows.md](sun-shadows.md#refresh)), so their casters keep the rest pose; a tree casts its still Caster Level there. A Foliage vertex hands its fragments its move in the wind, and in those cascades a receiver looks its shadow up where it rests. Caster and receiver then agree, and a leaf's shadow sways with it instead of flickering over it. A leaf's lighting in them is its rest pose's, shifted with it.
 
 ## Hand-over to the Impostor
 

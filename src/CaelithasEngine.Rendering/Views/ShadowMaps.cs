@@ -80,6 +80,9 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // Set 1 of a receiver's pipeline layout: the maps as one combined image sampler.
     public VkDescriptorSetLayout SetLayout { get; }
 
+    // Counts the images made, so the cached cascades know when theirs is new and holds none of what they drew.
+    public int Generation => _generation;
+
     // The maps' side in texels and their layers.
     public int Size { get; private set; }
 

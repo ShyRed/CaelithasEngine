@@ -336,7 +336,7 @@ public sealed class TreeGeneratorTests
                 }
             }
 
-            // A tree's caster Level is opaque and still: everything in the bark slot, which no alpha test cuts, no wind
+            // A tree's Caster Level is opaque and still: everything in the bark slot, which no alpha test cuts, no wind
             // word, at most Level 3's budget, and Level 0's silhouette as the other levels keep it. A bush has none.
             var caster = tree.Mesh.Caster;
             Assert.Equal(bush, caster is null);
@@ -345,7 +345,7 @@ public sealed class TreeGeneratorTests
                 Assert.InRange(caster.Triangles, 1, details.Of(3));
                 foreach (var submesh in caster.Submeshes)
                 {
-                    Assert.True(submesh.IndexCount == 0 || submesh.Material == TreeGenerator.BarkSlot, $"{species} Seed {seed}: the caster Level draws slot {submesh.Material}.");
+                    Assert.True(submesh.IndexCount == 0 || submesh.Material == TreeGenerator.BarkSlot, $"{species} Seed {seed}: the Caster Level draws slot {submesh.Material}.");
                 }
 
                 foreach (var vertex in caster.Vertices)
@@ -356,7 +356,7 @@ public sealed class TreeGeneratorTests
                 for (var axis = 0; axis < 3; axis++)
                 {
                     var ratio = Silhouette.Coverage(caster, axis, first.BoundsMin, first.BoundsMax, leaves) / Silhouette.Coverage(first, axis, first.BoundsMin, first.BoundsMax, leaves);
-                    Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: the caster Level covers {ratio:P0} of Level 0 along axis {axis}.");
+                    Assert.True(Math.Abs(ratio - 1) <= 0.15, $"{species} Seed {seed}: the Caster Level covers {ratio:P0} of Level 0 along axis {axis}.");
                 }
             }
 
@@ -736,7 +736,7 @@ public sealed class TreeAllocationTests
 {
     private const int Scratch = 16 << 20;
 
-    // With its scratch memory warm, a tree allocates only its output: the levels' and caster Level's arrays, the skeleton with its limbs' light and the colliders,
+    // With its scratch memory warm, a tree allocates only its output: the levels' and Caster Level's arrays, the skeleton with its limbs' light and the colliders,
     // plus their object headers and the bundle objects (about 1.5 KB). The least of a few runs is taken, because a GC
     // or tiered JIT can land in any one run and count several KB against this thread (once 9.5 KB on Linux CI); an
     // allocation the Generator makes recurs in every run.
@@ -795,7 +795,7 @@ public sealed class TreeAllocationTests
             payload += Bytes(level);
         }
 
-        // A tree's caster Level is output too.
+        // A tree's Caster Level is output too.
         return payload + (mesh.Caster is { } caster ? Bytes(caster) : 0);
 
         static long Bytes(DetailLevel level) => (level.Vertices.Length * 64L) + (level.Indices.Length * 4L) + (level.Submeshes.Length * 32L) + (level.Meshlets.Length * 64L)

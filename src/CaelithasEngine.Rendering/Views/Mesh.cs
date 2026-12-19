@@ -133,7 +133,7 @@ public sealed unsafe class Mesh : IDisposable
     // a level lacks.
     private readonly (int First, int Count)[] _draws;
 
-    // The caster Level's run (MeshBundle.Caster), every Submesh of it at once as it draws depth only; a count of 0 for
+    // The Caster Level's run (MeshBundle.Caster), every Submesh of it at once as it draws depth only; a count of 0 for
     // none. Only the sun's cached cascades draw it.
     private readonly (int First, int Count) _caster;
     private MeshBuffer? _buffer;
@@ -289,7 +289,7 @@ public sealed unsafe class Mesh : IDisposable
             firstIndex += levelIndices.Length;
         }
 
-        // The caster Level after the levels, its runs apart: the Views never pick it.
+        // The Caster Level after the levels, its runs apart: the Views never pick it.
         if (caster is not null)
         {
             var baseVertex = (uint)firstVertex;
@@ -369,10 +369,10 @@ public sealed unsafe class Mesh : IDisposable
     /// <summary>The Asset name of a loaded mesh; empty for a created one.</summary>
     public AssetName Name { get; }
 
-    /// <summary>How many vertices it has.</summary>
+    /// <summary>How many vertices it has, its Caster Level's included.</summary>
     public int VertexCount { get; }
 
-    /// <summary>How many indices it has: three per triangle, over all its Detail Levels.</summary>
+    /// <summary>How many indices it has: three per triangle, over all its Detail Levels and its Caster Level.</summary>
     public int IndexCount { get; }
 
     /// <summary>Its Detail Levels, finest first: one for a loaded mesh or one created without levels.</summary>
@@ -405,7 +405,7 @@ public sealed unsafe class Mesh : IDisposable
 
     internal Material[] MaterialSlots => _materials;
 
-    // Whether it has a caster Level (MeshBundle.Caster), and that level's run of indices, all its Submeshes.
+    // Whether it has a Caster Level (MeshBundle.Caster), and that level's run of indices, all its Submeshes.
     internal bool HasCaster => _caster.Count != 0;
 
     internal (int First, int Count) CasterDraw => _caster;

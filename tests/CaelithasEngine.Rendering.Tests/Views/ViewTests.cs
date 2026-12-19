@@ -885,6 +885,10 @@ public sealed unsafe class ViewTests : IDisposable
         var (vertices, indices) = Cube();
         var mover = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(4, 1, -6)));
         mover.Scale = 1.5;
+
+        // Ground wider than the cached cascade's box, so its entering strips and its wrap's seam cross a caster.
+        var slab = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -101, 0)));
+        slab.Scale = 200;
         var views = renderer.ViewPass!;
         views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel);
         for (var f = 0; f < 4; f++)

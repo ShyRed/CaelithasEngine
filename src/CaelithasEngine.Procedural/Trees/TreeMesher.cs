@@ -151,11 +151,11 @@ internal ref struct TreeMesher
     /// Builds the levels of <paramref name="plan"/> into the same places of <paramref name="levels"/>, reusing one
     /// draft; the first is the finest, whose leaf sites the others merge. A tree passes the ground as
     /// <paramref name="floor"/>, so its levels are bounded, switched and baked by what shows above it. With
-    /// <paramref name="caster"/>, it also returns the caster Level (<see cref="MeshBundle.Caster"/>): the last level's
+    /// <paramref name="caster"/>, it also returns the Caster Level (<see cref="MeshBundle.Caster"/>): the last level's
     /// tubes and cards, the cards opaque and shrunk until they cover what Level 0 covers, everything in the bark slot,
     /// which no alpha test cuts, and every wind word 0, so it casts still.
     /// </summary>
-    /// <returns>The caster Level, or null without <paramref name="caster"/>.</returns>
+    /// <returns>The Caster Level, or null without <paramref name="caster"/>.</returns>
     public static DetailLevel? Build(
         in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context, float floor = float.NegativeInfinity, bool caster = false)
     {
@@ -214,7 +214,7 @@ internal ref struct TreeMesher
             return null;
         }
 
-        // The caster Level: the last level's tubes and as many cards, each solid, so the fit shrinks them to the area
+        // The Caster Level: the last level's tubes and as many cards, each solid, so the fit shrinks them to the area
         // their cut-out leaves would cover.
         var last = plan[^1];
         var casterTubes = mesher.ChooseLimbs(last.Style, last.TubeShare, last.Budget);
@@ -866,7 +866,7 @@ internal ref struct TreeMesher
     // as the shadow they cast. A leaf-cluster card is solid in each of its 4 × 4 blocks with the chance its atlas cell's
     // leaves cover that block, by a hash of card and block, so overlapping cards fill in as their cut-out leaves do,
     // with gaps where every card has them: a few large half-empty cards are held to what many small ones show. A solid
-    // card, as the caster Level's, covers every block.
+    // card, as the Caster Level's, covers every block.
     private readonly void CoverLeaves(int cards, Vector3 gain, Span<int> counts, bool solid)
     {
         _barkCover.CopyTo(_cover);

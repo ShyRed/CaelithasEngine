@@ -89,7 +89,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _shadowRecords = new NodeRecord[256];
     private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxCascades];
     private int _shadowCount;
-    private long _shadowStamp;
+
+    // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node did.
+    private long[] _lastBodies = new long[8];
     private int _terrains;
     private bool _disposed;
 
@@ -232,7 +234,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _recordCount = 0;
         _casterCount = 0;
         _shadowCount = 0;
-        _shadowStamp = terrains.Count;
         _batchCount = views.Count * terrains.Count;
         _frame = frame;
         if (_batches.Length < _batchCount)
@@ -374,9 +375,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    // A hash of every terrain's casting Nodes, by their ids.
-    public long ShadowStamp => _shadowStamp;
-
     // In Prepare, after SunShadows.Prepare: the casting Nodes that came or went since last Frame, by Node, edges and
     // terrain, each made dirty in the cached cascades where it casts (SunShadows.Invalidate), so a split, merge or
     // edge change redraws only its own ground. A Node's morph is pinned there, so a Node that stays never changes.
@@ -389,10 +387,19 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             GrowSorted(count);
         }
 
+        if (_lastBodies.Length < _terrains)
+        {
+            Array.Resize(ref _lastBodies, _terrains * 2);
+        }
+
+        var moved = false;
         for (var t = 0; t < _terrains; t++)
         {
             var source = _casterSources[t];
             var toCamera = source.ToBody.Inverse();
+            var body = BodyStamp(toCamera, source.Offset);
+            moved |= body != _lastBodies[t];
+            _lastBodies[t] = body;
             for (var i = source.First; i < source.First + source.Count; i++)
             {
                 var bounds = _casterBounds[i];
@@ -403,11 +410,25 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         Array.Sort(_sortedKeys, _sortedSpheres, 0, count);
 
-        // Walk both sorted runs: a key in only one of them came or went.
+        // Walk both sorted runs: a key in only one of them came or went. A body that moved in the cascades' frame moved
+        // all its Nodes, so every one of them is dirty where it was and where it is.
         var (a, b) = (0, 0);
         while (a < _lastCount || b < count)
         {
-            if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
+            if (moved)
+            {
+                if (a < _lastCount)
+                {
+                    sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
+                    a++;
+                }
+                else
+                {
+                    sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
+                    b++;
+                }
+            }
+            else if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
             {
                 sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
                 a++;
@@ -658,7 +679,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             foreach (var node in selected)
             {
                 var id = node.Node;
-                _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
                 _casterBounds[_casterCount] = node.Bounds;
                 var record = RecordOf(node, detail, surface, layers, batch % _terrains);
                 _casterRecords[_casterCount] = record;
@@ -815,6 +835,18 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         Array.Resize(ref _casterPinned, casters * 2);
         Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
+    }
+
+    // A body's placement in the cascades' frame: its centre and the turn of its axes.
+    private static long BodyStamp(in FrameTransform toCamera, double3 offset)
+    {
+        var stamp = 0L;
+        foreach (var v in (ReadOnlySpan<double3>)[toCamera.Apply(offset), toCamera.ApplyDirection(double3.UnitX), toCamera.ApplyDirection(double3.UnitY)])
+        {
+            stamp = (stamp * 1_000_003) ^ BitConverter.DoubleToInt64Bits(v.X) ^ (BitConverter.DoubleToInt64Bits(v.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(v.Z) * 961);
+        }
+
+        return stamp;
     }
 
     private void GrowSorted(int casters)

@@ -94,7 +94,7 @@ Stylized (painterly) and Retro follow on the same interface; a game registers it
 ### Lighting
 
 - Clustered forward: froxel light lists in compute.
-- Sun: 4 sphere-fit, texel-snapped cascades in one D32_SFLOAT array, PCF with Castaño's taps; cascades from 1 on cached in wrapped layers that scroll and redraw only their dirty rects, with opaque, still caster Levels; casters culled by the cull pipeline, Impostors from the third ([sun-shadows.md](sun-shadows.md)).
+- Sun: 4 sphere-fit, texel-snapped cascades in one D32_SFLOAT array, PCF with Castaño's taps; cascades from 1 on cached in wrapped layers that scroll and redraw only their dirty rects, with opaque, still Caster Levels; casters culled by the cull pipeline, Impostors from the third ([sun-shadows.md](sun-shadows.md)).
 - Ambient: the sky's L2 harmonics and a mip chain on its Sky-View Table, the moon as a second light, a 0.002 lux floor, XeGTAO (MIT) at half resolution on the depth pre-pass, read the same Frame, and a canopy map from the Scatter ([sky-ambient.md](sky-ambient.md)). Reflection probes later.
 
 ### Surfaces

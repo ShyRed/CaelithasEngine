@@ -143,6 +143,7 @@ public sealed class SunShadowsTests
     // change under it: after every Frame, each texel of every cascade drawn since the reset holds the cell its wrap puts
     // there, drawn since that cell last changed, and the receivers' taps address that texel, held inside the box at its
     // edges. Scrolls, whole redraws, the rolling band and Invalidate all feed it; a Frame never recorded redraws whole.
+    // Each rect is drawn as the shadows pass draws it: its pieces in the layer, each through its quadrant's viewport.
     [Fact]
     public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks()
     {
@@ -259,11 +260,24 @@ public sealed class SunShadowsTests
 
                 void Draw(int c, in ShadowCascade cascade, CellRect rect)
                 {
-                    for (var y = rect.Y0; y < rect.Y1; y++)
+                    Span<int4> pieces = stackalloc int4[4];
+                    Span<int> quadrants = stackalloc int[4];
+                    var count = sun.Pieces(c, rect, pieces, quadrants);
+                    var (ox, oy) = (cascade.OffsetX(size), cascade.OffsetY(size));
+                    for (var p = 0; p < count; p++)
                     {
-                        for (var x = rect.X0; x < rect.X1; x++)
+                        // The viewport puts the box's first texel at (ox, oy), less a layer's side past the wrap.
+                        var (vx, vy) = (ox - ((quadrants[p] & 1) * size), oy - ((quadrants[p] >> 1) * size));
+                        var piece = pieces[p];
+                        Assert.True(piece.X >= 0 && piece.Y >= 0 && piece.X + piece.Z <= size && piece.Y + piece.W <= size, $"A piece {piece} leaves the layer.");
+                        for (var ty = piece.Y; ty < piece.Y + piece.W; ty++)
                         {
-                            layers[c, Texel(cascade, x, y)] = (x, y, versions.GetValueOrDefault((c, x, y)));
+                            for (var tx = piece.X; tx < piece.X + piece.Z; tx++)
+                            {
+                                var (x, y) = (cascade.FirstX(size) + tx - vx, cascade.FirstY(size) + ty - vy);
+                                Assert.True(x >= rect.X0 && x < rect.X1 && y >= rect.Y0 && y < rect.Y1, $"A piece's texel ({tx}, {ty}) draws cell ({x}, {y}) outside its rect.");
+                                layers[c, (ty * size) + tx] = (x, y, versions.GetValueOrDefault((c, x, y)));
+                            }
                         }
                     }
                 }

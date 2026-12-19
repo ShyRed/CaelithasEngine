@@ -61,7 +61,7 @@ public sealed class MeshBundle
     public PhysicsDescription Physics { get; }
 
     /// <summary>
-    /// The caster Level, or none: a level only the sun's cached shadow cascades draw, opaque and still, so it casts
+    /// The Caster Level, or none: a level only the sun's cached shadow cascades draw, opaque and still, so it casts
     /// with no alpha test and no wind (docs/design/sun-shadows.md, "Casters"). It keeps Level 0's silhouette within
     /// Level 3's budget; the Views never pick it.
     /// </summary>
@@ -96,9 +96,9 @@ public sealed class MeshBundle
     /// <param name="budgets">The Recipe's budgets; every level must keep to its own.</param>
     /// <param name="physics">Mass and colliders.</param>
     /// <param name="impostor">The Impostor to bake after Level 3, or none.</param>
-    /// <param name="caster">The caster Level, or none: held to Level 3's budget and inside the levels' bounds.</param>
+    /// <param name="caster">The Caster Level, or none: held to Level 3's budget and inside the levels' bounds.</param>
     /// <returns>The bundle.</returns>
-    /// <exception cref="ArgumentException">Not four levels, a level or the caster Level over its budget, switch heights that rise, or a caster Level outside the levels' box.</exception>
+    /// <exception cref="ArgumentException">Not four levels, a level or the Caster Level over its budget, switch heights that rise, or a Caster Level outside the levels' box.</exception>
     public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null, DetailLevel? caster = null)
     {
         ArgumentNullException.ThrowIfNull(physics);
@@ -132,13 +132,13 @@ public sealed class MeshBundle
         {
             if (caster.Triangles > budgets.Of(LevelCount - 1))
             {
-                throw new ArgumentException($"The caster Level has {caster.Triangles} triangles, over Level {LevelCount - 1}'s budget of {budgets.Of(LevelCount - 1)}.", nameof(caster));
+                throw new ArgumentException($"The Caster Level has {caster.Triangles} triangles, over Level {LevelCount - 1}'s budget of {budgets.Of(LevelCount - 1)}.", nameof(caster));
             }
 
             // Inside the levels' box, so the sphere the Views pick levels by and the wind's height stay the levels' own.
             if (caster.BoundsMin.X < min.X || caster.BoundsMin.Y < min.Y || caster.BoundsMin.Z < min.Z || caster.BoundsMax.X > max.X || caster.BoundsMax.Y > max.Y || caster.BoundsMax.Z > max.Z)
             {
-                throw new ArgumentException("The caster Level reaches outside the box around Levels 0 to 3.", nameof(caster));
+                throw new ArgumentException("The Caster Level reaches outside the box around Levels 0 to 3.", nameof(caster));
             }
         }
 

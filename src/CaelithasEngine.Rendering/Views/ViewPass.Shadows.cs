@@ -17,7 +17,7 @@ namespace CaelithasEngine.Rendering.Views;
 // terrain's Nodes the first View selected, in view or not (TerrainDraw.PrepareShadows).
 //
 // Cascade 0 draws whole every Frame, in the shadow mode, swaying. Every other cascade is cached (SunShadows): still
-// casters (Impostors, caster Levels, last levels, the rest pose, terrain with its morph pinned) in a layer that wraps,
+// casters (Impostors, Caster Levels, last levels, the rest pose, terrain with its morph pinned) in a layer that wraps,
 // so a scroll moves no texel. It redraws only what InvalidateCasters and the scroll make dirty: the cached mode culls
 // the casters over its dirty rects, from the slices whose bounds reach them, and the pass clears the rects' pieces and
 // draws those casters once per wrap quadrant a piece lies in. Every View's receivers read the maps in set 1.
@@ -46,9 +46,13 @@ internal sealed unsafe partial class ViewPass
     private long[] _rowSignatures = [];
     private bool[] _rowChanged = [];
 
-    // Per drawn cascade this Frame: its run of the extended slice table (cached ones), and its draws per wrap quadrant.
+    // Per drawn cascade this Frame: its run of the extended slice table (cached ones).
     private readonly int2[] _cascadeSlices = new int2[ShadowSettings.MaxCascades];
-    private readonly int[] _cascadePasses = new int[ShadowSettings.MaxCascades];
+
+    // The maps' image generation the cached cascades were drawn into, and whether the stamps above are current: they
+    // are not kept while no cascade is cached.
+    private int _mapsGeneration = -1;
+    private bool _stampsCurrent;
 
     // Per frame slot, the passes each drawn cascade made, which ReadDrawStats multiplies its counts by.
     private readonly int[] _slotPasses = new int[ShadowSettings.MaxCascades * Swapchain.FramesInFlight];
@@ -116,6 +120,14 @@ internal sealed unsafe partial class ViewPass
         _preparedCascades = 0;
         var settings = ShadowOverride ?? ShadowSettings.Of(_content.Shadows, _gpu.Info.Kind == DeviceKind.Cpu);
         _shadowMaps.Update(settings.Size, settings.Cascades);
+
+        // A new image holds none of what the cached cascades drew.
+        if (_shadowMaps.Generation != _mapsGeneration)
+        {
+            _mapsGeneration = _shadowMaps.Generation;
+            _sun.RedrawCached();
+        }
+
         var views = _content.Views;
         if (views.Count == 0)
         {
@@ -133,8 +145,18 @@ internal sealed unsafe partial class ViewPass
         var toCamera = _content.ToCamera(light.Frame == default ? camera.Frame : light.Frame, camera.Frame);
         var caster = _content.Atmosphere is { } atmosphere ? atmosphere.Lights(0).Caster : toCamera.ApplyDirection(light.Direction);
         _sun.Prepare(settings, camera, tanY * aspect, tanY, caster, toCamera.Apply(default));
-        InvalidateCasters(camera.Frame);
-        _content.Terrain?.InvalidateShadows(_sun);
+        if (settings.Cascades > 1)
+        {
+            InvalidateCasters(camera.Frame);
+            _content.Terrain?.InvalidateShadows(_sun);
+        }
+        else
+        {
+            // No cached cascade: nothing to keep current, and whatever comes back redraws whole.
+            _stampsCurrent = false;
+            _content.DepartedShadows.Clear();
+        }
+
         _sun.Finish();
 
         var drawn = _sun.Drawn;
@@ -156,13 +178,26 @@ internal sealed unsafe partial class ViewPass
     // What changed under the cached cascades since last Frame, each change made dirty where it cast before and where it
     // casts now (SunShadows.Invalidate): a MeshInstance's placement, rotation, scale or mesh; a CPU Scatter group's
     // placement, its upload, its arrival's shadow swap, its rows' change or its removal; a mesh row's residency, Impostor,
-    // caster Level, Stand-in target or arrival phase, through every MeshInstance and group drawing it. The GPU Scatter's
+    // Caster Level, Stand-in target or arrival phase, through every MeshInstance and group drawing it. The GPU Scatter's
     // groups cast nothing (cull.slang's shadow modes skip them). What this misses, SunShadows' rolling refresh catches.
     [HotPath]
     private void InvalidateCasters(FrameId frame)
     {
         // The mesh rows first: a row that casts differently dirties everything that draws it.
         var rows = _meshes.Rows;
+
+        // Stamps left from before the cascades were cached again: every MeshInstance and group stamps afresh.
+        if (!_stampsCurrent)
+        {
+            _stampedInstances = 0;
+            foreach (var group in _content.Groups)
+            {
+                group.ShadowStamp = 0;
+            }
+
+            _stampsCurrent = true;
+        }
+
         if (_rowSignatures.Length < rows.Count)
         {
             Array.Resize(ref _rowSignatures, Math.Max(rows.Count * 2, 16));
@@ -271,15 +306,16 @@ internal sealed unsafe partial class ViewPass
     }
 
     // A mesh row's bounding sphere at an origin and scale, in the cascades' frame; a proxy's is its target's.
-    private static (double3 Centre, double Radius) SphereOf(Mesh? row, double3 origin, double scale)
+    private (double3 Centre, double Radius) SphereOf(Mesh? row, double3 origin, double scale)
     {
         var reach = ReachOf(row);
         return reach > 0 ? (origin, reach * scale) : default;
     }
 
     // How far a row's mesh reaches from its origin, at scale 1: its sphere's centre's distance plus its radius. A proxy
-    // reaches as far as the farthest of the meshes it may draw.
-    private static double ReachOf(Mesh? row)
+    // reaches as far as the farthest of the meshes it may draw; a mesh not yet resident as far as the fallback it draws
+    // as meanwhile, too (BuildTables).
+    private double ReachOf(Mesh? row)
     {
         if (row is null)
         {
@@ -292,16 +328,24 @@ internal sealed unsafe partial class ViewPass
         }
 
         var sphere = row.Sphere;
-        return Math.Sqrt((sphere.X * sphere.X) + (sphere.Y * sphere.Y) + (sphere.Z * sphere.Z)) + sphere.W;
+        var reach = Math.Sqrt((sphere.X * sphere.X) + (sphere.Y * sphere.Y) + (sphere.Z * sphere.Z)) + sphere.W;
+        if (!row.IsResident && !ReferenceEquals(row, _fallback))
+        {
+            reach = Math.Max(reach, ReachOf(_fallback));
+        }
+
+        return reach;
     }
 
-    // What a mesh row casts as in a cached cascade: a variant slot's target and which side of its arrival's shadow swap
-    // it is on (cull.slang), or a mesh's residency, ready Impostor and caster Level.
+    // What a mesh row casts as in a cached cascade: a variant slot's target as it casts, which side of its arrival's
+    // shadow swap it is on (cull.slang) and the mesh it replaced; or a mesh's residency, ready Impostor and Caster Level.
+    // A group names the slot's row, never its target's, so the slot's signature carries the target's.
     [HotPath]
     private long RowSignature(Mesh? row) => row switch
     {
         null => 0,
-        { IsProxy: true } proxy => ((proxy.Target?.Row ?? -1) * 8L) + (proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5) + ((proxy.Previous?.Row ?? -1) * 65536L),
+        { IsProxy: true } proxy => Mix(Mix(Mix((proxy.Target?.Row ?? -1) * 8L, proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5), RowSignature(proxy.Target)),
+            ((proxy.Previous?.Row ?? -1) * 4L) + (proxy.Previous is { IsResident: true } ? 1 : 2)),
         { } mesh => (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0) + (mesh.HasCaster ? 8 : 0),
     };
 
@@ -491,7 +535,6 @@ internal sealed unsafe partial class ViewPass
     {
         var commands = pass.Commands;
         var maps = _shadowMaps;
-        _sun.Recorded();
         if (_culledCascades == 0)
         {
             if (maps.Fresh)
@@ -594,6 +637,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         maps.ToReading(commands);
+        _sun.Recorded();
     }
 
     // One cascade's instances: solid buckets with no fragment shader, cut-outs with their coverage, both sides of

@@ -53,7 +53,7 @@ internal sealed unsafe partial class ViewPass
     private int[] _rowInstances = [];
     private int[] _rowCommand = [];
 
-    // Each row's caster Level command from its first, plus 1; 0 for none (MeshRow.Caster).
+    // Each row's Caster Level command from its first, plus 1; 0 for none (MeshRow.Caster).
     private uint[] _rowCaster = [];
     private MeshRow[] _meshRows = [];
     private CullSlice[] _slices = [];
@@ -520,7 +520,7 @@ internal sealed unsafe partial class ViewPass
                 visible += _rowInstances[r];
             }
 
-            // The caster Level: past the Impostor, one command for all of it, solid, drawn only by the cached cascades
+            // The Caster Level: past the Impostor, one command for all of it, solid, drawn only by the cached cascades
             // (cull.slang's castCached), which draw depth alone and both sides of every face.
             _rowCaster[r] = 0;
             if (mesh.HasCaster)

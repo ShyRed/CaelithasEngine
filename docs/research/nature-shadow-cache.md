@@ -62,7 +62,7 @@ All [V] on Epic's page (https://dev.epicgames.com/documentation/en-us/unreal-eng
 
 ## What N9a takes
 
-- [A] Split casters by cascade, as Horizon does: cascade 0 takes the visual caster (cut-out, swaying); every later cascade takes an opaque, rest-pose caster Level. The Level is fixed per cascade ([S] popping note).
+- [A] Split casters by cascade, as Horizon does: cascade 0 takes the visual caster (cut-out, swaying); every later cascade takes an opaque, rest-pose Caster Level. The Level is fixed per cascade ([S] popping note).
 - [A] Cache every cascade from 1 on, not only the far ones: once cascade 1's casters are still, nothing in it moves but MeshInstances, and the baseline's tail is the far cascades' whole redraws ([nature-results-baseline.md](../plans/nature-results-baseline.md)).
 - [A] Store a cached cascade with wrap rather than copying it (Doom, Infinite Warfare, Insomniac copy): absolute cell x lives at texel x + phase mod size, so a whole-texel scroll moves no texel and needs no copy. The receivers hold each tap inside the box, then add the offset; a dirty rect that crosses the wrap draws in up to four viewport offsets.
 - [A] Hold the depth origin instead of scrolling depth, so Insomniac's near, far and clear-value gotchas never arise: the box keeps its cell along the light with extra reach away from the sun, and redraws whole when the camera passes it.
@@ -82,7 +82,7 @@ Six CC0 or public-domain photographs in the reference library's `scenes/tree-sha
 | `spruceforestdapple_Wcarter` | Spruce forest: sun patches of 0.3–2 m in deep shade | [Commons](https://commons.wikimedia.org/wiki/File:Path_to_a_sunny_patch_in_Gullmarsskogen_ravine_1.jpg), W.carter, CC0 |
 | `spruceforestlowsun_Wcarter` | Spruce forest, sun 20–30° raking in: banded, soft-edged shadows | [Commons](https://commons.wikimedia.org/wiki/File:Path_to_a_sunny_patch_in_Gullmarsskogen_ravine_4.jpg), W.carter, CC0 |
 
-- [calc] The sun's 0.53° gives a penumbra of 0.93 cm per metre from caster to ground: 14 cm under a crown 15 m up, 47 cm at 50 m. Cascade 1's texel (about 0.12 m on High) and 5 × 5 filter blur over about 0.6 m, so the caster Level's shape finer than that never shows.
+- [calc] The sun's 0.53° gives a penumbra of 0.93 cm per metre from caster to ground: 14 cm under a crown 15 m up, 47 cm at 50 m. Cascade 1's texel (about 0.12 m on High) and 5 × 5 filter blur over about 0.6 m, so the Caster Level's shape finer than that never shows.
 - [calc] At the walk's 30° sun a shadow is 1.73 times its caster's height: about 43 m for a 25 m crown.
 - [M] No primary figure for a single crown's sun transmission (beech or spruce) was found; stand-level studies only.
-- **Targets, by eye at the Edge and Interior stops:** beech crowns' shadows keep lit gaps and flecks (not solid blobs); spruce shadows are denser than beech; no step where cascade 0's leafy shadow hands over to cascade 1's caster Level (40–60 m); no shadow shape that does not follow its tree's crown.
+- **Targets, by eye at the Edge and Interior stops:** beech crowns' shadows keep lit gaps and flecks (not solid blobs); spruce shadows are denser than beech; no step where cascade 0's leafy shadow hands over to cascade 1's Caster Level (40–60 m); no shadow shape that does not follow its tree's crown.

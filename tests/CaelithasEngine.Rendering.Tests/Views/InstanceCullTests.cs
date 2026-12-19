@@ -285,13 +285,13 @@ public sealed class InstanceCullTests
     // never fade, swap to the new one halfway.
     // A cached cascade's cull (cull.slang's castCached, InstanceCull.CastCached): only a sphere over one of the
     // cascade's dirty rects and inside its depth casts, and it casts its ready Impostor where the cascade asks for them,
-    // else its mesh's caster Level, one command, else its last level's commands. Two rects, (0, 0)–(10, 4) and
+    // else its mesh's Caster Level, one command, else its last level's commands. Two rects, (0, 0)–(10, 4) and
     // (20, -6)–(24, 6) metres; depth 300 m away from the sun and 2,050 m towards it; a mesh of 4 levels of 2 Submeshes.
     [Theory]
-    [InlineData(5f, 2f, 0f, 1f, false, true, false, 8, 1)]         // inside the first rect: its caster Level
-    [InlineData(5f, 2f, 0f, 1f, false, false, false, 6, 2)]        // no caster Level: the last level's two Submeshes
+    [InlineData(5f, 2f, 0f, 1f, false, true, false, 8, 1)]         // inside the first rect: its Caster Level
+    [InlineData(5f, 2f, 0f, 1f, false, false, false, 6, 2)]        // no Caster Level: the last level's two Submeshes
     [InlineData(5f, 2f, 0f, 1f, true, true, true, 8, 1)]           // a ready Impostor where the cascade asks
-    [InlineData(5f, 2f, 0f, 1f, true, true, false, 9, 1)]          // the caster Level where the cascade does not
+    [InlineData(5f, 2f, 0f, 1f, true, true, false, 9, 1)]          // the Caster Level where the cascade does not
     [InlineData(-0.9f, 2f, 0f, 1f, false, true, false, 8, 1)]      // straddles the first rect's left edge
     [InlineData(-1.1f, 2f, 0f, 1f, false, true, false, -1, 0)]     // just past it
     [InlineData(15f, 0f, 0f, 1f, false, true, false, -1, 0)]       // between the rects

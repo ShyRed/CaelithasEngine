@@ -22,7 +22,7 @@
 // own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. Shadow: the nearest sun
 // cascade's casters (castShadow), every instance but the Scatter's, as grass casts no shadow. Cached: a cached
 // cascade's casters (castCached), only those over one of its dirty rects, still: an Impostor where the cascade asks,
-// else the mesh's caster Level, else its last level.
+// else the mesh's Caster Level, else its last level.
 static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 static const uint ModeFoliage = 2;
@@ -267,7 +267,7 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
 
 // One instance as a cached cascade's caster (InstanceCull.CastCached): over one of the cascade's dirty rects, inside
 // its depth, at rest (no wind margin, as a cached cascade keeps the rest pose). It casts its ready Impostor where the
-// cascade asks for them, else its mesh's caster Level (one command, info.x + arrival.z - 1), else its last level. No
+// cascade asks for them, else its mesh's Caster Level (one command, info.x + arrival.z - 1), else its last level. No
 // Detail Level is picked by size and nothing fades, so a caster draws the same however the camera moves, and a cell
 // redrawn later matches its neighbours.
 void castCached(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row, bool impostors)

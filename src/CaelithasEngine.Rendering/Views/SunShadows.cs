@@ -147,6 +147,10 @@ internal sealed class SunShadows
     private readonly int[] _drawn = new int[ShadowSettings.MaxCascades];
     private readonly bool[] _full = new bool[ShadowSettings.MaxCascades];
     private readonly bool[] _frozen = new bool[ShadowSettings.MaxCascades];
+
+    // A cascade that froze waiting for its whole redraw lost that Frame's invalidations, so it redraws whole even if
+    // what made it stale goes away first (a zoom held for a Frame).
+    private readonly bool[] _mustRedraw = new bool[ShadowSettings.MaxCascades];
     private readonly int[] _refreshRow = new int[ShadowSettings.MaxCascades];
     private readonly CellRect[] _pending = new CellRect[ShadowSettings.MaxCascades * MaxRects];
     private readonly int[] _pendingCount = new int[ShadowSettings.MaxCascades];
@@ -222,6 +226,7 @@ internal sealed class SunShadows
         if (settings != _settings || camera.Frame != _frame)
         {
             Array.Clear(_cascades);
+            Array.Clear(_mustRedraw);
             _settings = settings;
             _frame = camera.Frame;
             _held = default;
@@ -271,7 +276,7 @@ internal sealed class SunShadows
             var cellZ = Math.Round(Dot(centre, _axisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
             var anchored = cascade.Anchor - anchor;
-            var stale = !cascade.Drawn || cascade.Texel != texel || cascade.Basis != _basis
+            var stale = !cascade.Drawn || _mustRedraw[c] || cascade.Texel != texel || cascade.Basis != _basis
                 || Math.Abs(Dot(anchored, _axisX)) > AnchorTolerance * texel || Math.Abs(Dot(anchored, _axisY)) > AnchorTolerance * texel
                 || Math.Abs(Dot(anchored, _axisZ)) > AnchorTolerance * texel
                 || Math.Abs(cellX - cascade.CellX) >= size / 2 || Math.Abs(cellY - cascade.CellY) >= size / 2
@@ -281,10 +286,12 @@ internal sealed class SunShadows
                 if (fullTaken)
                 {
                     _frozen[c] = true;
+                    _mustRedraw[c] = true;
                     continue;
                 }
 
                 fullTaken = true;
+                _mustRedraw[c] = false;
                 FrameFullRedraws = 1;
                 _nextFull = c % (settings.Cascades - 1);
                 _full[c] = true;
@@ -410,13 +417,18 @@ internal sealed class SunShadows
             }
         }
 
-        _awaitingRecord = _drawnCount > 1;
+        // Left set by a Frame never recorded until a Prepare that draws sees it.
+        if (_drawnCount > 1)
+        {
+            _awaitingRecord = true;
+        }
     }
 
     // The shadows pass recorded this Frame's cascades.
     public void Recorded() => _awaitingRecord = false;
 
-    // For tests: every cached cascade redraws whole from the next Frame, one a Frame, as after a reset.
+    // Every cached cascade redraws whole from the next Frame, one a Frame, as after a reset: when the maps' image was
+    // made anew, and for tests.
     internal void RedrawCached()
     {
         for (var c = 1; c < _settings.Cascades; c++)

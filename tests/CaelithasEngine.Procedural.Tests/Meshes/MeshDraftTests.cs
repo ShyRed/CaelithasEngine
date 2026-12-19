@@ -268,6 +268,22 @@ public sealed class MeshDraftTests
 
         Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets with { Level2 = levels[2].Triangles - 1 }, PhysicsDescription.None));
         Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets with { LowPoly = true }, PhysicsDescription.None));
+
+        // A Caster Level inside the levels' box leaves the bundle's bounds as they were; one past Level 3's budget, or
+        // reaching out of the box (Level 0 scaled up), is refused.
+        var cast = MeshBundle.Create(levels, budgets, PhysicsDescription.None, ImpostorRequest.For(Vector3.Zero), levels[3]);
+        Assert.Equal((bundle.BoundsMin, bundle.BoundsMax, bundle.Sphere), (cast.BoundsMin, cast.BoundsMax, cast.Sphere));
+        Assert.Same(levels[3], cast.Caster);
+        Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, caster: levels[2]));
+        var outside = MeshDraft.Take(scratch, NoisySphere.Vertices(Size), NoisySphere.Indices(Size));
+        _ = mesh.Simplify(ref outside, budgets.Of(3), maxError: 0.04f);
+        foreach (ref var vertex in outside.Vertices)
+        {
+            vertex = vertex with { Position = vertex.Position * 2 };
+        }
+
+        var outsideLevel = outside.ToDetailLevel(0, switchScreenHeight: 0.01f);
+        Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, caster: outsideLevel));
     }
 
     private static MeshFileMaterial Bark => new(

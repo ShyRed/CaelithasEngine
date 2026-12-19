@@ -123,7 +123,7 @@ internal struct MeshRow
     public uint Arrival;
     public uint ArrivalPrevious;
 
-    // Its caster Level's command (Mesh.HasCaster), from FirstCommand, plus 1; 0 for none: only the cached cascades draw it.
+    // Its Caster Level's command (Mesh.HasCaster), from FirstCommand, plus 1; 0 for none: only the cached cascades draw it.
     public uint Caster;
     public uint ArrivalPad1;
 }
@@ -241,7 +241,7 @@ internal static class InstanceCull
     // cull.slang's castCached for one instance whose sphere's centre lies at v in a cached cascade's light axes, metres
     // from its centre, with its radius: over one of the dirty rects (x0, y0, x1, y1) and inside the cascade's depth
     // (planes.y away from the sun, planes.z towards it), it casts its ready Impostor where impostors is set, else its
-    // caster Level's command, else its last level's commands. Returns the first command, from the mesh's first, and how
+    // Caster Level's command, else its last level's commands. Returns the first command, from the mesh's first, and how
     // many; (-1, 0) when it casts nothing.
     public static (int First, int Count) CastCached(float3 v, float radius, ReadOnlySpan<float4> rects, float4 planes, in MeshRow mesh, bool impostors)
     {
