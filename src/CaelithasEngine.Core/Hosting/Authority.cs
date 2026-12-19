@@ -16,6 +16,12 @@ namespace CaelithasEngine.Core.Hosting;
 /// <see cref="TickClock"/> until <see cref="GameContext.RequestStop"/>.
 /// </para>
 /// <para>
+/// While catch-up Ticks are pending, from a batch of more than one due Tick until a batch of one or a wait, it holds
+/// <see cref="GameContext.Generation"/>: no new Generation run starts, so background work never deepens the lag. An
+/// Authority still behind after a second of Ticks lets Generation go on until it catches up, so a Tick that always
+/// overruns never starves the world's content.
+/// </para>
+/// <para>
 /// A stop request lets the current Tick finish and runs no more. A Tick System that throws ends the run, and
 /// <see cref="EngineApp.Run"/> rethrows its exception. Disposing disposes the Tick Systems in reverse order of adding,
 /// then the World.
@@ -35,6 +41,10 @@ public sealed partial class Authority : IDisposable
     private Thread? _thread;
     private ExceptionDispatchInfo? _failure;
     private int _state;
+    private long _catchUpTicks;
+    private int _heldTicks;
+    private bool _holding;
+    private bool _holdSpent;
     private bool _disposed;
 
     internal Authority(GameContext game, AuthoritySettings settings, long tickLimit, ILogger logger)
@@ -61,6 +71,9 @@ public sealed partial class Authority : IDisposable
     /// <summary>The most Ticks run at once to catch up after a hitch, from <see cref="AuthoritySettings"/>.</summary>
     public int MaxCatchUpTicks { get; }
 
+    /// <summary>Ticks run so far to catch up: every Tick of a batch after its first. Safe to read from any thread.</summary>
+    public long CatchUpTicks => Interlocked.Read(ref _catchUpTicks);
+
     /// <summary>The fixed length of one Tick, rounded down to a <see cref="TimeSpan"/> tick.</summary>
     public TimeSpan TickDuration { get; }
 
@@ -80,7 +93,9 @@ public sealed partial class Authority : IDisposable
     }
 
     /// <summary>Runs up to <paramref name="count"/> Ticks now on the calling thread, stopping early on a stop request.</summary>
-    /// <remarks>For hosts that pace Ticks themselves, such as <c>TestHost</c> and benchmarks. A game calls <see cref="EngineApp.Run"/>.</remarks>
+    /// <remarks>For hosts that pace Ticks themselves, such as <c>TestHost</c> and benchmarks. A game calls
+    /// <see cref="EngineApp.Run"/>. More than one Tick is a catch-up: <see cref="GameContext.Generation"/> is held until
+    /// the last has run.</remarks>
     /// <returns>The number of Ticks that ran.</returns>
     /// <exception cref="InvalidOperationException">Ticks already run elsewhere: inside a Tick, or on the Authority thread.</exception>
     [HotPath]
@@ -91,10 +106,12 @@ public sealed partial class Authority : IDisposable
         Enter(Ticking);
         try
         {
+            HoldWhileBehind(count);
             return RunTicksCore(count);
         }
         finally
         {
+            HoldWhileBehind(0);
             Volatile.Write(ref _state, Idle);
         }
     }
@@ -190,17 +207,27 @@ public sealed partial class Authority : IDisposable
         using var timer = _game.Time.CreateTimer(static state => ((Wake)state!).Set(), wake, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         using var onStop = _game.Stopping.UnsafeRegister(static state => ((Wake)state!).Set(), wake);
         LogRunning(_logger, TicksPerSecond, MaxCatchUpTicks);
-        while (!_game.Stopping.IsCancellationRequested)
+        try
         {
-            var due = clock.TakeDueTicks();
-            if (due > 0)
+            while (!_game.Stopping.IsCancellationRequested)
             {
-                RunTicksCore(due);
-                continue;
-            }
+                var due = clock.TakeDueTicks();
+                if (due > 0)
+                {
+                    // Held across back-to-back catch-up batches, released by the first batch of one Tick.
+                    HoldWhileBehind(due);
+                    RunTicksCore(due);
+                    continue;
+                }
 
-            timer.Change(clock.UntilNextTick(), Timeout.InfiniteTimeSpan);
-            wake.Wait();
+                HoldWhileBehind(0);
+                timer.Change(clock.UntilNextTick(), Timeout.InfiniteTimeSpan);
+                wake.Wait();
+            }
+        }
+        finally
+        {
+            HoldWhileBehind(0);
         }
 
         LogStopped(_logger, TicksRun, clock.TicksDropped);
@@ -233,6 +260,35 @@ public sealed partial class Authority : IDisposable
         }
 
         return ran;
+    }
+
+    // Holds Generation from a batch of more than one due Tick (catch-up Ticks pending) until a batch of at most one, for
+    // at most a second of Ticks in a row, and counts the catch-up Ticks.
+    [HotPath]
+    private void HoldWhileBehind(int due)
+    {
+        var behind = due > 1;
+        if (behind)
+        {
+            Interlocked.Add(ref _catchUpTicks, due - 1);
+            _heldTicks += due;
+            if (_heldTicks > TicksPerSecond)
+            {
+                _holdSpent = true;
+            }
+        }
+        else
+        {
+            _heldTicks = 0;
+            _holdSpent = false;
+        }
+
+        var hold = behind && !_holdSpent;
+        if (hold != _holding)
+        {
+            _holding = hold;
+            _game.Generation.Hold(hold);
+        }
     }
 
     private void Enter(int state)

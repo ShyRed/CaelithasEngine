@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Brutal.Concurrency.Jobs;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Core.Settings;
 using Microsoft.Extensions.Logging;
@@ -148,6 +149,9 @@ public sealed partial class EngineApp : IDisposable
             }
 
             Context.Services.DisposeAll();
+
+            // After every service: they cancel their requests on it when disposed.
+            Context.Generation.Dispose();
             LogStopped(_logger);
         }
         finally
@@ -162,6 +166,14 @@ public sealed partial class EngineApp : IDisposable
         var (simulationWorkers, frameWorkers) = builder.Workers.Split(roles);
         var simulation = simulationWorkers > 0 ? new JobScheduler((uint)simulationWorkers, "Simulation", builder.Workers.Priority) : null;
         var frame = frameWorkers > 0 ? new JobScheduler((uint)frameWorkers, "Frame", builder.Workers.Priority) : null;
+        var (generationThreads, boostedThreads, groundThreads) = builder.Workers.GenerationSplit(roles);
+        var generation = new GenerationPool(new GenerationPoolOptions
+        {
+            Threads = generationThreads,
+            BoostedThreads = boostedThreads,
+            GroundThreads = groundThreads,
+            Priority = builder.Workers.Priority,
+        });
 
         var loggerFactory = LoggerFactory.Create(logging =>
         {
@@ -169,7 +181,7 @@ public sealed partial class EngineApp : IDisposable
             configureLogging?.Invoke(logging);
         });
         var settings = new AppSettings(builder.SettingsStore, loggerFactory.CreateLogger("CaelithasEngine.Settings"));
-        var context = new GameContext(builder.Args, builder.Time, loggerFactory, settings, roles, simulation, frame);
+        var context = new GameContext(builder.Args, builder.Time, loggerFactory, settings, roles, simulation, frame, generation);
         var app = new EngineApp(context, loggerFactory, BrutalLogRouting.RouteTo(loggerFactory));
         try
         {
@@ -191,12 +203,12 @@ public sealed partial class EngineApp : IDisposable
             throw;
         }
 
-        LogStarted(app._logger, string.Join(", ", Array.ConvertAll(order, static feature => feature.UseCall)), roles, simulationWorkers, frameWorkers);
+        LogStarted(app._logger, string.Join(", ", Array.ConvertAll(order, static feature => feature.UseCall)), roles, simulationWorkers, frameWorkers, generationThreads, groundThreads, boostedThreads);
         return app;
     }
 
-    [LoggerMessage(1, LogLevel.Information, "Started with {Features}; roles {Roles}; {SimulationWorkers} Simulation and {FrameWorkers} Frame workers")]
-    private static partial void LogStarted(ILogger logger, string features, ProcessRoles roles, int simulationWorkers, int frameWorkers);
+    [LoggerMessage(1, LogLevel.Information, "Started with {Features}; roles {Roles}; {SimulationWorkers} Simulation and {FrameWorkers} Frame workers; {GenerationThreads} Generation threads, {GroundThreads} of them kept for Surface Chunks, {BoostedThreads} in menus")]
+    private static partial void LogStarted(ILogger logger, string features, ProcessRoles roles, int simulationWorkers, int frameWorkers, int generationThreads, int groundThreads, int boostedThreads);
 
     [LoggerMessage(2, LogLevel.Information, "Stopped")]
     private static partial void LogStopped(ILogger logger);

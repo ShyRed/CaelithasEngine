@@ -15,7 +15,8 @@ using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasKingdoms.Game;
 
-// The forest's meshes and materials: every Generator of the ForestRecipe run on the Generation Scheduler's threads,
+// The forest's meshes and materials: every Generator of the ForestRecipe run on the host's Generation pool, in its
+// Assets band,
 // the material maps read from the Asset Cache when an earlier run stored them, then put on the GPU on the main thread
 // once all have arrived, one mesh a Frame. Ready once every mesh exists; the meshes' textures and Impostors then stream in and bake as Views
 // draw them. Owned by the main thread.
@@ -51,14 +52,15 @@ internal sealed class ForestAssets : IDisposable
     private int _built;
     private int _waiting;
 
-    public ForestAssets(Renderer renderer, AssetCache cache, ForestRecipe recipe, TimeProvider time)
+    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, TimeProvider time)
     {
         _renderer = renderer;
         _recipe = recipe;
         Started = time.GetTimestamp();
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 8), ScratchBytes = 64 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(2) },
-            cache);
+            new GenerationOptions { ScratchBytes = 64 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(2) },
+            cache,
+            pool: pool);
         var trees = recipe.Trees;
         var shrubs = recipe.Shrubs;
         var rocks = recipe.Rocks;

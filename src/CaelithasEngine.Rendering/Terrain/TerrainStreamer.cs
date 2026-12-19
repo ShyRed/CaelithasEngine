@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,8 @@ internal readonly record struct TerrainNode(NodeId Node, int Slot, NodeEdges Coa
 // (docs/design/terrain-streaming.md).
 // Each Frame: BeginFrame, Select once per View, EndFrame. Selection runs with this streamer as its gate: a Node that error
 // would split splits only if it is in view and its four children are resident; otherwise the missing children are
-// requested and the Node is drawn whole. So every drawn Node is resident, the drawn set is balanced with the selector's
+// requested and the Node is drawn whole. New requests wait for the end of each View's selection, which asks for the best
+// of them first, in view before out of view and nearer before farther, into the room the in-flight cap leaves. So every drawn Node is resident, the drawn set is balanced with the selector's
 // edge flags, and a Node merging back is still resident: it was touched every Frame its children were drawn. EndFrame
 // cancels requests no View wanted, then integrates at most MaxIntegrations Surface Chunks into free slots or, once the
 // pool is full, evicts by priority: among the Nodes no View touched this Frame or held, the one whose screen-space
@@ -34,6 +36,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     // How many of its radii from the view a Node out of view may still split.
     private const double NearRadii = 2;
+
+    // Added to the priority of a Node out of view, so every one in view within its level's reach is asked for first.
+    private const double OutOfView = 2;
+
+    // New requests one Frame collects at most; beyond, a better one replaces the worst.
+    private const int Candidates = 256;
 
     // The budget scaling: above the high share of the Tile Pool in use, coarsen by Coarsen a Frame; below the low share,
     // refine back by Refine a Frame. The scale multiplies the pixel error and divides the reach's floor, down to
@@ -65,7 +73,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     private readonly NodeId[] _pending;
     private readonly long[] _pendingWanted;
+    private readonly double[] _pendingPriority;
     private int _pendingCount;
+
+    private readonly Candidate[] _candidates = new Candidate[Candidates];
+    private int _candidateCount;
 
     private TerrainNode[] _drawn = new TerrainNode[256];
     private TerrainNode[] _casters = new TerrainNode[256];
@@ -87,7 +99,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private int _shed;
     private bool _disposed;
 
-    public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, TimeProvider? time = null, ILogger? logger = null)
+    public TerrainStreamer(ISurface surface, TerrainOptions options, ITileUploads uploads, GenerationPool pool, TimeProvider? time = null, ILogger? logger = null)
     {
         _surface = surface;
         _options = options;
@@ -107,6 +119,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _contactLevel = options.ContactLevel ?? SurfaceScatter.LevelFor(surface.Radius);
         _pending = new NodeId[options.Chunks];
         _pendingWanted = new long[options.Chunks];
+        _pendingPriority = new double[options.Chunks];
 
         // Room for a whole-sphere selection at the finest error: four times the pool, as the selector's bounds cache keeps
         // four times its capacity.
@@ -124,13 +137,12 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             new SurfaceChunkOptions
             {
                 Chunks = options.Chunks,
-                Threads = options.Threads,
-                Priority = options.Priority,
                 MaxIntegrations = options.MaxIntegrations,
                 IntegrationBudget = TimeSpan.FromMilliseconds(1),
             },
             time,
-            logger);
+            logger,
+            pool);
     }
 
     public ISurface Surface => _surface;
@@ -222,11 +234,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
         _selected += selected.Length;
         _drawnTotal += count;
+
+        // Requested now, so they build while the rest of the Frame records, as the roots must for the first view.
+        RequestCandidates();
         return _drawn.AsSpan(0, count);
     }
 
-    // After every View: cancels what no View wanted this Frame, then integrates unless told to wait, as while the Tile
-    // Pool still holds uploads no Frame has recorded.
+    // After every View: cancels what no View wanted this Frame, asks for the best new Nodes, then integrates unless told
+    // to wait, as while the Tile Pool still holds uploads no Frame has recorded.
     [HotPath]
     public void EndFrame(bool integrate = true)
     {
@@ -245,6 +260,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             }
         }
 
+        RequestCandidates();
         _integrated = integrate ? _scheduler.Integrate(this) : 0;
 
         // What the Views keep and want against the pool: coarsen while it runs short, refine back once it has room.
@@ -283,8 +299,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return false;
         }
 
-        // Nearer and coarser first: the distance in units of the level's reach, where the split happens.
+        // Nearer and coarser first: the distance in units of the level's reach, where the split happens; in view before
+        // the margin around it.
         var priority = bounds.DistanceTo(_eye.Position) / _detail.Reach(_surface, node.Level);
+        if (!_eye.InFrustum(bounds.Centre, bounds.Radius) || _eye.BelowHorizon(bounds.Centre, bounds.Radius, _ground))
+        {
+            priority += OutOfView;
+        }
 
         // A split Node stays resident, drawn again the moment its children merge back; one not yet loaded is wanted
         // first, as a root is before anything below it.
@@ -398,9 +419,9 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
     }
 
-    // Requests a Node, or keeps a pending request alive at a new priority. New requests stop while the pool could not
-    // take them without evicting a Node in use. A Node whose build threw is never asked for again, so its parent
-    // stays whole.
+    // Keeps a pending request alive at the best priority any View gave it this Frame (lower is sooner), or makes the
+    // Node a candidate for EndFrame to request. A Node whose build threw is never asked for again, so its parent stays
+    // whole.
     private void Want(NodeId node, double priority)
     {
         if (_scheduler.HasFailed(node))
@@ -414,7 +435,13 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             {
                 if (_pending[i] == node)
                 {
+                    if (_pendingWanted[i] == _frame)
+                    {
+                        priority = Math.Min(priority, _pendingPriority[i]);
+                    }
+
                     _pendingWanted[i] = _frame;
+                    _pendingPriority[i] = priority;
                     break;
                 }
             }
@@ -423,17 +450,58 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             return;
         }
 
-        if (_pendingCount == _pending.Length || _pendingCount + Math.Max(_touched, _touchedBefore) >= _options.PoolSlots)
+        // Once per Node a Frame, at its best priority; when the list is full a better one replaces the worst.
+        var worst = 0;
+        for (var i = 0; i < _candidateCount; i++)
         {
-            return;
+            if (_candidates[i].Node == node)
+            {
+                _candidates[i].Priority = Math.Min(_candidates[i].Priority, priority);
+                return;
+            }
+
+            if (_candidates[i].Priority > _candidates[worst].Priority)
+            {
+                worst = i;
+            }
         }
 
-        if (_scheduler.Request(node, priority))
+        if (_candidateCount < _candidates.Length)
         {
-            _pending[_pendingCount] = node;
+            _candidates[_candidateCount++] = new Candidate(node, priority);
+        }
+        else if (priority < _candidates[worst].Priority)
+        {
+            _candidates[worst] = new Candidate(node, priority);
+        }
+    }
+
+    // Requests this Frame's candidates best first, while the in-flight cap has room and the pool could take them
+    // without evicting a Node in use; the rest are wanted again next Frame if still selected.
+    private void RequestCandidates()
+    {
+        var candidates = _candidates.AsSpan(0, _candidateCount);
+        candidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
+        foreach (var candidate in candidates)
+        {
+            if (_pendingCount == _pending.Length || _pendingCount + Math.Max(_touched, _touchedBefore) >= _options.PoolSlots)
+            {
+                break;
+            }
+
+            // Refused only when every buffer is taken: Want already skips failed Nodes.
+            if (!_scheduler.Request(candidate.Node, candidate.Priority))
+            {
+                break;
+            }
+
+            _pending[_pendingCount] = candidate.Node;
             _pendingWanted[_pendingCount] = _frame;
+            _pendingPriority[_pendingCount] = candidate.Priority;
             _pendingCount++;
         }
+
+        _candidateCount = 0;
     }
 
     private void RemovePending(int i)
@@ -441,7 +509,11 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _pendingCount--;
         _pending[i] = _pending[_pendingCount];
         _pendingWanted[i] = _pendingWanted[_pendingCount];
+        _pendingPriority[i] = _pendingPriority[_pendingCount];
     }
+
+    // A Node wanted this Frame and not yet requested, and its priority: lower is sooner.
+    private record struct Candidate(NodeId Node, double Priority);
 
     private int TakeSlot()
     {

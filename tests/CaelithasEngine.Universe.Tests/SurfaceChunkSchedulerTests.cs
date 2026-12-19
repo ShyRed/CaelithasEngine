@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -6,7 +7,8 @@ using Microsoft.Extensions.Time.Testing;
 namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
-/// The Generation scheduler for Surface Chunks builds the nearest requested Node first, never integrates a cancelled
+/// The Generation scheduler for Surface Chunks builds the nearest requested Node first, ahead of a Generator on the same
+/// Generation pool and on a thread kept for the ground while Generators hold the rest, never integrates a cancelled
 /// one (queued, building or built), gives every buffer back, even when a build or the sink throws, builds a failed Node
 /// once until told otherwise, and stops integrating at its per-Frame budget.
 /// </summary>
@@ -14,17 +16,24 @@ public sealed class SurfaceChunkSchedulerTests
 {
     private static readonly SurfaceChunkOptions OneThread = new() { Threads = 1, Chunks = 8, Priority = ThreadPriority.Normal };
 
+    // On one Generation pool with a Generator: the Surface Chunks' Ground band runs before its Assets band, however high
+    // the Generator's priority.
     [Fact]
     public void Integrate_RequestsQueuedAtManyDistances_BuildsTheNearestFirst()
     {
         var surface = new GatedSurface();
-        using var chunks = new SurfaceChunkScheduler(surface, OneThread);
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1, Priority = ThreadPriority.Normal });
+        using var generation = new GenerationScheduler(pool: pool);
+        var generator = new ChunksSeenGenerator(surface);
+        var meshes = generation.Add(generator, generator);
+        using var chunks = new SurfaceChunkScheduler(surface, OneThread, pool: pool);
         var sink = new RecordingSink();
         try
         {
-            // The first build holds the only thread, so the rest queue up and run by distance.
+            // The first build holds the only thread, so the rest queue up and run by band, then distance.
             chunks.Request(Node(0), distance: 1_000);
             Eventually.Until(() => surface.Started == 1, "the first build starts");
+            meshes.Request(new SeedRecipe(Seed.From(1)), priority: 1e6f, out _);
             chunks.Request(Node(1), distance: 50);
             chunks.Request(Node(2), distance: 5);
             chunks.Request(Node(3), distance: 500);
@@ -36,10 +45,56 @@ public sealed class SurfaceChunkSchedulerTests
             surface.Gate.Set();
         }
 
-        Eventually.Until(() => Drain(chunks, sink) == 5, "all five Surface Chunks integrate");
+        Eventually.Until(
+            () =>
+            {
+                generation.Integrate();
+                return Drain(chunks, sink) == 5 && generator.Integrated == 1;
+            },
+            "all five Surface Chunks and the Recipe integrate");
 
         Assert.Equal([Node(0), Node(3), Node(2), Node(4), Node(1)], sink.Nodes);
         Assert.Equal(0, chunks.Requested);
+        Assert.Equal(5, generator.ChunksSeen);
+    }
+
+    // Nothing preempts a long Generator run, so a pool keeps a thread for the ground: with Generators holding every other
+    // thread, a further Recipe waits but a Surface Chunk builds at once.
+    [Fact]
+    public void Request_WhileGeneratorsHoldTheOtherThreads_BuildsOnTheThreadKeptForTheGround()
+    {
+        var surface = new GatedSurface();
+        surface.Gate.Set();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, GroundThreads = 1, Priority = ThreadPriority.Normal });
+        using var generation = new GenerationScheduler(pool: pool);
+        var generator = new ChunksSeenGenerator(surface);
+        generator.Gate.Reset();
+        var meshes = generation.Add(generator, generator);
+        using var chunks = new SurfaceChunkScheduler(surface, OneThread, pool: pool);
+        var sink = new RecordingSink();
+        try
+        {
+            meshes.Request(new SeedRecipe(Seed.From(1)), priority: 1, out _);
+            Eventually.Until(() => generator.Started == 1, "the first Recipe holds a thread");
+            meshes.Request(new SeedRecipe(Seed.From(2)), priority: 1, out _);
+            Assert.Equal((1, 1), (generator.Started, pool.Stats.Queued)); // the other thread is the ground's
+
+            chunks.Request(Node(0), distance: 10);
+            Eventually.Until(() => Drain(chunks, sink) == 1, "the Surface Chunk builds while the Recipe still runs");
+            Assert.Equal(1, generator.Started);
+        }
+        finally
+        {
+            generator.Gate.Set();
+        }
+
+        Eventually.Until(
+            () =>
+            {
+                generation.Integrate();
+                return generator.Integrated == 2;
+            },
+            "both Recipes integrate once the gate opens");
     }
 
     [Fact]
@@ -194,6 +249,43 @@ public sealed class SurfaceChunkSchedulerTests
         }
 
         public SurfaceSample Sample(double3 direction) => new(0, direction);
+    }
+
+    private readonly record struct SeedRecipe(Seed Seed) : IRecipe
+    {
+        public void Write(ref RecipeWriter writer) => writer.Write(Seed);
+    }
+
+    /// <summary>A Generator that gives how many Surface Chunks had started building when it ran, and its own sink.</summary>
+    private sealed class ChunksSeenGenerator(GatedSurface surface) : Generator<SeedRecipe, int>, IGenerationSink<SeedRecipe, int>
+    {
+        private int _started;
+
+        public override string Id => "chunks-seen";
+
+        public override int Version => 1;
+
+        public int ChunksSeen { get; private set; } = -1;
+
+        public int Integrated { get; private set; }
+
+        // Open unless a test closes it: each run waits here.
+        public ManualResetEventSlim Gate { get; } = new(initialState: true);
+
+        public int Started => Volatile.Read(ref _started);
+
+        public override int Generate(in SeedRecipe recipe, in GenContext context)
+        {
+            Interlocked.Increment(ref _started);
+            Gate.Wait();
+            return surface.Started;
+        }
+
+        public void Integrate(UInt128 key, in SeedRecipe recipe, int output)
+        {
+            ChunksSeen = output;
+            Integrated++;
+        }
     }
 
     /// <summary>Records the Nodes it integrates, each taking a fixed time on a fake clock.</summary>

@@ -677,7 +677,7 @@ public sealed class MotionTests : IDisposable
         var terrain = renderer.AddTerrain(
             surface, new UniversePosition(frame, new double3(0, -top, 0)), new TerrainOptions
             {
-                PixelError = 2, PoolSlots = 2048, MaxIntegrations = 64, Chunks = 128, Threads = 4, Priority = ThreadPriority.Normal,
+                PixelError = 2, PoolSlots = 2048, MaxIntegrations = 64, Chunks = 128,
             });
         return (terrain, (x, z) =>
         {

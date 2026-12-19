@@ -272,8 +272,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _game.Ui.Show(Menu!);
         }
 
+        // In menus and while paused the Generation pool takes every core but the owners' (docs/design/progressive-content.md).
         if (_world is null)
         {
+            _game.Generation.Boosted = true;
             return;
         }
 
@@ -296,6 +298,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 playing = true;
             }
         }
+
+        // Any Screen over the morning (the pause Screen, Settings) pauses it: the pool takes every core but the owners'.
+        _game.Generation.Boosted = !playing;
 
         if (playing)
         {
@@ -341,7 +346,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
-            _forest = new Forest(renderer, _game.Assets.Cache, _walker!.Surface, centre, ForestRecipe.Sample, quality, _game.Time);
+            _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, _game.Time);
             PlacedQuality = quality;
         }
     }

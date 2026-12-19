@@ -21,8 +21,9 @@ public sealed class TerrainStreamingTests
     {
         var surface = Surface();
         var uploads = new RecordingUploads();
-        var options = new TerrainOptions { PixelError = 3, Threads = 4, Priority = ThreadPriority.Normal };
-        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var options = new TerrainOptions { PixelError = 3 };
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
         var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 1500, pitch: -0.2);
 
         var settled = 0;
@@ -72,8 +73,9 @@ public sealed class TerrainStreamingTests
     {
         var surface = Surface();
         var uploads = new RecordingUploads();
-        var options = new TerrainOptions { PixelError = 4, PoolSlots = 100, Threads = 4, Priority = ThreadPriority.Normal };
-        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var options = new TerrainOptions { PixelError = 4, PoolSlots = 100 };
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
         var frame = 0;
         var evictions = 0;
         var deepest = int.MaxValue;
@@ -151,14 +153,65 @@ public sealed class TerrainStreamingTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}, deepest {deepest}");
     }
 
+    // Risk 12: requests are made best first. After a jump to new ground, on one Generation thread the Nodes split for the
+    // view build before those in the margin out of view, and nearer before farther.
+    [Fact]
+    public void After_a_jump_the_Nodes_in_view_build_first_and_nearest_first()
+    {
+        using var surface = new PermitSurface(Surface());
+        var uploads = new RecordingUploads();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1, Priority = ThreadPriority.Normal });
+        using var streamer = new TerrainStreamer(surface, new TerrainOptions { PixelError = 3 }, uploads, pool, new FakeTimeProvider());
+        var here = Eye(new double3(0.3, 0.8, 0.5), altitude: 300, pitch: -0.1);
+        var quiet = 0;
+        Eventually.Until(
+            () =>
+            {
+                streamer.BeginFrame();
+                streamer.Select(here);
+                streamer.EndFrame();
+                quiet = streamer.Stats is { Requested: 0, Integrated: 0 } ? quiet + 1 : 0;
+                return quiet == 3;
+            },
+            "streaming to settle before the jump");
+
+        // One build at a time from here, so each pick is the best request left.
+        surface.Gated = true;
+        var there = Eye(new double3(0.3, 0.8, 0.5005), altitude: 300, pitch: -0.1);
+        streamer.BeginFrame();
+        streamer.Select(there);
+        streamer.EndFrame(integrate: false);
+        var requested = streamer.Stats.Requested;
+        for (var built = 0; built < requested; built++)
+        {
+            surface.Permit();
+            Eventually.Until(() => surface.Finished == built + 1, "the next build ends");
+        }
+
+        // Each child takes its parent's place: the view its parent was split for, and its distance in that level's reach.
+        var detail = streamer.Detail(there);
+        var children = surface.Order.Select(node =>
+        {
+            var parent = CubeSphere.Bounds(node.Parent, Radius, surface.Bounds(node.Parent));
+            return (InView: InView(there, parent), Distance: parent.DistanceTo(there.Position) / detail.Reach(surface, node.Level - 1));
+        }).ToArray();
+        Assert.Contains(children, child => child.InView);
+        Assert.Contains(children, child => !child.InView);
+        var firstOutOfView = Array.FindIndex(children, child => !child.InView);
+        Assert.All(children[firstOutOfView..], child => Assert.False(child.InView, "A Node in view built after one out of view."));
+        var inView = children[..firstOutOfView].Select(child => child.Distance).ToArray();
+        Assert.Equal(inView.Order(), inView);
+    }
+
     // Two continent and two detail octaves: a real terrain Surface that builds a Surface Chunk in well under a millisecond.
     [Fact]
     public void A_Node_whose_build_throws_is_built_once_and_its_parent_stays_whole()
     {
         var surface = new FailingSurface(Surface());
         var uploads = new RecordingUploads();
-        var options = new TerrainOptions { PixelError = 4, Threads = 4, Priority = ThreadPriority.Normal };
-        using var streamer = new TerrainStreamer(surface, options, uploads, new FakeTimeProvider());
+        var options = new TerrainOptions { PixelError = 4 };
+        using var pool = Pool();
+        using var streamer = new TerrainStreamer(surface, options, uploads, pool, new FakeTimeProvider());
         var eye = Eye(new double3(0.3, 0.8, 0.5), altitude: 1500, pitch: -0.2);
         var frames = 0;
         TerrainNode[] drawn = [];
@@ -177,6 +230,9 @@ public sealed class TerrainStreamingTests
         Assert.All(surface.Failed, pair => Assert.Equal(1, pair.Value));
         Assert.All(drawn, node => Assert.Equal(0, node.Node.Level));
     }
+
+    // Four threads at normal priority, as a test's own Generation pool.
+    internal static GenerationPool Pool() => new(new GenerationPoolOptions { Threads = 4, Priority = ThreadPriority.Normal });
 
     internal static TerrainSurface Surface() => new TerrainGenerator().Generate(
         new TerrainRecipe { Seed = new Seed(15), Radius = Radius, ContinentOctaves = 2, DetailOctaves = 2 },
@@ -261,6 +317,50 @@ public sealed class TerrainStreamingTests
             }
 
             inner.Build(node, chunk);
+        }
+    }
+
+    // A Surface whose builds, once gated, each wait for a permit, recording the order they start in.
+    private sealed class PermitSurface(ISurface inner) : ISurface, IDisposable
+    {
+        private readonly SemaphoreSlim _permits = new(0);
+        private int _finished;
+
+        // The builds started since Gated was set, in order.
+        public System.Collections.Concurrent.ConcurrentQueue<NodeId> Order { get; } = new();
+
+        // Builds ended since Gated was set.
+        public int Finished => Volatile.Read(ref _finished);
+
+        // Whether each build waits for a permit.
+        public bool Gated { get; set; }
+
+        public double Radius => inner.Radius;
+
+        public void Permit() => _permits.Release();
+
+        public void Dispose() => _permits.Dispose();
+
+        public HeightRange Bounds(NodeId node) => inner.Bounds(node);
+
+        public double LevelError(int level) => inner.LevelError(level);
+
+        public SurfaceEstimate Estimate(NodeId node) => inner.Estimate(node);
+
+        public SurfaceSample Sample(double3 direction) => inner.Sample(direction);
+
+        public void Build(NodeId node, SurfaceChunk chunk)
+        {
+            if (!Gated)
+            {
+                inner.Build(node, chunk);
+                return;
+            }
+
+            Order.Enqueue(node);
+            _permits.Wait();
+            inner.Build(node, chunk);
+            Interlocked.Increment(ref _finished);
         }
     }
 

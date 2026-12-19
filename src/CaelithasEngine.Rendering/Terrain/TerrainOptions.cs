@@ -29,14 +29,9 @@ public sealed record TerrainOptions
     /// <summary>The most Surface Chunks integrated per Frame, 1 to 64.</summary>
     public int MaxIntegrations { get; init; } = 8;
 
-    /// <summary>Surface Chunks in flight between request and Integration.</summary>
+    /// <summary>Surface Chunks in flight between request and Integration. They build on the host's Generation pool
+    /// (<c>game.Generation</c>), ahead of every other kind of content, nearest and in view first.</summary>
     public int Chunks { get; init; } = 64;
-
-    /// <summary>Generation threads building Surface Chunks.</summary>
-    public int Threads { get; init; } = 2;
-
-    /// <summary>The Generation threads' priority: below normal in a game, so they never starve the tick.</summary>
-    public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 
     // Checks the values once, when the terrain is added.
     internal void Validate()
@@ -59,7 +54,6 @@ public sealed record TerrainOptions
         // The Tile Pool records one copy region per integrated Surface Chunk on the stack.
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxIntegrations, 64, nameof(MaxIntegrations));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Chunks, nameof(Chunks));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Threads, nameof(Threads));
     }
 }
 

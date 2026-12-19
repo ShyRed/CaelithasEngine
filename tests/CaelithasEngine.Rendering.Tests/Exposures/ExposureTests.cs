@@ -160,7 +160,7 @@ public sealed class ExposureTests : IDisposable
         var surface = new TerrainGenerator().Generate(
             new TerrainRecipe { Seed = new Seed(15), Radius = earth.GroundRadius, ContinentOctaves = 3, DetailOctaves = 10, DetailHeight = 5_000 },
             new GenContext(new GenScratch(0)));
-        var terrain = renderer.AddTerrain(surface, centre, new TerrainOptions { PixelError = 1, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+        var terrain = renderer.AddTerrain(surface, centre, new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, centre, point, BodyFixed(point, scene == "sunrise" ? sun : moon)) { Pitch = pitch };
         walker.Camera.VerticalFieldOfView = 0.8;
         renderer.AddView(walker.Camera);

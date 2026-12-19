@@ -71,13 +71,14 @@ public sealed class EngineAppTests
     }
 
     [Theory]
-    [InlineData(ProcessRoles.Authority, 8, 7, 0)]
-    [InlineData(ProcessRoles.Client, 8, 0, 7)]
-    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 8, 3, 3)]
-    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 7, 2, 3)]
-    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 2, 1, 1)]
-    [InlineData(ProcessRoles.Authority, 1, 1, 0)]
-    public void Build_SplitsCoresBetweenAuthorityAndClient(ProcessRoles roles, int processors, int simulation, int frame)
+    [InlineData(ProcessRoles.Authority, 8, 7, 0, 6, 7)]
+    [InlineData(ProcessRoles.Client, 8, 0, 7, 6, 7)]
+    [InlineData(ProcessRoles.Client, 16, 0, 15, 10, 15)]
+    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 8, 3, 3, 5, 6)]
+    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 7, 2, 3, 5, 5)]
+    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 2, 1, 1, 1, 1)]
+    [InlineData(ProcessRoles.Authority, 1, 1, 0, 1, 1)]
+    public void Build_SplitsCoresBetweenAuthorityAndClient(ProcessRoles roles, int processors, int simulation, int frame, int generation, int boosted)
     {
         var builder = Builder();
         builder.Workers = new WorkerOptions { ProcessorCount = processors, Priority = ThreadPriority.Lowest };
@@ -97,6 +98,7 @@ public sealed class EngineAppTests
         var simulationRunners = roles.HasFlag(ProcessRoles.Authority) ? game.Simulation.GetRunners().ToArray() : [];
         var frameRunners = roles.HasFlag(ProcessRoles.Client) ? game.Frame.GetRunners().ToArray() : [];
         Assert.Equal((roles, simulation, frame), (game.Roles, simulationRunners.Length, frameRunners.Length));
+        Assert.Equal((generation, boosted), (game.Generation.Threads, game.Generation.BoostedThreads));
         Assert.All([.. simulationRunners, .. frameRunners], runner => Assert.Equal(ThreadPriority.Lowest, runner.ThreadPriority));
     }
 
@@ -118,7 +120,7 @@ public sealed class EngineAppTests
         category.Log(LogLevel.Warning, $"after dispose {2}");
         Assert.Equal(
             [
-                ("CaelithasEngine.Host", LogLevel.Information, "Started with UseAuthority(); roles Authority; 3 Simulation and 0 Frame workers"),
+                ("CaelithasEngine.Host", LogLevel.Information, "Started with UseAuthority(); roles Authority; 3 Simulation and 0 Frame workers; 3 Generation threads, 1 of them kept for Surface Chunks, 3 in menus"),
                 ("Brutal.HostTests", LogLevel.Warning, "from BRUTAL 1"),
                 ("CaelithasEngine.Host", LogLevel.Information, "Stopped"),
             ],

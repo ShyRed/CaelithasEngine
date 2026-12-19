@@ -38,11 +38,16 @@ public interface IOutputCodec<TOutput>
 /// <summary>How a <see cref="GenerationScheduler"/> runs.</summary>
 public sealed record GenerationOptions
 {
-    /// <summary>Generation threads, each running one Generator at a time.</summary>
+    /// <summary>Generation threads, each running one Generator at a time, when the scheduler makes its own
+    /// <see cref="GenerationPool"/>; unused on a shared one.</summary>
     public int Threads { get; init; } = 2;
 
-    /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
+    /// <summary>The threads' priority when the scheduler makes its own pool: below normal in a game, so they never starve
+    /// the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
+
+    /// <summary>The band its requests run in on the pool. Default <see cref="GenerationBand.Assets"/>.</summary>
+    public GenerationBand Band { get; init; } = GenerationBand.Assets;
 
     /// <summary>Scratch memory per Generation thread (<see cref="GenScratch"/>): one call's memory budget. Default 16 MiB.</summary>
     public int ScratchBytes { get; init; } = 16 << 20;
@@ -53,14 +58,16 @@ public sealed record GenerationOptions
 }
 
 /// <summary>
-/// The Generation Scheduler: runs Generators on below-normal threads, best priority first, merges requests for one
+/// The Generation Scheduler: runs Generators on a <see cref="GenerationPool"/>'s threads, best priority first, merges requests for one
 /// Recipe, serves output from the Asset Cache when an earlier run stored it, and hands output to the owner thread within
 /// a per-Frame budget. A withdrawn request is never integrated and never cached.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <see cref="Add{TRecipe,TOutput}"/> gives a <see cref="GeneratorRequests{TRecipe,TOutput}"/> per Generator; all of
-/// them share the scheduler's threads and one priority order. Each request runs as two stages on a Generation thread:
+/// them share one lane of the pool, in <see cref="GenerationOptions.Band"/>, and so one priority order with every other
+/// front end on it, such as Surface Chunks. A game passes the host's pool, <c>game.Generation</c>; without one the
+/// scheduler makes its own with <see cref="GenerationOptions.Threads"/>. Each request runs as two stages on a Generation thread:
 /// read the Asset Cache, then generate and write the cache, and a withdrawn request stops at the edge between them or at
 /// the Generator's next <see cref="GenContext.ThrowIfCancelled"/>. The cache entry is written only after the Generator
 /// returns and only if nobody withdrew the request, through the cache's temporary file and rename, so a cancelled run
@@ -69,13 +76,13 @@ public sealed record GenerationOptions
 /// <para>
 /// Owner thread: <see cref="Integrate"/>, <see cref="Add{TRecipe,TOutput}"/> and every <c>GeneratorRequests</c> member belong to one
 /// thread, typically the render thread. Requesting, raising, withdrawing and integrating allocate nothing once the
-/// requests in flight have been as many before. Surface Chunks run on their own scheduler (<c>SurfaceChunkScheduler</c>
-/// in Universe), because they reuse buffers the owner hands back and are never cached.
+/// requests in flight have been as many before. Surface Chunks have their own front end (<c>SurfaceChunkScheduler</c>
+/// in Universe), because they reuse buffers the owner hands back and are never cached, on the same pool.
 /// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// using var generation = new GenerationScheduler(cache: game.Assets.Cache);
+/// using var generation = new GenerationScheduler(cache: game.Assets.Cache, pool: game.Generation);
 /// var trees = generation.Add(new TreeGenerator(), treeUploader, TreeBundleCodec.Instance);
 ///
 /// trees.Request(oak, priority: (float)(oak.Height / distance), out var request); // nearer and larger first
@@ -85,7 +92,8 @@ public sealed record GenerationOptions
 /// </example>
 public sealed partial class GenerationScheduler : IDisposable
 {
-    private readonly StreamingScheduler _threads;
+    private readonly GenerationPool? _ownPool;
+    private readonly GenerationLane _lane;
     private readonly TimeProvider _time;
     private readonly long _budgetTicks;
     private readonly int _scratchBytes;
@@ -96,13 +104,16 @@ public sealed partial class GenerationScheduler : IDisposable
     private GenScratch? _ownerScratch;
     private bool _disposed;
 
-    /// <summary>Starts the Generation threads.</summary>
-    /// <param name="options">Threads, scratch memory and the integration budget; the defaults when null.</param>
+    /// <summary>Takes a lane of <paramref name="pool"/>, or makes a pool of its own.</summary>
+    /// <param name="options">Threads of its own pool, scratch memory, the band and the integration budget; the defaults
+    /// when null.</param>
     /// <param name="cache">Stores the output of Generators added with a codec; nothing is cached when null.</param>
     /// <param name="time">Measures the integration budget; the system clock when null.</param>
     /// <param name="logger">Hears of Generators that throw; nobody when null.</param>
+    /// <param name="pool">The pool to run on, such as <c>game.Generation</c>; a pool of its own, disposed with it, when
+    /// null.</param>
     /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, or a budget of zero or less.</exception>
-    public GenerationScheduler(GenerationOptions? options = null, AssetCache? cache = null, TimeProvider? time = null, ILogger? logger = null)
+    public GenerationScheduler(GenerationOptions? options = null, AssetCache? cache = null, TimeProvider? time = null, ILogger? logger = null, GenerationPool? pool = null)
     {
         options ??= new GenerationOptions();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
@@ -113,18 +124,23 @@ public sealed partial class GenerationScheduler : IDisposable
         _time = time ?? TimeProvider.System;
         _budgetTicks = (long)(options.IntegrationBudget.TotalSeconds * _time.TimestampFrequency);
         _scratchBytes = options.ScratchBytes;
-        _threads = new StreamingScheduler(
-            new StreamingOptions { Threads = options.Threads, Priority = options.Priority, ThreadName = "Generation" });
+        if (pool is null)
+        {
+            _ownPool = new GenerationPool(new GenerationPoolOptions { Threads = options.Threads, Priority = options.Priority });
+            pool = _ownPool;
+        }
+
+        _lane = pool.AddLane(options.Band);
     }
 
-    /// <summary>What the Generation threads hold now: queued, running, and finished but not yet integrated.</summary>
-    public StreamingStats Stats => _threads.Stats;
+    /// <summary>What the pool holds now, over all its lanes: queued, running, and finished but not yet integrated.</summary>
+    public StreamingStats Stats => _lane.Pool.Stats;
 
     internal AssetCache? Cache { get; }
 
     internal ILogger Logger { get; }
 
-    internal StreamingScheduler Threads => _threads;
+    internal GenerationLane Lane => _lane;
 
     /// <summary>The Asset Cache key a Generator's output for the Recipe with <paramref name="key"/> is stored under.</summary>
     /// <remarks>Section <see cref="AssetCacheSection.Generated"/>, the Generator's id and version as producer, and
@@ -196,7 +212,7 @@ public sealed partial class GenerationScheduler : IDisposable
             {
                 if (threaded)
                 {
-                    _threads.Release(request);
+                    _lane.Release(request);
                 }
 
                 job.Recycle();
@@ -206,7 +222,8 @@ public sealed partial class GenerationScheduler : IDisposable
         return integrated;
     }
 
-    /// <summary>Withdraws every request, then stops the Generation threads once their runs end.</summary>
+    /// <summary>Withdraws every request, then, on a pool of its own, stops the threads once their runs end. On a shared
+    /// pool a run already going ends at its next stage edge and is never integrated.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -221,7 +238,7 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _inline.Clear();
-        _threads.Dispose();
+        _ownPool?.Dispose();
     }
 
     internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
@@ -271,7 +288,7 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         threaded = true;
-        if (_threads.TryTakeFinished(out request, out var work))
+        if (_lane.TryTakeFinished(out request, out var work))
         {
             job = (GenerationJob)work;
             return true;

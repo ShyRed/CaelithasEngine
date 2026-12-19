@@ -228,7 +228,7 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
             chosen = chosen with { RequiredDevice = value };
         }
 
-        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"), game.Time);
+        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"), game.Time, game.Generation);
         game.Services.Add(renderer);
         game.Client.Add(new RenderSystem(renderer));
         game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path), example: "out/menu.png");

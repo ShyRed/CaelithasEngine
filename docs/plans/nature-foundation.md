@@ -63,7 +63,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
-| PC1 | One Generation pool and the throttle, merged with risk 12's terrain-streaming session ([design](../design/progressive-content.md)) | Core | 3–4 | N4a | L |
+| PC1 | One Generation pool and the throttle, merged with risk 12's terrain-streaming session ([design](../design/progressive-content.md)). Done: laptop warm terrain 4.58 to 1.75 s, 23 to 15 Generation threads ([results](nature-results-progressive.md#pc1-one-generation-pool-and-the-throttle)) | Core | 3–4 | N4a | L |
 | PC2 | The sample's forest arrives progressively: Ladders, Stand-ins, arrival fades; before the Worlds phase | Content | 3–4 | PC1, N5d | L |
 | N11 | The exit run | Exit | 2–3 | all | M, L |
 

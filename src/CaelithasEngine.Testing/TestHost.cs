@@ -8,7 +8,8 @@ namespace CaelithasEngine.Testing;
 /// <summary>Runs an app headless with fake time, and runs its Ticks and Frames on the test's thread as <see cref="Advance"/> and <see cref="RunFrame"/> move time.</summary>
 /// <remarks>
 /// The app always hosts an Authority. It gets a <see cref="FakeTimeProvider"/>, no console logging, and one
-/// <see cref="GameContext.Simulation"/> worker at normal priority, which the configure callback can change. Ticks run
+/// <see cref="GameContext.Simulation"/> worker and four <see cref="GameContext.Generation"/> threads at normal priority,
+/// which the configure callback can change. Ticks run
 /// exactly when they are due, as in a game, but never catch up: <see cref="Advance"/> moves time one Tick at a time.
 /// </remarks>
 /// <example>
@@ -51,7 +52,7 @@ public sealed class TestHost : IDisposable
         var time = new FakeTimeProvider();
         var builder = EngineApp.CreateBuilder(args ?? []);
         builder.Time = time;
-        builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal };
+        builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal, GenerationThreads = 4 };
         builder.ConfigureLogging(static logging => logging.ClearProviders());
         builder.UseAuthority();
         configure?.Invoke(builder);

@@ -1,6 +1,7 @@
 using System.Buffers;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -10,7 +11,7 @@ namespace CaelithasEngine.Core.Tests.Generation;
 /// <summary>
 /// The Generation Scheduler runs the best requested Recipe first, runs a Recipe asked for twice once, never integrates
 /// or caches a withdrawn one, ignores a requester whose run already integrated, serves an earlier run's output from the Asset Cache, builds a failing Recipe once, stops
-/// integrating at its per-Frame budget, and allocates nothing per request once warm.
+/// integrating at its per-Frame budget, starts no Recipe while the Authority catches up, and allocates nothing per request once warm.
 /// </summary>
 // Serial: holds an allocation test (docs/design/testing-and-ci.md). The cache folder is a real temporary one.
 [Collection(SerialTests.Name)]
@@ -50,6 +51,37 @@ public sealed class GenerationSchedulerTests : IDisposable
 
         Assert.Equal([0, 3, 2, 1, 4], sink.Seeds);
         Assert.Equal(0, queue.Requested);
+    }
+
+    // The throttle: while the Authority runs catch-up Ticks the host's Generation pool is held. A run already generating
+    // completes, but a Recipe requested meanwhile starts only once the Ticks have caught up.
+    [Fact]
+    public void Integrate_WhileTheAuthorityCatchesUp_FinishesTheRunningRecipeAndStartsNoneUntilCaughtUp()
+    {
+        var generator = new GatedGenerator();
+        var sink = new RecordingSink();
+        using var host = TestHost.Start(builder => builder.Workers = builder.Workers with { GenerationThreads = 1 });
+        using var scheduler = new GenerationScheduler(OneThread, pool: host.Game.Generation);
+        var queue = scheduler.Add(generator, sink);
+        var seen = new List<string>();
+        host.Authority.Add(new FirstTick(() =>
+        {
+            seen.Add($"held {host.Game.Generation.IsHeld}");
+            generator.Gate.Set();
+            Eventually.Until(() => Drain(scheduler, sink) == 1, "the running Recipe completes");
+            queue.Request(Recipe(2), 1f, out _);
+            seen.Add($"queued {scheduler.Stats.Queued}, started {generator.Started}");
+        }));
+        queue.Request(Recipe(1), 1f, out _);
+        Eventually.Until(() => generator.Started == 1, "the first Recipe starts");
+
+        Assert.Equal(3, host.Authority.RunTicks(3)); // three Ticks due at once: two catch-up Ticks
+
+        Assert.Equal(["held True", "queued 1, started 1"], seen);
+        Assert.Equal(2, host.Authority.CatchUpTicks);
+        Assert.False(host.Game.Generation.IsHeld);
+        Eventually.Until(() => Drain(scheduler, sink) == 2, "the second Recipe runs once caught up");
+        Assert.Equal([1, 2], sink.Seeds);
     }
 
     // Requesters of one Recipe share one run, inline or on a worker; it ends only when the last one withdraws.
@@ -350,6 +382,21 @@ public sealed class GenerationSchedulerTests : IDisposable
 
             Interlocked.Increment(ref _finished);
             return bytes;
+        }
+    }
+
+    /// <summary>A Tick System that runs an action in its first Tick only.</summary>
+    private sealed class FirstTick(Action action) : ITickSystem
+    {
+        private bool _ran;
+
+        public void Tick(in TickContext tick)
+        {
+            if (!_ran)
+            {
+                _ran = true;
+                action();
+            }
         }
     }
 
