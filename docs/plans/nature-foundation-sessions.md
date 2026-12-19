@@ -11,7 +11,8 @@ As in M3, each session is one slice and one pull request:
 3. **Measure** what the brief's "Done when" names. GPU numbers come from the local RTX 5090 and only while the session holds the GPU (below).
 4. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
 5. **Review** by an Opus session at high effort, adversarially, then fix what it names.
-6. **Merge on a green PR tier** (`ci-gate`), with no nightly before merge: the nightly is the safety net, and a red one is fixed or reverted the next morning ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)). A slice that changes rendering or the sample reports one local real-GPU smoke run in its PR body ([the command](../design/ci-pipeline.md#local-real-gpu-runs)).
+6. **File follow-ups** as GitHub issues before the pull request is ready: labelled `follow-up` and its area, on the phase's milestone, naming the slice that should absorb it when one fits. The pull request body lists the issue numbers, and results docs link them. Close the issues the brief's "Absorbs" line names, or say in the pull request why each stays open.
+7. **Merge on a green PR tier** (`ci-gate`), with no nightly before merge: the nightly is the safety net, and a red one is fixed or reverted the next morning ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)). A slice that changes rendering or the sample reports one local real-GPU smoke run in its PR body ([the command](../design/ci-pipeline.md#local-real-gpu-runs)).
 
 Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/README.md](../README.md).
 
@@ -65,7 +66,7 @@ Until N4b fixes them as named poses in the measuring run, a session reaches them
 - **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops.
 - **Contact Sheets** from Preview for Generator slices, across at least eight Seeds.
 - **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores. The session shows it, then sends it to the maintainer through the orchestrator (D4). Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date.
-- **Outcomes:** approve, approve with a follow-up (filed as a row in the plan), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
+- **Outcomes:** approve, approve with a follow-up (filed as a `follow-up` issue), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
 
 N4b's three scene goldens are approved the same way, from CI's `goldens` artefact, and later look slices update them in the same pull request as the art.
 
