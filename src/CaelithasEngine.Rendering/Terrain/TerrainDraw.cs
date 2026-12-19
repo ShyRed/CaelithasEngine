@@ -91,7 +91,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private int _shadowCount;
 
     // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node of it
-    // did. A caster key keeps its terrain's index in its top TerrainBits bits, its Node's hash, folded, below them.
+    // did. A caster key keeps its terrain's index in its top TerrainBits bits, its Node's hash, mixed, below them.
     private const int TerrainBits = 8;
     private const int MostTerrains = 1 << TerrainBits;
     private long[] _lastBodies = new long[8];
@@ -687,8 +687,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
                 var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
-                nodeKey ^= (long)((ulong)nodeKey >> (64 - TerrainBits));
-                _casterKeys[_casterCount++] = (long)(((ulong)nodeKey & (ulong.MaxValue >> TerrainBits)) | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
+                var mixed = ((ulong)nodeKey * 0x9E3779B97F4A7C15UL) >> TerrainBits;
+                _casterKeys[_casterCount++] = (long)(mixed | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
             }
         }
 
