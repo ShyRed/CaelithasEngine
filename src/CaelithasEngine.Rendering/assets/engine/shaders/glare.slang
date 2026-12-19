@@ -11,8 +11,7 @@
     float4 colour;     // rgb: illuminance times strength, pre-exposed; a: visibleMain's easing, 1 to jump
     uint view;
     uint unused0;
-    uint unused1;
-    uint unused2;
+    float* sunThrough; // per View, the clouds' transmittance towards the sun (AtmospherePass.SunThroughAddress)
 };
 
 [[vk::binding(0, 0)]] Sampler2D<float> depthTarget;    // nearest
@@ -48,7 +47,7 @@ void visibleMain(uint index : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();
     if (index == 0)
     {
-        float fraction = float(seen) / 16.0;
+        float fraction = (float(seen) / 16.0) * saturate(sunThrough[view]);
         visible[view] = lerp(visible[view], fraction, saturate(colour.a));
     }
 }

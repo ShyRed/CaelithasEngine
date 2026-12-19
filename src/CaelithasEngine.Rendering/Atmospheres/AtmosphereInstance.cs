@@ -1,3 +1,4 @@
+using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 
@@ -29,6 +30,7 @@ public sealed class AtmosphereInstance
 {
     private AtmosphereDesc _description;
     private double _sunIlluminance = 128_000;
+    private CloudRecipe? _clouds;
 
     internal AtmosphereInstance(AtmosphereDesc description, UniversePosition centre)
     {
@@ -69,6 +71,29 @@ public sealed class AtmosphereInstance
             _sunIlluminance = value;
         }
     }
+
+    /// <summary>The body's low cloud layer, or null (the default) for a clear sky.</summary>
+    /// <remarks>
+    /// Drawn while <see cref="RenderingSettings.Clouds"/> is not <see cref="CloudQuality.Off"/>: a volumetric layer with
+    /// its own history, behind every surface and inside the Aerial Perspective (docs/design/clouds-and-weather-look.md).
+    /// The noise volumes follow the first View's Atmosphere's <see cref="CloudRecipe.Seed"/> and are baked again on the
+    /// GPU when it changes; any other change shows from the next Frame. A change restarts the clouds' history.
+    /// </remarks>
+    public CloudRecipe? Clouds
+    {
+        get => _clouds;
+        set
+        {
+            if (value != _clouds)
+            {
+                _clouds = value;
+                CloudsVersion++;
+            }
+        }
+    }
+
+    // Counts cloud changes: the clouds' history restarts when it differs from the last Frame's.
+    internal int CloudsVersion { get; private set; }
 
     // Counts description changes; the tables are rebuilt when it differs from the version they were built from.
     internal int Version { get; private set; }

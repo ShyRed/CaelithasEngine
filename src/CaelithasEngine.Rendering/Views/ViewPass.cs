@@ -49,6 +49,9 @@ internal sealed class ViewContent
     // The forest canopy map, likewise: Renderer.AddCanopy's layer places its crowns.
     public Canopy? Canopy;
 
+    // How the clouds draw, from the settings each Frame.
+    public CloudQuality Clouds = CloudQuality.High;
+
     // How finely GTAO searches, from the settings each Frame.
     public OcclusionQuality Occlusion = OcclusionQuality.Medium;
 

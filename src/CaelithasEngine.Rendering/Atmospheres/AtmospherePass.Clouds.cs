@@ -1,0 +1,676 @@
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Clouds;
+using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Views;
+
+namespace CaelithasEngine.Rendering.Atmospheres;
+
+// The "clouds" pass (engine/shaders/clouds.slang, after "atmosphere", whose sky light it reads), docs/design/clouds-and-weather-look.md
+// and docs/research/nature-cumulus.md: per View whose Atmosphere names a CloudRecipe, the low layer is traced into a
+// buffer a quarter of the Scene Target's width and height, one pixel of each 4 x 4 block a Frame in Bayer order, and
+// the rest reprojected from the last Frame's buffer: the clouds' own history, never TAA's. "sky" composites it behind
+// the surfaces and over far ones, and "sky objects" and the glare dim by it.
+// - The noise volumes (clouds-noise.slang) are Visual Output from the GPU noise, baked when the first View's Seed
+//   changes; CloudsLookRevision counts their look.
+// - The images live outside the graph, in GENERAL, as TAA's history: two buffers ping-ponged by Frame, a trace image
+//   and the volumes. Bind sizes the buffers to the Scene Target with the GPU idle. Each Frame's first barrier orders the
+//   last Frame's composite reads before this Frame's writes; its last makes the buffer readable by the composite, the
+//   sky objects and the glare.
+// - A View's history restarts on its first Frame, a missed Frame, a cut (its camera in another Reference Frame or
+//   moved over JumpMetres), a change of its area, the buffer's size, its body, the body's description or clouds, or
+//   when clouds turn on; that Frame traces every pixel.
+// - The noise is anchored per body at a point of its first View's camera frame, with a tangent basis fixed there, so
+//   the clouds stay put as cameras walk and turn; the wind (Renderer.Wind, twice as fast aloft, on the wind's clock)
+//   moves the anchor's noise.
+// Owned by the main thread; recording allocates nothing.
+internal sealed unsafe partial class AtmospherePass
+{
+    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "sunMain");
+
+    public static readonly ShaderRequest CloudsNoiseShader = new("engine/shaders/clouds-noise.slang", "shapeMain", "detailMain", "weatherMain")
+    {
+        Floats = ShaderFloats.Precise,
+    };
+
+    // The look of the clouds' noise volumes and density (Visual Output, ADR 0029): bump it with any change to either.
+    public const int CloudsLookRevision = 1;
+
+    public const VkFormat CloudFormat = VkFormat.R16G16B16A16SFloat;
+    public const VkFormat CloudDistanceFormat = VkFormat.R16SFloat;
+
+    // The cloud buffer's pixels per Scene Target pixel, each axis.
+    public const int CloudDivisor = 4;
+
+    // How far a View's camera may move in one Frame before its clouds' history restarts, in metres.
+    private const double JumpMetres = 200;
+
+    // The weather texture's tile, the noise origin's wrap (clouds.slang's WeatherTile).
+    private const double WeatherTile = 38_400;
+
+    // The wind at the clouds' base against Renderer.Wind's, near the ground.
+    private const double WindAloft = 2;
+
+    private const int CloudBindingCount = 15;
+    private const int ShapeSize = 128;
+    private const int DetailSize = 32;
+    private const int WeatherSize = 256;
+
+    private VkDescriptorSetLayout _cloudSetLayout;
+    private VkDescriptorPool _cloudPool;
+    private readonly VkDescriptorSet[] _cloudSets = new VkDescriptorSet[2];
+    private VkShaderModule _cloudsModule;
+    private VkShaderModule _cloudsNoiseModule;
+    private VkPipeline _cloudShape;
+    private VkPipeline _cloudDetail;
+    private VkPipeline _cloudWeather;
+    private VkPipeline _cloudTrace;
+    private VkPipeline _cloudReproject;
+    private VkPipeline _cloudSun;
+    private VkSampler _repeat;
+    private OwnedImage _shape;
+    private OwnedImage _detail;
+    private OwnedImage _weather;
+    private OwnedImage _trace;
+    private OwnedImage _traceDistance;
+    private readonly OwnedImage[] _cloudColour = new OwnedImage[2];
+    private readonly OwnedImage[] _cloudDistance = new OwnedImage[2];
+    private readonly CloudRing[] _cloudRings = new CloudRing[Swapchain.FramesInFlight];
+    private CloudRing _sunThrough;
+    private int2 _cloudSize = new(1, 1);
+    private bool _cloudsFresh = true;
+    private ulong? _bakedSeed;
+    private int _cloudParity;
+    private long _cloudFrame;
+    private long _windStarted = -1;
+    private double _lastSeconds;
+    private double _lastExposure;
+    private readonly CloudHistory[] _cloudHistory = new CloudHistory[MaxViews];
+    private readonly CloudAnchor[] _anchors = new CloudAnchor[MaxBodies];
+    private readonly CloudRecord[] _cloudRecords = new CloudRecord[MaxViews];
+    private readonly bool[] _cloudEvery = new bool[MaxViews];
+    private int _cloudViews;
+
+    public static void RecordClouds(in PassContext pass) => ((AtmospherePass)pass.State!).RecordCloudsInto(pass);
+
+    // Where each View's clouds' transmittance towards the sun is: the glare's visible share multiplies by it.
+    public ulong SunThroughAddress => _sunThrough.Address;
+
+    // Traces every cloud pixel each Frame, as a restarted history does, with a fixed jitter: goldens hold it, so the
+    // Frame they are taken on does not matter.
+    internal bool CloudsEveryPixel { get; set; }
+
+    // The cloud buffer the clouds pass wrote last, in GENERAL, and its size: for a test's readback.
+    internal VkImage CloudBuffer => _cloudColour[_cloudParity].Image;
+
+    internal int2 CloudBufferSize => _cloudSize;
+
+    private void CreateClouds(CompiledShader clouds, CompiledShader noise)
+    {
+        foreach (var compiled in (ReadOnlySpan<CompiledShader>)[clouds, noise])
+        {
+            if (!compiled.Succeeded)
+            {
+                throw new InvalidOperationException($"The engine's cloud shaders failed to compile:\n{compiled.Diagnostics}");
+            }
+
+            if (compiled.Layout.PushConstantBytes != sizeof(Push))
+            {
+                throw new InvalidOperationException(
+                    $"The cloud shaders' push constants take {compiled.Layout.PushConstantBytes} bytes and AtmospherePass.Push {sizeof(Push)}: make the two layouts match.");
+            }
+        }
+
+        RequireFormat(_gpu, CloudFormat, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud buffer");
+        RequireFormat(_gpu, CloudDistanceFormat, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud distances");
+        RequireFormat(_gpu, VkFormat.R8UNorm, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud noise");
+        RequireFormat(_gpu, VkFormat.R8G8UNorm, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud weather");
+        _cloudsModule = CreateModule(clouds);
+        _cloudsNoiseModule = CreateModule(noise);
+        _repeat = CreateSampler(VkFilter.Linear, VkSamplerAddressMode.Repeat);
+        _shape = CreateImage(VkFormat.R8UNorm, ShapeSize, ShapeSize, ShapeSize);
+        _detail = CreateImage(VkFormat.R8UNorm, DetailSize, DetailSize, DetailSize);
+        _weather = CreateImage(VkFormat.R8G8UNorm, WeatherSize, WeatherSize);
+        for (var slot = 0; slot < _cloudRings.Length; slot++)
+        {
+            _cloudRings[slot] = CreateCloudRing(MaxViews * sizeof(CloudRecord), mapped: true);
+        }
+
+        _sunThrough = CreateCloudRing(MaxViews * sizeof(float), mapped: false);
+        CreateCloudBuffers(new int2(1, 1));
+    }
+
+    // The set layout of set 1, made before the pipeline layout that holds it.
+    private VkDescriptorSetLayout CreateCloudSetLayout()
+    {
+        var bindings = stackalloc VkDescriptorSetLayoutBinding[CloudBindingCount];
+        for (var i = 0; i < CloudBindingCount; i++)
+        {
+            bindings[i] = new VkDescriptorSetLayoutBinding
+            {
+                Binding = i, DescriptorType = CloudDescriptor(i), DescriptorCount = 1, StageFlags = Stages,
+            };
+        }
+
+        var info = new VkDescriptorSetLayoutCreateInfo { BindingCount = CloudBindingCount, Bindings = bindings };
+        VkDescriptorSetLayout layout;
+        GpuDevice.Check(_device.PInvoke.vkCreateDescriptorSetLayout.Invoke(_device.Handle, &info, null, &layout), "vkCreateDescriptorSetLayout");
+        _cloudSetLayout = layout;
+
+        var sizes = stackalloc VkDescriptorPoolSize[3];
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * 7 };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * 7 };
+        sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 2, PoolSizeCount = 3, PoolSizes = sizes };
+        VkDescriptorPool pool;
+        GpuDevice.Check(_device.PInvoke.vkCreateDescriptorPool.Invoke(_device.Handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
+        _cloudPool = pool;
+        for (var p = 0; p < 2; p++)
+        {
+            var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &layout };
+            VkDescriptorSet set;
+            GpuDevice.Check(_device.PInvoke.vkAllocateDescriptorSets.Invoke(_device.Handle, &allocate, &set), "vkAllocateDescriptorSets");
+            _cloudSets[p] = set;
+        }
+
+        return layout;
+    }
+
+    private void CreateCloudPipelines(VkPipelineCache cache)
+    {
+        _cloudShape = CreateCompute(cache, _cloudsNoiseModule, "shapeMain\0"u8);
+        _cloudDetail = CreateCompute(cache, _cloudsNoiseModule, "detailMain\0"u8);
+        _cloudWeather = CreateCompute(cache, _cloudsNoiseModule, "weatherMain\0"u8);
+        _cloudTrace = CreateCompute(cache, _cloudsModule, "traceMain\0"u8);
+        _cloudReproject = CreateCompute(cache, _cloudsModule, "reprojectMain\0"u8);
+        _cloudSun = CreateCompute(cache, _cloudsModule, "sunMain\0"u8);
+    }
+
+    // 0, 1: this Frame's buffer, sampled; 2 to 4: the volumes as storage; 5 to 7: sampled, repeating; 8, 9: the trace
+    // image; 10, 11: the last Frame's buffer, sampled; 12, 13: this Frame's, as storage; 14: the sun's transmittances.
+    private static VkDescriptorType CloudDescriptor(int binding) => binding switch
+    {
+        14 => VkDescriptorType.StorageBuffer,
+        2 or 3 or 4 or 8 or 9 or 12 or 13 => VkDescriptorType.StorageImage,
+        _ => VkDescriptorType.CombinedImageSampler,
+    };
+
+    // Sizes the cloud buffer to the bound Scene Target, a quarter of each axis rounded up. The GPU is idle.
+    private void BindClouds(GraphImages images)
+    {
+        var scene = images.Size(_scene);
+        var size = new int2(Math.Max(1, (scene.X + CloudDivisor - 1) / CloudDivisor), Math.Max(1, (scene.Y + CloudDivisor - 1) / CloudDivisor));
+        if (size != _cloudSize)
+        {
+            DestroyCloudBuffers();
+            CreateCloudBuffers(size);
+        }
+    }
+
+    private void CreateCloudBuffers(int2 size)
+    {
+        _cloudSize = size;
+        _trace = CreateImage(CloudFormat, size.X, size.Y);
+        _traceDistance = CreateImage(CloudDistanceFormat, size.X, size.Y);
+        for (var p = 0; p < 2; p++)
+        {
+            _cloudColour[p] = CreateImage(CloudFormat, size.X, size.Y);
+            _cloudDistance[p] = CreateImage(CloudDistanceFormat, size.X, size.Y);
+        }
+
+        _cloudsFresh = true;
+        for (var p = 0; p < 2; p++)
+        {
+            WriteCloudSet(p);
+        }
+    }
+
+    private void DestroyCloudBuffers()
+    {
+        Destroy(_trace);
+        Destroy(_traceDistance);
+        for (var p = 0; p < 2; p++)
+        {
+            Destroy(_cloudColour[p]);
+            Destroy(_cloudDistance[p]);
+        }
+    }
+
+    // Set p: the Frame of parity p writes buffer p and reads buffer p ^ 1.
+    private void WriteCloudSet(int p)
+    {
+        var infos = stackalloc VkDescriptorImageInfo[CloudBindingCount];
+        var general = VkImageLayout.General;
+        infos[0] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = _cloudColour[p].View, ImageLayout = general };
+        infos[1] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = _cloudDistance[p].View, ImageLayout = general };
+        infos[2] = new VkDescriptorImageInfo { ImageView = _shape.View, ImageLayout = general };
+        infos[3] = new VkDescriptorImageInfo { ImageView = _detail.View, ImageLayout = general };
+        infos[4] = new VkDescriptorImageInfo { ImageView = _weather.View, ImageLayout = general };
+        infos[5] = new VkDescriptorImageInfo { Sampler = _repeat, ImageView = _shape.View, ImageLayout = general };
+        infos[6] = new VkDescriptorImageInfo { Sampler = _repeat, ImageView = _detail.View, ImageLayout = general };
+        infos[7] = new VkDescriptorImageInfo { Sampler = _repeat, ImageView = _weather.View, ImageLayout = general };
+        infos[8] = new VkDescriptorImageInfo { ImageView = _trace.View, ImageLayout = general };
+        infos[9] = new VkDescriptorImageInfo { ImageView = _traceDistance.View, ImageLayout = general };
+        infos[10] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = _cloudColour[p ^ 1].View, ImageLayout = general };
+        infos[11] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = _cloudDistance[p ^ 1].View, ImageLayout = general };
+        infos[12] = new VkDescriptorImageInfo { ImageView = _cloudColour[p].View, ImageLayout = general };
+        infos[13] = new VkDescriptorImageInfo { ImageView = _cloudDistance[p].View, ImageLayout = general };
+        var buffer = new VkDescriptorBufferInfo { Buffer = _sunThrough.Buffer, Range = (Brutal.ByteSize64)(MaxViews * sizeof(float)) };
+        var writes = stackalloc VkWriteDescriptorSet[CloudBindingCount];
+        for (var i = 0; i < CloudBindingCount; i++)
+        {
+            writes[i] = new VkWriteDescriptorSet
+            {
+                DstSet = _cloudSets[p], DstBinding = i, DescriptorCount = 1, DescriptorType = CloudDescriptor(i),
+                ImageInfo = i == 14 ? null : infos + i,
+                BufferInfo = i == 14 ? &buffer : null,
+            };
+        }
+
+        _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, CloudBindingCount, writes, 0, null);
+    }
+
+    // This Frame's cloud set, for the composite and the sky objects: the buffer the clouds pass last wrote.
+    private VkDescriptorSet CloudSet => _cloudSets[_cloudParity];
+
+    // The address of View 0's cloud record in a frame slot.
+    private ulong CloudAddress(int slot) => _cloudRings[slot].Address;
+
+    // Forgets every body's noise anchor: bodies were added or removed, so their indices moved.
+    private void ForgetAnchors() => Array.Clear(_anchors);
+
+    [HotPath]
+    private void RecordCloudsInto(in PassContext pass)
+    {
+        ref var table = ref _device.PInvoke;
+        var commands = pass.Commands;
+        var views = _preparedViews;
+        var scene = pass.Images.Size(_scene);
+        _cloudFrame++;
+        var parity = _cloudParity ^ 1;
+        var seconds = WindClock();
+        var exposure = _content.Exposure.Scale;
+        var ratio = _lastExposure > 0 ? exposure / _lastExposure : 1;
+        var bayer = (int)(_cloudFrame & 15);
+
+        ulong? seed = null;
+        var records = (CloudRecord*)_cloudRings[pass.Slot].Mapped;
+        for (var v = 0; v < views; v++)
+        {
+            records[v] = CloudRecordOf(v, scene, seconds, ratio, bayer);
+            _cloudRecords[v] = records[v];
+            if (v == 0 && _content.Atmospheres[_bodyOf[0]].Clouds is { } recipe && records[0].Medium.W > 0)
+            {
+                seed = recipe.Seed.Value;
+            }
+        }
+
+        _cloudViews = views;
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(_cloudRings[pass.Slot].Memory, default, (Brutal.ByteSize)(views * sizeof(CloudRecord))), "vmaFlushAllocation");
+        _lastSeconds = seconds;
+        _lastExposure = exposure;
+
+        // The last Frame's composite, sky objects and glare read what this Frame writes; the atmosphere pass just wrote
+        // the sky light the trace reads.
+        CloudBarrier(
+            commands,
+            VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.VertexShaderBit,
+            VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.ShaderStorageReadBit,
+            VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit);
+        if (_cloudsFresh)
+        {
+            FreshClouds(commands);
+            _cloudsFresh = false;
+            _bakedSeed = null;
+        }
+
+        var set = _cloudSets[parity];
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 1, 1, &set, 0, null);
+        var stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
+        if (seed is { } s && s != _bakedSeed)
+        {
+            var bake = new Push { Mip = (uint)s, Pad = (uint)(s >> 32) };
+            table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &bake);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudShape);
+            table.vkCmdDispatch.Invoke(commands, ShapeSize / 4, ShapeSize / 4, ShapeSize / 4);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudDetail);
+            table.vkCmdDispatch.Invoke(commands, DetailSize / 4, DetailSize / 4, DetailSize / 4);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudWeather);
+            table.vkCmdDispatch.Invoke(commands, WeatherSize / 8, WeatherSize / 8, 1);
+            Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderSampledReadBit);
+            _bakedSeed = s;
+        }
+
+        var ring = _rings[pass.Slot].Address;
+        var cloudRing = _cloudRings[pass.Slot].Address;
+
+        // The trace of every View, then the reprojection, which reads the trace.
+        for (var phase = 0; phase < 3; phase++)
+        {
+            var bound = -1;
+            for (var v = 0; v < views; v++)
+            {
+                ref readonly var record = ref _cloudRecords[v];
+                var draws = record.Medium.W > 0;
+                if (phase == 1 && (!draws || _cloudEvery[v]))
+                {
+                    continue;
+                }
+
+                if (phase == 0 && !draws)
+                {
+                    continue;
+                }
+
+                if (_bodyOf[v] != bound)
+                {
+                    var bodySet = _content.Atmospheres[_bodyOf[v]].Tables!.Set;
+                    table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &bodySet, 0, null);
+                    bound = _bodyOf[v];
+                }
+
+                var push = new Push
+                {
+                    Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = (uint)views,
+                    AmbientOut = _ambient[pass.Slot].Address, Clouds = cloudRing,
+                };
+                table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
+                var area = record.Area;
+                switch (phase)
+                {
+                    case 0:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudTrace);
+                        var cells = _cloudEvery[v] ? new int2(area.Z, area.W) : new int2((area.Z + 3) / 4, (area.W + 3) / 4);
+                        table.vkCmdDispatch.Invoke(commands, (cells.X + 7) / 8, (cells.Y + 7) / 8, 1);
+                        break;
+                    case 1:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudReproject);
+                        table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
+                        break;
+                    default:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSun);
+                        table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+                        break;
+                }
+            }
+
+            if (phase == 0)
+            {
+                Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            }
+        }
+
+        // The composite and sky objects sample the buffer, the glare reads the sun's transmittance from compute.
+        var done = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+            DstStageMask = VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.ShaderStorageReadBit,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+        _cloudParity = parity;
+    }
+
+    // View v's cloud record this Frame, and whether its history restarts (_cloudEvery); keeps what the next Frame needs.
+    [HotPath]
+    private CloudRecord CloudRecordOf(int v, int2 scene, double seconds, double exposureRatio, int bayer)
+    {
+        var view = _content.Views[v];
+        var (offset, size) = view.Area.Pixels(scene);
+        var camera = new CameraView(view.Camera, size.X / (double)size.Y);
+        var lights = _lights[v];
+        var body = _bodyOf[v];
+        var atmosphere = _content.Atmospheres[body];
+        var start = new int2(offset.X / CloudDivisor, offset.Y / CloudDivisor);
+        var end = new int2((offset.X + size.X + CloudDivisor - 1) / CloudDivisor, (offset.Y + size.Y + CloudDivisor - 1) / CloudDivisor);
+        var area = new int4(start.X, start.Y, Math.Min(end.X, _cloudSize.X) - start.X, Math.Min(end.Y, _cloudSize.Y) - start.Y);
+        ref var last = ref _cloudHistory[v];
+        var draws = _content.Clouds != CloudQuality.Off && atmosphere.Clouds is not null;
+        var move = camera.Origin - last.Origin;
+        var follows = last.Frame == _cloudFrame - 1 && last.CameraFrame == camera.Frame && Length(move) <= JumpMetres &&
+            last.Area == area && last.Size == _cloudSize && last.Body == body && last.DescVersion == atmosphere.Version &&
+            last.CloudsVersion == atmosphere.CloudsVersion && last.Drew && draws && last.Atmosphere == atmosphere;
+        var every = !follows || CloudsEveryPixel;
+        _cloudEvery[v] = every;
+
+        // The wind's advance over the Frame, horizontal, in the camera frame's axes.
+        var up = lights.Up;
+        var wind = _content.Wind;
+        var velocity = default(double3);
+        if (wind.Strength > 0)
+        {
+            var direction = wind.Frame == default ? wind.Direction : _content.ToCamera(wind.Frame, camera.Frame).ApplyDirection(wind.Direction);
+            var flat = direction - (up * Dot(direction, up));
+            var flatLength = Length(flat);
+            velocity = flatLength > 1e-9 ? flat * (wind.Speed * WindAloft / flatLength) : default;
+        }
+
+        var advance = velocity * (seconds - _lastSeconds);
+        var shift = move - advance;
+        var anchor = AnchorOf(body, camera, up);
+        var fromAnchor = camera.Origin - anchor.Point;
+        var u = Wrap(Dot(fromAnchor, anchor.East) - (Dot(velocity, anchor.East) * seconds));
+        var w = Wrap(Dot(fromAnchor, anchor.North) - (Dot(velocity, anchor.North) * seconds));
+        var recipe = atmosphere.Clouds ?? CloudRecipe.FairWeather;
+        var moonCasts = _moonCasts;
+        var lightDirection = moonCasts ? Local(lights.Caster, lights) : new double3(Math.Sqrt(Math.Max(0, 1 - (_views[v].Sun.X * _views[v].Sun.X))), 0, _views[v].Sun.X);
+        var record = new CloudRecord
+        {
+            Last0 = Row(last.AxisX, lights),
+            Last1 = Row(last.AxisY, lights),
+            Last2 = Row(last.AxisZ, lights),
+            LastProjection = new float4(last.Projection.X, last.Projection.Y, every ? 0 : 1, every ? 1 : 0),
+            Move = Narrow(Local(shift, lights), 1f / CloudDivisor),
+            NoiseX = Narrow(Local(anchor.East, lights), (float)u),
+            NoiseY = Narrow(Local(anchor.North, lights), (float)w),
+            Layer = new float4(
+                (float)Math.Max(0, recipe.Base), (float)Math.Max(recipe.Base + 1, recipe.Top), (float)Math.Clamp(recipe.Coverage, 0, 1), (float)Math.Clamp(recipe.Type, 0, 1)),
+            Medium = new float4((float)Math.Max(0, recipe.Extinction), bayer, (float)exposureRatio, draws ? 1 : 0),
+            Light = Narrow(lightDirection, moonCasts ? 1 : 0),
+            LightColour = new float4(lights.CasterColor * MathF.PI, 0),
+            Area = area,
+            Scene = new int4(offset.X, offset.Y, size.X, size.Y),
+        };
+        last = new CloudHistory(
+            _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
+            area, _cloudSize, body, atmosphere.Version, atmosphere.CloudsVersion, draws, atmosphere);
+        return record;
+    }
+
+    // Body b's noise anchor in View camera's frame: set from the first View that draws it, kept while its frame holds.
+    [HotPath]
+    private CloudAnchor AnchorOf(int body, in CameraView camera, double3 up)
+    {
+        ref var anchor = ref _anchors[body];
+        if (anchor.Frame == default && anchor.East == default)
+        {
+            // The frame's z axis along the ground there, or its x where z stands straight up.
+            var axis = Math.Abs(up.Z) < 0.9 ? double3.UnitZ : double3.UnitX;
+            var east = axis - (up * Dot(axis, up));
+            east *= 1 / Length(east);
+            anchor = new CloudAnchor(camera.Frame, camera.Origin, east, Cross(up, east));
+        }
+
+        if (anchor.Frame == camera.Frame)
+        {
+            return anchor;
+        }
+
+        var transform = _content.ToCamera(anchor.Frame, camera.Frame);
+        return new CloudAnchor(camera.Frame, transform.Apply(anchor.Point), transform.ApplyDirection(anchor.East), transform.ApplyDirection(anchor.North));
+    }
+
+    // The wind's clock in seconds: the held one, else the app's since the clouds first drew.
+    private double WindClock()
+    {
+        if (_content.WindSeconds is { } held)
+        {
+            return held;
+        }
+
+        if (_windStarted < 0)
+        {
+            _windStarted = _content.Time.GetTimestamp();
+        }
+
+        return _content.Time.GetElapsedTime(_windStarted).TotalSeconds;
+    }
+
+    private static double Wrap(double value)
+    {
+        var wrapped = value % WeatherTile;
+        return wrapped < 0 ? wrapped + WeatherTile : wrapped;
+    }
+
+    // A vector in the camera frame's axes, in the View's local axes (x towards the sun's azimuth, z up).
+    private static double3 Local(double3 v, in DirectLights lights) => new(Dot(v, lights.LocalX), Dot(v, lights.LocalY), Dot(v, lights.Up));
+
+    // A last-Frame camera axis as a row that takes local axes into it.
+    private static float4 Row(double3 axis, in DirectLights lights) => Narrow(Local(axis, lights));
+
+    private void FreshClouds(VkCommandBuffer commands)
+    {
+        var images = stackalloc VkImage[9];
+        images[0] = _shape.Image;
+        images[1] = _detail.Image;
+        images[2] = _weather.Image;
+        images[3] = _trace.Image;
+        images[4] = _traceDistance.Image;
+        images[5] = _cloudColour[0].Image;
+        images[6] = _cloudColour[1].Image;
+        images[7] = _cloudDistance[0].Image;
+        images[8] = _cloudDistance[1].Image;
+        var barriers = stackalloc VkImageMemoryBarrier2[9];
+        for (var i = 0; i < 9; i++)
+        {
+            barriers[i] = new VkImageMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+                DstStageMask = VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.VertexShaderBit,
+                DstAccessMask = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit,
+                OldLayout = VkImageLayout.Undefined,
+                NewLayout = VkImageLayout.General,
+                SrcQueueFamilyIndex = -1,
+                DstQueueFamilyIndex = -1,
+                Image = images[i],
+                SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+            };
+        }
+
+        // No clear: a fresh buffer comes with a restarted history, which traces every pixel of each View before the
+        // composite reads it, and the composite reads nothing outside the Views.
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 9, ImageMemoryBarriers = barriers };
+        _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+    }
+
+    [HotPath]
+    private void CloudBarrier(VkCommandBuffer commands, VkPipelineStageFlags2 sourceStages, VkAccessFlags2 source, VkAccessFlags2 destination)
+    {
+        var barrier = new VkMemoryBarrier2
+        {
+            SrcStageMask = sourceStages, SrcAccessMask = source,
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit, DstAccessMask = destination,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
+        _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+    }
+
+    private CloudRing CreateCloudRing(int bytes, bool mapped)
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = mapped
+            ? new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto, Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit }
+            : new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        return new CloudRing(buffer, memory, mapped ? (byte*)allocated.PMappedData : null, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address));
+    }
+
+    private void DisposeClouds()
+    {
+        ref var table = ref _device.PInvoke;
+        var handle = _device.Handle;
+        if (!_shape.Image.IsNull())
+        {
+            DestroyCloudBuffers();
+            Destroy(_shape);
+            Destroy(_detail);
+            Destroy(_weather);
+        }
+
+        foreach (var ring in _cloudRings)
+        {
+            if (!ring.Buffer.IsNull())
+            {
+                _gpu.Allocator.DestroyBuffer(ring.Buffer, ring.Memory);
+            }
+        }
+
+        if (!_sunThrough.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(_sunThrough.Buffer, _sunThrough.Memory);
+        }
+
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudSun])
+        {
+            table.vkDestroyPipeline.Invoke(handle, pipeline, null);
+        }
+
+        table.vkDestroyDescriptorPool.Invoke(handle, _cloudPool, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(handle, _cloudSetLayout, null);
+        table.vkDestroySampler.Invoke(handle, _repeat, null);
+        table.vkDestroyShaderModule.Invoke(handle, _cloudsModule, null);
+        table.vkDestroyShaderModule.Invoke(handle, _cloudsNoiseModule, null);
+    }
+
+    private readonly struct CloudRing(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address)
+    {
+        public VkBuffer Buffer { get; } = buffer;
+
+        public VmaAllocation Memory { get; } = memory;
+
+        public byte* Mapped { get; } = mapped;
+
+        public ulong Address { get; } = address;
+    }
+
+    // What View v's clouds had in the last Frame they were recorded.
+    private readonly record struct CloudHistory(
+        long Frame, Universe.FrameId CameraFrame, double3 Origin, double3 AxisX, double3 AxisY, double3 AxisZ, float2 Projection,
+        int4 Area, int2 Size, int Body, int DescVersion, int CloudsVersion, bool Drew, AtmosphereInstance? Atmosphere);
+
+    // A body's noise anchor: a point in a camera frame and the tangent axes there the noise's u and v run along.
+    private readonly record struct CloudAnchor(Universe.FrameId Frame, double3 Point, double3 East, double3 North);
+
+    // clouds.slang's CloudView, byte for byte.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CloudRecord
+    {
+        public float4 Last0;
+        public float4 Last1;
+        public float4 Last2;
+        public float4 LastProjection;
+        public float4 Move;
+        public float4 NoiseX;
+        public float4 NoiseY;
+        public float4 Layer;
+        public float4 Medium;
+        public float4 Light;
+        public float4 LightColour;
+        public int4 Area;
+        public int4 Scene;
+    }
+}

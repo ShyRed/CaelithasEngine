@@ -145,7 +145,8 @@ float4 skyObjectsFragment(float4 position : SV_Position) : SV_Target
     float2 uv = (position.xy - a.area.xy) / a.area.zw;
     float3 ray = viewRay(uv);
     float3 direction = normalize(viewToLocal(ray));
-    float3 transmittance = transmittanceToSpace(direction);
+    float behind;
+    float3 transmittance = transmittanceToSpace(direction) * cloudsAt(position.xy, behind).a;
     if (all(transmittance <= 0.0))
     {
         return float4(0.0);
@@ -320,7 +321,10 @@ StarOut starVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
         return o;
     }
 
-    float3 transmittance = transmittanceToSpace(local);
+    // The clouds over the object's centre hide it as much as they hide the sky there.
+    float hidden;
+    float2 centrePixel = a.area.xy + (((ndc * 0.5) + 0.5) * a.area.zw);
+    float3 transmittance = transmittanceToSpace(local) * cloudsAt(centrePixel, hidden).a;
     if (all(transmittance <= 0.0))
     {
         return o;

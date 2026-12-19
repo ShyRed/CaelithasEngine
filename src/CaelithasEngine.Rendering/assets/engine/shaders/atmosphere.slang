@@ -325,6 +325,21 @@ void aerialMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
+// The Aerial Perspective from the camera to a distance along the View's ray through uv: in-scattered light, pre-exposed,
+// and the mean transmittance.
+float4 aerialAt(float2 uv, float distance)
+{
+    float w = sqrt(distance / AerialDistance);
+    float first = 0.5 / AerialSlices;
+    // Linear in distance, as the light a short path adds is: the first slice's centre is 128 km / 32² / 4 = 31 m.
+    float fade = saturate(distance / (AerialDistance * first * first));
+    float3 froxel = float3((view + clamp(uv.x, first, 1.0 - first)) / MaxViews, uv.y, max(w, first));
+    float4 aerial = aerialTable.SampleLevel(froxel, 0);
+
+    // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
+    return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
+}
+
 // The sky and aerial perspective over the drawn scene, two full-screen triangles per View in its viewport. The Scene
 // Target's alpha is the share of the pixel a surface covers (Renderer.ClearColor): 1 or 0, or between at an edge under
 // MSAA, where depth is the nearest sample's, the surface's. The haze blends src * dst.alpha + dst * src.alpha: a surface
@@ -358,15 +373,18 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
 
     // Depth is near / distance along the view axis; the ray's length per unit of that axis turns it into distance.
     float distance = (a.projection.z / depth) * length(ray);
-    float w = sqrt(distance / AerialDistance);
-    float first = 0.5 / AerialSlices;
-    // Linear in distance, as the light a short path adds is: the first slice's centre is 128 km / 32² / 4 = 31 m.
-    float fade = saturate(distance / (AerialDistance * first * first));
-    float3 froxel = float3((view + clamp(uv.x, first, 1.0 - first)) / MaxViews, uv.y, max(w, first));
-    float4 aerial = aerialTable.SampleLevel(froxel, 0);
+    float4 aerial = aerialAt(uv, distance);
+    float cloudDistance;
+    float4 clouds = cloudsAt(position.xy, cloudDistance);
+    if (clouds.a >= 1.0 || cloudDistance >= distance)
+    {
+        return aerial;
+    }
 
-    // Nearer than the first slice's centre, fade from clear air at the camera to that slice's value.
-    return float4(aerial.rgb * fade, 1.0 - ((1.0 - aerial.a) * fade));
+    // Clouds nearer than the surface, as on a far ridge: they hide it and the air behind them, and the air in front of
+    // them adds its light and dims theirs.
+    float4 front = aerialAt(uv, cloudDistance);
+    return float4(safe((aerial.rgb * clouds.a) + (front.rgb * (1.0 - clouds.a)) + (clouds.rgb * front.a)), aerial.a * clouds.a);
 }
 
 [shader("fragment")]
@@ -379,7 +397,17 @@ float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
 
     Atmosphere a = *atmosphere;
     float2 uv = (position.xy - a.area.xy) / a.area.zw;
-    return float4(skyViewAt(normalize(viewToLocal(viewRay(uv)))), 1.0);
+    float3 sky = skyViewAt(normalize(viewToLocal(viewRay(uv))));
+    float distance;
+    float4 clouds = cloudsAt(position.xy, distance);
+    if (clouds.a >= 1.0)
+    {
+        return float4(sky, 1.0);
+    }
+
+    // The clouds hide the sky behind them, not the air in front: its light still adds, and it dims theirs.
+    float4 aerial = aerialAt(uv, distance);
+    return float4(safe((sky * clouds.a) + (aerial.rgb * (1.0 - clouds.a)) + (clouds.rgb * aerial.a)), 1.0);
 }
 
 // The sky's light on surfaces (docs/design/sky-ambient.md), after every View's sky-view table: SkyIrradiance is the

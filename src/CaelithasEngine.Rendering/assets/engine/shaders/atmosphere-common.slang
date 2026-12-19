@@ -76,6 +76,25 @@ struct Sky
     float4 moonSplat;       // rgb: the moon's whole illuminance (sunlit and earthshine), pre-exposed, likewise
 };
 
+// One View's clouds this Frame (AtmospherePass.CloudRecord), in the frame slot's cloud ring: Views follow one another.
+// Positions are in the View's local axes (atmosphere->localX/Y/Z: z up), relative to its camera, in metres.
+struct CloudView
+{
+    float4 last0;           // rows of the turn from this Frame's local axes into the last Frame's view axes
+    float4 last1;
+    float4 last2;
+    float4 lastProjection;  // x = f / aspect, y = f of the last Frame; z: 1 while the history holds this View; w: 1 to trace every pixel
+    float4 move;            // xyz: the camera's move since the last Frame less the wind's advance, local axes; w: buffer scale (1/4)
+    float4 noiseX;          // xyz: the noise's first horizontal axis in local axes; w: the camera along it, wrapped, metres
+    float4 noiseY;          // xyz: the second; w: the camera along it
+    float4 layer;           // x: base altitude; y: top altitude, metres; z: coverage; w: type
+    float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: 1 to draw clouds
+    float4 light;           // xyz: unit direction to the light that casts the shadows (the sun or the moon), local axes; w: 1 for the moon
+    float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table)
+    int4 area;              // the View's area of the cloud buffer: offset xy, size zw, in buffer pixels
+    int4 scene;             // the View's area of the Scene Target the buffer follows: offset xy, size zw, in pixels
+};
+
 [[vk::push_constant]] cbuffer Push
 {
     Atmosphere* atmosphere; // this body's or this View's record
@@ -86,6 +105,7 @@ struct Sky
     AmbientLight* ambientOut; // the first View's sky light, which the sky-ambient pass writes: Views follow one another
     uint mip;               // the sky radiance mip skyMipMain writes
     uint pad;
+    CloudView* clouds;      // the first View's clouds: Views follow one another
 };
 
 [[vk::binding(0, 0)]] [format("rgba32f")] RWTexture2D<float4> transmittanceOut;
@@ -100,6 +120,32 @@ struct Sky
 [[vk::binding(9, 0)]] SamplerCube<float4> glowTable;   // Glow Tiles in GlowUnit cd/m², rgb
 [[vk::binding(10, 0)]] [format("rgba16f")] RWTexture2DArray<float4> skyMipOut[SkyMips]; // the sky radiance image, a view per mip
 [[vk::binding(11, 0)]] Sampler2DArray<float4> skyMips;  // the same, every mip, read with Load
+
+// Set 1, the clouds (AtmospherePass.Clouds.cs, clouds.slang): one set per history parity. The sky composite, the sky
+// objects and the trace read this Frame's cloud buffer through 0 and 1; clouds.slang declares the rest.
+[[vk::binding(0, 1)]] Sampler2D<float4> cloudsTable;    // rgb: the clouds' pre-exposed luminance; a: the sky's transmittance through them
+[[vk::binding(1, 1)]] Sampler2D<float> cloudsDistance;  // the transmittance-weighted distance to the clouds, metres
+
+// The clouds over the Scene Target's pixel, upsampled from the cloud buffer, and their distance; transmittance 1 and no
+// light where the View draws none.
+float4 cloudsAt(float2 pixel, out float distance)
+{
+    CloudView c = clouds[view];
+    if (c.medium.w == 0.0)
+    {
+        distance = 0.0;
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    uint width;
+    uint height;
+    cloudsTable.GetDimensions(width, height);
+    // Buffer pixel q covers Scene Target pixels 4q to 4q + 3; its centre is at 4q + 2. Clamped into the View's area.
+    float2 at = clamp(pixel * c.move.w, float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
+    float2 uv = at / float2(width, height);
+    distance = cloudsDistance.SampleLevel(uv, 0);
+    return cloudsTable.SampleLevel(uv, 0);
+}
 
 // Bruneton's rule: texel i of n holds unit value i / (n - 1).
 float fromUnit(float x, float n) { return (0.5 / n) + (x * (1.0 - (1.0 / n))); }
