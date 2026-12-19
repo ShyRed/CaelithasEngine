@@ -61,6 +61,19 @@ public readonly record struct StepStatus
     }
 }
 
+/// <summary>How a Scripted Run step uses the game's clock, so steps that need different clocks never share a run.</summary>
+public enum StepClock
+{
+    /// <summary>Either clock: the step does not depend on how the game's clock moves.</summary>
+    Any,
+
+    /// <summary>The step times real Frames on the real clock, as a measurement does.</summary>
+    Timed,
+
+    /// <summary>The step moves the game's clock a fixed step each Frame (<see cref="Client.FixedFrameStep"/>), as a recording does.</summary>
+    Stepped,
+}
+
 /// <summary>One step of a Scripted Run, such as <c>--screenshot out/a.png</c>, created from the command line.</summary>
 /// <remarks>Steps run one at a time on the thread that runs the Frame or Tick, so a step needs no locks.</remarks>
 public interface IScriptedStep
@@ -80,7 +93,7 @@ public interface IScriptedStep
 /// app itself, as a menu's Quit does, and passes), <c>--hold Key/W</c> and <c>--release Key/W</c> (down from the Frame
 /// the step runs before until the release, to walk or steer for a number of Frames), <c>--quit</c> (the last step:
 /// stop with exit code 0) and <c>--timeout S</c> (not a step: exit code 2 when the run has not ended after S seconds on
-/// the app's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
+/// the app's time source, even while a recording steps the game's clock, checked before each Frame or Tick on the steps' thread: the first one that starts at or after the
 /// limit ends the run, and still runs, as the Frame of <c>--quit</c> does). A step that waits on work outside the Frames,
 /// such as streaming, returns <see cref="StepStatus.Waiting"/>: on the real clock its Frames spend the timeout like any
 /// other, so a stuck wait still ends the run, but a test's fake clock that moves a fixed step each Frame stands still
@@ -150,24 +163,26 @@ public sealed partial class ScriptedRun
     /// <summary>Adds a step that takes no value, such as <c>--quit</c>.</summary>
     /// <param name="flag">The command-line flag, starting with <c>--</c>.</param>
     /// <param name="create">Creates the step when the command line names it; throws <see cref="ArgumentException"/> to fail <c>Build()</c>.</param>
+    /// <param name="clock">How the step uses the game's clock: a run with a <see cref="StepClock.Timed"/> and a <see cref="StepClock.Stepped"/> step fails <c>Build()</c>.</param>
     /// <exception cref="ArgumentException">The flag is taken or doesn't start with <c>--</c>.</exception>
     /// <exception cref="InvalidOperationException">The app is built: add steps in a Feature's <c>Start</c>.</exception>
-    public void AddStep(string flag, Func<IScriptedStep> create)
+    public void AddStep(string flag, Func<IScriptedStep> create, StepClock clock = StepClock.Any)
     {
         ArgumentNullException.ThrowIfNull(create);
-        Add(flag, new StepKind(false, _ => create(), ""));
+        Add(flag, new StepKind(false, _ => create(), "", clock));
     }
 
     /// <summary>Adds a step that takes one value, such as <c>--screenshot out/a.png</c>.</summary>
     /// <param name="flag">The command-line flag, starting with <c>--</c>.</param>
     /// <param name="create">Creates the step from its value; throws <see cref="ArgumentException"/> to fail <c>Build()</c>, naming the flag.</param>
     /// <param name="example">A value for the message when the value is missing.</param>
+    /// <param name="clock">How the step uses the game's clock: a run with a <see cref="StepClock.Timed"/> and a <see cref="StepClock.Stepped"/> step fails <c>Build()</c>.</param>
     /// <exception cref="ArgumentException">The flag is taken or doesn't start with <c>--</c>.</exception>
     /// <exception cref="InvalidOperationException">The app is built: add steps in a Feature's <c>Start</c>.</exception>
-    public void AddStep(string flag, Func<string, IScriptedStep> create, string example = "<value>")
+    public void AddStep(string flag, Func<string, IScriptedStep> create, string example = "<value>", StepClock clock = StepClock.Any)
     {
         ArgumentNullException.ThrowIfNull(create);
-        Add(flag, new StepKind(true, create, example));
+        Add(flag, new StepKind(true, create, example, clock));
     }
 
     // After every Feature started: reads the steps from the command line, creating each.
@@ -176,6 +191,8 @@ public sealed partial class ScriptedRun
         var steps = new List<IScriptedStep>();
         var texts = new List<string>();
         var quit = -1;
+        string? timed = null;
+        string? stepped = null;
         for (var i = 0; i < args.Count; i++)
         {
             var flag = args[i];
@@ -217,8 +234,17 @@ public sealed partial class ScriptedRun
                 quit = steps.Count;
             }
 
+            timed ??= kind.Clock == StepClock.Timed ? flag : null;
+            stepped ??= kind.Clock == StepClock.Stepped ? flag : null;
             steps.Add(kind.Create(argument));
             texts.Add(text);
+        }
+
+        if (timed is not null && stepped is not null)
+        {
+            throw new ArgumentException(
+                $"{stepped} steps the game's clock a fixed step each Frame, so it can't share a run with {timed}, which times real Frames. Run them in separate launches.",
+                nameof(args));
         }
 
         _steps = [.. steps];
@@ -237,12 +263,13 @@ public sealed partial class ScriptedRun
         if (!_started)
         {
             _started = true;
-            _startTimestamp = _game.Time.GetTimestamp();
+            _startTimestamp = _game.Clock.Inner.GetTimestamp();
         }
 
         // On this thread, not a timer's: a timer fires on whichever thread its clock wakes it, so the Frame or Tick the
         // run ended at would depend on thread timing.
-        if (Timeout > TimeSpan.Zero && _game.Time.GetElapsedTime(_startTimestamp) >= Timeout)
+        // On the app's time source, not the game's clock, which a recording steps: a stuck recording still times out.
+        if (Timeout > TimeSpan.Zero && _game.Clock.Inner.GetElapsedTime(_startTimestamp) >= Timeout)
         {
             TimedOut();
         }
@@ -386,7 +413,7 @@ public sealed partial class ScriptedRun
     [LoggerMessage(6, LogLevel.Information, "Scripted Run ended with exit code {Code} ({Name})")]
     private static partial void LogEnded(ILogger logger, int code, ExitCode name);
 
-    private readonly record struct StepKind(bool TakesValue, Func<string, IScriptedStep> Create, string Example);
+    private readonly record struct StepKind(bool TakesValue, Func<string, IScriptedStep> Create, string Example, StepClock Clock);
 
     // --quit: the run passed; stop after this Frame.
     private sealed class QuitStep(ScriptedRun run) : IScriptedStep

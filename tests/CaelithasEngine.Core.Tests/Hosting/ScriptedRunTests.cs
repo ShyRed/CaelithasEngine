@@ -35,7 +35,7 @@ public sealed class ScriptedRunTests
     {
         var log = new List<string>();
         using var host = TestHost.Start(
-            builder => builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature(log)),
+            builder => builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature(log, (FakeTimeProvider)builder.Time)),
             commandLine.Split(' '));
 
         var exitCode = host.App.Run();
@@ -79,6 +79,8 @@ public sealed class ScriptedRunTests
     [InlineData(true, "--capture", "--capture needs a value, such as --capture <value>")]
     [InlineData(true, "--hold Space", "--hold needs a key, mouse button or pad button, such as --hold Key/Enter")]
     [InlineData(false, "--press Key/Enter", "--press needs a client: call builder.UseClient(...)")]
+    [InlineData(true, "--clip 3 --time 2", "--clip steps the game's clock a fixed step each Frame, so it can't share a run with --time, which times real Frames")]
+    [InlineData(true, "--time 2 --wait 1 --clip 3", "--clip steps the game's clock a fixed step each Frame, so it can't share a run with --time, which times real Frames")]
     public void Build_BadStep_FailsNamingTheStepAndTheFix(bool client, string commandLine, string message)
     {
         var failure = Assert.Throws<ArgumentException>(() => TestHost.Start(
@@ -86,7 +88,7 @@ public sealed class ScriptedRunTests
             {
                 if (client)
                 {
-                    builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature([]));
+                    builder.UseClient(OnFoot.Map).Use(new FakeRendererFeature([], (FakeTimeProvider)builder.Time));
                 }
             },
             commandLine.Split(' ')));
@@ -94,7 +96,7 @@ public sealed class ScriptedRunTests
         Assert.StartsWith(message, failure.Message, StringComparison.Ordinal);
     }
 
-    private sealed class FakeRendererFeature(List<string> log) : Feature
+    private sealed class FakeRendererFeature(List<string> log, FakeTimeProvider time) : Feature
     {
         public override string UseCall => "UseFakeRenderer()";
 
@@ -105,15 +107,19 @@ public sealed class ScriptedRunTests
             game.Client.Input.Push(OnFoot.Map);
             var broken = new StrongBox<bool>();
             var stopOnJump = new StrongBox<bool>();
-            game.Client.Add(new RecordingSystem(log, broken, stopOnJump));
+            game.Client.Add(new RecordingSystem(log, time, broken, stopOnJump));
             game.ScriptedRun.AddStep("--capture", name => new CaptureStep(game.Client, log, name));
             game.ScriptedRun.AddStep("--break", () => new BreakStep(broken));
             game.ScriptedRun.AddStep("--stop-on-jump", () => new BreakStep(stopOnJump));
             game.ScriptedRun.AddStep("--stream", frames => new StreamStep(int.Parse(frames, System.Globalization.CultureInfo.InvariantCulture)));
+
+            // As Rendering's --record steps the clock and the sample's --measure times real Frames.
+            game.ScriptedRun.AddStep("--clip", _ => new StreamStep(0), clock: StepClock.Stepped);
+            game.ScriptedRun.AddStep("--time", _ => new StreamStep(0), clock: StepClock.Timed);
         }
     }
 
-    private sealed class RecordingSystem(List<string> log, StrongBox<bool> broken, StrongBox<bool> stopOnJump) : IFrameSystem
+    private sealed class RecordingSystem(List<string> log, FakeTimeProvider time, StrongBox<bool> broken, StrongBox<bool> stopOnJump) : IFrameSystem
     {
         public void Frame(in FrameContext frame)
         {
@@ -130,7 +136,7 @@ public sealed class ScriptedRunTests
 
             if (!frame.Game.ScriptedRun.IsWaiting)
             {
-                ((FakeTimeProvider)frame.Game.Time).Advance(TimeSpan.FromSeconds(1));
+                time.Advance(TimeSpan.FromSeconds(1));
             }
         }
     }
