@@ -1,6 +1,6 @@
 # HDR checklist
 
-Status: written for M1 slice 14; not yet run on a real panel · Code: `Renderer.Settings`, `Renderer.CalibrationPattern`, `HdrCalibrationScreen`, `CaelithasKingdoms.Game`
+Status: written for M1 slice 14; first run on a real HDR panel on 2026-12-19 (N4b) · Code: `Renderer.Settings`, `Renderer.CalibrationPattern`, `HdrCalibrationScreen`, `CaelithasKingdoms.Game`
 
 Headless tests check the HDR encode against CPU references ([hdr-output.md](hdr-output.md)), but only a person in front of an HDR display can see whether the output is right. This is the check that person runs: UI at paper white, no clipping below peak, and a clean fallback to SDR. Run it on Windows for every milestone that touches output. Run it on Linux when a colour-managed Wayland session is at hand. Record each run at the end of this file.
 
@@ -78,3 +78,4 @@ Tick each box, or write down what you saw instead.
 | Date | Who | OS and build | GPU and driver | Display, specified peak | Steps that passed | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-13 | An agent (M2 slice 20), steps 7 and 9 only | Windows 11, Debug and Release | RTX 5090, 617.14 | OS HDR off, so SDR only (encoding `Srgb`) | 7 in SDR, by screenshots at 640 × 360 and 1280 × 720: night (stars on a dark sky, black ground), moonrise (a reddened disc with its lit crescent, faint earthshine), sunrise (the sun the only white, its glow orange, no banding seen). 9: zero validation errors through Play, pause, Main menu, Play, both warps and the walk | Needs a person at an HDR panel: steps 1 to 6, and in step 7 the UI against the second app's white, the sun's core against the calibration block at peak, how smoothly the scene brightens, and the SDR fallback after turning HDR off. The pause Screen is opaque, so the scene can't be seen behind it |
+| 2026-12-19 | The maintainer, at the panel; an agent (N4b) drove the run and read the log | Windows 11, Release | Laptop RTX 3070 (115 W), 617.14 | The laptop's DisplayHDR panel, 2560 × 1600 | All, after N2a moved post after the TAA resolve: "All passed" | The log shows the encodings `ScRgb`, `Pq` and `Srgb`, and no validation error over 96,006 Frames |

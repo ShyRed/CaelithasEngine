@@ -105,7 +105,7 @@ Status: running record · What each rendering-core slice of the [nature foundati
 **Absorbed:**
 - **#212:** the avocado joins the renderer only once its mesh is resident, so neither a missing Pack nor the Frames before the mesh streams in draw the fallback cube at 20 m.
 - **#192:** the walk with TAA on no longer times out at its third `--settle` on main (54 s on a laptop RTX 3070), most likely since PC2 stopped fades holding back Visible. The LocalGpu morning run keeps TAA on.
-- **#203:** a 20 s capture through the stops went to the maintainer; the sky objects' jitter is not small and moved to [#220](https://github.com/ShyRed/CaelithasEngine/issues/220).
+- **#203:** on a 20 s capture through the stops the maintainer judged TAA's softness and clipping in motion "Is fine" (2026-12-19). The [HDR checklist](../design/hdr-checklist.md#results) passed on the laptop's panel with post after the resolve. The sky objects' jitter is not small and moved to [#220](https://github.com/ShyRed/CaelithasEngine/issues/220).
 - **#162** stays open: its goldens drift only with a Generator's look, so freezing their maps saves recaptures but no correctness.
 
 **Stills** on a laptop RTX 3070 (115 W, driver 617.14), 1920 × 1080, High, Photoreal, TAA, SDR, after `--settle`, in `artifacts/approvals/n4b/`. The RTX 5090 and the AMD integrated GPU were not used (the maintainer, 2026-12-19).
