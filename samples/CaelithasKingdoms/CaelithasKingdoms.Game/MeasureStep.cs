@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Brutal.VulkanApi;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Timings;
@@ -81,6 +82,10 @@ internal sealed class MeasureStep : IScriptedStep
     private int _quiet;
     private double _terrainQuietAt = -1;
     private double _terrainDrawnAt = -1;
+    private double _firstTreeAt = -1;
+    private double _forestPlacedAt = -1;
+    private double _forestVisibleAt = -1;
+    private double _forestSettledAt = -1;
     private int _mostInFlight;
     private int _mostIntegrated;
     private long _integrated;
@@ -142,6 +147,7 @@ internal sealed class MeasureStep : IScriptedStep
         (_keepsPresent, _presentMode, _framesSeen) = (true, default, 0);
         (_started, _last, _frames, _slow, _worst) = (0, 0, 0, 0, 0);
         (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
+        (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt) = (-1, -1, -1, -1);
         (GpuP50, GpuP95, Seconds) = (0, 0, 0);
     }
 
@@ -226,9 +232,10 @@ internal sealed class MeasureStep : IScriptedStep
         _worst = Math.Max(_worst, interval);
         var elapsed = time.GetElapsedTime(_started, now).TotalSeconds;
         Watch(elapsed);
+        WatchForest(elapsed);
         var done = _length.Frames > 0 ? _frames >= _length.Frames + Skipped
             : _length.Seconds > 0 ? elapsed >= _length.Seconds
-            : (_scene.Forest is { IsSettled: true } && _terrainQuietAt >= 0) || elapsed >= GiveUpSeconds;
+            : (_forestSettledAt >= 0 && _terrainQuietAt >= 0) || elapsed >= GiveUpSeconds;
         if (!done)
         {
             return StepStatus.Running;
@@ -282,6 +289,26 @@ internal sealed class MeasureStep : IScriptedStep
         {
             _terrainQuietAt = elapsed;
         }
+    }
+
+    // The forest's arrival since the measurement began: when its first trees, shrubs or rocks drew, and when it first
+    // reached each step of its Readiness. A step reached skips the ones below it.
+    private void WatchForest(double elapsed)
+    {
+        if (_scene.Forest is not { } forest)
+        {
+            return;
+        }
+
+        if (_firstTreeAt < 0 && forest.Drawing)
+        {
+            _firstTreeAt = elapsed;
+        }
+
+        var readiness = forest.Readiness;
+        _forestPlacedAt = _forestPlacedAt < 0 && readiness >= Readiness.Placed ? elapsed : _forestPlacedAt;
+        _forestVisibleAt = _forestVisibleAt < 0 && readiness >= Readiness.Visible ? elapsed : _forestVisibleAt;
+        _forestSettledAt = _forestSettledAt < 0 && readiness >= Readiness.Settled ? elapsed : _forestSettledAt;
     }
 
     // The background threads that generate content: the Generation pool's, and how many run in play. The process's
@@ -355,6 +382,12 @@ internal sealed class MeasureStep : IScriptedStep
             {
                 json.WriteNumber("forestAssetSeconds"u8, assets.TotalSeconds);
             }
+
+            // From the window's start: right after Play, from Play. -1 for a step not reached.
+            json.WriteNumber("firstTreeSeconds"u8, _firstTreeAt);
+            json.WriteNumber("forestPlacedSeconds"u8, _forestPlacedAt);
+            json.WriteNumber("forestVisibleSeconds"u8, _forestVisibleAt);
+            json.WriteNumber("forestSettledSeconds"u8, _forestSettledAt);
         }
 
         // The first Frames read GPU timings of Frames before the measurement; skip the first few.

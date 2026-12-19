@@ -56,6 +56,21 @@ public sealed class CpuScatterLayers
     /// <summary>The instances the placed Nodes hold.</summary>
     public long Instances { get; private set; }
 
+    /// <summary>The placed Nodes whose instances have reached the GPU, so that Views draw them.</summary>
+    public int Drawn
+    {
+        get
+        {
+            var drawn = 0;
+            foreach (var group in _nodes.Values)
+            {
+                drawn += group.Uploaded ? 1 : 0;
+            }
+
+            return drawn;
+        }
+    }
+
     internal bool Removed;
 
     /// <summary>

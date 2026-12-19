@@ -59,21 +59,33 @@ internal sealed class Forest : IDisposable
     // How long generating the Assets took, once they exist.
     public TimeSpan? AssetTime { get; private set; }
 
-    // Whether every Asset exists, every mesh's textures are whole and its Impostor drawn, and every Node in reach is placed.
-    public bool IsSettled
+    // How far the forest has arrived (Readiness): Placed once every Node in reach is placed and taken, Visible once each
+    // of them draws, Settled once every mesh's textures are whole, its Impostor drawn and the grass drawn too. The
+    // Nodes are placed only once every Asset exists, so a placed Node draws its own meshes.
+    public Readiness Readiness
     {
         get
         {
-            if (_streamer is null || !_streamer.IsSettled || _grass is null || _grass.Drawn < _grass.Nodes)
+            if (_streamer is null || !_streamer.IsSettled)
             {
-                return false;
+                return Readiness.None;
+            }
+
+            if (_layers!.Drawn < _layers.Nodes)
+            {
+                return Readiness.Placed;
+            }
+
+            if (_grass is null || _grass.Drawn < _grass.Nodes)
+            {
+                return Readiness.Visible;
             }
 
             foreach (var mesh in _assets.Variants)
             {
                 if (!mesh.IsResident || !mesh.IsImpostorSettled)
                 {
-                    return false;
+                    return Readiness.Visible;
                 }
             }
 
@@ -81,13 +93,16 @@ internal sealed class Forest : IDisposable
             {
                 if (texture.ResidentLevel != 0)
                 {
-                    return false;
+                    return Readiness.Visible;
                 }
             }
 
-            return true;
+            return Readiness.Settled;
         }
     }
+
+    // Whether a Node of the CPU layers draws: the first trees, shrubs or rocks on screen.
+    public bool Drawing => _layers is { Drawn: > 0 };
 
     // The CPU layers' instances placed now, and the grass's.
     public long Trees => _layers?.Instances ?? 0;

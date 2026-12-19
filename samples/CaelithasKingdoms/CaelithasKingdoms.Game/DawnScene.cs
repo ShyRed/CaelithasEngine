@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Rendering;
@@ -116,7 +117,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
     // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident() && _forest is null or { IsSettled: true };
+    public bool IsStreamedIn => _terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && IsResident() && _forest is null or { Readiness: Readiness.Settled };
 
     public TerrainInstance? Terrain => _terrain;
 
