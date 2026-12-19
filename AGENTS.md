@@ -65,6 +65,7 @@ dotnet restore --force-evaluate       # after changing Directory.Packages.props;
 
 - Conventional Commits: `<type>(<scope>): <description>`, with the package or area as scope, such as `feat(universe): add Kepler rails`.
 - One logical change per commit. A `!` marks breaking changes, including Generator output changes.
+- Work left for later becomes a GitHub issue labelled `follow-up` and its area, on a milestone, before the pull request merges. The pull request lists the numbers; docs link issues rather than keeping their own follow-up lists.
 
 ## Effort for subagents
 

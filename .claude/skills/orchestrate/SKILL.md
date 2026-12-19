@@ -20,6 +20,7 @@ The app starts sessions only on the maintainer's own turn. On a turn that a sess
 A brief points at the plan section rather than retyping it. It adds only what the plan cannot know:
 
 - **The slice and its plan section,** including the section's "Research first" and "Done when".
+- **Absorbs:** the open `follow-up` issues for this slice or its area (`gh issue list --label follow-up --search "<slice> in:body"`, then by area label). The session closes each in its pull request or says why it stays open.
 - **Rules newer than the plan:** CI changes, conventions, and the maintainer's decisions, each with its date.
 - **Reference Set:** for a Generator or look slice, the Reference Set step (`docs/research/README.md`) and the reference library. `CLAUDE.local.md` names the library's folder.
 - **GPU class and the slot rule:** the session asks you before any run on the desktop GPU and tells you when it is done.
@@ -47,10 +48,15 @@ The **gate** is the required checks plus a review. Long optional runs, such as t
 1. **Review** every code pull request adversarially at Opus level. Either give a background agent the pull request and the repo's invariants, or accept the session's own reported Opus review. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
 2. **Check** that `gh pr checks <n>` is green on the final head, watching in the background. Diagnose a red check, and rerun it once if the cause is infrastructure. Take any merge over a red check to the maintainer.
 3. **Approve:** a look slice needs the maintainer's approval, quoted in the pull request.
-4. **Merge:**
+4. **Follow-ups filed:** every follow-up the pull request or its results doc names is an open issue, labelled `follow-up` and its area, on a GitHub milestone, and naming the slice meant to absorb it when one fits. The pull request body lists the numbers, and docs link them instead of keeping their own lists. No merge without it.
+5. **Merge:**
    - a clean change: `gh pr merge <n> --merge`;
    - a breaking or messy one: `--squash` with a `!` subject and a `BREAKING CHANGE:` footer.
-5. **Report** to sessions and the maintainer only what the command confirmed.
+6. **Report** to sessions and the maintainer only what the command confirmed.
+
+## Phase close
+
+Before a phase's exit run, triage every open `follow-up` issue on its milestone: done, moved to the next milestone with a one-line reason in the issue, or closed as won't-fix with the maintainer's OK. The exit run starts with none untriaged.
 
 ## Privacy
 
