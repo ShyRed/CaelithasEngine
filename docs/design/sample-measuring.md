@@ -10,6 +10,10 @@ A timed window presents uncapped, with the swapchain's VSync off and never saved
 
 Every output also carries `launchSeconds`, the wall time since the process started, and on NVIDIA GPUs `gpuSensors`: graphics and memory clocks, power and temperature over the window, from one `nvidia-smi` that prints them once a second (`--loop-ms`), read on a worker thread (`GpuSensors`), so no process starts inside a window. These are only read: no run changes a GPU's clocks, power limits or driver settings. On other GPUs, or without `nvidia-smi` (the AMD integrated GPU, lavapipe), the measurement goes on without `gpuSensors` and logs why, once.
 
+## Wind
+
+Since the sample's default wind (7 m/s, [sample-game.md](sample-game.md#the-forest-m3)), measured walks sway: foliage vertices and shadow cascade 0's casters move, and the wind widens their cull bounds by the most it moves them, while N9a's cached cascades keep the rest pose. Numbers from before it ran in still air, so they are not strictly comparable: compare with `--wind 0` for still air, or re-measure.
+
 ## Output size and clips
 
 `--output-size 1920x1080` renders at that size whatever the window's (`RenderingOptions.OutputSize`, N4c): every target follows it, the Render Scale's included, and `size` in the output says it. A `present` pass then blits it into the window, timed in the per-pass list: about 0.04 ms for 1080p into 1280 × 720 on a laptop RTX 3070, unmeasured ([results](../plans/nature-results-core-2.md#n4c-engine-captures)). It is the one difference from a 1080p window, so runs at `--output-size 1920x1080` compare with 1080p windows less that pass. The sample's window is 1280 × 720 real pixels (it is DPI-aware), so on the laptop's 150% panel only `--output-size` reaches 1080p.

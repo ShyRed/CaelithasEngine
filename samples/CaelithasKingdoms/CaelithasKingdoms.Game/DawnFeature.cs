@@ -34,6 +34,7 @@ internal sealed partial class DawnFeature : Feature
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value)), example: "edge");
+        game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
         game.ScriptedRun.AddStep("--measure-segment", value => Plan(AddSegment, MeasureSegment.Parse(value)), example: "medium:Quality=Medium");
         game.ScriptedRun.AddStep("--measure-repeat", value => Plan(repeat => _plan.Repeat = repeat, Rounds(value)), example: "2");
@@ -208,6 +209,22 @@ internal sealed partial class DawnFeature : Feature
             }
 
             _scene.Move(_metres);
+            return StepStatus.Done;
+        }
+    }
+
+    // --wind 7: the morning's wind speed in m/s for the rest of the run, 0 for still air (DawnScene.WindSpeed). Before
+    // Play it is kept and applies when the morning starts, so --wind 0 --press Key/Enter --stop edge runs in still air.
+    internal static double WindSpeed(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) && speed is >= 0 and <= 100
+            ? speed
+            : throw new ArgumentException($"--wind needs a speed in m/s from 0 (still air) to 100, such as --wind 7, not '{value}'.", nameof(value));
+
+    private sealed class WindStep(DawnScene scene, double speed) : IScriptedStep
+    {
+        public StepStatus Advance()
+        {
+            scene.WindSpeed = speed;
             return StepStatus.Done;
         }
     }
