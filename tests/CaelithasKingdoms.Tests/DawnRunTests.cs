@@ -113,9 +113,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    // M3's exit criterion (docs/plans/m3-procedural-core.md): Play, then the Edge and Interior camera stops, facing the
-    // forest's hill to the west-south-west at sunrise+150m and then 100 m into it, each reached at once by name (the
-    // walk itself is measured with --measure, docs/plans/m3-results-sample.md). Its screenshots at the forest's edge
+    // M3's exit criterion (docs/plans/m3-procedural-core.md): Play, then the Edge camera stop, facing the forest's hill
+    // to the west-south-west at sunrise+150m, then the Interior stop and 50 m on, 150 m from the start, where M3 set the
+    // draw counts' bars, each reached at once (the walk itself is measured with --measure,
+    // docs/plans/m3-results-sample.md). Its screenshots at the forest's edge
     // and inside it are kept for a person, with zero validation errors and an allocation-free steady Frame. The
     // forest is at full density, so three
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
@@ -135,7 +136,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "edge", "--settle", "--screenshot", edge,
-            "--stop", "interior", "--settle", "--screenshot", inside,
+            "--stop", "interior", "--advance", "50", "--settle", "--screenshot", inside,
             "--quit",
             "--validation", "--timeout", "3300",
         ];
