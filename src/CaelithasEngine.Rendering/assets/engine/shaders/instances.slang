@@ -203,6 +203,8 @@ struct MeshRow
     float4 impostorSphere; // its Impostor's frames and card: xyz centre, w radius, around Level 0 only
     float4 wind;         // a Foliage mesh's: x: 1 over its stiffness (0: it does not move); y: its top above its origin;
                          // z: the most the Frame's Wind moves a vertex (windMargin), all in mesh units; 0 for a Static mesh
+    uint4 arrival;       // a CPU Scatter variant slot fading in to this mesh (cull.slang's arrive): x: the fade threshold
+                         // it keeps, 0 for none; y: the row of the mesh it replaces plus 1, 0 for none
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

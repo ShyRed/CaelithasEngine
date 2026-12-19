@@ -279,6 +279,35 @@ public sealed class InstanceCullTests
             iter: 20_000);
     }
 
+    // An arrival (CpuScatterLayers.ArrivalSeconds): the new mesh keeps a share of the pixels that grows with the time
+    // since it arrived, from almost none to all over a quarter of a second, and draws whole from then on. The mesh it
+    // replaced keeps the other side of the same dither (the Detail Level fade's test above), and shadow cascades, which
+    // never fade, swap to the new one halfway.
+    [Fact]
+    public void An_arrival_fades_in_by_its_time_over_a_quarter_of_a_second_and_its_shadow_swaps_halfway()
+    {
+        Gen.Double[0, 1].Sample(
+            seconds =>
+            {
+                var threshold = InstanceCull.ArrivalThreshold(TimeSpan.FromSeconds(seconds));
+                var later = InstanceCull.ArrivalThreshold(TimeSpan.FromSeconds(seconds + 0.01));
+                if (seconds >= CpuScatterLayers.ArrivalSeconds)
+                {
+                    Assert.Equal(0, threshold);
+                    return;
+                }
+
+                var share = seconds / CpuScatterLayers.ArrivalSeconds;
+                Assert.InRange(threshold / 127.0, share, share + (1.5 / 127));
+                Assert.True(later == 0 || later >= threshold, $"{threshold} at {seconds} s fell to {later}.");
+                if (Math.Abs(share - 0.5) > 1.0 / 127)
+                {
+                    Assert.Equal(share > 0.5, threshold >= InstanceCull.ArrivalShadowSwap);
+                }
+            },
+            iter: 10_000);
+    }
+
     // Under TAA the thresholds step with the jitter's phases (TemporalAa.CutoutOffset and FadeOffset, which
     // instances.slang's cutoutThreshold adds to a pixel's own threshold and its dither to the R2 value): over one period
     // a pixel passes a cut-out's coverage, whatever its own threshold, and keeps the finer level of a fade, in

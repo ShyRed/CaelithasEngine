@@ -115,6 +115,13 @@ internal struct MeshRow
 
     // A Foliage mesh's wind: x 1 over its stiffness, y its top, z the Frame's FoliageWind.Margin; 0 for a Static mesh.
     public float4 Wind;
+
+    // A CPU Scatter variant slot fading in to this mesh (InstanceCull.ArrivalThreshold): the share of pixels it keeps,
+    // 0 for none; the row of the mesh it replaces plus 1, 0 for none.
+    public uint Arrival;
+    public uint ArrivalPrevious;
+    public uint ArrivalPad0;
+    public uint ArrivalPad1;
 }
 
 // One View's side of the cull: its view rotation, projection and side planes, as cull.slang reads them.
@@ -219,6 +226,22 @@ internal static class InstanceCull
 
         // Smaller than the last mesh level's switch: the Impostor, if the mesh has one ready, at any size.
         return new CullPick(mesh.Impostor != 0 ? (int)mesh.Levels : -1, 0, v, radius);
+    }
+
+    /// <summary>How long an arrival fades (cull.slang's arrive): a fourth of a second, as Unreal's dithered Detail Level fade.</summary>
+    public const double ArrivalSeconds = 0.25;
+
+    // Shadow cascades never fade: an arrival casts the mesh it replaced below this threshold, and its own from it on.
+    public const byte ArrivalShadowSwap = 64;
+
+    // The fade threshold of a mesh that arrived elapsed ago (cull.slang's arrive): the share of 127 pixels it keeps,
+    // from 1 at its arrival up to 127, the same threshold the Fade Band uses; 0 once ArrivalSeconds have passed and it
+    // draws whole. The mesh it replaced keeps the other side of the same dither.
+    [HotPath]
+    public static byte ArrivalThreshold(TimeSpan elapsed)
+    {
+        var t = elapsed.TotalSeconds / ArrivalSeconds;
+        return t >= 1 ? (byte)0 : (byte)(1 + Math.Min(126, (int)(Math.Max(t, 0) * 127)));
     }
 
     // instances.slang's keeps: whether a pixel of an instance drawn with this fade shows, under the View's fade offset

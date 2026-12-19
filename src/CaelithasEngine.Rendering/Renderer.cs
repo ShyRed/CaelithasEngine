@@ -1111,25 +1111,24 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>
     /// Draws every CPU layer of <paramref name="scatter"/>, such as trees, bushes and rocks, Node by Node as
     /// <see cref="CpuScatterLayers.Place"/> gives them: one Instance Group per Node, culled and drawn like any other.
+    /// Every variant starts empty, and <see cref="CpuScatterLayers.SetVariant"/> fills it once its mesh exists; meanwhile
+    /// its instances draw a Stand-in of their species, or nothing.
     /// </summary>
     /// <param name="scatter">The Scatter, from the Surface's radius and Detail Level.</param>
     /// <param name="centre">The body's centre: chunk origins are offsets from it in its frame's axes.</param>
-    /// <param name="variants">
-    /// One mesh per variant of every CPU layer, layer by layer in the Recipe's order: a tree's from
-    /// <see cref="CreateMesh(TreeBundle, ReadOnlySpan{Material})"/>, so it sways and draws with the foliage. Every mesh
-    /// must have arrived (<see cref="Mesh.IsResident"/>).
-    /// </param>
-    /// <returns>The layers, to place Nodes on.</returns>
-    /// <exception cref="ArgumentException">There is not one mesh per variant, or a mesh has not arrived.</exception>
-    /// <exception cref="ObjectDisposedException">A mesh was disposed of.</exception>
+    /// <param name="variants">One per variant of every CPU layer, layer by layer in the Recipe's order: its species and
+    /// vertex kind.</param>
+    /// <returns>The layers, to place Nodes on and fill with meshes.</returns>
+    /// <exception cref="ArgumentException">There is not one entry per variant, or a kind is not a mesh's.</exception>
     /// <example>
     /// <code>
-    /// var forest = renderer.AddScatter(scatter, new UniversePosition(body, default), [oak, spruce, birch, shrub, boulder]);
+    /// var forest = renderer.AddScatter(scatter, new UniversePosition(body, default), [new(0, VertexKind.Foliage), new(0, VertexKind.Foliage), new(1, VertexKind.Static)]);
+    /// forest.SetVariant(0, oak);
     /// scatter.Place(ground, chunk);
     /// forest.Place(chunk);
     /// </code>
     /// </example>
-    public CpuScatterLayers AddScatter(SurfaceScatter scatter, UniversePosition centre, ReadOnlySpan<Mesh> variants)
+    public CpuScatterLayers AddScatter(SurfaceScatter scatter, UniversePosition centre, ReadOnlySpan<ScatterVariant> variants)
     {
         ArgumentNullException.ThrowIfNull(scatter);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -1144,20 +1143,23 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (variants.Length != total)
         {
-            throw new ArgumentException($"The CPU layers have {total} variants and {variants.Length} meshes were given.", nameof(variants));
+            throw new ArgumentException($"The CPU layers have {total} variants and {variants.Length} were given.", nameof(variants));
         }
 
-        foreach (var mesh in variants)
+        var slots = new Mesh[total];
+        for (var v = 0; v < total; v++)
         {
-            ArgumentNullException.ThrowIfNull(mesh, nameof(variants));
-            mesh.ThrowIfDisposed();
-            if (mesh.Row < 0)
+            if (variants[v].Kind is not (VertexKind.Static or VertexKind.Foliage))
             {
-                throw new ArgumentException("A variant's mesh has not arrived: add the layers once it is resident.", nameof(variants));
+                throw new ArgumentException($"Variant {v}'s vertices are Static or Foliage, not {variants[v].Kind}.", nameof(variants));
             }
+
+            slots[v] = new Mesh(variants[v].Kind);
+            _meshBuffer.Register(slots[v]);
+            _content.Proxies.Add(slots[v]);
         }
 
-        return new CpuScatterLayers(this, scatter, centre, variants.ToArray(), first);
+        return new CpuScatterLayers(this, scatter, centre, slots, variants, first);
     }
 
     /// <summary>Stops drawing <paramref name="layers"/> on every Node and frees their instances.</summary>
@@ -1172,6 +1174,12 @@ public sealed unsafe partial class Renderer : IDisposable
 
         layers.Removed = true;
         layers.RemoveAll();
+        foreach (var slot in layers.Slots)
+        {
+            _content.Proxies.Remove(slot);
+            slot.ReleaseProxy(_meshBuffer);
+        }
+
         return true;
     }
 

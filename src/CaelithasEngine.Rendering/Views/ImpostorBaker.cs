@@ -203,9 +203,12 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         }
     }
 
-    // Before the Frame acquires its image, on the main thread: moves each pending Impostor on by at most one step.
+    // Before the Frame acquires its image, on the main thread: moves each pending Impostor on by at most one step. The
+    // strip goes to the queued mesh a View wants most: its largest projected size, then its instances (ViewPass's
+    // PrepareBakeOrder), so the trees nearest their Impostor's switch bake first.
     public void Update()
     {
+        var next = _stripOwner is null && !Hold ? NextBake() : null;
         for (var i = _pending.Count - 1; i >= 0; i--)
         {
             var mesh = _pending[i];
@@ -261,7 +264,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     }
 
                     break;
-                case ImpostorState.Queued when _stripOwner is null && !Hold:
+                case ImpostorState.Queued when mesh == next && _stripOwner is null:
                     StartBake(mesh);
                     break;
                 case ImpostorState.Baking when impostor.NextRow >= impostor.Request.Views && _recorded - impostor.LastRowFrame >= Swapchain.FramesInFlight:
@@ -294,6 +297,26 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 _pending.RemoveAt(i);
             }
         }
+    }
+
+    // The queued mesh to bake next: the largest wanted projected size, then the most instances, then the first queued.
+    private Mesh? NextBake()
+    {
+        Mesh? best = null;
+        foreach (var mesh in _pending)
+        {
+            if (mesh.Impostor!.State != ImpostorState.Queued || mesh.IsDisposed)
+            {
+                continue;
+            }
+
+            if (best is null || mesh.WantedSize > best.WantedSize || (mesh.WantedSize == best.WantedSize && mesh.WantedCount > best.WantedCount))
+            {
+                best = mesh;
+            }
+        }
+
+        return best;
     }
 
     // In the cull pass, before any cull: the current bake's next rows of frames, each resolved into the atlas copy.
@@ -368,7 +391,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     {
         foreach (var material in mesh.MaterialSlots)
         {
-            if (!Whole(material.BaseColorTexture) || !Whole(material.NormalTexture))
+            // Nothing made from a coarse rung is baked or cached (ADR 0031): wait for the fine material's swap.
+            if (material.Coarse || !Whole(material.BaseColorTexture) || !Whole(material.NormalTexture))
             {
                 return false;
             }

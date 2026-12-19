@@ -22,6 +22,9 @@ internal sealed class ViewContent
     public readonly List<View> Views = [];
     public readonly List<MeshInstance> Meshes = [];
     public readonly List<InstanceGroup> Groups = [];
+
+    // Every CPU Scatter variant slot's row (CpuScatterLayers), resolved each Frame (ViewPass.ResolveProxies).
+    public readonly List<Mesh> Proxies = [];
     public readonly List<AtmosphereInstance> Atmospheres = [];
     public readonly List<TerrainInstance> Terrains = [];
     public ReferenceFrames? Frames;
@@ -306,6 +309,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         // Before the groups are counted: Nodes whose counts are back join them.
         _content.Scatter?.Update();
+        ResolveProxies();
         _materials.Use(Material.Default, _frame);
         UseMaterials(_fallback);
         var views = _content.Views;
@@ -345,14 +349,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             foreach (var row in group.MeshRows)
             {
-                if (rows[row] is { } mesh)
+                if (rows[row] is { IsProxy: true } proxy)
                 {
-                    if (mesh.IsStreamed)
-                    {
-                        _streaming.Want(mesh);
-                    }
-
-                    UseMaterials(mesh);
+                    // A variant slot draws its target, and the mesh it replaced while the target fades in.
+                    Use(proxy.Target);
+                    Use(proxy.Arrival != 0 ? proxy.Previous : null);
+                    Use(proxy.Own);
+                }
+                else
+                {
+                    Use(rows[row]);
                 }
             }
         }
@@ -368,6 +374,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             _wind[v] = WindIn(camera.Frame);
         }
 
+        PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
@@ -377,6 +384,102 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareOcclusion();
         PrepareCanopy();
         _baker!.Update();
+    }
+
+    // A mesh a group draws: streamed in while drawn, its materials and Impostor wanted.
+    [HotPath]
+    private void Use(Mesh? mesh)
+    {
+        if (mesh is null || mesh.IsDisposed)
+        {
+            return;
+        }
+
+        if (mesh.IsStreamed)
+        {
+            _streaming.Want(mesh);
+        }
+
+        UseMaterials(mesh);
+    }
+
+    // What each CPU Scatter variant slot draws this Frame (docs/design/progressive-content.md): its own mesh once
+    // resident, else its resident Stand-in, else nothing. A change under placed instances starts an arrival: the new
+    // target fades in over InstanceCull.ArrivalSeconds by the content's clock while the one it replaced fades out.
+    [HotPath]
+    private void ResolveProxies()
+    {
+        var now = _content.Time.GetTimestamp();
+        foreach (var proxy in _content.Proxies)
+        {
+            var target = proxy.Own is { IsResident: true, IsDisposed: false } own ? own
+                : proxy.StandIn is { IsResident: true, IsDisposed: false } standIn ? standIn
+                : null;
+            if (target != proxy.Target)
+            {
+                proxy.Previous = proxy.Placed > 0 ? proxy.Target : null;
+                proxy.ArrivedAt = proxy.Placed > 0 ? now : long.MinValue;
+                proxy.Target = target;
+            }
+
+            proxy.Arrival = target is null || proxy.ArrivedAt == long.MinValue
+                ? (byte)0
+                : InstanceCull.ArrivalThreshold(_content.Time.GetElapsedTime(proxy.ArrivedAt, now));
+            if (proxy.Arrival == 0)
+            {
+                proxy.Previous = null;
+                proxy.ArrivedAt = long.MinValue;
+            }
+        }
+    }
+
+    // The Impostor bake order's inputs (ImpostorBaker): per mesh with an Impostor that a group draws, its largest
+    // projected size from the first View, its bounding radius times the group's scale over the group's distance, and
+    // the group's instances of it.
+    [HotPath]
+    private void PrepareBakeOrder(int views)
+    {
+        if (views == 0)
+        {
+            return;
+        }
+
+        var rows = _meshes.Rows;
+        var groups = _content.Groups;
+        var first = _content.Meshes.Count;
+        for (var j = 0; j < groups.Count; j++)
+        {
+            var group = groups[j];
+            if (group.Scatter)
+            {
+                continue;
+            }
+
+            ref readonly var seen = ref _groupViews[first + j];
+            var offset = new float3(seen.High.X + seen.Low.X, seen.High.Y + seen.Low.Y, seen.High.Z + seen.Low.Z);
+            var distance = MathF.Max(1, MathF.Sqrt((offset.X * offset.X) + (offset.Y * offset.Y) + (offset.Z * offset.Z)));
+            var meshRows = group.MeshRows;
+            var counts = group.MeshCounts;
+            for (var k = 0; k < meshRows.Length; k++)
+            {
+                var mesh = rows[meshRows[k]];
+                mesh = mesh is { IsProxy: true } ? mesh.Own : mesh;
+                if (mesh?.Impostor is null)
+                {
+                    continue;
+                }
+
+                if (mesh.BakeFrame != _frame)
+                {
+                    mesh.BakeFrame = _frame;
+                    mesh.WantedSize = 0;
+                    mesh.WantedCount = 0;
+                }
+
+                mesh.WantedSize = MathF.Max(mesh.WantedSize, mesh.Sphere.W * seen.Row0.W / distance);
+                mesh.WantedCount += counts[k];
+            }
+        }
     }
 
     // A View's two lights in its view axes and its sky's local axes: the Atmosphere's sun and moon, the stronger one

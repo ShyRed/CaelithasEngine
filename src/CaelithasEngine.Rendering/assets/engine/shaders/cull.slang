@@ -177,11 +177,56 @@ void append(uint command, uint slot, uint group, uint fade)
 // Shadow mode's flag in levels: meshes with a ready Impostor cast it.
 static const uint ShadowImpostors = 1u << 8;
 
+// Shadow cascades never fade (InstanceCull.ArrivalShadowSwap): an arrival casts the mesh it replaced below this
+// threshold and its own from it on, in every cascade at once.
+static const uint ArrivalShadowSwap = 64;
+
+// An instance of a CPU Scatter variant slot whose mesh arrived less than InstanceCull.ArrivalSeconds ago: it keeps the
+// arrival's share of its pixels in the level it picked, with no Detail Level fade meanwhile, and the mesh it replaced,
+// if any, keeps the rest in its own level. That side never draws its Impostor, whose frames would read the arriving
+// mesh's row, and draws its last mesh level instead.
+void arrive(Instance instance, MeshRow mesh, GroupView group, uint slot, uint groupRow, uint level, float grow)
+{
+    uint arrival = mesh.arrival.x;
+    uint meshLevels = mesh.info.y;
+    uint submeshes = mesh.info.z;
+    if (level == meshLevels)
+    {
+        append(mesh.info.x + (meshLevels * submeshes), slot, groupRow, arrival);
+    }
+    else
+    {
+        for (uint submesh = 0; submesh < submeshes; submesh++)
+        {
+            append(mesh.info.x + (level * submeshes) + submesh, slot, groupRow, arrival);
+        }
+    }
+
+    if (mesh.arrival.y == 0u)
+    {
+        return;
+    }
+
+    MeshRow previous = meshes[mesh.arrival.y - 1u];
+    uint previousLevels = previous.info.y;
+    Pick picked = pick(instance, previous, group, grow);
+    if (previousLevels == 0u || picked.level < 0)
+    {
+        return;
+    }
+
+    uint command = previous.info.x + (min(uint(picked.level), previousLevels - 1u) * previous.info.z);
+    for (uint submesh = 0; submesh < previous.info.z; submesh++)
+    {
+        append(command + submesh, slot, groupRow, arrival | FadeCoarser);
+    }
+}
+
 // One instance as a cascade's caster: inside the cascade's box grown by its sphere, it draws in the cascade's Detail
 // Level, or its mesh's last if it has fewer, or as its Impostor where the cascade asks for them. No Detail Level is
 // picked by size and nothing fades, so a caster draws the same however the camera moves; nothing is occlusion-tested,
 // as what hides a caster from the sun is not what the pyramid of any View holds.
-void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row)
+void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row, bool impostors)
 {
     uint meshLevels = mesh.info.y;
     if (meshLevels == 0)
@@ -201,7 +246,7 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     }
 
     uint submeshes = mesh.info.z;
-    if ((levels & ShadowImpostors) != 0 && mesh.info.w != 0)
+    if (impostors && (levels & ShadowImpostors) != 0 && mesh.info.w != 0)
     {
         append(mesh.info.x + (meshLevels * submeshes), slot, row, 0u);
         return;
@@ -242,7 +287,17 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
         {
             if (!scatter)
             {
-                castShadow(instance, meshes[instance.mesh & IndexMask], group, slot, slice.group);
+                // An arrival's first half casts the mesh it replaced, if any, never as its Impostor (arrive).
+                MeshRow caster = meshes[instance.mesh & IndexMask];
+                uint arrival = caster.arrival.x;
+                if (arrival == 0u || arrival >= ArrivalShadowSwap)
+                {
+                    castShadow(instance, caster, group, slot, slice.group, true);
+                }
+                else if (caster.arrival.y != 0u)
+                {
+                    castShadow(instance, meshes[caster.arrival.y - 1u], group, slot, slice.group, false);
+                }
             }
 
             continue;
@@ -309,6 +364,12 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
             uint meshLevels = mesh.info.y;
             uint level = uint(picked.level);
             uint impostor = mesh.info.x + (meshLevels * submeshes);
+            if (mesh.arrival.x != 0u)
+            {
+                arrive(instance, mesh, group, slot, slice.group, level, grow);
+                continue;
+            }
+
             if (level == meshLevels)
             {
                 append(impostor, slot, slice.group, 0u);

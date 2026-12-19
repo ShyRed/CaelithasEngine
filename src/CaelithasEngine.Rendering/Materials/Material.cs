@@ -163,4 +163,11 @@ public sealed class Material
 
     /// <summary>Multiplies the texture coordinates of every texture, so a tileable map repeats this many times per unit. (1, 1) by default.</summary>
     public float2 TextureScale { get; init; } = new(1, 1);
+
+    /// <summary>
+    /// Whether its textures are a Ladder's coarse rung, such as a material Generator's maps at 64² before its 1024² ones
+    /// (docs/design/progressive-content.md): it draws, but no Impostor bakes from a mesh that uses it, so nothing made
+    /// from a coarse rung is cached. Swap the fine material in with <see cref="Views.Mesh.SetMaterials"/>. False by default.
+    /// </summary>
+    public bool Coarse { get; init; }
 }

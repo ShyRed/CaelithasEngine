@@ -6,42 +6,81 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering.Views;
 
+/// <summary>One variant of a CPU Scatter layer as <see cref="Renderer.AddScatter(SurfaceScatter, UniversePosition, ReadOnlySpan{ScatterVariant})"/> takes it.</summary>
+/// <param name="Species">
+/// Which variants of the same layer stand in for each other: an instance whose own mesh is missing draws a sibling's of
+/// the same species, such as another oak (docs/design/progressive-content.md). Any number; equal means the same species.
+/// </param>
+/// <param name="Kind">What its mesh's vertices carry: <see cref="VertexKind.Foliage"/> for a tree's or a bush's, which
+/// sway and draw with the foliage.</param>
+public readonly record struct ScatterVariant(int Species, VertexKind Kind);
+
 /// <summary>
 /// The CPU Scatter Layers of one Scatter, such as trees, bushes and rocks, drawn Node by Node as
-/// <see cref="SurfaceScatter.Place"/> placed them (<see cref="Renderer.AddScatter(SurfaceScatter, UniversePosition, ReadOnlySpan{Mesh})"/>):
+/// <see cref="SurfaceScatter.Place"/> placed them (<see cref="Renderer.AddScatter(SurfaceScatter, UniversePosition, ReadOnlySpan{ScatterVariant})"/>):
 /// one Instance Group per Node, each instance turned about its chunk's up axis and scaled as placed.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Each variant is a slot that its mesh fills when it exists (<see cref="SetVariant"/>), before or after Nodes are
+/// placed, so placements, which are Gameplay Output, never wait for meshes (ADR 0031). Until then its instances draw a
+/// <b>Stand-in</b>: a sibling of the same layer and species whose mesh is resident, or nothing when none is. When what a
+/// slot draws changes under placed instances, the new mesh fades in over <see cref="ArrivalSeconds"/> with the Fade
+/// Band's dither while the one it replaces fades out, in every View; shadow cascades swap at the fade's midpoint.
+/// </para>
+/// <para>
 /// Owned by the main thread. <see cref="Place"/> copies the chunk's instances at once, so the chunk may be reused
 /// straight after; the Node draws once its records have reached the GPU, a Frame or a few later. Placing and removing
-/// allocate nothing once the scratch records and the renderer's group pool have grown to the largest Node.
+/// allocate nothing once the scratch records, the Node pool and the renderer's group pool have grown to the largest Node.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// var forest = renderer.AddScatter(scatter, new UniversePosition(body, default), [oak, spruce, birch, hazel, boulder]);
-/// forest.SetSink(rockLayer, 0.08f);
+/// var forest = renderer.AddScatter(scatter, new UniversePosition(body, default), [new(0, VertexKind.Foliage), new(0, VertexKind.Foliage), new(1, VertexKind.Static)]);
 /// scatter.Place(ground, chunk); // on a worker
-/// forest.Place(chunk);          // on the main thread
+/// forest.Place(chunk);          // on the main thread: the first oak draws nothing yet
+/// forest.SetVariant(1, oak);    // both oak variants draw it, fading in; variant 0 later fades to its own
 /// forest.Remove(chunk.Node);    // once the player has walked away
 /// </code>
 /// </example>
 public sealed class CpuScatterLayers
 {
+    /// <summary>How long an arrival fades, in seconds of the renderer's clock, as Unreal's dithered Detail Level fade does.</summary>
+    public const double ArrivalSeconds = InstanceCull.ArrivalSeconds;
+
     private readonly Renderer _renderer;
-    private readonly Dictionary<NodeId, InstanceGroup> _nodes = [];
-    private readonly Mesh[] _meshes;
+    private readonly Dictionary<NodeId, Node> _nodes = [];
+    private readonly Stack<Node> _freeNodes = new();
+    private readonly Mesh[] _slots;
+    private readonly int[] _species;
+    private readonly int[] _layerOf;
     private readonly int[] _firstVariant;
     private readonly float[] _sinks;
     private InstanceRecord[] _records = new InstanceRecord[1024];
 
-    internal CpuScatterLayers(Renderer renderer, SurfaceScatter scatter, UniversePosition centre, Mesh[] meshes, int[] firstVariant)
+    internal CpuScatterLayers(Renderer renderer, SurfaceScatter scatter, UniversePosition centre, Mesh[] slots, ReadOnlySpan<ScatterVariant> variants, int[] firstVariant)
     {
         _renderer = renderer;
         Scatter = scatter;
         Centre = centre;
-        _meshes = meshes;
+        _slots = slots;
         _firstVariant = firstVariant;
         _sinks = new float[scatter.CpuLayers];
+        _species = new int[variants.Length];
+        _layerOf = new int[variants.Length];
+        for (var v = 0; v < variants.Length; v++)
+        {
+            _species[v] = variants[v].Species;
+        }
+
+        for (var layer = 0; layer < firstVariant.Length; layer++)
+        {
+            var end = layer + 1 < firstVariant.Length ? firstVariant[layer + 1] : variants.Length;
+            for (var v = firstVariant[layer]; v < end; v++)
+            {
+                _layerOf[v] = layer;
+            }
+        }
     }
 
     /// <summary>The Scatter whose CPU layers these are.</summary>
@@ -49,6 +88,9 @@ public sealed class CpuScatterLayers
 
     /// <summary>The body's centre: chunk origins are offsets from it in its frame's axes.</summary>
     public UniversePosition Centre { get; }
+
+    /// <summary>The variants of every CPU layer, layer by layer.</summary>
+    public int Variants => _slots.Length;
 
     /// <summary>The Nodes placed.</summary>
     public int Nodes => _nodes.Count;
@@ -62,16 +104,131 @@ public sealed class CpuScatterLayers
         get
         {
             var drawn = 0;
-            foreach (var group in _nodes.Values)
+            foreach (var node in _nodes.Values)
             {
-                drawn += group.Uploaded ? 1 : 0;
+                drawn += node.Group.Uploaded ? 1 : 0;
             }
 
             return drawn;
         }
     }
 
+    /// <summary>
+    /// Whether every placed instance drew itself or a Stand-in in the last Frame: no variant with instances drew nothing.
+    /// With <see cref="Drawn"/> equal to <see cref="Nodes"/>, the layers are Visible (<c>Readiness.Visible</c>).
+    /// </summary>
+    public bool Showing
+    {
+        get
+        {
+            foreach (var slot in _slots)
+            {
+                if (slot.Placed > 0 && slot.Target is null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     internal bool Removed;
+
+    internal ReadOnlySpan<Mesh> Slots => _slots;
+
+    /// <summary>The mesh <see cref="SetVariant"/> gave a variant, or null while it has none.</summary>
+    /// <param name="variant">The variant, from 0 to <see cref="Variants"/> less one, layer by layer.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="variant"/> is not a variant.</exception>
+    public Mesh? Variant(int variant)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(variant);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(variant, _slots.Length);
+        return _slots[variant].Own;
+    }
+
+    /// <summary>
+    /// Fills a variant's slot with its mesh: its instances, placed or placed later, draw it from the first Frame it is
+    /// resident, fading in where they drew a Stand-in or nothing, and the siblings of its species still missing their
+    /// own draw it as their Stand-in. Setting another mesh later swaps it the same way.
+    /// </summary>
+    /// <param name="variant">The variant, from 0 to <see cref="Variants"/> less one, layer by layer.</param>
+    /// <param name="mesh">Its mesh, with the vertex kind its <see cref="ScatterVariant"/> named: a tree's from
+    /// <see cref="Renderer.CreateMesh(Procedural.Trees.TreeBundle, ReadOnlySpan{Materials.Material})"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="variant"/> is not a variant.</exception>
+    /// <exception cref="ArgumentException">The mesh's vertex kind is not the variant's.</exception>
+    /// <exception cref="ObjectDisposedException">The mesh was disposed of.</exception>
+    /// <exception cref="InvalidOperationException">The layers were removed.</exception>
+    public void SetVariant(int variant, Mesh mesh)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(variant);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(variant, _slots.Length);
+        ArgumentNullException.ThrowIfNull(mesh);
+        mesh.ThrowIfDisposed();
+        if (Removed)
+        {
+            throw new InvalidOperationException("These Scatter Layers were removed from the renderer.");
+        }
+
+        var slot = _slots[variant];
+        if (mesh.IsProxy || mesh.VertexKind != slot.VertexKind)
+        {
+            throw new ArgumentException($"Variant {variant} draws {slot.VertexKind} meshes, not {mesh.VertexKind} ones.", nameof(mesh));
+        }
+
+        slot.Own = mesh;
+
+        // Every sibling of its species takes the lowest variant with a mesh as its Stand-in.
+        var layer = _layerOf[variant];
+        var species = _species[variant];
+        for (var v = 0; v < _slots.Length; v++)
+        {
+            if (_layerOf[v] != layer || _species[v] != species)
+            {
+                continue;
+            }
+
+            Mesh? standIn = null;
+            for (var u = 0; u < _slots.Length && standIn is null; u++)
+            {
+                if (u != v && _layerOf[u] == layer && _species[u] == species)
+                {
+                    standIn = _slots[u].Own;
+                }
+            }
+
+            _slots[v].StandIn = standIn;
+        }
+    }
+
+    /// <summary>
+    /// How much each variant is wanted now: its largest instance scale over its distance from <paramref name="eye"/> among
+    /// the placed Nodes, as a projected size, 0 for a variant with no instance placed. A Generator's priority, so the
+    /// meshes nearest and largest on screen come first.
+    /// </summary>
+    /// <param name="eye">The eye as an offset from <see cref="Centre"/> in its frame's axes, in metres.</param>
+    /// <param name="sizes">Receives one size per variant.</param>
+    /// <exception cref="ArgumentException"><paramref name="sizes"/> does not hold one per variant.</exception>
+    [HotPath]
+    public void Wanted(double3 eye, Span<float> sizes)
+    {
+        if (sizes.Length != _slots.Length)
+        {
+            throw new ArgumentException($"There are {_slots.Length} variants and room for {sizes.Length} sizes.", nameof(sizes));
+        }
+
+        sizes.Clear();
+        foreach (var node in _nodes.Values)
+        {
+            var d = node.Origin - eye;
+            var distance = (float)Math.Max(1, Math.Sqrt((d.X * d.X) + (d.Y * d.Y) + (d.Z * d.Z)));
+            var scales = node.Scales;
+            for (var v = 0; v < sizes.Length; v++)
+            {
+                sizes[v] = MathF.Max(sizes[v], scales[v] / distance);
+            }
+        }
+    }
 
     /// <summary>
     /// Sets how deep a layer's instances sit below their ground points, in metres at scale 1 along the Node's up axis,
@@ -120,6 +277,10 @@ public sealed class CpuScatterLayers
             Grow(all);
         }
 
+        var node = RentNode();
+        var scales = node.Scales;
+        Array.Clear(scales);
+
         // A turn about the mesh's up axis by the instance's turn, then the base from the mesh's axes (x east, y up,
         // z east × up) into the body's: the GPU Scatter's convention (scatter.slang), so a variant faces alike in both.
         var b = GpuScatter.BaseOf(placed.East, placed.Up);
@@ -131,7 +292,10 @@ public sealed class CpuScatterLayers
             var sink = _sinks[layer];
             foreach (ref readonly var instance in placed.Layer(layer))
             {
-                var mesh = _meshes[first + instance.Variant];
+                var variant = first + instance.Variant;
+                var slot = _slots[variant];
+                slot.Placed++;
+                scales[variant] = MathF.Max(scales[variant], instance.Scale);
                 var half = instance.Turn * MathF.PI;
                 var (s, c) = MathF.SinCos(half);
                 var q = new doubleQuat(
@@ -139,12 +303,13 @@ public sealed class CpuScatterLayers
                     (b.W * s) - (b.X * 0) + (b.Y * c) + (b.Z * 0),
                     (b.W * 0) + (b.X * s) - (b.Y * 0) + (b.Z * c),
                     (b.W * c) - (b.X * 0) - (b.Y * s) - (b.Z * 0));
-                _records[count++] = new InstanceRecord(instance.Position - (up * (sink * instance.Scale)), q, instance.Scale, mesh.Row, new float3(1), foliage: mesh.VertexKind == VertexKind.Foliage);
+                _records[count++] = new InstanceRecord(instance.Position - (up * (sink * instance.Scale)), q, instance.Scale, slot.Row, new float3(1), foliage: slot.VertexKind == VertexKind.Foliage);
             }
         }
 
-        var group = _renderer.AddInstances(Centre with { Offset = Centre.Offset + placed.Origin }, _records.AsSpan(0, count));
-        _nodes[placed.Node] = group;
+        node.Group = _renderer.AddInstances(Centre with { Offset = Centre.Offset + placed.Origin }, _records.AsSpan(0, count));
+        node.Origin = placed.Origin;
+        _nodes[placed.Node] = node;
         Instances += count;
     }
 
@@ -153,27 +318,59 @@ public sealed class CpuScatterLayers
     [HotPath]
     public bool Remove(NodeId node)
     {
-        if (!_nodes.Remove(node, out var group))
+        if (!_nodes.Remove(node, out var placed))
         {
             return false;
         }
 
-        Instances -= group.Count;
-        _renderer.RemoveInstances(group);
+        Forget(placed);
         return true;
     }
+
+    // A Node from the pool, which grows while more Nodes are placed than ever before.
+    private Node RentNode() => _freeNodes.TryPop(out var free) ? free : new Node(_slots.Length);
 
     // Room for a Node of count instances: grows while the largest Node is new, then never again.
     private void Grow(int count) => _records = new InstanceRecord[Math.Max(count, _records.Length * 2)];
 
+    // A Node's instances leave its slots' counts and the GPU; its object is reused.
+    private void Forget(Node node)
+    {
+        var group = node.Group;
+        Instances -= group.Count;
+        var rows = group.MeshRows;
+        var counts = group.MeshCounts;
+        for (var k = 0; k < rows.Length; k++)
+        {
+            foreach (var slot in _slots)
+            {
+                if (slot.Row == rows[k])
+                {
+                    slot.Placed -= counts[k];
+                }
+            }
+        }
+
+        _renderer.RemoveInstances(group);
+        _freeNodes.Push(node);
+    }
+
     internal void RemoveAll()
     {
-        foreach (var group in _nodes.Values)
+        foreach (var node in _nodes.Values)
         {
-            _renderer.RemoveInstances(group);
+            Forget(node);
         }
 
         _nodes.Clear();
         Instances = 0;
+    }
+
+    // A placed Node: its group, its origin from the centre, and each variant's largest instance scale, 0 where it has none.
+    private sealed class Node(int variants)
+    {
+        public InstanceGroup Group = null!;
+        public double3 Origin;
+        public readonly float[] Scales = new float[variants];
     }
 }
