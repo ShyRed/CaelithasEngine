@@ -122,6 +122,8 @@ public sealed class StreamingScheduler : IDisposable
     private int _running;
     private int _taken;
     private int _active;
+    private int _kept;
+    private int _keptBand = int.MaxValue;
     private long _sequence;
     private long _bytesInFlight;
     private bool _held;
@@ -183,6 +185,19 @@ public sealed class StreamingScheduler : IDisposable
                     Monitor.PulseAll(_lock);
                 }
             }
+        }
+    }
+
+    /// <summary>Keeps <paramref name="threads"/> of the active threads for requests of <paramref name="band"/> or higher:
+    /// a lower band starts only while more threads than that are free, so a long run of a low band never makes a high one
+    /// wait for a thread.</summary>
+    internal void Keep(int threads, int band)
+    {
+        lock (_lock)
+        {
+            _kept = Math.Max(0, threads);
+            _keptBand = band;
+            Monitor.PulseAll(_lock);
         }
     }
 
@@ -516,7 +531,7 @@ public sealed class StreamingScheduler : IDisposable
             Action? action;
             lock (_lock)
             {
-                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]))))
+                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]) || !MayStart(_heap[0]))))
                 {
                     if (_heapCount == 0 && _stopping)
                     {
@@ -599,6 +614,9 @@ public sealed class StreamingScheduler : IDisposable
         work.Cancelled();
         return true;
     }
+
+    // A request below the kept band starts only while more threads than the kept ones may still start.
+    private bool MayStart(int index) => _slots[index].Band >= _keptBand || _running < _active - _kept;
 
     private bool Fits(int index)
     {

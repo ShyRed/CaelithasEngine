@@ -71,11 +71,11 @@ public sealed class EngineAppTests
     }
 
     [Theory]
-    [InlineData(ProcessRoles.Authority, 8, 7, 0, 4, 7)]
-    [InlineData(ProcessRoles.Client, 8, 0, 7, 4, 7)]
-    [InlineData(ProcessRoles.Client, 16, 0, 15, 8, 15)]
-    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 8, 3, 3, 3, 6)]
-    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 7, 2, 3, 3, 5)]
+    [InlineData(ProcessRoles.Authority, 8, 7, 0, 6, 7)]
+    [InlineData(ProcessRoles.Client, 8, 0, 7, 6, 7)]
+    [InlineData(ProcessRoles.Client, 16, 0, 15, 10, 15)]
+    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 8, 3, 3, 5, 6)]
+    [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 7, 2, 3, 5, 5)]
     [InlineData(ProcessRoles.Authority | ProcessRoles.Client, 2, 1, 1, 1, 1)]
     [InlineData(ProcessRoles.Authority, 1, 1, 0, 1, 1)]
     public void Build_SplitsCoresBetweenAuthorityAndClient(ProcessRoles roles, int processors, int simulation, int frame, int generation, int boosted)
@@ -120,7 +120,7 @@ public sealed class EngineAppTests
         category.Log(LogLevel.Warning, $"after dispose {2}");
         Assert.Equal(
             [
-                ("CaelithasEngine.Host", LogLevel.Information, "Started with UseAuthority(); roles Authority; 3 Simulation and 0 Frame workers; 2 Generation threads, 3 in menus"),
+                ("CaelithasEngine.Host", LogLevel.Information, "Started with UseAuthority(); roles Authority; 3 Simulation and 0 Frame workers; 3 Generation threads, 1 of them kept for Surface Chunks, 3 in menus"),
                 ("Brutal.HostTests", LogLevel.Warning, "from BRUTAL 1"),
                 ("CaelithasEngine.Host", LogLevel.Information, "Stopped"),
             ],

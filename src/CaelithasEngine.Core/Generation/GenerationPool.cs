@@ -34,6 +34,11 @@ public sealed record GenerationPoolOptions
     /// <see cref="Threads"/>. Null for as many as <see cref="Threads"/>.</summary>
     public int? BoostedThreads { get; init; }
 
+    /// <summary>Threads kept for <see cref="GenerationBand.Ground"/>: a lower band starts a run only while more threads
+    /// than these are free, so a Surface Chunk never waits for a long Generator run to end. Default 0; fewer than
+    /// <see cref="Threads"/>.</summary>
+    public int GroundThreads { get; init; }
+
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 }
@@ -45,7 +50,8 @@ public sealed record GenerationPoolOptions
 /// <remarks>
 /// <para>
 /// Each front end takes a <see cref="GenerationLane"/>: its requests run by band (<see cref="GenerationBand"/>), then by
-/// priority, highest first, across every lane, and each lane gets back only its own finished requests. The host makes
+/// priority, highest first, across every lane, and each lane gets back only its own finished requests. A run is never
+/// preempted, so <see cref="GenerationPoolOptions.GroundThreads"/> keeps threads that only Surface Chunks may take. The host makes
 /// one, <c>game.Generation</c>, sized by its core split (<see cref="Hosting.WorkerOptions"/>); its threads start with the
 /// first request. <see cref="GenerationScheduler"/> and <c>SurfaceChunkScheduler</c> make their own when given none.
 /// </para>
@@ -85,6 +91,8 @@ public sealed class GenerationPool : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Threads);
         var boosted = options.BoostedThreads ?? options.Threads;
         ArgumentOutOfRangeException.ThrowIfLessThan(boosted, options.Threads, nameof(options.BoostedThreads));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.GroundThreads, nameof(options.GroundThreads));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(options.GroundThreads, options.Threads, nameof(options.GroundThreads));
         _threads = options.Threads;
         _boostedThreads = boosted;
         _scheduler = new StreamingScheduler(new StreamingOptions
@@ -97,6 +105,7 @@ public sealed class GenerationPool : IDisposable
         {
             Active = options.Threads,
         };
+        _scheduler.Keep(options.GroundThreads, (int)GenerationBand.Ground);
     }
 
     /// <summary>Threads that run requests in play.</summary>

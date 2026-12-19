@@ -166,11 +166,12 @@ public sealed partial class EngineApp : IDisposable
         var (simulationWorkers, frameWorkers) = builder.Workers.Split(roles);
         var simulation = simulationWorkers > 0 ? new JobScheduler((uint)simulationWorkers, "Simulation", builder.Workers.Priority) : null;
         var frame = frameWorkers > 0 ? new JobScheduler((uint)frameWorkers, "Frame", builder.Workers.Priority) : null;
-        var (generationThreads, boostedThreads) = builder.Workers.GenerationSplit(roles);
+        var (generationThreads, boostedThreads, groundThreads) = builder.Workers.GenerationSplit(roles);
         var generation = new GenerationPool(new GenerationPoolOptions
         {
             Threads = generationThreads,
             BoostedThreads = boostedThreads,
+            GroundThreads = groundThreads,
             Priority = builder.Workers.Priority,
         });
 
@@ -202,12 +203,12 @@ public sealed partial class EngineApp : IDisposable
             throw;
         }
 
-        LogStarted(app._logger, string.Join(", ", Array.ConvertAll(order, static feature => feature.UseCall)), roles, simulationWorkers, frameWorkers, generationThreads, boostedThreads);
+        LogStarted(app._logger, string.Join(", ", Array.ConvertAll(order, static feature => feature.UseCall)), roles, simulationWorkers, frameWorkers, generationThreads, groundThreads, boostedThreads);
         return app;
     }
 
-    [LoggerMessage(1, LogLevel.Information, "Started with {Features}; roles {Roles}; {SimulationWorkers} Simulation and {FrameWorkers} Frame workers; {GenerationThreads} Generation threads, {BoostedThreads} in menus")]
-    private static partial void LogStarted(ILogger logger, string features, ProcessRoles roles, int simulationWorkers, int frameWorkers, int generationThreads, int boostedThreads);
+    [LoggerMessage(1, LogLevel.Information, "Started with {Features}; roles {Roles}; {SimulationWorkers} Simulation and {FrameWorkers} Frame workers; {GenerationThreads} Generation threads, {GroundThreads} of them kept for Surface Chunks, {BoostedThreads} in menus")]
+    private static partial void LogStarted(ILogger logger, string features, ProcessRoles roles, int simulationWorkers, int frameWorkers, int generationThreads, int groundThreads, int boostedThreads);
 
     [LoggerMessage(2, LogLevel.Information, "Stopped")]
     private static partial void LogStopped(ILogger logger);
