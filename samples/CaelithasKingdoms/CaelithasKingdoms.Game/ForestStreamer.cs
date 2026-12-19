@@ -137,19 +137,20 @@ internal sealed class ForestStreamer : IDisposable
         }
     }
 
-    // Whether every wanted Node within metres of the player's place, by the last plan, has its CPU layers placed and taken.
+    // Whether every wanted Node whose centre lies within metres of the player's place, by the last plan, has its CPU
+    // layers placed and taken. A grass-only rebuild of a placed Node keeps it placed.
     public bool IsPlacedWithin(double metres)
     {
         lock (_lock)
         {
-            if (_moved || _planning || _entries.Count == 0)
+            if (_entries.Count == 0)
             {
                 return false;
             }
 
             foreach (var entry in _entries.Values)
             {
-                if (entry.Distance <= metres && (!entry.Cpu || entry.Building is not null))
+                if (entry.Distance <= metres && !entry.Cpu)
                 {
                     return false;
                 }

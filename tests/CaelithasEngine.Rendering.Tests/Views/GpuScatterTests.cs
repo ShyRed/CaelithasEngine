@@ -195,6 +195,7 @@ public sealed class GpuScatterTests : IDisposable
         layers.Place(chunk);
         Eventually.Until(() => Run(host, () => layers.Drawn == 1), "the Node reaches the GPU");
         Assert.False(layers.Showing);
+        Assert.False(layers.Draws(0));
         Assert.Equal(0, Settled(host).ViewInstances);
 
         // The Node's own fade-in from its first Frame on the GPU ends first, so only the variants' arrivals fade below.
@@ -206,6 +207,8 @@ public sealed class GpuScatterTests : IDisposable
         layers.SetVariant(1, large);
         Eventually.Until(() => Run(host, () => layers.Showing), "the Stand-in shows");
         Assert.Equal(first + second, Settled(host).ViewInstances);
+        Assert.True(layers.Draws(0));
+        Assert.True(layers.ShowsWithin(direction, 100), "the Node, faded in, shows whole near the eye");
 
         // The first variant's own mesh: fading in, both it and the Stand-in draw its rocks while the clock stands still.
         layers.SetVariant(0, small);

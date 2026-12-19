@@ -162,19 +162,31 @@ internal sealed class ForestAssets : IDisposable
     // How long until every variant and Clump had its own mesh, once they have.
     public TimeSpan? MeshTime { get; private set; }
 
-    // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, over the tree meshes
-    // made so far: its bounding sphere at scale times the focal length and the Detail Level factor over its last mesh
-    // level's switch height. Null before the first tree mesh. focal: 1 / tan of half the vertical field of view;
-    // detail: 2^-DetailBias, as the renderer applies the Quality's bias.
+    // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, the largest over the
+    // tree species' individuals: its bounding sphere at scale times the focal length and the Detail Level factor over its
+    // last mesh level's switch height. Null until every tree's Generator output exists, so the reach never grows once
+    // known. focal: 1 / tan of half the vertical field of view; detail: 2^-DetailBias, as the renderer applies the
+    // Quality's bias.
     public double? MeshReach(double focal, double detail, double scale)
     {
-        double? reach = null;
+        var reach = 0.0;
         foreach (var variant in _variants)
         {
-            if (variant.Index < _trees && variant is { Mesh: { } mesh, Output: TreeBundle tree } && mesh.DetailLevels[^1].SwitchScreenHeight > 0)
+            if (variant.Index >= _trees)
             {
-                var d = focal * detail * tree.Mesh.Sphere.W * scale / mesh.DetailLevels[^1].SwitchScreenHeight;
-                reach = Math.Max(reach ?? 0, d);
+                continue;
+            }
+
+            if (variant.Output is not TreeBundle tree)
+            {
+                return null;
+            }
+
+            var levels = tree.Mesh.Levels;
+            var last = levels[^1].SwitchScreenHeight;
+            if (last > 0)
+            {
+                reach = Math.Max(reach, focal * detail * tree.Mesh.Sphere.W * scale / last);
             }
         }
 

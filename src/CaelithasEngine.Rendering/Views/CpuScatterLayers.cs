@@ -191,9 +191,12 @@ public sealed class CpuScatterLayers
 
     /// <summary>Whether a placed Node on the GPU draws an instance of <paramref name="layer"/>, its own mesh or a Stand-in.</summary>
     /// <param name="layer">The CPU layer, from 0 to <see cref="SurfaceScatter.CpuLayers"/> less one.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not a CPU layer.</exception>
     [HotPath]
     public bool Draws(int layer)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(layer);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _sinks.Length);
         var first = _firstVariant[layer];
         var end = layer + 1 < _firstVariant.Length ? _firstVariant[layer + 1] : _slots.Length;
         foreach (var node in _nodes.Values)

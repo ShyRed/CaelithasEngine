@@ -41,6 +41,7 @@ internal sealed class Forest : IDisposable
     private readonly double _focal;
     private readonly double _detail;
     private readonly double _treeScale;
+    private readonly double _nodeSlack;
     private ForestStreamer? _streamer;
     private GpuScatterLayer? _grass;
     private double3 _eye;
@@ -58,6 +59,7 @@ internal sealed class Forest : IDisposable
         _quality = quality;
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
+        _nodeSlack = NodeSide(ground, _scatter) * 0.75;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
         _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
         _layers.SetSink(ForestRecipe.RockLayer, RockSink);
@@ -71,8 +73,8 @@ internal sealed class Forest : IDisposable
     public TimeSpan? AssetTime => _assets.MeshTime;
 
     // How far trees draw as real meshes before their Impostors take over, at this Quality's Detail Level bias and the
-    // camera's field of view: the near forest Placed and Visible look at (ForestAssets.MeshReach). Null before the first
-    // tree mesh exists.
+    // camera's field of view: the near forest Placed and Visible look at, with the Nodes whose centres lie up to a
+    // half-diagonal beyond it (ForestAssets.MeshReach). Null until every tree's Generator output exists.
     public double? MeshReach => _assets.MeshReach(_focal, _detail, _treeScale);
 
     // How far the forest has arrived (Readiness), near trees first (the maintainer's definition, 2026-12-19): Placed once
@@ -84,12 +86,13 @@ internal sealed class Forest : IDisposable
     {
         get
         {
-            if (_streamer is null || MeshReach is not { } near || !_streamer.IsPlacedWithin(near))
+            // A Node whose centre lies up to its half-diagonal beyond the reach may hold trees inside it.
+            if (_streamer is null || MeshReach is not { } reach || !_streamer.IsPlacedWithin(reach + _nodeSlack))
             {
                 return Readiness.None;
             }
 
-            if (!_layers.ShowsWithin(_eye, near))
+            if (!_layers.ShowsWithin(_eye, reach + _nodeSlack))
             {
                 return Readiness.Placed;
             }
@@ -218,7 +221,9 @@ internal sealed class Forest : IDisposable
             ScatterQuality.Ultra => 130,
             _ => 100,
         };
-        var side = 2 * ground.Radius * Math.PI / (4 << scatter.Level);
-        return far + (side * 1.5);
+        return far + (NodeSide(ground, scatter) * 1.5);
     }
+
+    // A Scatter Node's side at the equator of a cube face, in metres.
+    private static double NodeSide(ISurface ground, SurfaceScatter scatter) => 2 * ground.Radius * Math.PI / (4 << scatter.Level);
 }

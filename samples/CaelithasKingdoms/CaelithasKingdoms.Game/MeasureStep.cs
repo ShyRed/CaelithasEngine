@@ -86,6 +86,7 @@ internal sealed class MeasureStep : IScriptedStep
     private double _forestPlacedAt = -1;
     private double _forestVisibleAt = -1;
     private double _forestSettledAt = -1;
+    private double _visibleReach = -1;
     private int _mostInFlight;
     private int _mostIntegrated;
     private long _integrated;
@@ -147,7 +148,7 @@ internal sealed class MeasureStep : IScriptedStep
         (_keepsPresent, _presentMode, _framesSeen) = (true, default, 0);
         (_started, _last, _frames, _slow, _worst) = (0, 0, 0, 0, 0);
         (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
-        (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt) = (-1, -1, -1, -1);
+        (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt, _visibleReach) = (-1, -1, -1, -1, -1);
         (GpuP50, GpuP95, Seconds) = (0, 0, 0);
     }
 
@@ -307,7 +308,12 @@ internal sealed class MeasureStep : IScriptedStep
 
         var readiness = forest.Readiness;
         _forestPlacedAt = _forestPlacedAt < 0 && readiness >= Readiness.Placed ? elapsed : _forestPlacedAt;
-        _forestVisibleAt = _forestVisibleAt < 0 && readiness >= Readiness.Visible ? elapsed : _forestVisibleAt;
+        if (_forestVisibleAt < 0 && readiness >= Readiness.Visible)
+        {
+            _forestVisibleAt = elapsed;
+            _visibleReach = forest.MeshReach ?? -1;
+        }
+
         _forestSettledAt = _forestSettledAt < 0 && readiness >= Readiness.Settled ? elapsed : _forestSettledAt;
     }
 
@@ -387,8 +393,9 @@ internal sealed class MeasureStep : IScriptedStep
             // From the window's start: right after Play, from Play. -1 for a step not reached. The first trees also from
             // when the first Node holding trees was placed, and the reach Placed and Visible look at (Forest.MeshReach).
             json.WriteNumber("firstTreeSeconds"u8, _firstTreeAt);
-            json.WriteNumber("firstTreeFromNodeSeconds"u8, _firstTreeAt >= 0 && forest.TreeNodePlacedAt is { } placed ? _firstTreeAt - _game.Time.GetElapsedTime(_started, placed).TotalSeconds : -1);
-            json.WriteNumber("forestVisibleReachMetres"u8, forest.MeshReach ?? -1);
+            var placedAt = forest.TreeNodePlacedAt is { } placed && placed >= _started ? _game.Time.GetElapsedTime(_started, placed).TotalSeconds : -1;
+            json.WriteNumber("firstTreeFromNodeSeconds"u8, placedAt >= 0 && _firstTreeAt >= placedAt ? _firstTreeAt - placedAt : -1);
+            json.WriteNumber("forestVisibleReachMetres"u8, _visibleReach);
             json.WriteNumber("forestPlacedSeconds"u8, _forestPlacedAt);
             json.WriteNumber("forestVisibleSeconds"u8, _forestVisibleAt);
             json.WriteNumber("forestSettledSeconds"u8, _forestSettledAt);
