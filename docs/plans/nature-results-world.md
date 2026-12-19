@@ -92,3 +92,24 @@ Times are ms, p50 / p95.
 - **Before and after sheets** at the Meadow, Close and Edge stops, with `--wind 0` so both sides hold the same pose, beside the Reference Set (`scenes/contact-shadows`). With them, 1:1 crops with an ×8 difference, the variant sheet, and a 10 s Meadow clip in the default wind.
 - **The Meadow stop** faces the sun, so the change shows as shade on the ground under the near grass.
 - **The maintainer's verdicts** are quoted in the PR.
+
+## N10a. Cumulus
+
+**Built** ([clouds-and-weather-look.md](../design/clouds-and-weather-look.md), research [nature-cumulus.md](../research/nature-cumulus.md), Reference Set [nature-cumulus-reference.md](../research/nature-cumulus-reference.md)):
+
+- A `clouds` pass after `atmosphere` marches the low layer of a `CloudRecipe` (`AtmosphereInstance.Clouds`) into a buffer a quarter of the Scene Target's width and height, one pixel of each 4 × 4 block a Frame, and reprojects the rest through its own history, each View in its own tile. Pixels a slow turn uncovers trace themselves; while the camera moves, the history is clamped to the Frame's traced pixels around it.
+- The sky composite draws the clouds behind surfaces and over far ones, inside the Aerial Perspective; the sun, moon, stars and glare dim behind them. `RenderingSettings.Clouds` turns them off; the sample keeps them at High and Ultra, with fair-weather cumulus at Coverage 0.3.
+- Coverage is checked against the Recipe from below (0.3 covers 0.29, 0.6 covers 0.59, on a Seed other than the one tuned on), and the reprojection against a full trace while the camera turns and the wind blows.
+
+**Measured** on a laptop RTX 3070 (115 W): High at 67% to 1920 × 1080, Photoreal, TAA, SDR, uncapped, the Edge walk with W and Shift, the default wind, a 600-Frame warm-up, 3,000-Frame windows, clouds on and off alternating in one launch, at the frozen commit:
+
+| | `clouds` p50 / p95 | GPU Frame p50 / p95 |
+| --- | --- | --- |
+| Clouds on (2 rounds) | 0.296 / 0.646, 0.315 / 0.650 ms | 10.90 / 13.53, 11.07 / 13.71 ms |
+| Clouds off (2 rounds) | — | 10.69 / 13.18, 10.74 / 13.24 ms |
+| `main` before N10a (2 rounds) | — | 10.73 / 13.16, 10.80 / 13.18 ms |
+
+- Clouds add 0.27 ms p50 to the GPU Frame (on against off in one launch); the pass itself is 0.31 ms p50, the sky composite 0.02 ms more. That fits the plan's 1.0 ms cap at High, and the `clouds` tripwire share of 0.15 ms p50 on the RTX 5090 scaled by the laptop's factor of about 4.8 (0.72 ms). The RTX 5090 number is a row of [#221](https://github.com/ShyRed/CaelithasEngine/issues/221).
+- Against `main` the GPU Frame moved within launch-to-launch noise; on against off in one launch is the number to hold.
+
+**Left:** a faint comb of holes at a cloud's top edge in the top rows during a turn, whose seed the Gpu test does not reproduce ([#245](https://github.com/ShyRed/CaelithasEngine/issues/245)); cloud shadows and the flat layer are N10b.
