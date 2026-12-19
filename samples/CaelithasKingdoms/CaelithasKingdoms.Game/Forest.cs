@@ -51,7 +51,7 @@ internal sealed class Forest : IDisposable
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
         _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
         _layers.SetSink(ForestRecipe.RockLayer, RockSink);
-        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, quality.Reach, time);
+        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time);
         _canopy = renderer.AddCanopy(centre, _assets.Canopy);
         _drop = Drop;
         _place = Place;
@@ -109,7 +109,7 @@ internal sealed class Forest : IDisposable
             }
 
             _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_quality.Grass), _pool);
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool);
             _streamer.Start(eye);
         }
 
@@ -182,7 +182,7 @@ internal sealed class Forest : IDisposable
     }
 
     // Grass draws to the Scatter Quality's far distance; a Node's centre may lie a Node's diagonal beyond its grass.
-    private double ScatterReach(ScatterQuality quality)
+    private static double ScatterReach(ISurface ground, SurfaceScatter scatter, ScatterQuality quality)
     {
         var far = quality switch
         {
@@ -191,7 +191,7 @@ internal sealed class Forest : IDisposable
             ScatterQuality.Ultra => 130,
             _ => 100,
         };
-        var side = 2 * _ground.Radius * Math.PI / (4 << _scatter.Level);
+        var side = 2 * ground.Radius * Math.PI / (4 << scatter.Level);
         return far + (side * 1.5);
     }
 }

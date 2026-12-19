@@ -120,7 +120,8 @@ public sealed partial class GenerationScheduler : IDisposable
     /// <param name="logger">Hears of Generators that throw; nobody when null.</param>
     /// <param name="pool">The pool to run on, such as <c>game.Generation</c>; a pool of its own, disposed with it, when
     /// null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, or a budget of zero or less.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">No threads, negative scratch memory, a budget of zero or less, or a
+    /// coarse band below the band.</exception>
     public GenerationScheduler(GenerationOptions? options = null, AssetCache? cache = null, TimeProvider? time = null, ILogger? logger = null, GenerationPool? pool = null)
     {
         options ??= new GenerationOptions();
@@ -139,6 +140,11 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _lane = pool.AddLane(options.Band);
+        if (options.CoarseBand is { } low && low < options.Band)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), low, "A Ladder's coarse rungs run ahead of its fine ones: CoarseBand is at least Band.");
+        }
+
         CoarseBand = options.CoarseBand is { } coarse ? (int)coarse : (int)options.Band + GenerationLane.CoarseRung;
     }
 

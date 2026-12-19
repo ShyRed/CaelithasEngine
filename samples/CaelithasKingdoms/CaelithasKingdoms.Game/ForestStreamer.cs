@@ -8,8 +8,8 @@ namespace CaelithasKingdoms.Game;
 
 // Places the forest around the player Node by Node on the Generation pool, nearest first on one scale with the
 // terrain, its distance over its reach (ADR 0031): the plan and the Nodes within the grass's reach, the forest around
-// the player, in the Ground band beside the Surface Chunks they stand on, and the rest in the Placement band. A plan, itself a pool request, keeps the Nodes within the reach of
-// the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
+// the player, in the Ground band beside the Surface Chunks they stand on, and the rest in the Placement band. A plan,
+// itself a pool request, keeps the Nodes within the reach of the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
 // each wanted Node's ground and CPU layers build as one pool request into a pooled item; the main thread queues the
 // plans and builds, takes what finished and the Nodes to drop with Take, and hands them to the renderer. Every shared
 // field is behind _lock, which may be taken before the pool's own lock, never after it. The main thread's side
@@ -263,9 +263,10 @@ internal sealed class ForestStreamer : IDisposable
         }
     }
 
-    // A build's priority: its Node's distance over the forest's reach, negated, as the terrain's Surface Chunks take their
-    // distance over their level's reach, so the Ground band orders both on one scale.
-    private float Priority(Job job) => -(float)(job.Distance / _reach);
+    // A build's priority: its Node's distance over a reach, negated, as the terrain's Surface Chunks take their distance
+    // over their level's reach. Near Nodes, in the Ground band, use the grass's reach, the near forest's, so a Node 100 m
+    // away runs beside the Surface Chunks needed there; the others, in the Placement band, the forest's.
+    private float Priority(Job job) => -(float)(job.Distance / (job.Grass ? _grassReach : _reach));
 
     // After a plan: builds still queued move to their Nodes' new distances.
     private void MoveQueued()

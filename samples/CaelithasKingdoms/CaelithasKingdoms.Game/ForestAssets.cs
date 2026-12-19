@@ -17,10 +17,10 @@ namespace CaelithasKingdoms.Game;
 
 // The forest's meshes and materials, each arriving on its own (ADR 0031, docs/design/progressive-content.md): every
 // Generator of the ForestRecipe runs on the host's Generation pool, read from the Asset Cache when an earlier run stored
-// it. Each material is a Ladder, its Recipe at 64² and then as named. The coarse rungs and the meshes, each a one-rung
-// Ladder, run in the Ground band beside the Surface Chunks and the nearest Nodes, the Clumps' foremost; the fine maps
-// run in the Placement band beside the other Nodes' builds; each by its nearest instance's distance. A mesh is made on
-// the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
+// it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
+// Ground band beside the Surface Chunks and the nearest Nodes, the Clumps' foremost, each by its nearest instance's
+// distance over the near forest's reach. The fine maps run in the Placement band beside the other Nodes' builds, at most
+// FineRuns at once, nearest first, so neither waits for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
 // in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
 // resident, so it shows the same 64² first and sharpens as its levels stream. Owned by the main thread.
 internal sealed class ForestAssets : IDisposable
@@ -28,11 +28,18 @@ internal sealed class ForestAssets : IDisposable
     // A material's coarse rung: its Recipe at this size, 1/256 of a 1024² map's texels.
     private const int CoarseSize = 64;
 
-    // Priorities are a distance over the forest's reach, negated, as the forest's Nodes and the terrain's Surface Chunks
-    // take theirs (ForestStreamer), so each band orders them on one scale. The Clumps, which the Nodes wait for, run as if
-    // 5% of the reach away; a variant no Node holds yet as if 10%, the edge of the forest around the player; one placed
-    // by its nearest instance; one no placed Node holds at the reach's edge.
-    private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -1f;
+    // Priorities in the Ground band are a distance over the near forest's reach (the grass's), negated, as the near
+    // Nodes and the terrain's Surface Chunks take theirs over their own reach (ForestStreamer), so the band orders them on
+    // one scale. The Clumps, which the Nodes wait for, run as if 5% of that reach away; a variant before any Node is
+    // placed as if 10%; one placed by its nearest instance; one no placed Node holds behind every Surface Chunk, out of
+    // view ones included (their priorities reach about -3).
+    private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -4f;
+
+    // Fine maps running at once: about 2 s each and never preempted, so the Node builds keep the other threads.
+    private const int FineRuns = 3;
+
+    // Frames before priorities follow the layers even with no Node placed, as where the forest does not grow.
+    private const int PlacementFrames = 120;
 
     // Frames between priority updates from what the layers want.
     private const int PriorityFrames = 15;
@@ -63,23 +70,23 @@ internal sealed class ForestAssets : IDisposable
     private readonly Dictionary<UInt128, Variant> _meshKeys = [];
     private readonly List<Mesh> _made = [];
     private readonly float[] _wanted;
-    private readonly double _reach;
+    private readonly double _nearReach;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private int _built;
 
-    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double reach, TimeProvider time)
+    public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time)
     {
         _renderer = renderer;
         _layers = layers;
-        _reach = reach;
+        _nearReach = nearReach;
         _time = time;
         Started = time.GetTimestamp();
         _scheduler = new GenerationScheduler(
             new GenerationOptions
             {
                 // The coarse rungs and meshes, cheap and what every placed tree needs to show, beside the Surface Chunks
-                // and the nearest Nodes; the fine maps beside the other Nodes' builds, so neither waits for the other.
+                // and the nearest Nodes; the fine maps beside the other Nodes' builds.
                 Band = GenerationBand.Placement,
                 CoarseBand = GenerationBand.Ground,
                 ScratchBytes = 64 << 20,
@@ -130,7 +137,7 @@ internal sealed class ForestAssets : IDisposable
         _wanted = new float[_variants.Length];
         foreach (var maps in _maps)
         {
-            _materialRequests.RequestLadder(maps.Rungs, maps.Priority, out maps.Request);
+            _materialRequests.RequestLadder([maps.Coarse], maps.Priority, out maps.Request);
         }
 
         // The canopy's shape from the tree Recipes, so it never waits for a mesh: their crowns' mean radius and height.
@@ -193,10 +200,12 @@ internal sealed class ForestAssets : IDisposable
     public void Update(double3 eye)
     {
         _scheduler.Integrate();
-        if (++_frames % PriorityFrames == 0 && _layers.Nodes > 0)
+        if (++_frames % PriorityFrames == 0 && (_layers.Nodes > 0 || _frames > PlacementFrames))
         {
             Prioritise(eye);
         }
+
+        AskFine();
 
         foreach (var slot in _slots)
         {
@@ -229,8 +238,8 @@ internal sealed class ForestAssets : IDisposable
     // as the canopy map averages it, not of its log.
     private const float MixedStand = (0.45f * 0.013f) + (0.30f * 0.04f) + (0.25f * 0.15f);
 
-    // Each variant's and material's priority, from the layers' projected sizes: nearest and largest first, Clumps ahead
-    // of all. The bands keep meshes and coarse rungs ahead of every fine material.
+    // Each variant's and material's priority, from the layers' projected sizes: nearest first. The fine maps follow the
+    // same order (AskFine).
     private void Prioritise(double3 eye)
     {
         _layers.Wanted(eye, _wanted);
@@ -244,7 +253,7 @@ internal sealed class ForestAssets : IDisposable
             var variant = _variants[v];
 
             // Its nearest instance's distance, about its largest scale (about 1) over its projected size.
-            var size = _wanted[v] > 0 ? -(float)(1 / (_wanted[v] * _reach)) : FarPriority;
+            var size = _wanted[v] > 0 ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
             if (variant.Output is null)
             {
                 variant.SetPriority(variant.Request, size);
@@ -262,6 +271,37 @@ internal sealed class ForestAssets : IDisposable
         foreach (var maps in _maps)
         {
             _materialRequests.SetPriority(maps.Request, maps.Priority);
+        }
+    }
+
+    // Asks for the nearest fine maps not asked for yet, while fewer than FineRuns are on their way.
+    private void AskFine()
+    {
+        var running = 0;
+        foreach (var maps in _maps)
+        {
+            running += maps.FineAsked && !maps.FineLanded ? 1 : 0;
+        }
+
+        while (running < FineRuns)
+        {
+            Maps? next = null;
+            foreach (var maps in _maps)
+            {
+                if (maps.Fine is not null && !maps.FineAsked && (next is null || maps.Priority > next.Priority))
+                {
+                    next = maps;
+                }
+            }
+
+            if (next is null)
+            {
+                return;
+            }
+
+            next.FineAsked = true;
+            _materialRequests.Request(next.Fine!.Value, 0, out _);
+            running++;
         }
     }
 
@@ -345,6 +385,7 @@ internal sealed class ForestAssets : IDisposable
     private void TakeMaps(UInt128 key, MaterialTextures maps)
     {
         var (entry, fine) = _mapKeys[key];
+        entry.FineLanded |= fine;
         foreach (var slot in _slots)
         {
             if (slot.Maps != entry)
@@ -403,13 +444,15 @@ internal sealed class ForestAssets : IDisposable
         var maps = _maps.Find(m => m.Key == key);
         if (maps is null)
         {
-            maps = new Maps(key, recipe.Size > CoarseSize ? [recipe with { Size = CoarseSize }, recipe] : [recipe]) { Clump = role == Role.Blade };
+            // A Recipe of 64² or less is its own coarse rung, which counts as fine once it arrives.
+            var fine = recipe.Size > CoarseSize ? recipe : (MaterialRecipe?)null;
+            maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Clump = role == Role.Blade };
             maps.Priority = maps.Clump ? ClumpPriority : NearPriority;
             _maps.Add(maps);
             _mapKeys[key] = (maps, true);
-            if (maps.Rungs.Length > 1)
+            if (fine is not null)
             {
-                _mapKeys[_materialRequests.Generator.Key(maps.Rungs[0])] = (maps, false);
+                _mapKeys[_materialRequests.Generator.Key(maps.Coarse)] = (maps, false);
             }
         }
 
@@ -458,18 +501,25 @@ internal sealed class ForestAssets : IDisposable
         Blade,
     }
 
-    // One material Recipe's maps: its Ladder, the textures of the coarse rung and of the fine maps once each arrived.
-    private sealed class Maps(UInt128 key, MaterialRecipe[] rungs)
+    // One material Recipe's maps: its coarse rung, a one-rung Ladder, and its fine maps, asked for in turn (AskFine);
+    // none for a Recipe that is its own coarse rung.
+    private sealed class Maps(UInt128 key, MaterialRecipe coarse, MaterialRecipe? fine)
     {
         public UInt128 Key { get; } = key;
 
-        public MaterialRecipe[] Rungs { get; } = rungs;
+        public MaterialRecipe Coarse { get; } = coarse;
+
+        public MaterialRecipe? Fine { get; } = fine;
 
         public bool Clump { get; init; }
 
         public float Priority;
 
         public LadderRequest Request;
+
+        public bool FineAsked;
+
+        public bool FineLanded;
     }
 
     // One material in one role: the coarse rung's until the fine maps swap in.

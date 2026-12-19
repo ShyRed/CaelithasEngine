@@ -57,7 +57,9 @@ internal sealed class InstanceGroup
     {
         Fades = fades;
         ArrivedAt = long.MinValue;
-        Arrival = 0;
+
+        // From its first culled Frame, which may come before the next Prepare starts its clock.
+        Arrival = fades ? (byte)1 : (byte)0;
         Origin = origin;
         Start = start;
         Count = count;

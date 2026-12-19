@@ -8,8 +8,9 @@ namespace CaelithasEngine.Core.Generation;
 /// whatever their priorities.</summary>
 /// <remarks>
 /// The values leave room between them for bands added later, such as a Ladder's coarse rungs ahead of its fine ones
-/// (docs/design/progressive-content.md). A priority compares only with others in its band, so each band's front end
-/// keeps the priority that suits it: the negated distance for Surface Chunks, the projected size for Generators.
+/// (docs/design/progressive-content.md). A priority compares only with others in its band, so every front end that puts
+/// work in a band uses that band's scale: in Ground, a distance over its kind's reach, negated, as Surface Chunks take
+/// theirs; a game may put the content the player stands among there too, beside the Surface Chunks.
 /// </remarks>
 [SuppressMessage("Design", "CA1008:Enums should have zero value", Justification = "Bands are spaced on purpose; there is no neutral one.")]
 public enum GenerationBand
@@ -20,7 +21,8 @@ public enum GenerationBand
     /// <summary>Placements and other Gameplay Output that content stands on, such as a Scatter Node's points.</summary>
     Placement = 200,
 
-    /// <summary>The ground itself: Surface Chunks, which everything placed stands on.</summary>
+    /// <summary>The ground itself, Surface Chunks, which everything placed stands on, and what a game puts beside them,
+    /// such as the nearest Scatter Nodes and their coarsest meshes.</summary>
     Ground = 300,
 }
 
@@ -34,9 +36,9 @@ public sealed record GenerationPoolOptions
     /// <see cref="Threads"/>. Null for as many as <see cref="Threads"/>.</summary>
     public int? BoostedThreads { get; init; }
 
-    /// <summary>Threads kept for <see cref="GenerationBand.Ground"/>: a lower band starts a run only while more threads
-    /// than these are free, so a Surface Chunk never waits for a long Generator run to end. Default 0; fewer than
-    /// <see cref="Threads"/>.</summary>
+    /// <summary>Threads kept for the Ground band's own lanes, such as Surface Chunks': any other request, in any band,
+    /// starts a run only while more threads than these are free, so a Surface Chunk never waits for a long Generator run
+    /// to end. Default 0; fewer than <see cref="Threads"/>.</summary>
     public int GroundThreads { get; init; }
 
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
@@ -51,7 +53,7 @@ public sealed record GenerationPoolOptions
 /// <para>
 /// Each front end takes a <see cref="GenerationLane"/>: its requests run by band (<see cref="GenerationBand"/>), then by
 /// priority, highest first, across every lane, and each lane gets back only its own finished requests. A run is never
-/// preempted, so <see cref="GenerationPoolOptions.GroundThreads"/> keeps threads that only Surface Chunks may take. The host makes
+/// preempted, so <see cref="GenerationPoolOptions.GroundThreads"/> keeps threads that only the Ground band's own lanes may take, such as Surface Chunks'. The host makes
 /// one, <c>game.Generation</c>, sized by its core split (<see cref="Hosting.WorkerOptions"/>); its threads start with the
 /// first request. <see cref="GenerationScheduler"/> and <c>SurfaceChunkScheduler</c> make their own when given none.
 /// </para>
@@ -142,7 +144,7 @@ public sealed class GenerationPool : IDisposable
     public GenerationLane AddLane(GenerationBand band)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return new GenerationLane(this, _scheduler.AddLane(), band);
+        return new GenerationLane(this, _scheduler.AddLane(kept: band == GenerationBand.Ground), band);
     }
 
     /// <summary>Holds or releases the pool: while held, no thread starts a request, and one running pauses at its next

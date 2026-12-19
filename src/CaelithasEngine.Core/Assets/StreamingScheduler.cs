@@ -292,7 +292,7 @@ public sealed class StreamingScheduler : IDisposable
     // A new lane: requests queued on it finish into its own list, which only TryTakeFinished(lane) reads. A removed
     // lane's index is reused once its last request ended, so a front end made and removed again and again, as a forest
     // placed anew at each Quality change, never grows the table.
-    internal int AddLane()
+    internal int AddLane(bool kept = false)
     {
         lock (_lock)
         {
@@ -306,7 +306,7 @@ public sealed class StreamingScheduler : IDisposable
                 lane = _laneCount++;
             }
 
-            _lanes[lane] = new Lane { Head = None, Tail = None };
+            _lanes[lane] = new Lane { Head = None, Tail = None, Kept = kept };
             return lane;
         }
     }
@@ -560,7 +560,8 @@ public sealed class StreamingScheduler : IDisposable
             Action? action;
             lock (_lock)
             {
-                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]) || !MayStart(_heap[0]))))
+                var at = 0;
+                while (_heapCount == 0 || (!_stopping && (_held || _running >= _active || !Fits(_heap[0]) || (at = Startable()) < 0)))
                 {
                     if (_heapCount == 0 && _stopping)
                     {
@@ -570,8 +571,8 @@ public sealed class StreamingScheduler : IDisposable
                     Monitor.Wait(_lock);
                 }
 
-                index = _heap[0];
-                RemoveFromHeap(0);
+                index = _heap[_stopping ? 0 : at];
+                RemoveFromHeap(_stopping ? 0 : at);
                 ref var slot = ref _slots[index];
                 slot.State = State.Running;
                 _running++;
@@ -645,7 +646,29 @@ public sealed class StreamingScheduler : IDisposable
     }
 
     // A request below the kept band starts only while more threads than the kept ones may still start.
-    private bool MayStart(int index) => _slots[index].Band >= _keptBand || _running < _active - _kept;
+    // The heap position of the request a free thread may start: the best one, unless only kept threads are free and it
+    // may not take them; then the best a kept lane holds, so a Surface Chunk never waits behind work that may not run.
+    // -1 for none.
+    private int Startable()
+    {
+        if (MayStart(_heap[0]))
+        {
+            return 0;
+        }
+
+        var best = -1;
+        for (var i = 1; i < _heapCount; i++)
+        {
+            if (MayStart(_heap[i]) && Fits(_heap[i]) && (best < 0 || Before(_heap[i], _heap[best])))
+            {
+                best = i;
+            }
+        }
+
+        return best;
+    }
+
+    private bool MayStart(int index) => (_slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept) || _running < _active - _kept;
 
     private bool Fits(int index)
     {
@@ -854,5 +877,8 @@ public sealed class StreamingScheduler : IDisposable
         public int Tail;
         public int Live;
         public bool Retired;
+
+        // Whether its requests may take the threads Keep holds back.
+        public bool Kept;
     }
 }
