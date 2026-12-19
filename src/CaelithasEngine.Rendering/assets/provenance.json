@@ -45,6 +45,24 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/clouds.slang",
+      "kind": "shader",
+      "title": "Volumetric cumulus trace and reprojection shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Written from published talks: Schneider 2015 and 2017 (Horizon Zero Dawn, Nubis), Hillaire 2016 (Frostbite), Jimenez 2014 and 2016 (interleaved gradient noise, five-tap Catmull-Rom). No code copied.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/clouds-noise.slang",
+      "kind": "shader",
+      "title": "Cloud noise volume bake shader",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "notes": "Perlin-Worley after Schneider 2015, built on the engine's own noise.slang. No code copied.",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/sky-objects.slang",
       "kind": "shader",
       "title": "Sun disc, moon, star splats and galaxy glow shader",

@@ -380,8 +380,9 @@ void traceMain(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// Catmull-Rom from five bilinear taps (Jimenez 2016), at a point in buffer pixels; never negative.
-float4 historyAt(float2 at, float2 size)
+// Catmull-Rom from five bilinear taps (Jimenez 2016), at a point in buffer pixels, every tap kept inside the View's
+// area (lo to hi, texel centres) so none reads the next View's tile; never negative.
+float4 historyAt(float2 at, float2 size, float2 lo, float2 hi)
 {
     float2 centre = floor(at - 0.5) + 0.5;
     float2 f = at - centre;
@@ -390,9 +391,9 @@ float4 historyAt(float2 at, float2 size)
     float2 w2 = f * (0.5 + (f * (2.0 - (1.5 * f))));
     float2 w3 = f * f * (-0.5 + (0.5 * f));
     float2 w12 = w1 + w2;
-    float2 tc0 = (centre - 1.0) / size;
-    float2 tc3 = (centre + 2.0) / size;
-    float2 tc12 = (centre + (w2 / w12)) / size;
+    float2 tc0 = clamp(centre - 1.0, lo, hi) / size;
+    float2 tc3 = clamp(centre + 2.0, lo, hi) / size;
+    float2 tc12 = clamp(centre + (w2 / w12), lo, hi) / size;
     float4 sum = (historyTable.SampleLevel(float2(tc12.x, tc0.y), 0) * (w12.x * w0.y))
         + (historyTable.SampleLevel(float2(tc0.x, tc12.y), 0) * (w0.x * w12.y))
         + (historyTable.SampleLevel(tc12, 0) * (w12.x * w12.y))
@@ -402,12 +403,12 @@ float4 historyAt(float2 at, float2 size)
     float4 value = sum / total;
 
     // Within the 2 x 2 texels around the point, so the lobes never ring around a bright rim and compound.
-    float2 texel = (floor(at - 0.5) + 0.5) / size;
-    float2 step = 1.0 / size;
-    float4 a = historyTable.SampleLevel(texel, 0);
-    float4 b = historyTable.SampleLevel(texel + float2(step.x, 0.0), 0);
-    float4 d = historyTable.SampleLevel(texel + float2(0.0, step.y), 0);
-    float4 e = historyTable.SampleLevel(texel + step, 0);
+    float2 near = clamp(centre, lo, hi);
+    float2 far = clamp(centre + 1.0, lo, hi);
+    float4 a = historyTable.SampleLevel(near / size, 0);
+    float4 b = historyTable.SampleLevel(float2(far.x, near.y) / size, 0);
+    float4 d = historyTable.SampleLevel(float2(near.x, far.y) / size, 0);
+    float4 e = historyTable.SampleLevel(far / size, 0);
     return clamp(value, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
 }
 
@@ -466,7 +467,7 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     historyTable.GetDimensions(width, height);
     float2 size = float2(width, height);
     float2 at = clamp(((float2(c.scene.xy) + (uv * float2(c.scene.zw))) * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
-    float4 history = historyAt(at, size);
+    float4 history = historyAt(at, size, float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     cloudsOut[q] = float4(history.rgb * c.medium.z, history.a);
     cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
 }

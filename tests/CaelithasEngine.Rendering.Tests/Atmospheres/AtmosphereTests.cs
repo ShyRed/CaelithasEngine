@@ -334,6 +334,18 @@ public sealed unsafe class AtmosphereTests : IDisposable
             }
 
             shares.Add($"{coverage:F1} -> {share:F3}");
+            if (coverage == 0.6)
+            {
+                // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
+                // View traces into a tile of its own.
+                var alone = readback.CloudyShare(host);
+                var inset = renderer.AddView(new Camera { Position = camera.Position }, new ViewArea(0, 0, 0.5f, 0.5f));
+                host.Client.RunFrame();
+                var under = readback.CloudyShare(host);
+                renderer.RemoveView(inset);
+                Assert.Equal(alone, under, 3);
+            }
+
             if (coverage == 0)
             {
                 Assert.Equal(0, share);

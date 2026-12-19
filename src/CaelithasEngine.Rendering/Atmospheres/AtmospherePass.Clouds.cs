@@ -85,6 +85,7 @@ internal sealed unsafe partial class AtmospherePass
     private readonly CloudRing[] _cloudRings = new CloudRing[Swapchain.FramesInFlight];
     private CloudRing _sunThrough;
     private int2 _cloudSize = new(1, 1);
+    private int _cloudTiles = 1;
     private bool _cloudsFresh = true;
     private ulong? _bakedSeed;
     private int _cloudParity;
@@ -95,6 +96,7 @@ internal sealed unsafe partial class AtmospherePass
     private readonly CloudHistory[] _cloudHistory = new CloudHistory[MaxViews];
     private readonly CloudAnchor[] _anchors = new CloudAnchor[MaxBodies];
     private readonly CloudDrift[] _drift = new CloudDrift[MaxBodies];
+    private readonly long[] _anchored = new long[MaxBodies];
     private readonly CloudRecord[] _cloudRecords = new CloudRecord[MaxViews];
     private readonly bool[] _cloudEvery = new bool[MaxViews];
     private int _cloudViews;
@@ -146,7 +148,7 @@ internal sealed unsafe partial class AtmospherePass
         }
 
         _sunThrough = CreateCloudRing(MaxViews * sizeof(float), mapped: false);
-        CreateCloudBuffers(new int2(1, 1));
+        CreateCloudBuffers(new int2(1, 1), 1);
     }
 
     // The set layout of set 1, made before the pipeline layout that holds it.
@@ -213,14 +215,36 @@ internal sealed unsafe partial class AtmospherePass
         if (size != _cloudSize)
         {
             DestroyCloudBuffers();
-            CreateCloudBuffers(size);
+            CreateCloudBuffers(size, _cloudTiles);
         }
     }
 
-    private void CreateCloudBuffers(int2 size)
+    // In Prepare: a tile for every View, so the images grow, with the GPU idle once, only when a View joins past the
+    // most there have been; they never shrink. Throws when the tiles pass the device's largest image.
+    private void EnsureCloudTiles(int views)
+    {
+        if (views <= _cloudTiles)
+        {
+            return;
+        }
+
+        var height = (long)_cloudSize.Y * views;
+        if (height > _gpu.MaxImageDimension2D)
+        {
+            throw new NotSupportedException(
+                $"{views} Views' cloud tiles need an image {height} pixels tall, past this GPU's {_gpu.MaxImageDimension2D}. Use fewer Views or a smaller output, or turn RenderingSettings.Clouds off.");
+        }
+
+        _gpu.WaitIdle();
+        DestroyCloudBuffers();
+        CreateCloudBuffers(_cloudSize, views);
+    }
+
+    private void CreateCloudBuffers(int2 size, int tiles)
     {
         _cloudSize = size;
-        var height = size.Y * MaxViews;
+        _cloudTiles = tiles;
+        var height = size.Y * tiles;
         _trace = CreateImage(CloudFormat, size.X, height);
         _traceDistance = CreateImage(CloudDistanceFormat, size.X, height);
         for (var p = 0; p < 2; p++)
@@ -229,7 +253,9 @@ internal sealed unsafe partial class AtmospherePass
             _cloudDistance[p] = CreateImage(CloudDistanceFormat, size.X, height);
         }
 
+        // New buffers hold no history: every View restarts, tracing every pixel.
         _cloudsFresh = true;
+        Array.Clear(_cloudHistory);
         for (var p = 0; p < 2; p++)
         {
             WriteCloudSet(p);
@@ -448,8 +474,6 @@ internal sealed unsafe partial class AtmospherePass
         var follows = last.Frame == _cloudFrame - 1 && last.CameraFrame == camera.Frame && Length(move) <= JumpMetres &&
             last.Area == area && last.Size == _cloudSize && last.Body == body && last.DescVersion == atmosphere.Version &&
             last.CloudsVersion == atmosphere.CloudsVersion && last.Drew && draws && last.Atmosphere == atmosphere;
-        var every = !follows || CloudsEveryPixel;
-        _cloudEvery[v] = every;
 
         // The wind's advance over the Frame, horizontal, in the camera frame's axes.
         var up = lights.Up;
@@ -467,12 +491,17 @@ internal sealed unsafe partial class AtmospherePass
         var advance = velocity * step;
         var shift = move - advance;
         var anchor = AnchorOf(body, camera, up);
+        var every = !follows || CloudsEveryPixel || _anchored[body] == _cloudFrame;
+        _cloudEvery[v] = every;
 
-        // The wind's offset of the noise, accumulated once a Frame per body, so a change of wind never jumps the field.
+        // The wind's offset of the noise, accumulated once a Frame per body over the time since that body last drew, so a
+        // change of wind never jumps the field.
         ref var drift = ref _drift[body];
         if (drift.Frame != _cloudFrame)
         {
-            drift = new CloudDrift(_cloudFrame, Wrap(drift.East + Dot(advance, anchor.East)), Wrap(drift.North + Dot(advance, anchor.North)));
+            var since = drift.Frame == 0 ? 0 : seconds - drift.Seconds;
+            var blown = velocity * since;
+            drift = new CloudDrift(_cloudFrame, seconds, Wrap(drift.East + Dot(blown, anchor.East)), Wrap(drift.North + Dot(blown, anchor.North)));
         }
 
         var fromAnchor = camera.Origin - anchor.Point;
@@ -519,22 +548,22 @@ internal sealed unsafe partial class AtmospherePass
             anchor = new CloudAnchor(camera.Frame, camera.Origin, east, Cross(up, east));
         }
 
-        if (anchor.Frame != camera.Frame)
+        if (anchor.Frame == camera.Frame)
         {
-            // Moved into the camera's frame once, so the noise stays continuous; anew where the old frame is gone.
-            if (_content.Frames is { } frames && frames.Contains(anchor.Frame) && frames.Contains(camera.Frame))
-            {
-                var transform = _content.ToCamera(anchor.Frame, camera.Frame);
-                anchor = new CloudAnchor(camera.Frame, transform.Apply(anchor.Point), transform.ApplyDirection(anchor.East), transform.ApplyDirection(anchor.North));
-            }
-            else
-            {
-                anchor = default;
-                return AnchorOf(body, camera, up);
-            }
+            return anchor;
         }
 
-        return anchor;
+        // Kept in its own frame, so a View in a moving frame does not carry it along; anew where that frame is gone,
+        // which restarts the body's clouds' history.
+        if (_content.Frames is { } frames && frames.Contains(anchor.Frame) && frames.Contains(camera.Frame))
+        {
+            var transform = _content.ToCamera(anchor.Frame, camera.Frame);
+            return new CloudAnchor(camera.Frame, transform.Apply(anchor.Point), transform.ApplyDirection(anchor.East), transform.ApplyDirection(anchor.North));
+        }
+
+        anchor = default;
+        _anchored[body] = _cloudFrame;
+        return AnchorOf(body, camera, up);
     }
 
     // The wind's clock in seconds: the held one, else the app's since the clouds first drew.
@@ -705,7 +734,7 @@ internal sealed unsafe partial class AtmospherePass
     private readonly record struct CloudAnchor(Universe.FrameId Frame, double3 Point, double3 East, double3 North);
 
     // A body's noise offset by the wind along its anchor's axes, wrapped, and the Frame it was last advanced in.
-    private readonly record struct CloudDrift(long Frame, double East, double North);
+    private readonly record struct CloudDrift(long Frame, double Seconds, double East, double North);
 
     // clouds.slang's CloudView, byte for byte.
     [StructLayout(LayoutKind.Sequential)]

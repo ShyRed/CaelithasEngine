@@ -344,6 +344,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
         _preparedViews = views.Count;
         PickCaster(views.Count);
+        EnsureCloudTiles(views.Count);
     }
 
     // The light that casts the shadows: the stronger of the sun and the moon in the first View, after transmittance.

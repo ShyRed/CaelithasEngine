@@ -373,7 +373,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
-    /// <summary>How fast the Ground Camera turns right on its own, in degrees a second, as a held look would: for clips that pan slowly (<c>--turn</c>); 0, the default, for none.</summary>
+    /// <summary>How fast the Ground Camera turns right on its own, in degrees a second, as a held look would: for clips that pan slowly (<c>--turn</c>), whatever the reduced-motion setting; 0, the default, for none.</summary>
     public double TurnDegrees { get; set; }
 
     /// <summary>
