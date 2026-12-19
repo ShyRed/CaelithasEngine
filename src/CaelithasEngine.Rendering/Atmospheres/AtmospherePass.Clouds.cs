@@ -526,7 +526,7 @@ internal sealed unsafe partial class AtmospherePass
             LightColour = new float4(lights.CasterColor * MathF.PI, 0),
             Area = area,
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
-            Tile = new int4(0, tile, 0, 0),
+            Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, 0),
         };
         last = new CloudHistory(
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
@@ -564,6 +564,15 @@ internal sealed unsafe partial class AtmospherePass
         anchor = default;
         _anchored[body] = _cloudFrame;
         return AnchorOf(body, camera, up);
+    }
+
+    // Whether the camera turned less than an eighth of its vertical field of view since the last Frame: few enough
+    // pixels come into view that the reprojection traces them, which a faster turn would make most of the View.
+    private static bool SlowTurn(double3 lastAxisZ, in CameraView camera)
+    {
+        var cos = Math.Clamp(Dot(lastAxisZ, camera.AxisZ), -1, 1);
+        var fieldOfView = 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6));
+        return Math.Acos(cos) < fieldOfView / 8;
     }
 
     // The wind's clock in seconds: the held one, else the app's since the clouds first drew.

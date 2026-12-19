@@ -459,10 +459,17 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     {
         // Sky the last Frame did not see, as a pan or a turn uncovers it at the screen's edge: traced here, since the
         // block's one traced pixel stands out as streaks and blocks there. A slow pan uncovers a strip a pixel or two
-        // wide a Frame.
-        float traced;
-        cloudsOut[q] = trace(c, direction, gradientNoiseAt(float2(q), c.medium.y), traced);
-        cloudsDistanceOut[q] = traced;
+        // wide a Frame; on a turn too fast for that (tile.z 0) the block's pixel serves, as motion hides it.
+        if (c.tile.z == 0)
+        {
+            cloudsOut[q] = fresh;
+            cloudsDistanceOut[q] = freshDistance;
+            return;
+        }
+
+        float tracedDistance;
+        cloudsOut[q] = trace(c, direction, gradientNoiseAt(float2(q), c.medium.y), tracedDistance);
+        cloudsDistanceOut[q] = tracedDistance;
         return;
     }
 
