@@ -15,11 +15,11 @@
 [[vk::binding(6, 1)]] Sampler3D<float> detailTable;     // linear, repeat
 [[vk::binding(7, 1)]] Sampler2D<float2> weatherTable;   // linear, repeat
 [[vk::binding(8, 1)]] [format("rgba16f")] RWTexture2D<float4> traceOut;
-[[vk::binding(9, 1)]] [format("r32f")] RWTexture2D<float> traceDistanceOut;
+[[vk::binding(9, 1)]] [format("r16f")] RWTexture2D<float> traceDistanceOut;
 [[vk::binding(10, 1)]] Sampler2D<float4> historyTable;  // last Frame's cloud buffer, linear, clamped
 [[vk::binding(11, 1)]] Sampler2D<float> historyDistance;
 [[vk::binding(12, 1)]] [format("rgba16f")] RWTexture2D<float4> cloudsOut;  // this Frame's, which bindings 0 and 1 read
-[[vk::binding(13, 1)]] [format("r32f")] RWTexture2D<float> cloudsDistanceOut;
+[[vk::binding(13, 1)]] [format("r16f")] RWTexture2D<float> cloudsDistanceOut;
 [[vk::binding(14, 1)]] RWStructuredBuffer<float> sunThroughOut;  // per View: the clouds' transmittance towards the sun, for the glare
 
 static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
@@ -68,7 +68,7 @@ int2 tracedPixel(CloudView c, int2 block)
 // The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre.
 float3 rayOf(CloudView c, int2 q)
 {
-    float2 uv = ((float2(q) * 4.0) + 2.0 - float2(c.scene.xy)) / float2(c.scene.zw);
+    float2 uv = ((float2(q - c.tile.xy) * 4.0) + 2.0 - float2(c.scene.xy)) / float2(c.scene.zw);
     return normalize(viewToLocal(viewRay(uv)));
 }
 
@@ -261,6 +261,7 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
     // Coarse steps of shape only through clear air; at the first cloud, a step back and fine steps (Schneider 2015),
     // so the sunlit skin, about 1 / extinction deep, is sampled; back to coarse after EmptyRun clear fine samples.
     float t = span.x + (jitter * coarse);
+    float marched = span.x;     // the march has integrated up to here: a step back never goes before it
     bool inCloud = false;
     uint empty = 0;
     for (uint s = 0; s < MostIterations && t < span.y; s++)
@@ -284,12 +285,13 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         {
             inCloud = true;
             empty = 0;
-            t = max(span.x, t - coarse + fine);
+            t = max(marched, t - coarse + fine);
             continue;
         }
 
         empty = 0;
         t += dt;
+        marched = t;
         float density = densityAt(c, p, alt, true) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
         if (density <= 0.0)
         {
@@ -463,14 +465,14 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     uint height;
     historyTable.GetDimensions(width, height);
     float2 size = float2(width, height);
-    float2 at = clamp(((float2(c.scene.xy) + (uv * float2(c.scene.zw))) * c.move.w), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
+    float2 at = clamp(((float2(c.scene.xy) + (uv * float2(c.scene.zw))) * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     float4 history = historyAt(at, size);
     cloudsOut[q] = float4(history.rgb * c.medium.z, history.a);
     cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
 }
 
-// The clouds' transmittance along each View's ray to the sun's centre, which the glare multiplies its visible share by:
-// one thread per View, its record at clouds[id], its atmosphere at atmosphere + id.
+// The clouds' transmittance along a View's ray to the sun's centre, which the glare multiplies its visible share by:
+// one thread, dispatched once per View.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void sunMain(uint3 id : SV_DispatchThreadID)

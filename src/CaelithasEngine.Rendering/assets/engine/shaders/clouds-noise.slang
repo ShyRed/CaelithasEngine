@@ -1,5 +1,5 @@
-// The clouds' noise volumes (CaelithasEngine.Rendering.Atmospheres.CloudVolumes), baked once per Seed from the GPU
-// noise (noise.slang, ADR 0029): Visual Output, so a change here bumps CloudVolumes.LookRevision. Every volume tiles.
+// The clouds' noise volumes (CaelithasEngine.Rendering.Atmospheres.AtmospherePass.Clouds.cs), baked once per Seed from the GPU
+// noise (noise.slang, ADR 0029): Visual Output, so a change here bumps AtmospherePass.CloudsLookRevision. Every volume tiles.
 // - shape, 128³ R8 over 4.8 km: Perlin-Worley, gradient fBm remapped by Worley fBm (Schneider 2015).
 // - detail, 32³ R8 over 0.6 km: three Worley octaves.
 // - weather, 256² RG8 over 38.4 km: r, the coverage noise, near uniform on 0 to 1 so a coverage c covers about c of
@@ -17,7 +17,7 @@ static const uint ShapeSize = 128;
 static const uint DetailSize = 32;
 static const uint WeatherSize = 256;
 
-// The Seed's 64 bits as the noise's field keys, one per use (CloudVolumes.Keys).
+// The Seed's 64 bits as the noise's field keys, one per use.
 uint3 keyOf(uint salt)
 {
     // The bake pushes the Seed's low and high words in mip and pad.

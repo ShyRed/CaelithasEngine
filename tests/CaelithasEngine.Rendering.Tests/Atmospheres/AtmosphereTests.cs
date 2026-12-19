@@ -301,7 +301,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
     // The clouds cover the share of the sky their Recipe asks for, seen from below: a View looking straight up, its
     // history restarted at each of 16 places on a 4 x 4 grid across one weather tile (every cloud pixel traced), the
-    // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little.
+    // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little;
+    // another Seed than the default the coverage's widening was tuned on.
     [Fact]
     public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing()
     {
@@ -323,7 +324,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var shares = new List<string>();
         foreach (var coverage in (double[])[0, 0.3, 0.6, 1])
         {
-            atmosphere.Clouds = CloudRecipe.FairWeather with { Coverage = coverage, Type = 0 };
+            atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Coverage = coverage, Type = 0 };
             var share = 0.0;
             for (var i = 0; i < 16; i++)
             {
@@ -349,6 +350,50 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         TestContext.Current.TestOutputHelper?.WriteLine("coverage -> cloudy share: " + string.Join(", ", shares));
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The clouds' own history: while the camera turns 0.3 degrees a Frame and a strong wind carries the clouds 40 m a
+    // Frame, the reprojected buffer (one pixel in 16 traced) stays within a small mean error of a full trace of the same
+    // Frame. The rest is the resampling's blur over the 16-Frame cycle: 0.08 on the laptop's GPU, where a wrong wind sign
+    // gave 0.15 and more and a still camera 0.004.
+    [Fact]
+    public void Reprojected_clouds_match_a_full_trace_while_the_camera_turns_and_the_wind_blows()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(AtmosphereTests) + " cloud history", folder, new int2(96, 64));
+        var renderer = host.Game.Rendering;
+        var earth = AtmosphereDesc.Earth;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(new double3(0, earth.GroundRadius, 0)));
+        renderer.Frames = frames;
+        var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
+        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(3), Coverage = 0.5 };
+        renderer.Light = new DirectionalLight(zone, new double3(0.5, 0.8, 0.3), new float3(1), 0.05f);
+        renderer.Wind = new Wind(zone, new double3(1, 0, 0.4), 10, 0);
+        var camera = new Camera { VerticalFieldOfView = 1.2, Position = new UniversePosition(zone, new double3(0, 2, 0)) };
+        renderer.AddView(camera, ViewArea.Full);
+        renderer.ViewPass!.WindSeconds = 0;
+        using var readback = new CloudReadback(renderer);
+        var heading = 0.0;
+        for (var i = 0; i < 40; i++)
+        {
+            heading += 0.3 * Math.PI / 180;
+            camera.Orientation = Rotation.About(double3.UnitY, heading) * Rotation.About(double3.UnitX, 0.6);
+            renderer.ViewPass.WindSeconds += 2;
+            host.Client.RunFrame();
+        }
+
+        var reprojected = readback.Transmittances(host);
+        renderer.AtmospherePass!.CloudsEveryPixel = true;
+        var traced = readback.Transmittances(host);
+        var error = reprojected.Zip(traced, (a, b) => Math.Abs(a - b)).Average();
+        var cloudy = traced.Count(t => t < 0.5) / (double)traced.Length;
+        TestContext.Current.TestOutputHelper?.WriteLine($"mean |T reprojected - T traced| {error:F4}, cloudy share {cloudy:P1}");
+        Assert.InRange(cloudy, 0.1, 0.9);
+        Assert.True(error < 0.11, $"The reprojected clouds differ from a full trace by {error:F3} in transmittance on average.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -784,8 +829,15 @@ public sealed unsafe class AtmosphereTests : IDisposable
         private readonly Renderer _renderer = renderer;
         private readonly Buffer _buffer = new(renderer.Gpu, 1024 * 1024 * 8);
 
-        // Runs one Frame with the copy, then the share of the buffer's pixels whose transmittance is under one half.
+        // Runs one Frame with the copy, then the share of View 0's pixels whose transmittance is under one half.
         public double CloudyShare(TestHost host)
+        {
+            var transmittances = Transmittances(host);
+            return transmittances.Count(t => t < 0.5) / (double)transmittances.Length;
+        }
+
+        // Runs one Frame with the copy, then View 0's transmittances, row by row.
+        public double[] Transmittances(TestHost host)
         {
             var pass = _renderer.Graph.AddPass("cloud readback", RenderPhase.Capture, Record, this).KeepAlive();
             host.Client.RunFrame();
@@ -793,13 +845,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
             var size = _renderer.AtmospherePass!.CloudBufferSize;
-            var cloudy = 0;
-            for (var i = 0; i < size.X * size.Y; i++)
-            {
-                cloudy += _buffer.Half4(i).W < 0.5 ? 1 : 0;
-            }
-
-            return cloudy / (double)(size.X * size.Y);
+            return [.. Enumerable.Range(0, size.X * size.Y).Select(i => _buffer.Half4(i).W)];
         }
 
         public void Dispose() => _buffer.Dispose();

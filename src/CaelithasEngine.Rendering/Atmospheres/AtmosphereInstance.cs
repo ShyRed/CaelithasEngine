@@ -76,7 +76,7 @@ public sealed class AtmosphereInstance
     /// <remarks>
     /// Drawn while <see cref="RenderingSettings.Clouds"/> is not <see cref="CloudQuality.Off"/>: a volumetric layer with
     /// its own history, behind every surface and inside the Aerial Perspective (docs/design/clouds-and-weather-look.md).
-    /// The noise volumes follow the first View's Atmosphere's <see cref="CloudRecipe.Seed"/> and are baked again on the
+    /// The noise volumes follow the <see cref="CloudRecipe.Seed"/> of the first View that draws clouds and are baked again on the
     /// GPU when it changes; any other change shows from the next Frame. A change restarts the clouds' history.
     /// </remarks>
     public CloudRecipe? Clouds

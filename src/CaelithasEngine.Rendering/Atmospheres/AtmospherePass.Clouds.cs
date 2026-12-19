@@ -17,18 +17,19 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // buffer a quarter of the Scene Target's width and height, one pixel of each 4 x 4 block a Frame in Bayer order, and
 // the rest reprojected from the last Frame's buffer: the clouds' own history, never TAA's. "sky" composites it behind
 // the surfaces and over far ones, and "sky objects" and the glare dim by it.
-// - The noise volumes (clouds-noise.slang) are Visual Output from the GPU noise, baked when the first View's Seed
-//   changes; CloudsLookRevision counts their look.
+// - The noise volumes (clouds-noise.slang) are Visual Output from the GPU noise, baked when the Seed of the first View
+//   that draws clouds changes; CloudsLookRevision counts their look.
 // - The images live outside the graph, in GENERAL, as TAA's history: two buffers ping-ponged by Frame, a trace image
-//   and the volumes. Bind sizes the buffers to the Scene Target with the GPU idle. Each Frame's first barrier orders the
-//   last Frame's composite reads before this Frame's writes; its last makes the buffer readable by the composite, the
-//   sky objects and the glare.
+//   and the volumes. Each View has its own tile of the buffers, down the images, so an inset never shares pixels or
+//   history with the View under it. Bind sizes them to the Scene Target with the GPU idle. Each Frame's first barrier
+//   orders the last Frame's composite reads before this Frame's writes; its last makes the buffer readable by the
+//   composite, the sky objects and the glare.
 // - A View's history restarts on its first Frame, a missed Frame, a cut (its camera in another Reference Frame or
 //   moved over JumpMetres), a change of its area, the buffer's size, its body, the body's description or clouds, or
 //   when clouds turn on; that Frame traces every pixel.
-// - The noise is anchored per body at a point of its first View's camera frame, with a tangent basis fixed there, so
-//   the clouds stay put as cameras walk and turn; the wind (Renderer.Wind, twice as fast aloft, on the wind's clock)
-//   moves the anchor's noise.
+// - The noise is anchored per body at a point of its first View's camera frame with a tangent basis fixed there, moved
+//   into another camera's frame once when needed, so the clouds stay put as cameras walk and turn. The wind
+//   (Renderer.Wind, twice as fast aloft, on the wind's clock) drifts the noise by an offset accumulated each Frame.
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
@@ -89,10 +90,11 @@ internal sealed unsafe partial class AtmospherePass
     private int _cloudParity;
     private long _cloudFrame;
     private long _windStarted = -1;
-    private double _lastSeconds;
+    private double _lastSeconds = double.NaN;
     private double _lastExposure;
     private readonly CloudHistory[] _cloudHistory = new CloudHistory[MaxViews];
     private readonly CloudAnchor[] _anchors = new CloudAnchor[MaxBodies];
+    private readonly CloudDrift[] _drift = new CloudDrift[MaxBodies];
     private readonly CloudRecord[] _cloudRecords = new CloudRecord[MaxViews];
     private readonly bool[] _cloudEvery = new bool[MaxViews];
     private int _cloudViews;
@@ -106,7 +108,8 @@ internal sealed unsafe partial class AtmospherePass
     // Frame they are taken on does not matter.
     internal bool CloudsEveryPixel { get; set; }
 
-    // The cloud buffer the clouds pass wrote last, in GENERAL, and its size: for a test's readback.
+    // The cloud buffer the clouds pass wrote last, in GENERAL, and the size of one View's tile, View 0's first: for a
+    // test's readback.
     internal VkImage CloudBuffer => _cloudColour[_cloudParity].Image;
 
     internal int2 CloudBufferSize => _cloudSize;
@@ -201,7 +204,8 @@ internal sealed unsafe partial class AtmospherePass
         _ => VkDescriptorType.CombinedImageSampler,
     };
 
-    // Sizes the cloud buffer to the bound Scene Target, a quarter of each axis rounded up. The GPU is idle.
+    // Sizes the cloud buffer to the bound Scene Target, a quarter of each axis rounded up: one such tile per View, down
+    // the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
     private void BindClouds(GraphImages images)
     {
         var scene = images.Size(_scene);
@@ -216,12 +220,13 @@ internal sealed unsafe partial class AtmospherePass
     private void CreateCloudBuffers(int2 size)
     {
         _cloudSize = size;
-        _trace = CreateImage(CloudFormat, size.X, size.Y);
-        _traceDistance = CreateImage(CloudDistanceFormat, size.X, size.Y);
+        var height = size.Y * MaxViews;
+        _trace = CreateImage(CloudFormat, size.X, height);
+        _traceDistance = CreateImage(CloudDistanceFormat, size.X, height);
         for (var p = 0; p < 2; p++)
         {
-            _cloudColour[p] = CreateImage(CloudFormat, size.X, size.Y);
-            _cloudDistance[p] = CreateImage(CloudDistanceFormat, size.X, size.Y);
+            _cloudColour[p] = CreateImage(CloudFormat, size.X, height);
+            _cloudDistance[p] = CreateImage(CloudDistanceFormat, size.X, height);
         }
 
         _cloudsFresh = true;
@@ -283,7 +288,11 @@ internal sealed unsafe partial class AtmospherePass
     private ulong CloudAddress(int slot) => _cloudRings[slot].Address;
 
     // Forgets every body's noise anchor: bodies were added or removed, so their indices moved.
-    private void ForgetAnchors() => Array.Clear(_anchors);
+    private void ForgetAnchors()
+    {
+        Array.Clear(_anchors);
+        Array.Clear(_drift);
+    }
 
     [HotPath]
     private void RecordCloudsInto(in PassContext pass)
@@ -305,7 +314,7 @@ internal sealed unsafe partial class AtmospherePass
         {
             records[v] = CloudRecordOf(v, scene, seconds, ratio, bayer);
             _cloudRecords[v] = records[v];
-            if (v == 0 && _content.Atmospheres[_bodyOf[0]].Clouds is { } recipe && records[0].Medium.W > 0)
+            if (seed is null && records[v].Medium.W > 0 && _content.Atmospheres[_bodyOf[v]].Clouds is { } recipe)
             {
                 seed = recipe.Seed.Value;
             }
@@ -431,7 +440,8 @@ internal sealed unsafe partial class AtmospherePass
         var atmosphere = _content.Atmospheres[body];
         var start = new int2(offset.X / CloudDivisor, offset.Y / CloudDivisor);
         var end = new int2((offset.X + size.X + CloudDivisor - 1) / CloudDivisor, (offset.Y + size.Y + CloudDivisor - 1) / CloudDivisor);
-        var area = new int4(start.X, start.Y, Math.Min(end.X, _cloudSize.X) - start.X, Math.Min(end.Y, _cloudSize.Y) - start.Y);
+        var tile = v * _cloudSize.Y;
+        var area = new int4(start.X, start.Y + tile, Math.Min(end.X, _cloudSize.X) - start.X, Math.Min(end.Y, _cloudSize.Y) - start.Y);
         ref var last = ref _cloudHistory[v];
         var draws = _content.Clouds != CloudQuality.Off && atmosphere.Clouds is not null;
         var move = camera.Origin - last.Origin;
@@ -453,12 +463,21 @@ internal sealed unsafe partial class AtmospherePass
             velocity = flatLength > 1e-9 ? flat * (wind.Speed * WindAloft / flatLength) : default;
         }
 
-        var advance = velocity * (seconds - _lastSeconds);
+        var step = double.IsNaN(_lastSeconds) ? 0 : seconds - _lastSeconds;
+        var advance = velocity * step;
         var shift = move - advance;
         var anchor = AnchorOf(body, camera, up);
+
+        // The wind's offset of the noise, accumulated once a Frame per body, so a change of wind never jumps the field.
+        ref var drift = ref _drift[body];
+        if (drift.Frame != _cloudFrame)
+        {
+            drift = new CloudDrift(_cloudFrame, Wrap(drift.East + Dot(advance, anchor.East)), Wrap(drift.North + Dot(advance, anchor.North)));
+        }
+
         var fromAnchor = camera.Origin - anchor.Point;
-        var u = Wrap(Dot(fromAnchor, anchor.East) - (Dot(velocity, anchor.East) * seconds));
-        var w = Wrap(Dot(fromAnchor, anchor.North) - (Dot(velocity, anchor.North) * seconds));
+        var u = Wrap(Dot(fromAnchor, anchor.East) - drift.East);
+        var w = Wrap(Dot(fromAnchor, anchor.North) - drift.North);
         var recipe = atmosphere.Clouds ?? CloudRecipe.FairWeather;
         var moonCasts = _moonCasts;
         var lightDirection = moonCasts ? Local(lights.Caster, lights) : new double3(Math.Sqrt(Math.Max(0, 1 - (_views[v].Sun.X * _views[v].Sun.X))), 0, _views[v].Sun.X);
@@ -478,6 +497,7 @@ internal sealed unsafe partial class AtmospherePass
             LightColour = new float4(lights.CasterColor * MathF.PI, 0),
             Area = area,
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
+            Tile = new int4(0, tile, 0, 0),
         };
         last = new CloudHistory(
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
@@ -499,13 +519,22 @@ internal sealed unsafe partial class AtmospherePass
             anchor = new CloudAnchor(camera.Frame, camera.Origin, east, Cross(up, east));
         }
 
-        if (anchor.Frame == camera.Frame)
+        if (anchor.Frame != camera.Frame)
         {
-            return anchor;
+            // Moved into the camera's frame once, so the noise stays continuous; anew where the old frame is gone.
+            if (_content.Frames is { } frames && frames.Contains(anchor.Frame) && frames.Contains(camera.Frame))
+            {
+                var transform = _content.ToCamera(anchor.Frame, camera.Frame);
+                anchor = new CloudAnchor(camera.Frame, transform.Apply(anchor.Point), transform.ApplyDirection(anchor.East), transform.ApplyDirection(anchor.North));
+            }
+            else
+            {
+                anchor = default;
+                return AnchorOf(body, camera, up);
+            }
         }
 
-        var transform = _content.ToCamera(anchor.Frame, camera.Frame);
-        return new CloudAnchor(camera.Frame, transform.Apply(anchor.Point), transform.ApplyDirection(anchor.East), transform.ApplyDirection(anchor.North));
+        return anchor;
     }
 
     // The wind's clock in seconds: the held one, else the app's since the clouds first drew.
@@ -554,8 +583,8 @@ internal sealed unsafe partial class AtmospherePass
             barriers[i] = new VkImageMemoryBarrier2
             {
                 SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-                DstStageMask = VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.VertexShaderBit,
-                DstAccessMask = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit,
+                DstStageMask = VkPipelineStageFlags2.ClearBit,
+                DstAccessMask = VkAccessFlags2.TransferWriteBit,
                 OldLayout = VkImageLayout.Undefined,
                 NewLayout = VkImageLayout.General,
                 SrcQueueFamilyIndex = -1,
@@ -565,10 +594,30 @@ internal sealed unsafe partial class AtmospherePass
             };
         }
 
-        // No clear: a fresh buffer comes with a restarted history, which traces every pixel of each View before the
-        // composite reads it, and the composite reads nothing outside the Views.
         var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 9, ImageMemoryBarriers = barriers };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+
+        // A restarted history traces every pixel of each View before the composite reads it, but filters reach a texel
+        // past a View's edge: clear sky everywhere, so no undefined value, NaN included, is ever read.
+        var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 };
+        var clear = default(VkClearColorValue);
+        clear.Float32[3] = 1;
+        var none = default(VkClearColorValue);
+        for (var i = 3; i < 9; i++)
+        {
+            var value = i is 3 or 5 or 6 ? clear : none;
+            _device.PInvoke.vkCmdClearColorImage.Invoke(commands, images[i], VkImageLayout.General, &value, 1, &range);
+        }
+
+        var cleared = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ClearBit,
+            SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.VertexShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit,
+        };
+        var after = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &cleared };
+        _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &after);
     }
 
     [HotPath]
@@ -655,6 +704,9 @@ internal sealed unsafe partial class AtmospherePass
     // A body's noise anchor: a point in a camera frame and the tangent axes there the noise's u and v run along.
     private readonly record struct CloudAnchor(Universe.FrameId Frame, double3 Point, double3 East, double3 North);
 
+    // A body's noise offset by the wind along its anchor's axes, wrapped, and the Frame it was last advanced in.
+    private readonly record struct CloudDrift(long Frame, double East, double North);
+
     // clouds.slang's CloudView, byte for byte.
     [StructLayout(LayoutKind.Sequential)]
     private struct CloudRecord
@@ -672,5 +724,6 @@ internal sealed unsafe partial class AtmospherePass
         public float4 LightColour;
         public int4 Area;
         public int4 Scene;
+        public int4 Tile;
     }
 }

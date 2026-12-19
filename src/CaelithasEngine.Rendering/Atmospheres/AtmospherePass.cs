@@ -1049,7 +1049,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             ArrayLayers = 1,
             Samples = VkSampleCountFlags._1Bit,
             Tiling = VkImageTiling.Optimal,
-            Usage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferSrcBit,
+            Usage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit,
             SharingMode = VkSharingMode.Exclusive,
             InitialLayout = VkImageLayout.Undefined,
         };

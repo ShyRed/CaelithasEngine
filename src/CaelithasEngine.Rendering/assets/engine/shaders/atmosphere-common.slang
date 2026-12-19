@@ -91,8 +91,9 @@ struct CloudView
     float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: 1 to draw clouds
     float4 light;           // xyz: unit direction to the light that casts the shadows (the sun or the moon), local axes; w: 1 for the moon
     float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table)
-    int4 area;              // the View's area of the cloud buffer: offset xy, size zw, in buffer pixels
+    int4 area;              // the View's area of the cloud buffer, inside its tile: offset xy, size zw, in buffer pixels
     int4 scene;             // the View's area of the Scene Target the buffer follows: offset xy, size zw, in pixels
+    int4 tile;              // xy: where the View's tile starts in the cloud images (each View has its own, down them)
 };
 
 [[vk::push_constant]] cbuffer Push
@@ -141,7 +142,7 @@ float4 cloudsAt(float2 pixel, out float distance)
     uint height;
     cloudsTable.GetDimensions(width, height);
     // Buffer pixel q covers Scene Target pixels 4q to 4q + 3; its centre is at 4q + 2. Clamped into the View's area.
-    float2 at = clamp(pixel * c.move.w, float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
+    float2 at = clamp((pixel * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     float2 uv = at / float2(width, height);
     distance = cloudsDistance.SampleLevel(uv, 0);
     return cloudsTable.SampleLevel(uv, 0);
