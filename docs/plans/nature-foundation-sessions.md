@@ -56,12 +56,12 @@ The maintainer is the best check of the look: sparse grass, floating rocks, root
 
 **Camera stops.** All sheets use the same four stops of the sample's walk, Photoreal, at the walk's sun angle, High:
 
-| Stop | Where |
-| --- | --- |
-| Meadow | Slice 23's start still: open ground with the forest edge ahead |
-| Edge | Slice 23's forest-edge still |
-| Interior | 30 m into the forest, looking along the slope |
-| Close | 1 m from a Level 0 Leaf Cluster and a trunk, at eye height |
+| Stop | Where | Pose from the start |
+| --- | --- | --- |
+| Meadow | Slice 23's start still: open ground | The start's heading, towards the moonrise |
+| Edge | Slice 23's forest-edge still | Facing 255° |
+| Interior | Inside the forest, looking along the slope | Facing 255°, 100 m on |
+| Close | Close to Leaf Clusters and trunks, at eye height | Facing 255°, 120 m on |
 
 A run reaches a stop with `--stop meadow`, `edge`, `interior` or `close` and then `--settle` (`CameraStop`, N4b): the stop's place and sunrise+150m at once, with no warp or walk. Sheets and measurements name the stop, not hand-rolled arguments.
 
