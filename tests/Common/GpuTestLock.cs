@@ -7,16 +7,25 @@ namespace CaelithasEngine.Tests.Common;
 
 /// <summary>
 /// Lets one test process at a time on this machine use the GPU: before its first test with the <c>Gpu</c> trait, a test
-/// process takes a machine-wide lock and holds it until it exits. Headless tests never wait for it.
+/// process takes a machine-wide lock and holds it until it exits. Tests outside the serial collection never wait for
+/// it.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A whole-solution <c>dotnet test</c> runs test projects at once, and two worktrees may run theirs at the same time;
 /// GPU tests sharing a GPU failed validation and goldens (docs/design/testing-and-ci.md, "Keeping it fast"). The lock
-/// is a named mutex, owned by a thread of its own because a mutex belongs to the thread that took it. A process that
-/// dies holding it abandons it, and the next one takes it over.
+/// is a named mutex, owned by a thread of its own because a mutex belongs to the thread that took it. On exit the
+/// process releases it; a process that dies holding it abandons it, and the next one takes it over.
+/// </para>
 /// <para>
 /// xUnit runs constructors, field initialisers and class, collection and assembly fixtures before this attribute, so a
 /// <c>Gpu</c> test starts its GPU device and window inside the test method, never in one of those.
+/// </para>
+/// <para>
+/// Limits: a test waiting for the lock counts as hung to <c>--hangdump-timeout</c>, so give a waiting run a longer one
+/// or none. On Linux the mutex lives under the temporary folder (<c>$TMPDIR</c>), so processes with a different
+/// <c>TMPDIR</c>, a private <c>/tmp</c> or another container do not share it. It is per user: on Windows, a lock held
+/// by another account's tests fails the <c>Gpu</c> tests with the reason instead of waiting.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly)]
@@ -26,14 +35,17 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
     private const string Name = "CaelithasEngine.GpuTests";
 
     // One wait covers every holder ahead of this process, up to every GPU test project of another run, so a wait this
-    // long means a stuck holder. It is one deadline for the process: after it, the remaining Gpu tests fail at once.
+    // long means a stuck holder. After it, this process's Gpu tests fail at once and it stops queueing for the lock.
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(60);
 
-    private static readonly ManualResetEventSlim Held = new();
+    // How long exit waits for the release, so the next process normally takes the lock released, not abandoned.
+    private static readonly TimeSpan ReleaseOnExit = TimeSpan.FromSeconds(5);
+
+    private static readonly ManualResetEventSlim Settled = new();
     private static readonly ManualResetEventSlim Exiting = new();
+    private static readonly ManualResetEventSlim Released = new();
     private static readonly Lock Gate = new();
     private static Thread? holder;
-    private static DateTimeOffset deadline;
     private static Exception? failure;
 
     public override void Before(MethodInfo methodUnderTest, IXunitTest test)
@@ -47,36 +59,42 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
         {
             if (holder is null)
             {
-                deadline = TimeProvider.System.GetUtcNow() + Patience;
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => Exiting.Set();
+                AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                {
+                    Exiting.Set();
+                    Released.Wait(ReleaseOnExit);
+                };
                 holder = new Thread(Hold) { IsBackground = true, Name = "GPU test lock" };
                 holder.Start();
             }
         }
 
-        var left = deadline - TimeProvider.System.GetUtcNow();
-        if (!Held.Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero, TestContext.Current.CancellationToken))
-        {
-            throw new TimeoutException(
-                $"Another test process held the GPU test lock for {Patience.TotalMinutes} minutes. Close other " +
-                "dotnet test runs that use the GPU, or end the stuck test process.");
-        }
-
+        Settled.Wait(TestContext.Current.CancellationToken);
         if (failure is not null)
         {
-            throw new InvalidOperationException($"The GPU test lock '{Name}' could not be taken.", failure);
+            throw new InvalidOperationException($"This process does not hold the GPU test lock '{Name}'.", failure);
         }
     }
 
+    // Takes the lock, or records why not, then settles; holds it until the process exits.
     private static void Hold()
     {
         Mutex mutex;
         try
         {
-            mutex = new Mutex(false, Name, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out _);
+            var options = new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false };
+            mutex = new Mutex(false, Name, options, out _);
             try
             {
-                mutex.WaitOne();
+                if (!mutex.WaitOne(Patience))
+                {
+                    mutex.Dispose();
+                    failure = new TimeoutException(
+                        $"Another test process held the GPU test lock for {Patience.TotalMinutes} minutes. Close " +
+                        "other dotnet test runs that use the GPU, or end the stuck test process.");
+                    Settled.Set();
+                    return;
+                }
             }
             catch (AbandonedMutexException)
             {
@@ -88,15 +106,16 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
 #pragma warning restore CA1031
         {
             failure = e;
-            Held.Set();
+            Settled.Set();
             return;
         }
 
         using (mutex)
         {
-            Held.Set();
+            Settled.Set();
             Exiting.Wait();
             mutex.ReleaseMutex();
+            Released.Set();
         }
     }
 }
