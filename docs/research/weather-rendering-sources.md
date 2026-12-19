@@ -21,6 +21,15 @@ Companion to [weather-rendering.md](weather-rendering.md). It holds the per-sour
 
 Not found: first-party technical talks for Microsoft Flight Simulator, Star Citizen or Elite clouds; any precomputed Bruneton-style cloud method.
 
+## Cloud lighting and ray placement
+
+| Source | What it gives | Tag |
+| --- | --- | --- |
+| [Jendersie and d'Eon 2023](https://research.nvidia.com/labs/rtr/approximate-mie/), [DOI](https://doi.org/10.1145/3587421.3595409) | A Henyey–Greenstein plus Draine blend matches 95 % of the Mie phase function over a wide range of droplet sizes (range not stated) | [V] |
+| [Kallweit et al. 2017, Deep Scattering](https://arxiv.org/abs/1709.05418) | A network fed a hierarchical density descriptor predicts multiply scattered radiance per shading point, trained on path-traced clouds; interactive, not real time | [V] abstract |
+| [Wolkenliebe](https://github.com/Lokimorty/Wolkenliebe) (2026 game mod) | Small networks trained on path-traced lighting, exported as GLSL constants. Inputs: mostly optical depths in several directions from a 3D shadow volume. One network per layer kind (low water, upper decks) and for smoke and exhaust, which share that volume. Draine lobe for 20 µm drops, a fitted second-order lobe; reversible highlight roll-off around history. Claims unverified. Ideas only: most files are that game's shaders | [V] code read |
+| [Bauer 2019, RDR2](https://advances.realtimerendering.com/s2019/index.htm) | Abstract: voxelised ray marching for the view, reflections and sky probes. Depth-aware ray placement per block seen only in Wolkenliebe's `PlaceRays.comp`, which cites the talk | [V] abstract, [S] placement |
+
 ## Cloud layers by body
 
 | Body | Clouds | Altitude | Source | Tag |

@@ -20,6 +20,7 @@ What this note is for: how to draw clouds from the ground to orbit, precipitatio
 - **The weather map is the shared input.** A cube-sphere texture (coverage, precipitation, type, plus wind) is what near, high and orbital bands all read. Schneider's three channels are a proven minimum.
 - **Orbit uses the same density function at a coarser step.** Unreal and Skybolt march the same shell; switching to an unrelated 2D look pops.
 - **Cloud shadows** come from a Beer shadow map of the same shell.
+- **Lighting:** the Henyey–Greenstein plus Draine phase blend now; a network trained on our own path tracer (Deep Scattering, Wolkenliebe) later.
 
 ## 2. Cloud layers by body
 
@@ -112,7 +113,7 @@ What this note is for: how to draw clouds from the ground to orbit, precipitatio
 | Lightning | flash light | plus bolt strip | plus cloud flash |
 | Fog and dust | extinction in the froxels | same | plus a thin height fog |
 
-Ultra may add a half-res trace, a second volumetric layer and lens drops. These costs are not extra: they come out of each preset's existing share. At High the World share is 11.5 ms on the laptop and 2.3 ms on the RTX 5090, clouds included. Proposal to test in N10a: clouds and their shadows at most 1.0 ms on the laptop at High, all other weather at most 0.7 ms, and the whole of Low's weather at most 0.5 ms on the iGPU. Evidence: Frostbite's 0.835 ms at 720p on Xbox One, and Horizon's 2 ms on PS4.
+Ultra may add a half-res trace, a second volumetric layer and lens drops. These costs come out of each preset's existing share. At High the World share is 11.5 ms on the laptop and 2.3 ms on the RTX 5090, clouds included. Proposal to test in N10a: clouds and their shadows at most 1.0 ms on the laptop at High, all other weather at most 0.7 ms, and the whole of Low's weather at most 0.5 ms on the iGPU (evidence in section 1).
 
 ## 11. Open questions for the maintainer
 
