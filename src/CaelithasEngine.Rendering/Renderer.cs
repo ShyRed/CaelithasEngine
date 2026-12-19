@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Meshes;
@@ -148,12 +149,14 @@ public sealed unsafe partial class Renderer : IDisposable
     private RenderPlan _plan = null!;
     private int _preparedVersion = -1;
     private int _preparedGeneration;
+    private readonly GenerationPool _generation;
     private int2 _preparedRenderSize;
     private bool _disposed;
 
-    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger, TimeProvider time)
+    internal Renderer(IPlatform platform, AssetLibrary assets, RenderingOptions options, SettingsSection<RenderingSettings> section, ILogger logger, TimeProvider time, GenerationPool generation)
     {
         _logger = logger;
+        _generation = generation;
         _content.Time = time;
         _viewList = _content.Views.AsReadOnly();
         _atmosphereList = _content.Atmospheres.AsReadOnly();
@@ -814,7 +817,8 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Adds a terrain: <paramref name="surface"/> around <paramref name="centre"/>, drawn in every View.</summary>
     /// <remarks>
     /// Each terrain owns a Tile Pool of <see cref="TerrainOptions.PoolSlots"/> Surface Chunks on the GPU (105 MiB at the
-    /// default 1,024) and Generation threads that build them. Every View selects its Nodes by screen-space error each
+    /// default 1,024), whose Surface Chunks build on the host's Generation pool (<c>game.Generation</c>) ahead of every
+    /// other kind of content. Every View selects its Nodes by screen-space error each
     /// Frame and draws them after its meshes, from the coarsest Nodes at first to full detail over a few Frames.
     /// </remarks>
     /// <param name="surface">The Surface, such as <see cref="Procedural.Terrain.TerrainSurface"/>.</param>
@@ -842,7 +846,7 @@ public sealed unsafe partial class Renderer : IDisposable
         TerrainStreamer streamer;
         try
         {
-            streamer = new TerrainStreamer(surface, options, pool, logger: _logger);
+            streamer = new TerrainStreamer(surface, options, pool, _generation, logger: _logger);
         }
         catch
         {
@@ -855,7 +859,7 @@ public sealed unsafe partial class Renderer : IDisposable
         return instance;
     }
 
-    /// <summary>Stops drawing <paramref name="terrain"/>, stops its Generation threads and frees its Tile Pool; the GPU goes idle first.</summary>
+    /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first.</summary>
     /// <returns>Whether it was drawn.</returns>
     public bool RemoveTerrain(TerrainInstance terrain)
     {

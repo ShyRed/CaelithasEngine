@@ -128,7 +128,7 @@ public sealed class TerrainRenderingTests : IDisposable
             new TerrainRecipe { Seed = new Seed(15), Radius = 6_371_000, ContinentOctaves = 3, DetailOctaves = 4, DetailHeight = 2 },
             new GenContext(new GenScratch(0)));
         var terrain = renderer.AddTerrain(
-            surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+            surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = 1.3 };
         renderer.Light = new DirectionalLight(default, walker.Direction, new float3(1), 0.15f);
         renderer.AddView(walker.Camera);
@@ -222,7 +222,7 @@ public sealed class TerrainRenderingTests : IDisposable
         renderer.Hdr = HdrMode.Sdr;
         renderer.PostEffects = PostEffects.None;
         var surface = Hills();
-        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048 });
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { Pitch = -0.15 };
         renderer.Light = new DirectionalLight(default, (walker.Direction * 0.8) - (walker.Heading * 0.6), new float3(1.3f), 0.15f);
         var view = renderer.AddView(walker.Camera);
@@ -403,7 +403,7 @@ public sealed class TerrainRenderingTests : IDisposable
             renderer.Light = Sun;
             var surface = Surface();
             var terrain = renderer.AddTerrain(
-                surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048, Threads = 4, Priority = ThreadPriority.Normal });
+                surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 1, PoolSlots = 2048 });
             var walker = new GroundCamera(surface, terrain.Centre, Place, North);
             renderer.AddView(walker.Camera);
             game.ScriptedRun.AddStep("--fly", frames => new FlyStep(walker, int.Parse(frames, System.Globalization.CultureInfo.InvariantCulture)), example: "90");

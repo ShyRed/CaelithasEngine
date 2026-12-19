@@ -64,7 +64,7 @@ public sealed class GpuScatterTests : IDisposable
         var side = 1 << scatter.Level;
         var direction = CubeSphere.Direction(1, (side - 0.25) / side, (node.Y + 0.5) / side);
         var ahead = CubeSphere.Direction(1, 1, (node.Y + 0.9) / side);
-        var terrain = renderer.AddTerrain(Ground, centre, new TerrainOptions { PixelError = 2, Threads = 4, Priority = ThreadPriority.Normal });
+        var terrain = renderer.AddTerrain(Ground, centre, new TerrainOptions { PixelError = 2 });
         var walker = new GroundCamera(Ground, centre, direction, ahead - direction) { Pitch = -0.3 };
         walker.Camera.VerticalFieldOfView = 1.0;
         renderer.AddView(walker.Camera);

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -19,10 +20,12 @@ public sealed record SurfaceChunkOptions
     /// <summary>Surface Chunks in flight at once, from request to integration: one buffer each.</summary>
     public int Chunks { get; init; } = 64;
 
-    /// <summary>Generation threads, each building one Surface Chunk at a time.</summary>
+    /// <summary>Generation threads, each building one Surface Chunk at a time, when the scheduler makes its own
+    /// <see cref="GenerationPool"/>; unused on a shared one.</summary>
     public int Threads { get; init; } = 2;
 
-    /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
+    /// <summary>The threads' priority when the scheduler makes its own pool: below normal in a game, so they never starve
+    /// the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 
     /// <summary>Owner-thread time one <see cref="SurfaceChunkScheduler.Integrate"/> may spend per Frame; above zero.
@@ -34,14 +37,16 @@ public sealed record SurfaceChunkOptions
 }
 
 /// <summary>
-/// The Generation scheduler for one Surface's Chunks: builds requested Nodes on below-normal threads, nearest first,
-/// and hands them to the owner thread within a per-Frame budget. A cancelled Node is never integrated.
+/// The Generation front end for one Surface's Chunks: builds requested Nodes on a <see cref="GenerationPool"/>'s
+/// threads, nearest first and ahead of every other band, and hands them to the owner thread within a per-Frame budget.
+/// A cancelled Node is never integrated.
 /// </summary>
 /// <remarks>
 /// <para>
-/// It runs on its own <see cref="StreamingScheduler"/>, slice 7's priority queue, with a request's priority the
-/// negated distance: the nearest Node runs first, and a request made again with a new distance moves until a thread
-/// picks it. Building is the request's decode stage; a Surface's <see cref="ISurface.Build"/> is pure, so a worker
+/// It runs on one lane of a <see cref="GenerationPool"/> in <see cref="GenerationBand.Ground"/>, so a Surface Chunk runs
+/// before any Placement or Assets request, with a request's priority the negated distance: the nearest Node runs first,
+/// and a request made again with a new distance moves until a thread picks it. A game passes the host's pool,
+/// <c>game.Generation</c>; without one the scheduler makes its own with <see cref="SurfaceChunkOptions.Threads"/>. Building is the request's decode stage; a Surface's <see cref="ISurface.Build"/> is pure, so a worker
 /// gets only the Node and a buffer and returns the filled buffer through the scheduler's finished queue.
 /// </para>
 /// <para>
@@ -70,7 +75,8 @@ public sealed record SurfaceChunkOptions
 public sealed partial class SurfaceChunkScheduler : IDisposable
 {
     private readonly ISurface _surface;
-    private readonly StreamingScheduler _streaming;
+    private readonly GenerationPool? _ownPool;
+    private readonly GenerationLane _streaming;
     private readonly TimeProvider _time;
     private readonly long _budgetTicks;
     private readonly int _maxIntegrations;
@@ -83,14 +89,16 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
     private int _endingCount;
     private bool _disposed;
 
-    /// <summary>Starts the Generation threads for <paramref name="surface"/>.</summary>
+    /// <summary>Takes a lane of <paramref name="pool"/> for <paramref name="surface"/>, or makes a pool of its own.</summary>
     /// <param name="surface">The Surface whose Chunks to build.</param>
-    /// <param name="options">Buffers, threads and the integration budget; the defaults when null.</param>
+    /// <param name="options">Buffers, threads of its own pool and the integration budget; the defaults when null.</param>
     /// <param name="time">Measures the integration budget; the system clock when null.</param>
     /// <param name="logger">Hears of builds that throw; nobody when null.</param>
+    /// <param name="pool">The pool to build on, such as <c>game.Generation</c>; a pool of its own, disposed with it, when
+    /// null.</param>
     /// <exception cref="ArgumentOutOfRangeException">No buffers, no threads, no integrations, or a budget of zero or
     /// less.</exception>
-    public SurfaceChunkScheduler(ISurface surface, SurfaceChunkOptions? options = null, TimeProvider? time = null, ILogger? logger = null)
+    public SurfaceChunkScheduler(ISurface surface, SurfaceChunkOptions? options = null, TimeProvider? time = null, ILogger? logger = null, GenerationPool? pool = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         options ??= new SurfaceChunkOptions();
@@ -110,7 +118,13 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
             _free[_freeCount++] = new Build(surface);
         }
 
-        _streaming = new StreamingScheduler(new StreamingOptions { Threads = options.Threads, Priority = options.Priority });
+        if (pool is null)
+        {
+            _ownPool = new GenerationPool(new GenerationPoolOptions { Threads = options.Threads, Priority = options.Priority });
+            pool = _ownPool;
+        }
+
+        _streaming = pool.AddLane(GenerationBand.Ground);
     }
 
     /// <summary>The Surface whose Chunks this scheduler builds.</summary>
@@ -119,8 +133,8 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
     /// <summary>Nodes requested and not yet integrated or cancelled.</summary>
     public int Requested => _requested.Count;
 
-    /// <summary>What the Generation threads hold now: queued, building, and built but not yet integrated.</summary>
-    public StreamingStats Stats => _streaming.Stats;
+    /// <summary>What the pool holds now, over all its lanes: queued, building, and built but not yet integrated.</summary>
+    public StreamingStats Stats => _streaming.Pool.Stats;
 
     /// <summary>Whether a Node is requested and not yet integrated or cancelled.</summary>
     public bool IsRequested(NodeId node) => _requested.ContainsKey(node);
@@ -159,7 +173,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
 
         var build = _free[--_freeCount];
         build.Start(node);
-        build.Request = _streaming.Enqueue(build, priority, bytes: 0);
+        build.Request = _streaming.Enqueue(build, priority);
         _requested.Add(node, build);
         return true;
     }
@@ -223,7 +237,8 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         return integrated;
     }
 
-    /// <summary>Cancels every request, then stops the Generation threads once their builds end.</summary>
+    /// <summary>Cancels every request, then, on a pool of its own, stops the threads once their builds end. On a shared
+    /// pool a build already going ends on its own and gives its buffer back to nobody.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -238,7 +253,7 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
         }
 
         _requested.Clear();
-        _streaming.Dispose();
+        _ownPool?.Dispose();
     }
 
     private bool TryTake(out StreamingRequest request, [NotNullWhen(true)] out Build? build)
