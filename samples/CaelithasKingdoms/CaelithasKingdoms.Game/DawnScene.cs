@@ -70,6 +70,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private DawnWorld? _world;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
+    private Wind _wind;
     private double? _windSpeed;
     private ReferenceFrames? _frames;
     private FrameId _body;
@@ -370,7 +371,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
-    // Turns the player to face an azimuth in degrees, clockwise from north.
     /// <summary>
     /// The morning's wind speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/>: 0 for still air, null for the
     /// recipe's. Applies at once while the morning runs, else when it starts.
@@ -398,8 +398,14 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             : Wind.Still;
     }
 
-    private void ApplyWind() => _game.Rendering.Wind = MorningWind(_world!.Recipe, _world.Point, _body, _windSpeed);
+    // The renderer's wind follows in UpdateSky, still under the player's reduced motion.
+    private void ApplyWind()
+    {
+        _wind = MorningWind(_world!.Recipe, _world.Point, _body, _windSpeed);
+        _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+    }
 
+    // Turns the player to face an azimuth in degrees, clockwise from north.
     public void Face(double azimuth)
     {
         var walker = _walker!;
@@ -542,6 +548,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
         objects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
+
+        // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
+        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
         if (!_starsSet && _starQuery is { IsDone: true } query)
         {
             if (query.Failure is { } failure)

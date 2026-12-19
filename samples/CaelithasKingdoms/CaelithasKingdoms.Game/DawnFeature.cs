@@ -218,7 +218,7 @@ internal sealed partial class DawnFeature : Feature
     internal static double WindSpeed(string value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) && speed is >= 0 and <= 100
             ? speed
-            : throw new ArgumentException($"--wind needs a speed in m/s from 0 (still air) to 100, such as --wind 7, not '{value}'.", nameof(value));
+            : throw new ArgumentException($"--wind needs a speed in m/s from 0 (still air) to 100 (nothing sways further past 30), such as --wind 7, not '{value}'.", nameof(value));
 
     private sealed class WindStep(DawnScene scene, double speed) : IScriptedStep
     {

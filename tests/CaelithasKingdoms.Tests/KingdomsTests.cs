@@ -149,33 +149,45 @@ public sealed class KingdomsTests
         Assert.False(written.RootElement.TryGetProperty("gpuSensors"u8, out _));
     }
 
-    // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the
-    // Star System's checks all holding; the Rise Search's place on open land above the shore's 40 m, where that moon
-    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before.
-    // The morning blows a breeze along the ground until weather exists (ADR 0030); --wind replaces its speed, 0 is still
-    // air, and a speed it can't take fails when the command line is read.
+    // The morning blows a breeze along the ground until weather exists (ADR 0030): towards the recipe's azimuth at the
+    // start point, fixed to the body, with its gusts; --wind replaces its speed and 0 is still air.
     [Theory]
     [InlineData(null, 7.0)]
     [InlineData("0", 0.0)]
     [InlineData("12.5", 12.5)]
-    [InlineData("-1", -1.0)]
-    [InlineData("calm", -1.0)]
     public void The_morning_has_a_breeze_that_wind_replaces_or_stills(string? argument, double speed)
     {
-        if (speed < 0)
+        var point = new double3(4_000_000, 3_000_000, 2_000_000);
+        var frames = new CaelithasEngine.Universe.ReferenceFrames();
+        var body = frames.Add(CaelithasEngine.Universe.FrameKind.Galaxy, frames.Root, CaelithasEngine.Universe.FramePlacement.InSector(default, default));
+
+        var wind = DawnScene.MorningWind(DawnRecipe.Sample, point, body, argument is null ? null : DawnFeature.WindSpeed(argument));
+
+        if (speed == 0)
         {
-            Assert.StartsWith("--wind needs a speed in m/s", Assert.Throws<ArgumentException>(() => DawnFeature.WindSpeed(argument!)).Message, StringComparison.Ordinal);
+            Assert.Equal(CaelithasEngine.Rendering.Views.Wind.Still, wind);
             return;
         }
 
-        var point = new double3(4_000_000, 3_000_000, 2_000_000);
-        var wind = DawnScene.MorningWind(DawnRecipe.Sample, point, default, argument is null ? null : DawnFeature.WindSpeed(argument));
-
-        Assert.Equal(speed, wind.Speed, 3);
-        Assert.Equal(speed == 0, wind == CaelithasEngine.Rendering.Views.Wind.Still);
-        Assert.True(speed == 0 || Math.Abs(double3.Dot(wind.Direction, point / point.Length())) < 1e-9, "The wind blows along the ground.");
+        var up = point / point.Length();
+        var east = new double3(-up.Y, up.X, 0) / new double3(-up.Y, up.X, 0).Length();
+        var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
+        var d = wind.Direction / wind.Direction.Length();
+        var towards = 75 * Math.PI / 180;
+        Assert.Equal((speed, 0.35, body), (Math.Round(wind.Speed, 3), Math.Round(wind.Gusts, 3), wind.Frame));
+        Assert.Equal((Math.Round(Math.Sin(towards), 9), Math.Round(Math.Cos(towards), 9), 0.0), (Math.Round(double3.Dot(d, east), 9), Math.Round(double3.Dot(d, north), 9), Math.Round(double3.Dot(d, up), 9)));
     }
 
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("calm")]
+    [InlineData("NaN")]
+    public void A_wind_speed_it_cannot_take_fails_when_read(string value) =>
+        Assert.StartsWith("--wind needs a speed in m/s", Assert.Throws<ArgumentException>(() => DawnFeature.WindSpeed(value)).Message, StringComparison.Ordinal);
+
+    // The sample's Recipe (ADR 0023): a moon pinned at 5 degrees with our moon's 27.3-day month over a 24-hour day, the
+    // Star System's checks all holding; the Rise Search's place on open land above the shore's 40 m, where that moon
+    // rises in the east as a waning crescent at least 3 hours before the sun, and the morning starts 30 minutes before.
     [Fact]
     public void The_sample_morning_puts_a_five_degree_crescent_moon_in_the_east_three_hours_before_sunrise_over_land()
     {
