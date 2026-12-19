@@ -283,6 +283,31 @@ public sealed class InstanceCullTests
     // since it arrived, from almost none to all over a quarter of a second, and draws whole from then on. The mesh it
     // replaced keeps the other side of the same dither (the Detail Level fade's test above), and shadow cascades, which
     // never fade, swap to the new one halfway.
+    // A cached cascade's cull (cull.slang's castCached, InstanceCull.CastCached): only a sphere over one of the
+    // cascade's dirty rects and inside its depth casts, and it casts its ready Impostor where the cascade asks for them,
+    // else its mesh's Caster Level, one command, else its last level's commands. Two rects, (0, 0)–(10, 4) and
+    // (20, -6)–(24, 6) metres; depth 300 m away from the sun and 2,050 m towards it; a mesh of 4 levels of 2 Submeshes.
+    [Theory]
+    [InlineData(5f, 2f, 0f, 1f, false, true, false, 8, 1)]         // inside the first rect: its Caster Level
+    [InlineData(5f, 2f, 0f, 1f, false, false, false, 6, 2)]        // no Caster Level: the last level's two Submeshes
+    [InlineData(5f, 2f, 0f, 1f, true, true, true, 8, 1)]           // a ready Impostor where the cascade asks
+    [InlineData(5f, 2f, 0f, 1f, true, true, false, 9, 1)]          // the Caster Level where the cascade does not
+    [InlineData(-0.9f, 2f, 0f, 1f, false, true, false, 8, 1)]      // straddles the first rect's left edge
+    [InlineData(-1.1f, 2f, 0f, 1f, false, true, false, -1, 0)]     // just past it
+    [InlineData(15f, 0f, 0f, 1f, false, true, false, -1, 0)]       // between the rects
+    [InlineData(22f, 6.5f, 0f, 1f, false, true, false, 8, 1)]      // over the second rect's top edge
+    [InlineData(22f, 0f, -301.5f, 1f, false, true, false, -1, 0)]  // past the depth away from the sun
+    [InlineData(22f, 0f, -300.5f, 1f, false, true, false, 8, 1)]   // inside it
+    [InlineData(22f, 0f, 2051.5f, 1f, false, true, false, -1, 0)]  // past it towards the sun
+    public void A_cached_cascade_casts_only_over_its_dirty_rects_and_picks_its_Impostor_caster_Level_or_last_level(
+        float x, float y, float z, float radius, bool impostor, bool caster, bool impostors, int first, int count)
+    {
+        var mesh = new MeshRow { Levels = 4, Submeshes = 2, Impostor = impostor ? 0x10C0Cu : 0, Caster = caster ? (uint)(impostor ? 10 : 9) : 0 };
+        ReadOnlySpan<float4> rects = [new float4(0, 0, 10, 4), new float4(20, -6, 24, 6)];
+        var cast = InstanceCull.CastCached(new float3(x, y, z), radius, rects, new float4(1000, 300, 2050, 0), mesh, impostors);
+        Assert.Equal((first, count), cast);
+    }
+
     [Fact]
     public void An_arrival_fades_in_by_its_time_over_a_quarter_of_a_second_and_its_shadow_swaps_halfway()
     {

@@ -90,7 +90,7 @@ Pcm step = new SoundRecipe(SoundKind.Footstep, Seed: 3, Material: "gravel").Rend
 - Cross-platform float drift: `DetMath`, no FMA, golden runs on Windows and Linux CI for Gameplay Output; a perceptual bound for Visual Output.
 - Uninitialised `stackalloc` data: clear or write before read; a test builds twice under different stack states.
 - Impostor lighting: store normals and relight in the renderer; shadow casters use Level 3.
-- Level 3 casts every tree's and rock's shadow ([sun-shadows.md](sun-shadows.md#casters)), so it must keep the canopy's mass, not its holes: a Generator closes leaf cards into solid hulls there, or the forest's shadows go thin.
+- Level 3 casts in the nearest shadow cascade, cut out, and a mesh's **Caster Level** (`MeshBundle.Caster`, optional) in the cached ones: opaque and still, in Level 3's budget and inside the levels' box, so a cascade casts it with no alpha test and no wind ([sun-shadows.md](sun-shadows.md#casters)). A Generator keeps the canopy's mass there, not its holes: the tree's shrinks Level 3's cards, made solid, until they cover Level 0's silhouette. It is Visual Output, made with the levels (the same Ladder and rung), so a Stand-in casts its own and it never holds back Readiness; a mesh without one casts its last level.
 
 ## Debug Views and tests
 

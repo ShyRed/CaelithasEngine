@@ -863,6 +863,102 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the
+    // cube's old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
+    // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here.
+    [Fact]
+    public void A_cached_cascade_redrawn_by_its_dirty_rects_matches_the_same_cascade_drawn_whole()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " shadow cache", folder, new int2(128, 72));
+        var renderer = host.Game.Rendering;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var origin = Away * 6.4e6;
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(origin));
+        renderer.Frames = frames;
+        renderer.Light = new DirectionalLight(zone, new double3(0.5, 1, 0.3), new float3(1, 1, 1), 0.2f);
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(system, origin + new double3(0, 2.5, 9)) };
+        renderer.AddView(camera);
+        AddTestScene(renderer, zone);
+        var (vertices, indices) = Cube();
+        var mover = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(4, 1, -6)));
+        mover.Scale = 1.5;
+
+        // Ground wider than the cached cascade's box, so its entering strips and its wrap's seam cross a caster.
+        var slab = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -101, 0)));
+        slab.Scale = 200;
+        var views = renderer.ViewPass!;
+        views.ShadowOverride = new ShadowSettings(2, 256, 60, 1, ShadowSettings.LastLevel);
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var size = views.Sun.Settings.Size;
+        views.Sun.TakeFullRedraws();
+
+        // Diagonally back and forth, about 1.7 texels of the cached cascade a Frame over up to 20, the cube circling:
+        // scrolls both ways and rects, no reset, however many Frames the allocation check runs.
+        var start = camera.Position.Offset;
+        var step = new double3(0.7, 0, -0.5) * (views.Sun[1].Texel * 2);
+        var turn = 0;
+        Allocations.AssertNone(
+            () =>
+            {
+                turn++;
+                camera.Position = new UniversePosition(system, start + (step * (10 - Math.Abs((turn % 40) - 20) + 10)));
+                mover.Position = new UniversePosition(zone, new double3(4 + (3 * Math.Cos(turn * 0.3)), 1, -6 + (3 * Math.Sin(turn * 0.3))));
+                host.Client.RunFrame();
+            },
+            runs: 20);
+        Assert.Equal(0, views.Sun.TakeFullRedraws());
+
+        // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
+        using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer: 1);
+        renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
+        renderer.Gpu.Device.WaitIdle();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var scrolled = readback.Read();
+        var (ox, oy) = (views.Sun[1].OffsetX(size), views.Sun[1].OffsetY(size));
+        var box = views.Sun[1].Box(size);
+        var scrolledCascade = views.Sun[1];
+
+        views.Sun.RedrawCached();
+        host.Client.RunFrame();
+        renderer.Gpu.Device.WaitIdle();
+        var whole = readback.Read();
+        Assert.Equal(1, views.Sun.TakeFullRedraws());
+        Assert.Equal(box, views.Sun[1].Box(size));
+        var (wx, wy) = (views.Sun[1].OffsetX(size), views.Sun[1].OffsetY(size));
+
+        Assert.True(ox != 0 || oy != 0, "The walk never scrolled the cached cascade.");
+        Assert.Contains(whole, depth => depth > 0);
+
+        // A whole redraw centres the cascade's depth again, so depths compare as heights along the light, in metres from
+        // the anchor; a texel no caster covers holds 0 in both.
+        var differ = 0;
+        for (var j = 0; j < size; j++)
+        {
+            for (var i = 0; i < size; i++)
+            {
+                var a = scrolled[(((j + oy) % size) * size) + ((i + ox) % size)];
+                var b = whole[(((j + wy) % size) * size) + ((i + wx) % size)];
+                var same = a == 0 || b == 0 ? a == b : Math.Abs(Height(scrolledCascade, a) - Height(views.Sun[1], b)) < 2e-3;
+                differ += same ? 0 : 1;
+            }
+        }
+
+        Assert.True(differ <= size * size / 1000, $"{differ} texels of the cached cascade differ from it drawn whole.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A cascade's stored depth as a height along the light, metres from the anchor.
+    private static double Height(in ShadowCascade cascade, float depth) =>
+        ((depth - cascade.DepthOffset(256)) / cascade.DepthScale(256)) + (cascade.CellZ * cascade.Texel);
+
     // A command's entries in the visible list: those that do not fade from its run's front, those that do from the back,
     // which ends where the next command's run (or the end marker) starts.
     private static IEnumerable<uint> Entries(ReadOnlySpan<DrawCommand> commands, ReadOnlySpan<uint> faded, int command)
@@ -1008,20 +1104,23 @@ public sealed unsafe class ViewTests : IDisposable
         public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);
     }
 
-    // Copies the nearest cascade's shadow map into a host-visible buffer each Frame, after the Views pass sampled it.
+    // Copies one cascade's shadow map, the nearest by default, into a host-visible buffer each Frame, after the Views
+    // pass sampled it.
     internal sealed class ShadowReadback : IDisposable
     {
         private readonly GpuDevice _gpu;
         private readonly ShadowMaps _maps;
         private readonly int _size;
+        private readonly int _layer;
         private readonly VkBuffer _buffer;
         private readonly VmaAllocation _memory;
         private readonly float* _mapped;
 
-        public ShadowReadback(GpuDevice gpu, ShadowMaps maps)
+        public ShadowReadback(GpuDevice gpu, ShadowMaps maps, int layer = 0)
         {
             _gpu = gpu;
             _maps = maps;
+            _layer = layer;
             _size = maps.Size;
             var bytes = _size * _size * sizeof(float);
             var info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)bytes, Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive };
@@ -1039,7 +1138,7 @@ public sealed unsafe class ViewTests : IDisposable
             var readback = (ShadowReadback)pass.State!;
             ref var table = ref pass.Device!.PInvoke;
             var image = readback._maps.Image;
-            var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = 1 };
+            var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, BaseArrayLayer = readback._layer, LayerCount = 1 };
             var toCopy = new VkImageMemoryBarrier2
             {
                 SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit,
@@ -1056,7 +1155,7 @@ public sealed unsafe class ViewTests : IDisposable
             table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
             var region = new VkBufferImageCopy
             {
-                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, LayerCount = 1 },
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.DepthBit, BaseArrayLayer = readback._layer, LayerCount = 1 },
                 ImageExtent = new VkExtent3D(readback._size, readback._size, 1),
             };
             table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, image, VkImageLayout.TransferSrcOptimal, readback._buffer, 1, &region);

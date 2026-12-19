@@ -91,6 +91,18 @@ internal sealed class ViewContent
 
     public void ReturnGroup(InstanceGroup group) => _freeGroups.Push(group);
 
+    // Where removed groups last cast into the cached shadow cascades, in the cascades' frame, for the next Frame's
+    // invalidation (ViewPass.InvalidateCasters), which empties it.
+    public readonly List<(double3 Centre, double Radius)> DepartedShadows = [];
+
+    public void Departed(InstanceGroup group)
+    {
+        if (group.ShadowRadius > 0)
+        {
+            DepartedShadows.Add((group.ShadowCentre, group.ShadowRadius));
+        }
+    }
+
     // The transform from a draw's frame into a camera's.
     [HotPath]
     public FrameTransform ToCamera(FrameId from, FrameId camera)

@@ -13,6 +13,8 @@ struct ShadowCascade
     float4 rowY;
     float4 rowZ;
     float4 scales;       // x: 1 / half the map's side in metres; y: depth per metre; z: depth at the centre; w: the texel in metres
+    float4 offset;       // xy: where the box's first texel lives in its layer, in texels: 0 for cascade 0; a cached
+                         // cascade's layer wraps (SunShadows)
 };
 
 // The sun's shadows as a View's receivers read them (ShadowConstants); shadows.slang samples them.
@@ -205,7 +207,8 @@ struct MeshRow
     float4 wind;         // a Foliage mesh's: x: 1 over its stiffness (0: it does not move); y: its top above its origin;
                          // z: the most the Frame's Wind moves a vertex (windMargin), all in mesh units; 0 for a Static mesh
     uint4 arrival;       // a CPU Scatter variant slot fading in to this mesh (cull.slang's arrive): x: the fade threshold
-                         // it keeps, 0 for none; y: the row of the mesh it replaces plus 1, 0 for none
+                         // it keeps, 0 for none; y: the row of the mesh it replaces plus 1, 0 for none; z: its caster
+                         // Level's command from info.x plus 1, 0 for none (cull.slang's castCached)
 };
 
 // VkDrawIndexedIndirectCommand: 20 bytes.

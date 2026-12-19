@@ -421,8 +421,12 @@ The Anime preset's dark line around a mesh: an inverted hull drawn behind each s
 _Avoid_: stroke, ink, edge highlight
 
 **Shadow Cascade**:
-One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first.
+One of the sun's shadow maps, a layer of one array: an orthographic box around a slice of the first View's frustum, fitted by a sphere and snapped to whole texels, that the Views' receivers read. Up to four, nearest first. Every one after the first is cached: it keeps what it drew, scrolls as the camera moves and redraws only what changed.
 _Avoid_: shadow map (the image; a cascade is its fit and its layer), CSM split, shadow level
+
+**Caster Level**:
+A mesh's optional extra level that only the cached Shadow Cascades draw, never the Views: opaque and still, so it casts with no alpha test and no wind, keeping the mesh's silhouette within its last Detail Level's budget. A tree's is its Level 3 with solid, shrunk leaf cards.
+_Avoid_: shadow LOD, shadow proxy, impostor caster
 
 **Shadow Quality**:
 How many Shadow Cascades draw, their map size, reach and filter, and which Detail Level the nearest casts: Off, Minimal, Low, Medium or High, set in the rendering settings.
@@ -441,7 +445,7 @@ Short for parallax occlusion mapping: a Material's height map moves its other te
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
 
 **Wind**:
-The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the near Shadow Cascades, and calms a mesh to still before its Impostor takes over.
+The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the nearest Shadow Cascade, and calms a mesh to still before its Impostor takes over.
 _Avoid_: breeze, wind field (there is one wind, not a field), wind zone
 
 **Vertex Kind**:

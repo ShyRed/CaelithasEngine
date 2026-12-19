@@ -58,7 +58,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N7c | The sample's forest by context | Content | 2 | N7b, N5d | C |
 | N8a | Macro colour and the far field | Content | 4 | N6c, N4a | M |
 | N8b | Ground texturing and slope-aware sinks | Content | 3 | N4a | C |
-| N9a | Caster Levels and the shadow cache | Core | 4 | N4a, N7b | M |
+| N9a | Caster Levels and the shadow cache. Built: opaque, still Caster Levels and cached cascades from 1 on, redrawn by dirty rects; `shadows` −65% / −78% at p50 / p95 on a laptop 3070 at 1280 × 720 ([results](nature-results-world.md#n9a-caster-levels-and-the-shadow-cache)) | Core | 4 | N4a, N7b | M |
 | N9b | Contact shadows | Core | 3 | N2b, N4a | M |
 | N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
 | N10a | Cumulus | Core | 4 | N2c, N4a | M |

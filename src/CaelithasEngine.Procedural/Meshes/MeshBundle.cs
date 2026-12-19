@@ -31,9 +31,10 @@ public sealed class MeshBundle
 
     private readonly DetailLevel[] _levels;
 
-    private MeshBundle(DetailLevel[] levels, Vector3 boundsMin, Vector3 boundsMax, Vector4 sphere, ImpostorRequest? impostor, PhysicsDescription physics)
+    private MeshBundle(DetailLevel[] levels, Vector3 boundsMin, Vector3 boundsMax, Vector4 sphere, ImpostorRequest? impostor, PhysicsDescription physics, DetailLevel? caster)
     {
         _levels = levels;
+        Caster = caster;
         BoundsMin = boundsMin;
         BoundsMax = boundsMax;
         Sphere = sphere;
@@ -60,6 +61,13 @@ public sealed class MeshBundle
     public PhysicsDescription Physics { get; }
 
     /// <summary>
+    /// The Caster Level, or none: a level only the sun's cached shadow cascades draw, opaque and still, so it casts
+    /// with no alpha test and no wind (docs/design/sun-shadows.md, "Casters"). It keeps Level 0's silhouette within
+    /// Level 3's budget; the Views never pick it.
+    /// </summary>
+    public DetailLevel? Caster { get; }
+
+    /// <summary>
     /// A copy whose vertices take their colour word from <paramref name="colour"/>, everything else shared: for a game
     /// that turns a Generator's mask colours, such as a rock's moss, cavity and strata, into the colours a renderer
     /// multiplies its material by.
@@ -80,7 +88,7 @@ public sealed class MeshBundle
             levels[l] = _levels[l].Recolour(colour);
         }
 
-        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics);
+        return new MeshBundle(levels, BoundsMin, BoundsMax, Sphere, Impostor, Physics, Caster?.Recolour(colour));
     }
 
     /// <summary>Checks the levels against their budgets and makes the bundle.</summary>
@@ -88,9 +96,10 @@ public sealed class MeshBundle
     /// <param name="budgets">The Recipe's budgets; every level must keep to its own.</param>
     /// <param name="physics">Mass and colliders.</param>
     /// <param name="impostor">The Impostor to bake after Level 3, or none.</param>
+    /// <param name="caster">The Caster Level, or none: held to Level 3's budget and inside the levels' bounds.</param>
     /// <returns>The bundle.</returns>
-    /// <exception cref="ArgumentException">Not four levels, a level over its budget, or switch heights that rise.</exception>
-    public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null)
+    /// <exception cref="ArgumentException">Not four levels, a level or the Caster Level over its budget, switch heights that rise, or a Caster Level outside the levels' box.</exception>
+    public static MeshBundle Create(ReadOnlySpan<DetailLevel> levels, in DetailBudgets budgets, PhysicsDescription physics, ImpostorRequest? impostor = null, DetailLevel? caster = null)
     {
         ArgumentNullException.ThrowIfNull(physics);
         if (levels.Length != LevelCount)
@@ -119,11 +128,25 @@ public sealed class MeshBundle
             max = new Vector3(Math.Max(max.X, level.BoundsMax.X), Math.Max(max.Y, level.BoundsMax.Y), Math.Max(max.Z, level.BoundsMax.Z));
         }
 
+        if (caster is not null)
+        {
+            if (caster.Triangles > budgets.Of(LevelCount - 1))
+            {
+                throw new ArgumentException($"The Caster Level has {caster.Triangles} triangles, over Level {LevelCount - 1}'s budget of {budgets.Of(LevelCount - 1)}.", nameof(caster));
+            }
+
+            // Inside the levels' box, so the sphere the Views pick levels by and the wind's height stay the levels' own.
+            if (caster.BoundsMin.X < min.X || caster.BoundsMin.Y < min.Y || caster.BoundsMin.Z < min.Z || caster.BoundsMax.X > max.X || caster.BoundsMax.Y > max.Y || caster.BoundsMax.Z > max.Z)
+            {
+                throw new ArgumentException("The Caster Level reaches outside the box around Levels 0 to 3.", nameof(caster));
+            }
+        }
+
         // The sphere around the box: looser than the tightest, but it holds every level and costs nothing to fade.
         var half = new Vector3((max.X - min.X) * 0.5f, (max.Y - min.Y) * 0.5f, (max.Z - min.Z) * 0.5f);
         var radius = MathF.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z));
         var sphere = new Vector4(min.X + half.X, min.Y + half.Y, min.Z + half.Z, radius);
-        return new MeshBundle(levels.ToArray(), min, max, sphere, impostor, physics);
+        return new MeshBundle(levels.ToArray(), min, max, sphere, impostor, physics, caster);
     }
 }
 

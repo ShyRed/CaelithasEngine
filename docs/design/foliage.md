@@ -12,7 +12,7 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 | Time | Every wave a whole number of cycles per 64 s; the clock wraps there in double on the CPU | Seamless wrap, and float keeps its precision forever |
 | Culling | A Foliage mesh's sphere grows by the most this Frame's wind moves a vertex (`windMargin`) | The frustum and Hi-Z never drop a leaf that shows |
 | Hi-Z | Foliage-kind instances draw in the foliage phase and never feed the pyramid | Animated depth would occlude falsely ([gpu-culling.md](gpu-culling.md)) |
-| Shadows | Cascades 0 and 1 sway as the Views do; cascades 2 and 3 keep the rest pose, and a swaying receiver looks them up where it rests | Far cascades are cached; the wind must not redraw them, nor flicker over the leaves |
+| Shadows | Cascade 0 sways as the Views do; the cached cascades from 1 on keep the rest pose, and a swaying receiver looks them up where it rests | The cached cascades must not redraw for the wind, nor flicker over the leaves (N9a) |
 | Impostor hand-over | The wind calms an instance to still between twice its Impostor's switch height and the top of the fade band into it | The still Impostor fades in over a still mesh |
 | Leaves | `Material.Foliage`: wrapped transmission on the far side's normal, times a forward GGX lobe | Unreal's Two Sided Foliage; a material flag, under every Shading Preset |
 | Anti-aliasing | `RenderingSettings.Msaa`: off, 2× or 4×, resolved at the end of the Views pass | Cut-outs get alpha-to-coverage; every later pass reads one sample |
@@ -37,7 +37,7 @@ Once the weather core exists, a GPU wind map derived from `IAtmosphere.Wind` set
 
 Normals do not turn with the bend. At these angles the lighting change is below what the cards' own noise shows.
 
-**Shadows:** cascades 0 and 1 draw their casters swayed, from the same constants. Cascades 2 and 3 are cached and redraw only when their content changes, so their casters keep the rest pose. A Foliage vertex hands its fragments its move in the wind, and in those cascades a receiver looks its shadow up where it rests. Caster and receiver then agree, and a leaf's shadow sways with it instead of flickering over it. A leaf's lighting in them is its rest pose's, shifted with it.
+**Shadows:** cascade 0 draws its casters swayed, from the same constants. The cascades from 1 on are cached and redraw only what changes ([sun-shadows.md](sun-shadows.md#refresh)), so their casters keep the rest pose; a tree casts its still Caster Level there. A Foliage vertex hands its fragments its move in the wind, and in those cascades a receiver looks its shadow up where it rests. Caster and receiver then agree, and a leaf's shadow sways with it instead of flickering over it. A leaf's lighting in them is its rest pose's, shifted with it.
 
 ## Hand-over to the Impostor
 

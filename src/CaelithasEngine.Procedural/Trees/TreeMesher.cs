@@ -150,9 +150,14 @@ internal ref struct TreeMesher
     /// <summary>
     /// Builds the levels of <paramref name="plan"/> into the same places of <paramref name="levels"/>, reusing one
     /// draft; the first is the finest, whose leaf sites the others merge. A tree passes the ground as
-    /// <paramref name="floor"/>, so its levels are bounded, switched and baked by what shows above it.
+    /// <paramref name="floor"/>, so its levels are bounded, switched and baked by what shows above it. With
+    /// <paramref name="caster"/>, it also returns the Caster Level (<see cref="MeshBundle.Caster"/>): the last level's
+    /// tubes and cards, the cards opaque and shrunk until they cover what Level 0 covers, everything in the bark slot,
+    /// which no alpha test cuts, and every wind word 0, so it casts still.
     /// </summary>
-    public static void Build(in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context, float floor = float.NegativeInfinity)
+    /// <returns>The Caster Level, or null without <paramref name="caster"/>.</returns>
+    public static DetailLevel? Build(
+        in SkeletonDraft skeleton, in TreeRecipe recipe, GenScratch scratch, ReadOnlySpan<MeshLevel> plan, Span<DetailLevel> levels, in GenContext context, float floor = float.NegativeInfinity, bool caster = false)
     {
         var mesher = new TreeMesher(skeleton, recipe, scratch);
         var (vertices, indices) = DraftSize(plan[0].Budget, recipe.Details.LowPoly);
@@ -179,33 +184,13 @@ internal ref struct TreeMesher
 
             // Scale the merged cards' shadow along each axis until they cover what Level 0 covers.
             var gain = Vector3.One;
-            mesher.CoverLeaves(cards, gain, level == 0 ? target : covered);
-            for (var pass = 0; level > 0 && pass < Corrections; pass++)
+            if (level == 0)
             {
-                var close = true;
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    close &= Math.Abs(((target[axis] + 1f) / (covered[axis] + 1f)) - 1) < CloseEnough;
-                }
-
-                if (close)
-                {
-                    break;
-                }
-
-                // Covered cells grow more slowly than area as cards overlap, so step a little past the ratio.
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    var factor = Math.Clamp((float)DetMath.Pow((target[axis] + 1.0) / (covered[axis] + 1.0), 1.25), 0.5f, 2);
-                    gain = axis switch
-                    {
-                        0 => gain with { X = Math.Clamp(gain.X * factor, 0.05f, 20) },
-                        1 => gain with { Y = Math.Clamp(gain.Y * factor, 0.05f, 20) },
-                        _ => gain with { Z = Math.Clamp(gain.Z * factor, 0.05f, 20) },
-                    };
-                }
-
-                mesher.CoverLeaves(cards, gain, covered);
+                mesher.CoverLeaves(cards, gain, target, solid: false);
+            }
+            else
+            {
+                gain = mesher.FitCover(cards, target, covered, solid: false);
             }
 
             mesh.StartPart(TreeGenerator.LeafSlot);
@@ -223,6 +208,94 @@ internal ref struct TreeMesher
 
             levels[level] = mesh.ToDetailLevel(error: 0, switchScreenHeight: plan[level].SwitchHeight, floor: floor);
         }
+
+        if (!caster)
+        {
+            return null;
+        }
+
+        // The Caster Level: the last level's tubes and as many cards, each solid, so the fit shrinks them to the area
+        // their cut-out leaves would cover.
+        var last = plan[^1];
+        var casterTubes = mesher.ChooseLimbs(last.Style, last.TubeShare, last.Budget);
+        var casterCards = Math.Min(Math.Max(0, (last.Budget - casterTubes) / 2), mesher._sites.Length);
+        mesh.Clear();
+        mesh.StartPart(TreeGenerator.BarkSlot);
+        mesher.AddTubes(ref mesh, last.Style);
+        mesher.CoverBark(mesh);
+        var casterGain = mesher.FitCover(casterCards, target, covered, solid: true);
+        // Inside the levels' box, which MeshBundle.Create holds it to: a card that reaches out shrinks about its centre.
+        var (boxMin, boxMax) = (levels[0].BoundsMin, levels[0].BoundsMax);
+        for (var l = 1; l < levels.Length; l++)
+        {
+            (boxMin, boxMax) = (Vector3.Min(boxMin, levels[l].BoundsMin), Vector3.Max(boxMax, levels[l].BoundsMax));
+        }
+
+        for (var g = 0; g < casterCards; g++)
+        {
+            var card = mesher.Merge(g, casterCards, casterGain);
+            for (var step = 0; step < 8 && !Inside(card, boxMin, boxMax); step++)
+            {
+                card = card with { Half = card.Half * 0.75f };
+            }
+
+            if (Inside(card, boxMin, boxMax))
+            {
+                AddCard(ref mesh, card);
+            }
+        }
+
+        foreach (ref var vertex in mesh.Vertices)
+        {
+            vertex = vertex with { Color = 0 };
+        }
+
+        return mesh.ToDetailLevel(error: 0, switchScreenHeight: last.SwitchHeight, floor: floor);
+    }
+
+    private static bool Inside(in Card card, Vector3 min, Vector3 max)
+    {
+        var (a, b, c, d) = card.Corners();
+        return Within(a, min, max) && Within(b, min, max) && Within(c, min, max) && Within(d, min, max);
+
+        static bool Within(Vector3 p, Vector3 min, Vector3 max) => p.X >= min.X && p.Y >= min.Y && p.Z >= min.Z && p.X <= max.X && p.Y <= max.Y && p.Z <= max.Z;
+    }
+
+    // The gain along each axis that makes `cards` merged cards, with the level's tubes, cover what Level 0 covers
+    // (target), corrected up to Corrections times; covered holds the last count.
+    private readonly Vector3 FitCover(int cards, ReadOnlySpan<int> target, Span<int> covered, bool solid)
+    {
+        var gain = Vector3.One;
+        CoverLeaves(cards, gain, covered, solid);
+        for (var pass = 0; pass < Corrections; pass++)
+        {
+            var close = true;
+            for (var axis = 0; axis < 3; axis++)
+            {
+                close &= Math.Abs(((target[axis] + 1f) / (covered[axis] + 1f)) - 1) < CloseEnough;
+            }
+
+            if (close)
+            {
+                break;
+            }
+
+            // Covered cells grow more slowly than area as cards overlap, so step a little past the ratio.
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var factor = Math.Clamp((float)DetMath.Pow((target[axis] + 1.0) / (covered[axis] + 1.0), 1.25), 0.5f, 2);
+                gain = axis switch
+                {
+                    0 => gain with { X = Math.Clamp(gain.X * factor, 0.05f, 20) },
+                    1 => gain with { Y = Math.Clamp(gain.Y * factor, 0.05f, 20) },
+                    _ => gain with { Z = Math.Clamp(gain.Z * factor, 0.05f, 20) },
+                };
+            }
+
+            CoverLeaves(cards, gain, covered, solid);
+        }
+
+        return gain;
     }
 
     // Picks the limbs a level draws and their rings; returns their triangles. The trunk always fits: it loses rings
@@ -792,14 +865,15 @@ internal ref struct TreeMesher
     // The cells the level's tubes and merged cards cover seen straight along X, Y and Z: overlapping cards count once,
     // as the shadow they cast. A leaf-cluster card is solid in each of its 4 × 4 blocks with the chance its atlas cell's
     // leaves cover that block, by a hash of card and block, so overlapping cards fill in as their cut-out leaves do,
-    // with gaps where every card has them: a few large half-empty cards are held to what many small ones show.
-    private readonly void CoverLeaves(int cards, Vector3 gain, Span<int> counts)
+    // with gaps where every card has them: a few large half-empty cards are held to what many small ones show. A solid
+    // card, as the Caster Level's, covers every block.
+    private readonly void CoverLeaves(int cards, Vector3 gain, Span<int> counts, bool solid)
     {
         _barkCover.CopyTo(_cover);
         for (var g = 0; g < cards; g++)
         {
             var card = Merge(g, cards, gain);
-            var footprint = _recipe.LeafCluster <= 0 ? default : card.Cell == DenseCell ? _recipe.LeafClusterFootprint.Dense.AsSpan() : _recipe.LeafClusterFootprint.Twig.AsSpan();
+            var footprint = solid || _recipe.LeafCluster <= 0 ? default : card.Cell == DenseCell ? _recipe.LeafClusterFootprint.Dense.AsSpan() : _recipe.LeafClusterFootprint.Twig.AsSpan();
             var (a, b, c, d) = card.Corners();
             for (var axis = 0; axis < 3; axis++)
             {

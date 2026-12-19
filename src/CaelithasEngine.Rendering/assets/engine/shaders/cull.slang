@@ -19,13 +19,16 @@
 // Scatter's instances alone, in the foliage phase after the foliage cull, against the same pyramid, thinned by their
 // root's distance as mesh.slang shapes them (scatterDensity); they keep no visibility bit, as there are many and each
 // is small. The Impostor needs no mode of its
-// own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. Shadow: one sun
-// cascade's casters (castShadow), every instance but the Scatter's, as grass casts no shadow.
+// own: each mode picks it as the level past a mesh's, so a far tree culls in its usual phase. Shadow: the nearest sun
+// cascade's casters (castShadow), every instance but the Scatter's, as grass casts no shadow. Cached: a cached
+// cascade's casters (castCached), only those over one of its dirty rects, still: an Impostor where the cascade asks,
+// else the mesh's Caster Level, else its last level.
 static const uint ModeEarly = 0;
 static const uint ModeLate = 1;
 static const uint ModeFoliage = 2;
 static const uint ModeScatter = 3;
 static const uint ModeShadow = 4;
+static const uint ModeCached = 5;
 [[vk::constant_id(0)]] const uint Mode = ModeEarly;
 
 // 64 threads, each taking up to four instances of one slice of a group. Slices past the 65,535 workgroups one row of
@@ -56,16 +59,19 @@ struct Slice
     DrawCommand* commands; // this View's, one per mesh, Detail Level and Submesh, level by level
     Visible* visible;      // this View's
     ViewConstants* view;
-    uint* visibility;      // this View's: one bit per pool slot, set while the instance was visible after the late cull
+    uint* visibility;      // this View's: one bit per pool slot, set while the instance was visible after the late cull.
+                           // Cached mode: the cascade's dirty rects, as float4 (x0, y0, x1, y1) in its light axes,
+                           // metres from its centre, area.x of them
     uint* faded;           // this View's: per command, the fading instances appended from its run's end
     uint2 area;            // the View's size in pixels
     float4 planes;         // the side planes in view axes: right and left are (+-x, z) . (planes.x, planes.y), top and
                            // bottom (+-y, z) . (planes.z, planes.w); a sphere farther than its radius outside one is culled.
-                           // Shadow mode: the cascade's box in its light axes, x half its side, y how far it reaches
-                           // away from the sun, z how far towards it
+                           // Shadow and cached modes: the cascade's box in its light axes, x half its side, y how far
+                           // it reaches away from the sun, z how far towards it
     uint sliceCount;       // the end of this dispatch's slices
     uint levels;           // the pyramid's levels for this View's area. Shadow mode: the casters' Detail Level in bits
-                           // 0 to 7 (clamped to each mesh's last), and bit 8 set where a ready Impostor casts instead
+                           // 0 to 7 (clamped to each mesh's last), and bit 8 set where a ready Impostor casts instead.
+                           // Cached mode: bit 8 alone
     uint firstSlice;       // the first of this dispatch's slices: the Scatter groups' slices follow everyone else's
 };
 
@@ -259,6 +265,62 @@ void castShadow(Instance instance, MeshRow mesh, GroupView group, uint slot, uin
     }
 }
 
+// One instance as a cached cascade's caster (InstanceCull.CastCached): over one of the cascade's dirty rects, inside
+// its depth, at rest (no wind margin, as a cached cascade keeps the rest pose). It casts its ready Impostor where the
+// cascade asks for them, else its mesh's Caster Level (one command, info.x + arrival.z - 1), else its last level. No
+// Detail Level is picked by size and nothing fades, so a caster draws the same however the camera moves, and a cell
+// redrawn later matches its neighbours.
+void castCached(Instance instance, MeshRow mesh, GroupView group, uint slot, uint row, bool impostors)
+{
+    uint meshLevels = mesh.info.y;
+    if (meshLevels == 0)
+    {
+        return;
+    }
+
+    float4 q = unpackRotation(instance.rotation);
+    float3 placed = turn(group, instance.position);
+    float3 turned = turn(group, rotate(q, mesh.sphere.xyz * instance.scale));
+    precise float3 relative = ((group.high.xyz + placed) + turned) + group.low.xyz;
+    float radius = mesh.sphere.w * instance.scale * group.row0.w;
+    float3 v = float3(dot(view->view0.xyz, relative), dot(view->view1.xyz, relative), dot(view->view2.xyz, relative));
+    if (v.z + radius < -planes.y || v.z - radius > planes.z)
+    {
+        return;
+    }
+
+    bool over = false;
+    for (uint r = 0; r < area.x; r++)
+    {
+        float4 rect = ((float4*)visibility)[r];
+        over = over || (v.x + radius > rect.x && v.x - radius < rect.z && v.y + radius > rect.y && v.y - radius < rect.w);
+    }
+
+    if (!over)
+    {
+        return;
+    }
+
+    uint submeshes = mesh.info.z;
+    if (impostors && (levels & ShadowImpostors) != 0 && mesh.info.w != 0)
+    {
+        append(mesh.info.x + (meshLevels * submeshes), slot, row, 0u);
+        return;
+    }
+
+    if (mesh.arrival.z != 0u)
+    {
+        append(mesh.info.x + mesh.arrival.z - 1u, slot, row, 0u);
+        return;
+    }
+
+    uint command = mesh.info.x + ((meshLevels - 1) * submeshes);
+    for (uint submesh = 0; submesh < submeshes; submesh++)
+    {
+        append(command + submesh, slot, row, 0u);
+    }
+}
+
 [shader("compute")]
 [numthreads(GroupSize, 1, 1)]
 void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
@@ -283,7 +345,7 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
         Instance instance = instances[slot];
         bool foliage = (instance.mesh & FlagFoliage) != 0;
         bool scatter = (instance.mesh & FlagScatter) != 0;
-        if (Mode == ModeShadow)
+        if (Mode == ModeShadow || Mode == ModeCached)
         {
             // A Node fading in casts from its arrival's second half on, as cascades never fade.
             uint groupFade = uint(group.row1.w);
@@ -292,13 +354,26 @@ void cull(uint3 workgroup : SV_GroupID, uint3 thread : SV_GroupThreadID)
                 // An arrival's first half casts the mesh it replaced, if any, never as its Impostor (arrive).
                 MeshRow caster = meshes[instance.mesh & IndexMask];
                 uint arrival = caster.arrival.x;
-                if (arrival == 0u || arrival >= ArrivalShadowSwap)
+                bool own = arrival == 0u || arrival >= ArrivalShadowSwap;
+                if (!own && caster.arrival.y == 0u)
                 {
-                    castShadow(instance, caster, group, slot, slice.group, true);
+                    continue;
                 }
-                else if (caster.arrival.y != 0u)
+
+                // Not a select: both sides of one would read, and a row with no previous mesh names none.
+                MeshRow casting = caster;
+                if (!own)
                 {
-                    castShadow(instance, meshes[caster.arrival.y - 1u], group, slot, slice.group, false);
+                    casting = meshes[caster.arrival.y - 1u];
+                }
+
+                if (Mode == ModeShadow)
+                {
+                    castShadow(instance, casting, group, slot, slice.group, own);
+                }
+                else
+                {
+                    castCached(instance, casting, group, slot, slice.group, own);
                 }
             }
 

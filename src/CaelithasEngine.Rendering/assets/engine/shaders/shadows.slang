@@ -4,7 +4,8 @@
 // docs/design/rendering.md#lighting gives the reasons.
 
 // Every cascade's map, a layer each, with a GREATER_OR_EQUAL compare: a receiver is lit where its depth is at least
-// the caster's, as reversed-Z puts the side towards the sun at 1.
+// the caster's, as reversed-Z puts the side towards the sun at 1. The sampler repeats: a cached cascade's layer wraps,
+// and every tap is held inside its cascade's box first (tapAt), so no tap ever reads past a box's edge.
 [[vk::binding(0, 1)]] Sampler2DArrayShadow shadowMaps;
 
 // The share of a cascade blended into the next, from its edge inwards (ShadowSettings.Band).
@@ -29,9 +30,17 @@ bool insideCascade(ShadowCascade c, float3 q, out float edge)
     return edge < 1.0 && depth >= 0.0 && depth <= 1.0;
 }
 
-float compareAt(float2 base, float2 offset, float invSize, float layer, float depth)
+// A tap texels into a cascade's box, held half a texel inside its edges (less a hair, so a wrapped neighbour never
+// takes a share of the bilinear weight), moved to where the box lives in its layer, as uv (SunShadows.TapTexel).
+float2 tapAt(ShadowCascade c, float2 texels, float size, float invSize)
 {
-    return shadowMaps.SampleCmpLevelZero(float3(base + (offset * invSize), layer), depth);
+    float high = size - 0.5 - (1.0 / 512.0);
+    return (clamp(texels, float2(0.5, 0.5), float2(high, high)) + c.offset.xy) * invSize;
+}
+
+float compareAt(ShadowCascade c, float2 base, float2 offset, float size, float invSize, float layer, float depth)
+{
+    return shadowMaps.SampleCmpLevelZero(float3(tapAt(c, base + offset, size, invSize), layer), depth);
 }
 
 // The light reaching a point from one cascade's map, 0 to 1: hardware-compare PCF, as one 2 x 2 tap, or Castaño's
@@ -47,16 +56,16 @@ float cascadeLight(ShadowConstants s, uint cascade, float3 p, float3 normal)
     float invSize = 1.0 / size;
     float layer = float(cascade);
     float2 uv = (float2(q.x, -q.y) * c.scales.x * 0.5) + 0.5;
+    float2 texels = uv * size;
     uint taps = uint(s.params.z);
     if (taps <= 1)
     {
-        return shadowMaps.SampleCmpLevelZero(float3(uv, layer), depth);
+        return shadowMaps.SampleCmpLevelZero(float3(tapAt(c, texels, size, invSize), layer), depth);
     }
 
-    float2 texels = uv * size;
     float2 base = floor(texels + 0.5);
     float2 st = texels + 0.5 - base;
-    base = (base - 0.5) * invSize;
+    base = base - 0.5;
     float sum = 0.0;
     if (taps == 2)
     {
@@ -64,10 +73,10 @@ float cascadeLight(ShadowConstants s, uint cascade, float3 p, float3 normal)
         float2 w1 = 1.0 + (2.0 * st);
         float2 o0 = ((2.0 - st) / w0) - 1.0;
         float2 o1 = (st / w1) + 1.0;
-        sum += w0.x * w0.y * compareAt(base, float2(o0.x, o0.y), invSize, layer, depth);
-        sum += w1.x * w0.y * compareAt(base, float2(o1.x, o0.y), invSize, layer, depth);
-        sum += w0.x * w1.y * compareAt(base, float2(o0.x, o1.y), invSize, layer, depth);
-        sum += w1.x * w1.y * compareAt(base, float2(o1.x, o1.y), invSize, layer, depth);
+        sum += w0.x * w0.y * compareAt(c, base, float2(o0.x, o0.y), size, invSize, layer, depth);
+        sum += w1.x * w0.y * compareAt(c, base, float2(o1.x, o0.y), size, invSize, layer, depth);
+        sum += w0.x * w1.y * compareAt(c, base, float2(o0.x, o1.y), size, invSize, layer, depth);
+        sum += w1.x * w1.y * compareAt(c, base, float2(o1.x, o1.y), size, invSize, layer, depth);
         return sum * (1.0 / 16.0);
     }
 
@@ -77,20 +86,20 @@ float cascadeLight(ShadowConstants s, uint cascade, float3 p, float3 normal)
     float2 o0 = ((3.0 - (2.0 * st)) / w0) - 2.0;
     float2 o1 = (3.0 + st) / w1;
     float2 o2 = (st / w2) + 2.0;
-    sum += w0.x * w0.y * compareAt(base, float2(o0.x, o0.y), invSize, layer, depth);
-    sum += w1.x * w0.y * compareAt(base, float2(o1.x, o0.y), invSize, layer, depth);
-    sum += w2.x * w0.y * compareAt(base, float2(o2.x, o0.y), invSize, layer, depth);
-    sum += w0.x * w1.y * compareAt(base, float2(o0.x, o1.y), invSize, layer, depth);
-    sum += w1.x * w1.y * compareAt(base, float2(o1.x, o1.y), invSize, layer, depth);
-    sum += w2.x * w1.y * compareAt(base, float2(o2.x, o1.y), invSize, layer, depth);
-    sum += w0.x * w2.y * compareAt(base, float2(o0.x, o2.y), invSize, layer, depth);
-    sum += w1.x * w2.y * compareAt(base, float2(o1.x, o2.y), invSize, layer, depth);
-    sum += w2.x * w2.y * compareAt(base, float2(o2.x, o2.y), invSize, layer, depth);
+    sum += w0.x * w0.y * compareAt(c, base, float2(o0.x, o0.y), size, invSize, layer, depth);
+    sum += w1.x * w0.y * compareAt(c, base, float2(o1.x, o0.y), size, invSize, layer, depth);
+    sum += w2.x * w0.y * compareAt(c, base, float2(o2.x, o0.y), size, invSize, layer, depth);
+    sum += w0.x * w1.y * compareAt(c, base, float2(o0.x, o1.y), size, invSize, layer, depth);
+    sum += w1.x * w1.y * compareAt(c, base, float2(o1.x, o1.y), size, invSize, layer, depth);
+    sum += w2.x * w1.y * compareAt(c, base, float2(o2.x, o1.y), size, invSize, layer, depth);
+    sum += w0.x * w2.y * compareAt(c, base, float2(o0.x, o2.y), size, invSize, layer, depth);
+    sum += w1.x * w2.y * compareAt(c, base, float2(o1.x, o2.y), size, invSize, layer, depth);
+    sum += w2.x * w2.y * compareAt(c, base, float2(o2.x, o2.y), size, invSize, layer, depth);
     return sum * (1.0 / 144.0);
 }
 
 // The cascades whose casters sway in the wind (ViewPass.SwayingCascades); the rest keep their casters' rest pose.
-static const uint SwayingCascades = 2;
+static const uint SwayingCascades = 1;
 
 // The sun's light reaching a point in the View's axes, camera-relative, with its surface's geometric normal: 1 lit,
 // 0 in shadow. The first cascade whose box holds the point gives it; across that box's outer band it blends into the

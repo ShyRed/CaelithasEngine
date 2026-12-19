@@ -66,6 +66,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _shadowTriangles = new double[Capacity];
     private readonly double[] _terrainTriangles = new double[Capacity];
     private readonly double[] _shadowCommands = new double[Capacity];
+    private readonly double[] _shadowRedrawn = new double[Capacity];
     private readonly double[] _commands = new double[Capacity];
     private readonly double[] _instances = new double[Capacity];
     private readonly int[] _passIndex = new int[Passes.Length];
@@ -214,6 +215,7 @@ internal sealed class MeasureStep : IScriptedStep
             _shadowTriangles[f] = counts.ShadowTriangles;
             _terrainTriangles[f] = counts.TerrainTriangles;
             _shadowCommands[f] = counts.ShadowCommands;
+            _shadowRedrawn[f] = counts.ShadowCascadesRedrawn;
             _commands[f] = counts.Commands;
             _instances[f] = counts.ViewInstances;
         }
@@ -452,6 +454,7 @@ internal sealed class MeasureStep : IScriptedStep
         Summary(json, "terrainTriangles", _terrainTriangles.AsSpan(from, span));
         Summary(json, "commands", _commands.AsSpan(from, span));
         Summary(json, "shadowCommands", _shadowCommands.AsSpan(from, span));
+        Summary(json, "shadowCascadesRedrawn", _shadowRedrawn.AsSpan(from, span));
         Summary(json, "visibleInstances", _instances.AsSpan(from, span));
         json.WriteEndObject();
     }

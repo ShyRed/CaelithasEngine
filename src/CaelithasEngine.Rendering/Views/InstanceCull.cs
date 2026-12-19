@@ -122,7 +122,9 @@ internal struct MeshRow
     // 0 for none; the row of the mesh it replaces plus 1, 0 for none.
     public uint Arrival;
     public uint ArrivalPrevious;
-    public uint ArrivalPad0;
+
+    // Its Caster Level's command (Mesh.HasCaster), from FirstCommand, plus 1; 0 for none: only the cached cascades draw it.
+    public uint Caster;
     public uint ArrivalPad1;
 }
 
@@ -235,6 +237,37 @@ internal static class InstanceCull
 
     // Shadow cascades never fade: an arrival casts the mesh it replaced below this threshold, and its own from it on.
     public const byte ArrivalShadowSwap = 64;
+
+    // cull.slang's castCached for one instance whose sphere's centre lies at v in a cached cascade's light axes, metres
+    // from its centre, with its radius: over one of the dirty rects (x0, y0, x1, y1) and inside the cascade's depth
+    // (planes.y away from the sun, planes.z towards it), it casts its ready Impostor where impostors is set, else its
+    // Caster Level's command, else its last level's commands. Returns the first command, from the mesh's first, and how
+    // many; (-1, 0) when it casts nothing.
+    public static (int First, int Count) CastCached(float3 v, float radius, ReadOnlySpan<float4> rects, float4 planes, in MeshRow mesh, bool impostors)
+    {
+        if (mesh.Levels == 0 || v.Z + radius < -planes.Y || v.Z - radius > planes.Z)
+        {
+            return (-1, 0);
+        }
+
+        var over = false;
+        foreach (var rect in rects)
+        {
+            over |= v.X + radius > rect.X && v.X - radius < rect.Z && v.Y + radius > rect.Y && v.Y - radius < rect.W;
+        }
+
+        if (!over)
+        {
+            return (-1, 0);
+        }
+
+        if (impostors && mesh.Impostor != 0)
+        {
+            return ((int)(mesh.Levels * mesh.Submeshes), 1);
+        }
+
+        return mesh.Caster != 0 ? ((int)mesh.Caster - 1, 1) : ((int)((mesh.Levels - 1) * mesh.Submeshes), (int)mesh.Submeshes);
+    }
 
     // The fade threshold of a mesh that arrived elapsed ago (cull.slang's arrive): the share of 127 pixels it keeps,
     // from 1 at its arrival up to 127, the same threshold the Fade Band uses; 0 once ArrivalSeconds have passed and it

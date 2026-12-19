@@ -1,3 +1,4 @@
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
@@ -49,6 +50,18 @@ internal sealed class InstanceGroup
 
     internal bool Removed;
 
+    // Its records' positions as a sphere from its origin, in its frame's axes, and their largest scale: with its meshes'
+    // spheres, the bounds a cached shadow cascade redraws when it changes (ViewPass.InvalidateCasters).
+    internal float3 BoundsCentre;
+    internal float BoundsRadius;
+    internal float MostScale;
+
+    // What it last cast into the cached cascades, as ViewPass.InvalidateCasters saw it: a stamp of its placement, rows
+    // and state, and its bounding sphere in the cascades' frame (radius 0 when it cast nothing).
+    internal long ShadowStamp;
+    internal double3 ShadowCentre;
+    internal double ShadowRadius;
+
     // Its transform as each View placed it in a Frame, for the pre-pass's motion (ViewPass.PreparePreviousGroups).
     internal SeenGroup[] Seen = new SeenGroup[4];
 
@@ -69,6 +82,31 @@ internal sealed class InstanceGroup
         Uploaded = false;
         Removed = false;
         Array.Clear(Seen);
+        BoundsCentre = default;
+        BoundsRadius = 0;
+        MostScale = 0;
+        ShadowStamp = 0;
+        ShadowCentre = default;
+        ShadowRadius = 0;
+    }
+
+    // Its records' bounds, from their positions and scales.
+    internal void Bound(ReadOnlySpan<InstanceRecord> records)
+    {
+        var (min, max) = (new float3(float.MaxValue), new float3(float.MinValue));
+        var scale = 0f;
+        foreach (var record in records)
+        {
+            var p = record.Position;
+            min = new float3(MathF.Min(min.X, p.X), MathF.Min(min.Y, p.Y), MathF.Min(min.Z, p.Z));
+            max = new float3(MathF.Max(max.X, p.X), MathF.Max(max.Y, p.Y), MathF.Max(max.Z, p.Z));
+            scale = MathF.Max(scale, record.Scale);
+        }
+
+        var half = new float3((max.X - min.X) * 0.5f, (max.Y - min.Y) * 0.5f, (max.Z - min.Z) * 0.5f);
+        BoundsCentre = new float3(min.X + half.X, min.Y + half.Y, min.Z + half.Z);
+        BoundsRadius = MathF.Sqrt((half.X * half.X) + (half.Y * half.Y) + (half.Z * half.Z));
+        MostScale = scale;
     }
 
     internal void AddRow(int row, int count)

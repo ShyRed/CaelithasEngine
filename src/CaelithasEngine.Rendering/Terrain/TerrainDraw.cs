@@ -70,13 +70,33 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // body axes; then the records each cascade drawn this Frame keeps, a run per cascade and terrain, after the ring's
     // own contents.
     private NodeRecord[] _casterRecords = new NodeRecord[256];
+
+    // The same Nodes with their morph pinned off, as the cached cascades draw them: shape by Node and edges alone, so a
+    // Node redrawn later matches what its neighbours drew. Their keys: Node, edges and terrain, for the diff.
+    private NodeRecord[] _casterPinned = new NodeRecord[256];
+    private long[] _casterKeys = new long[256];
     private NodeBounds[] _casterBounds = new NodeBounds[256];
+
+    // InvalidateShadows' diff: last Frame's caster keys, sorted, with their spheres in the cascades' frame, and this
+    // Frame's being sorted.
+    private long[] _lastKeys = new long[256];
+    private (double3 Centre, double Radius)[] _lastSpheres = new (double3, double)[256];
+    private int _lastCount;
+    private long[] _sortedKeys = new long[256];
+    private (double3 Centre, double Radius)[] _sortedSpheres = new (double3, double)[256];
     private CasterSource[] _casterSources = new CasterSource[8];
     private int _casterCount;
     private NodeRecord[] _shadowRecords = new NodeRecord[256];
     private int2[] _shadowRuns = new int2[8 * ShadowSettings.MaxCascades];
     private int _shadowCount;
-    private long _shadowStamp;
+
+    // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node of it
+    // did. A caster key keeps its terrain's index in its top TerrainBits bits, its Node's hash, mixed, below them.
+    private const int TerrainBits = 8;
+    private const int MostTerrains = 1 << TerrainBits;
+    private long[] _lastBodies = new long[8];
+    private bool[] _movedBodies = new bool[8];
+    private int _lastTerrains;
     private int _terrains;
     private bool _disposed;
 
@@ -219,7 +239,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _recordCount = 0;
         _casterCount = 0;
         _shadowCount = 0;
-        _shadowStamp = terrains.Count;
         _batchCount = views.Count * terrains.Count;
         _frame = frame;
         if (_batches.Length < _batchCount)
@@ -361,12 +380,83 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
     }
 
-    // What the sun's far cascades redraw for (ViewPass.ContentStamp): every terrain's casting Nodes, by their ids.
-    public long ShadowStamp => _shadowStamp;
+    // In Prepare, after SunShadows.Prepare: the casting Nodes that came or went since last Frame, by Node, edges and
+    // terrain, each made dirty in the cached cascades where it casts (SunShadows.Invalidate), so a split, merge or
+    // edge change redraws only its own ground. A Node's morph is pinned there, so a Node that stays never changes.
+    [HotPath]
+    public void InvalidateShadows(SunShadows sun)
+    {
+        var count = _casterCount;
+        if (_sortedKeys.Length < count)
+        {
+            GrowSorted(count);
+        }
+
+        if (_lastBodies.Length < _terrains)
+        {
+            Array.Resize(ref _lastBodies, _terrains * 2);
+            Array.Resize(ref _movedBodies, _terrains * 2);
+        }
+
+        // Terrains come and go by index: a change in their count moves every one of them, as does a count past what a
+        // key can name.
+        var recount = _terrains != _lastTerrains || _terrains > MostTerrains;
+        _lastTerrains = _terrains;
+        for (var t = 0; t < _terrains; t++)
+        {
+            var source = _casterSources[t];
+            var toCamera = source.ToBody.Inverse();
+            var body = BodyStamp(toCamera, source.Offset);
+            _movedBodies[t] = recount || body != _lastBodies[t];
+            _lastBodies[t] = body;
+            for (var i = source.First; i < source.First + source.Count; i++)
+            {
+                var bounds = _casterBounds[i];
+                _sortedKeys[i] = _casterKeys[i];
+                _sortedSpheres[i] = (toCamera.Apply(bounds.Centre + source.Offset), bounds.Radius);
+            }
+        }
+
+        Array.Sort(_sortedKeys, _sortedSpheres, 0, count);
+
+        // Walk both sorted runs: a key in only one of them came or went. A body that moved in the cascades' frame moved
+        // all its Nodes, so each of those is dirty where it was and where it is.
+        var (a, b) = (0, 0);
+        while (a < _lastCount || b < count)
+        {
+            if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
+            {
+                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
+                a++;
+            }
+            else if (a >= _lastCount || _sortedKeys[b] < _lastKeys[a])
+            {
+                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
+                b++;
+            }
+            else
+            {
+                // The same Node: dirty only if its body moved.
+                if (_movedBodies[(int)((ulong)_sortedKeys[b] >> (64 - TerrainBits))])
+                {
+                    sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
+                    sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
+                }
+
+                a++;
+                b++;
+            }
+        }
+
+        (_lastKeys, _sortedKeys) = (_sortedKeys, _lastKeys);
+        (_lastSpheres, _sortedSpheres) = (_sortedSpheres, _lastSpheres);
+        _lastCount = count;
+    }
 
     // In Prepare, once the cascades drawn this Frame are known: each one's casters, from every terrain's Nodes the first
-    // View selected, in view or not, culled against the cascade's box stretched SunShadows.Toward metres to the sun.
-    // drawn names the cascades, as SunShadows.Drawn.
+    // View selected, in view or not. Cascade 0 takes those in its box stretched SunShadows.Toward metres to the sun, as
+    // the first View morphs them; a cached cascade those over its box when it redraws whole, or over its dirty rects,
+    // with their morph pinned. drawn names the cascades, as SunShadows.Drawn.
     [HotPath]
     public void PrepareShadows(SunShadows sun, ReadOnlySpan<int> drawn)
     {
@@ -384,10 +474,21 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         var size = sun.Settings.Size;
+        Span<float4> rects = stackalloc float4[SunShadows.MaxRects];
         for (var k = 0; k < drawn.Length; k++)
         {
-            ref readonly var cascade = ref sun[drawn[k]];
+            var c = drawn[k];
+            ref readonly var cascade = ref sun[c];
             var extent = cascade.Extent(size);
+            var cached = SunShadows.Cached(c);
+            var whole = !cached || sun.Update(c).Full;
+            var dirty = cached && !whole ? sun.Rects(c) : default;
+            for (var r = 0; r < dirty.Length; r++)
+            {
+                rects[r] = sun.MetreRect(c, dirty[r]);
+            }
+
+            var records = cached ? _casterPinned : _casterRecords;
             for (var t = 0; t < _terrains; t++)
             {
                 var first = _shadowCount;
@@ -405,9 +506,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                         var d = bounds.Centre - centre;
                         var r = bounds.Radius;
                         var along = Dot(d, z);
-                        if (Math.Abs(Dot(d, x)) <= extent + r && Math.Abs(Dot(d, y)) <= extent + r && along >= -extent - r && along <= extent + SunShadows.Toward + r)
+                        var (across, up) = (Dot(d, x), Dot(d, y));
+                        if (along < -extent - cascade.Slack - r || along > extent + SunShadows.Toward + r || Math.Abs(across) > extent + r || Math.Abs(up) > extent + r)
                         {
-                            _shadowRecords[_shadowCount++] = _casterRecords[i];
+                            continue;
+                        }
+
+                        var over = whole;
+                        for (var q = 0; q < dirty.Length && !over; q++)
+                        {
+                            var rect = rects[q];
+                            over = across + r > rect.X && across - r < rect.Z && up + r > rect.Y && up - r < rect.W;
+                        }
+
+                        if (over)
+                        {
+                            _shadowRecords[_shadowCount++] = records[i];
                         }
                     }
                 }
@@ -568,9 +682,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             foreach (var node in selected)
             {
                 var id = node.Node;
-                _shadowStamp = (_shadowStamp * 1_000_003) ^ (((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y);
                 _casterBounds[_casterCount] = node.Bounds;
-                _casterRecords[_casterCount++] = RecordOf(node, detail, surface, layers, batch % _terrains);
+                var record = RecordOf(node, detail, surface, layers, batch % _terrains);
+                _casterRecords[_casterCount] = record;
+                _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
+                var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
+                var mixed = ((ulong)nodeKey * 0x9E3779B97F4A7C15UL) >> TerrainBits;
+                _casterKeys[_casterCount++] = (long)(mixed | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
             }
         }
 
@@ -718,7 +836,27 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private void GrowCasters(int casters)
     {
         Array.Resize(ref _casterRecords, casters * 2);
+        Array.Resize(ref _casterPinned, casters * 2);
+        Array.Resize(ref _casterKeys, casters * 2);
         Array.Resize(ref _casterBounds, casters * 2);
+    }
+
+    // A body's placement in the cascades' frame: its centre and the turn of its axes.
+    private static long BodyStamp(in FrameTransform toCamera, double3 offset)
+    {
+        var stamp = 0L;
+        foreach (var v in (ReadOnlySpan<double3>)[toCamera.Apply(offset), toCamera.ApplyDirection(double3.UnitX), toCamera.ApplyDirection(double3.UnitY)])
+        {
+            stamp = (stamp * 1_000_003) ^ BitConverter.DoubleToInt64Bits(v.X) ^ (BitConverter.DoubleToInt64Bits(v.Y) * 31) ^ (BitConverter.DoubleToInt64Bits(v.Z) * 961);
+        }
+
+        return stamp;
+    }
+
+    private void GrowSorted(int casters)
+    {
+        _sortedKeys = new long[casters * 2];
+        _sortedSpheres = new (double3, double)[casters * 2];
     }
 
     private void GrowShadowRecords(int records) => _shadowRecords = new NodeRecord[records * 2];
