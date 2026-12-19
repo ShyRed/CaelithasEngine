@@ -85,7 +85,7 @@ It plays the morning and walks into the full-density forest under validation, ab
 - ~~Does Stryker.NET's Microsoft.Testing.Platform runner work with xUnit v3?~~ Yes (M0 spike): Stryker.NET 5.2.0 with `test-runner: mtp` (preview) mutated `Core` in about 17 s. On Windows, Build Tools without .NET SDKs need `MSBUILD_EXE_PATH` set to the SDK's `MSBuild.dll`. Linux is untested until the nightly job runs it, report-only until argument guards are ignored.
 - Do Dependabot, MinVer and artifact attestations all work on a SHA-256 git repository? (Smoke-test each before relying on it. Known so far: `dorny/paths-filter` fails on git-based diffs, so it runs only on pull requests.) CodeQL does: its first default-setup run (2026-12-14) analysed both languages on a 64-hex commit with no errors.
 - ~~How long do lavapipe Scripted Runs of the sample take?~~ A main menu run 5 to 9 s (M1 slice 14), fine in the PR tier; the dawn morning 221 s for 544 Frames (M2 slice 20, run 49176245751) and 469 s by M3: whole-game walks, so local only since the CI tiers.
-- Local `dotnet test` was reported to crash (0xC0000005 in `Swapchain.EndFrame`) while runs from several worktrees shared one real GPU; not reproduced on an RTX 5090. If it comes back, run one `dotnet test` at a time, `--max-parallel-test-modules 1` for `Gpu` tests, and keep the dump (`--crashdump`).
+- ~~Local `dotnet test` was reported to crash (0xC0000005 in `Swapchain.EndFrame`) while runs from several worktrees shared one real GPU; not reproduced on an RTX 5090.~~ Test processes no longer share a GPU: each takes a machine-wide lock before its first `Gpu` test (#206, [testing-and-ci.md](testing-and-ci.md#keeping-it-fast)). If the crash comes back, keep the dump (`--crashdump`).
 
 ## Sources
 
