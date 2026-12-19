@@ -59,6 +59,22 @@ public sealed record DawnRecipe
     /// <summary>How the Star System's axes sit in the Galaxy's, so the galaxy's band crosses the morning sky.</summary>
     public doubleQuat SystemTilt { get; init; } = new(0.6235, 0.0733, 0.5769, 0.5226);
 
+    /// <summary>
+    /// The morning's mean wind speed in m/s: 7, a moderate breeze (Beaufort 4: leaves and small branches in constant
+    /// motion), which sways the crowns visibly from the Close stop to the Edge. <c>--wind</c> replaces it for a run.
+    /// </summary>
+    /// <remarks>
+    /// A stand-in until weather exists: ADR 0030's <c>Weather.At(position, time)</c> will give the wind, and this and
+    /// <see cref="WindGusts"/> and <see cref="WindAzimuthDegrees"/> go.
+    /// </remarks>
+    public double WindSpeed { get; init; } = 7;
+
+    /// <summary>How much the wind gusts, 0 (steady) to 1: 0.35, gusts to about 1.35 times the mean, as a breeze has.</summary>
+    public double WindGusts { get; init; } = 0.35;
+
+    /// <summary>Where the wind blows towards, in degrees clockwise from north: 75, a west-south-westerly, the mid-latitude prevailing wind.</summary>
+    public double WindAzimuthDegrees { get; init; } = 75;
+
     internal const long Hour = 3_600_000_000L;
 }
 

@@ -69,6 +69,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly PauseScreen _pause;
     private DawnWorld? _world;
     private DirectionalLight _menuLight;
+    private Wind _menuWind;
+    private Wind _wind;
+    private double? _windSpeed;
     private ReferenceFrames? _frames;
     private FrameId _body;
     private FrameId _galaxy;
@@ -166,6 +169,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var renderer = _game.Rendering;
         _menuLight = renderer.Light;
+        _menuWind = renderer.Wind;
         var recipe = world.Recipe;
         var frames = new ReferenceFrames();
         _galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
@@ -233,6 +237,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _velocity = default;
         _turn = default;
         _world = world;
+        ApplyWind();
         // The Screens read the devices themselves; the morning's Actions come from the on-foot map while it plays.
         _game.Client.Input.Push(KingdomsActions.OnFoot);
         _game.Ui.Close();
@@ -266,6 +271,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.AutoExposure = null;
         renderer.Exposure = Exposure.Daylight;
         renderer.Light = _menuLight;
+        renderer.Wind = _menuWind;
         renderer.Frames = null;
         (_world, _frames, _walker, _view, _terrain, _atmosphere, _model, _starQuery) = (null, null, null, null, null, null, null, null);
     }
@@ -363,6 +369,40 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time);
             PlacedQuality = quality;
         }
+    }
+
+    /// <summary>
+    /// The morning's wind speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/>: 0 for still air, null for the
+    /// recipe's. Applies at once while the morning runs, else when it starts.
+    /// </summary>
+    public double? WindSpeed
+    {
+        get => _windSpeed;
+        set
+        {
+            _windSpeed = value;
+            if (IsActive)
+            {
+                ApplyWind();
+            }
+        }
+    }
+
+    // The morning's wind: the recipe's, or a run's speed in its place (0: still air), blowing along the ground at the
+    // start point, in the body's frame, so it keeps its direction however the player turns.
+    internal static Wind MorningWind(DawnRecipe recipe, double3 point, FrameId body, double? speed)
+    {
+        var chosen = speed ?? recipe.WindSpeed;
+        return chosen > 0
+            ? new Wind(body, Horizontal(point, 0, recipe.WindAzimuthDegrees * Degree), (float)chosen, (float)recipe.WindGusts)
+            : Wind.Still;
+    }
+
+    // The renderer's wind follows in UpdateSky, still under the player's reduced motion.
+    private void ApplyWind()
+    {
+        _wind = MorningWind(_world!.Recipe, _world.Point, _body, _windSpeed);
+        _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
     }
 
     // Turns the player to face an azimuth in degrees, clockwise from north.
@@ -508,6 +548,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
         objects.Twinkle = _game.Ui.ReducedMotion ? 0 : SkyObjectLight.DefaultTwinkle;
+
+        // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
+        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
         if (!_starsSet && _starQuery is { IsDone: true } query)
         {
             if (query.Failure is { } failure)
