@@ -479,7 +479,26 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     float2 size = float2(width, height);
     float2 at = clamp(((float2(c.scene.xy) + (uv * float2(c.scene.zw))) * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     float4 history = historyAt(at, size, float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
-    cloudsOut[q] = float4(history.rgb * c.medium.z, history.a);
+    history.rgb *= c.medium.z;
+
+    // Within the range of this Frame's traced pixels in the 3 x 3 blocks around: they are the clouds as they are now,
+    // so history the trace no longer finds, a ghost, clears in a Frame instead of feeding its neighbours for ever,
+    // which the one pixel in 16 traced could never outweigh. Edges keep their detail: their neighbourhood holds both.
+    int2 block = int2(id.xy) / 4;
+    int2 blocks = (c.area.zw + 3) / 4;
+    float4 least = float4(3.0e38);
+    float4 most = float4(-3.0e38);
+    for (int j = -1; j <= 1; j++)
+    {
+        for (int i = -1; i <= 1; i++)
+        {
+            float4 sample = traceOut[tracedPixel(c, clamp(block + int2(i, j), int2(0), blocks - 1))];
+            least = min(least, sample);
+            most = max(most, sample);
+        }
+    }
+
+    cloudsOut[q] = clamp(history, least, most);
     cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
 }
 

@@ -49,7 +49,8 @@ internal sealed unsafe partial class AtmospherePass
     // The cloud buffer's pixels per Scene Target pixel, each axis.
     public const int CloudDivisor = 4;
 
-    // How far a View's camera may move in one Frame before its clouds' history restarts, in metres.
+    // How far a View's camera may move, or the wind carry the clouds, in one Frame before its clouds' history restarts,
+    // in metres.
     private const double JumpMetres = 200;
 
     // The weather texture's tile, the noise origin's wrap (clouds.slang's WeatherTile).
@@ -491,7 +492,7 @@ internal sealed unsafe partial class AtmospherePass
         var advance = velocity * step;
         var shift = move - advance;
         var anchor = AnchorOf(body, camera, up);
-        var every = !follows || CloudsEveryPixel || _anchored[body] == _cloudFrame;
+        var every = !follows || CloudsEveryPixel || _anchored[body] == _cloudFrame || Length(advance) > JumpMetres;
         _cloudEvery[v] = every;
 
         // The wind's offset of the noise, accumulated once a Frame per body over the time since that body last drew, so a
