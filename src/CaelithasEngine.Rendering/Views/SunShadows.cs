@@ -332,7 +332,8 @@ internal sealed class SunShadows
     }
 
     // What casts changed inside a sphere, in the camera frame's axes from its origin: every cached cascade it reaches
-    // redraws its cells this Frame. A cascade drawn whole or frozen this Frame needs nothing.
+    // redraws its cells this Frame. A cascade drawn whole this Frame needs nothing; one frozen this Frame (or every one,
+    // on a Frame with no light) redraws whole when its turn comes.
     [HotPath]
     public void Invalidate(double3 centre, double radius)
     {

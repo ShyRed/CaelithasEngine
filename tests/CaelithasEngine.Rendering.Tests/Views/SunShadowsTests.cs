@@ -404,8 +404,9 @@ public sealed class SunShadowsTests
     }
 
     // A cascade that froze waiting for its whole redraw still takes it when what made it stale goes away first (the
-    // camera jumps and jumps back), and one dark Frame (no light) keeps what changed under it for a whole redraw too:
-    // neither loses that Frame's invalidations. A Frame never recorded, then a dark one, still redraws whole.
+    // camera jumps and jumps back; each cascade is visited once a Frame, so none slips through unfrozen), and one dark
+    // Frame (no light) keeps what changed under it for a whole redraw. A Frame never recorded, then a dark one, still
+    // redraws whole.
     [Fact]
     public void A_frozen_or_dark_cached_cascade_keeps_what_changed_for_a_whole_redraw()
     {

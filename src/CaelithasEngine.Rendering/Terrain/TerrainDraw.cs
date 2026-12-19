@@ -91,8 +91,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private int _shadowCount;
 
     // Each terrain's body as the cascades' frame saw it last Frame (InvalidateShadows): if it moved, every Node of it
-    // did. A caster key keeps its terrain's index in its low TerrainBits bits.
+    // did. A caster key keeps its terrain's index in its top TerrainBits bits, its Node's hash, folded, below them.
     private const int TerrainBits = 8;
+    private const int MostTerrains = 1 << TerrainBits;
     private long[] _lastBodies = new long[8];
     private bool[] _movedBodies = new bool[8];
     private int _lastTerrains;
@@ -397,8 +398,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             Array.Resize(ref _movedBodies, _terrains * 2);
         }
 
-        // Terrains come and go by index: a change in their count moves every one of them.
-        var recount = _terrains != _lastTerrains;
+        // Terrains come and go by index: a change in their count moves every one of them, as does a count past what a
+        // key can name.
+        var recount = _terrains != _lastTerrains || _terrains > MostTerrains;
         _lastTerrains = _terrains;
         for (var t = 0; t < _terrains; t++)
         {
@@ -435,7 +437,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             else
             {
                 // The same Node: dirty only if its body moved.
-                if (_movedBodies[(int)(_sortedKeys[b] & ((1L << TerrainBits) - 1))])
+                if (_movedBodies[(int)((ulong)_sortedKeys[b] >> (64 - TerrainBits))])
                 {
                     sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius);
                     sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius);
@@ -685,7 +687,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
                 var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
-                _casterKeys[_casterCount++] = (nodeKey << TerrainBits) | (long)batch;
+                nodeKey ^= (long)((ulong)nodeKey >> (64 - TerrainBits));
+                _casterKeys[_casterCount++] = (long)(((ulong)nodeKey & (ulong.MaxValue >> TerrainBits)) | ((ulong)(batch % MostTerrains) << (64 - TerrainBits)));
             }
         }
 
