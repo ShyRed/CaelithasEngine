@@ -481,9 +481,17 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     float4 history = historyAt(at, size, float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     history.rgb *= c.medium.z;
 
-    // Within the range of this Frame's traced pixels in the 3 x 3 blocks around: they are the clouds as they are now,
-    // so history the trace no longer finds, a ghost, clears in a Frame instead of feeding its neighbours for ever,
-    // which the one pixel in 16 traced could never outweigh. Edges keep their detail: their neighbourhood holds both.
+    // While the camera turns or moves, within the range of this Frame's traced pixels in the 3 x 3 blocks around: they
+    // are the clouds as they are now, so history the trace no longer finds, a ghost, clears in a Frame instead of
+    // feeding its neighbours, which the one pixel in 16 traced could not outweigh. A still camera keeps its history
+    // whole: there the range would follow the Bayer order and make edges flicker, and no ghost arises.
+    if (c.tile.w == 0)
+    {
+        cloudsOut[q] = history;
+        cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
+        return;
+    }
+
     int2 block = int2(id.xy) / 4;
     int2 blocks = (c.area.zw + 3) / 4;
     float4 least = float4(3.0e38);
@@ -498,7 +506,11 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    cloudsOut[q] = clamp(history, least, most);
+    // Transmittance first, then the light scaled by the opacity that is left, so the pair stays one the trace could
+    // give: no light without the cloud that scatters it.
+    float t = clamp(history.a, least.a, most.a);
+    float3 light = history.rgb * ((1.0 - t) / max(1.0 - history.a, 1e-3));
+    cloudsOut[q] = float4(clamp(light, least.rgb, most.rgb), t);
     cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
 }
 

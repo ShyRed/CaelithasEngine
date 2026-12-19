@@ -527,7 +527,7 @@ internal sealed unsafe partial class AtmospherePass
             LightColour = new float4(lights.CasterColor * MathF.PI, 0),
             Area = area,
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
-            Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, 0),
+            Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, Moving(last, camera, move) ? 1 : 0),
         };
         last = new CloudHistory(
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
@@ -575,6 +575,10 @@ internal sealed unsafe partial class AtmospherePass
         var fieldOfView = 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6));
         return Math.Acos(cos) < fieldOfView / 8;
     }
+
+    // Whether the camera turned or moved since the last Frame, by more than float noise: its history is then clamped.
+    private static bool Moving(in CloudHistory last, in CameraView camera, double3 move) =>
+        Length(move) > 1e-3 || Dot(last.AxisZ, camera.AxisZ) < 1 - 1e-9 || Dot(last.AxisX, camera.AxisX) < 1 - 1e-9;
 
     // The wind's clock in seconds: the held one, else the app's since the clouds first drew.
     private double WindClock()
