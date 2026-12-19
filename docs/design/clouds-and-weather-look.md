@@ -43,7 +43,7 @@ Ultra may add a half-resolution trace, a second volumetric layer and lens drops.
 
 ## Tests
 
-A Gpu test of cloud coverage against the Recipe and, later, against the Weather Map; allocation-free passes; a camera pan with a wind-moved cloud shows no ghost (a scene golden); budgets are logged and held in Bench, never asserted in tests.
+A Gpu test of cloud coverage against the Recipe and, later, against the Weather Map; allocation-free passes; a camera pan with a wind-moved cloud shows no ghost, judged at the Camera Stops on a real GPU; budgets are logged and held in Bench, never asserted in tests.
 
 ## Open questions
 

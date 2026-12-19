@@ -39,7 +39,7 @@ In [nature-twig-reference.md](nature-twig-reference.md): 23 CC0 or public-domain
 - **Drop the hidden leaves** as SpeedTree does: a leaf showing under 15% of its covered samples is removed and the cell drawn again, so its petiole does not poke out and it does not darken the light through the cluster.
 - **Unified normals:** a dome tilted 0.6 rad at the cell's edge, mixed 60% with each leaf's own (50% for spruce), with the veins' relief from the leaf atlas. Overlap shading goes into occlusion: horizons within 2.5 cm of each texel and depth below the twig's front, not into albedo, so the renderer's sun still lights it.
 - **Thickness and transmittance through every layer** stay in the bundle: the material has no slot for them yet (foliage uses its diffuse colour for transmission, [foliage.md](../design/foliage.md#leaves)).
-- **The sample keeps today's atlases until N5d,** which switches the species and recaptures the scene goldens, as N5a and N5c did. Switching here would move renderer goldens before N3c points them at fixtures.
+- **The sample keeps today's atlases until N5d,** which switches the species, as N5a and N5c did. Switching here would move renderer goldens before N3c points them at fixtures.
 
 ## 5. Cost and start-up
 
