@@ -28,8 +28,8 @@ What the progressive-content sessions of the [nature foundation](nature-foundati
 
 - **Terrain:** warm, the ground no longer competes with the forest's twelve Node builders, and now completes 2.8 s sooner. Cold, it beats its two threads of before by a little.
 - **Settled is measured against this branch's before,** not N4a's 41.3 s and 14.1 s: N5d's generated twigs and bark had already moved it to 44.9 s and 14.5 s here ([nature-results-content.md](nature-results-content.md)). Cold Settled is 1.4 s better.
-- **Warm Settled is 1.5 s worse,** and that is the strict band order: Surface Chunks run ahead of the forest's Assets, so the Assets end 1.2 s later (2.24 s against 1.08 s), and the forest starts placing its Nodes only once every Asset exists. PC2 fixes it: it places Nodes, which are Gameplay Output, as soon as Play starts, and draws variants as they arrive.
-- **First Node drawn** is 0.4 s later cold even with the kept threads, which restore the terrain's two threads of before. It was 2.17 s without them. The rest is not explained yet.
+- **Warm Settled is 1.5 s worse,** and that is the strict band order: Surface Chunks run ahead of the forest's Assets, so the Assets end 1.2 s later (2.24 s against 1.08 s), and the forest starts placing its Nodes only once every Asset exists. PC2 fixes it: it places Nodes, which are Gameplay Output, as soon as Play starts, and draws variants as they arrive ([#211](https://github.com/ShyRed/CaelithasEngine/issues/211)).
+- **First Node drawn** is 0.4 s later cold even with the kept threads, which restore the terrain's two threads of before. It was 2.17 s without them. The rest is not explained yet ([#191](https://github.com/ShyRed/CaelithasEngine/issues/191)).
 - **Catch-up Ticks:** the sample is client-only, so the throttle never acts in it. It is tested with fake time (`GenerationSchedulerTests`).
 - **One pool boosted by mistake:** a first after pair ran with all 15 threads in play, as the boost was left on from the main menu. Those runs are void; the boost is fixed and the pair was rerun.
 
@@ -39,8 +39,4 @@ What the progressive-content sessions of the [nature foundation](nature-foundati
 - Two threads are kept for the Ground band, on top of half the cores, which the plan did not have.
 - `TerrainOptions` lost `Threads` and `Priority`: Surface Chunks build on the host's pool.
 
-**Follow-ups:**
-- **Warm Settled:** PC2's progressive forest places Nodes from Play.
-- **First terrain Node 0.4 s later cold:** find where the time goes.
-- **A Generator's scratch per run:** each concurrent run of the forest's `GenerationScheduler` keeps a 64 MiB workspace, and boosted it may run on 15 threads. In the sample the Assets are made in play, on 8 threads as before.
-- **Lanes are never released:** each `RemoveTerrain` or forest rebuild leaves an eight-byte lane behind.
+**Follow-ups:** [#189](https://github.com/ShyRed/CaelithasEngine/issues/189) (64 MiB scratch per concurrent run), [#190](https://github.com/ShyRed/CaelithasEngine/issues/190) (pool lanes never released), [#191](https://github.com/ShyRed/CaelithasEngine/issues/191) (first terrain Node 0.4 s later cold), [#211](https://github.com/ShyRed/CaelithasEngine/issues/211) (warm Settled, absorbed by PC2).
