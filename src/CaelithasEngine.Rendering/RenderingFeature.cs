@@ -118,6 +118,24 @@ public sealed record RenderingOptions
     /// <summary>The main window the renderer opens and draws into.</summary>
     public WindowOptions MainWindow { get; init; } = new() { Title = "CaelithasEngine" };
 
+    /// <summary>
+    /// The size the main window's Frames render at, whatever the window's size; zero, the default, for the window's size.
+    /// <c>--output-size 1920x1080</c> on the command line sets it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For Scripted Runs that must render a size the window can't be, such as measuring or recording at 1920 × 1080 on a
+    /// smaller or scaled screen. The Frame renders into an offscreen output target of this size, in the swapchain's
+    /// format, instead of the swapchain image: every target that follows the output follows it, the Render Scale's
+    /// included, and screenshots and recordings read it at this size (<see cref="Renderer.OutputImage"/>). A present pass
+    /// (<see cref="Graph.RenderPhase.Present"/>, timed as <c>present</c>) then blits it into the window with a linear
+    /// filter, fitted at its aspect, and clears any letterbox bars: its cost is the one difference from a window of this
+    /// size. The UI lays out in the window's units and draws at the output's pixels; the mouse maps through the window,
+    /// so with letterbox bars it points off by the bars' size.
+    /// </para>
+    /// </remarks>
+    public Brutal.Numerics.int2 OutputSize { get; init; }
+
     /// <summary>Whether to run under the Vulkan validation layer, with synchronization validation. <c>--validation</c> on the command line turns it on too.</summary>
     public bool Validation { get; init; }
 
@@ -166,7 +184,7 @@ public abstract class BrutalSplashFeature : Feature;
 /// and the pipeline cache, and a <see cref="BrutalSplashFeature"/> such as <c>UseImGui()</c> unless
 /// <see cref="RenderingOptions.NoBrutalSplash"/> says why not. Start opens the main window through the Platform, creates the Vulkan device, the window's
 /// swapchain and the render graph, and adds the Frame System that renders. It adds two Scripted Run steps:
-/// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot"/>, done when the file is written) and
+/// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot(string)"/>, done when the file is written) and
 /// <c>--gpu-timing path.json</c> (<see cref="Renderer.Timings"/> once a Frame was measured), and
 /// <c>--expect-resident name</c> (loads a <c>.mesh</c> or <c>.ktx2</c> Asset, wants it at full detail, and is done once
 /// it is resident on the GPU; fails if it fails to stream). Game code reaches the
@@ -228,12 +246,47 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
             chosen = chosen with { RequiredDevice = value };
         }
 
+        if (OutputSizeArgument(game.Args) is { } outputSize)
+        {
+            chosen = chosen with { OutputSize = outputSize };
+        }
+
         var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"), game.Time, game.Generation);
         game.Services.Add(renderer);
         game.Client.Add(new RenderSystem(renderer));
         game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path), example: "out/menu.png");
+        game.ScriptedRun.AddStep("--record", value => new RecordStep(game, renderer, value), example: "20:out/walk.mp4", clock: StepClock.Stepped);
         game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, path), example: "out/timings.json");
         game.ScriptedRun.AddStep("--expect-resident", name => new ExpectResidentStep(game.Assets, renderer.Streaming, name), example: "props/avocado/avocado.mesh");
+    }
+
+    // --output-size 1920x1080: RenderingOptions.OutputSize, read before the renderer is made, as --device is.
+    private static Brutal.Numerics.int2? OutputSizeArgument(IReadOnlyList<string> args)
+    {
+        Brutal.Numerics.int2? size = null;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] != "--output-size")
+            {
+                continue;
+            }
+
+            var value = i + 1 < args.Count ? args[i + 1] : "";
+            var x = value.IndexOf('x', StringComparison.Ordinal);
+            if (size is not null || x <= 0
+                || !int.TryParse(value.AsSpan(0, x), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var width)
+                || !int.TryParse(value.AsSpan(x + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var height)
+                || width < 1 || height < 1)
+            {
+                throw new ArgumentException(
+                    size is not null ? "--output-size is given twice: name one size." : $"--output-size needs <width>x<height> in pixels, such as --output-size 1920x1080, not '{value}'.",
+                    nameof(args));
+            }
+
+            size = new Brutal.Numerics.int2(width, height);
+        }
+
+        return size;
     }
 
     private sealed class RenderSystem(Renderer renderer) : IFrameSystem

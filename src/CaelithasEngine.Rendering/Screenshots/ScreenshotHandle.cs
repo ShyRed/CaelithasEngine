@@ -2,7 +2,7 @@ namespace CaelithasEngine.Rendering.Screenshots;
 
 /// <summary>A screenshot on its way to a PNG file: poll <see cref="IsFinished"/> in later Frames.</summary>
 /// <remarks>
-/// Get one from <see cref="Renderer.TakeScreenshot"/>. A handle is a small struct, safe to copy and to read from any
+/// Get one from <see cref="Renderer.TakeScreenshot(string)"/>. A handle is a small struct, safe to copy and to read from any
 /// thread. It finishes a few Frames after the request: the copy waits for its Frame's fence, then a Streaming worker
 /// encodes and writes the file.
 /// </remarks>

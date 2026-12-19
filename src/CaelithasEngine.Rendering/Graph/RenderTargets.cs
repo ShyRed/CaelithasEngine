@@ -24,8 +24,8 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
     };
 
     // Binds an image to every target the plan uses, at the output's size, its Scaled targets at the render size (the
-    // output's when none is given).
-    public void Resolve(RenderPlan plan, int2 output, GraphImages images, int2 render = default)
+    // output's when none is given), and the output target (format undefined) in the output's format.
+    public void Resolve(RenderPlan plan, int2 output, GraphImages images, int2 render = default, VkFormat outputFormat = VkFormat.Undefined)
     {
         images.Resize(plan.Resources.Length);
         var usages = new VkImageUsageFlags[plan.Resources.Length];
@@ -46,7 +46,10 @@ internal sealed unsafe class RenderTargets(GpuDevice gpu) : IDisposable
                 continue;
             }
 
-            var key = (info.Format, Size: ExtentOf(info, output, render), Usage: usages[r], info.Is3D);
+            var format = info.Format != VkFormat.Undefined ? info.Format
+                : outputFormat != VkFormat.Undefined ? outputFormat
+                : throw new InvalidOperationException($"Target '{info.Name}' takes the output's format, and none was given.");
+            var key = (Format: format, Size: ExtentOf(info, output, render), Usage: usages[r], info.Is3D);
             var index = _targets.FindIndex(t => t.Format == key.Format && t.Size == key.Size && t.Usage == key.Usage && t.Is3D == key.Is3D);
             Target target;
             if (index >= 0)

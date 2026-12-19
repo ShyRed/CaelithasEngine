@@ -59,6 +59,59 @@ public sealed class ScreenshotRunTests
             $"screenshot pixel {png.Sample(0, 0, 0)} {png.Sample(0, 0, 1)} {png.Sample(0, 0, 2)}\n{report.RootElement}");
     }
 
+    // --output-size renders into a target of its own size whatever the window's, and the present pass scales it into the
+    // window; --record writes consecutive Frames of that target as numbered PNGs with the clock stepped, then gives the
+    // clock back. A recording's Frames allocate nothing.
+    [Fact]
+    public void A_Scripted_Run_records_numbered_Frames_and_a_still_at_the_output_size_and_recording_allocates_nothing()
+    {
+        using var folder = new TemporaryFolder();
+        var clip = folder.Combine("out", "clip");
+        var still = folder.Combine("out", "still.png");
+        var timings = folder.Combine("out", "timings.json");
+        using var host = TestHost.Start(
+            builder => builder
+                .UseClient()
+                .UsePlatform()
+                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
+            ["--output-size", "96x40", "--wait", "2", "--record", $"3f:{clip}", "--screenshot", still, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.ClearColor = new float4(0.18f, 0.5f, 1.5f, 1f);
+
+        var exitCode = host.App.Run();
+
+        Assert.Equal(ExitCode.Passed, (ExitCode)exitCode);
+        Assert.Equal(TimeSpan.Zero, host.Client.FixedFrameStep);
+        var expected = Expected(renderer.ClearColor, renderer.Output);
+        Assert.Equal(["frame_00000.png", "frame_00001.png", "frame_00002.png"], Directory.GetFiles(clip).Select(Path.GetFileName).Order());
+        foreach (var file in Directory.GetFiles(clip).Append(still))
+        {
+            var png = PngImage.Read(file);
+            Assert.Equal((96, 40, 8), (png.Width, png.Height, png.BitDepth));
+            Assert.True(png.Samples.Select((s, i) => Math.Abs(s - expected[i % 3])).Max() <= 1, $"{file} is not the clear colour.");
+        }
+
+        using var report = JsonDocument.Parse(File.ReadAllText(timings));
+        var passes = report.RootElement.GetProperty("passes"u8).EnumerateArray().Select(p => p.GetProperty("pass"u8).GetString());
+        Assert.Equal(["scene clear", "scene copy", "output", "screenshot", "present"], passes);
+
+        // Through the API: enough Frames for the allocation check's warm-up and runs, all of them recorded.
+        var recording = renderer.Record(folder.Combine("out", "api"), 40);
+        host.Client.RunFrame();
+        Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return recording.IsFinished;
+            },
+            "the recording is written");
+        Assert.Equal((null, 40), (recording.Failure, recording.Written));
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+    }
+
     // The 8-bit sRGB samples the PNG must hold: the clear colour rounded to FP16, encoded as the final pass does.
     private static int[] Expected(float4 clear, OutputSettings output)
     {

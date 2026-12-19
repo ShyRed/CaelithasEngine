@@ -367,7 +367,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteString("driver"u8, renderer.Timings.Report().Driver);
         json.WriteString("quality"u8, graphics.Quality.ToString());
         json.WriteString("shading"u8, graphics.Shading.ToString());
-        json.WriteString("size"u8, string.Create(CultureInfo.InvariantCulture, $"{renderer.MainSwapchain.Extent.X}x{renderer.MainSwapchain.Extent.Y}"));
+        json.WriteString("size"u8, string.Create(CultureInfo.InvariantCulture, $"{renderer.OutputExtent.X}x{renderer.OutputExtent.Y}"));
         json.WriteString("presentMode"u8, _presentMode.ToString());
         json.WriteBoolean("temporalAa"u8, settings.TemporalAa);
         json.WriteNumber("renderScale"u8, settings.RenderScale);
@@ -426,7 +426,7 @@ internal sealed class MeasureStep : IScriptedStep
         // The tripwires hold for a Quality as the table sets it: no override, Photoreal and TAA's own upscale.
         var asSet = graphics is { Density: null, TemporalAa: null, RenderScale: null, Sharpness: null, Shading: Shading.Photoreal }
             && string.IsNullOrEmpty(renderer.Settings.Upscaler);
-        var extent = renderer.MainSwapchain.Extent;
+        var extent = renderer.OutputExtent;
         WriteTripwires(json, graphics.Quality, asSet && Tripwire.Apply(renderer.Gpu.Info.Name, extent.X, extent.Y), from, span);
         json.WriteStartObject("terrain"u8);
         json.WriteBoolean("gaveUp"u8, _length is { Seconds: 0, Frames: 0 } && elapsed >= GiveUpSeconds);

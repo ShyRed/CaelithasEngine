@@ -28,6 +28,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
 
     private readonly IPlatform _platform;
     private readonly IWindow _window;
+    private readonly int2 _outputSize;
     private readonly PadState[] _pads = new PadState[PlayerInput.MaxPads];
 
     // The ImGui key each physical key's press sent, so its release clears that key even if the layout changed since.
@@ -87,10 +88,11 @@ internal sealed unsafe class ImGuiInput : IDisposable
         }
     }
 
-    public ImGuiInput(IPlatform platform, IWindow window, ImGuiIOPtr io, ImGuiPlatformIOPtr platformIo)
+    public ImGuiInput(IPlatform platform, IWindow window, ImGuiIOPtr io, ImGuiPlatformIOPtr platformIo, int2 outputSize = default)
     {
         _platform = platform;
         _window = window;
+        _outputSize = outputSize;
         io.BackendFlags |= ImGuiBackendFlags.HasGamepad;
         io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard | ImGuiConfigFlags.NavEnableGamepad;
 
@@ -115,8 +117,10 @@ internal sealed unsafe class ImGuiInput : IDisposable
     [HotPath]
     public void FeedDisplay(ImGuiIOPtr io, float deltaSeconds)
     {
+        // Under an output size the UI target has the output's pixels, not the window's: the UI lays out in window units
+        // and draws at the target's scale.
         var size = _window.Size;
-        var pixels = _window.PixelSize;
+        var pixels = _outputSize != default ? _outputSize : _window.PixelSize;
         io.DisplaySize = new float2(size.X, size.Y);
         io.DisplayFramebufferScale = size.X > 0 && size.Y > 0 ? new float2((float)pixels.X / size.X, (float)pixels.Y / size.Y) : new float2(1f, 1f);
         io.DeltaTime = deltaSeconds;

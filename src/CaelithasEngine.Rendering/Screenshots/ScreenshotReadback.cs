@@ -9,10 +9,12 @@ using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Screenshots;
 
-// The screenshot pass (RenderPhase.Capture): copies the encoded swapchain image into a host-visible buffer of the frame
-// slot, created on the first request and kept. When the slot comes round again its fence has signalled, so the bytes
-// are copied out and a Streaming worker encodes the PNG; the Frame never waits. Owned by the main thread, except the
-// encoding, which gets an immutable Screenshot and finishes its request.
+// A window's capture pass (RenderPhase.Capture): copies the encoded output image (the swapchain image, or the output
+// target under an output size) into a host-visible buffer of the frame slot, created on the first request and kept.
+// When the slot comes round again its fence has signalled, so the bytes are copied out and a Streaming worker encodes
+// the PNG; the Frame never waits. A recording copies every Frame the same way, into buffers grown when it starts, and
+// takes the slots from screenshots until it ends. Owned by the main thread, except the encoding, which gets an
+// immutable Screenshot (or a Recording's pooled array) and finishes its request.
 internal sealed unsafe class ScreenshotReadback : IDisposable
 {
     private readonly GpuDevice _gpu;
@@ -20,6 +22,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
     private readonly AssetLibrary _files;
     private readonly Queue<ScreenshotRequest> _waiting = new();
     private readonly Slot[] _slots = new Slot[Swapchain.FramesInFlight];
+    private Recording? _recording;
     private bool _disposed;
 
     public ScreenshotReadback(GpuDevice gpu, GraphResource image, AssetLibrary files)
@@ -33,8 +36,33 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         }
     }
 
-    // What the swapchain holds this Frame; the renderer sets it before executing the plan.
+    // What the output image holds this Frame; the renderer sets it before executing the plan.
     public SurfaceFormatChoice Format { get; set; }
+
+    // Whether a recording still copies Frames.
+    public bool IsRecording => _recording is not null;
+
+    // Starts a recording with the GPU idle: what earlier Frames copied is handed on, and every slot's buffer grows to a
+    // Frame of the recording now, so its Frames allocate nothing.
+    public void Start(Recording recording)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_recording is { } running)
+        {
+            throw new InvalidOperationException($"The renderer already records into {running.Folder}. Wait for that recording to finish.");
+        }
+
+        foreach (var slot in _slots)
+        {
+            Hand(slot);
+            if (slot.Capacity < recording.Bytes)
+            {
+                Grow(slot, recording.Bytes);
+            }
+        }
+
+        _recording = recording;
+    }
 
     // Asks for the next Frame's output image as a PNG at path.
     public ScreenshotHandle Take(string path)
@@ -50,23 +78,24 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
     {
         var readback = (ScreenshotReadback)pass.State!;
         var slot = readback._slots[pass.Slot];
-        if (readback._waiting.Count == 0 || slot.Pending is not null)
+        if (slot.Pending is not null || slot.Recorded is not null)
         {
             return;
         }
 
-        readback.Copy(pass, slot);
+        if (readback._recording is { } recording)
+        {
+            readback.CopyFrame(pass, slot, recording);
+        }
+        else if (readback._waiting.Count > 0)
+        {
+            readback.Copy(pass, slot);
+        }
     }
 
     // After the slot's fence: hands a finished copy to a worker.
     [HotPath]
-    public void Collect(int slot)
-    {
-        if (_slots[slot].Pending is not null)
-        {
-            Encode(_slots[slot]);
-        }
-    }
+    public void Collect(int slot) => Hand(_slots[slot]);
 
     // The GPU is idle: queues the encoding of what was copied and fails what was not. The Streaming workers write the
     // files before the Asset library, disposed after the renderer, returns from its Dispose.
@@ -80,15 +109,18 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         _disposed = true;
         foreach (var slot in _slots)
         {
-            if (slot.Pending is not null)
-            {
-                Encode(slot);
-            }
+            Hand(slot);
 
             if (slot.Capacity > 0)
             {
                 _gpu.Allocator.DestroyBuffer(slot.Buffer, slot.Memory);
             }
+        }
+
+        if (_recording is { } recording)
+        {
+            recording.Fail($"The renderer closed after {recording.Requested} of {recording.Frames} Frames of the recording {recording.Folder}. Keep Frames running until it finishes.");
+            _recording = null;
         }
 
         while (_waiting.TryDequeue(out var request))
@@ -119,6 +151,45 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
             Grow(slot, bytes);
         }
 
+        CopyImage(pass, slot, size);
+        (slot.Pending, slot.Size, slot.Format, slot.Bytes) = (request, size, format, bytes);
+    }
+
+    // One Frame of the recording, into the buffer Start grew; a change of size or format ends it.
+    [HotPath]
+    private void CopyFrame(in PassContext pass, Slot slot, Recording recording)
+    {
+        var size = pass.Images.Size(_image);
+        if (recording.Failure is not null)
+        {
+            _recording = null;
+            return;
+        }
+
+        if (size != recording.Size || Format != recording.Format)
+        {
+            Changed(recording, size, Format);
+            _recording = null;
+            return;
+        }
+
+        CopyImage(pass, slot, size);
+        slot.Recorded = recording;
+        if (!recording.Request())
+        {
+            _recording = null;
+        }
+    }
+
+    // Ends a recording whose output changed: once, off the hot path's budget.
+    private static void Changed(Recording recording, int2 size, SurfaceFormatChoice format) =>
+        recording.Fail(
+            $"The output changed from {recording.Size.X}x{recording.Size.Y} {recording.Format.Format} to {size.X}x{size.Y} {format.Format} " +
+            "while recording. Pin its size with --output-size (Renderer.OutputSize).");
+
+    // Copies the output image into the slot's buffer, made visible to the host once the slot's fence signals.
+    private void CopyImage(in PassContext pass, Slot slot, int2 size)
+    {
         ref var table = ref pass.Device!.PInvoke;
         var region = new VkBufferImageCopy
         {
@@ -135,7 +206,25 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         };
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
         table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
-        (slot.Pending, slot.Size, slot.Format, slot.Bytes) = (request, size, format, bytes);
+    }
+
+    // After the slot's fence: hands what its buffer holds to a worker, a screenshot or a recording's Frame.
+    private void Hand(Slot slot)
+    {
+        if (slot.Pending is not null)
+        {
+            Encode(slot);
+        }
+
+        if (slot.Recorded is { } recording)
+        {
+            slot.Recorded = null;
+            if (recording.Failure is null)
+            {
+                GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(slot.Memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)recording.Bytes), "vmaInvalidateAllocation");
+                recording.Take(slot.Mapped);
+            }
+        }
     }
 
     private void Grow(Slot slot, long bytes)
@@ -207,6 +296,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         public byte* Mapped;
         public long Capacity;
         public ScreenshotRequest? Pending;
+        public Recording? Recorded;
         public int2 Size;
         public SurfaceFormatChoice Format;
         public long Bytes;

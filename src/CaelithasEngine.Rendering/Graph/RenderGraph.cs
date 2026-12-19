@@ -15,11 +15,14 @@ public enum RenderPhase
     /// <summary>Drawing the UI into the UI target.</summary>
     Ui = 3000,
 
-    /// <summary>The final pass: tonemaps the scene, composites the UI and encodes into the swapchain image.</summary>
+    /// <summary>The final pass: tonemaps the scene, composites the UI and encodes into the output image (<see cref="Renderer.OutputImage"/>).</summary>
     Output = 4000,
 
     /// <summary>Work on the encoded image before it is presented, such as a screenshot copy.</summary>
     Capture = 5000,
+
+    /// <summary>Under an output size (<see cref="Renderer.OutputSize"/>): the output target scaled into the window's swapchain image.</summary>
+    Present = 6000,
 }
 
 /// <summary>How a pass uses an image. It decides the stage, access and layout of the barriers the plan derives.</summary>
@@ -268,6 +271,13 @@ public sealed class RenderGraph
 
         CheckFormat(name, format);
         return AddResource(new GraphResourceInfo(name, format, size, null));
+    }
+
+    // The output target under an output size: a Full target in the swapchain's format, which RenderTargets.Resolve fills
+    // in, so an HDR toggle that changes the format changes images, not the plan.
+    internal GraphResource CreateOutputTarget(string name)
+    {
+        return AddResource(new GraphResourceInfo(name, VkFormat.Undefined, TargetSize.Full, null));
     }
 
     /// <summary>Declares a render target of a fixed extent, pooled across Frames: a 2D image, or a 3D one when <paramref name="extent"/>'s depth is above 1.</summary>
