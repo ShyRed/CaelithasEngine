@@ -25,7 +25,8 @@ namespace CaelithasEngine.Tests.Common;
 /// Limits: a test waiting for the lock counts as hung to <c>--hangdump-timeout</c>, so give a waiting run a longer one
 /// or none. On Linux the mutex lives under the temporary folder (<c>$TMPDIR</c>), so processes with a different
 /// <c>TMPDIR</c>, a private <c>/tmp</c> or another container do not share it. It is per user: on Windows, a lock held
-/// by another account's tests fails the <c>Gpu</c> tests with the reason instead of waiting.
+/// by another account's tests fails the <c>Gpu</c> tests with the reason instead of waiting; on Linux it is not shared
+/// with them at all. A <c>Gpu</c> test goes in the serial collection, so that a wait holds up only that collection.
 /// </para>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly)]
@@ -62,7 +63,11 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
                 AppDomain.CurrentDomain.ProcessExit += (_, _) =>
                 {
                     Exiting.Set();
-                    Released.Wait(ReleaseOnExit);
+                    // Only a held lock has a release to wait for; one taken after this check is left abandoned.
+                    if (Settled.IsSet && failure is null)
+                    {
+                        Released.Wait(ReleaseOnExit);
+                    }
                 };
                 holder = new Thread(Hold) { IsBackground = true, Name = "GPU test lock" };
                 holder.Start();
