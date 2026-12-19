@@ -69,7 +69,7 @@ What the progressive-content sessions of the [nature foundation](nature-foundati
 - **First trees** wait for the terrain: band order puts every Surface Chunk ahead of the forest's plan and Nodes, and the first trees draw just after the terrain completes (1.52 s and 1.58 s cold). Meeting 0.5 s needs the nearest Nodes and their meshes to run before far Surface Chunks.
 - **Visible** requires every Node in reach placed: 2,556 Nodes at High, which take 15.5 s even warm, bound by the Node builds on the pool. Before PC2 they took the same 16 s once the Assets existed. Visible at 3 s needs much cheaper Node builds, or a Visible measured over a nearer region.
 - **Settled cold** is 2.8 s later: the fine maps (2 s each) now wait behind the 15 s of Node builds, and the Impostors wait for the fine maps. Before, the maps ran first, while nothing else ran.
-- **Own meshes** at 16.5 s cold: the coarse rungs and meshes run in the Assets band's upper half, still below Placement. In view of that, Stand-ins carry the forest until then.
+- **The last own mesh** arrives at 16.5 s cold: coarse rungs and meshes run in the Assets band's upper half, still below Placement, so most wait for the Node builds. The first ones arrive within the first 1.6 s and stand in for their siblings meanwhile.
 - **First terrain Node** cold is back from 0.57 s to 0.26 s: the first second now runs only 10 to 17 ms coarse rungs and 30 ms meshes, not 2 s material runs. That answers [#191](https://github.com/ShyRed/CaelithasEngine/issues/191).
 - **Bench:** a compressed material at 64² costs 10 to 17 ms against 1.7 to 3.2 s at 1024², 1/170 to 1/200, close to the design's 1/256 (`Material.*Compressed64`, on the RTX 5090's desktop).
 
