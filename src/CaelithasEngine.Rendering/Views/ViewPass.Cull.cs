@@ -709,6 +709,7 @@ internal sealed unsafe partial class ViewPass
                 Canopy1 = lighting.Canopy1,
                 Canopy2 = lighting.Canopy2,
                 CanopyInfo = lighting.CanopyInfo,
+                ContactArea = WriteContactArea(v, camera, offset, size),
             };
             WritePrevious(
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),

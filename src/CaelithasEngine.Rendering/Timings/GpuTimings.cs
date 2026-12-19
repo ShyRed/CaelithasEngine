@@ -70,7 +70,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
 
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
-    private const int Steps = 12;
+    private const int Steps = 13;
 
     private readonly Device _device;
     private readonly VkQueryPool[] _pools = new VkQueryPool[Slots];
@@ -122,7 +122,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     public double LastPassMilliseconds(int index) => _last[index];
 
     /// <summary>
-    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): twelve more
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): thirteen more
     /// timestamps a Frame, between its draws, two of them between shading draws. False by default.
     /// </summary>
     public bool MeasureViewParts { get; set; }
@@ -361,6 +361,9 @@ public enum ViewPart
 
     /// <summary>GTAO from the pre-pass's depth and normals, before the shading reads it.</summary>
     Occlusion,
+
+    /// <summary>The sun's contact shadows from the pre-pass's depth, before the shading reads them, with the barrier back to drawing that they share with GTAO.</summary>
+    ContactShadows,
 
     /// <summary>The shading draws of the early and late phases, depth <c>EQUAL</c>: solid instances, Impostors and terrain.</summary>
     SolidShading,

@@ -515,6 +515,6 @@ float4 impostorFragment(ShadedCard input) : SV_Target
     float3 surface = input.viewPosition + (s.toEye * (((normalDepth.a * 2.0) - 1.0) * input.sphere.w * input.scale));
     LightSample first;
     LightSample second;
-    lightsAt(view, sunLight(view->shadow, surface, n), first, second);
+    lightsAt(view, sunLight(view->shadow, surface, n) * contactAt(view, input.position), first, second);
     return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, surface, n), dfg));
 }

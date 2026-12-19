@@ -1,0 +1,132 @@
+using Brutal.Numerics;
+
+namespace CaelithasEngine.Rendering.Views;
+
+// Screen-space sun contact shadows (engine/shaders/contact-shadows.slang; docs/design/contact-shadows.md): a jittered
+// march from each pixel towards the light over this Frame's pre-pass depth, whose noise steps with TAA's jitter phase
+// so the history averages it. This part holds the march's numbers and March, the shader's maths on the CPU, which the
+// tests drive: a change to one is a change to both.
+internal sealed partial class ContactShadows
+{
+    // How far each pixel looks towards the light: this many pixels across the screen, so the steps stay a few pixels
+    // apart at any distance, held to Shortest and Longest metres. A rock's crease and a tuft's shade, not the cascades'
+    // cast shadows; grass, which casts none, gets its shade on the ground from here.
+    public const float ReachPixels = 48f;
+    public const float Shortest = 0.25f;
+    public const float Longest = 1.5f;
+
+    // The depth a pixel's surface is taken to fill behind itself, in metres at distance d: Base + PerMetre × d, and at
+    // least Steps of the ray's own depth change a step, so a ray cannot step over a thin caster. A blade a pixel wide
+    // then shades a short reach behind it in depth, not a wall.
+    public const float ThicknessBase = 0.04f;
+    public const float ThicknessPerMetre = 0.01f;
+    public const float ThicknessSteps = 1.5f;
+
+    // How far the ray starts off its own surface along the normal, in the pixel's footprints there, so open ground never
+    // meets itself between pixel centres; then a hit must lie this share of the distance behind the sample.
+    public const float NormalOffset = 1.5f;
+    public const float Bias = 0.001f;
+
+    // The share a hit at the ray's far end leaves of a hit at its start: later hits fade, so the shade has no hard end.
+    public const float FarHit = 0.5f;
+
+    // Contact shadows fade out between these distances, in metres, where cascade 0 hands over to cascade 1.
+    public const float FadeStart = 35f;
+    public const float FadeEnd = 50f;
+
+    // Steps along the ray: 12 at Medium and High, 8 below, none without shadows.
+    public static int StepsFor(ShadowQuality quality) => quality switch
+    {
+        ShadowQuality.Off => 0,
+        ShadowQuality.Minimal or ShadowQuality.Low => 8,
+        _ => 12,
+    };
+
+    // The march's length at view distance d in a View height pixels tall with focal scale f (projection.y), in metres.
+    public static float LengthAt(float d, int height, float f) => Math.Clamp(ReachPixels * Footprint(d, height, f), Shortest, Longest);
+
+    // The ray's start in [0, 1) of a step: interleaved gradient noise of the pixel (Jimenez 2014), moved on by the golden
+    // ratio each TAA jitter phase, so any run of phases covers the step evenly and the history averages them. Without TAA
+    // the phase stays 0: a still dither, not bands.
+    public static float Noise(int2 pixel, int phase)
+    {
+        var x = pixel.X + (5.588238f * phase);
+        var y = pixel.Y + (5.588238f * phase);
+        var ign = Fract(52.982918f * Fract((0.06711056f * x) + (0.00583715f * y)));
+        return Fract(ign + (0.618034f * phase));
+    }
+
+    // The light reaching a pixel through the scene near it, 1 lit, 0 in full contact shadow: contact-shadows.slang's
+    // march. depth is reversed-Z with an infinite far plane (near / distance, 0 for the sky), size pixels; normal and
+    // toLight are unit, in view axes; projection is CameraView.Projection (x = f / aspect, y = f, z = near); jitter is
+    // this Frame's in NDC units, which the depth was drawn with. A surface facing away from the light reads 1: it takes
+    // no direct light, and what it passes through from behind (foliage transmission) keeps its glow.
+    public static float March(
+        ReadOnlySpan<float> depth, int2 size, int2 pixel, float3 normal, float4 projection, float2 jitter, float3 toLight, int steps, float noise)
+    {
+        var z = depth[(pixel.Y * size.X) + pixel.X];
+        if (z <= 0 || steps <= 0 || Dot(normal, toLight) <= 0)
+        {
+            return 1;
+        }
+
+        var near = projection.Z;
+        var d = near / z;
+        if (d >= FadeEnd)
+        {
+            return 1;
+        }
+
+        var ndc = new float2((((pixel.X + 0.5f) / size.X) * 2) - 1 - jitter.X, (((pixel.Y + 0.5f) / size.Y) * 2) - 1 - jitter.Y);
+        var p = new float3(ndc.X * d / projection.X, -ndc.Y * d / projection.Y, -d);
+
+        // A pixel's footprint across, in metres, and how much larger it lies on a surface turned from the eye.
+        var footprint = Footprint(d, size.Y, projection.Y);
+        var toEye = -p / d;
+        var facing = MathF.Max(Dot(normal, toEye), 0.25f);
+        var start = p + (normal * (NormalOffset * footprint / facing));
+        var length = LengthAt(d, size.Y, projection.Y);
+        var stepDepth = ThicknessSteps * MathF.Abs(toLight.Z) * length / steps;
+        for (var i = 0; i < steps; i++)
+        {
+            var t = (i + noise) / steps * length;
+            var r = start + (toLight * t);
+            var dr = -r.Z;
+            if (dr <= near)
+            {
+                return 1;
+            }
+
+            var sx = (int)MathF.Floor(((((r.X * projection.X / dr) + jitter.X) * 0.5f) + 0.5f) * size.X);
+            var sy = (int)MathF.Floor(((((-r.Y * projection.Y / dr) + jitter.Y) * 0.5f) + 0.5f) * size.Y);
+            if ((uint)sx >= (uint)size.X || (uint)sy >= (uint)size.Y)
+            {
+                return 1;
+            }
+
+            var sz = depth[(sy * size.X) + sx];
+            if (sz <= 0)
+            {
+                continue;
+            }
+
+            var ds = near / sz;
+            var behind = dr - ds;
+            if (behind > Bias * ds && behind < MathF.Max(ThicknessBase + (ThicknessPerMetre * ds), stepDepth))
+            {
+                var occlusion = 1 - ((1 - FarHit) * i / steps);
+                var fade = Math.Clamp((FadeEnd - d) / (FadeEnd - FadeStart), 0f, 1f);
+                return 1 - (occlusion * fade);
+            }
+        }
+
+        return 1;
+    }
+
+    // A pixel's width at distance d, in metres.
+    private static float Footprint(float d, int height, float f) => d * 2 / (height * f);
+
+    private static float Dot(float3 a, float3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static float Fract(float x) => x - MathF.Floor(x);
+}

@@ -6,7 +6,8 @@ using CaelithasEngine.Universe;
 namespace CaelithasEngine.Rendering.Views;
 
 // The Views' sky ambient beyond the Atmosphere's harmonics (docs/design/sky-ambient.md): GTAO recorded between each
-// View's depth pre-pass and its shading, which reads it in the same Frame, and the canopy map's rows.
+// View's depth pre-pass and its shading, which reads it in the same Frame, and the canopy map's rows; and the sun's
+// contact shadows (docs/design/contact-shadows.md), recorded in the same window over the same depth.
 internal sealed unsafe partial class ViewPass
 {
     private readonly AmbientOcclusion _occlusion = null!;
@@ -19,15 +20,26 @@ internal sealed unsafe partial class ViewPass
     private bool _occlusionResolved;
     private OcclusionView[] _occlusionViews = [];
     private bool _occlusionThisFrame;
+    private readonly ContactShadows _contact = null!;
+    private ContactView[] _contactViews = [];
+    private int _contactSteps;
 
-    // In Prepare: whether GTAO runs this Frame.
+    // The contact shadows' image and this Frame's steps, for tests.
+    internal ContactShadows Contact => _contact;
+
+    internal int ContactSteps => _contactSteps;
+
+    // In Prepare: whether GTAO runs this Frame, and how many steps contact shadows take, 0 for none: none without sun
+    // shadows or with the setting off.
     [HotPath]
     private void PrepareOcclusion()
     {
         _occlusionThisFrame = _content.Occlusion != OcclusionQuality.Off;
+        _contactSteps = _content.ContactShadows ? ContactShadows.StepsFor(_content.Shadows) : 0;
         if (_occlusionViews.Length < _lighting.Length)
         {
             Array.Resize(ref _occlusionViews, _lighting.Length);
+            Array.Resize(ref _contactViews, _lighting.Length);
         }
     }
 
@@ -91,12 +103,15 @@ internal sealed unsafe partial class ViewPass
     {
         _occlusion.Match(target);
         _occlusion.EnsureReady(commands);
+        _contact.Match(target);
+        _contact.EnsureReady(commands);
         var sky = _content.SkyRadiance!;
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;
         canopy.Record(commands, slot);
         _shadowMaps.Use(new ReceiverImages(
-            sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation));
+            sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation,
+            _contact.Result, _contact.Generation));
     }
 
     // In WriteRing, for View v over this area: the half-resolution texels its GTAO writes this Frame, which its shading
@@ -118,16 +133,115 @@ internal sealed unsafe partial class ViewPass
         _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0), -1);
     }
 
-    // In the Views pass, between View v's depth pre-pass and its shading, before a later View draws over its area: its
-    // GTAO from this Frame's depth and normals, which its shading then reads.
+    // In WriteRing, for View v over this area: the pixels its contact shadows write this Frame, which its shading
+    // reads, or none while they are off; its march without TAA, whose jitter and phase WriteTemporal adds.
     [HotPath]
-    private void RecordOcclusion(VkCommandBuffer commands, int slot, int v, VkImage depth)
+    private float4 WriteContactArea(int v, in CameraView camera, int2 offset, int2 size)
     {
-        if (!_occlusionThisFrame)
+        if (_contactSteps == 0)
         {
+            return default;
+        }
+
+        var projection = camera.Projection;
+        var toLight = _lighting[v].ToLight;
+        _contactViews[v] = new ContactView(
+            new float4(projection.X, projection.Y, projection.Z, 0), new int4(offset.X, offset.Y, size.X, size.Y), toLight with { W = 0 }, new float4(0, 0, 0, _contactSteps));
+        return new float4(offset.X, offset.Y, size.X, size.Y);
+    }
+
+    // In the Views pass, between View v's depth pre-pass and its shading, before a later View draws over its area: its
+    // GTAO and its contact shadows from this Frame's depth and normals, which its shading then reads. One window for
+    // both: the depth target from attachment to read-only and the normal target from attachment to sampled, and back.
+    // Under MSAA both are the resolved targets, which the pre-pass's last scope wrote in the colour output stage.
+    [HotPath]
+    private void RecordDepthReads(VkCommandBuffer commands, int slot, int v, VkImage depth, IViewPassMarks? marks)
+    {
+        var contact = _contactSteps > 0;
+        if (!_occlusionThisFrame && !contact)
+        {
+            marks?.Mark(commands, slot, ViewStep.Occluded);
             return;
         }
 
-        _occlusion.Record(commands, slot, depth, _occlusionDepthView, _occlusionNormals, _occlusionNormalsView, _occlusionResolved, _occlusionViews[v], _content.Occlusion);
+        ref var table = ref _device.PInvoke;
+        var resolved = _occlusionResolved;
+        var images = stackalloc VkImageMemoryBarrier2[2];
+        images[0] = new VkImageMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
+            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+            OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
+            NewLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
+            SrcQueueFamilyIndex = -1,
+            DstQueueFamilyIndex = -1,
+            Image = depth,
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = DepthAspects, LevelCount = 1, LayerCount = 1 },
+        };
+        images[1] = new VkImageMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+            OldLayout = VkImageLayout.ColorAttachmentOptimal,
+            NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            SrcQueueFamilyIndex = -1,
+            DstQueueFamilyIndex = -1,
+            Image = _occlusionNormals,
+            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
+        };
+
+        // The images these passes write: an earlier View's shading read them, and an earlier run wrote them.
+        var readers = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &readers, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+        if (_occlusionThisFrame)
+        {
+            _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionViews[v], _content.Occlusion);
+        }
+
+        marks?.Mark(commands, slot, ViewStep.Occluded);
+        if (contact)
+        {
+            _contact.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _contactViews[v]);
+        }
+
+        // Back for the shading's depth test, the next View's pre-pass and, under MSAA, its resolves into both targets.
+        images[0] = images[0] with
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.None,
+            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
+            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
+            OldLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
+            NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
+        };
+        images[1] = images[1] with
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.None,
+            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
+            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
+            OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
+            NewLayout = VkImageLayout.ColorAttachmentOptimal,
+        };
+        var done = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
+        };
+        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
+        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 }

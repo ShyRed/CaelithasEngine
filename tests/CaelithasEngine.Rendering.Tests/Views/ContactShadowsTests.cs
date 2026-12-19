@@ -1,0 +1,263 @@
+using Brutal.Numerics;
+using CaelithasEngine.Rendering.Views;
+using CsCheck;
+
+namespace CaelithasEngine.Rendering.Tests.Views;
+
+// Contact shadows' march on the CPU (ContactShadows.March mirrors contact-shadows.slang), over depth images ray-cast
+// from analytic scenes as the pre-pass would draw them: reversed-Z with an infinite far plane, the camera's eye above
+// open ground, a low sun. docs/design/contact-shadows.md gives the bars.
+public sealed class ContactShadowsTests
+{
+    private const int Width = 320;
+    private const int Height = 180;
+    private const float Near = 0.1f;
+
+    // A 65° vertical field of view at 16:9, as the sample's camera.
+    private static readonly float Focal = 1f / MathF.Tan(65f * MathF.PI / 360f);
+
+    // Eight of TAA's jitter phases, which the march's noise steps with: their mean is near what a still View settles to.
+    private const int Phases = 8;
+
+    // Open ground never shadows itself, whatever the eye's height, pitch, TAA jitter and the sun's place above the
+    // horizon, at every quality: no acne, even at grazing angles where a pixel spans many centimetres of depth.
+    [Fact]
+    public void Open_ground_never_shadows_itself()
+    {
+        Gen.Select(Gen.Float[0.3f, 3f], Gen.Float[2f, 60f], Gen.Float[3f, 80f], Gen.Float[0f, 360f], Gen.Int[0, Phases - 1], Gen.Int[0, 1], Gen.Float[-1f, 1f].Array[2]).Sample(
+            (eye, pitch, elevation, azimuth, phase, quality, jitter) =>
+            {
+                var steps = ContactShadows.StepsFor(quality == 0 ? ShadowQuality.Minimal : ShadowQuality.High);
+                var scene = new Scene(eye, pitch, Sun(elevation, azimuth), [], jitter: new float2(jitter[0] / Width, jitter[1] / Height));
+                AssertLit(scene, steps, phase, 3);
+            },
+            iter: 200);
+    }
+
+    // The same at the walk's resolution (High at 67% of 1080p) from eye height and near the ground, where a pixel of
+    // ground 35 m off spans over a metre of depth, with the sun ahead, behind and to the side, low and high.
+    [Theory]
+    [InlineData(1.7f, 3f)]
+    [InlineData(1.7f, 5f)]
+    [InlineData(1.7f, 80f)]
+    [InlineData(0.3f, 3f)]
+    public void Open_ground_never_shadows_itself_at_the_walks_resolution(float eye, float elevation)
+    {
+        foreach (var azimuth in (ReadOnlySpan<float>)[0f, 90f, 180f])
+        {
+            var scene = new Scene(eye, 4f, Sun(elevation, azimuth), [], 1286, 724);
+            AssertLit(scene, ContactShadows.StepsFor(ShadowQuality.High), 3, 2);
+        }
+    }
+
+    // A box on the ground darkens the ground at its foot on the side away from the sun, and leaves its sunward side lit;
+    // ground farther from it than the march reaches stays lit. Averaged over TAA's phases, as the history settles.
+    [Theory]
+    [InlineData(ShadowQuality.Minimal)]
+    [InlineData(ShadowQuality.High)]
+    public void A_box_darkens_the_ground_at_its_foot_away_from_the_sun_and_nowhere_past_the_march(ShadowQuality quality)
+    {
+        // A 1 m box 6 m ahead and a little to the right. With the sun low beyond it (north, −z), its shade falls towards
+        // the eye; with the sun in the west, the foot the eye sees faces the sun.
+        var box = new Box(new float3(0.2f, 0, -6.5f), new float3(1.2f, 1f, -5.5f));
+        var steps = ContactShadows.StepsFor(quality);
+        var behind = new Scene(1.7f, 15f, Sun(12f, 0f), [box]);
+        var shade = behind.MeanAt(new float3(0.7f, 0, -5.3f), steps);
+        var beyond = behind.MeanAt(new float3(0.7f, 0, -5.5f + ContactShadows.Longest + 0.1f), steps);
+        var sunward = new Scene(1.7f, 15f, Sun(12f, 270f), [box]).MeanAt(new float3(0.12f, 0, -6f), steps);
+        Assert.True(shade < 0.5f, $"The ground at the box's shaded foot read {shade}.");
+        Assert.Equal(1f, beyond);
+        Assert.Equal(1f, sunward);
+    }
+
+    // A grass blade, a few centimetres wide and half a metre tall, shades the ground at its foot but casts no wall: ground
+    // past the march's reach, and beside it across the sun's line, stays lit.
+    [Fact]
+    public void A_blade_shades_its_foot_and_casts_no_wall()
+    {
+        var blade = new Box(new float3(-0.02f, 0, -4.02f), new float3(0.02f, 0.5f, -3.98f));
+        var scene = new Scene(1.7f, 20f, Sun(12f, 90f), [blade]);
+        var steps = ContactShadows.StepsFor(ShadowQuality.High);
+        var foot = scene.MeanAt(new float3(-0.06f, 0, -4f), steps);
+        var past = scene.MeanAt(new float3(-0.02f - ContactShadows.Longest - 0.1f, 0, -4f), steps);
+        var behind = scene.MeanAt(new float3(-0.15f, 0, -4.4f), steps);
+        Assert.True(foot < 0.8f, $"The ground at the blade's foot read {foot}.");
+        Assert.Equal(1f, past);
+        Assert.Equal(1f, behind);
+    }
+
+    // A surface facing away from the sun reads lit, so a backlit blade keeps the light it passes from behind.
+    [Fact]
+    public void A_surface_facing_away_from_the_sun_reads_lit()
+    {
+        var card = new Box(new float3(-0.3f, 0, -4.02f), new float3(0.3f, 0.6f, -3.98f));
+        var scene = new Scene(1.7f, 10f, Sun(10f, 20f), [card]);
+        var face = new float3(0, 0.3f, -3.98f);
+        Assert.Equal(1f, scene.MeanAt(face, ContactShadows.StepsFor(ShadowQuality.High)));
+    }
+
+    // Every few pixels of a scene of open ground read lit.
+    private static void AssertLit(Scene scene, int steps, int phase, int every)
+    {
+        for (var y = 0; y < scene.Height; y += every)
+        {
+            for (var x = 0; x < scene.Width; x += every)
+            {
+                if (scene.Depth[(y * scene.Width) + x] == 0)
+                {
+                    continue;
+                }
+
+                var light = scene.March(new int2(x, y), steps, phase);
+                Assert.True(light == 1f, $"Open ground at pixel ({x}, {y}) of {scene.Width} x {scene.Height} read {light}.");
+            }
+        }
+    }
+
+    // The unit vector towards a sun at this elevation and azimuth (0° north along −z, 90° east along +x), in world axes.
+    private static float3 Sun(float elevation, float azimuth)
+    {
+        var e = elevation * MathF.PI / 180f;
+        var a = azimuth * MathF.PI / 180f;
+        return new float3(MathF.Cos(e) * MathF.Sin(a), MathF.Sin(e), -MathF.Cos(e) * MathF.Cos(a));
+    }
+
+    private readonly record struct Box(float3 Min, float3 Max);
+
+    // Open ground at y = 0 with boxes on it, seen from an eye at (0, eye, 0) looking along −z, pitched down: the depth
+    // and normals the pre-pass would draw, in view axes, and the march over them.
+    private sealed class Scene
+    {
+        private readonly float _sin;
+        private readonly float _cos;
+        private readonly float _eye;
+        private readonly float3 _toLight;
+
+        private readonly int _w;
+        private readonly int _h;
+        private readonly float4 _projection;
+        private readonly float2 _jitter;
+
+        public Scene(float eye, float pitch, float3 sun, Box[] boxes, int width = ContactShadowsTests.Width, int height = ContactShadowsTests.Height, float2 jitter = default)
+        {
+            (_w, _h, _jitter) = (width, height, jitter);
+            _projection = new float4(Focal * height / width, Focal, Near, 0);
+            _eye = eye;
+            _sin = MathF.Sin(pitch * MathF.PI / 180f);
+            _cos = MathF.Cos(pitch * MathF.PI / 180f);
+            _toLight = ToView(sun);
+            Depth = new float[_w * _h];
+            Normals = new float3[_w * _h];
+            for (var y = 0; y < _h; y++)
+            {
+                for (var x = 0; x < _w; x++)
+                {
+                    // The view ray through the pixel's centre, less the jitter the depth was drawn with, scaled to 1
+                    // along −z, in world axes.
+                    var ndc = new float2(((x + 0.5f) / _w * 2) - 1 - jitter.X, ((y + 0.5f) / _h * 2) - 1 - jitter.Y);
+                    var ray = ToWorld(new float3(ndc.X / _projection.X, -ndc.Y / _projection.Y, -1));
+                    var origin = new float3(0, eye, 0);
+                    var best = float.PositiveInfinity;
+                    var normal = default(float3);
+                    if (ray.Y < 0)
+                    {
+                        best = -eye / ray.Y;
+                        normal = new float3(0, 1, 0);
+                    }
+
+                    foreach (var box in boxes)
+                    {
+                        if (Hit(origin, ray, box, out var t, out var n) && t < best)
+                        {
+                            (best, normal) = (t, n);
+                        }
+                    }
+
+                    // t scales a ray of length 1 along −z, so it is the view distance itself.
+                    var i = (y * _w) + x;
+                    Depth[i] = float.IsPositiveInfinity(best) ? 0 : Near / best;
+                    Normals[i] = ToView(normal);
+                }
+            }
+        }
+
+        public int Width => _w;
+
+        public int Height => _h;
+
+        public float[] Depth { get; }
+
+        public float3[] Normals { get; }
+
+        public float March(int2 pixel, int steps, int phase) =>
+            ContactShadows.March(Depth, new int2(_w, _h), pixel, Normals[(pixel.Y * _w) + pixel.X], _projection, _jitter, _toLight, steps, ContactShadows.Noise(pixel, phase));
+
+        // The march at the pixel showing this point, averaged over TAA's phases.
+        public float MeanAt(float3 point, int steps)
+        {
+            var p = ToView(point - new float3(0, _eye, 0));
+            var x = (int)MathF.Floor(((p.X * _projection.X / -p.Z) * 0.5f + 0.5f) * _w);
+            var y = (int)MathF.Floor(((-p.Y * _projection.Y / -p.Z) * 0.5f + 0.5f) * _h);
+            Assert.InRange(x, 0, _w - 1);
+            Assert.InRange(y, 0, _h - 1);
+            Assert.True(MathF.Abs((Near / Depth[(y * _w) + x]) + p.Z) < 0.15f, $"Pixel ({x}, {y}) does not show {point}.");
+            var sum = 0f;
+            for (var phase = 0; phase < Phases; phase++)
+            {
+                sum += March(new int2(x, y), steps, phase);
+            }
+
+            return sum / Phases;
+        }
+
+        // View axes from world axes: the eye pitched down about x.
+        private float3 ToView(float3 w) => new(w.X, (w.Y * _cos) - (w.Z * _sin), (w.Y * _sin) + (w.Z * _cos));
+
+        private float3 ToWorld(float3 v) => new(v.X, (v.Y * _cos) + (v.Z * _sin), (-v.Y * _sin) + (v.Z * _cos));
+
+        // A slab test, with the face's normal.
+        private static bool Hit(float3 origin, float3 ray, Box box, out float t, out float3 normal)
+        {
+            var near = float.NegativeInfinity;
+            var far = float.PositiveInfinity;
+            normal = default;
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var o = axis == 0 ? origin.X : axis == 1 ? origin.Y : origin.Z;
+                var d = axis == 0 ? ray.X : axis == 1 ? ray.Y : ray.Z;
+                var lo = axis == 0 ? box.Min.X : axis == 1 ? box.Min.Y : box.Min.Z;
+                var hi = axis == 0 ? box.Max.X : axis == 1 ? box.Max.Y : box.Max.Z;
+                if (MathF.Abs(d) < 1e-9f)
+                {
+                    if (o < lo || o > hi)
+                    {
+                        t = 0;
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                var t0 = (lo - o) / d;
+                var t1 = (hi - o) / d;
+                var sign = -1f;
+                if (t0 > t1)
+                {
+                    (t0, t1) = (t1, t0);
+                    sign = 1f;
+                }
+
+                if (t0 > near)
+                {
+                    near = t0;
+                    normal = axis == 0 ? new float3(sign, 0, 0) : axis == 1 ? new float3(0, sign, 0) : new float3(0, 0, sign);
+                }
+
+                far = MathF.Min(far, t1);
+            }
+
+            t = near;
+            return near <= far && near > 0;
+        }
+    }
+}

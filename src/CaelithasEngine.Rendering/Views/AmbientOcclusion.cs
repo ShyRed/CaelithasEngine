@@ -219,13 +219,11 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         _fresh = false;
     }
 
-    // In the Views pass, between a View's depth pre-pass and its shading: the depth target from attachment to read-only
-    // and the normal target from attachment to sampled, and back, around the three passes over this View's area. Under
-    // MSAA both are the resolved targets, which the pre-pass's last scope wrote in the colour output stage.
+    // In the Views pass, between a View's depth pre-pass and its shading, inside the window where the depth target is
+    // read-only and the normal target sampled, after the barrier that orders an earlier View's shading reads before
+    // these writes (ViewPass.RecordDepthReads): the three passes over this View's area.
     [HotPath]
-    public void Record(
-        VkCommandBuffer commands, int slot, VkImage depthImage, VkImageView depthView, VkImage normalsImage, VkImageView normalsView, bool resolved,
-        in OcclusionView view, OcclusionQuality quality)
+    public void Record(VkCommandBuffer commands, int slot, VkImageView depthView, VkImageView normalsView, in OcclusionView view, OcclusionQuality quality)
     {
         if (quality == OcclusionQuality.Off)
         {
@@ -234,44 +232,6 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
 
         ref var table = ref _device.PInvoke;
         var set = SetFor(slot, depthView, normalsView);
-        var images = stackalloc VkImageMemoryBarrier2[2];
-        images[0] = new VkImageMemoryBarrier2
-        {
-            SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
-            SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
-            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
-            OldLayout = VkImageLayout.DepthStencilAttachmentOptimal,
-            NewLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
-            SrcQueueFamilyIndex = -1,
-            DstQueueFamilyIndex = -1,
-            Image = depthImage,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = ViewPass.DepthAspects, LevelCount = 1, LayerCount = 1 },
-        };
-        images[1] = new VkImageMemoryBarrier2
-        {
-            SrcStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            SrcAccessMask = VkAccessFlags2.ColorAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
-            OldLayout = VkImageLayout.ColorAttachmentOptimal,
-            NewLayout = VkImageLayout.ShaderReadOnlyOptimal,
-            SrcQueueFamilyIndex = -1,
-            DstQueueFamilyIndex = -1,
-            Image = normalsImage,
-            SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
-        };
-
-        // The images this run writes: an earlier View's shading read them, and an earlier run wrote them.
-        var readers = new VkMemoryBarrier2
-        {
-            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
-            DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit,
-        };
-        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &readers, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
-        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
 
         var (slices, steps) = SlicesAndSteps(quality, view.Phase >= 0);
@@ -289,35 +249,6 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         PassBarrier(commands);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _denoisePipeline);
         table.vkCmdDispatch.Invoke(commands, (view.Area.Z + 7) / 8, (view.Area.W + 7) / 8, 1);
-
-        // Back for the shading's depth test, the next View's pre-pass and, under MSAA, its resolves into both targets.
-        images[0] = images[0] with
-        {
-            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = VkAccessFlags2.None,
-            DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
-            DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit | (resolved ? VkAccessFlags2.ColorAttachmentWriteBit : 0),
-            OldLayout = VkImageLayout.DepthStencilReadOnlyOptimal,
-            NewLayout = VkImageLayout.DepthStencilAttachmentOptimal,
-        };
-        images[1] = images[1] with
-        {
-            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = VkAccessFlags2.None,
-            DstStageMask = VkPipelineStageFlags2.ColorAttachmentOutputBit,
-            DstAccessMask = VkAccessFlags2.ColorAttachmentReadBit | VkAccessFlags2.ColorAttachmentWriteBit,
-            OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
-            NewLayout = VkImageLayout.ColorAttachmentOptimal,
-        };
-        var done = new VkMemoryBarrier2
-        {
-            SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
-            SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
-            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
-            DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
-        };
-        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
-        table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
     public void Dispose()

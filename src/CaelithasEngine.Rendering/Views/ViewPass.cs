@@ -52,6 +52,9 @@ internal sealed class ViewContent
     // How finely GTAO searches, from the settings each Frame.
     public OcclusionQuality Occlusion = OcclusionQuality.Medium;
 
+    // Whether the sun's contact shadows draw while it casts shadows, from the settings each Frame.
+    public bool ContactShadows = true;
+
     // The terrain draw once a terrain was added: it streams in Prepare and draws inside each View after its meshes.
     public TerrainDraw? Terrain;
 
@@ -226,7 +229,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ThinGBuffer gbuffer, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
@@ -280,6 +283,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             // Set 0 the material table, set 1 the receivers' set: the shadow maps and the ambient's images.
             _shadowMaps = new ShadowMaps(gpu);
             _occlusion = new AmbientOcclusion(gpu, occlusionShader, cache);
+            _contact = new ContactShadows(gpu, contactShader, cache);
             var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawPush) };
             var setLayouts = stackalloc VkDescriptorSetLayout[2];
             setLayouts[0] = materials.SetLayout;
@@ -674,6 +678,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DisposeCull();
         _edges?.Dispose();
         _occlusion?.Dispose();
+        _contact?.Dispose();
         ref var table = ref _device.PInvoke;
         DestroyDrawPipelines();
         DestroyMultisampled();
@@ -837,10 +842,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
         }
 
-        // Its GTAO from this Frame's depth and normals, before a later View draws over its area and before its own
-        // shading reads it.
-        RecordOcclusion(commands, slot, index, target.Depth);
-        marks?.Mark(commands, slot, ViewStep.Occluded);
+        // Its GTAO and contact shadows from this Frame's depth and normals, before a later View draws over its area and
+        // before its own shading reads them.
+        RecordDepthReads(commands, slot, index, target.Depth, marks);
+        marks?.Mark(commands, slot, ViewStep.ContactShadowed);
 
         // The shading draws: every phase's commands again, each pixel shaded once where its depth is EQUAL to the
         // pre-pass's, then the solid instances' share of the time is marked apart from the foliage's.
@@ -1339,6 +1344,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong PreviousGroups;
         public ulong TerrainMotion;
         public float4 Jitter;
+        public float4 ContactArea;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
