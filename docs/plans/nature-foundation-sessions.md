@@ -4,15 +4,20 @@ Status: **accepted**, runs before M4 · The working rules for every session of t
 
 ## The loop
 
-As in M3, each session is one slice and one pull request:
+As in M3, each session is one slice and one pull request. The order matters: review comes before every GPU run, capture and sheet, so its fixes never void them (maintainer, 2026-12-19, from a retrospective of 12 slice PRs that found 47 rework events, 15 of them review findings that voided measured or captured work).
 
-1. **Research first.** The brief's "Research first" line names what is still open. Research it with the `research` skill, against primary sources, tagged [V], [S], [M], [calc] or [A] as in [visual-foundation.md](../research/visual-foundation.md). Add the write-up to `docs/research/` as one row of [index-nature-foundation.md](../research/index-nature-foundation.md), or extend the write-up the brief names. Every Generator or look slice also gathers its [Reference Set](../research/README.md#reference-sets): photographs, measured numbers and targets. Then write a short plan in the session's notes.
-2. **Build test-first** where the behaviour is headless, under [AGENTS.md](../../AGENTS.md) and [testing-and-ci.md](../design/testing-and-ci.md).
-3. **Measure** what the brief's "Done when" names. GPU numbers come from the local RTX 5090 and only while the session holds the GPU (below).
-4. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
-5. **Review** by an Opus session at high effort, adversarially, then fix what it names.
-6. **File follow-ups** as GitHub issues before the pull request is ready: labelled `follow-up` and its area, on the phase's milestone, naming the slice that should absorb it when one fits. The pull request body lists the issue numbers, and results docs link them. Close the issues the brief's "Absorbs" line names, or say in the pull request why each stays open.
-7. **Merge on a green PR tier** (`ci-gate`), with no nightly before merge: the nightly is the safety net, and a red one is fixed or reverted the next morning ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)). A slice that changes rendering or the sample reports one local real-GPU smoke run in its PR body ([the command](../design/ci-pipeline.md#local-real-gpu-runs)).
+1. **Research first.** The brief's "Research first" line names what is still open. Research it with the `research` skill, against primary sources, tagged [V], [S], [M], [calc] or [A] as in [visual-foundation.md](../research/visual-foundation.md). Add the write-up to `docs/research/` as one row of [index-nature-foundation.md](../research/index-nature-foundation.md), or extend the write-up the brief names. Every Generator or look slice also gathers its [Reference Set](../research/README.md#reference-sets): photographs, measured numbers and targets. An integration of third-party native code first builds the bare SDK on both CI OSes with the pinned compilers, and settles which tier its tests run on.
+2. **Plan** in the session's notes, under four headings, each filled or marked "none": the edge states (first Frame after a cut, empty history, inset or split Views, failure paths), the goldens and Contact Sheets the change touches, the property or calibration tests to write first, and the measurement settings (resolution, Render Scale, Quality, present mode, cold or warm). A bar in the brief that the plan cannot reach goes to the orchestrator now, not after building.
+3. **Plan critique,** only where code is expensive to redo: new state or concurrency, a native seam, a temporal or rendering invariant, or Gameplay Output. A fresh read-only Opus subagent at high effort, about 15 minutes, checks the plan against the ADRs, the design docs and the code it touches. Its findings become test rows or plan lines.
+4. **Build test-first** where the behaviour is headless, under [AGENTS.md](../../AGENTS.md) and [testing-and-ci.md](../design/testing-and-ci.md). Run the affected test projects while building; the full `dotnet test` runs once, at the end. A Generator or look slice checks its output's numbers against the Reference Set's measured range before freezing the look.
+5. **Review** by an Opus subagent at high effort, adversarially, then fix what it names. The reviewed commit, plus any rebase, is the **freeze**.
+6. **Smoke run before measuring:** one short run, outside any hold, whose `--measure` header shows the plan's settings: present mode, no 60 Hz cap, thread counts, Settled reached, a wall-clock timer and a cooked Pack.
+7. **Measure, capture and sheet once, on the frozen commit:** what the brief's "Done when" names, the CI goldens and the approval artefact. Measured, captured and sheet commits all equal the reviewed one. A fix that measurement forces gets a short review of its own delta, and only the runs it affects run again. Runs go to the laptop queue or a desktop hold (below).
+8. **Visual checkpoint** for every slice that changes what a player sees: the approval artefact (below), approved by the maintainer before merge.
+9. **File follow-ups** as GitHub issues before the pull request is ready: labelled `follow-up` and its area, on the phase's milestone, naming the slice that should absorb it when one fits. The pull request body lists the issue numbers, and results docs link them. Close the issues the brief's "Absorbs" line names, or say in the pull request why each stays open.
+10. **Merge on a green PR tier** (`ci-gate`), with no nightly before merge: the nightly is the safety net, and a red one is fixed or reverted the next morning ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)). A slice that changes rendering or the sample reports one local real-GPU smoke run in its PR body, at the final head ([the command](../design/ci-pipeline.md#local-real-gpu-runs)), and one full `dotnet test`.
+
+Still iterative, whatever the order: the maintainer's verdict on a look, performance that shows only by running, and driver or toolchain quirks.
 
 Each slice marks its own row done in the plan's table and writes its measured result into a results doc, `nature-results-<area>.md`, created by the first slice in that area and added to [docs/README.md](../README.md).
 
@@ -72,33 +77,7 @@ N4b's three scene goldens are approved the same way, from CI's `goldens` artefac
 
 ## Spikes first
 
-### N0a. Spike: the leaf and bark comparison sheet (1 day, C)
-
-- **Question:** are the blurry close-range leaves content or renderer? N5 gets its yardstick from the answer.
-- **What:**
-  - today's leaf-cluster atlas and bark at the Close stop, rendered three ways: as the walk draws them; at 16 samples per pixel, standing in for what TAA converges to; and as Preview's flat Contact Sheet;
-  - beside them, CC0 photographs of the sample's three species' leaves, twigs and bark, kept outside the repository;
-  - per species, reference statistics read from the photographs and from cited botany: leaf length, aspect, serration count, vein order, twig spacing, furrow spacing and plate size.
-- **Writes:** `docs/research/nature-leaf-reference.md`, with the statistics table and the photographs' sources and licences, but not the images.
-- **Answers:** how much of the gap supersampling closes (renderer) and how much remains (content), and the statistics that N5's Recipes name.
-- **Depends on:** nothing.
-
-### N0b. Spike: mid-range and low-spec calibration (1 to 2 days, M and L)
-
-- **Question:** what one millisecond on the 5090 at 1080p costs on a 3060-class GPU, per pass, replacing the budget's 5.0 ratio; and what the walk costs on a low-spec GPU. Three points:
-  - **A laptop RTX 3070 (115 W): the mid-range reference, measured.** It is roughly a desktop RTX 3060's class. It runs on the laptop queue, through a Remote Control session.
-  - **An AMD integrated GPU (RDNA): the low-spec reference, measured,** and the first cross-vendor check: an AMD driver and RDNA, never tested before.
-  - **No other point** (maintainer's rule, 2026-12-17): the test points are the RTX 5090, the AMD integrated GPU and the laptop RTX 3070 only. No session changes any GPU's clocks, power limits or driver settings, or emulates another GPU class, so the planned locked-clock 5090 cross-check is dropped.
-- **What:** slice 23's 60 s walk with `--measure`, unchanged, at 1920 × 1080 output, High, MSAA off, on each point; then Low on the iGPU at 720p and 1080p. Three runs each, the median per pass. On the laptop and the 5090, terrain streaming start-up too, cold and warm (as in N4a). One pass of the Gpu test classes on the iGPU under validation, recording any vendor difference as a finding.
-- **The laptop:** plugged in, at its highest performance power mode, warmed by one discarded run so thermal limits settle; GPU clock and power recorded over each run; GPU time, not Frame intervals, compared, since its 165 Hz panel paces presents. It has the Vulkan SDK and its validation layer (installed by the maintainer, 2026-12-17), so validation runs there too.
-- **Picking the iGPU:** `DeviceChoice` prefers a discrete device unless `RenderingSettings.Device` names part of another's name. The spike checks that the sample's runs can set it from the command line, and adds an option if not. Docs name only "an AMD integrated GPU (RDNA)" and a laptop RTX 3070 (115 W), never the machines. It also checks the iGPU can present to the window; if not, it measures offscreen.
-- **Caveats beside every iGPU number:** it shares system memory, its bandwidth and the CPU's power limit, so main-thread and Generation work slow it. It measures with the CPU otherwise idle, on the desktop queue like any M slice.
-- **Writes:** a calibration section in [visual-foundation-budget.md](../research/visual-foundation-budget.md): the laptop's per-pass factors against the 5090, the iGPU's numbers and class, and a proposed **Low target** for the iGPU ([the exit criterion](nature-foundation.md#exit-criterion)) that N4a fixes with the maintainer.
-- **Depends on:** nothing. Its desktop runs fit between M slices, before N1a measures.
-
-### HDR checks on the laptop
-
-The laptop's DisplayHDR panel (2560 × 1600), where the engine picks an scRGB FP16 swapchain, is the first real HDR panel at hand. The maintainer runs the [HDR checklist](../design/hdr-checklist.md) there, by eye: M1's screens, M2's dawn and M3's forest at noon. It runs again after N2a, which moves bloom, Glare and exposure after the TAA resolve, and in N11. A session drives the runs on the laptop queue; the verdict goes in the results doc.
+N0a, N0b and the HDR checks on the laptop: [nature-foundation-sessions-spikes.md](nature-foundation-sessions-spikes.md).
 
 ## ADR 0029's acceptance step
 
