@@ -109,3 +109,14 @@ Status: running record · What each rendering-core slice of the [nature foundati
 - **#162** stays open: its goldens drift only with a Generator's look, so freezing their maps saves recaptures but no correctness.
 
 **Stills** on a laptop RTX 3070 (115 W, driver 617.14), 1920 × 1080, High, Photoreal, TAA, SDR, after `--settle`, in `artifacts/approvals/n4b/`. The RTX 5090 and the AMD integrated GPU were not used (the maintainer, 2026-12-19).
+
+## N4c. Engine captures
+
+Built ([research](../research/nature-engine-captures.md)): `--record <length>:<path>` writes consecutive presented Frames as numbered PNGs from the engine's own readback with the game's clock stepped 1/30 s a Frame (`Client.FixedFrameStep`), then an external ffmpeg for a `.mp4` or `.webm`; `--output-size WxH` renders into an output target of that size, which a `present` pass blits into the window; `TakeScreenshot` and `Record` name their window. `--record` beside `--measure` fails `Build()`.
+
+- **Clip:** `--stop edge --settle --output-size 1920x1080 --hold Key/W --record 20:…/edge-walk.mp4` on a laptop RTX 3070 (115 W) after N9a: 600 Frames, 20.0 s, H.264 at an 8 Mbit/s cap, 20.4 MB, wind and N9a's shadows; the window was 1280 × 720 and HDR, the recording switched it to SDR and back. It doubles as N9a's deferred Edge capture with wind.
+- **Still:** the same run's `--screenshot` at `--output-size 1920x1080` is exactly 1920 × 1080 (16-bit PQ, the panel being HDR).
+- **Present pass:** 0.039 ms mean (0.016 to 0.54) for 1920 × 1080 into 1280 × 720, against the output pass's 0.115 ms, over the run's 2,334 timed Frames: an unmeasured run, so indicative. N11 measures at 1080p output with it ([sample-measuring.md](../design/sample-measuring.md#output-size-and-clips)).
+- **DPI:** the sample declares PerMonitorV2 in a manifest; SDL3 asks for the same at start-up, so its 1280 × 720 window is 1280 × 720 real pixels at 150%. Opening it at the content scale is [#237](https://github.com/ShyRed/CaelithasEngine/issues/237).
+- **#228** closes: DPI-aware, `--output-size` reaches 1920 × 1080 on the laptop, and cooked Packs in `artifacts/packs` are copied beside the sample's executable.
+- **Follow-ups:** a draw-based present ([#235](https://github.com/ShyRed/CaelithasEngine/issues/235)), a test of the presented image ([#236](https://github.com/ShyRed/CaelithasEngine/issues/236)), Authority Ticks under a fixed step ([#238](https://github.com/ShyRed/CaelithasEngine/issues/238)).

@@ -10,6 +10,12 @@ A timed window presents uncapped, with the swapchain's VSync off and never saved
 
 Every output also carries `launchSeconds`, the wall time since the process started, and on NVIDIA GPUs `gpuSensors`: graphics and memory clocks, power and temperature over the window, from one `nvidia-smi` that prints them once a second (`--loop-ms`), read on a worker thread (`GpuSensors`), so no process starts inside a window. These are only read: no run changes a GPU's clocks, power limits or driver settings. On other GPUs, or without `nvidia-smi` (the AMD integrated GPU, lavapipe), the measurement goes on without `gpuSensors` and logs why, once.
 
+## Output size and clips
+
+`--output-size 1920x1080` renders at that size whatever the window's (`RenderingOptions.OutputSize`, N4c): every target follows it, the Render Scale's included, and `size` in the output says it. A `present` pass then blits it into the window, timed in the per-pass list: about 0.04 ms for 1080p into 1280 × 720 on a laptop RTX 3070, unmeasured ([results](../plans/nature-results-core-2.md#n4c-engine-captures)). It is the one difference from a 1080p window, so runs at `--output-size 1920x1080` compare with 1080p windows less that pass. The sample's window is 1280 × 720 real pixels (it is DPI-aware), so on the laptop's 150% panel only `--output-size` reaches 1080p.
+
+Clips come from `--record <length>:<path>` (seconds or `600f`), never a screen grab: PNGs at a fixed clock step of 1/30 s, then ffmpeg for a `.mp4` or `.webm`, in SDR. It can't share a launch with `--measure`. A run started with `dotnet run` after a cook finds the Pack: the build copies `artifacts/packs/*.cpack` beside the executable.
+
 ## Several settings in one launch: segments
 
 Most of a measured run is start-up: launching, loading or generating Assets and streaming the terrain. `--stop <name>` puts the player at a [camera stop](../plans/nature-foundation-sessions.md#visual-checkpoints-with-the-maintainer) at once (`CameraStop`), so no run warps or walks there. A launch per setting repeats all of that, so one launch measures a list of **segments** instead:

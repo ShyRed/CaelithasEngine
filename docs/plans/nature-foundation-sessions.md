@@ -68,7 +68,7 @@ A run reaches a stop with `--stop meadow`, `edge`, `interior` or `close` and the
 **The approval artefact:**
 
 - **Sheet:** one PNG per stop, before on the left, after on the right, at 1920 × 1080 each, same Seed, same time of day, same exposure. Every sheet adds the Reference Set's photographs beside them. Labels name the slice, the branch's commit and the settings.
-- **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops.
+- **Capture:** a clip of at most 20 s (MP4 or WebM, under 25 MB) when the slice changes something that moves: TAA, wind, grass, Detail Level fades, clouds and shadows. A walk or a slow orbit through the stops, made with `--record` ([how](../design/sample-measuring.md#output-size-and-clips)).
 - **Contact Sheets** from Preview for Generator slices, across at least eight Seeds.
 - **Where it lives:** in `artifacts/approvals/<slice>/`, which git ignores. The session shows it, then sends it to the maintainer through the orchestrator (D4). Nothing large is committed. The pull request body lists the files with their SHA-256, the stops, the settings, and the maintainer's verdict quoted with its date.
 - **Outcomes:** approve, approve with a follow-up (filed as a `follow-up` issue), or reject with what to change. Two rejections of the same slice trigger that slice's descope criterion in the risk register.
