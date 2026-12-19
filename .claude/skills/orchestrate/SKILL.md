@@ -30,9 +30,12 @@ A brief points at the plan section rather than retyping it. It adds only what th
 
 The background states the goal, the decisions so far and how the slice fits, written for someone who has seen nothing.
 
+**Check the brief before sending it** (about 10 minutes, at your strongest effort): every "Done when" bar against the latest results doc, so none is unreachable from numbers already measured; the capture settings pinned from the previous slice (resolution, Render Scale, Quality, present mode); slices in flight that share a seam put in order; and any question only the maintainer can answer asked first.
+
 ## Run
 
 - **Slots.** One M session holds the desktop GPU at a time. A capture (**C**) session takes it briefly between M runs. A build or test run waits while an M run or an integrated-GPU run is going, because the integrated GPU shares the CPU. The laptop queue runs independently.
+- **Measure the reviewed head.** No measured run, golden capture or approval sheet before the session's review; a fix forced by measurement gets a delta review and reruns only what it affects. Ask for the smoke run's header before granting a hold.
 - **Measure to the question.** Grant a hold for runs the brief's "Done when" needs, sized by the phase's measuring rule: one run per side for a large difference, two alternating for a normal one, three only for a recorded baseline; walks sized by Frame count; several settings in one launch. Ask a session to trim a plan that repeats start-up for no new information.
 - **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
 - **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
@@ -45,7 +48,7 @@ The background states the goal, the decisions so far and how the slice fits, wri
 
 The **gate** is the required checks plus a review. Long optional runs, such as the nightly or captures, never hold a merge. The nightly is a safety net: whatever it breaks is fixed or reverted the next morning.
 
-1. **Review** every code pull request adversarially at Opus level. Either give a background agent the pull request and the repo's invariants, or accept the session's own reported Opus review. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
+1. **Review** every code pull request adversarially at Opus level. Accept the session's own reported Opus review when it covers the head, checking only that the reviewed, measured and captured commits match the head (the loop's freeze); run your own background review only when they do not, or the change is risky and the session's review was thin. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
 2. **Check** that `gh pr checks <n>` is green on the final head, watching in the background. Diagnose a red check, and rerun it once if the cause is infrastructure. Take any merge over a red check to the maintainer.
 3. **Approve:** a look slice needs the maintainer's approval, quoted in the pull request.
 4. **Follow-ups filed:** every follow-up the pull request or its results doc names is an open issue, labelled `follow-up` and its area, on a GitHub milestone, and naming the slice meant to absorb it when one fits. The pull request body lists the numbers, and docs link them instead of keeping their own lists. No merge without it.

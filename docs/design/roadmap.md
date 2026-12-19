@@ -74,7 +74,7 @@ Work a milestone left for a later one, filed where it fits. Planning a milestone
 | Later | DLSS and XeSS as opt-in packages with their notices (FSR 3.1 is built in the Nature foundation) | Nature foundation |
 | Later | Per-Node terrain error, measured after the Nature foundation's budget baseline; imported surfaces as an option for games | Nature foundation |
 | Unowned | Measurement gaps: Impostor SSIM, ghosting, BC7 error and Anime on the engine's path; the GPU Scatter's CPU record and submit cost; shadow cascades 1 to 3, which CI never runs because lavapipe is clamped to one cascade | M3 slices 18 to 20 |
-| NF | The HDR checklist on a real HDR panel: M1's screens, M2's dawn scene and M3's forest, by the maintainer on the laptop's DisplayHDR panel ([plan](../plans/nature-foundation-sessions.md#hdr-checks-on-the-laptop)) | M1, M2 slice 20 |
+| NF | The HDR checklist on a real HDR panel: M1's screens, M2's dawn scene and M3's forest, by the maintainer on the laptop's DisplayHDR panel ([plan](../plans/nature-foundation-sessions-spikes.md#hdr-checks-on-the-laptop)) | M1, M2 slice 20 |
 
 ## Resources to study
 

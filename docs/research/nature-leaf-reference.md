@@ -1,6 +1,6 @@
 # Leaf and bark reference: the N0a comparison sheet
 
-Date: 2026-12-17. Spike N0a of the [nature foundation](../plans/nature-foundation-sessions.md#n0a-spike-the-leaf-and-bark-comparison-sheet). The question: are the close-range leaves blurry because of the content or because of the renderer? N5's Leaf, Twig and Bark Generators take their yardstick from the answer. Tags as in [visual-foundation.md](visual-foundation.md): [V] read this session, [S] secondary or search summary, [M] memory, [calc] our arithmetic, [A] analysis, plus [meas] measured here.
+Date: 2026-12-17. Spike N0a of the [nature foundation](../plans/nature-foundation-sessions-spikes.md#n0a-spike-the-leaf-and-bark-comparison-sheet). The question: are the close-range leaves blurry because of the content or because of the renderer? N5's Leaf, Twig and Bark Generators take their yardstick from the answer. Tags as in [visual-foundation.md](visual-foundation.md): [V] read this session, [S] secondary or search summary, [M] memory, [calc] our arithmetic, [A] analysis, plus [meas] measured here.
 
 ## Reference species
 
