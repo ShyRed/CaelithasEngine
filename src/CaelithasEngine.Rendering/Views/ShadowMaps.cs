@@ -91,7 +91,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // For tests that read a map back: the image, in SHADER_READ_ONLY between Frames.
     internal VkImage Image => _image;
 
-    // The bindings of set 1: the maps, then ambient.slang's four.
+    // The bindings of set 1: the maps, then ambient.slang's five.
     public const int ReceiverBindings = 6;
 
     // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.

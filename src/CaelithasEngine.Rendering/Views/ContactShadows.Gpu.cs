@@ -149,8 +149,6 @@ internal sealed unsafe partial class ContactShadows : IDisposable
 
     public VkImage Image => _image;
 
-    public VkSampler Sampler => _nearest;
-
     // Bumped each time the image is made, so a descriptor set naming the old one is rewritten even when the driver hands
     // the new view the old handle.
     public int Generation => _generation;
@@ -311,5 +309,6 @@ internal sealed unsafe partial class ContactShadows : IDisposable
 }
 
 // One View for contact shadows: its projection scales and near plane, its area in the Scene Target's pixels, the
-// casting light in its view axes, and its TAA jitter in NDC units with the noise's phase (-1 without TAA) and steps.
+// casting light in its view axes, and its TAA jitter in NDC units with the noise's phase (0 without TAA) and steps, 0
+// for a View that skips the pass.
 internal readonly record struct ContactView(float4 Projection, int4 Area, float4 ToLight, float4 Jitter);

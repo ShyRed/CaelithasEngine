@@ -49,7 +49,7 @@ internal sealed class MeasureStep : IScriptedStep
     // The graph passes reported by name, and the View's parts. Those from Optional on are written only when the graph had
     // them during the window: present under --output-size, screenshot on a capture's Frame.
     private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output", "present", "screenshot"];
-    private const int Optional = 16;
+    private static readonly int Optional = Array.IndexOf(Passes, "present");
 
     private readonly GameContext _game;
     private readonly DawnScene _scene;
@@ -207,7 +207,7 @@ internal sealed class MeasureStep : IScriptedStep
                 }
 
                 _passes[p][f] = _passIndex[p] < 0 ? 0 : timings.LastPassMilliseconds(_passIndex[p]);
-                _passSeen[p] |= _passIndex[p] >= 0;
+                _passSeen[p] |= _passIndex[p] >= 0 && f >= Skipped;
             }
 
             for (var part = 0; part < _parts.Length; part++)

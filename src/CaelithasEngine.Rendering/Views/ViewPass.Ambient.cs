@@ -35,7 +35,7 @@ internal sealed unsafe partial class ViewPass
     private void PrepareOcclusion()
     {
         _occlusionThisFrame = _content.Occlusion != OcclusionQuality.Off;
-        _contactSteps = _content.ContactShadows ? ContactShadows.StepsFor(_content.Shadows) : 0;
+        _contactSteps = _content.ContactShadows ? ContactShadows.StepsFor(_content.Shadows, _gpu.Info.Kind == Devices.DeviceKind.Cpu) : 0;
         if (_occlusionViews.Length < _lighting.Length)
         {
             Array.Resize(ref _occlusionViews, _lighting.Length);
@@ -134,12 +134,14 @@ internal sealed unsafe partial class ViewPass
     }
 
     // In WriteRing, for View v over this area: the pixels its contact shadows write this Frame, which its shading
-    // reads, or none while they are off; its march without TAA, whose jitter and phase WriteTemporal adds.
+    // reads, or none while they are off or its casting light shows no shadow (night's cross-fade); its march without
+    // TAA, whose jitter and phase WriteTemporal adds.
     [HotPath]
     private float4 WriteContactArea(int v, in CameraView camera, int2 offset, int2 size)
     {
-        if (_contactSteps == 0)
+        if (_contactSteps == 0 || _lighting[v].ToLight.W <= 0)
         {
+            _contactViews[v] = default;
             return default;
         }
 
@@ -157,7 +159,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordDepthReads(VkCommandBuffer commands, int slot, int v, VkImage depth, IViewPassMarks? marks)
     {
-        var contact = _contactSteps > 0;
+        var contact = _contactSteps > 0 && _contactViews[v].Jitter.W > 0;
         if (!_occlusionThisFrame && !contact)
         {
             marks?.Mark(commands, slot, ViewStep.Occluded);
@@ -209,9 +211,10 @@ internal sealed unsafe partial class ViewPass
             _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionViews[v], _content.Occlusion);
         }
 
-        marks?.Mark(commands, slot, ViewStep.Occluded);
+        // With contact shadows the barrier back counts as theirs; without, as GTAO's.
         if (contact)
         {
+            marks?.Mark(commands, slot, ViewStep.Occluded);
             _contact.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _contactViews[v]);
         }
 
@@ -243,5 +246,9 @@ internal sealed unsafe partial class ViewPass
         };
         dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
+        if (!contact)
+        {
+            marks?.Mark(commands, slot, ViewStep.Occluded);
+        }
     }
 }

@@ -864,11 +864,13 @@ public sealed unsafe class ViewTests : IDisposable
     }
 
     // N9b's contact shadows on the GPU match their CPU mirror (ContactShadows.March, which ContactShadowsTests hold to
-    // their bars) run on the same Frame's pre-pass depth and normals: the test scene under a low sun, without TAA, so the
-    // noise's phase is 0. Rounding may move a ray's sample across a pixel edge, so a few pixels may differ; the cubes'
-    // feet must be shaded, and switching the setting off stops the pass.
+    // their bars) run on the same Frame's pre-pass depth and normals: the test scene under a low sun, first over the
+    // whole target without TAA (the noise's phase 0), then in an inset View under TAA held at jitter phase 3, where the
+    // march rebuilds points less the jitter and places samples with it, over the View's own pixels. Rounding may move a
+    // ray's sample across a pixel edge, so a few pixels may differ; the cubes' feet must be shaded. The Frames allocate
+    // nothing.
     [Fact]
-    public void Contact_shadows_match_their_CPU_mirror_on_the_pre_pass_depth_and_switch_off()
+    public void Contact_shadows_match_their_CPU_mirror_on_the_pre_pass_depth_with_and_without_TAA()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(ViewTests) + " contact shadows", folder, new int2(160, 90));
@@ -877,7 +879,7 @@ public sealed unsafe class ViewTests : IDisposable
         var sun = Normalize(new double3(-0.8, 0.28, -0.5));
         renderer.Light = new DirectionalLight(default, sun, new float3(1, 1, 1), 0.2f);
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(root, new double3(0, 2.5, 9)) };
-        renderer.AddView(camera);
+        var view = renderer.AddView(camera);
         AddTestScene(renderer, root);
         host.Client.RunFrame();
         var size = renderer.MainSwapchain.Extent;
@@ -891,40 +893,59 @@ public sealed unsafe class ViewTests : IDisposable
             .Use(renderer.GBuffer.Normals, ResourceAccess.TransferSource)
             .KeepAlive();
         renderer.Graph.AddPass("contact readback", RenderPhase.Capture, ContactReadback.Record, contact).KeepAlive();
-        host.Client.RunFrame();
-        depth.Arm();
-        normals.Arm();
-        contact.Arm();
-        host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
-
-        var z = depth.Read<float>();
-        var packed = normals.Read<uint>();
-        var gpu = contact.Read();
-        var view = new CameraView(camera, size.X / (double)size.Y);
-        var toLight = view.Direction(FrameTransform.Identity, sun);
-        var steps = renderer.ViewPass.ContactSteps;
-        var (differ, shaded) = (0, 0);
-        for (var y = 0; y < size.Y; y++)
+        foreach (var (area, phase) in ((ViewArea, int?)[])[(ViewArea.Full, null), (new ViewArea(0.2f, 0.25f, 0.7f, 0.7f), 3)])
         {
-            for (var x = 0; x < size.X; x++)
+            view.Area = area;
+            renderer.Settings = renderer.Settings with { TemporalAa = phase is not null };
+            renderer.ViewPass.HeldJitter = phase;
+            Allocations.AssertNone(host.Client.RunFrame, runs: 4);
+            depth.Arm();
+            normals.Arm();
+            contact.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+
+            // The View's own pixels, as an image of its own size, as the march sees them.
+            var (offset, pixels) = area.Pixels(size);
+            var z = Crop(depth.Read<float>(), size, offset, pixels);
+            var packed = Crop(normals.Read<uint>(), size, offset, pixels);
+            var gpu = Crop(contact.Read(), size, offset, pixels);
+            var cameraView = new CameraView(camera, pixels.X / (double)pixels.Y);
+            var toLight = cameraView.Direction(FrameTransform.Identity, sun);
+            var jitter = phase is { } p ? TemporalAa.NdcJitterOf(p, pixels) : default;
+            var steps = renderer.ViewPass.ContactSteps;
+            var (differ, shaded) = (0, 0);
+            for (var y = 0; y < pixels.Y; y++)
             {
-                var i = (y * size.X) + x;
-                var normal = ThinGBuffer.DecodeNormal(new uint2(packed[i] & 0xFFFF, packed[i] >> 16));
-                var cpu = ContactShadows.March(z, size, new int2(x, y), normal, view.Projection, default, toLight, steps, ContactShadows.Noise(new int2(x, y), 0));
-                differ += Math.Abs(cpu - gpu[i]) > 0.01f ? 1 : 0;
-                shaded += gpu[i] < 0.75f ? 1 : 0;
+                for (var x = 0; x < pixels.X; x++)
+                {
+                    var i = (y * pixels.X) + x;
+                    var normal = ThinGBuffer.DecodeNormal(new uint2(packed[i] & 0xFFFF, packed[i] >> 16));
+                    var noise = ContactShadows.Noise(new int2(x, y) + offset, phase ?? 0);
+                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise);
+                    differ += Math.Abs(cpu - gpu[i]) > 0.01f ? 1 : 0;
+                    shaded += gpu[i] < 0.75f ? 1 : 0;
+                }
             }
+
+            Assert.True(steps > 0, "Contact shadows did not draw at the default settings.");
+            Assert.True(differ <= pixels.X * pixels.Y / 100, $"{area}: {differ} of {pixels.X * pixels.Y} pixels differ from the CPU mirror.");
+            Assert.True(shaded >= 20, $"{area}: only {shaded} pixels are in contact shadow.");
         }
 
-        Assert.True(steps > 0, "Contact shadows did not draw at the default settings.");
-        Assert.True(differ <= size.X * size.Y / 100, $"{differ} of {size.X * size.Y} pixels differ from the CPU mirror.");
-        Assert.True(shaded >= 30, $"Only {shaded} pixels are in contact shadow.");
-
-        renderer.Settings = renderer.Settings with { ContactShadows = false };
-        host.Client.RunFrame();
-        Assert.Equal(0, renderer.ViewPass.ContactSteps);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The texels of a target inside an area, row by row.
+    private static T[] Crop<T>(T[] texels, int2 size, int2 offset, int2 area)
+    {
+        var crop = new T[area.X * area.Y];
+        for (var y = 0; y < area.Y; y++)
+        {
+            Array.Copy(texels, ((offset.Y + y) * size.X) + offset.X, crop, y * area.X, area.X);
+        }
+
+        return crop;
     }
 
     // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the

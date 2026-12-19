@@ -30,12 +30,14 @@ internal sealed partial class ContactShadows
     // The share a hit at the ray's far end leaves of a hit at its start: later hits fade, so the shade has no hard end.
     public const float FarHit = 0.5f;
 
-    // Contact shadows fade out between these distances, in metres, where cascade 0 hands over to cascade 1.
+    // Contact shadows fade out between these distances, in metres: a crease or a tuft's shade is a few pixels there,
+    // and the grass thins out.
     public const float FadeStart = 35f;
     public const float FadeEnd = 50f;
 
-    // Steps along the ray: 12 at Medium and High, 8 below, none without shadows.
-    public static int StepsFor(ShadowQuality quality) => quality switch
+    // Steps along the ray: 12 at Medium and High, 8 below and on a software renderer, which draws Minimal at most, none
+    // without shadows.
+    public static int StepsFor(ShadowQuality quality, bool software = false) => (software && quality > ShadowQuality.Minimal ? ShadowQuality.Minimal : quality) switch
     {
         ShadowQuality.Off => 0,
         ShadowQuality.Minimal or ShadowQuality.Low => 8,

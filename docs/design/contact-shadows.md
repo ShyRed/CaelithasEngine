@@ -17,9 +17,10 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
 - **Reach and thickness:** the ray reaches 48 pixels on screen, held to 0.25–1.5 m, in 12 steps at Medium and High and 8 below.
   - A sample hides the ray where the ray lies behind it by more than 0.1% of its distance and by less than a thickness. The thickness is 4 cm plus 1% of the distance, and at least 1.5 of the ray's depth steps. A blade then shades a short reach behind it, not a wall.
   - The ray starts 1.5 pixel footprints off its surface along the normal, so open ground never meets itself.
-  - Later hits fade to half, and the whole fades out from 35 to 50 m, where cascade 0 hands over.
+  - Later hits fade to half, and the whole fades out from 35 to 50 m, where a crease is a few pixels and the grass thins.
 - **Swaying foliage** needs no special case: caster and receiver come from the same Frame's depth.
-- **Settings:** on wherever the sun casts (`RenderingSettings.Shadows` above Off), with `RenderingSettings.ContactShadows` to switch it off. A software renderer draws them at Minimal's 8 steps.
+- **Settings:** on wherever the sun casts (`RenderingSettings.Shadows` above Off), with `RenderingSettings.ContactShadows` to switch it off. A software renderer draws them at Minimal's 8 steps. A View skips the pass while its casting light shows no shadow (the twilight cross-fade at 0).
+- **Timing:** with contact shadows on, the barrier back to drawing counts in their View part; with them off, in GTAO's.
 
 ## Edge cases
 
@@ -27,6 +28,7 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
 - **Inset and split Views:** one dispatch per View over its own area. A ray leaving the area ends lit. A later View rewrites the image only after the earlier View's shading has read it.
 - **MSAA:** the march reads the resolved depth, sample 0, so an edge pixel may take the other surface's contact.
 - **The sun behind the camera:** the march runs in view axes. A ray that crosses the near plane ends lit.
+- **Leaves seen from behind:** the pre-pass normal is flipped to face the camera, so looking towards the sun a leaf's back reads as facing away and gets no contact shade between leaves; its transmission stays. Grass's shade on the ground is unaffected.
 
 ## Budget and tests
 
@@ -36,5 +38,5 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
   - a box's foot away from the sun is shaded, and its sunward foot and the ground past the march are not;
   - a blade shades its foot but not the ground behind it in depth;
   - a surface facing away from the sun reads lit.
-- **`ViewTests`:** on a GPU, the pass matches the mirror on the same Frame's depth and normals.
+- **`ViewTests`:** on a GPU, the pass matches the mirror on the same Frame's depth and normals, over the whole target without TAA and in an inset View under a held TAA jitter, and the Frames allocate nothing.
 - The llvmpipe goldens show Minimal's contact shadows.

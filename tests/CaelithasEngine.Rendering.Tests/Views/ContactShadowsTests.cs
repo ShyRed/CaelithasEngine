@@ -20,7 +20,9 @@ public sealed class ContactShadowsTests
     private const int Phases = 8;
 
     // Open ground never shadows itself, whatever the eye's height, pitch, TAA jitter and the sun's place above the
-    // horizon, at every quality: no acne, even at grazing angles where a pixel spans many centimetres of depth.
+    // horizon, at every quality: no acne, even at grazing angles where a pixel spans many centimetres of depth. Then
+    // the same at the walk's resolution (High at 67% of 1080p) from eye height and near the ground, where a pixel of
+    // ground 35 m off spans over a metre of depth, with the sun ahead, beside and behind, low and high.
     [Fact]
     public void Open_ground_never_shadows_itself()
     {
@@ -32,21 +34,14 @@ public sealed class ContactShadowsTests
                 AssertLit(scene, steps, phase, 3);
             },
             iter: 200);
-    }
 
-    // The same at the walk's resolution (High at 67% of 1080p) from eye height and near the ground, where a pixel of
-    // ground 35 m off spans over a metre of depth, with the sun ahead, behind and to the side, low and high.
-    [Theory]
-    [InlineData(1.7f, 3f)]
-    [InlineData(1.7f, 5f)]
-    [InlineData(1.7f, 80f)]
-    [InlineData(0.3f, 3f)]
-    public void Open_ground_never_shadows_itself_at_the_walks_resolution(float eye, float elevation)
-    {
-        foreach (var azimuth in (ReadOnlySpan<float>)[0f, 90f, 180f])
+        foreach (var (eye, elevation) in ((float, float)[])[(1.7f, 3f), (1.7f, 5f), (1.7f, 80f), (0.3f, 3f)])
         {
-            var scene = new Scene(eye, 4f, Sun(elevation, azimuth), [], 1286, 724);
-            AssertLit(scene, ContactShadows.StepsFor(ShadowQuality.High), 3, 2);
+            foreach (var azimuth in (ReadOnlySpan<float>)[0f, 90f, 180f])
+            {
+                var scene = new Scene(eye, 4f, Sun(elevation, azimuth), [], 1286, 724);
+                AssertLit(scene, ContactShadows.StepsFor(ShadowQuality.High), 3, 2);
+            }
         }
     }
 

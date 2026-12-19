@@ -45,7 +45,7 @@ internal sealed partial class ViewPass
             _occlusionViews[v] = _occlusionViews[v] with { Phase = phase };
         }
 
-        if (_contactSteps > 0)
+        if (_contactViews[v].Jitter.W > 0)
         {
             // After WriteContactArea: the march places its samples with the jitter the depth is drawn with, and its noise
             // steps with the phase while the history follows; a View whose history restarts keeps phase 0's still dither.

@@ -1,7 +1,7 @@
 // The lights and the ambient at a lit point (docs/design/sky-ambient.md): included by mesh.slang, impostor.slang and
 // terrain.slang after shadows.slang and `import shading;`, so every lit draw builds its LightSamples and its
 // AmbientSample the same way. Set 1 is the receivers' set (ShadowMaps.CreateSetLayout): the shadow maps at binding 0,
-// then what this file reads.
+// then what this file reads, the sun's contact shadows at binding 5 among them.
 
 // Per View a layer: its sky-view table at mip 0 and its mips below (SkyRadiance), linear, clamped.
 [[vk::binding(1, 1)]] Sampler2DArray<float4> skyRadiance;
