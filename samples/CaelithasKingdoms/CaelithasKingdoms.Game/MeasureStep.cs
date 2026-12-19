@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Brutal.VulkanApi;
@@ -281,6 +282,16 @@ internal sealed class MeasureStep : IScriptedStep
         }
     }
 
+    // The background threads that generate content when the measurement ends, the process's threads, and whether an
+    // Authority runs Ticks here, whose catch-up Ticks would hold Generation.
+    private void WriteThreads(Utf8JsonWriter json)
+    {
+        using var process = Process.GetCurrentProcess();
+        json.WriteNumber("processThreads"u8, process.Threads.Count);
+        json.WriteNumber("generationThreads"u8, (_scene.Forest?.Threads ?? 0) + (_scene.Terrain?.Options.Threads ?? 0));
+        json.WriteBoolean("authority"u8, _game.Services.TryGet<Authority>(out _));
+    }
+
     private static int IndexOf(IReadOnlyList<string> names, string name)
     {
         for (var i = 0; i < names.Count; i++)
@@ -326,6 +337,7 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteNumber("framesNotKept"u8, Math.Max(0, _framesSeen - _frames));
         json.WriteNumber("framesSlowerThan60Fps"u8, _slow);
         json.WriteNumber("worstFrameMs"u8, _worst);
+        WriteThreads(json);
         if (forest is not null)
         {
             json.WriteNumber("forestNodes"u8, forest.Nodes);

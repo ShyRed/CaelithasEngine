@@ -51,13 +51,16 @@ internal sealed class ForestAssets : IDisposable
     private int _built;
     private int _waiting;
 
+    // The Generation threads the Assets run on.
+    public static int Threads => Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+
     public ForestAssets(Renderer renderer, AssetCache cache, ForestRecipe recipe, TimeProvider time)
     {
         _renderer = renderer;
         _recipe = recipe;
         Started = time.GetTimestamp();
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 8), ScratchBytes = 64 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(2) },
+            new GenerationOptions { Threads = Threads, ScratchBytes = 64 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(2) },
             cache);
         var trees = recipe.Trees;
         var shrubs = recipe.Shrubs;

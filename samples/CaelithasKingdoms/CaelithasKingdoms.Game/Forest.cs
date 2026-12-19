@@ -94,6 +94,11 @@ internal sealed class Forest : IDisposable
 
     public int Nodes => _layers?.Nodes ?? 0;
 
+    // The background threads the forest started: the Assets' Generation threads, then the streamer's planner and builders.
+    public int Threads => ForestAssets.Threads + (_streamer is null ? 0 : 1 + StreamerBuilders);
+
+    private static int StreamerBuilders => Math.Clamp(Environment.ProcessorCount - 4, 2, 12);
+
     // Once a Frame, before the renderer draws: takes the Assets that arrived, then the Nodes placed and dropped around
     // eye, a direction from the body's centre.
     public void Frame(double3 eye)
@@ -114,7 +119,7 @@ internal sealed class Forest : IDisposable
             _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, _assets.Clumps);
             _canopy = _renderer.AddCanopy(_centre, _assets.Canopy);
             var far = ScatterReach(_quality.Grass);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, Math.Clamp(Environment.ProcessorCount - 4, 2, 12));
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, StreamerBuilders);
             _streamer.Start(eye);
         }
 
