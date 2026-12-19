@@ -274,6 +274,7 @@ public sealed class MeshDraftTests
         var cast = MeshBundle.Create(levels, budgets, PhysicsDescription.None, ImpostorRequest.For(Vector3.Zero), levels[3]);
         Assert.Equal((bundle.BoundsMin, bundle.BoundsMax, bundle.Sphere), (cast.BoundsMin, cast.BoundsMax, cast.Sphere));
         Assert.Same(levels[3], cast.Caster);
+        Assert.True(levels[2].Triangles > budgets.Of(3));
         Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, caster: levels[2]));
         var outside = MeshDraft.Take(scratch, NoisySphere.Vertices(Size), NoisySphere.Indices(Size));
         _ = mesh.Simplify(ref outside, budgets.Of(3), maxError: 0.04f);
@@ -283,6 +284,7 @@ public sealed class MeshDraftTests
         }
 
         var outsideLevel = outside.ToDetailLevel(0, switchScreenHeight: 0.01f);
+        Assert.True(outsideLevel.Triangles <= budgets.Of(3));
         Assert.Throws<ArgumentException>(() => MeshBundle.Create(levels, budgets, PhysicsDescription.None, caster: outsideLevel));
     }
 

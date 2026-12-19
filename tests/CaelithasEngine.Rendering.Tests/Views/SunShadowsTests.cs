@@ -403,6 +403,71 @@ public sealed class SunShadowsTests
         Assert.Equal(1, sun.TakeFullRedraws());
     }
 
+    // A cascade that froze waiting for its whole redraw still takes it when what made it stale goes away first (the
+    // camera jumps and jumps back), and one dark Frame (no light) keeps what changed under it for a whole redraw too:
+    // neither loses that Frame's invalidations. A Frame never recorded, then a dark one, still redraws whole.
+    [Fact]
+    public void A_frozen_or_dark_cached_cascade_keeps_what_changed_for_a_whole_redraw()
+    {
+        var toLight = Normalize(new double3(0.3, 1, 0.2));
+        var home = new double3(0, 6.4e6, 0);
+        var sun = new SunShadows();
+        var view = Prepare(sun, home, doubleQuat.Identity, toLight);
+        sun.TakeFullRedraws();
+        var cached = High.Cascades - 1;
+
+        // Away by more than any cascade's half side, then back: each cached cascade redraws whole, one a Frame.
+        Step(sun, Moved(new double3(5000, 0, 0)), toLight);
+        Assert.Equal(1, sun.TakeFullRedraws());
+        var total = 0;
+        for (var f = 0; f < cached + 1; f++)
+        {
+            Step(sun, view, toLight);
+            total += sun.TakeFullRedraws();
+        }
+
+        Assert.Equal(cached, total);
+
+        // Dark: something changes under every cascade; when the light comes back, each redraws whole.
+        var (tanX, tanY) = Tangents(view);
+        sun.Prepare(High, view, tanX, tanY, default, anchor: default);
+        sun.Invalidate(view.Origin - (view.AxisZ * 30), 10);
+        sun.Invalidate(view.Origin - (view.AxisZ * 200), 10);
+        sun.Invalidate(view.Origin - (view.AxisZ * 600), 10);
+        sun.Finish();
+        total = 0;
+        for (var f = 0; f < cached + 1; f++)
+        {
+            Step(sun, view, toLight);
+            total += sun.TakeFullRedraws();
+        }
+
+        Assert.Equal(cached, total);
+
+        // Never recorded, then dark: the cached cascades read lit again, but for the one taking its whole redraw now.
+        sun.TakeFullRedraws();
+        sun.Prepare(High, view, tanX, tanY, toLight, anchor: default);
+        sun.Finish();
+        sun.Prepare(High, view, tanX, tanY, default, anchor: default);
+        sun.Finish();
+        sun.Prepare(High, view, tanX, tanY, toLight, anchor: default);
+        sun.Finish();
+        var drawn = Enumerable.Range(1, cached).Where(c => sun[c].Drawn).ToArray();
+        Assert.Single(drawn);
+        Assert.True(sun.Update(drawn[0]).Full);
+        Assert.Equal(1, sun.TakeFullRedraws());
+
+        static void Step(SunShadows sun, in CameraView view, double3 toLight)
+        {
+            var (tanX, tanY) = Tangents(view);
+            sun.Prepare(High, view, tanX, tanY, toLight, anchor: default);
+            sun.Finish();
+            sun.Recorded();
+        }
+
+        CameraView Moved(double3 by) => new(new Camera { Position = new UniversePosition(Frame, home + by), Orientation = doubleQuat.Identity }, 16.0 / 9);
+    }
+
     // Every cascade drawn: the cached ones take one whole redraw a Frame, so the same pose is prepared until each has.
     private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight)
     {

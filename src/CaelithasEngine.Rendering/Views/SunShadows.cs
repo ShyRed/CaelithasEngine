@@ -256,10 +256,13 @@ internal sealed class SunShadows
         Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends[..(settings.Cascades + 1)]);
         var size = settings.Size;
         var fullTaken = false;
+
+        // The cached cascades take the one whole redraw a Frame in turn, from where the last one left off: the order is
+        // fixed before the loop, so each cascade is visited once.
+        var start = _nextFull;
         for (var k = 0; k < settings.Cascades; k++)
         {
-            // The cached cascades take the one whole redraw a Frame in turn, from where the last one left off.
-            var c = k == 0 ? 0 : 1 + ((_nextFull + k - 1) % (settings.Cascades - 1));
+            var c = k == 0 ? 0 : 1 + ((start + k - 1) % (settings.Cascades - 1));
             var (axial, radius) = SliceSphere(tanX, tanY, ends[c], ends[c + 1]);
             var texel = TexelOf(radius, size);
             var centre = camera.Origin - (camera.AxisZ * axial) - anchor;
@@ -336,7 +339,7 @@ internal sealed class SunShadows
         for (var c = 1; c < _settings.Cascades; c++)
         {
             ref readonly var cascade = ref _cascades[c];
-            if (_full[c] || _frozen[c] || !cascade.Drawn)
+            if (_full[c] || !cascade.Drawn)
             {
                 continue;
             }
@@ -355,7 +358,17 @@ internal sealed class SunShadows
             var rect = new CellRect(
                 (long)Math.Floor((x - radius) / texel), (long)Math.Floor((y - radius) / texel), (long)Math.Floor((x + radius) / texel) + 1, (long)Math.Floor((y + radius) / texel) + 1);
             var inside = rect.Intersect(cascade.Box(_settings.Size));
-            if (!inside.IsEmpty)
+            if (inside.IsEmpty)
+            {
+                continue;
+            }
+
+            // A frozen cascade draws nothing this Frame, so what changed under it waits for a whole redraw.
+            if (_frozen[c])
+            {
+                _mustRedraw[c] = true;
+            }
+            else
             {
                 AddRect(c, inside);
             }

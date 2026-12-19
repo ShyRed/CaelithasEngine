@@ -344,8 +344,8 @@ internal sealed unsafe partial class ViewPass
     private long RowSignature(Mesh? row) => row switch
     {
         null => 0,
-        { IsProxy: true } proxy => Mix(Mix(Mix((proxy.Target?.Row ?? -1) * 8L, proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5), RowSignature(proxy.Target)),
-            ((proxy.Previous?.Row ?? -1) * 4L) + (proxy.Previous is { IsResident: true } ? 1 : 2)),
+        { IsProxy: true } proxy => Mix(Mix(Mix(Mix((proxy.Target?.Row ?? -1) * 8L, proxy.Arrival is > 0 and < InstanceCull.ArrivalShadowSwap ? 3 : 5), RowSignature(proxy.Target)),
+            proxy.Previous?.Row ?? -1), RowSignature(proxy.Previous)),
         { } mesh => (mesh.IsResident ? 1 : 2) + (ImpostorWord(mesh) != 0 ? 4 : 0) + (mesh.HasCaster ? 8 : 0),
     };
 
