@@ -771,12 +771,32 @@ public sealed unsafe partial class Renderer : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(frames, 1);
         ObjectDisposedException.ThrowIf(_disposed, this);
         CheckWindow(window);
+        if (_screenshots.IsRecording)
+        {
+            throw new InvalidOperationException($"The renderer already records. Wait for that recording to finish before recording into {folder}.");
+        }
+
         var format = MainSwapchain.Format;
         var size = OutputExtent;
+        string? refusal = null;
+        try
+        {
+            _ = Screenshot.BytesPerPixel(format.Format, format.Encoding);
+        }
+        catch (ArgumentException exception)
+        {
+            refusal = exception.Message;
+        }
+
         if (!EnableScreenshots())
         {
+            refusal = $"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {folder} can't be recorded. Set an output size to record its target instead.";
+        }
+
+        if (refusal is not null)
+        {
             var refused = new Recording(folder, frames, size, format, 0);
-            refused.Fail($"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {folder} can't be recorded. Set an output size to record its target instead.");
+            refused.Fail(refusal);
             return new RecordingHandle(refused);
         }
 

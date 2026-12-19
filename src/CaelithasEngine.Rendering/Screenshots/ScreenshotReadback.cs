@@ -23,6 +23,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
     private readonly Queue<ScreenshotRequest> _waiting = new();
     private readonly Slot[] _slots = new Slot[Swapchain.FramesInFlight];
     private Recording? _recording;
+    private int _lastSlot;
     private bool _disposed;
 
     public ScreenshotReadback(GpuDevice gpu, GraphResource image, AssetLibrary files)
@@ -52,9 +53,9 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
             throw new InvalidOperationException($"The renderer already records into {running.Folder}. Wait for that recording to finish.");
         }
 
+        HandOldestFirst();
         foreach (var slot in _slots)
         {
-            Hand(slot);
             if (slot.Capacity < recording.Bytes)
             {
                 Grow(slot, recording.Bytes);
@@ -77,6 +78,7 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
     public static void Record(in PassContext pass)
     {
         var readback = (ScreenshotReadback)pass.State!;
+        readback._lastSlot = pass.Slot;
         var slot = readback._slots[pass.Slot];
         if (slot.Pending is not null || slot.Recorded is not null)
         {
@@ -107,10 +109,9 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         }
 
         _disposed = true;
+        HandOldestFirst();
         foreach (var slot in _slots)
         {
-            Hand(slot);
-
             if (slot.Capacity > 0)
             {
                 _gpu.Allocator.DestroyBuffer(slot.Buffer, slot.Memory);
@@ -206,6 +207,15 @@ internal sealed unsafe class ScreenshotReadback : IDisposable
         };
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &barrier };
         table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+    }
+
+    // With the GPU idle: hands every slot's copy on, the oldest Frame's first, so a recording's files keep Frame order.
+    private void HandOldestFirst()
+    {
+        for (var i = 1; i <= _slots.Length; i++)
+        {
+            Hand(_slots[(_lastSlot + i) % _slots.Length]);
+        }
     }
 
     // After the slot's fence: hands what its buffer holds to a worker, a screenshot or a recording's Frame.

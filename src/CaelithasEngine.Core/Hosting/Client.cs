@@ -74,7 +74,8 @@ public sealed partial class Client : IDisposable
     /// <para>
     /// Timers, <c>--timeout</c> and costs keep the app's time source. An Authority in the same process wakes on real timers
     /// and reads this clock, so while stepped its Ticks follow the Frames only roughly: record a client without one, or
-    /// accept that. A Generation scheduler given this clock gets no integration budget while it stands still.
+    /// accept that. A Generation scheduler given this clock sees no time pass within a Frame, so its integration budget
+    /// never runs out and it integrates everything waiting.
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The step is negative.</exception>
@@ -185,10 +186,10 @@ public sealed partial class Client : IDisposable
         {
             _assetsLookedUp = true;
             _game.Services.TryGet(out _assets);
-            _start = _game.Time.GetTimestamp();
+            _start = _game.Clock.FrameStart;
         }
 
-        var time = _game.Time.GetElapsedTime(_start);
+        var time = _game.Clock.GetElapsedTime(_start, _game.Clock.FrameStart);
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
         _lastTime = time;
 

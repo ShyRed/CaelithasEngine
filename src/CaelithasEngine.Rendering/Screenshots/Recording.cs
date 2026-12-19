@@ -100,7 +100,7 @@ internal sealed class Recording
         Frames = frames;
         Size = size;
         Format = format;
-        Bytes = (long)size.X * size.Y * Screenshot.BytesPerPixel(format.Format, format.Encoding);
+        Bytes = buffers > 0 ? (long)size.X * size.Y * Screenshot.BytesPerPixel(format.Format, format.Encoding) : 0;
         _paths = new string[buffers > 0 ? frames : 0];
         for (var i = 0; i < _paths.Length; i++)
         {

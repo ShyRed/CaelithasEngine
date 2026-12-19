@@ -2,7 +2,7 @@
 
 Date: 2026-12-19. Part of the [nature foundation index](index-nature-foundation.md).
 
-Tags: [V] read at the cited source this session, [S] a secondary source, [M] memory, unverified, [calc] our arithmetic, [A] our assessment. Summarised fetches count as [V] for what the summary states.
+Tags: [V] read at the cited source this session, [S] a secondary source, [M] memory, unverified, [calc] our arithmetic, [A] our assessment. Summarised fetches count as [V].
 
 ## 1. Swapchain readback and scaled present
 

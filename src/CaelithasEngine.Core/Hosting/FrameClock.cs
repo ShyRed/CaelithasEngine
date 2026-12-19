@@ -9,6 +9,7 @@ internal sealed class FrameClock(TimeProvider inner) : TimeProvider
     private long _offset;
     private long _now;
     private long _step;
+    private long _frameStart;
     private volatile bool _stepping;
 
     // The app's time source, which a fixed step never stops: what a watchdog such as --timeout reads.
@@ -45,7 +46,9 @@ internal sealed class FrameClock(TimeProvider inner) : TimeProvider
         }
         else if (!_stepping)
         {
-            Volatile.Write(ref _now, GetTimestamp());
+            // From the current Frame's own time, so the first stepped Frame is exactly one step later and no reader on
+            // another thread sees the clock go back from a later real reading.
+            Volatile.Write(ref _now, _frameStart);
             _stepping = true;
         }
 
@@ -60,5 +63,10 @@ internal sealed class FrameClock(TimeProvider inner) : TimeProvider
         {
             Volatile.Write(ref _now, _now + _step);
         }
+
+        _frameStart = GetTimestamp();
     }
+
+    // The game's clock as the current Frame started: what the Frame reads as its time.
+    public long FrameStart => _frameStart;
 }

@@ -40,7 +40,7 @@ BRUTAL has raw Vulkan bindings but no render graph or swapchain management, so w
 
 ### Swapchains
 
-Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date; screenshots and recordings name the window they capture. Under an output size (`--output-size`) the Frame renders into a target of that size, which a present pass blits into the swapchain. Default present mode FIFO, uncapped (immediate, else mailbox) with `RenderingSettings.VSync` off; 2 frames in flight; per-frame slots hold screenshot readback and timestamps. Semaphores and recreation: [device-and-swapchain.md](device-and-swapchain.md#swapchain).
+Each window owns a swapchain, recreated on resize, HDR toggle or out-of-date; captures name their window. Under `--output-size` the Frame renders into a target of that size, blitted into the swapchain. Default present mode FIFO, uncapped (immediate, else mailbox) with `RenderingSettings.VSync` off; 2 frames in flight; per-frame slots hold screenshot readback and timestamps. Semaphores and recreation: [device-and-swapchain.md](device-and-swapchain.md#swapchain).
 
 ### Render graph
 

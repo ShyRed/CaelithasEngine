@@ -16,6 +16,9 @@ internal sealed class RecordStep : IScriptedStep
     // The clip's rate: the clock steps 1/Rate s a Frame, and the encoder reads the PNGs at this rate.
     public const int Rate = 30;
 
+    // The longest recording, about 55 minutes at the rate: its file names are made when it starts.
+    private const int MaxFrames = 100_000;
+
     private readonly GameContext _game;
     private readonly Renderer _renderer;
     private readonly string _output;
@@ -25,8 +28,14 @@ internal sealed class RecordStep : IScriptedStep
     private int _state;
     private long _presented;
     private RecordingHandle _clip;
+    // How many Frames the swapchain may take to come back in SDR before the step gives up.
+    private const int SdrWaitFrames = 120;
+
+    private readonly Queue<string> _encoderErrors = new();
     private Process? _encoder;
-    private HdrMode? _restore;
+    private CancellationTokenRegistration _killOnStop;
+    private bool _restoreHdr;
+    private int _sdrWait;
 
     public RecordStep(GameContext game, Renderer renderer, string value)
     {
@@ -42,9 +51,16 @@ internal sealed class RecordStep : IScriptedStep
         _frames = Frames(value[..colon]);
         _output = value[(colon + 1)..];
         var extension = Path.GetExtension(_output).ToUpperInvariant();
-        (_folder, _container) = extension is ".MP4" or ".WEBM"
-            ? (Path.ChangeExtension(_output, null), extension)
-            : (_output, null);
+        if (extension is not ("" or ".MP4" or ".WEBM"))
+        {
+            throw new ArgumentException($"--record writes a folder of PNGs, a .mp4 or a .webm, not '{_output}'.", nameof(value));
+        }
+
+        (_folder, _container) = extension.Length > 0 ? (Path.ChangeExtension(_output, null), extension) : (_output, null);
+        if (_folder.Contains('%', StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"--record's path can't hold '%', which an encoder's image-sequence pattern reads: '{_output}'.", nameof(value));
+        }
 
         // At Build, so the plan and its timings don't change in the middle of the run.
         renderer.EnableScreenshots();
@@ -59,10 +75,12 @@ internal sealed class RecordStep : IScriptedStep
                 if (_container is not null && swapchain.Format.IsHdr)
                 {
                     // The swapchain recreates before the next Frame; wait until it is SDR.
-                    if (_restore is null)
+                    _restoreHdr = true;
+                    swapchain.Mode = HdrMode.Sdr;
+                    if (++_sdrWait > SdrWaitFrames)
                     {
-                        _restore = swapchain.Mode;
-                        swapchain.Mode = HdrMode.Sdr;
+                        End();
+                        return StepStatus.Failed($"The window did not switch to SDR within {SdrWaitFrames} Frames (is it minimised?), so {_output} can't be recorded.");
                     }
 
                     return StepStatus.Running;
@@ -97,7 +115,7 @@ internal sealed class RecordStep : IScriptedStep
     {
         if (length.EndsWith('f'))
         {
-            if (int.TryParse(length.AsSpan(0, length.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var frames) && frames > 0)
+            if (int.TryParse(length.AsSpan(0, length.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var frames) && frames is > 0 and <= MaxFrames)
             {
                 return frames;
             }
@@ -106,7 +124,7 @@ internal sealed class RecordStep : IScriptedStep
         {
             var number = length.EndsWith('s') ? length.AsSpan(0, length.Length - 1) : length.AsSpan();
             if (double.TryParse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds)
-                && Math.Round(seconds * Rate) is >= 1 and <= 100_000 and var frames)
+                && Math.Round(seconds * Rate) is >= 1 and <= MaxFrames and var frames)
             {
                 return (int)frames;
             }
@@ -148,7 +166,7 @@ internal sealed class RecordStep : IScriptedStep
 
     private StepStatus StartEncoder()
     {
-        var start = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
+        var start = new ProcessStartInfo("ffmpeg") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true, CreateNoWindow = true };
         foreach (var argument in EncoderArguments(_folder, _output, _container!))
         {
             start.ArgumentList.Add(argument);
@@ -169,8 +187,27 @@ internal sealed class RecordStep : IScriptedStep
             return StepStatus.Failed("ffmpeg did not start.");
         }
 
-        // Read on the pipe's own thread, so a chatty encoder never blocks on a full pipe.
+        // Read on the pipe's own thread, so a chatty encoder never blocks on a full pipe; the last lines go in a failure.
+        _encoder.ErrorDataReceived += (_, line) =>
+        {
+            if (line.Data is { Length: > 0 } text)
+            {
+                lock (_encoderErrors)
+                {
+                    _encoderErrors.Enqueue(text);
+                    if (_encoderErrors.Count > 5)
+                    {
+                        _encoderErrors.Dequeue();
+                    }
+                }
+            }
+        };
         _encoder.BeginErrorReadLine();
+        _encoder.StandardInput.Close();
+
+        // A run that stops first, by --timeout or a closed window, takes the encoder with it.
+        var encoder = _encoder;
+        _killOnStop = _game.Stopping.Register(() => Kill(encoder));
         _state = 3;
         return StepStatus.Waiting;
     }
@@ -183,29 +220,59 @@ internal sealed class RecordStep : IScriptedStep
             return StepStatus.Waiting;
         }
 
+        // The exit and the last stderr lines: WaitForExit drains the asynchronous reads first.
+        _encoder.WaitForExit();
         var code = _encoder.ExitCode;
+        _killOnStop.Dispose();
         _encoder.Dispose();
-        return code == 0 ? StepStatus.Done : StepStatus.Failed($"ffmpeg exited with {code} encoding {_output}; the PNGs are in {_folder}.");
+        if (code == 0)
+        {
+            return StepStatus.Done;
+        }
+
+        string errors;
+        lock (_encoderErrors)
+        {
+            errors = string.Join(" / ", _encoderErrors);
+        }
+
+        return StepStatus.Failed($"ffmpeg exited with {code} encoding {_output} ({errors}); the PNGs are in {_folder}.");
     }
 
     // The ffmpeg command for a PNG sequence: image2 input of our own files only, never a screen grab. H.264 or VP9 at a
     // capped rate (8 Mbit/s) so 20 s stays near 20 MB, under the 25 MB an approval clip may take, in yuv420p, which every player shows.
     internal static string[] EncoderArguments(string folder, string output, string container)
     {
-        string[] input = ["-y", "-hide_banner", "-loglevel", "error", "-framerate", Rate.ToString(CultureInfo.InvariantCulture), "-i", Path.Combine(folder, Recording.FilePattern)];
+        string[] input = ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-framerate", Rate.ToString(CultureInfo.InvariantCulture), "-i", Path.Combine(folder, Recording.FilePattern)];
         string[] video = container == ".WEBM"
             ? ["-c:v", "libvpx-vp9", "-crf", "24", "-b:v", "8M", "-maxrate", "8M", "-bufsize", "16M", "-row-mt", "1"]
             : ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-maxrate", "8M", "-bufsize", "16M", "-movflags", "+faststart"];
         return [.. input, .. video, "-pix_fmt", "yuv420p", output];
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031", Justification = "Killing an encoder as the run stops is best effort: one that already exited, or can't be killed, must not throw on the stop's thread.")]
+    private static void Kill(Process encoder)
+    {
+        try
+        {
+            if (!encoder.HasExited)
+            {
+                encoder.Kill();
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    // Back to real time, and the swapchain to the player's HDR setting, whatever it became meanwhile.
     private void End()
     {
         _game.Client.FixedFrameStep = TimeSpan.Zero;
-        if (_restore is { } mode)
+        if (_restoreHdr)
         {
-            _renderer.MainSwapchain.Mode = mode;
-            _restore = null;
+            _renderer.MainSwapchain.Mode = _renderer.Settings.Hdr;
+            _restoreHdr = false;
         }
     }
 }

@@ -130,8 +130,8 @@ public sealed record RenderingOptions
     /// included, and screenshots and recordings read it at this size (<see cref="Renderer.OutputImage"/>). A present pass
     /// (<see cref="Graph.RenderPhase.Present"/>, timed as <c>present</c>) then blits it into the window with a linear
     /// filter, fitted at its aspect, and clears any letterbox bars: its cost is the one difference from a window of this
-    /// size. The UI lays out in the window's units and draws at the output's pixels; the mouse maps through the window,
-    /// so with letterbox bars it points off by the bars' size.
+    /// size. The UI lays out over the whole output at the window's pixel density, as in a window of that size, and the
+    /// mouse maps through the fit to the point of the output under it.
     /// </para>
     /// </remarks>
     public Brutal.Numerics.int2 OutputSize { get; init; }
@@ -183,7 +183,7 @@ public abstract class BrutalSplashFeature : Feature;
 /// Requires <c>UsePlatform()</c>, which polls the window, and <c>UseAssets()</c>, whose Asset Cache keeps compiled shaders
 /// and the pipeline cache, and a <see cref="BrutalSplashFeature"/> such as <c>UseImGui()</c> unless
 /// <see cref="RenderingOptions.NoBrutalSplash"/> says why not. Start opens the main window through the Platform, creates the Vulkan device, the window's
-/// swapchain and the render graph, and adds the Frame System that renders. It adds two Scripted Run steps:
+/// swapchain and the render graph, and adds the Frame System that renders. It adds Scripted Run steps:
 /// <c>--screenshot path.png</c> (<see cref="Renderer.TakeScreenshot(string)"/>, done when the file is written),
 /// <c>--record 20:out/walk.mp4</c> (<see cref="Renderer.Record(string, int)"/>: a length in seconds or Frames such as
 /// <c>600f</c>, a PNG sequence at a fixed clock step of 1/30 s, then an external ffmpeg for a <c>.mp4</c> or <c>.webm</c>
