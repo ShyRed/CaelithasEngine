@@ -378,9 +378,10 @@ internal sealed class MeasureStep : IScriptedStep
             json.WriteNumber("forestNodes"u8, forest.Nodes);
             json.WriteNumber("forestInstances"u8, forest.Trees);
             json.WriteNumber("grassClumps"u8, forest.Clumps);
+            // Every variant's own mesh made, at a rung: no longer every Asset, which the forest no longer waits for.
             if (forest.AssetTime is { } assets)
             {
-                json.WriteNumber("forestAssetSeconds"u8, assets.TotalSeconds);
+                json.WriteNumber("forestMeshSeconds"u8, assets.TotalSeconds);
             }
 
             // From the window's start: right after Play, from Play. -1 for a step not reached.
