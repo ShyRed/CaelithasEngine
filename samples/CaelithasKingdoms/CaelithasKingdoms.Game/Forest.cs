@@ -51,7 +51,7 @@ internal sealed class Forest : IDisposable
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
         _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
         _layers.SetSink(ForestRecipe.RockLayer, RockSink);
-        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, time);
+        _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, quality.Reach, time);
         _canopy = renderer.AddCanopy(centre, _assets.Canopy);
         _drop = Drop;
         _place = Place;
