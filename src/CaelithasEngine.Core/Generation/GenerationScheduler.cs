@@ -238,6 +238,7 @@ public sealed partial class GenerationScheduler : IDisposable
         }
 
         _inline.Clear();
+        _lane.Dispose();
         _ownPool?.Dispose();
     }
 
@@ -250,7 +251,8 @@ public sealed partial class GenerationScheduler : IDisposable
     internal void RemoveInline(GenerationJob job) => _inline.Remove(job);
 
     // At most one per Generation thread is taken at once, so there are never more workspaces than threads, and each
-    // keeps only its own largest cache entry's bytes.
+    // keeps only its own largest cache entry's bytes. Only as many as the pool runs in play are kept: those a boost
+    // made, as in a menu, go once returned, so a 64 MiB scratch costs its threads in play, not every core (#189).
     internal GenWorkspace RentWorkspace()
     {
         lock (_scratchGate)
@@ -268,7 +270,10 @@ public sealed partial class GenerationScheduler : IDisposable
     {
         lock (_scratchGate)
         {
-            _workspaces.Push(workspace);
+            if (_workspaces.Count < _lane.Pool.Threads)
+            {
+                _workspaces.Push(workspace);
+            }
         }
     }
 

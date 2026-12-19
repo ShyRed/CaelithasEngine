@@ -170,12 +170,17 @@ public sealed class GenerationPool : IDisposable
 /// <see cref="IStreamingWork"/> does on a <see cref="StreamingScheduler"/>: read, then decode, on one Generation thread,
 /// and a cancelled request stops at the next stage edge. All members belong to one owner thread, which takes finished
 /// requests with <see cref="TryTakeFinished"/> and ends each with <see cref="Release"/>. Allocates nothing while the
-/// pool's requests in flight fit its capacity.
+/// pool's requests in flight fit its capacity. Dispose it once its front end ends, after cancelling its requests, so the
+/// pool reuses its place.
 /// </remarks>
-public sealed class GenerationLane
+public sealed class GenerationLane : IDisposable
 {
+    // How far above its lane's band a Ladder's coarse rung runs: between Assets and Placement, the room the bands left.
+    internal const int CoarseRung = 50;
+
     private readonly GenerationPool _pool;
     private readonly int _lane;
+    private bool _disposed;
 
     internal GenerationLane(GenerationPool pool, int lane, GenerationBand band)
     {
@@ -198,6 +203,11 @@ public sealed class GenerationLane
     [HotPath]
     public StreamingRequest Enqueue(IStreamingWork work, float priority) => _pool.Scheduler.Enqueue(work, _lane, (int)Band, priority);
 
+    // A request bandOffset above the lane's band, such as a Ladder's coarse rung (CoarseRung).
+    [HotPath]
+    internal StreamingRequest Enqueue(IStreamingWork work, float priority, int bandOffset) =>
+        _pool.Scheduler.Enqueue(work, _lane, (int)Band + bandOffset, priority);
+
     /// <summary>Raises or lowers a queued request's priority.</summary>
     /// <returns>False when a thread already picked it, or it ended.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
@@ -219,4 +229,15 @@ public sealed class GenerationLane
     /// <exception cref="InvalidOperationException">The request was not taken, or already ended.</exception>
     [HotPath]
     public void Release(StreamingRequest request) => _pool.Scheduler.Release(request);
+
+    /// <summary>Gives the lane back to the pool, which reuses it once its last request ended. Cancel its requests
+    /// first.</summary>
+    public void Dispose()
+    {
+        if (!_disposed)
+        {
+            _disposed = true;
+            _pool.Scheduler.RemoveLane(_lane);
+        }
+    }
 }

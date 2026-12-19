@@ -116,6 +116,7 @@ public sealed class StreamingScheduler : IDisposable
     private int[] _free = new int[InitialCapacity];
     private Lane[] _lanes = [new Lane { Head = None, Tail = None }];
     private int _laneCount = 1;
+    private readonly Stack<int> _freeLanes = new();
     private int _heapCount;
     private int _freeCount;
     private int _finishedCount;
@@ -288,18 +289,45 @@ public sealed class StreamingScheduler : IDisposable
         return Add(work, null, lane, band, priority, bytes: 0, position: 0);
     }
 
-    // A new lane: requests queued on it finish into its own list, which only TryTakeFinished(lane) reads.
+    // A new lane: requests queued on it finish into its own list, which only TryTakeFinished(lane) reads. A removed
+    // lane's index is reused once its last request ended, so a front end made and removed again and again, as a forest
+    // placed anew at each Quality change, never grows the table.
     internal int AddLane()
     {
         lock (_lock)
         {
-            if (_laneCount == _lanes.Length)
+            if (!_freeLanes.TryPop(out var lane))
             {
-                Array.Resize(ref _lanes, _lanes.Length * 2);
+                if (_laneCount == _lanes.Length)
+                {
+                    Array.Resize(ref _lanes, _lanes.Length * 2);
+                }
+
+                lane = _laneCount++;
             }
 
-            _lanes[_laneCount] = new Lane { Head = None, Tail = None };
-            return _laneCount++;
+            _lanes[lane] = new Lane { Head = None, Tail = None };
+            return lane;
+        }
+    }
+
+    // Retires a lane whose front end ended: free for AddLane once none of its requests is alive. Cancel them first; one
+    // running ends at its next stage edge. A request still finished and never released keeps the lane retired.
+    internal void RemoveLane(int lane)
+    {
+        lock (_lock)
+        {
+            ref var entry = ref _lanes[lane];
+            if (lane == 0 || entry.Retired)
+            {
+                return;
+            }
+
+            entry.Retired = true;
+            if (entry.Live == 0)
+            {
+                _freeLanes.Push(lane);
+            }
         }
     }
 
@@ -507,6 +535,7 @@ public sealed class StreamingScheduler : IDisposable
             slot.Work = work;
             slot.Action = action;
             slot.Lane = lane;
+            _lanes[lane].Live++;
             slot.Band = band;
             slot.Priority = priority;
             slot.Bytes = bytes;
@@ -686,6 +715,12 @@ public sealed class StreamingScheduler : IDisposable
     private void FreeSlot(int index)
     {
         ref var slot = ref _slots[index];
+        ref var lane = ref _lanes[slot.Lane];
+        if (--lane.Live == 0 && lane.Retired)
+        {
+            _freeLanes.Push(slot.Lane);
+        }
+
         slot.Work = null;
         slot.Action = null;
         slot.State = State.Free;
@@ -811,10 +846,13 @@ public sealed class StreamingScheduler : IDisposable
         public bool Cancelled;
     }
 
-    // One lane's finished requests, oldest first, linked through their slots.
+    // One lane's finished requests, oldest first, linked through their slots; how many of its requests are alive, and
+    // whether its front end removed it.
     private struct Lane
     {
         public int Head;
         public int Tail;
+        public int Live;
+        public bool Retired;
     }
 }

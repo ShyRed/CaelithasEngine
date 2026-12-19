@@ -248,6 +248,8 @@ internal sealed class ForestStreamer : IDisposable
                 }
             }
         }
+
+        _lane.Dispose();
     }
 
     // Under the lock: queues a plan when the player moved and none is in flight.
