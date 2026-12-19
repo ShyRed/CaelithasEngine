@@ -77,7 +77,7 @@ N4a took the budget's Quality table ([visual-foundation-budget.md](../research/v
 
 MSAA is off while TAA is on, so Ultra's 4× is the budget's optional MSAA, waiting for MSAA under TAA. Before TAA, on the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU and did nothing for cut-out leaves' shimmer in motion. Grass Clumps stand 0.2 m apart, about 8 a square metre before thinning, which reads as a meadow rather than planted tufts at no measurable GPU cost.
 
-`--face <azimuth>`, `--advance <metres>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure and check it: [m3-results-sample.md](../plans/m3-results-sample.md). `--measure` writes p50 and p95 of the GPU Frame, each pass and the first View's parts, and flags each pass group over its **tripwire**, its share of the Quality's GPU Frame on the RTX 5090 at 1080p output ([nature-tripwires.md](../research/nature-tripwires.md)). `--measure 0:` right after Play measures start-up: the forest's Assets and the terrain's first complete view.
+`--stop <meadow|edge|interior|close>` (the camera stops, `CameraStop`), `--face <azimuth>`, `--advance <metres>` and `--measure <seconds>:<path>` are the Scripted Run steps that measure and check it: [m3-results-sample.md](../plans/m3-results-sample.md). `--measure` writes p50 and p95 of the GPU Frame, each pass and the first View's parts, and flags each pass group over its **tripwire**, its share of the Quality's GPU Frame on the RTX 5090 at 1080p output ([nature-tripwires.md](../research/nature-tripwires.md)). `--measure 0:` right after Play measures start-up: the forest's Assets and the terrain's first complete view.
 
 ## How it grows
 

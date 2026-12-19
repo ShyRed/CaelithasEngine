@@ -97,3 +97,15 @@ Status: running record · What each rendering-core slice of the [nature foundati
 - **Cost:** FSR's upscale costs about 1.8 times TAAU's on the NVIDIA GPUs (+0.08 ms on the 5090, +0.46 ms on the laptop, 3.8% of its Frame) and 1.4 times on the iGPU (+4.4 ms). Its shaders run their wave32 FP32 permutations: the engine enables neither FP16 nor subgroup size control.
 - **iGPU:** AMD driver 26.11.2, High at 1080p runs at about 4 Frames a second (82 to 86 Frames in 20 s), so only its pass ratios mean anything.
 - **Runs:** the 5090 and the iGPU in one desktop hold (16:29 to 16:56); the laptop (driver 617.14) through Remote Control, with a second FSR walk for `upscaler inputs` (0.029 ms) and a second TAAU one (9.97 ms GPU p50). No run logged an `Upscaler … unavailable` warning.
+
+## N4b. Camera stops as named poses
+
+**Result:** Built ([sample-measuring.md](../design/sample-measuring.md), [sample-game.md](../design/sample-game.md)). `--stop meadow`, `edge`, `interior` or `close` puts the player at a Camera Stop at once (`CameraStop`, `DawnScene.GoTo`): the start's place and heading, turned to the stop's azimuth and moved its metres ahead, at sunrise+150m, with no warp or walk, and the View cut. Meadow keeps the start's heading; Edge faces 255°; Interior and Close face 255° and go 100 m and 120 m. They replace the `--until sunrise+150m`, `--face 255` and `--advance` arguments sessions used before (N2a, N9c, N5d). **Rescoped** by the maintainer, 2026-12-19: no scene goldens, as lavapipe draws too slowly for whole-scene goldens to pay their CI time and the recapture every look slice would owe; the look is judged on real-GPU stills at the stops.
+
+**Absorbed:**
+- **#212:** the avocado joins the renderer only once its mesh is resident, so neither a missing Pack nor the Frames before the mesh streams in draw the fallback cube at 20 m.
+- **#192:** the walk with TAA on no longer times out at its third `--settle` on main (54 s on a laptop RTX 3070), most likely since PC2 stopped fades holding back Visible. The LocalGpu morning run keeps TAA on.
+- **#203:** on a 20 s capture through the stops the maintainer judged TAA's softness and clipping in motion "Is fine" (2026-12-19). The [HDR checklist](../design/hdr-checklist.md#results) passed on the laptop's panel with post after the resolve. The sky objects' jitter is not small and moved to [#220](https://github.com/ShyRed/CaelithasEngine/issues/220).
+- **#162** stays open: its goldens drift only with a Generator's look, so freezing their maps saves recaptures but no correctness.
+
+**Stills** on a laptop RTX 3070 (115 W, driver 617.14), 1920 × 1080, High, Photoreal, TAA, SDR, after `--settle`, in `artifacts/approvals/n4b/`. The RTX 5090 and the AMD integrated GPU were not used (the maintainer, 2026-12-19).

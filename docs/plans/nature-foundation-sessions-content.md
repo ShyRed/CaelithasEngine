@@ -57,7 +57,7 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 - **Research first:** SpeedTree's cluster workflow; whether to bake on a CPU rasteriser in `Procedural` (pure, headless, testable) or through the Impostor baker's GPU path, measured by the time to bake one species.
 - **Done when:** the atlas shows overlap shading and petiole structure; mean coverage per mip stays within 5% of Level 0's; M3's start-up bars (20 s cold, 2 s warm) still hold.
 - **Tests:** coverage per mip and the bake's time as properties; the start-up bar in the sample's existing test.
-- **Goldens:** Contact Sheets; scene goldens if N4b has landed.
+- **Goldens:** Contact Sheets.
 - **Depends on:** N5a · **GPU:** – (C if the GPU bake wins) · **Effort:** 3 to 4 days.
 
 ### N5c. Bark Generator
@@ -76,7 +76,7 @@ Each Generator here is Visual Output under ADR 0029: a Look Revision, property t
 - **Scope:** `samples/CaelithasKingdoms` (the forest Recipe and species); Preview's report; a new `nature-results-content.md`.
 - **Done when:** the maintainer approves the Close and Edge sheets; the foliage draw's change in GPU time is recorded against its N4a share.
 - **Tests:** the sample's existing forest tests; nothing new unless a behaviour changes.
-- **Goldens:** the scene goldens, with the art.
+- **Goldens:** none.
 - **Depends on:** N5b, N5c, N2b, N4a, and N9c, so the sheets show calibrated forest light · **GPU:** C, plus one measuring run · **Effort:** 2 days.
 
 ## PC. Progressive content

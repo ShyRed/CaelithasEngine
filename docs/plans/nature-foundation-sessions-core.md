@@ -85,7 +85,7 @@ Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, 
 - **Approval:** stops at 67%, TAAU against FSR, with a capture.
 - **Depends on:** N2c · **GPU:** M · **Effort:** 4 to 5 days. If Linux or AOT fails, it ships for Windows only, or moves out of the phase (risk 10).
 
-## N4. Budget baseline and scene goldens
+## N4. Budget baseline and camera stops
 
 ### N4a. Per-pass tripwires and the Quality table
 
@@ -98,10 +98,10 @@ Status: **accepted**, none started · Session briefs N1a to N2d and N4a to N4b, 
 - **Goldens:** none.
 - **Depends on:** N2c, N0b · **GPU:** M · **Effort:** 2 to 3 days.
 
-### N4b. Scene goldens at the camera stops
+### N4b. Camera stops as named poses
 
-- **Goal:** the Meadow, Edge and Interior stops as named poses: single-Frame fixed scenes, pre-placed with no streaming wait, captured on lavapipe and compared by FLIP; or, where a stop needs the whole game, captures on the local real GPU, outside CI ([ci-pipeline.md](../design/ci-pipeline.md#ci-tiers)).
-- **Scope:** `tests/CaelithasKingdoms.Tests` and its `Goldens/`; a way to pre-place the sample's scene at a stop without streaming.
-- **Done when:** the maintainer approves the three goldens; their FLIP bounds are recorded.
-- **Goldens:** `scene-meadow`, `scene-edge`, `scene-interior` (new).
+- **Goal:** the Meadow, Edge, Interior and Close stops as named poses (`--stop`) that the measuring run and the approval sheets use. Rescoped by the maintainer, 2026-12-19: the three scene goldens are dropped, as lavapipe draws too slowly for whole-scene goldens to pay their CI time and their recaptures; the look is judged on real-GPU sheets at the stops.
+- **Scope:** the sample's Scripted Run steps; the LocalGpu forest run.
+- **Done when:** the stops are reached by name, and their 1920 × 1080 stills are shown to the maintainer.
+- **Goldens:** none.
 - **Depends on:** N3c, N4a · **GPU:** – (CI capture) · **Effort:** 1 to 2 days.

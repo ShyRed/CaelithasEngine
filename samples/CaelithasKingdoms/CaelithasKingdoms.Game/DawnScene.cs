@@ -59,6 +59,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double GroundEase = 0.12;
     private const double EyeHeight = 1.7;
     private const double FieldOfView = 65 * Degree;
+    private const double StartPitch = 8 * Degree;
+    private const long Minute = 60_000_000;
 
     // A Frame moves the walk, the warp's ease and Universe Time by at most this, so a hitch is a short jump.
     private const double MaxFrameTime = 0.25;
@@ -75,6 +77,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private TerrainInstance? _terrain;
     private AtmosphereInstance? _atmosphere;
     private MeshInstance? _model;
+    private UniversePosition _modelPosition;
+    private doubleQuat _modelRotation;
+    private double3 _startDirection;
+    private double3 _startHeading;
     private Forest? _forest;
     private SettingsSection<KingdomsGraphics>? _graphics;
     private StarQuery? _starQuery;
@@ -188,22 +194,24 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // Facing where the moon will rise.
         var moonrise = world.Sky.At(SkyBody.Moon, world.Point, world.Plan.Moonrise);
-        _walker = new GroundCamera(world.Ground, centre, world.Point / world.Point.Length(), Horizontal(world.Point, 0, moonrise.Azimuth)) { Pitch = 8 * Degree };
+        _startDirection = world.Point / world.Point.Length();
+        _startHeading = Horizontal(world.Point, 0, moonrise.Azimuth);
+        _walker = new GroundCamera(world.Ground, centre, _startDirection, _startHeading) { Pitch = StartPitch };
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.GroundHeight;
         _view = renderer.AddView(_walker.Camera);
         ApplyGraphics();
 
         // One model from the Pack on the ground ahead: the avocado, scaled up to stand 1.2 m tall, its round foot a
-        // little in the ground so it stands on the slope rather than touching it at one point.
+        // little in the ground so it stands on the slope rather than touching it at one point. It joins the renderer
+        // once its mesh is resident (AddModel): scaled up, the fallback cube a checkout without a cooked Pack shows, or
+        // any View shows until the mesh streams in, would stand 20 m tall and shade the meadow (#212).
         var up = _walker.Direction;
         var spot = Normalize(up + (_walker.Heading * (ModelDistance / world.Ground.Radius)));
         var height = world.Ground.Sample(spot).Height - ModelSink;
         ModelMesh = _game.Assets.Load<Mesh>("props/avocado/avocado.mesh");
-        _model = renderer.AddMesh(ModelMesh, new UniversePosition(_body, spot * (world.Ground.Radius + height)));
-        _model.Rotation = Turn(new double3(0, 1, 0), spot);
-        _model.Scale = 20;
-        _model.Albedo = new float3(0.20f, 0.26f, 0.07f);
+        _modelPosition = new UniversePosition(_body, spot * (world.Ground.Radius + height));
+        _modelRotation = Turn(new double3(0, 1, 0), spot);
 
         var objects = renderer.SkyObjects;
         _menuBrightness = objects.Brightness;
@@ -245,7 +253,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.RemoveView(_view!);
         renderer.RemoveTerrain(_terrain!);
         renderer.RemoveAtmosphere(_atmosphere!);
-        renderer.RemoveMesh(_model!);
+        if (_model is not null)
+        {
+            renderer.RemoveMesh(_model);
+        }
+
         _forest?.Dispose();
         _forest = null;
         renderer.SkyObjects.ClearStars();
@@ -319,6 +331,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         UpdateSky();
+        AddModel();
         _forest?.Frame(_walker!.Direction);
     }
 
@@ -363,6 +376,28 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var now = Math.Atan2(double3.Dot(heading, east), double3.Dot(heading, north));
         walker.Turn(now - (azimuth * Degree));
         _turn = default;
+    }
+
+    // Puts the player at a camera stop at once: back to the start's place and heading, turned and moved as the stop
+    // says, at rest, with Universe Time at the stop's minutes after sunrise and no warp. The camera cuts, so TAA's
+    // history starts again; a --settle after it waits for what streams in around the new place. Allocates a Ground
+    // Camera: a Scripted Run step's, never a measured Frame's.
+    public void GoTo(in CameraStop stop)
+    {
+        var walker = new GroundCamera(_walker!.Surface, _walker.Centre, _startDirection, _startHeading) { Pitch = StartPitch };
+        walker.Camera.VerticalFieldOfView = FieldOfView;
+        _walker = walker;
+        _view!.Camera = walker.Camera;
+        _view.Cut();
+        if (stop.Azimuth is { } azimuth)
+        {
+            Face(azimuth);
+        }
+
+        Move(stop.Metres);
+        (_velocity, _turn, _warp, _fraction, _logRate) = (default, default, false, 0, Math.Log(DefaultRate));
+        _now = _world!.Plan.Sunrise.Microseconds + (CameraStop.MinutesAfterSunrise * Minute);
+        UpdateSky();
     }
 
     // Where the player stands, faces and is going, and Universe Time: what a measurement returns to before each segment.
@@ -515,6 +550,28 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _done = true;
             }
         }
+    }
+
+    // The model joins the renderer once its mesh is resident on the GPU, wanted each Frame until then, as nothing draws
+    // it to stream it in; a Frame earlier the Views would draw the unit fallback cube at the model's scale. A mesh that
+    // failed to load leaves it out for good.
+    private void AddModel()
+    {
+        if (_model is not null || !ModelMesh.IsReady)
+        {
+            return;
+        }
+
+        if (!ModelMesh.Value.IsResident)
+        {
+            _game.Rendering.Streaming.Want(ModelMesh.Value);
+            return;
+        }
+
+        _model = _game.Rendering.AddMesh(ModelMesh, _modelPosition);
+        _model.Rotation = _modelRotation;
+        _model.Scale = 20;
+        _model.Albedo = new float3(0.20f, 0.26f, 0.07f);
     }
 
     private bool IsResident()

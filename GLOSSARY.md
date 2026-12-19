@@ -739,6 +739,10 @@ _Avoid_: tolerance, threshold (alone), fuzz factor
 One picture of a Generator's output over many Seeds, a cell per Seed with the Seed's number burnt in and outliers boxed, small enough for a person or an AI agent to review at once.
 _Avoid_: thumbnail grid, atlas (an atlas is a texture)
 
+**Camera Stop**:
+A named pose of the sample's morning that approval sheets and measurements reach at once with `--stop`: Meadow, Edge, Interior or Close, each a place, a heading and sunrise+150m (`CameraStop`).
+_Avoid_: viewpoint, bookmark
+
 **Reference Set**:
 The real-world photographs, measured numbers and target table that a Generator or look slice works from, gathered in research. The photographs stay in a reference library outside the repository; the research write-up lists their sources and holds the numbers.
 _Avoid_: mood board, inspiration images, reference pack

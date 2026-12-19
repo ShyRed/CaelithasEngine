@@ -53,7 +53,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var night = folder.Combine("out", "night.png");
         var moonrise = folder.Combine("out", "moonrise.png");
         var sunrise = folder.Combine("out", "sunrise.png");
-        var store = new InMemorySettingsStore { Text = Settings };
+
+        // With TAA on, as the shipped Qualities above Lavapipe draw: each --settle still ends (#192).
+        var store = new InMemorySettingsStore { Text = Settings.Replace("\"Lavapipe\"", "\"Lavapipe\", \"TemporalAa\": true", StringComparison.Ordinal) };
         string[] args =
         [
             // Play, pause, back to the main menu, and Play again: the morning stops and starts clean.
@@ -111,10 +113,12 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    // M3's exit criterion (docs/plans/m3-procedural-core.md): Play, warp on past sunrise, face the forest's hill to the
-    // west-south-west and go 150 m into it at once (the walk itself is measured with --measure,
-    // docs/plans/m3-results-sample.md). Its screenshots at the forest's edge and inside it are kept for a person, with
-    // zero validation errors and an allocation-free steady Frame. The forest is at full density, so three
+    // M3's exit criterion (docs/plans/m3-procedural-core.md): Play, then the Edge camera stop, facing the forest's hill
+    // to the west-south-west at sunrise+150m, then the Interior stop and 50 m on, 150 m from the start, where M3 set the
+    // draw counts' bars, each reached at once (the walk itself is measured with --measure,
+    // docs/plans/m3-results-sample.md). Its screenshots at the forest's edge
+    // and inside it are kept for a person, with zero validation errors and an allocation-free steady Frame. The
+    // forest is at full density, so three
     // Frames there also count at most 8 million triangles and 2,000 indirect commands, shadows included. The counts
     // do not depend on the window's size: Detail Levels and the grass's thinning go by angle, and a smaller Hi-Z
     // pyramid only hides less.
@@ -131,9 +135,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         string[] args =
         [
             "--expect-focus", "Play", "--press", "Key/Enter",
-            "--press", "Key/T", "--until", "sunrise+30m", "--press", "Key/T",
-            "--face", "255", "--settle", "--screenshot", edge,
-            "--advance", "150", "--settle", "--screenshot", inside,
+            "--stop", "edge", "--settle", "--screenshot", edge,
+            "--stop", "interior", "--advance", "50", "--settle", "--screenshot", inside,
             "--quit",
             "--validation", "--timeout", "3300",
         ];
