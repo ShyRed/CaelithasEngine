@@ -2,13 +2,15 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Rendering.Swapchains;
 
 namespace CaelithasEngine.Rendering.Screenshots;
 
 // --record <length>:<path>: the next Frames as a PNG sequence, at a fixed clock step of 1/30 s so the clip plays at real
 // speed however long each Frame takes; then, for a .mp4 or .webm path, an encode by an external ffmpeg. The length
-// follows --measure's convention: seconds (20, 20s) or Frames (600f). Done when the last PNG is written, or the encode
-// has exited. Every way out returns the game's clock to real time.
+// follows --measure's convention: seconds (20, 20s) or Frames (600f). A clip is SDR: on an HDR window an encode switches
+// the main swapchain to SDR for the recording, never the player's setting, and back after. Done when the last PNG is
+// written, or the encode has exited. Every way out returns the game's clock to real time and the swapchain's mode.
 internal sealed class RecordStep : IScriptedStep
 {
     // The clip's rate: the clock steps 1/Rate s a Frame, and the encoder reads the PNGs at this rate.
@@ -24,6 +26,7 @@ internal sealed class RecordStep : IScriptedStep
     private long _presented;
     private RecordingHandle _clip;
     private Process? _encoder;
+    private HdrMode? _restore;
 
     public RecordStep(GameContext game, Renderer renderer, string value)
     {
@@ -52,10 +55,17 @@ internal sealed class RecordStep : IScriptedStep
         switch (_state)
         {
             case 0:
-                if (_container is not null && _renderer.MainSwapchain.Format.IsHdr)
+                var swapchain = _renderer.MainSwapchain;
+                if (_container is not null && swapchain.Format.IsHdr)
                 {
-                    return StepStatus.Failed(
-                        $"The window shows HDR, and {_output} would encode its PQ Frames as SDR. Set RenderingSettings.Hdr to Sdr for a clip, or record PNGs only with a folder path.");
+                    // The swapchain recreates before the next Frame; wait until it is SDR.
+                    if (_restore is null)
+                    {
+                        _restore = swapchain.Mode;
+                        swapchain.Mode = HdrMode.Sdr;
+                    }
+
+                    return StepStatus.Running;
                 }
 
                 // This Frame read the real clock; the next is the first to step, and the first recorded.
@@ -179,15 +189,23 @@ internal sealed class RecordStep : IScriptedStep
     }
 
     // The ffmpeg command for a PNG sequence: image2 input of our own files only, never a screen grab. H.264 or VP9 at a
-    // capped rate (9 Mbit/s) so 20 s stays under 25 MB, in yuv420p, which every player shows.
+    // capped rate (8 Mbit/s) so 20 s stays near 20 MB, under the 25 MB an approval clip may take, in yuv420p, which every player shows.
     internal static string[] EncoderArguments(string folder, string output, string container)
     {
         string[] input = ["-y", "-hide_banner", "-loglevel", "error", "-framerate", Rate.ToString(CultureInfo.InvariantCulture), "-i", Path.Combine(folder, Recording.FilePattern)];
         string[] video = container == ".WEBM"
-            ? ["-c:v", "libvpx-vp9", "-crf", "24", "-b:v", "9M", "-maxrate", "9M", "-bufsize", "18M", "-row-mt", "1"]
-            : ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-maxrate", "9M", "-bufsize", "18M", "-movflags", "+faststart"];
+            ? ["-c:v", "libvpx-vp9", "-crf", "24", "-b:v", "8M", "-maxrate", "8M", "-bufsize", "16M", "-row-mt", "1"]
+            : ["-c:v", "libx264", "-preset", "slow", "-crf", "18", "-maxrate", "8M", "-bufsize", "16M", "-movflags", "+faststart"];
         return [.. input, .. video, "-pix_fmt", "yuv420p", output];
     }
 
-    private void End() => _game.Client.FixedFrameStep = TimeSpan.Zero;
+    private void End()
+    {
+        _game.Client.FixedFrameStep = TimeSpan.Zero;
+        if (_restore is { } mode)
+        {
+            _renderer.MainSwapchain.Mode = mode;
+            _restore = null;
+        }
+    }
 }
