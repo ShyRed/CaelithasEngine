@@ -98,7 +98,7 @@ public interface IScriptedStep
 /// such as streaming, returns <see cref="StepStatus.Waiting"/>: on the real clock its Frames spend the timeout like any
 /// other, so a stuck wait still ends the run, but a test's fake clock that moves a fixed step each Frame stands still
 /// while <see cref="IsWaiting"/>, so the timeout covers deterministic Frames only. Features add their own in
-/// <c>Start</c>, such as Rendering's <c>--screenshot</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
+/// <c>Start</c>, such as Rendering's <c>--screenshot</c>, <c>--record</c> and <c>--gpu-timing</c>. Other arguments are left for the game.
 /// </para>
 /// <para>
 /// <see cref="EngineApp.Run"/> returns the <see cref="ExitCode"/>. With steps or a timeout on the command line, an

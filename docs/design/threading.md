@@ -19,7 +19,7 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 | `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
 | `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
 | `Generation` | Generators (`GenerationScheduler`), Surface Chunks (`SurfaceChunkScheduler`) and a game's own work, such as Scatter Nodes, on one pool (`game.Generation`, `GenerationPool`) | Below normal; by band (Ground, then Placement, then Assets; a Ladder's coarse rungs in its scheduler's `CoarseBand`), then best priority first, each band's front ends on one scale, a distance over their reach; a front end may put near work in a higher band (`GenerationLane.Enqueue` with a band), as the forest does its nearest Nodes; held while the Authority has catch-up Ticks pending ([progressive-content.md](progressive-content.md)) |
-| `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes | Below normal, I/O-bound, best priority first within a byte budget |
+| `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes (a recording's PNGs have two encoder threads of their own, so they never queue ahead of loads) | Below normal, I/O-bound, best priority first within a byte budget |
 | `Paths` | Pathfinding searches and navmesh tile builds | Normal, small budget per tick |
 | `AI` | Blocking HTTP calls to language model and image endpoints (2 threads) | Below normal, never awaited by the frame or tick |
 

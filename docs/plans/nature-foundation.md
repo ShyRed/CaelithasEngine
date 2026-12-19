@@ -45,6 +45,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N3c | Renderer goldens on fixture content (**done**) | Content | 2 | N3b | – |
 | N4a | Per-pass tripwires and the Quality table | Core | 2–3 | N2c, N0b | M, L |
 | N4b | Camera stops as named poses. Done: `--stop meadow`, `edge`, `interior`, `close`; scene goldens dropped (maintainer, 2026-12-19) ([results](nature-results-core-2.md#n4b-camera-stops-as-named-poses)) | Core | 1–2 | N3c, N4a | – |
+| N4c | Engine captures: `--record` clips from the swapchain readback at a fixed clock step, per-window capture, `--output-size` with a scaled present, a DPI-aware sample (maintainer, 2026-12-19) | Core | 2–3 | N4b | – |
 | N5a | Leaf Generator | Content | 3–4 | N3a, N0a | – |
 | N5b | Twig Generator and baked atlas. Done: twigs baked on the CPU, 1.3 to 1.7 s a species, about 20 to 35% coverage at true size ([write-up](../research/nature-twig-generator.md)) | Content | 3–4 | N5a | – |
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |
