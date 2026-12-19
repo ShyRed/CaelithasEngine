@@ -175,7 +175,9 @@ public sealed class GenerationPool : IDisposable
 /// </remarks>
 public sealed class GenerationLane : IDisposable
 {
-    // How far above its lane's band a Ladder's coarse rung runs: between Assets and Placement, the room the bands left.
+    // How far above its lane's band a Ladder's coarse rung runs: half the room the bands left, so an Assets lane's coarse
+    // rungs run between Assets and Placement. On a Ground lane they run above Ground, still Ground work, which the
+    // threads kept for Ground may take.
     internal const int CoarseRung = 50;
 
     private readonly GenerationPool _pool;
@@ -199,14 +201,17 @@ public sealed class GenerationLane : IDisposable
     /// <param name="work">The work; the pool keeps it until the request ends.</param>
     /// <param name="priority">Higher runs sooner within the band.</param>
     /// <exception cref="ArgumentOutOfRangeException">The priority is not a finite number.</exception>
-    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    /// <exception cref="ObjectDisposedException">The pool or the lane is disposed.</exception>
     [HotPath]
-    public StreamingRequest Enqueue(IStreamingWork work, float priority) => _pool.Scheduler.Enqueue(work, _lane, (int)Band, priority);
+    public StreamingRequest Enqueue(IStreamingWork work, float priority) => Enqueue(work, priority, 0);
 
     // A request bandOffset above the lane's band, such as a Ladder's coarse rung (CoarseRung).
     [HotPath]
-    internal StreamingRequest Enqueue(IStreamingWork work, float priority, int bandOffset) =>
-        _pool.Scheduler.Enqueue(work, _lane, (int)Band + bandOffset, priority);
+    internal StreamingRequest Enqueue(IStreamingWork work, float priority, int bandOffset)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _pool.Scheduler.Enqueue(work, _lane, (int)Band + bandOffset, priority);
+    }
 
     /// <summary>Raises or lowers a queued request's priority.</summary>
     /// <returns>False when a thread already picked it, or it ended.</returns>
@@ -221,9 +226,13 @@ public sealed class GenerationLane : IDisposable
     public bool Cancel(StreamingRequest request) => _pool.Scheduler.Cancel(request);
 
     /// <summary>Takes one of this lane's finished requests, in the order they finished.</summary>
+    /// <exception cref="ObjectDisposedException">The lane is disposed.</exception>
     [HotPath]
-    public bool TryTakeFinished(out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work) =>
-        _pool.Scheduler.TakeFinished(_lane, out request, out work);
+    public bool TryTakeFinished(out StreamingRequest request, [NotNullWhen(true)] out IStreamingWork? work)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _pool.Scheduler.TakeFinished(_lane, out request, out work);
+    }
 
     /// <summary>Ends a request taken with <see cref="TryTakeFinished"/>.</summary>
     /// <exception cref="InvalidOperationException">The request was not taken, or already ended.</exception>

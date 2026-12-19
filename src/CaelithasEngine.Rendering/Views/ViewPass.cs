@@ -383,7 +383,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
         PrepareCanopy();
-        _baker!.Update();
+        _baker!.Frame = _frame;
+        _baker.Update();
     }
 
     // A mesh a group draws: streamed in while drawn, its materials and Impostor wanted.
@@ -412,7 +413,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var now = _content.Time.GetTimestamp();
         foreach (var proxy in _content.Proxies)
         {
+            // A Stand-in or an earlier own mesh that shows keeps showing until the own mesh is resident: no extra arrival.
             var target = proxy.Own is { IsResident: true, IsDisposed: false } own ? own
+                : proxy.Target is { IsResident: true, IsDisposed: false } shown ? shown
                 : proxy.StandIn is { IsResident: true, IsDisposed: false } standIn ? standIn
                 : null;
             if (target != proxy.Target)
@@ -605,6 +608,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         if (mesh.Impostor is { } impostor)
         {
+            // A bake under way draws the materials its probe hashed, which a swap may have replaced on the mesh.
+            if (impostor.State is ImpostorState.Probing or ImpostorState.Queued or ImpostorState.Baking)
+            {
+                foreach (var material in impostor.Baked)
+                {
+                    _materials.Use(material, _frame);
+                }
+            }
+
             _baker!.Want(mesh);
             if (impostor.Material is { } atlas)
             {

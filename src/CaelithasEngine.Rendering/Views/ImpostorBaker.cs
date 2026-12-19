@@ -53,6 +53,10 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
     // The atlases as a material: base colour the albedo, normal the normal and depth, the factors Level 0's.
     public Material? Material { get; set; }
 
+    // The mesh's materials when its probe began: the key hashes them and the bake draws them, so a swap meanwhile
+    // (Mesh.SetMaterials) never bakes other materials under that key.
+    public Material[] Baked { get; set; } = [];
+
     // The mesh row's word once Ready (ImpostorFrames.Word), else 0.
     public uint Word { get; set; }
 
@@ -188,6 +192,9 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     // How many bakes ran on the GPU, for tests that check a cached atlas skips the bake.
     internal int GpuBakes { get; private set; }
 
+    // The Frame ViewPass prepares: a mesh's wanted size counts only if a View wanted it in this one.
+    internal long Frame { get; set; }
+
     // For tests: queued bakes wait while set, so a View shows the fallback level at the switch distance.
     internal bool Hold { get; set; }
 
@@ -246,6 +253,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             switch (impostor.State)
             {
                 case ImpostorState.WaitingForMaterials when mesh.IsResident && TexturesWhole(mesh):
+                    impostor.Baked = [.. mesh.MaterialSlots];
                     var inputs = Inputs(mesh);
                     impostor.Work = Task.Run(() => Probe(inputs, _cache));
                     impostor.State = ImpostorState.Probing;
@@ -303,6 +311,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private Mesh? NextBake()
     {
         Mesh? best = null;
+        var bestSize = 0f;
+        var bestCount = 0;
         foreach (var mesh in _pending)
         {
             if (mesh.Impostor!.State != ImpostorState.Queued || mesh.IsDisposed)
@@ -310,9 +320,11 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 continue;
             }
 
-            if (best is null || mesh.WantedSize > best.WantedSize || (mesh.WantedSize == best.WantedSize && mesh.WantedCount > best.WantedCount))
+            var size = mesh.BakeFrame == Frame ? mesh.WantedSize : 0;
+            var count = mesh.BakeFrame == Frame ? mesh.WantedCount : 0;
+            if (best is null || size > bestSize || (size == bestSize && count > bestCount))
             {
-                best = mesh;
+                (best, bestSize, bestCount) = (mesh, size, count);
             }
         }
 
@@ -407,7 +419,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     // record without texture slots and each sampled texture's header and resident tail.
     private static BakeInputs Inputs(Mesh mesh)
     {
-        var slots = mesh.MaterialSlots;
+        var slots = mesh.Impostor!.Baked;
         var materials = new byte[slots.Length][];
         for (var s = 0; s < slots.Length; s++)
         {
@@ -521,7 +533,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         impostor.NormalDepth = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-normal.ktx2"), Ktx2Format.Bc7Unorm, side, side, atlas.NormalDepth);
         _streaming.Arrive(impostor.Albedo);
         _streaming.Arrive(impostor.NormalDepth);
-        var (metallic, roughness) = MeanFactors(impostor.Source, mesh.MaterialSlots);
+        var (metallic, roughness) = MeanFactors(impostor.Source, impostor.Baked);
         impostor.Material = new Material
         {
             BaseColorTexture = impostor.Albedo,
@@ -531,7 +543,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             Metallic = metallic,
             Roughness = roughness,
             // Its leaves shine through as the mesh's do; the atlas does not tell leaf from bark, so its bark does too.
-            Foliage = Array.Exists(mesh.MaterialSlots, static material => material.Foliage),
+            Foliage = Array.Exists(impostor.Baked, static material => material.Foliage),
         };
         impostor.State = ImpostorState.Uploading;
     }
@@ -599,7 +611,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         var placement = mesh.Placement;
         var firstIndex = (placement.Start + mesh.VertexCount) * (MeshBuffer.UnitBytes / sizeof(uint));
         var sphere = mesh.Impostor!.Sphere;
-        var slots = mesh.MaterialSlots;
+        var slots = mesh.Impostor.Baked;
         for (var column = 0; column < request.Views; column++)
         {
             var d = ImpostorFrames.Direction(column, row, request.Views, full);

@@ -139,7 +139,8 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         var any = false;
         for (var i = 0; i < rungs.Length; i++)
         {
-            var coarse = i < rungs.Length - 1;
+            // Every rung but the finest runs ahead; a Ladder of one rung too, as that rung is also its coarsest.
+            var coarse = i < rungs.Length - 1 || rungs.Length == 1;
             if (RequestCore(rungs[i], priority, coarse ? GenerationLane.CoarseRung : 0, out var rung))
             {
                 any = true;
@@ -485,13 +486,14 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
 
         slot = _ladders.Length;
         Array.Resize(ref _ladders, Math.Max(4, slot * 2));
+        // Generations start at 1, so a default LadderRequest never names a live Ladder.
         for (var i = _ladders.Length - 1; i > slot; i--)
         {
-            _ladders[i].Rungs = new GenerationRequest[MaxRungs];
+            _ladders[i] = new Ladder { Rungs = new GenerationRequest[MaxRungs], Generation = 1 };
             _freeLadders.Push(i);
         }
 
-        _ladders[slot].Rungs = new GenerationRequest[MaxRungs];
+        _ladders[slot] = new Ladder { Rungs = new GenerationRequest[MaxRungs], Generation = 1 };
         return slot;
     }
 

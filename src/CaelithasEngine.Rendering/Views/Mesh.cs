@@ -378,8 +378,8 @@ public sealed unsafe class Mesh : IDisposable
     /// rung (<see cref="Material.Coarse"/>), once the fine textures are resident (<see cref="Texture.IsResident"/>), so the
     /// swap shows the fine texture's tail, the same 64² as the coarse rung, and sharpens as its levels stream in.
     /// </summary>
-    /// <remarks>Its Impostor bakes from the materials it has when its textures are whole and none is coarse; an Impostor
-    /// already baking or baked keeps what it baked.</remarks>
+    /// <remarks>Its Impostor bakes from the materials it has when its textures are whole and none is coarse; one whose
+    /// bake already began bakes and keeps the materials it began with.</remarks>
     /// <param name="materials">One per Submesh, as many as <see cref="Materials"/> holds.</param>
     /// <exception cref="ArgumentException">Another count of materials, or a null one.</exception>
     /// <exception cref="ObjectDisposedException">The mesh was disposed of.</exception>

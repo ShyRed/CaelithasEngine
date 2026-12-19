@@ -192,7 +192,7 @@ public sealed class GpuScatterTests : IDisposable
 
         Assert.True(first > 0 && second > 0, $"{first} and {second} rocks of each variant.");
         layers.Place(chunk);
-        Eventually.Until(() => Run(host, layers.Drawn == 1), "the Node reaches the GPU");
+        Eventually.Until(() => Run(host, () => layers.Drawn == 1), "the Node reaches the GPU");
         Assert.False(layers.Showing);
         Assert.Equal(0, Settled(host).ViewInstances);
 
@@ -200,7 +200,7 @@ public sealed class GpuScatterTests : IDisposable
         var small = Cubes(renderer, 1);
         var large = Cubes(renderer, 2);
         layers.SetVariant(1, large);
-        Eventually.Until(() => Run(host, layers.Showing), "the Stand-in shows");
+        Eventually.Until(() => Run(host, () => layers.Showing), "the Stand-in shows");
         Assert.Equal(first + second, Settled(host).ViewInstances);
 
         // The first variant's own mesh: fading in, both it and the Stand-in draw its rocks while the clock stands still.
@@ -215,10 +215,10 @@ public sealed class GpuScatterTests : IDisposable
     }
 
     // One Frame, then the condition.
-    private static bool Run(TestHost host, bool condition)
+    private static bool Run(TestHost host, Func<bool> condition)
     {
         host.Client.RunFrame();
-        return condition;
+        return condition();
     }
 
     // The draw counts once the GPU has finished the Frames recorded with what the CPU holds now.
