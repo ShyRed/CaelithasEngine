@@ -47,7 +47,7 @@ public sealed partial class ImGuiFeature : BrutalSplashFeature
     protected override void Start(GameContext game)
     {
         var renderer = game.Rendering;
-        var host = new ImGuiHost(game.Platform, renderer.MainWindow, game.Client, game.Time);
+        var host = new ImGuiHost(game.Platform, renderer.MainWindow, game.Client, game.Time, renderer.OutputSize);
         game.Services.Add(host);
         var permission = _options.BrutalSplashPermission;
         if (permission is not null)

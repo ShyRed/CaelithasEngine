@@ -26,7 +26,7 @@ As [gpu-driven-culling.md](../research/gpu-driven-culling.md) recommends:
 
 - **Pass order per View:** `cull-early` (frustum, Detail Level, last Frame's visibility bit) → `draw-early` (solid) → `hiz-build-1` → `cull-late` (the rest against the pyramid, rewriting the bits) → `draw-late` → `hiz-build-2` (kept for the next Frame) → `cull-foliage` against it → `draw-foliage`. Alpha-tested and animated foliage never enters the pyramid, which settles the false-occlusion gotcha in [rendering.md](../design/rendering.md#gotchas-we-design-around).
 - **Pyramid:** a MIN reduction, because reversed Z makes the farthest depth the smallest; `samplerFilterMinmax` where the depth format supports it, a gather fallback otherwise. Bounds are projected spheres, written from the maths (Mara and McGuire 2013), not copied code.
-- **Detail Level fades:** a stateless screen-size band in which an instance draws in both levels with complementary blue-noise dither; no per-instance timer. [rendering.md](../design/rendering.md#detail-levels-and-impostors) changes "cross-fades over about 0.25 s" to this band.
+- **Detail Level fades:** a stateless screen-size band in which an instance draws in both levels with complementary blue-noise dither; no per-instance timer. [rendering.md](../design/rendering-scene.md#detail-levels-and-impostors) changes "cross-fades over about 0.25 s" to this band.
 - [rendering.md](../design/rendering.md#gpu-driven-pipeline) records the pass order and the reduction.
 - Measured:
   - a property test on the CPU mirror: an occluded instance behind a wall is never drawn and a visible one is never culled (conservative bounds);
@@ -56,7 +56,7 @@ The carried-over row from M2 slices 13 and 15 ([terrain-rendering.md](../design/
 
 As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 
-- **Shading:** GGX with height-correlated Smith visibility, Schlick Fresnel, Lambert diffuse, Kulla–Conty energy compensation, and specular anti-aliasing; roughness floored at 0.089. Lambert replaces Burley in [rendering.md](../design/rendering.md#shading-presets), as Filament chose.
+- **Shading:** GGX with height-correlated Smith visibility, Schlick Fresnel, Lambert diffuse, Kulla–Conty energy compensation, and specular anti-aliasing; roughness floored at 0.089. Lambert replaces Burley in [rendering.md](../design/rendering-scene.md#shading-presets), as Filament chose.
 - **Material data:** a 64-byte record per material in a bindless storage buffer, from glTF 2.0 metallic-roughness, with 16-bit texture indices into the global descriptor array (non-uniform indexing). Textures: albedo BC7, normal BC5, occlusion-roughness-metallic BC7, height BC4.
 - **Vertex kinds:** static mesh (position, normal, tangent, UV) and foliage (adds the wind data from slice 7); one per Generator kind as [procedural.md](../design/procedural.md#decisions-at-a-glance) says.
 - **Alpha modes:** opaque and masked; masked leaves use alpha-to-coverage under MSAA and a dithered test otherwise.
@@ -97,7 +97,7 @@ As [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md) recommends:
 
 ### 17. Foliage rendering
 
-- Wind in the foliage vertex shader from slice 7's word: trunk bend from height, branch sway by the lever weight and phase, leaf flutter, as Crytek described in GPU Gems 3 chapter 16. The phase also takes a per-instance position hash ([rendering.md](../design/rendering.md#scatter-rendering)).
+- Wind in the foliage vertex shader from slice 7's word: trunk bend from height, branch sway by the lever weight and phase, leaf flutter, as Crytek described in GPU Gems 3 chapter 16. The phase also takes a per-instance position hash ([rendering.md](../design/rendering-scene.md#scatter-rendering)).
 - **Anti-aliasing:** MSAA on the Scene Target as a Quality option (off, 2×, 4×), resolved before post, so masked leaves get alpha-to-coverage. TAA is not in M3.
 - Leaves: two-sided with a back-face normal flip and a wrapped transmission term, as Unreal's Two Sided Foliage model does; a material flag, not a Shading Preset.
 - Wind in Hi-Z and shadows: animated depth never feeds the Hi-Z pyramid ([rendering.md](../design/rendering.md#gotchas-we-design-around)).

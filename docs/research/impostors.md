@@ -2,7 +2,7 @@
 
 Date: 2026-12-14. Legend: [V] checked at the source this session; [S] secondary source; [M] from memory, re-verify; "meas" = measured by the spike.
 
-Extends [rendering.md](rendering.md) section 3. Answers the Impostor questions in [procedural.md](../design/procedural.md#open-questions) and [rendering.md](../design/rendering.md#detail-levels-and-impostors), including: does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range?
+Extends [rendering.md](rendering.md) section 3. Answers the Impostor questions in [procedural.md](../design/procedural.md#open-questions) and [rendering.md](../design/rendering-scene.md#detail-levels-and-impostors), including: does hemi-octahedral at 12x12 hold up for tall conifers, or does a billboard cloud beat it at mid range?
 
 ## 1. Representations
 

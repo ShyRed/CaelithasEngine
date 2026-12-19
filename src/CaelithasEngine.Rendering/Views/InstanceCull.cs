@@ -178,7 +178,7 @@ internal static class InstanceCull
     public const int VisibleBytes = 8;
 
     // How far above a switch height the fade band reaches, as a fraction of it (instances.slang's FadeBand): inside it
-    // an instance draws in both levels with complementary dither (docs/design/rendering.md#detail-levels-and-impostors).
+    // an instance draws in both levels with complementary dither (docs/design/rendering-scene.md#detail-levels-and-impostors).
     public const float FadeBand = 0.1f;
 
     // instances.slang's Visible.group fade: bits 0 to 6 the threshold, bit 7 the coarser side.

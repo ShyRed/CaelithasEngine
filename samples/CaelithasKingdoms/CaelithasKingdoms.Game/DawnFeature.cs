@@ -34,7 +34,7 @@ internal sealed partial class DawnFeature : Feature
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value)), example: "edge");
-        game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json");
+        game.ScriptedRun.AddStep("--measure", value => Measure(game, scene, value), example: "60:out/forest-walk.json", clock: StepClock.Timed);
         game.ScriptedRun.AddStep("--measure-segment", value => Plan(AddSegment, MeasureSegment.Parse(value)), example: "medium:Quality=Medium");
         game.ScriptedRun.AddStep("--measure-repeat", value => Plan(repeat => _plan.Repeat = repeat, Rounds(value)), example: "2");
         game.ScriptedRun.AddStep("--measure-warm-up", value => Plan(warmUp => _plan.WarmUp = warmUp, WarmUp(value)), example: "10");

@@ -51,7 +51,8 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
     private int _thread;
     private bool _disposed;
 
-    internal ImGuiHost(IPlatform platform, IWindow window, Client client, TimeProvider time)
+    // outputSize: the renderer's output size (Renderer.OutputSize), whose pixels the UI draws at; zero for the window's.
+    internal ImGuiHost(IPlatform platform, IWindow window, Client client, TimeProvider time, Brutal.Numerics.int2 outputSize = default)
     {
         _client = client;
         _time = time;
@@ -61,7 +62,7 @@ public sealed unsafe class ImGuiHost : IUiSource, IDisposable
         io.IniFilename = default;
         io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset | ImGuiBackendFlags.RendererHasTextures;
         io.Fonts.TexDesiredFormat = ImTextureFormat.RGBA32;
-        _input = new ImGuiInput(platform, window, io, ImGui.GetPlatformIO());
+        _input = new ImGuiInput(platform, window, io, ImGui.GetPlatformIO(), outputSize);
 
         // A Frame that skips rendering (minimised, out of date) never runs the UI pass. This Frame System hands that
         // Frame's input to ImGui anyway, so a key released or focus lost then is not lost for good.

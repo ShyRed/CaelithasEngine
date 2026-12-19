@@ -64,7 +64,7 @@ Scope: skylight and moonlight on a Surface and on meshes, a starlight and airglo
 - [A] GTAO sees only what is in the depth buffer and a few metres around. A forest's shade comes from a canopy tens of metres across.
 
 **For us**
-- [A] Two scales. Fine: half-resolution GTAO with bent normals (already in [rendering.md](../design/rendering.md#lighting)), which multiplies the SH lookup, and the multi-bounce fit.
+- [A] Two scales. Fine: half-resolution GTAO with bent normals (already in [rendering.md](../design/rendering-scene.md#lighting)), which multiplies the SH lookup, and the multi-bounce fit.
 - [A] Coarse: the Scatter of trees knows each crown's position and radius. Rasterise them into a canopy-cover heightfield per Surface Chunk (one texel per 2 m, R8), a pure function of the Recipe and Seed like the Scatter itself (ADR 0006). The Surface shader multiplies sky irradiance by `exp(-k cover)`; Impostor trees carry a baked crown value. `k` is a tuning constant with no source.
 
 ## 6. Exposure band once the ground is lit
@@ -95,4 +95,4 @@ Scope: skylight and moonlight on a Surface and on meshes, a starlight and airglo
 - **Occlusion:** half-resolution XeGTAO (MIT) Medium with bent normals and multi-bounce, about 0.09-0.17 ms by [calc]; plus a per-Surface Chunk canopy-cover heightfield from the Scatter for forest-scale shade. Sky ambient itself stays well under 0.1 ms; with GTAO the total is under 0.2 ms. If GTAO runs over, drop to Low.
 - **Meter:** high 95, low 75 to 60, retune `Compensation` against the goldens; keep the -4 EV floor.
 - **Tests:** the SH reference theory, a moonlit pixel test, regenerated night goldens, and the black/white wall aerial-perspective test.
-- **Design docs to update:** [atmosphere-and-sky.md](../design/atmosphere-and-sky.md) (Sun on meshes, Not yet), [views-and-depth.md](../design/views-and-depth.md#the-mesh-path) (View constants size), [rendering.md](../design/rendering.md#lighting) (ambient), [exposure.md](../design/exposure.md) (Not done: percentile default).
+- **Design docs to update:** [atmosphere-and-sky.md](../design/atmosphere-and-sky.md) (Sun on meshes, Not yet), [views-and-depth.md](../design/views-and-depth.md#the-mesh-path) (View constants size), [rendering.md](../design/rendering-scene.md#lighting) (ambient), [exposure.md](../design/exposure.md) (Not done: percentile default).

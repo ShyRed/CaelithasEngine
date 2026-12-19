@@ -26,7 +26,7 @@ CaelithasEngine: a code-first 3D engine in C# (.NET 11, `net11.0` only, except t
 - **Native code** (`docs/design/native-code.md`): our C/C++ stays a thin shim over third-party code built from pinned upstream sources with pinned compilers, and every native package passes the native gates: strict warnings, a sanitized CTest harness, clang-format, clang-tidy and CodeQL.
 - **GPU workarounds:** a workaround for one GPU vendor, driver or renderer gets a row in `docs/design/gpu-workarounds.md` in the same change, and its code comment names the row's issue.
 - **Reference Sets:** Generator and look work starts from real photographs and measured numbers, not memory (`docs/research/README.md`, "Reference Sets"). Photographs stay outside the repo.
-- **Captures come from the engine:** stills and clips of the game come only from its own swapchain readback (the Scripted Run step `--screenshot`), never from a grab of the screen or a window, such as ffmpeg's `gdigrab` or `CopyFromScreen`. A grab records the desktop, other windows and the cursor. If the engine can't capture something, add the capture to the engine.
+- **Captures come from the engine:** stills and clips of the game come only from its own readback (the Scripted Run steps `--screenshot` and `--record`, at `--output-size` when the window can't be that size), never from a grab of the screen or a window, such as ffmpeg's `gdigrab` or `CopyFromScreen`. A grab records the desktop, other windows and the cursor. If the engine can't capture something, add the capture to the engine.
 
 ## Tests
 

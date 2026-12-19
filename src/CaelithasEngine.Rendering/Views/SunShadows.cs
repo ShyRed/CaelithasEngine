@@ -6,7 +6,7 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasEngine.Rendering.Views;
 
-// A ShadowQuality's numbers (docs/design/rendering.md#lighting): how many cascades, their side in texels, how far the
+// A ShadowQuality's numbers (docs/design/rendering-scene.md#lighting): how many cascades, their side in texels, how far the
 // last reaches, the filter's taps per side (1: one 2 x 2 hardware compare; 2: Castaño's 3 x 3 in four taps; 3: his
 // 5 x 5 in nine) and the Detail Level the nearest cascade's casters draw in (the rest draw the mesh's last).
 internal readonly record struct ShadowSettings(int Cascades, int Size, double Far, int Taps, int NearLevel)

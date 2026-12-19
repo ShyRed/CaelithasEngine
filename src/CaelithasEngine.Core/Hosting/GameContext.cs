@@ -30,7 +30,8 @@ public sealed class GameContext
         GenerationPool generation)
     {
         Args = args;
-        Time = time;
+        Clock = new FrameClock(time);
+        Time = Clock;
         Logging = logging;
         Settings = settings;
         Roles = roles;
@@ -43,8 +44,12 @@ public sealed class GameContext
     /// <summary>The command-line arguments the app was created with.</summary>
     public IReadOnlyList<string> Args { get; }
 
-    /// <summary>The app's time source: <see cref="TimeProvider.System"/> in a game, a fake in tests.</summary>
+    /// <summary>The game's clock: the app's time source (<see cref="TimeProvider.System"/> in a game, a fake in tests), or a clock that moves a fixed step each Frame while <see cref="Client.FixedFrameStep"/> is set.</summary>
+    /// <remarks>Timers and <see cref="TimeProvider.GetUtcNow"/> always come from the app's time source.</remarks>
     public TimeProvider Time { get; }
+
+    // The clock behind Time, which the client steps.
+    internal FrameClock Clock { get; }
 
     /// <summary>The app's one logger factory. BRUTAL's own messages arrive in it under <c>Brutal.*</c> categories.</summary>
     public ILoggerFactory Logging { get; }

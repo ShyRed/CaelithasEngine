@@ -59,6 +59,73 @@ public sealed class ScreenshotRunTests
             $"screenshot pixel {png.Sample(0, 0, 0)} {png.Sample(0, 0, 1)} {png.Sample(0, 0, 2)}\n{report.RootElement}");
     }
 
+    // --output-size renders into a target of its own size whatever the window's, and the present pass scales it into the
+    // window; --record writes consecutive Frames of that target as numbered PNGs with the clock stepped, then gives the
+    // clock back. The clear colour's red follows the game's clock, which the fake time never moves: only the steps do, so
+    // the recorded Frame k shows k steps of 1/30 s, which pins the order and the step at once. A recording's Frames
+    // allocate nothing.
+    [Fact]
+    public void A_Scripted_Run_records_numbered_Frames_and_a_still_at_the_output_size_and_recording_allocates_nothing()
+    {
+        using var folder = new TemporaryFolder();
+        var clip = folder.Combine("out", "clip");
+        var still = folder.Combine("out", "still.png");
+        var timings = folder.Combine("out", "timings.json");
+        using var host = TestHost.Start(
+            builder => builder
+                .UseClient()
+                .UsePlatform()
+                .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
+            ["--output-size", "96x40", "--wait", "2", "--record", $"3f:{clip}", "--screenshot", still, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        host.Client.Add(new ClearFromClock(renderer));
+
+        var exitCode = host.App.Run();
+
+        Assert.Equal(ExitCode.Passed, (ExitCode)exitCode);
+        Assert.Equal(TimeSpan.Zero, host.Client.FixedFrameStep);
+        var frames = Directory.GetFiles(clip).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(["frame_00000.png", "frame_00001.png", "frame_00002.png"], frames.Select(Path.GetFileName));
+        for (var k = 0; k < frames.Length; k++)
+        {
+            var png = PngImage.Read(frames[k]);
+            var expected = Expected(ClearFromClock.At(k / 30.0), renderer.Output);
+            Assert.Equal((96, 40, 8), (png.Width, png.Height, png.BitDepth));
+            Assert.True(png.Samples.Select((s, i) => Math.Abs(s - expected[i % 3])).Max() <= 1, $"{frames[k]} is not the clear colour of {k} steps.");
+        }
+
+        var shot = PngImage.Read(still);
+        Assert.Equal((96, 40), (shot.Width, shot.Height));
+
+        using var report = JsonDocument.Parse(File.ReadAllText(timings));
+        var passes = report.RootElement.GetProperty("passes"u8).EnumerateArray().Select(p => p.GetProperty("pass"u8).GetString());
+        Assert.Equal(["scene clear", "scene copy", "output", "screenshot", "present"], passes);
+
+        // Through the API: enough Frames for the allocation check's warm-up and runs, all of them recorded.
+        var recording = renderer.Record(folder.Combine("out", "api"), 40);
+        host.Client.RunFrame();
+        Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return recording.IsFinished;
+            },
+            "the recording is written");
+        Assert.Equal((null, 40), (recording.Failure, recording.Written));
+        Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
+    }
+
+    // Sets the clear colour from the game's clock each Frame, for the Frame after: its red is the clock's seconds.
+    private sealed class ClearFromClock(Renderer renderer) : IFrameSystem
+    {
+        public static float4 At(double seconds) => new((float)seconds, 0.5f, 1.5f, 1f);
+
+        public void Frame(in FrameContext frame) => renderer.ClearColor = At(frame.Time.TotalSeconds);
+    }
+
     // The 8-bit sRGB samples the PNG must hold: the clear colour rounded to FP16, encoded as the final pass does.
     private static int[] Expected(float4 clear, OutputSettings output)
     {

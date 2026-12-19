@@ -469,6 +469,12 @@ The FP16 image the 3D scene is drawn into, in linear light where 1.0 is Paper Wh
 **Post Target**:
 The FP16 image at the output's size that the Post Effects and the final pass work on: the Scene Target resolved and upscaled by the Upscaler, or copied when TAA is off.
 
+**Output Size**:
+The size a window's Frames render at when it differs from the window's, set with `--output-size`: the Frame renders into an output target of that size, captures read it there, and a present pass scales it into the window. _Avoid_: virtual resolution, render resolution.
+
+**Recording**:
+Consecutive presented Frames of a window captured by the engine's own readback as a numbered PNG sequence (`--record`), with the game's clock moving a fixed step a Frame so the clip plays at real speed. _Avoid_: screen recording, capture video.
+
 **Render Scale**:
 The share of the output's width and height the Views draw at while TAA is on, 50 to 100%; TAA upscales them to the output. _Avoid_: resolution scale, screen percentage.
 

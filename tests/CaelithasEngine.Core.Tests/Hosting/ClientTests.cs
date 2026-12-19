@@ -34,6 +34,28 @@ public sealed class ClientTests
         Assert.Equal((4L, true), (host.Client.FramesRun, script.IsDone));
     }
 
+    // A fixed Frame step moves the game's clock exactly one step a Frame, whatever the real clock does, so a recording that
+    // slows the Frames still plays at real speed; back on the real clock, time goes on from where the steps left it.
+    [Fact]
+    public void RunFrame_FixedFrameStep_MovesTheGameClockOneStepAFrameAndThenResumesWithoutAJump()
+    {
+        var recorded = new List<string>();
+        using var host = StartClient(recorded, new ScriptedInput(), "A");
+        host.RunFrame(Step);
+        host.RunFrame(Step);
+        var start = host.Game.Time.GetTimestamp();
+
+        host.Client.FixedFrameStep = TimeSpan.FromMilliseconds(25);
+        host.RunFrame(TimeSpan.FromMilliseconds(300));
+        host.RunFrame(TimeSpan.Zero);
+        var stepped = host.Game.Time.GetElapsedTime(start);
+        host.Client.FixedFrameStep = TimeSpan.Zero;
+        host.RunFrame(Step);
+
+        Assert.Equal(["A0 0ms +0ms", "A1 10ms +10ms", "A2 35ms +25ms", "A3 60ms +25ms", "A4 70ms +10ms"], recorded);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), stepped);
+    }
+
     [Theory]
     [InlineData(new[] { "--frames", "3" }, 3)]
     [InlineData(new[] { "--frames", "0" }, -1)]

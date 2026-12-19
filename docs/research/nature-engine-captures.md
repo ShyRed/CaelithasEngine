@@ -1,0 +1,61 @@
+# Nature N4c: engine captures, clips and output size
+
+Date: 2026-12-19. Part of the [nature foundation index](index-nature-foundation.md).
+
+Tags: [V] read at the cited source this session, [S] a secondary source, [M] memory, unverified, [calc] our arithmetic, [A] our assessment. Summarised fetches count as [V].
+
+## 1. Swapchain readback and scaled present
+
+Sources: Vulkan refpages `VkSurfaceCapabilitiesKHR`, `vkCmdBlitImage`, `vkCmdCopyImageToBuffer`, `VkBufferImageCopy`, `vkInvalidateMappedMemoryRanges` (https://docs.vulkan.org/refpages/latest/refpages/source/); Vulkan-Docs `chapters/formats.adoc` ("Required Format Support") and `chapters/VK_KHR_surface/wsi.adoc` (https://github.com/KhronosGroup/Vulkan-Docs, main).
+
+- [V] `supportedUsageFlags`: `COLOR_ATTACHMENT_BIT` "must be included"; implementations "may support additional usages". `TRANSFER_SRC` and `TRANSFER_DST` on swapchain images are not guaranteed.
+- [V] Swapchain images behave as images created with `VK_IMAGE_TILING_OPTIMAL`, one sample, one mip, `UNDEFINED` initial layout, so their format features are the format's `optimalTilingFeatures`.
+- [V] `vkCmdCopyImageToBuffer`: the source needs `TRANSFER_SRC` usage and the `TRANSFER_SRC` format feature, layout `TRANSFER_SRC_OPTIMAL`, `GENERAL` or `SHARED_PRESENT_KHR`; the buffer needs `TRANSFER_DST`; `bufferOffset` a multiple of the texel block size. `bufferRowLength` or `bufferImageHeight` of 0 means tightly packed by `imageExtent`.
+- [V] Host reads: the device write, then a memory barrier whose second scope is host reads (`HOST` stage, `HOST_READ` access), then a fence, the host waits on it, then `vkInvalidateMappedMemoryRanges` for memory that is not `HOST_COHERENT`. The invalidate "does not synchronize with device operations directly".
+- [V] `vkCmdBlitImage`: source needs `BLIT_SRC` format feature and `TRANSFER_SRC` usage, destination `BLIT_DST` and `TRANSFER_DST`; layouts `TRANSFER_SRC/DST_OPTIMAL`, `GENERAL` or `SHARED_PRESENT_KHR`; one sample each; a graphics-capable queue; `VK_FILTER_LINEAR` needs `SAMPLED_IMAGE_FILTER_LINEAR` on the source format.
+- [V] Blit conversion: sRGB sources are decoded to linear before filtering, and sRGB destinations encoded after. Integer formats blit only to integer formats of the same signedness; depth/stencil formats must match and filter `NEAREST`. Float, UNORM and sRGB mix freely.
+- [V] Regions: "the destination offsets form a box which contains all texels which are written"; texels outside are untouched, so a letterbox is one blit into a sub-rectangle plus a clear of the bars.
+- [V] Mandatory `optimalTilingFeatures` (columns read from `formats.adoc`): `B8G8R8A8_UNORM`, `B8G8R8A8_SRGB`, `R8G8B8A8_UNORM/SRGB`, `A2B10G10R10_UNORM_PACK32` and `R16G16B16A16_SFLOAT` all require `SAMPLED_IMAGE`, `BLIT_SRC`, `SAMPLED_IMAGE_FILTER_LINEAR`, `COLOR_ATTACHMENT`, `BLIT_DST` and `COLOR_ATTACHMENT_BLEND`. `B10G11R11_UFLOAT_PACK32` requires `BLIT_SRC` and linear filtering but not `BLIT_DST` or `COLOR_ATTACHMENT`. Any `SAMPLED_IMAGE` format must also support `TRANSFER_SRC` and `TRANSFER_DST` (Vulkan 1.1).
+- [A] So the format side of a blit into the usual swapchain formats is guaranteed; the usage side is not. A blit path checks `supportedUsageFlags` and `vkGetPhysicalDeviceFormatProperties` for the chosen format, and falls back to a draw.
+- [A] A fullscreen draw sampling the output target needs only the guaranteed `COLOR_ATTACHMENT`, and can filter, letterbox and encode for the panel in one pass.
+
+[A] For us: render to an output target we own with `TRANSFER_SRC`, and read back from it, never from the swapchain image: that removes the dependence on swapchain usage flags and makes `--record` work at any `--output-size`. Show it in the window with the existing final draw (a sampled, letterboxed fullscreen pass); keep `vkCmdBlitImage` only as an optional path guarded by the usage and format checks. Readback: copy to a host-visible ring buffer, `HOST_READ` barrier, wait on that Frame's fence later, invalidate if not coherent.
+
+## 2. Deterministic clips from Scripted Runs
+
+Sources: Godot "Creating movies" (https://docs.godotengine.org/en/stable/tutorials/animation/creating_movies.html); Unity `Time.captureDeltaTime` and `Time.captureFramerate` (https://docs.unity.com/en-us/engine/current/script-reference/unityengine/time/capturedeltatime); Unreal Movie Render Queue warm-up settings (https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/MovieRenderPipelineCore/UMovieGraphWarmUpSettingNode) and command-line reference (https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-command-line-arguments-reference).
+
+- [V] Godot: `--write-movie <file>` enables Movie Maker mode; `--fixed-fps N` sets the rate; `--quit-after N` stops after N Frames; `--resolution WxH` sets the window size, clamped to the display. Recording is not real time, with "perfect frame pacing". Formats: OGV, AVI (MJPEG), PNG sequence plus WAV.
+- [V] Godot audio is written to the file in step with the Frames and is not audible while recording; the mix rate must be divisible by the FPS. Its ffmpeg examples pass `-r` equal to the recorded FPS.
+- [V] Unity: with `captureDeltaTime` non-zero, `Time.time` advances by it per Frame "regardless of real time and the duration of a frame", so there is "enough time between frames to save screen images". `unscaledTime` is not affected, so effects driven by it break the capture.
+- [V] Unreal Movie Render Queue: warm-up Frames at the start of each shot run the engine without writing images; "render warm-up" Frames also render, to fill temporal history (TAA, TSR) and stream textures. [S] `-BENCHMARK` runs fixed-step, skipping no Frames, at `-FPS=`; `-deterministic` is `-UseFixedTimeStep -FixedSeed` (search snippets; the page did not load).
+- [A] Common idea: while recording, game time advances exactly 1/fps per rendered Frame, decoupled from wall time; length is counted in Frames; warm-up Frames (rendered, discarded) settle temporal history, exposure and streaming first; anything on the wall clock is excluded.
+
+[A] For us: `--record` puts the Scripted Run on a fixed step of 1/fps game seconds per Frame (60 by default), counts `--record-frames` in Frames, and writes Frame 0 only after a warm-up count of rendered, discarded Frames and after streaming reports idle. Audio stays out of N4c; later, mix it offline per Frame as Godot does. Wall-clock users must read the game clock while recording.
+
+## 3. SDL3 high DPI on Windows
+
+Sources: SDL3 `README-highdpi` (https://wiki.libsdl.org/SDL3/README-highdpi); `docs/README-migration.md`, `include/SDL3/SDL_hints.h` and `src/video/windows/SDL_windowsvideo.c` at `main`, `release-3.2.0` and `release-3.2.10` (https://github.com/libsdl-org/SDL); Microsoft "Setting the default DPI awareness for a process" (https://learn.microsoft.com/en-us/windows/win32/hidpi/setting-the-default-dpi-awareness-for-a-process), `SetProcessDpiAwarenessContext` (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setprocessdpiawarenesscontext), C# resource options (https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/resources), common MSBuild properties (https://learn.microsoft.com/en-us/visualstudio/msbuild/common-msbuild-project-properties), `HostWriter.cs` (https://github.com/dotnet/runtime).
+
+- [V] SDL3 declares DPI awareness itself. `WIN_VideoInit` always calls `WIN_InitDPIAwareness`, which reads the hint string `"SDL_WINDOWS_DPI_AWARENESS"`: unset or `permonitorv2` calls `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`, falling back to per-monitor, then system; `permonitor`, `system` and `unaware` select those. Same code in 3.2.0, 3.2.10 and `main`.
+- [V] That hint is not defined in the public `SDL_hints.h` (no hint there names Windows DPI), and `SDL_HINT_WINDOWS_DPI_SCALING` is gone. Migration guide: `SDL_WINDOW_ALLOW_HIGHDPI` became `SDL_WINDOW_HIGH_PIXEL_DENSITY`; "high DPI support is always enabled".
+- [V] SDL's comment: awareness "may have been done in external code or a manifest"; a Compatibility-tab override gives per-monitor v1, and v2 then fails.
+- [V] Windows: the call fails with `ERROR_ACCESS_DENIED` once awareness is set by a manifest or an earlier call, and must come "before you call any APIs that depend on the DPI awareness (including before creating any UI)". Unset means `UNAWARE`. Microsoft recommends the manifest over the API.
+- [V] Manifest: `<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>` (Windows 10 1607+), with `<dpiAware>true</dpiAware>` as the older fallback, inside `asmv3:application/asmv3:windowsSettings`.
+- [V] .NET: by default the C# compiler embeds a manifest with only `requestedExecutionLevel asInvoker`, no DPI entry. `<ApplicationManifest>app.manifest</ApplicationManifest>` (or `Win32Manifest`) embeds ours. The SDK's apphost step copies the managed assembly's Win32 resources into the `.exe` (`assemblyToCopyResourcesFrom`, when the apphost is a PE image); [M] that the copy includes `RT_MANIFEST`.
+- [V] Units: "The Windows and Android coordinate system always deals in physical device pixels." On Windows pixel density is 1.0 with or without `HIGH_PIXEL_DENSITY`; the scale is `SDL_GetDisplayContentScale` (1.5 at 150%) and `SDL_GetWindowDisplayScale`. Use `SDL_GetWindowSizeInPixels` for the swapchain, not size × density.
+- [A] So under SDL3 a 1280 × 720 request is 1280 × 720 physical pixels, which looks small at 150%, not enlarged. A 1280 × 720 swapchain that Windows stretches means the process is not per-monitor aware when the window is made: something set awareness first, or created a window or queried DPI before `SDL_Init(SDL_INIT_VIDEO)`, or the `.exe` has a Compatibility override. Check with `GetThreadDpiAwarenessContext` or Task Manager's "DPI awareness" column.
+
+[A] For us: embed `app.manifest` with `PerMonitorV2` in the sample, which makes awareness independent of init order and turns SDL's call into a harmless failure. Treat window sizes as physical pixels; size the default window as `round(1280 × SDL_GetDisplayContentScale)` to keep its apparent size, and take `--output-size` as exact pixels. Size the swapchain from `SDL_GetWindowSizeInPixels`.
+
+## 4. ffmpeg image sequences and licence
+
+Sources: ffmpeg formats (https://ffmpeg.org/ffmpeg-formats.html, image2), codecs (https://ffmpeg.org/ffmpeg-codecs.html, libx264, libvpx), legal (https://ffmpeg.org/legal.html); Godot's examples above.
+
+- [V] image2 demuxer: `-framerate` (default 25), `-start_number` (default 0), pattern `%0Nd` (`%%` is a literal `%`), e.g. `ffmpeg -framerate 10 -i 'img-%03d.jpeg' out.mkv`.
+- [V] libx264 `crf` sets constant-quality mode, `preset` the speed; libvpx `crf` maps to `cq-level`, plus `row-mt` and `deadline good`. [M] VP9 needs `-b:v 0` with `-crf` for pure constant quality (CRF 0 to 63); `-pix_fmt yuv420p` for players; `-movflags +faststart` moves the MP4 index to the front (the FFmpeg wiki was behind bot protection, and the mov section did not load).
+- [calc] 25 MB in 20 s: 25 × 8 / 20 = 10 Mbit/s for everything; minus about 3% container overhead, aim at 9.5 Mbit/s video. CRF cannot promise a size, so a size cap needs a bitrate: two-pass `-b:v 9M`.
+- [A] Commands: `ffmpeg -framerate 60 -i frame_%05d.png -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -movflags +faststart clip.mp4`; capped: the same with `-b:v 9M -pass 1/2`; WebM: `-c:v libvpx-vp9 -crf 30 -b:v 0 -row-mt 1`.- [M] ffmpeg's PNG decoder reads 16-bit RGB(A); an HDR (`A2B10G10R10`) capture can be written as 16-bit PNG, and tone mapping or `yuv420p10le` is a later choice.
+- [V] Licence: ffmpeg is LGPL 2.1 or later; optional GPL parts, when used, make "all of FFmpeg" GPL; libx264 is a GPL library. Legal.html says nothing about output files, and warns of patents (H.264).
+
+[A] For us: we never ship, link or download ffmpeg. `--record` writes PNGs; an optional encode step runs an `ffmpeg` the developer installed, found on `PATH`, as a dev tool only, so its LGPL or GPL build does not reach our packages. The clip is an output, not a derivative of the encoder [A, not legal advice]. Only image2 input from our own Frames, never a grab device (`gdigrab`, `ddagrab`, `x11grab`).

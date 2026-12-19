@@ -28,6 +28,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
 
     private readonly IPlatform _platform;
     private readonly IWindow _window;
+    private readonly int2 _outputSize;
     private readonly PadState[] _pads = new PadState[PlayerInput.MaxPads];
 
     // The ImGui key each physical key's press sent, so its release clears that key even if the layout changed since.
@@ -87,10 +88,11 @@ internal sealed unsafe class ImGuiInput : IDisposable
         }
     }
 
-    public ImGuiInput(IPlatform platform, IWindow window, ImGuiIOPtr io, ImGuiPlatformIOPtr platformIo)
+    public ImGuiInput(IPlatform platform, IWindow window, ImGuiIOPtr io, ImGuiPlatformIOPtr platformIo, int2 outputSize = default)
     {
         _platform = platform;
         _window = window;
+        _outputSize = outputSize;
         io.BackendFlags |= ImGuiBackendFlags.HasGamepad;
         io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard | ImGuiConfigFlags.NavEnableGamepad;
 
@@ -117,9 +119,38 @@ internal sealed unsafe class ImGuiInput : IDisposable
     {
         var size = _window.Size;
         var pixels = _window.PixelSize;
-        io.DisplaySize = new float2(size.X, size.Y);
-        io.DisplayFramebufferScale = size.X > 0 && size.Y > 0 ? new float2((float)pixels.X / size.X, (float)pixels.Y / size.Y) : new float2(1f, 1f);
+        var density = size.X > 0 && size.Y > 0 ? new float2((float)pixels.X / size.X, (float)pixels.Y / size.Y) : new float2(1f, 1f);
+        if (_outputSize != default)
+        {
+            // Under an output size the UI target has the output's pixels: the UI lays out over the whole output at the
+            // window's pixel density, one scale on both axes, as it would in a window of that size.
+            io.DisplaySize = new float2(_outputSize.X / density.X, _outputSize.Y / density.X);
+            io.DisplayFramebufferScale = new float2(density.X, density.X);
+        }
+        else
+        {
+            io.DisplaySize = new float2(size.X, size.Y);
+            io.DisplayFramebufferScale = density;
+        }
+
         io.DeltaTime = deltaSeconds;
+    }
+
+    // A window point in the UI's units: itself, or under an output size, the point of the output that the present pass
+    // shows there, fitted inside the window at the output's aspect (Rendering's PresentPass.Fit).
+    private float2 OnOutput(float2 point)
+    {
+        var size = _window.Size;
+        var pixels = _window.PixelSize;
+        if (_outputSize == default || size.X <= 0 || size.Y <= 0 || pixels.X <= 0 || pixels.Y <= 0)
+        {
+            return point;
+        }
+
+        var density = (float)pixels.X / size.X;
+        var scale = MathF.Min((float)pixels.X / _outputSize.X, (float)pixels.Y / _outputSize.Y);
+        var offset = new float2((pixels.X - (_outputSize.X * scale)) / 2f, (pixels.Y - (_outputSize.Y * scale)) / 2f);
+        return new float2(((point.X * density) - offset.X) / scale / density, ((point.Y * density) - offset.Y) / scale / density);
     }
 
     // Queues one Frame's input: focus, mouse, device events, text and pads. ImGui keeps the queue until the next
@@ -156,7 +187,7 @@ internal sealed unsafe class ImGuiInput : IDisposable
 
         if (pointing && (_scriptedPointer is not null || _window.HasMouse))
         {
-            var mouse = _scriptedPointer ?? _window.MousePosition;
+            var mouse = _scriptedPointer ?? OnOutput(_window.MousePosition);
             io.AddMousePosEvent(mouse.X, mouse.Y);
         }
         else

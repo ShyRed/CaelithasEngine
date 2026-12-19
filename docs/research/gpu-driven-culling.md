@@ -56,7 +56,7 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 
 **Findings**
 - [V] niagara picks the highest LOD whose error is under `distance * lodTarget / scale`. Same URL as section 1.
-- [A] Ours is screen size with 10% hysteresis ([rendering.md](../design/rendering.md#detail-levels-and-impostors)); a stateless GPU pick cannot see hysteresis, but a band can replace it.
+- [A] Ours is screen size with 10% hysteresis ([rendering.md](../design/rendering-scene.md#detail-levels-and-impostors)); a stateless GPU pick cannot see hysteresis, but a band can replace it.
 
 **For us**
 - [A] Stateless fade (default): in the band between two thresholds (say 0.9x to 1.1x) the instance is emitted twice, once in each level with fade `t` from its projected size; the fragment shader dithers against blue noise, the finer level with `t`, the coarser with `1 - t`. No state or clock, so tests reproduce; the fade follows camera motion, not 0.25 s. A timed fade needs 4 B of state per instance.
@@ -110,7 +110,7 @@ Scope: M3 culling and drawing of instances and terrain Nodes: two-pass Hi-Z, rev
 1. Pipeline of section 6; one cull source with a specialisation constant for early, late, foliage and cascade modes.
 2. Pyramid: MIN reduction under reversed Z, `samplerFilterMinmax` first, gather fallback; built after the early pass and again after the late pass; solid depth only.
 3. Draws: one command per (pipeline, mesh, Detail Level), visible list of 8 B entries, `firstInstance` into it, `drawIndirectCount` per pipeline. 32 B instance, 16 B mesh bounds row.
-4. Detail Level: stateless fade band. Needs a one-line change in [rendering.md](../design/rendering.md#detail-levels-and-impostors): "cross-fades over about 0.25 s" becomes a screen-size band (or per-instance state, if the owner insists on time).
+4. Detail Level: stateless fade band. Needs a one-line change in [rendering.md](../design/rendering-scene.md#detail-levels-and-impostors): "cross-fades over about 0.25 s" becomes a screen-size band (or per-instance state, if the owner insists on time).
 5. Terrain: CPU selection stays; GPU frustum, horizon and Hi-Z cull of the selected Nodes. Update [terrain-rendering.md](../design/terrain-rendering.md) "Open questions" with the eviction order and the force-split trial.
 6. Tests: a CPU mirror of the cull maths (projection, planes, horizon, Detail Level pick) with property tests (a visible point is never culled; GPU and mirror agree); a GPU readback test of visible counts, with a wall hiding a forest and a leaf that hides nothing; a lavapipe run for counts; a Bench cull timing at 1M instances.
 7. Licences: niagara is MIT. The paper's and the blog's code have no licence checked: write our own from the maths.

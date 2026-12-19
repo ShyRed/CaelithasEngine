@@ -3,7 +3,7 @@ namespace CaelithasEngine.Rendering;
 /// <summary>
 /// How the sun's shadows draw (<see cref="RenderingSettings.Shadows"/>): how many cascades, how large, how far and how
 /// soft. Every quality fits its cascades to the first View and snaps them to whole texels, so they do not shimmer as
-/// the camera moves; docs/design/rendering.md#lighting gives the numbers' sources.
+/// the camera moves; docs/design/rendering-scene.md#lighting gives the numbers' sources.
 /// </summary>
 /// <remarks>A software renderer, such as Mesa's lavapipe, draws <see cref="Minimal"/> at most.</remarks>
 public enum ShadowQuality

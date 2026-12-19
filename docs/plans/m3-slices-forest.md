@@ -6,7 +6,7 @@ Status: 18 to 23 done · Slices 18 to 23 of the [M3 plan](m3-procedural-core.md)
 
 - The renderer bakes an octahedral Impostor on the GPU from a mesh bundle's `ImpostorRequest`, on first use, from Level 0 with slice 14's materials. It stores the atlas in the Asset Cache, keyed by the bundle's hash plus the bake version. The layout, view count and channels are spike 1a's answer.
 - Drawing: the last Detail Level of slice 12's selection, blending the three nearest views with the parallax correction 1a chose; relit from stored normals by the View's Shading Preset; a dithered fade from Level 3. Missing atlases fall back to Level 3.
-- Beyond a few kilometres, instances merge into one proxy per Surface Chunk, as [rendering.md](../design/rendering.md#detail-levels-and-impostors) designs; the slice measures whether the forest needs it in M3 or it moves on.
+- Beyond a few kilometres, instances merge into one proxy per Surface Chunk, as [rendering.md](../design/rendering-scene.md#detail-levels-and-impostors) designs; the slice measures whether the forest needs it in M3 or it moves on.
 - Measured: 1a's pass bars, now on the engine's path; a bake is deterministic on one GPU (the same atlas twice); goldens of a tree at the switch distance in both levels.
 - Depends on 1a, 4, 12 and 14.
 - Research first: spike 1a's write-up; how baking runs without stalling a Frame (its own queue submission, budget per Frame).
@@ -34,7 +34,7 @@ As [forest-shadows.md](../research/forest-shadows.md) recommends:
 - **Refresh:** cascades 0 and 1 every Frame; 2 and 3 on alternate Frames, redrawn only when they snap a step or the sun turns 0.05°.
 - **Far forest and dawn:** Impostor proxies in cascade 3 out to 1 km; beyond that, a shadow-height pass per Surface Chunk over the ground and a canopy height from the CPU Scatter, which also gives long shadows at sunrise. Virtual shadow maps stay a later option.
 - Lavapipe draws one 512² cascade with 2 × 2 PCF; the Scripted Runs set that Quality.
-- [rendering.md](../design/rendering.md#lighting) gains the split, size, filter, refresh and the shadow-height pass; [procedural.md](../design/procedural.md#gotchas-we-design-around) says Level 3 must keep the canopy's mass.
+- [rendering.md](../design/rendering-scene.md#lighting) gains the split, size, filter, refresh and the shadow-height pass; [procedural.md](../design/procedural.md#gotchas-we-design-around) says Level 3 must keep the canopy's mass.
 - Measured:
   - CsCheck properties on a CPU mirror of cascade fitting: the snapped cascade does not move under sub-texel camera motion 6,400 km from the body's centre, its texel size is constant under rotation, and the cascade picked is continuous across a blend band;
   - a GPU test: two camera poses less than a texel apart give identical maps;
@@ -54,7 +54,7 @@ The carried-over rows from M2 slices 17 to 20 and 19, as [sky-ambient.md](../res
 - The terrain and meshes use the same terms through slice 15's `ambient` hook. The ground is no longer black before sunrise.
 - **Exposure:** keep the high percentile at 95 and try the low one from 75 down to 60, retuning `Compensation` on the dawn goldens; the EV100 −4 floor stays. [exposure.md](../design/exposure.md#not-done) records the result; the dawn goldens are regenerated in this slice.
 - **Aerial Perspective on terrain** (the carried-over test): black and white patches at 1, 8 and 64 km, their in-scatter and transmittance checked against `AtmosphereReference`.
-- [atmosphere-and-sky.md](../design/atmosphere-and-sky.md), [views-and-depth.md](../design/views-and-depth.md#the-mesh-path) (the View constants gain SH, moon and floor) and [rendering.md](../design/rendering.md#lighting) are updated.
+- [atmosphere-and-sky.md](../design/atmosphere-and-sky.md), [views-and-depth.md](../design/views-and-depth.md#the-mesh-path) (the View constants gain SH, moon and floor) and [rendering.md](../design/rendering-scene.md#lighting) are updated.
 - Measured: an SH reference theory (a hemisphere sky gives `π L (1 + n·z) / 2`); a moonlit pixel within 10% of the expected luminance; ambient cost under 0.2 ms at 1440p without GTAO.
 - Depends on 15 (the hook) and 20 (the shadowing light); touches terrain shaders, so never beside 13 or 16.
 - Research first: Hillaire's EGSR 2020 paper and Karis 2013 (the write-up read them only as summaries); the multi-bounce GTAO constants.

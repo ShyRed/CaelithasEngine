@@ -74,6 +74,15 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly GraphPass _outputPass = null!;
     private readonly ScreenshotReadback _screenshots = null!;
     private GraphPass? _screenshotPass;
+
+    // A recording's pixel arrays: enough for its two encoders to write while the main thread fills the next.
+    private const int RecordingBuffers = 6;
+
+    // The main window's swapchain image; under an output size the Frame renders into an output target instead, which
+    // the present pass scales into it.
+    private readonly GraphResource _swapchainImage;
+    private readonly PresentPass? _present;
+    private int2 _preparedOutput;
     private readonly CompiledShader _uiShader = null!;
     private readonly CompiledShader[] _meshShaders = null!;
     private readonly CompiledShader[] _impostorShaders = null!;
@@ -247,7 +256,9 @@ public sealed unsafe partial class Renderer : IDisposable
                 Graph.CreateTarget("materials", ThinGBuffer.MaterialFormat, TargetSize.Scaled),
                 Graph.CreateTarget("motion", ThinGBuffer.MotionFormat, TargetSize.Scaled));
             ReactiveTarget = Graph.CreateTarget("reactive", UpscalerTargets.ReactiveFormat, TargetSize.Scaled);
-            OutputImage = Graph.Import("swapchain", ImportedImage.Swapchain);
+            _swapchainImage = Graph.Import("swapchain", ImportedImage.Swapchain);
+            OutputSize = CheckOutputSize(options.OutputSize);
+            OutputImage = OutputSize == default ? _swapchainImage : Graph.CreateOutputTarget("output");
             BloomTarget = Graph.CreateTarget("bloom", BloomPass.Format, TargetSize.Half);
             GridAtlas = Graph.CreateTarget("grid atlas", LocalExposurePass.AtlasFormat, LocalExposurePass.AtlasSize);
             _output = new OutputPass(Gpu, shader, _pipelineCache.Handle, PostTarget, UiTarget, OutputImage, BloomTarget, GridAtlas);
@@ -262,6 +273,14 @@ public sealed unsafe partial class Renderer : IDisposable
                 .UseIfWritten(BloomTarget, ResourceAccess.Sampled)
                 .UseIfWritten(GridAtlas, ResourceAccess.Sampled)
                 .Use(OutputImage, ResourceAccess.ColorWrite);
+            if (OutputSize != default)
+            {
+                _present = new PresentPass(OutputImage, _swapchainImage);
+                Graph.AddPass("present", RenderPhase.Present, PresentPass.Record, _present)
+                    .Use(OutputImage, ResourceAccess.TransferSource)
+                    .Use(_swapchainImage, ResourceAccess.TransferDestination);
+            }
+
             Compile();
         }
         catch
@@ -536,8 +555,20 @@ public sealed unsafe partial class Renderer : IDisposable
         }
     }
 
-    /// <summary>The main swapchain's image, imported each Frame; the final pass writes it.</summary>
+    /// <summary>
+    /// The image the final pass writes and captures read: the main window's swapchain image, imported each Frame, or under
+    /// <see cref="OutputSize"/> the output target, which the present pass then scales into the window.
+    /// </summary>
     public GraphResource OutputImage { get; }
+
+    /// <summary>
+    /// The size the main window's Frames render at, whatever the window's size (<see cref="RenderingOptions.OutputSize"/>):
+    /// zero renders at the window's size.
+    /// </summary>
+    public int2 OutputSize { get; }
+
+    /// <summary>The size the main window's Frames render at: <see cref="OutputSize"/> when set, else the swapchain's.</summary>
+    public int2 OutputExtent => OutputSize != default ? OutputSize : MainSwapchain.Extent;
 
     /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
     public GpuTimings Timings { get; } = null!;
@@ -675,10 +706,19 @@ public sealed unsafe partial class Renderer : IDisposable
     /// // Frames later: saved.IsWritten
     /// </code>
     /// </example>
-    public ScreenshotHandle TakeScreenshot(string path)
+    public ScreenshotHandle TakeScreenshot(string path) => TakeScreenshot(MainWindow, path);
+
+    /// <summary>Saves the next Frame's output image of <paramref name="window"/> as a PNG at <paramref name="path"/>.</summary>
+    /// <remarks>
+    /// As <see cref="TakeScreenshot(string)"/>, for one window: each window's swapchain gets its own capture. The renderer
+    /// presents only to <see cref="MainWindow"/> so far; more windows come with multi-window output (rendering.md).
+    /// </remarks>
+    /// <exception cref="ArgumentException">The renderer doesn't present to <paramref name="window"/>.</exception>
+    public ScreenshotHandle TakeScreenshot(IWindow window, string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        CheckWindow(window);
         if (!EnableScreenshots())
         {
             var refused = new ScreenshotRequest(path);
@@ -687,6 +727,128 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         return _screenshots.Take(path);
+    }
+
+    /// <summary>
+    /// Records the next <paramref name="frames"/> presented Frames of the main window's output image as a PNG sequence in
+    /// <paramref name="folder"/>: <c>frame_00000.png</c>, <c>frame_00001.png</c> and on, as <see cref="TakeScreenshot(string)"/> encodes them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For clips made from the engine's own output, never from a grab of the screen: an encoder such as ffmpeg reads the
+    /// sequence afterwards (<c>-framerate 30 -i frame_%05d.png</c>). The capture pass copies every Frame into a buffer of
+    /// its frame slot, grown when the recording starts, and two encoder threads of the recording's own write each PNG from a
+    /// pool of arrays made then too, never queueing ahead of streaming, so recording Frames allocate nothing. While every array encodes, the Frame waits for one: a recording
+    /// slows the Frames rather than drop one, so give the game's clock a fixed step (<see cref="Core.Hosting.Client.FixedFrameStep"/>)
+    /// for a clip that plays at real speed, as <c>--record</c> does. Screenshots wait while it records.
+    /// </para>
+    /// <para>
+    /// It fails if the output changes size or format meanwhile: pin it with <see cref="OutputSize"/>. Starting it idles the
+    /// GPU once; files named like its Frames already in the folder are deleted first, so an encoder never reads an older
+    /// recording's. Call it on the main thread.
+    /// </para>
+    /// </remarks>
+    /// <returns>A handle that finishes when the last PNG is written, or with the reason the recording failed.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frames"/> is below 1.</exception>
+    /// <exception cref="InvalidOperationException">A recording runs already.</exception>
+    /// <example>
+    /// <code>
+    /// game.Client.FixedFrameStep = TimeSpan.FromSeconds(1.0 / 30);
+    /// var clip = renderer.Record("out/walk", frames: 600);
+    /// // Frames later: clip.IsFinished, then game.Client.FixedFrameStep = TimeSpan.Zero
+    /// </code>
+    /// </example>
+    public RecordingHandle Record(string folder, int frames) => Record(MainWindow, folder, frames);
+
+    /// <summary>Records the next <paramref name="frames"/> presented Frames of <paramref name="window"/>'s output image as a PNG sequence.</summary>
+    /// <remarks>As <see cref="Record(string, int)"/>, for one window: each window's swapchain gets its own capture.</remarks>
+    /// <exception cref="ArgumentException">The renderer doesn't present to <paramref name="window"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frames"/> is below 1.</exception>
+    /// <exception cref="InvalidOperationException">A recording runs already.</exception>
+    public RecordingHandle Record(IWindow window, string folder, int frames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentOutOfRangeException.ThrowIfLessThan(frames, 1);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        CheckWindow(window);
+        if (_screenshots.IsRecording)
+        {
+            throw new InvalidOperationException($"The renderer already records. Wait for that recording to finish before recording into {folder}.");
+        }
+
+        var format = MainSwapchain.Format;
+        var size = OutputExtent;
+        string? refusal = null;
+        try
+        {
+            _ = Screenshot.BytesPerPixel(format.Format, format.Encoding);
+        }
+        catch (ArgumentException exception)
+        {
+            refusal = exception.Message;
+        }
+
+        if (!EnableScreenshots())
+        {
+            refusal = $"The main window's surface does not allow copying from its swapchain images (no transfer-source usage), so {folder} can't be recorded. Set an output size to record its target instead.";
+        }
+
+        if (refusal is not null)
+        {
+            var refused = new Recording(folder, frames, size, format, 0);
+            refused.Fail(refusal);
+            return new RecordingHandle(refused);
+        }
+
+        Directory.CreateDirectory(folder);
+        foreach (var old in Directory.EnumerateFiles(folder, "frame_*.png"))
+        {
+            File.Delete(old);
+        }
+
+        var recording = new Recording(folder, frames, size, format, RecordingBuffers);
+        Gpu.WaitIdle();
+        _screenshots.Start(recording);
+        return new RecordingHandle(recording);
+    }
+
+    // The renderer presents only to the main window so far: each window will own its swapchain and its capture.
+    private void CheckWindow(IWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (!ReferenceEquals(window, MainWindow))
+        {
+            throw new ArgumentException("The renderer presents only to its MainWindow so far; capture that one.", nameof(window));
+        }
+    }
+
+    // Checks an output size against the GPU and the main window's surface, which the present pass blits into.
+    private int2 CheckOutputSize(int2 size)
+    {
+        if (size == default)
+        {
+            return size;
+        }
+
+        var largest = Gpu.MaxImageDimension2D;
+        if (size.X < 1 || size.Y < 1 || size.X > largest || size.Y > largest)
+        {
+            throw new ArgumentOutOfRangeException(nameof(size), size, $"An output size is zero, for the window's size, or 1 to {largest} pixels a side.");
+        }
+
+        if (!MainSwapchain.CanTransferTo)
+        {
+            throw new NotSupportedException(
+                "The main window's surface does not allow writing its swapchain images by transfer, so an output size can't be shown in it.");
+        }
+
+        if (!PresentPass.CanBlit(Gpu, MainSwapchain.Format.Format))
+        {
+            throw new NotSupportedException(
+                $"The main window's format {MainSwapchain.Format.Format} can't be blitted with a linear filter on {Gpu.Info.Name}, so an output size can't be shown in it.");
+        }
+
+        return size;
     }
 
     /// <summary>Adds the UI pass, which builds <paramref name="source"/>'s UI each Frame and draws it into <see cref="UiTarget"/>.</summary>
@@ -1401,7 +1563,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         // The Render Scale's size of the targets before TAA, this Frame.
-        var output = MainSwapchain.Extent;
+        var output = OutputExtent;
         var render = RenderSizeOf(output);
 
         // Also before acquiring: a View that cannot draw throws here, not with the frame slot's fence reset. The
@@ -1435,9 +1597,10 @@ public sealed unsafe partial class Renderer : IDisposable
             _glare.Prepare(_atmosphere!, render, output);
         }
 
-        var waitStart = _content.Time.GetTimestamp();
+        // A cost, so on the real clock: the game's clock may step a fixed step a Frame while recording.
+        var waitStart = TimeProvider.System.GetTimestamp();
         var begun = MainSwapchain.TryBeginFrame(out var frame);
-        FrameWait = _content.Time.GetElapsedTime(waitStart);
+        FrameWait = TimeProvider.System.GetElapsedTime(waitStart);
         if (!begun)
         {
             return;
@@ -1445,7 +1608,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
         // A plug-in upscales alone until a View needs TAA's resolve beside it, which binds it then.
         var unbound = _taaPass is not null && !_upscaling!.FallbackBound && Upscaling.NeedsFallback(ViewAreas());
-        if (unbound || _preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation || _preparedRenderSize != RenderSizeOf(frame.Extent))
+        var outputExtent = OutputSize != default ? OutputSize : frame.Extent;
+        if (unbound || _preparedVersion != _plan.Version || _preparedGeneration != MainSwapchain.Generation || _preparedOutput != outputExtent
+            || _preparedRenderSize != RenderSizeOf(outputExtent))
         {
             Prepare(frame);
         }
@@ -1458,7 +1623,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _screenshots.Format = frame.Format;
 
-        _images.Bind(OutputImage, frame.Image, frame.View, frame.Extent);
+        _images.Bind(_swapchainImage, frame.Image, frame.View, frame.Extent);
         // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
         _ring.BeginFrame(frame.Slot, frame.Commands);
         Streaming.Update();
@@ -1497,9 +1662,9 @@ public sealed unsafe partial class Renderer : IDisposable
         CalibrationPattern = null;
         var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot);
         _plan.Execute(ref recorder);
-        var presentStart = _content.Time.GetTimestamp();
+        var presentStart = TimeProvider.System.GetTimestamp();
         MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
-        FrameWait += _content.Time.GetElapsedTime(presentStart);
+        FrameWait += TimeProvider.System.GetElapsedTime(presentStart);
         if (FramesPresented++ == 0)
         {
             FirstPresentTime = TimeProvider.System.GetElapsedTime(_started);
@@ -1732,7 +1897,8 @@ public sealed unsafe partial class Renderer : IDisposable
     // the timings don't change in the middle of the run.
     internal bool EnableScreenshots()
     {
-        if (!MainSwapchain.CanCopyFrom)
+        // The output target always can; the swapchain only when its surface allows it.
+        if (OutputSize == default && !MainSwapchain.CanCopyFrom)
         {
             return false;
         }
@@ -1819,8 +1985,12 @@ public sealed unsafe partial class Renderer : IDisposable
     private void Prepare(in SwapchainFrame frame)
     {
         Gpu.WaitIdle();
-        _preparedRenderSize = RenderSizeOf(frame.Extent);
-        _targets.Resolve(_plan, frame.Extent, _images, _preparedRenderSize);
+
+        // The output target, under an output size, takes the swapchain's format: an HDR toggle changes images, not the plan.
+        var output = OutputSize != default ? OutputSize : frame.Extent;
+        _preparedOutput = output;
+        _preparedRenderSize = RenderSizeOf(output);
+        _targets.Resolve(_plan, output, _images, _preparedRenderSize, frame.Format.Format);
         var (hasUi, hasBloom, hasGrid) = (false, false, false);
         foreach (var planned in _plan.Passes)
         {

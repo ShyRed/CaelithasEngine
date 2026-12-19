@@ -2,7 +2,7 @@
 
 Status: Photoreal and Anime built (M3 slice 15, [plan](../plans/m3-slices-rendering.md#15-shading-presets)) · Package: `CaelithasEngine.Rendering` (`ShadingPreset`, `View.ShadingPreset`, `Views/ViewEdges`) · Research: [shading-presets.md](../research/shading-presets.md), and section 6 of [pbr-pom-and-presets.md](../research/pbr-pom-and-presets.md).
 
-How a View changes art style without touching a material. [rendering.md](rendering.md#shading-presets) keeps the decision at a glance; [materials.md](materials.md) has Photoreal's BRDF.
+How a View changes art style without touching a material. [rendering.md](rendering-scene.md#shading-presets) keeps the decision at a glance; [materials.md](materials.md) has Photoreal's BRDF.
 
 ## Decisions at a glance
 

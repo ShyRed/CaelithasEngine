@@ -59,6 +59,32 @@ public sealed partial class Client : IDisposable
     /// </remarks>
     public ReadOnlySpan<DeviceEvent> Events => _events.Events;
 
+    /// <summary>
+    /// A fixed step the game's clock (<see cref="GameContext.Time"/>) moves at the start of each Frame instead of following
+    /// the real clock; <see cref="TimeSpan.Zero"/> (the default) for the real clock.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a recording, which slows the Frames but must play at real speed: each Frame's <see cref="FrameContext.Delta"/>
+    /// is the step, and everything that reads the game's clock (animation, wind, exposure, fades) moves by it. Back at
+    /// zero, the clock goes on from where the steps left it, without a jump. Set it on the main thread, in a Frame or
+    /// between Frames: the next Frame is the first to step. Every Frame steps, presented or not, so whoever sets it checks
+    /// that Frames present, as <c>--record</c> does.
+    /// </para>
+    /// <para>
+    /// Timers, <c>--timeout</c> and costs keep the app's time source. An Authority in the same process wakes on real timers
+    /// and reads this clock, so while stepped its Ticks follow the Frames only roughly: record a client without one, or
+    /// accept that. A Generation scheduler given this clock sees no time pass within a Frame, so its integration budget
+    /// never runs out and it integrates everything waiting.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The step is negative.</exception>
+    public TimeSpan FixedFrameStep
+    {
+        get => _game.Clock.Step;
+        set => _game.Clock.SetStep(value);
+    }
+
     /// <summary>How many Frames have run, which is also the number of the next Frame.</summary>
     public long FramesRun { get; private set; }
 
@@ -155,14 +181,15 @@ public sealed partial class Client : IDisposable
     [HotPath]
     private void RunFrameCore()
     {
+        _game.Clock.BeginFrame();
         if (!_assetsLookedUp)
         {
             _assetsLookedUp = true;
             _game.Services.TryGet(out _assets);
-            _start = _game.Time.GetTimestamp();
+            _start = _game.Clock.FrameStart;
         }
 
-        var time = _game.Time.GetElapsedTime(_start);
+        var time = _game.Clock.GetElapsedTime(_start, _game.Clock.FrameStart);
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
         _lastTime = time;
 

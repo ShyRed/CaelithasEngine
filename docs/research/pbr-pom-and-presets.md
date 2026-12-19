@@ -2,13 +2,13 @@
 
 Date: 2026-12-14. Legend: [V] = fetched and checked this session (URL given); [S] = secondary source (named); [M] = from memory, re-verify. Also [calc] = our arithmetic, [A] = analysis.
 
-Scope: the shading model to ship first, the material data and its bindless layout, foliage shading, parallax occlusion mapping (POM), triplanar terrain and the ground-texture seam on cube-face edges, and the Shading Preset interface with an Anime preset. Decisions already taken are in [rendering.md](../design/rendering.md#materials) and [terrain-rendering.md](../design/terrain-rendering.md#ground-textures). Format lists and streaming are in [rendering-materials-and-streaming.md](rendering-materials-and-streaming.md); HDR and exposure units in [rendering-hdr-and-lighting.md](rendering-hdr-and-lighting.md). Not repeated here.
+Scope: the shading model to ship first, the material data and its bindless layout, foliage shading, parallax occlusion mapping (POM), triplanar terrain and the ground-texture seam on cube-face edges, and the Shading Preset interface with an Anime preset. Decisions already taken are in [rendering.md](../design/rendering-scene.md#materials) and [terrain-rendering.md](../design/terrain-rendering.md#ground-textures). Format lists and streaming are in [rendering-materials-and-streaming.md](rendering-materials-and-streaming.md); HDR and exposure units in [rendering-hdr-and-lighting.md](rendering-hdr-and-lighting.md). Not repeated here.
 
 ## 1. The first shading model
 
 **Findings**
 - [V] Filament (Apache-2.0) uses GGX for D, the height-correlated Smith visibility `V = 0.5 / (NoL sqrt(NoV^2 (1-a^2) + a^2) + NoV sqrt(NoL^2 (1-a^2) + a^2))`, and Schlick Fresnel with f90 = 1. https://google.github.io/filament/Filament.md.html
-- [V] Filament's diffuse is Lambert. It says Disney/Burley's grazing retro-reflection is not worth its cost and complicates image-based and SH lighting. Same URL. Our design says Burley ([rendering.md](../design/rendering.md#shading-presets)); this contradicts it.
+- [V] Filament's diffuse is Lambert. It says Disney/Burley's grazing retro-reflection is not worth its cost and complicates image-based and SH lighting. Same URL. Our design says Burley ([rendering.md](../design/rendering-scene.md#shading-presets)); this contradicts it.
 - [V] Multiscatter compensation (Kulla-Conty, simplified by Lagarde and Golubev): `Fr *= 1 + f0 (1/r - 1)`, with `r` from a DFG lookup table. Same URL.
 - [V] Perceptual roughness is clamped to 0.089 for half-float. Dielectric f0 is 4 percent (`f0 = 0.16 reflectance^2`, reflectance 0.5). Same URL.
 - [V] The page has no specular anti-aliasing section (only a TODO). The method is Tokuyoshi and Kaplanyan, I3D 2019: `alpha^2 += min(2 s2 (|dFdx n|^2 + |dFdy n|^2), kappa)`, s2 = 0.15 [S, search summaries and a GitHub issue]. https://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA.pdf
@@ -103,7 +103,7 @@ Scope: the shading model to ship first, the material data and its bindless layou
 
 ## Choices this drives
 
-- **Model:** GGX, height-correlated Smith, Schlick, Lambert, Kulla-Conty compensation, specular AA (kappa and 0.15 variance), roughness floor 0.089 (0.045 since slice 14, section 8). Amend the Burley mention in [rendering.md](../design/rendering.md#shading-presets) (Photoreal row) to Lambert, with a short ADR note.
+- **Model:** GGX, height-correlated Smith, Schlick, Lambert, Kulla-Conty compensation, specular AA (kappa and 0.15 variance), roughness floor 0.089 (0.045 since slice 14, section 8). Amend the Burley mention in [rendering.md](../design/rendering-scene.md#shading-presets) (Photoreal row) to Lambert, with a short ADR note.
 - **Material:** 64-byte record in a bindless storage buffer; texture indices `uint16`; ORM BC7, normal BC5, height BC4; foliage flag, `doubleSided`, alpha mode, transmission colour inside the record. Wrap indices non-uniformly only on mixed draws.
 - **Preset interface:** `IShadingModel` with `shade`, `ambient`, `shadow`; one linked variant per (preset x vertex kind x alpha mode) through link-time `extern struct`.
 - **POM:** 8 to 32 steps by `N.V`, fade at mip 2 to 3, off beyond about 15 m, dominant triplanar axis only, no depth write.

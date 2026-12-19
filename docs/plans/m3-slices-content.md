@@ -29,7 +29,7 @@ All four are headless: they live in `Procedural`, add to `CaelithasEngine.Proced
 ### 8. Bush and grass Generators
 
 - `BushGenerator` on the tree skeleton code: many stems from the ground, dense leaf clusters, two Detail Levels and an Impostor request.
-- `GrassGenerator`: a clump of blades with 7, 5 and 4 vertices per blade, then a card, with wind weight `t²` along the blade in the shader; plus flowers and small ground cover as variants. [rendering.md](../design/rendering.md#scatter-rendering) gains the blade levels. Its instances are visual-only and placed by GPU Scatter (slice 19).
+- `GrassGenerator`: a clump of blades with 7, 5 and 4 vertices per blade, then a card, with wind weight `t²` along the blade in the shader; plus flowers and small ground cover as variants. [rendering.md](../design/rendering-scene.md#scatter-rendering) gains the blade levels. Its instances are visual-only and placed by GPU Scatter (slice 19).
 - Measured: golden hashes, budgets per level, generation time.
 - Depends on 7.
 - Research first: Ghost of Tsushima's grass (GDC 2021, read only as a summary); how many blades per clump keeps a meadow dense at 1M instances.
