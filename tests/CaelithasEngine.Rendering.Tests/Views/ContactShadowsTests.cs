@@ -65,8 +65,9 @@ public sealed class ContactShadowsTests
         Assert.Equal(1f, sunward);
     }
 
-    // A grass blade, a few centimetres wide and half a metre tall, shades the ground at its foot but casts no wall: ground
-    // past the march's reach, and beside it across the sun's line, stays lit.
+    // A grass blade, a few centimetres wide and half a metre tall, shades the ground at its foot, and the ground a little
+    // behind it in depth, where a hidden blade would stand (the thickness), but casts no wall: ground past the march's
+    // reach, and ground farther behind it in depth than the thickness, stays lit.
     [Fact]
     public void A_blade_shades_its_foot_and_casts_no_wall()
     {
@@ -75,8 +76,10 @@ public sealed class ContactShadowsTests
         var steps = ContactShadows.StepsFor(ShadowQuality.High);
         var foot = scene.MeanAt(new float3(-0.06f, 0, -4f), steps);
         var past = scene.MeanAt(new float3(-0.02f - ContactShadows.Longest - 0.1f, 0, -4f), steps);
-        var behind = scene.MeanAt(new float3(-0.15f, 0, -4.4f), steps);
+        var hidden = scene.MeanAt(new float3(-0.15f, 0, -4.2f), steps);
+        var behind = scene.MeanAt(new float3(-0.15f, 0, -4.8f), steps);
         Assert.True(foot < 0.8f, $"The ground at the blade's foot read {foot}.");
+        Assert.True(hidden < 1f, $"The ground a little behind the blade in depth read {hidden}.");
         Assert.Equal(1f, past);
         Assert.Equal(1f, behind);
     }

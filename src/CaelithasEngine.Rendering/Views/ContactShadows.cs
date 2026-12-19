@@ -28,7 +28,7 @@ internal sealed partial class ContactShadows
     public const float NormalOffset = 1.5f;
     public const float Bias = 0.001f;
 
-    // The share a hit at the ray's far end leaves of a hit at its start: later hits fade, so the shade has no hard end.
+    // The share a hit at the ray's far end leaves of a hit at its start: later hits fade a little, so a tuft's shade lightens away from it.
     public const float FarHit = 0.8f;
 
     // Contact shadows fade out between these distances, in metres: a crease or a tuft's shade is a few pixels there,

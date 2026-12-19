@@ -16,8 +16,10 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
   - The second light and the ambient are untouched: GTAO darkens the sky's light.
 - **Reach and thickness:** the ray reaches 96 pixels on screen, held to 0.25–2.5 m, in 12 steps at Medium and High and 8 below.
   - A sample hides the ray where the ray lies behind it by more than 0.1% of its distance and by less than a thickness. The thickness is 30 cm plus 2% of the distance, and at least 1.5 of the ray's depth steps.
-  - Why 30 cm: in dense grass the blades that shade a patch of ground hide behind nearer blades in the depth, so a ray passes behind those near blades. A thin surface (the first cut's 4 cm) let it pass them, and the maintainer found the result too subtle. At 30 cm a near blade stands in for the hidden ones. A metre darkened the meadow a little more, at the risk of near things shading far ground; 30 cm showed no halos at trunks over far ground.
-  - Reach, not thickness, was tried first: twice and three times the reach changed nothing at the Meadow stop.
+  - Why 30 cm: in dense grass the blades that shade a patch of ground hide behind nearer blades in the depth, so a ray passes behind those near blades. The first cut's 4 cm let it pass them, and its shade was too subtle at the Meadow Camera Stop. At 30 cm a near blade stands in for the hidden ones.
+  - The maintainer chose these numbers as one set from a sheet of variants: 96 px held to 2.5 m, 30 cm + 2% a metre, later hits to 0.8. Reach and fade alone, at twice and three times the reach, changed nothing at the Meadow Camera Stop. A metre's thickness darkened it a little more, at the risk of near things shading far ground.
+  - Halos: none at the Edge Camera Stop's trunks over far ground. Past 35 m the thickness passes a metre, where the fade has begun.
+  - Grass that casts into the cascades would give the rest of the meadow's shade ([#247](https://github.com/ShyRed/CaelithasEngine/issues/247)).
   - The ray starts 1.5 pixel footprints off its surface along the normal, so open ground never meets itself.
   - Later hits fade to 0.8, and the whole fades out from 35 to 50 m, where a crease is a few pixels and the grass thins.
 - **Swaying foliage** needs no special case: caster and receiver come from the same Frame's depth.
@@ -38,7 +40,7 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
 - **`ContactShadowsTests`:** properties on the CPU mirror `ContactShadows.March`, over depth ray-cast from analytic scenes:
   - open ground never shadows itself, at any eye height, pitch, jitter and sun above 3°, and at the walk's resolution;
   - a box's foot away from the sun is shaded, and its sunward foot and the ground past the march are not;
-  - a blade shades its foot but not the ground behind it in depth;
+  - a blade shades its foot and the ground just behind it in depth, but not ground past the reach or farther behind than the thickness;
   - a surface facing away from the sun reads lit.
 - **`ViewTests`:** on a GPU, the pass matches the mirror on the same Frame's depth and normals, over the whole target without TAA and in an inset View under a held TAA jitter, and the Frames allocate nothing.
 - The llvmpipe goldens show Minimal's contact shadows.
