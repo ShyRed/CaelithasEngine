@@ -1,62 +1,71 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// Places the forest around the player Node by Node on worker threads, nearest first. A planner thread keeps the Nodes
-// within the reach of the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach
-// (their grass too); builder threads build each wanted Node's ground and place its CPU layers; the main thread takes
-// the placed Nodes and the Nodes to drop with Take and hands them to the renderer. Every shared field is behind _lock.
-// The main thread's side allocates nothing once the lists have grown.
+// Places the forest around the player Node by Node on the Generation pool, in its Placement band: after the terrain's
+// Surface Chunks, before the Assets, nearest first. A plan, itself a pool request, keeps the Nodes within the reach of
+// the player's place (their trees, shrubs and rocks) and the nearer Nodes within the grass's reach (their grass too);
+// each wanted Node's ground and CPU layers build as one pool request into a pooled item; the main thread queues the
+// plans and builds, takes what finished and the Nodes to drop with Take, and hands them to the renderer. Every shared
+// field is behind _lock, which may be taken before the pool's own lock, never after it. The main thread's side
+// allocates nothing once the lists have grown.
 internal sealed class ForestStreamer : IDisposable
 {
-    // Placed Nodes waiting for the main thread, and builds in progress, at most: each holds a ground of about 1.3 MB.
+    // Placed Nodes waiting for the main thread, and builds in flight, at most: each holds a ground of about 1.3 MB.
     private const int Items = 32;
+
+    // The plan runs before every Node build of the band.
+    private const float PlanPriority = float.MaxValue;
 
     private readonly ISurface _surface;
     private readonly SurfaceScatter _scatter;
     private readonly double _reach;
     private readonly double _grassReach;
+    private readonly GenerationLane _lane;
     private readonly object _lock = new();
-    private readonly Thread _planner;
-    private readonly Thread[] _builders;
+    private readonly Plan _plan;
+    private readonly Item[] _items = new Item[Items];
     private readonly Stack<Item> _free = new(Items);
     private readonly List<Job> _pending = [];
-    private readonly Queue<Item> _done = new(Items);
+    private readonly List<Item> _cancels = [];
     private readonly List<Drop> _drops = [];
     private readonly Dictionary<NodeId, Entry> _entries = [];
+    private StreamingRequest _planRequest;
     private double3 _eye;
     private double3 _planned;
     private bool _moved;
+    private bool _planning;
+    private bool _started;
     private bool _stopping;
-    private int _building;
+    private int _inFlight;
 
-    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, int builders)
+    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, GenerationPool pool)
     {
         _surface = surface;
         _scatter = scatter;
         _reach = reach;
         _grassReach = grassReach;
+        _lane = pool.AddLane(GenerationBand.Placement);
+        _plan = new Plan(this);
         for (var i = 0; i < Items; i++)
         {
-            _free.Push(new Item(scatter));
-        }
-
-        _planner = new Thread(Plan) { IsBackground = true, Name = "Forest planner", Priority = ThreadPriority.BelowNormal };
-        _builders = new Thread[builders];
-        for (var i = 0; i < builders; i++)
-        {
-            _builders[i] = new Thread(Build) { IsBackground = true, Name = "Forest builder", Priority = ThreadPriority.BelowNormal };
+            _items[i] = new Item(this, scatter);
+            _free.Push(_items[i]);
         }
     }
 
-    // A placed Node for the main thread: what was asked of it, its ground and its placed chunk. Pooled.
-    public sealed class Item(SurfaceScatter scatter)
+    // A placed Node for the main thread: what was asked of it, its ground and its placed chunk. Pooled; a pool request
+    // while it builds.
+    public sealed class Item(ForestStreamer owner, SurfaceScatter scatter) : IStreamingWork
     {
         public readonly ScatterGround Ground = new();
         public readonly ScatterChunk Chunk = new(scatter);
         internal Job? Job;
+        internal StreamingRequest Request;
 
         public NodeId Node => Job!.Node;
 
@@ -65,9 +74,30 @@ internal sealed class ForestStreamer : IDisposable
 
         // Whether its grass is to be placed.
         public bool Grass => Job!.Grass;
+
+        public void Read()
+        {
+        }
+
+        public void Decode()
+        {
+            Ground.Build(owner._surface, Node);
+            owner._scatter.Place(Ground, Chunk);
+        }
+
+        // Its build was cancelled: the item goes back to the free stack, on whichever thread the cancel landed.
+        public void Cancelled()
+        {
+            lock (owner._lock)
+            {
+                Job = null;
+                owner._inFlight--;
+                owner._free.Push(this);
+            }
+        }
     }
 
-    // A Node the planner wants built: made by the planner, cancelled by it, or done once its item is taken.
+    // A Node the plan wants built: made by the plan, cancelled by it, or done once its item is taken.
     internal sealed class Job
     {
         public NodeId Node;
@@ -76,6 +106,7 @@ internal sealed class ForestStreamer : IDisposable
         public bool Grass;
         public bool Cancelled;
         public Entry? Entry;
+        public Item? Item;
     }
 
     // A Node to drop: its CPU layers, its grass, or both.
@@ -100,23 +131,23 @@ internal sealed class ForestStreamer : IDisposable
         {
             lock (_lock)
             {
-                return !_moved && _pending.Count == 0 && _building == 0 && _done.Count == 0 && _drops.Count == 0 && _entries.Count > 0;
+                return !_moved && !_planning && _pending.Count == 0 && _inFlight == 0 && _drops.Count == 0 && _entries.Count > 0;
             }
         }
     }
 
     public void Start(double3 eye)
     {
-        _eye = eye / eye.Length();
-        _moved = true;
-        _planner.Start();
-        foreach (var builder in _builders)
+        lock (_lock)
         {
-            builder.Start();
+            _eye = eye / eye.Length();
+            _moved = true;
+            _started = true;
+            PlanIfMoved();
         }
     }
 
-    // The player's place now, a direction from the body's centre. The planner plans again once it moved 16 m.
+    // The player's place now, a direction from the body's centre. The plan runs again once it moved 16 m.
     public void Look(double3 eye)
     {
         lock (_lock)
@@ -125,25 +156,48 @@ internal sealed class ForestStreamer : IDisposable
             if (!_moved && Angle(_eye, _planned) * _surface.Radius > 16)
             {
                 _moved = true;
-                Monitor.PulseAll(_lock);
             }
+
+            PlanIfMoved();
         }
     }
 
-    // On the main thread: every Node to drop, then up to most placed Nodes, each given to place before its item is
-    // reused. A Node dropped while it was building is never given.
+    // On the main thread: every Node to drop, then up to most placed Nodes, each
+    // given to place before its item is reused, then queues the nearest wanted Nodes while items are free. A Node
+    // dropped while it was building is never given.
     public void Take(int most, Action<Drop> drop, Action<Item> place)
     {
         lock (_lock)
         {
+            if (!_started || _stopping)
+            {
+                return;
+            }
+
+            foreach (var item in _cancels)
+            {
+                _lane.Cancel(item.Request);
+            }
+
+            _cancels.Clear();
             foreach (var d in _drops)
             {
                 drop(d);
             }
 
             _drops.Clear();
-            for (var n = 0; n < most && _done.TryDequeue(out var item); n++)
+            for (var n = 0; n < most && _lane.TryTakeFinished(out var request, out var work);)
             {
+                _lane.Release(request);
+                if (work is Plan)
+                {
+                    _planning = false;
+                    MoveQueued();
+                    PlanIfMoved();
+                    continue;
+                }
+
+                var item = (Item)work;
                 var job = item.Job!;
                 if (!job.Cancelled)
                 {
@@ -154,196 +208,218 @@ internal sealed class ForestStreamer : IDisposable
                     entry.Grass |= job.Grass;
                 }
 
+                job.Item = null;
                 item.Job = null;
+                _inFlight--;
                 _free.Push(item);
+                n++;
             }
 
-            Monitor.PulseAll(_lock);
+            // Nearest last in the pending list: a free item takes the nearest wanted Node.
+            while (_pending.Count > 0 && _free.Count > 0)
+            {
+                var item = _free.Pop();
+                var job = _pending[^1];
+                _pending.RemoveAt(_pending.Count - 1);
+                item.Job = job;
+                job.Item = item;
+                _inFlight++;
+                item.Request = _lane.Enqueue(item, (float)-job.Distance);
+            }
         }
     }
 
+    // Cancels every queued plan and build; one running ends on its own and is never given.
     public void Dispose()
     {
         lock (_lock)
         {
             _stopping = true;
-            Monitor.PulseAll(_lock);
-        }
-
-        if (_planner.IsAlive)
-        {
-            _planner.Join();
-        }
-
-        foreach (var builder in _builders)
-        {
-            if (builder.IsAlive)
+            if (_planning)
             {
-                builder.Join();
+                _lane.Cancel(_planRequest);
+            }
+
+            foreach (var item in _items)
+            {
+                if (item.Job is not null)
+                {
+                    _lane.Cancel(item.Request);
+                }
             }
         }
     }
 
-    // The planner: each time the player moved, the Nodes within reach by a walk over neighbours from the player's Node,
-    // then what to build, what to drop and the order to build in.
-    private void Plan()
+    // Under the lock: queues a plan when the player moved and none is in flight.
+    private void PlanIfMoved()
     {
-        var wanted = new Dictionary<NodeId, double>();
-        var queue = new Queue<NodeId>();
-        var removed = new List<NodeId>();
-        while (true)
+        if (_started && _moved && !_planning && !_stopping)
+        {
+            _planning = true;
+            _planRequest = _lane.Enqueue(_plan, PlanPriority);
+        }
+    }
+
+    // After a plan: builds still queued move to their Nodes' new distances.
+    private void MoveQueued()
+    {
+        foreach (var item in _items)
+        {
+            if (item.Job is { } job)
+            {
+                _lane.SetPriority(item.Request, (float)-job.Distance);
+            }
+        }
+    }
+
+    // The plan, on a Generation thread: the Nodes within reach by a walk over neighbours from the player's Node, then
+    // what to build, what to drop and the order to build in.
+    private sealed class Plan(ForestStreamer owner) : IStreamingWork
+    {
+        private readonly Dictionary<NodeId, double> _wanted = [];
+        private readonly Queue<NodeId> _queue = new();
+        private readonly List<NodeId> _removed = [];
+
+        public void Read()
+        {
+        }
+
+        public void Decode()
         {
             double3 eye;
-            lock (_lock)
+            lock (owner._lock)
             {
-                while (!_moved && !_stopping)
-                {
-                    Monitor.Wait(_lock);
-                }
-
-                if (_stopping)
+                if (owner._stopping)
                 {
                     return;
                 }
 
-                eye = _eye;
-                _planned = eye;
-                _moved = false;
+                eye = owner._eye;
+                owner._planned = eye;
+                owner._moved = false;
             }
 
+            var scatter = owner._scatter;
+            var reach = owner._reach;
+
             // Every Node whose centre lies within the reach, as a walk over neighbours that stops past it.
-            wanted.Clear();
-            queue.Clear();
-            var start = CubeSphere.NodeAt(eye, _scatter.Level);
-            wanted[start] = Distance(eye, start);
-            queue.Enqueue(start);
-            var margin = 2 * _surface.Radius * Math.PI / (4 << _scatter.Level);
-            while (queue.TryDequeue(out var node))
+            _wanted.Clear();
+            _queue.Clear();
+            var start = CubeSphere.NodeAt(eye, scatter.Level);
+            _wanted[start] = owner.Distance(eye, start);
+            _queue.Enqueue(start);
+            var margin = 2 * owner._surface.Radius * Math.PI / (4 << scatter.Level);
+            while (_queue.TryDequeue(out var node))
             {
                 for (var dy = -1; dy <= 1; dy++)
                 {
                     for (var dx = -1; dx <= 1; dx++)
                     {
-                        if ((dx | dy) == 0 || !ScatterGround.TryGetNeighbour(node, dx, dy, out var next) || wanted.ContainsKey(next))
+                        if ((dx | dy) == 0 || !ScatterGround.TryGetNeighbour(node, dx, dy, out var next) || _wanted.ContainsKey(next))
                         {
                             continue;
                         }
 
-                        var distance = Distance(eye, next);
-                        if (distance <= _reach + margin)
+                        var distance = owner.Distance(eye, next);
+                        if (distance <= reach + margin)
                         {
-                            wanted[next] = distance;
-                            queue.Enqueue(next);
+                            _wanted[next] = distance;
+                            _queue.Enqueue(next);
                         }
                     }
                 }
             }
 
-            lock (_lock)
+            lock (owner._lock)
             {
-                // Drop what is out of reach, cancel what is building there or with the wrong grass (a build without grass
-                // on a Node now near enough for it would never get it), and forget grass beyond its reach.
-                removed.Clear();
-                foreach (var (node, entry) in _entries)
+                if (!owner._stopping)
                 {
-                    var keep = wanted.TryGetValue(node, out var distance) && distance <= _reach;
-                    var grass = keep && distance <= _grassReach;
-                    if (entry.Building is { } building && (!keep || building.Grass != grass))
-                    {
-                        building.Cancelled = true;
-                        _pending.Remove(building);
-                        entry.Building = null;
-                    }
-
-                    if (!keep)
-                    {
-                        if (entry.Cpu || entry.Grass)
-                        {
-                            _drops.Add(new Drop(node, entry.Cpu, entry.Grass));
-                        }
-
-                        removed.Add(node);
-                    }
-                    else if (entry.Grass && !grass)
-                    {
-                        _drops.Add(new Drop(node, Cpu: false, Grass: true));
-                        entry.Grass = false;
-                    }
+                    Apply();
                 }
-
-                foreach (var node in removed)
-                {
-                    _entries.Remove(node);
-                }
-
-                // Build what is wanted and not yet placed or building: a whole Node, or its grass once it is near.
-                foreach (var (node, distance) in wanted)
-                {
-                    if (distance > _reach)
-                    {
-                        continue;
-                    }
-
-                    if (!_entries.TryGetValue(node, out var entry))
-                    {
-                        entry = new Entry();
-                        _entries.Add(node, entry);
-                    }
-
-                    var grass = distance <= _grassReach;
-                    if (entry.Building is not null || (entry.Cpu && (entry.Grass || !grass)))
-                    {
-                        if (entry.Building is { } building)
-                        {
-                            building.Distance = distance;
-                        }
-
-                        continue;
-                    }
-
-                    var job = new Job { Node = node, Distance = distance, Cpu = !entry.Cpu, Grass = grass, Entry = entry };
-                    entry.Building = job;
-                    _pending.Add(job);
-                }
-
-                // Nearest last, so builders take from the end.
-                _pending.Sort(static (a, b) => b.Distance.CompareTo(a.Distance));
-                Monitor.PulseAll(_lock);
             }
         }
-    }
 
-    // A builder: the nearest pending Node, once an item is free to build it into.
-    private void Build()
-    {
-        while (true)
+        public void Cancelled()
         {
-            Item into;
-            lock (_lock)
+        }
+
+        // Under the owner's lock: drop what is out of reach, cancel what is building there or with the wrong grass (a
+        // build without grass on a Node now near enough for it would never get it), forget grass beyond its reach, then
+        // want what is in reach and not yet placed or building.
+        private void Apply()
+        {
+            var entries = owner._entries;
+            var reach = owner._reach;
+            var grassReach = owner._grassReach;
+            _removed.Clear();
+            foreach (var (node, entry) in entries)
             {
-                while (!_stopping && (_pending.Count == 0 || _free.Count == 0))
+                var keep = _wanted.TryGetValue(node, out var distance) && distance <= reach;
+                var grass = keep && distance <= grassReach;
+                if (entry.Building is { } building && (!keep || building.Grass != grass))
                 {
-                    Monitor.Wait(_lock);
+                    building.Cancelled = true;
+                    owner._pending.Remove(building);
+                    if (building.Item is { } item)
+                    {
+                        owner._cancels.Add(item);
+                    }
+
+                    entry.Building = null;
                 }
 
-                if (_stopping)
+                if (!keep)
                 {
-                    return;
+                    if (entry.Cpu || entry.Grass)
+                    {
+                        owner._drops.Add(new Drop(node, entry.Cpu, entry.Grass));
+                    }
+
+                    _removed.Add(node);
+                }
+                else if (entry.Grass && !grass)
+                {
+                    owner._drops.Add(new Drop(node, Cpu: false, Grass: true));
+                    entry.Grass = false;
+                }
+            }
+
+            foreach (var node in _removed)
+            {
+                entries.Remove(node);
+            }
+
+            foreach (var (node, distance) in _wanted)
+            {
+                if (distance > reach)
+                {
+                    continue;
                 }
 
-                into = _free.Pop();
-                into.Job = _pending[^1];
-                _pending.RemoveAt(_pending.Count - 1);
-                _building++;
+                if (!entries.TryGetValue(node, out var entry))
+                {
+                    entry = new Entry();
+                    entries.Add(node, entry);
+                }
+
+                var grass = distance <= grassReach;
+                if (entry.Building is not null || (entry.Cpu && (entry.Grass || !grass)))
+                {
+                    if (entry.Building is { } building)
+                    {
+                        building.Distance = distance;
+                    }
+
+                    continue;
+                }
+
+                var job = new Job { Node = node, Distance = distance, Cpu = !entry.Cpu, Grass = grass, Entry = entry };
+                entry.Building = job;
+                owner._pending.Add(job);
             }
 
-            into.Ground.Build(_surface, into.Node);
-            _scatter.Place(into.Ground, into.Chunk);
-            lock (_lock)
-            {
-                _building--;
-                _done.Enqueue(into);
-            }
+            // Nearest last, so the main thread takes from the end.
+            owner._pending.Sort(static (a, b) => b.Distance.CompareTo(a.Distance));
         }
     }
 

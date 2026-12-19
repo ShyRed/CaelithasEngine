@@ -10,7 +10,7 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasKingdoms.Game;
 
 // The sample's forest in the renderer (docs/research/forest-sample.md): its Assets generated, then its trees, shrubs
-// and rocks placed Node by Node around the player out to the Graphics Quality's reach, with grass on the nearer Nodes
+// and rocks placed Node by Node, both on the host's Generation pool, around the player out to the Graphics Quality's reach, with grass on the nearer Nodes
 // and the canopy's shade beneath the crowns. Owned by the main thread; once the Assets exist, a Frame allocates
 // nothing.
 internal sealed class Forest : IDisposable
@@ -28,6 +28,7 @@ internal sealed class Forest : IDisposable
     private readonly UniversePosition _centre;
     private readonly QualityLevel _quality;
     private readonly TimeProvider _time;
+    private readonly GenerationPool _pool;
     private readonly ForestAssets _assets;
     private readonly SurfaceScatter _scatter;
     private readonly Action<ForestStreamer.Drop> _drop;
@@ -38,14 +39,15 @@ internal sealed class Forest : IDisposable
     private CanopyLayer? _canopy;
     private double3 _eye;
 
-    public Forest(Renderer renderer, AssetCache cache, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, TimeProvider time)
+    public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, TimeProvider time)
     {
+        _pool = pool;
         _renderer = renderer;
         _ground = ground;
         _centre = centre;
         _quality = quality;
         _time = time;
-        _assets = new ForestAssets(renderer, cache, recipe, time);
+        _assets = new ForestAssets(renderer, cache, pool, recipe, time);
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
         _drop = Drop;
         _place = Place;
@@ -94,11 +96,6 @@ internal sealed class Forest : IDisposable
 
     public int Nodes => _layers?.Nodes ?? 0;
 
-    // The background threads the forest started: the Assets' Generation threads, then the streamer's planner and builders.
-    public int Threads => ForestAssets.Threads + (_streamer is null ? 0 : 1 + StreamerBuilders);
-
-    private static int StreamerBuilders => Math.Clamp(Environment.ProcessorCount - 4, 2, 12);
-
     // Once a Frame, before the renderer draws: takes the Assets that arrived, then the Nodes placed and dropped around
     // eye, a direction from the body's centre.
     public void Frame(double3 eye)
@@ -119,7 +116,7 @@ internal sealed class Forest : IDisposable
             _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, _assets.Clumps);
             _canopy = _renderer.AddCanopy(_centre, _assets.Canopy);
             var far = ScatterReach(_quality.Grass);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, StreamerBuilders);
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, far, _pool);
             _streamer.Start(eye);
         }
 

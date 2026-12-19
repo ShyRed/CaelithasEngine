@@ -86,6 +86,7 @@ internal sealed class MeasureStep : IScriptedStep
     private long _integrated;
     private int _framesIntegrating;
     private long _framesSeen;
+    private long _catchUpTicksAtStart;
 
     public MeasureStep(GameContext game, DawnScene scene, string value)
         : this(game, scene)
@@ -156,6 +157,7 @@ internal sealed class MeasureStep : IScriptedStep
         var now = time.GetTimestamp();
         if (_started == 0)
         {
+            _catchUpTicksAtStart = _game.Services.TryGet<Authority>(out var authority) ? authority.CatchUpTicks : 0;
             renderer.Timings.MeasureViewParts = true;
             _ownSensors?.Start(renderer.Gpu.Info.Name);
             _sensorsFrom = GpuSensors.Now;
@@ -282,14 +284,20 @@ internal sealed class MeasureStep : IScriptedStep
         }
     }
 
-    // The background threads that generate content when the measurement ends, the process's threads, and whether an
-    // Authority runs Ticks here, whose catch-up Ticks would hold Generation.
+    // The background threads that generate content: the Generation pool's, and how many run in play. The process's
+    // threads when the measurement ends, and the Authority's catch-up Ticks, which hold Generation, when one runs here.
     private void WriteThreads(Utf8JsonWriter json)
     {
         using var process = Process.GetCurrentProcess();
         json.WriteNumber("processThreads"u8, process.Threads.Count);
-        json.WriteNumber("generationThreads"u8, (_scene.Forest?.Threads ?? 0) + (_scene.Terrain?.Options.Threads ?? 0));
-        json.WriteBoolean("authority"u8, _game.Services.TryGet<Authority>(out _));
+        json.WriteNumber("generationThreads"u8, _game.Generation.BoostedThreads);
+        json.WriteNumber("generationThreadsInPlay"u8, _game.Generation.Threads);
+        var authority = _game.Services.TryGet<Authority>(out var running);
+        json.WriteBoolean("authority"u8, authority);
+        if (authority)
+        {
+            json.WriteNumber("catchUpTicks"u8, running!.CatchUpTicks - _catchUpTicksAtStart);
+        }
     }
 
     private static int IndexOf(IReadOnlyList<string> names, string name)

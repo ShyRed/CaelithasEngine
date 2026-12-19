@@ -272,8 +272,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _game.Ui.Show(Menu!);
         }
 
+        // In menus and while paused the Generation pool takes every core but the owners' (docs/design/progressive-content.md).
         if (_world is null)
         {
+            _game.Generation.Boosted = true;
             return;
         }
 
@@ -285,7 +287,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             // Escape and Start are also the kit's Back: from Settings they return here, and only on the pause Screen
             // itself does the press resume.
-            if (playing)
+            _game.Generation.Boosted = !playing;
+        if (playing)
             {
                 ui.Show(_pause);
                 playing = false;
@@ -341,7 +344,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             _forest?.Dispose();
             var centre = new UniversePosition(_body, default);
-            _forest = new Forest(renderer, _game.Assets.Cache, _walker!.Surface, centre, ForestRecipe.Sample, quality, _game.Time);
+            _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, _game.Time);
             PlacedQuality = quality;
         }
     }

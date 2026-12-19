@@ -216,7 +216,8 @@ public sealed class KingdomsTests
         var grass = new HashSet<NodeId>();
         var placed = new HashSet<NodeId>();
 
-        using (var streamer = new CaelithasKingdoms.Game.ForestStreamer(world.Ground, scatter, Reach, GrassReach, builders: 2))
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, Priority = ThreadPriority.Normal });
+        using (var streamer = new CaelithasKingdoms.Game.ForestStreamer(world.Ground, scatter, Reach, GrassReach, pool))
         {
             // Planned around the start, then the player walks 80 m east before anything is taken.
             streamer.Start(start);
