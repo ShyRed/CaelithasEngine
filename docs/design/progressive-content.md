@@ -1,6 +1,6 @@
 # Progressive content
 
-Status: the pool, throttle and idle boost built (PC1), the rest designed · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
+Status: the pool, throttle and idle boost built (PC1); Ladders, Stand-ins, arrival fades, Readiness and the sample's progressive forest built (PC2); Gameplay stages and ahead-of-time designed · Packages: `CaelithasEngine.Core` (Generation pool, Ladders, Readiness), `CaelithasEngine.Rendering` (Scatter variant slots, arrival fades, material swaps, Impostor order), `CaelithasEngine.Procedural` (the Gameplay stage of trees and rocks), `tools/CaelithasEngine.Cook` (generated Pack entries), the sample · Decision: [ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md) · Research: [progressive-generation.md](../research/progressive-generation.md)
 
 The game keeps running while generated Assets build. Content appears coarse first and nearest first, and no feature waits until a whole set is built. This holds for every kind of generated content; the forest is the first one built. This builds on what exists: `GenerationScheduler` ([procedural.md](procedural.md#execution)), the Asset Cache, `GpuStreaming`'s budgets ([gpu-upload.md](gpu-upload.md)), the Fade Band ([gpu-culling.md](gpu-culling.md#fade-band)) and the Impostor fallback ([impostors.md](impostors.md)).
 
@@ -18,7 +18,7 @@ The game keeps running while generated Assets build. Content appears coarse firs
 | Coarse first | A **Ladder** is a short list of Recipes for one Asset, coarse to fine. A material's coarse rung is the same `MaterialRecipe` at `Size` 64 | `MaterialRecipe`'s pattern is the same at every size, so the rung is an ordinary Recipe with its own key. Purity and keys don't change |
 | Keys | A rung comes from the material's Recipe, never the tree's. The tree's Recipe keeps naming its 1024² materials, and the renderer binds the rungs | A tree Recipe nests its material Recipes. Changing them would change the mesh's key and regenerate an identical mesh |
 | Order | Strict priority of (rung, projected size): every coarse rung before any fine one, then nearest and largest on screen first | The texture Tail before the streamed levels, applied to generation. A coarse 64² rung costs about 1/256 of the fine one's texels [calc] |
-| Stand-in | An instance whose variant is missing draws a ready variant of the same layer and species. With none ready, it draws nothing. A swap applies in every pass at once, shadows included | Placements are Gameplay Output and exist without meshes. Substitution is visual only. Unreal readies a component's passes together (research §2) |
+| Stand-in | An instance whose variant is missing draws a ready variant of the same layer and species. With none ready, it draws nothing. A swap applies in every pass at once: the Views fade, the shadow cascades swap halfway | Placements are Gameplay Output and exist without meshes. Substitution is visual only. Unreal readies a component's passes together (research §2) |
 | Arrival | A variant or material that arrives fades in over 0.25 s with the Fade Band's dither, starting from its arrival Frame. That is one word per mesh, not per instance | No pop, and no per-instance state. Unreal's dithered LOD fade is also 0.25 s (research §6) |
 | Impostors | Bake order by the variant's largest projected size, then its instance count. The last mesh level draws until the bake is ready, as today | Nothing made from a coarse rung or a Stand-in is cached: Unity warns of baked placeholders (research §2, [impostors.md](impostors.md#decisions)) |
 | Gameplay first | A thing's Gameplay Output is generated as its own stage, with its own key and `Version` only: Tree Skeleton and colliders, rock hull and mass. Visual stages read it | ADR 0029 lets Visual Output read Gameplay Output. A look change then never regenerates colliders, and physics can exist before the mesh |
@@ -29,21 +29,21 @@ The game keeps running while generated Assets build. Content appears coarse firs
 | Per-Frame caps | Unchanged: 1 to 2 ms of integration, 8 MiB and 2 ms of upload, one Impostor row, one new mesh a Frame | Already built. Progressive arrival spreads the same work over more Frames |
 | Ahead of time | Three layers: Packs carry generated entries for fixed Recipes, the menu warms the world's Recipes into the Asset Cache, and the rest generates on the fly behind Ladders | Steam processes Vulkan pipelines ahead, Unreal ships a DDC Pak (research §7). On-the-fly stays the base, because Recipes follow the world's Seed |
 
-## API sketch
+## API
 
 ```csharp
-// Core: a Ladder is requested as one. Rungs integrate in order; a finer rung landing withdraws the coarser ones still queued.
-var bark = materials.RequestLadder([tree.Bark with { Size = 64 }, tree.Bark], priority, out LadderRequest request);
-materials.SetPriority(request, projectedSize);          // one priority, rung bands added by the scheduler
+// Core: a Ladder is requested as one. Coarse rungs run 50 above the lane's band; a rung that integrates withdraws the coarser ones.
+materials.RequestLadder([bark with { Size = 64 }, bark], priority, out LadderRequest ladder);
+materials.SetPriority(ladder, projectedSize);
 
-// Rendering: layers start with empty variant slots; instances of an empty slot draw a sibling of their species.
-var layers = renderer.AddScatter(scatter, centre, variantCount: 18, species: speciesOfVariant);
-layers.SetVariant(index, mesh);                         // fades in over 0.25 s from this Frame
-layers.Wanted(sizes);                                   // per variant, the largest projected size this Frame: its priority
+// Rendering: layers start with empty variants; instances of an empty one draw a sibling of their species, or nothing.
+var layers = renderer.AddScatter(scatter, centre, [new ScatterVariant(Species: 0, VertexKind.Foliage), ...]);
+layers.SetVariant(index, mesh);                         // fades in over 0.25 s where a Stand-in or nothing drew
+layers.Wanted(eye, sizes);                              // per variant, its largest projected size: its priority
 
-material.SetTextures(fineMaps);                         // swaps from the coarse rung's maps, through the hot-reload path
+var coarse = new Material { BaseColorTexture = coarseAlbedo, Coarse = true };   // no Impostor bakes from it
+mesh.SetMaterials([fineBark, fineLeaves]);              // once the fine textures' tails are resident
 
-// Readiness (Core), for code and tests; the Frame never waits on it. Any content kind reports one.
 Readiness r = forest.Readiness;                         // None < Placed < Visible < Settled
 ```
 
@@ -61,11 +61,12 @@ The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progress
 
 ## What the sample changes
 
-- `ForestAssets` asks per variant, not for a set. `Forest.Frame` creates the layers at once, places Nodes as they arrive, and fills variant slots as meshes are made, one a Frame as now.
-- Materials are requested as Ladders. Trees first draw with 64² bark and twig maps, then swap to 1024².
+- `Forest` makes its CPU layers and canopy at once. `ForestAssets` asks per variant and fills variant slots as meshes are made, one a Frame, each once its own output and a rung of each of its materials exist.
+- Materials are Ladders: trees first draw with 64² bark and twig maps, then swap to 1024² once the fine textures' tails, the same 64², are resident, and sharpen as their levels stream. That is the streamed Tail, so the swap needs no fade.
+- Order: Clumps first, as the streamer places grass with each Node and starts once they exist; then every coarse rung; then meshes; then fine maps; each by the layers' projected sizes.
 - The canopy's shape comes from the tree Recipes' crown radius and height, so it no longer waits for meshes.
-- The forest streamer's builders, `ForestAssets`' threads and the terrain's threads become one pool.
-- The main menu warms the forest's Recipes into the Asset Cache while it shows.
+- The forest streamer's builders, `ForestAssets`' threads and the terrain's threads are one pool (PC1).
+- The main menu warming the forest's Recipes into the Asset Cache is PC4's.
 
 ## Tests and Scripted Runs
 
