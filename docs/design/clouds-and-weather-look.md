@@ -1,18 +1,18 @@
 # Clouds and the look of weather
 
-Status: designed, not built; clouds are the Nature foundation's N10 (Recipe coverage first), reading the Weather Map and the rest of the weather look arrive in the Weather look phase ([roadmap.md](roadmap.md)) · Package: `CaelithasEngine.Rendering` (passes), `CaelithasEngine.Universe` (`AtmosphereDesc` layers)
+Status: the volumetric low layer is built (N10a), from a Recipe; cloud shadows and the flat layer are N10b; reading the Weather Map and the rest of the weather look arrive in the Weather look phase ([roadmap.md](roadmap.md)) · Packages: `CaelithasEngine.Rendering` (`AtmospherePass`, `clouds.slang`), `CaelithasEngine.Procedural` (`CloudRecipe`)
 
-What the clouds and the wet and snowy surfaces look like, and what they may cost. The weather itself (wind, precipitation, storms) is Gameplay Output and lives in [climate-and-weather.md](climate-and-weather.md); everything here is Visual Output built from it ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Split out of [atmosphere-and-sky.md](atmosphere-and-sky.md), which was at its size limit. Research: [weather-rendering.md](../research/weather-rendering.md).
+What the clouds and the wet and snowy surfaces look like, and what they may cost. The weather itself (wind, precipitation, storms) is Gameplay Output and lives in [climate-and-weather.md](climate-and-weather.md); everything here is Visual Output built from it ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Split out of [atmosphere-and-sky.md](atmosphere-and-sky.md), which was at its size limit. Research: [weather-rendering.md](../research/weather-rendering.md), [nature-cumulus.md](../research/nature-cumulus.md).
 
 ## Decisions at a glance
 
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Layers | One volumetric low layer and one 2D high layer on an Earth-like body; each body lists its own layers | Horizon's split holds at planet scale; Venus and Mars need other decks |
-| Layer list | `AtmosphereDesc` holds base, top, optical thickness, colour and particle kind per layer, derived by default, overrides win ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) | Altitudes follow the Atmosphere, not fixed metres |
+| Layer list | Later: `AtmosphereDesc` holds base, top, optical thickness, colour and particle kind per layer, derived by default, overrides win ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)), with the weather core and a Version bump then. Until then `CloudRecipe` holds the one low layer, in Earth's metres | Altitudes follow the Atmosphere, not fixed metres; the desc is Gameplay Output and stays unchanged until weather needs it |
 | Orbit | The same shell march at a coarser step; a textured shell on Low | An unrelated 2D look pops on approach |
 | Input | The **Weather Map**: 6 × 512² RGBA16F (coverage, precipitation, cloud type), built on the GPU from the Gameplay fields | One input for clouds, rain, fog and wind |
-| Coverage today | From a Recipe, until weather exists; N10 reads the Weather Map from then on | N10 lands before the weather core |
+| Coverage today | `AtmosphereInstance.Clouds`, a `CloudRecipe` (coverage, type, base, top, extinction, Seed), until weather exists; ADR 0030's `Weather.At` and the Weather Map replace its coverage and type, and its wind replaces `Renderer.Wind` | N10a lands before the weather core |
 | History | Clouds keep their own history, not TAA's | TAA reprojects cloud pixels by the camera's turn alone, so wind-moved clouds ghost |
 | Wet and snowy surfaces | WetLevel and SnowLevel per pixel, extra inputs to the existing shading step | No new materials; levels carry history |
 | Budget | Inside each preset's existing share (below) | Weather adds no frame time of its own |
@@ -20,14 +20,17 @@ What the clouds and the wet and snowy surfaces look like, and what they may cost
 ## Clouds
 
 - **Shells:** each layer is a spherical shell between its base and top altitudes. Low layers are marched; high layers are textures scrolled by the wind map. Earth-like: low from the surface to about 2 km, a high layer from about 6 km. Layer lists for other bodies come with their presets, each with its Reference Set.
+- **The low layer (N10a, built):** the `clouds` pass after `atmosphere` marches it into a buffer a quarter of the Scene Target's width and height, one pixel of each 4 × 4 block a Frame in Bayer order, with coarse steps through clear air and 50 m steps inside cloud (Schneider 2015). Density: the weather texture's coverage, tapered by the type's height profile, carves the Perlin-Worley shape volume; the detail volume erodes its edges. Light: the sun or the moon, whichever casts the shadows, through five cone samples and one far one (Beer), a two-lobe Henyey-Greenstein phase and four multiple-scattering octaves (Hillaire 2016); the View's sky light, sky above and ground below. Mechanics: `AtmospherePass.Clouds.cs`.
+- **Noise volumes:** a 128³ shape over 4.8 km, a 32³ detail over 0.6 km and a 256² weather texture over 38.4 km, baked on the GPU from the GPU noise when the first View's Seed changes: Visual Output, so a change bumps `AtmospherePass.CloudsLookRevision`. One rung, no Ladder; the Stand-in is a clear sky; no Gameplay stage; clouds join no Readiness step, so they never hold back the forest's ([ADR 0031](../adr/0031-nothing-waits-for-a-whole-set.md)). The noise is anchored per body in its first View's camera frame, so clouds stay put as the camera walks.
+- **Composite:** the sky composite upsamples the buffer behind every surface and over far surfaces the clouds stand in front of, inside the Aerial Perspective at the clouds' transmittance-weighted distance. The sun disc, moon, stars and glow dim by the clouds' transmittance, and so does the glare.
 - **From orbit:** the same density function at a larger step, so the ground-to-space change does not pop. The limb march stays M9's. Venus-like and gas-giant bodies show only the shell.
 - **Weather Map:** rebuilt on the GPU every few seconds from the Weather function and Climate fields, six faces of 512². It is Visual Output: no hash pins it and nothing flows back to the simulation.
-- **History:** the cloud buffer is reprojected by its own pass (one pixel in 16 a Frame at quarter resolution), advecting by the wind map. The TAA's reactive path is not used for it ([temporal-aa.md](temporal-aa.md)).
-- **Shadows:** a Beer shadow map of the same shell dims the sun on terrain and meshes and in the sky ambient ([sky-ambient.md](sky-ambient.md)). On Low the flat layer is the mask.
+- **History:** the clouds' own, never TAA's: the traced pixel is written whole and the rest reprojected from the last Frame's buffer by the camera's move and turn and the wind's advance at the clouds' distance, Catmull-Rom clamped to its footprint and rescaled by the exposure's change. It restarts, tracing every pixel, on a cut, a missed Frame, or a change of area, size, body, description or Recipe. TAA then sees clouds that move less than a pixel a Frame ([temporal-aa.md](temporal-aa.md)).
+- **Shadows (N10b):** a Beer shadow map of the same shell dims the sun on terrain and meshes and in the sky ambient ([sky-ambient.md](sky-ambient.md)). On Low the flat layer is the mask. Until then terrain is not dimmed under a cloud and the sky light ignores the clouds.
 
 ## Budgets
 
-Caps inside the shares of [visual-foundation-budget.md](../research/visual-foundation-budget.md), to be measured:
+Caps inside the shares of [visual-foundation-budget.md](../research/visual-foundation-budget.md); N10a's measured cost is in [nature-results-world.md](../plans/nature-results-world.md). `RenderingSettings.Clouds` (`CloudQuality`) turns the layer off; the sample keeps it at High and Ultra:
 
 | Preset and machine | Clouds | Other weather | Form |
 | --- | --- | --- | --- |
@@ -43,9 +46,10 @@ Ultra may add a half-resolution trace, a second volumetric layer and lens drops.
 
 ## Tests
 
-A Gpu test of cloud coverage against the Recipe and, later, against the Weather Map; allocation-free passes; a camera pan with a wind-moved cloud shows no ghost, judged at the Camera Stops on a real GPU; budgets are logged and held in Bench, never asserted in tests.
+A Gpu test of cloud coverage against the Recipe (`AtmosphereTests`: seen from below, within 0.1) and, later, against the Weather Map; goldens trace every cloud pixel each Frame (`CloudsEveryPixel`); allocation-free passes; a camera pan with a wind-moved cloud shows no ghost, judged at the Camera Stops on a real GPU; budgets are logged and held in Bench, never asserted in tests.
 
 ## Open questions
 
-- Whether the Weather Map's 512² faces are enough for storm edges at orbit, measured in N10.
+- Whether the Weather Map's 512² faces are enough for storm edges at orbit.
+- Several bodies with clouds share one set of noise volumes, the first View's Seed: enough until a body needs its own look.
 - Whether Medium needs its own preset or shares Low's flat layers.

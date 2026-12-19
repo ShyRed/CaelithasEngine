@@ -183,6 +183,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var centre = new UniversePosition(_body, default);
         _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
+        // A summer morning's fair-weather cumulus (docs/research/nature-cumulus.md, "Reference Set").
+        _atmosphere.Clouds = recipe.Clouds;
         // The default 8 px error, or less in short windows: selection stops refining above the eye once the projection
         // scale falls below about 50 per pixel of error (docs/design/terrain-rendering.md, "Level of detail and pool
         // size"), so keep it at 60 or more.
