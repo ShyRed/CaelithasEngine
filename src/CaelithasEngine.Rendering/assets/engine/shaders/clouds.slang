@@ -5,7 +5,7 @@
 //   history restarts, every pixel straight into the cloud buffer.
 // - reprojectMain fills the cloud buffer: the block's traced pixel as it is, every other pixel from last Frame's buffer,
 //   reprojected by the camera's move and turn and the wind's advance at the clouds' distance; where that lands outside
-//   last Frame's View, the block's traced pixel. The traced pixel is never blended, so any error heals in 16 Frames.
+//   last Frame's View, the pixel is traced itself. The traced pixel is never blended, so any error heals in 16 Frames.
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
 // Units: metres; luminance pre-exposed, as the sky's.
 
@@ -457,8 +457,12 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
 
     if (any(uv < 0.0) || any(uv > 1.0))
     {
-        cloudsOut[q] = fresh;
-        cloudsDistanceOut[q] = freshDistance;
+        // Sky the last Frame did not see, as a pan or a turn uncovers it at the screen's edge: traced here, since the
+        // block's one traced pixel stands out as streaks and blocks there. A slow pan uncovers a strip a pixel or two
+        // wide a Frame.
+        float traced;
+        cloudsOut[q] = trace(c, direction, gradientNoiseAt(float2(q), c.medium.y), traced);
+        cloudsDistanceOut[q] = traced;
         return;
     }
 
