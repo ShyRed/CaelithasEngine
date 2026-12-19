@@ -20,15 +20,15 @@
 [[vk::binding(2, 0)]] [format("r32f")] RWTexture2D<float> result;          // 1 lit, 0 in full contact shadow
 
 // ContactShadows' numbers: see there.
-static const float ReachPixels = 48.0;
+static const float ReachPixels = 96.0;
 static const float Shortest = 0.25;
-static const float Longest = 1.5;
-static const float ThicknessBase = 0.04;
-static const float ThicknessPerMetre = 0.01;
+static const float Longest = 2.5;
+static const float ThicknessBase = 0.3;
+static const float ThicknessPerMetre = 0.02;
 static const float ThicknessSteps = 1.5;
 static const float NormalOffset = 1.5;
 static const float Bias = 0.001;
-static const float FarHit = 0.5;
+static const float FarHit = 0.8;
 static const float FadeStart = 35.0;
 static const float FadeEnd = 50.0;
 

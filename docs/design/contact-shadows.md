@@ -14,10 +14,12 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
 - **What it darkens:** the casting light's visibility only, after the shadow maps, through the Shading Preset's `shadow` hook (Anime steps it) and the twilight strength.
   - A surface facing away from the light reads 1, so a backlit blade's transmission keeps its glow.
   - The second light and the ambient are untouched: GTAO darkens the sky's light.
-- **Reach and thickness:** the ray reaches 48 pixels on screen, held to 0.25–1.5 m, in 12 steps at Medium and High and 8 below.
-  - A sample hides the ray where the ray lies behind it by more than 0.1% of its distance and by less than a thickness. The thickness is 4 cm plus 1% of the distance, and at least 1.5 of the ray's depth steps. A blade then shades a short reach behind it, not a wall.
+- **Reach and thickness:** the ray reaches 96 pixels on screen, held to 0.25–2.5 m, in 12 steps at Medium and High and 8 below.
+  - A sample hides the ray where the ray lies behind it by more than 0.1% of its distance and by less than a thickness. The thickness is 30 cm plus 2% of the distance, and at least 1.5 of the ray's depth steps.
+  - Why 30 cm: in dense grass the blades that shade a patch of ground hide behind nearer blades in the depth, so a ray passes behind those near blades. A thin surface (the first cut's 4 cm) let it pass them, and the maintainer found the result too subtle. At 30 cm a near blade stands in for the hidden ones. A metre darkened the meadow a little more, at the risk of near things shading far ground; 30 cm showed no halos at trunks over far ground.
+  - Reach, not thickness, was tried first: twice and three times the reach changed nothing at the Meadow stop.
   - The ray starts 1.5 pixel footprints off its surface along the normal, so open ground never meets itself.
-  - Later hits fade to half, and the whole fades out from 35 to 50 m, where a crease is a few pixels and the grass thins.
+  - Later hits fade to 0.8, and the whole fades out from 35 to 50 m, where a crease is a few pixels and the grass thins.
 - **Swaying foliage** needs no special case: caster and receiver come from the same Frame's depth.
 - **Settings:** on wherever the sun casts (`RenderingSettings.Shadows` above Off), with `RenderingSettings.ContactShadows` to switch it off. A software renderer draws them at Minimal's 8 steps. A View skips the pass while its casting light shows no shadow (the twilight cross-fade at 0).
 - **Timing:** with contact shadows on, the barrier back to drawing counts in their View part; with them off, in GTAO's.

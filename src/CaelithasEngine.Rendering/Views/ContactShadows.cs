@@ -11,15 +11,16 @@ internal sealed partial class ContactShadows
     // How far each pixel looks towards the light: this many pixels across the screen, so the steps stay a few pixels
     // apart at any distance, held to Shortest and Longest metres. A rock's crease and a tuft's shade, not the cascades'
     // cast shadows; grass, which casts none, gets its shade on the ground from here.
-    public const float ReachPixels = 48f;
+    public const float ReachPixels = 96f;
     public const float Shortest = 0.25f;
-    public const float Longest = 1.5f;
+    public const float Longest = 2.5f;
 
     // The depth a pixel's surface is taken to fill behind itself, in metres at distance d: Base + PerMetre × d, and at
-    // least Steps of the ray's own depth change a step, so a ray cannot step over a thin caster. A blade a pixel wide
-    // then shades a short reach behind it in depth, not a wall.
-    public const float ThicknessBase = 0.04f;
-    public const float ThicknessPerMetre = 0.01f;
+    // least Steps of the ray's own depth change a step, so a ray cannot step over a thin caster. In dense grass the blades
+    // that shade a patch of ground hide behind nearer ones in the depth, so a nearer blade stands in for them as 30 cm
+    // solid: thinner, and a low sun's shade under the grass is lost; much thicker, and near things shade far ground.
+    public const float ThicknessBase = 0.3f;
+    public const float ThicknessPerMetre = 0.02f;
     public const float ThicknessSteps = 1.5f;
 
     // How far the ray starts off its own surface along the normal, in the pixel's footprints there, so open ground never
@@ -28,7 +29,7 @@ internal sealed partial class ContactShadows
     public const float Bias = 0.001f;
 
     // The share a hit at the ray's far end leaves of a hit at its start: later hits fade, so the shade has no hard end.
-    public const float FarHit = 0.5f;
+    public const float FarHit = 0.8f;
 
     // Contact shadows fade out between these distances, in metres: a crease or a tuft's shade is a few pixels there,
     // and the grass thins out.
