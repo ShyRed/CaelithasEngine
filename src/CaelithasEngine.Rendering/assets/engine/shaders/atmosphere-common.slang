@@ -131,8 +131,8 @@ struct CloudView
 // objects and the trace read this Frame's cloud buffer through 0 and 1; clouds.slang declares the rest.
 [[vk::binding(0, 1)]] Sampler2D<float4> cloudsTable;    // rgb: the clouds' pre-exposed luminance; a: the sky's transmittance through them
 [[vk::binding(1, 1)]] Sampler2D<float> cloudsDistance;  // the transmittance-weighted distance to the clouds, metres
-[[vk::binding(17, 1)]] Sampler2D<float2> flatTable;     // the flat layer's field over one weather tile: x the weather's coverage,
-                                                        // y the shape volume at one height; mipped, trilinear, repeat
+[[vk::binding(17, 1)]] Sampler2D<float4> flatTable;     // the flat layer's field over one weather tile: x the weather's coverage,
+                                                        // yzw the shape volume at one height in three octaves; mipped, trilinear, repeat
 
 // Where the Scene Target's pixel falls in the cloud buffer, in buffer pixels: buffer pixel q covers Scene Target pixels
 // 3q to 3q + 2, its centre at 3q + 1.5. Clamped into the View's area, lo to hi (texel centres), so no tap reads the
@@ -429,16 +429,22 @@ static const float FlatTexels = 1024.0;     // the field's side over one weather
 static const float FlatSliceAltitude = 1500.0; // where the bake reads the shape volume
 static const float FlatWidening = 0.6;
 static const float FlatOvercast = 8.0;
-static const float FlatG = 0.85;           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
+static const float FlatG = 0.85;
+static const float FlatSkin = 0.5;         // the density's power at the outline: a crisp skin, the thin rims kept wispy by the opacity's ramp           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
 
-// A flat cloud's density from the field (weather coverage, shape), as densityAt grades a cloud at its middle height.
-float flatDensity(float4 layer, float2 field)
+// A flat cloud from the field: x its opacity's density, crisp at the skin and wispy where thin, as densityAt grades a
+// cloud at its middle height with the shape's three octaves as lobes; y the share of the cloud's thickness the column
+// holds there, deeper in its cores, so the light follows the shape.
+float2 flatDensity(float4 layer, float4 field)
 {
     float coverage = layer.z + (FlatWidening * layer.z * (1.0 - layer.z));
     float overcast = pow(layer.z, FlatOvercast);
     float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, field.x), 1.0, overcast) * smoothstep(0.0, 0.05, layer.z);
     float cap = lerp(ProfileCap, 1.0, overcast);
-    return saturate(remap(field.y, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local * Core);
+    float shape = dot(field.yzw, float3(0.55, 0.3, 0.15));
+    float raw = remap(shape, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local;
+    float density = saturate(raw * Core);
+    return float2(pow(density, FlatSkin), density);
 }
 
 // How thick a flat cloud is, metres, by the layer's type.
@@ -448,7 +454,7 @@ float flatThickness(CloudView c)
 }
 
 // The field at a point of the noise plane, at a footprint of `footprint` metres.
-float2 flatFieldAt(float2 n, float footprint)
+float4 flatFieldAt(float2 n, float footprint)
 {
     float lod = log2(max(footprint * FlatTexels / WeatherTile, 1.0));
     return flatTable.SampleLevel(n / WeatherTile, lod);
@@ -468,12 +474,13 @@ float4 flatClouds(CloudView c, float3 direction, float footprint, out float dist
     float3 p = direction * max(t, 0.0);
     float2 n = float2(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w);
     float slant = max(abs(direction.z), 0.05);
-    // A mip coarser than the footprint softens the outlines, which a cumulus's wisps blur.
-    float d = flatDensity(c.layer, flatFieldAt(n, 2.0 * max(t, 1.0) * footprint / slant)) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
+    float2 cloud = flatDensity(c.layer, flatFieldAt(n, max(t, 1.0) * footprint / slant));
+    float fade = saturate((FadeEnd - t) / (FadeEnd - FadeStart));
+    float d = cloud.x * fade;
     float thick = flatThickness(c);
-    float column = d * c.medium.x * thick;
+    float column = cloud.y * fade * c.medium.x * thick;
     float depth = column / slant;
-    float through = hit ? lerp(1.0, exp(-depth), smoothstep(0.0, 0.35, d)) : 1.0;
+    float through = hit ? lerp(1.0, exp(-depth), smoothstep(0.0, 0.5, d)) : 1.0;
 
     // Light: what the slab lets through of the light that casts the shadows, diffusely as two-stream theory has it for
     // a forward-scattering cloud, so thick middles darken and thin edges stay bright; a forward lobe the single

@@ -51,7 +51,7 @@ struct ShadowJob
 [[vk::binding(16, 1)]] StructuredBuffer<ShadowJob> shadowJobs;
 
 // The flat layer's field (atmosphere-common.slang's flatTable), mip 0, which flatMain bakes.
-[[vk::binding(18, 1)]] [format("rg8")] RWTexture2D<float2> flatOut;
+[[vk::binding(18, 1)]] [format("rgba8")] RWTexture2D<float4> flatOut;
 
 static const float DetailTile = 400.0;      // of the 32³ detail volume
 static const uint MostSteps = 64;           // at the horizon
@@ -658,7 +658,9 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
         float t = (float(i) + jitter) * dt;
         float3 n = float3(start + (light.xy * t), job.layer.x + (light.z * t));
         float y;
-        float d = i < steps ? saturate(densityAt(job.layer, n, y) * Core) : 0.0;
+        // A thin dense skin, the visible clouds' Shaper twice over and without their erosion, so a rim's optical depth
+        // rises as fast as the outline that casts it: the shadow's edge measures under 50 m on the ground (N10b).
+        float d = i < steps ? pow(saturate(densityAt(job.layer, n, y) * Core), Shaper * Shaper) : 0.0;
         depth += d * job.medium.x * dt;
         bool solid = d > 0.0;
         front = solid ? t : front;
@@ -672,7 +674,10 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
         // The flat layer: one crossing of its shell, its slab's optical depth along the light, nothing to march.
         float rise = (job.medium.z - job.layer.x) / light.z;
         float slab = job.medium.w / light.z;
-        float flatDepth = flatDensity(job.layer, flatFieldAt(start + (light.xy * rise), job.light.w)) * job.medium.x * slab;
+        // The transmittance the composite shows for the same cloud: its slab, faded in with the density at the rim.
+        float2 cloud = flatDensity(job.layer, flatFieldAt(start + (light.xy * rise), job.light.w));
+        float shown = lerp(1.0, exp(-cloud.y * job.medium.x * slab), smoothstep(0.0, 0.5, cloud.x));
+        float flatDepth = -log(max(shown, 1e-4));
         fresh = float4(rise + (0.5 * slab), flatDepth / max(slab, 1.0), flatDepth, 1.0);
     }
     float weight = 1.0 / min(k + 1.0, ShadowVisits);
@@ -760,7 +765,8 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
 }
 
 // The flat layer's field, when the Seed's noise volumes are baked: per texel of one weather tile, the weather's
-// coverage and the shape volume at one height, which flatDensity grades by the Recipe at draw time; the mips follow by
+// coverage and the shape volume at one height in three octaves (its own scale, twice and four times as fine, each a
+// whole number of tiles across the weather's), which flatDensity grades by the Recipe at draw time; the mips follow by
 // blits (AtmospherePass.BakeFlatField).
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -768,6 +774,9 @@ void flatMain(uint3 id : SV_DispatchThreadID)
 {
     float2 n = (float2(id.xy) + 0.5) * (WeatherTile / FlatTexels);
     float coverage = weatherTable.SampleLevel(n / WeatherTile, 0).x;
-    float shape = shapeTable.SampleLevel(float3(n, FlatSliceAltitude * VerticalStretch) / ShapeTile, 0);
-    flatOut[int2(id.xy)] = float2(coverage, shape);
+    float3 at = float3(n, FlatSliceAltitude * VerticalStretch) / ShapeTile;
+    float shape = shapeTable.SampleLevel(at, 0);
+    float finer = shapeTable.SampleLevel((at * 2.0) + 0.37, 0);
+    float finest = shapeTable.SampleLevel((at * 4.0) + 0.71, 0);
+    flatOut[int2(id.xy)] = float4(coverage, shape, finer, finest);
 }

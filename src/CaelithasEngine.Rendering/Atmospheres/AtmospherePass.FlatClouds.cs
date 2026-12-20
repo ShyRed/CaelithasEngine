@@ -18,11 +18,11 @@ internal sealed unsafe partial class AtmospherePass
 
     private void CreateFlatField()
     {
-        RequireFormat(_gpu, VkFormat.R8G8UNorm, VkFormatFeatureFlags.BlitSrcBit | VkFormatFeatureFlags.BlitDstBit, "its flat cloud field's mips");
+        RequireFormat(_gpu, VkFormat.R8G8B8A8UNorm, VkFormatFeatureFlags.BlitSrcBit | VkFormatFeatureFlags.BlitDstBit, "its flat cloud field's mips");
         var info = new VkImageCreateInfo
         {
             ImageType = VkImageType._2D,
-            Format = VkFormat.R8G8UNorm,
+            Format = VkFormat.R8G8B8A8UNorm,
             Extent = new VkExtent3D(FlatSide, FlatSide, 1),
             MipLevels = FlatMips,
             ArrayLayers = 1,
@@ -39,14 +39,14 @@ internal sealed unsafe partial class AtmospherePass
         _flatSampled = _device.CreateImageView(
             new VkImageViewCreateInfo
             {
-                Image = image, ViewType = VkImageViewType._2D, Format = VkFormat.R8G8UNorm,
+                Image = image, ViewType = VkImageViewType._2D, Format = VkFormat.R8G8B8A8UNorm,
                 SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = FlatMips, LayerCount = 1 },
             },
             null);
         _flatStorage = _device.CreateImageView(
             new VkImageViewCreateInfo
             {
-                Image = image, ViewType = VkImageViewType._2D, Format = VkFormat.R8G8UNorm,
+                Image = image, ViewType = VkImageViewType._2D, Format = VkFormat.R8G8B8A8UNorm,
                 SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
             },
             null);

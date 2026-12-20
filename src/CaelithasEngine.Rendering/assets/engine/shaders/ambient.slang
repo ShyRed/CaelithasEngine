@@ -29,12 +29,14 @@
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
 static const float OcclusionTolerance = 0.06;
 
-// The clouds' shadow map's texel at a point of the map image, bilinear between the four around it, wrapping at its side.
+// The clouds' shadow map's texel at a point of the map image, between the four around it by smoothstep weights, wrapping
+// at its side: plain bilinear spreads an edge over a whole 20 m texel, these over about 0.7 of one, still continuous.
 float4 cloudShadowTexel(float2 at, int side)
 {
     at -= 0.5;
     int2 i = int2(floor(at));
     float2 f = at - float2(i);
+    f = f * f * (3.0 - (2.0 * f));
     int2 a = ((i % side) + side) % side;
     int2 b = (a + 1) % side;
     float4 low = lerp(cloudShadowMap.Load(int3(a.x, a.y, 0)), cloudShadowMap.Load(int3(b.x, a.y, 0)), f.x);
