@@ -163,13 +163,23 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
 
 // A base density eroded by the detail volume: wispy at the base, billowed higher up (Schneider 2015), then dense cores,
 // so a cloud's edge is a thin skin as a cumulus's is, not a haze.
+// Prototype constants for N10c's judging sheet (docs/research/nature-cumulus-cauliflower.md); fixed at the freeze.
+static const float Shaper = 0.5;      // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
+static const float FoldShare = 0.5;   // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
+
 float erodedDensity(float d, float3 n, float y)
 {
     float detail = detailTable.SampleLevel(n / DetailTile, 0);
-    float erosion = lerp(detail, 1.0 - detail, saturate(y * 8.0));
+    // Billowy above the base: the inverted detail, part folded so each cell's border becomes a crease. Folded only in
+    // part, since the finest octave's 50 m cells match FineStep and a full fold there shimmers.
+    float folded = abs((abs((2.0 * detail) - 1.0) * 2.0) - 1.0);
+    float billowy = lerp(1.0 - detail, folded * folded, FoldShare);
+    float erosion = lerp(detail, billowy, saturate(y * 8.0));
     // Deeper towards the top, where the cauliflower's lobes stand out against the sky.
     float depth = lerp(Erosion * 0.7, Erosion * 1.4, saturate(y));
-    return saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
+    float density = saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
+    // A thin, dense skin above the wisp band, so outlines read crisp; the wisps at the base keep their ramp.
+    return pow(density, lerp(1.0, Shaper, saturate((y - 0.1) * 10.0)));
 }
 
 // The density without erosion, for the light's cone samples.
