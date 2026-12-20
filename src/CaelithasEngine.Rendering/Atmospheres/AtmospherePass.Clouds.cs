@@ -53,7 +53,7 @@ internal sealed unsafe partial class AtmospherePass
     // in metres.
     private const double JumpMetres = 200;
 
-    // The weather texture's tile, the noise origin's wrap (clouds.slang's WeatherTile).
+    // The weather noise's tile, the noise origin's wrap (clouds.slang's WeatherTile).
     private const double WeatherTile = 38_400;
 
     // The wind at the clouds' base against Renderer.Wind's, near the ground.
@@ -554,6 +554,8 @@ internal sealed unsafe partial class AtmospherePass
             var east = axis - (up * Dot(axis, up));
             east *= 1 / Length(east);
             anchor = new CloudAnchor(camera.Frame, camera.Origin, east, Cross(up, east));
+            // A new anchor moves the body's clouds: their history restarts.
+            _anchored[body] = _cloudFrame;
         }
 
         if (anchor.Frame == camera.Frame)
@@ -570,7 +572,6 @@ internal sealed unsafe partial class AtmospherePass
         }
 
         anchor = default;
-        _anchored[body] = _cloudFrame;
         return AnchorOf(body, camera, up);
     }
 

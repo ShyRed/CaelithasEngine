@@ -84,7 +84,7 @@ struct CloudView
     float4 last1;
     float4 last2;
     float4 lastProjection;  // x = f / aspect, y = f of the last Frame; z: 1 while the history holds this View; w: 1 to trace every pixel
-    float4 move;            // xyz: the camera's move since the last Frame less the wind's advance, local axes; w: buffer scale (1/4)
+    float4 move;            // xyz: the camera's move since the last Frame less the wind's advance, local axes; w: buffer scale (1/3)
     float4 noiseX;          // xyz: the noise's first horizontal axis in local axes; w: the camera along it, wrapped, metres
     float4 noiseY;          // xyz: the second; w: the camera along it
     float4 layer;           // x: base altitude; y: top altitude, metres; z: coverage; w: type
@@ -143,7 +143,7 @@ float4 cloudsAt(float2 pixel, out float distance)
     uint width;
     uint height;
     cloudsTable.GetDimensions(width, height);
-    // Buffer pixel q covers Scene Target pixels 4q to 4q + 3; its centre is at 4q + 2. Clamped into the View's area.
+    // Buffer pixel q covers Scene Target pixels 3q to 3q + 2; its centre is at 3q + 1.5. Clamped into the View's area.
     float2 at = clamp((pixel * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
     float2 uv = at / float2(width, height);
     distance = cloudsDistance.SampleLevel(uv, 0);

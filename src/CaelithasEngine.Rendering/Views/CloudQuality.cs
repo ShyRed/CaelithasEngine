@@ -9,6 +9,6 @@ public enum CloudQuality
     /// <summary>No clouds: a clear sky.</summary>
     Off,
 
-    /// <summary>The volumetric low layer, marched at a quarter of the Scene Target's width and height, one pixel in 16 a Frame, with its own history.</summary>
+    /// <summary>The volumetric low layer, marched at a third of the Scene Target's width and height, one pixel in 16 a Frame, with its own history.</summary>
     High,
 }

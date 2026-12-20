@@ -295,10 +295,6 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
-    // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun
-    // 30 degrees down, so the moon is the one light and casts the shadows. The ground shows albedo / π times the moon's
-    // light on level ground after the air's transmittance, plus the night floor (0.002 lux), within 10%: the sky's own
-    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
     // The clouds cover the share of the sky their Recipe asks for, seen from below: a View looking straight up, its
     // history restarted at each of 16 places on a 4 x 4 grid across one weather tile (every cloud pixel traced), the
     // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little;
@@ -409,6 +405,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun
+    // 30 degrees down, so the moon is the one light and casts the shadows. The ground shows albedo / π times the moon's
+    // light on level ground after the air's transmittance, plus the night floor (0.002 lux), within 10%: the sky's own
+    // light is nil this far past dusk, and specular, from a moon well off the mirror direction, adds little.
     [Fact]
     public void A_moonlit_pixel_shows_the_moons_light_through_the_air_within_ten_percent()
     {

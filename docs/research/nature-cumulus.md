@@ -1,4 +1,4 @@
-# Nature N10a: volumetric cumulus at quarter resolution
+# Nature N10a: volumetric cumulus at reduced resolution
 
 Date: 2026-12-19. Part of the [nature foundation index](index-nature-foundation.md). Headline costs of Horizon, Frostbite, Unreal and Nubis are in [weather-rendering.md](weather-rendering.md) §1 and §8 and [visual-foundation-look.md](visual-foundation-look.md) ("Clouds"); this note adds the mechanics, the arithmetic at our resolution and what N10a builds. Photographs, measured numbers and targets: [nature-cumulus-reference.md](nature-cumulus-reference.md).
 
@@ -59,6 +59,8 @@ A and C trace as many rays; A has 16 Frames' latency, C is blurrier. B leaves to
 ### What changed in the build [A]
 
 Tuned against the Reference Set on the laptop: 50 m steps inside cloud after a coarse step back, as Schneider's, since coarse steps never sampled the sunlit skin (about 1 / extinction deep) and every cloud came out the grey of its ambient term; four multiple-scattering octaves (a = 0.25, b = 0.75, c = 0.5) where two left the inside of a cumulus black; extinction 0.02 per metre, from the optical thickness of 5 to 10 the Reference Set gives; the coverage tapered by the height profile, so clouds do not stand as walls; weather patches of about 1.6 km. Curl noise and skipping blocks behind terrain were not needed for the look or the cost.
+
+Later in the build, against section 4: the buffer is a third per axis (429 × 242 here), still one pixel in 16 a Frame, since a quarter left edges soft; the history is clamped to the Frame's traced pixels around it while the camera moves, which a pan's ghosts needed; pixels a slow turn uncovers are traced in a pass of their own; clouds also draw over far terrain, inside the Aerial Perspective. For detail: a 10 m first cone sample, a 400 m detail tile and erosion deepening with height. Nubis's in-scatter probability and an ambient occlusion term darkened the clouds without drawing lobes and were dropped; the cauliflower is its own slice ([#249](https://github.com/ShyRed/CaelithasEngine/issues/249)).
 
 ## References
 

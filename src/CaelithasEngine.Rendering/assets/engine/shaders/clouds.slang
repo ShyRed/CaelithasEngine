@@ -24,7 +24,7 @@
 
 static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
 static const float DetailTile = 400.0;      // of the 32³ detail volume
-static const float WeatherTile = 38400.0;   // of the 256² weather texture: a multiple of both, the noise origin's wrap
+static const float WeatherTile = 38400.0;   // of the 256² weather noise: a multiple of both, the noise origin's wrap
 static const float FadeStart = 30000.0;     // clouds fade out between these distances, where the march is coarse and
 static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
 static const uint MostSteps = 64;           // at the horizon
@@ -99,7 +99,7 @@ float2 shellHits(float h, float mu, float alt)
 // The stretch of the ray inside the layer: start in x, end in y; x >= y for none.
 float2 layerSpan(CloudView c, float3 direction)
 {
-    // Selects, not early returns: llvmpipe crashed on this shader with divergent returns before the march.
+    // Selects, not early returns: llvmpipe crashed on this shader with divergent returns before the march (#250).
     float h = atmosphere->radii.z;
     float mu = direction.z;
     float2 lower = shellHits(h, mu, c.layer.x);
@@ -225,6 +225,7 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 {
     float2 span = layerSpan(c, direction);
     distance = span.x < span.y ? middleDistance(c, direction, span) : 0.0;
+    // No early return on an empty span: the march runs no step there, and llvmpipe crashed on the return (#250).
 
     Atmosphere a = *atmosphere;
     AmbientLight light = ambientOut[view];
@@ -455,7 +456,7 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
         }
 
         // Marked for edgeMain, which traces it: a second march here would double this shader's size, which llvmpipe
-        // fails to compile.
+        // fails to compile (#250).
         cloudsOut[q] = float4(0.0, 0.0, 0.0, -1.0);
         cloudsDistanceOut[q] = 0.0;
         return;
