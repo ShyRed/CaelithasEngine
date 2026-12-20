@@ -90,7 +90,8 @@ struct CloudView
     float4 layer;           // x: base altitude; y: top altitude, metres; z: coverage; w: type
     float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: 1 to draw clouds
     float4 light;           // xyz: unit direction to the light that casts the shadows (the sun or the moon), local axes; w: 1 for the moon
-    float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table)
+    float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table);
+                            // w: whole 16-Frame cycles the camera has held still, -1 while it moves or the history restarts
     int4 area;              // the View's area of the cloud buffer, inside its tile: offset xy, size zw, in buffer pixels
     int4 scene;             // the View's area of the Scene Target the buffer follows: offset xy, size zw, in pixels
     int4 tile;              // xy: where the View's tile starts in the cloud images (each View has its own, down them);

@@ -53,6 +53,10 @@ internal sealed unsafe partial class AtmospherePass
     // in metres.
     private const double JumpMetres = 200;
 
+    // A typical distance to the clouds, for how far the wind carries them in buffer pixels: the layer's middle seen
+    // about 30 degrees up.
+    private const double ReferenceDistance = 3_000;
+
     // The weather noise's tile, the noise origin's wrap (clouds.slang's WeatherTile).
     private const double WeatherTile = 38_400;
 
@@ -101,6 +105,10 @@ internal sealed unsafe partial class AtmospherePass
     private readonly long[] _anchored = new long[MaxBodies];
     private readonly CloudRecord[] _cloudRecords = new CloudRecord[MaxViews];
     private readonly bool[] _cloudEvery = new bool[MaxViews];
+
+    // The Frame each View's camera last moved, or its history restarted: the traced pixels' sub-pixel rays and their
+    // blend count whole 16-Frame cycles from it (CycleOf).
+    private readonly long[] _stillSince = new long[MaxViews];
     private int _cloudViews;
 
     public static void RecordClouds(in PassContext pass) => ((AtmospherePass)pass.State!).RecordCloudsInto(pass);
@@ -531,7 +539,7 @@ internal sealed unsafe partial class AtmospherePass
                 (float)Math.Max(0, recipe.Base), (float)Math.Max(recipe.Base + 1, recipe.Top), (float)Math.Clamp(recipe.Coverage, 0, 1), (float)Math.Clamp(recipe.Type, 0, 1)),
             Medium = new float4((float)Math.Max(0, recipe.Extinction), bayer, (float)exposureRatio, draws ? 1 : 0),
             Light = Narrow(lightDirection, moonCasts ? 1 : 0),
-            LightColour = new float4(lights.CasterColor * MathF.PI, 0),
+            LightColour = new float4(lights.CasterColor * MathF.PI, CycleOf(v, every, Moving(last, camera, move), advance, camera, size.Y)),
             Area = area,
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
             Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, Moving(last, camera, move) ? 1 : 0),
@@ -540,6 +548,24 @@ internal sealed unsafe partial class AtmospherePass
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
             area, _cloudSize, body, atmosphere.Version, atmosphere.CloudsVersion, draws, atmosphere);
         return record;
+    }
+
+    // The whole 16-Frame cycles View v's camera has held still, which clouds.slang turns into each traced pixel's
+    // sub-pixel ray and its weight in the history, 1 / min(k + 1, 9): a texel then holds the box average of its 3 x 3
+    // Scene pixels after 144 Frames (#249, E2). -1 while it moves, its history restarts, or the wind carries the clouds
+    // more than half a buffer pixel a cycle at ReferenceDistance: rays through texel centres, written whole.
+    [HotPath]
+    private float CycleOf(int v, bool every, bool moving, double3 advance, in CameraView camera, int sceneHeight)
+    {
+        if (every || moving)
+        {
+            _stillSince[v] = _cloudFrame;
+            return -1;
+        }
+
+        var bufferPixel = CloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(sceneHeight, 1);
+        var drift = Length(advance) * 16 / (ReferenceDistance * bufferPixel);
+        return drift > 0.5 ? -1 : (_cloudFrame - _stillSince[v]) / 16;
     }
 
     // Body b's noise anchor in View camera's frame: set from the first View that draws it, kept while its frame holds.

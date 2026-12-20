@@ -52,6 +52,7 @@ static const float VerticalStretch = 2.0;   // E0: how much faster the shape var
 static const float Shaper = 0.4;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
 static const float AmbientByDepth = 1;       // L1: 0 for N10a's height gradient alone, 1 for ambient by thinness
 static const float SkyOcclusion = 0.6;         // L reserve: how much the base density 150 m up shades the ambient
+static const float SubTexel = 1;              // E2 prototype switch: 0 turns the sub-pixel rays and the blend off
 static const uint ErodedCone = 0;            // the light's first cone samples that see the erosion; 0 for N10a
 static const float FoldShare = 0.5;         // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
 
@@ -78,12 +79,35 @@ int2 tracedPixel(CloudView c, int2 block)
     return c.area.xy + local;
 }
 
-// The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre.
-float3 rayOf(CloudView c, int2 q)
+// The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre, or
+// offset by `offset` Scene Target pixels from it.
+float3 rayOf(CloudView c, int2 q, float2 offset = float2(0.0))
 {
     float divisor = 1.0 / c.move.w;
-    float2 uv = ((float2(q - c.tile.xy) * divisor) + (0.5 * divisor) - float2(c.scene.xy)) / float2(c.scene.zw);
+    float2 uv = ((float2(q - c.tile.xy) * divisor) + (0.5 * divisor) + offset - float2(c.scene.xy)) / float2(c.scene.zw);
     return normalize(viewToLocal(viewRay(uv)));
+}
+
+// The sub-pixel offset a traced buffer pixel's ray takes on visit k of a still camera (#249, E2): one of the centres of
+// its 3 x 3 Scene Target pixels, all nine in nine visits, in an order scrambled per 4 x 4 block so the View's edges do
+// not step together; the centre while the camera moves (k < 0).
+float2 visitOffset(int2 block, float k)
+{
+    if (k < 0.0 || SubTexel == 0.0)
+    {
+        return float2(0.0);
+    }
+
+    uint scramble = (uint(block.x) * 73856093u) ^ (uint(block.y) * 19349663u);
+    uint o = (uint(k) + (scramble % 9u)) % 9u;
+    return float2(float(o % 3u), float(o / 3u)) - 1.0;
+}
+
+// The weight visit k of a traced pixel takes in the history: 1, 1/2, ... 1/9, then 1/9, so a still texel holds the box
+// average of its nine sub-pixel rays; 1 while the camera moves.
+float visitWeight(float k)
+{
+    return k < 0.0 || SubTexel == 0.0 ? 1.0 : 1.0 / min(k + 1.0, 9.0);
 }
 
 float remap(float v, float low, float high, float toLow, float toHigh)
@@ -393,8 +417,13 @@ void traceMain(uint3 id : SV_DispatchThreadID)
         q = tracedPixel(c, int2(id.xy));
     }
 
+    // A fresh history traces through texel centres, as the goldens hold; a still camera's visits walk the sub-pixel
+    // offsets, and their march jitter moves on each visit too, so the blend averages the step noise as well.
+    float k = every ? -1.0 : c.lightColour.w;
+    float2 offset = visitOffset(int2(id.xy), k);
+    float frame = every ? 0.0 : c.medium.y + (16.0 * max(k, 0.0));
     float distance;
-    float4 result = trace(c, rayOf(c, q), gradientNoiseAt(float2(q), every ? 0.0 : c.medium.y), distance);
+    float4 result = trace(c, rayOf(c, q, offset), gradientNoiseAt(float2(q), frame), distance);
     if (every)
     {
         cloudsOut[q] = result;
@@ -454,7 +483,9 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     int2 traced = tracedPixel(c, int2(id.xy) / 4);
     float4 fresh = traceOut[traced];
     float freshDistance = traceDistanceOut[traced];
-    if (all(q == traced) || c.lastProjection.z == 0.0)
+    float weight = visitWeight(c.lightColour.w);
+    bool isTraced = all(q == traced);
+    if (c.lastProjection.z == 0.0 || (isTraced && weight >= 1.0))
     {
         cloudsOut[q] = fresh;
         cloudsDistanceOut[q] = freshDistance;
@@ -515,8 +546,10 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     // whole: there the range would follow the Bayer order and make edges flicker, and no ghost arises.
     if (c.tile.w == 0)
     {
-        cloudsOut[q] = history;
-        cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
+        // Still: the traced pixel blends into its history (E2), every other pixel keeps it.
+        float lastDistance = historyDistance.SampleLevel(at / size, 0);
+        cloudsOut[q] = isTraced ? lerp(history, fresh, weight) : history;
+        cloudsDistanceOut[q] = isTraced ? lerp(lastDistance, freshDistance, weight) : lastDistance;
         return;
     }
 
