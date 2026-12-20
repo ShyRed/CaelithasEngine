@@ -8,8 +8,8 @@ Tags: [V] read at the cited source or in our code this session, [S] a secondary 
 
 **The stills were HDR, and the sheets decode them as SDR** [V, run]:
 
-- **The stills were never SDR.** `RenderingSettings.Hdr` defaults to `HdrMode.Auto`, so on an HDR display every `--screenshot` is a 16-bit PQ PNG in Rec. 2020 (`cICP` 9/16/0/1), as `Screenshot` documents. The pinned "SDR" had no switch behind it (#254). N10a's final stills are such PNGs.
-- **The sheet tool ignores the colour space** (#255). It decodes with SkiaSharp's `SKCodec`, which ignores `cICP`, so a PQ code value lands on the sheet as an sRGB code value.
+- **The stills were never SDR.** `RenderingSettings.Hdr` defaults to `HdrMode.Auto`, so on an HDR display every `--screenshot` is a 16-bit PQ PNG in Rec. 2020 (`cICP` 9/16/0/1), as `Screenshot` documents. The pinned "SDR" had no switch behind it (#251). N10a's final stills are such PNGs.
+- **The sheet tool ignores the colour space** (#252). It decodes with SkiaSharp's `SKCodec`, which ignores `cICP`, so a PQ code value lands on the sheet as an sRGB code value.
 - **The numbers match.** Read that way, our Meadow stills give sky 79.5 → 94.5 and ground 69.8 → 84.6 (mean codes) for +1 EV. N10a's B2 sheet shows 79.5 → 93.8 and 67.9 → 81.3.
 - **What it does to a sheet** [calc]: Middle Grey at 80-nit paper white is 14.4 nits, PQ code 0.33, so it shows as sRGB code 84 instead of the 118 SDR AgX gives. That is about a stop darker. Near grey, one real stop moves 15 codes, which read as sRGB is +0.50 EV (+0.53 a stop lower). So **a full +1 EV shows as about +0.5 EV**. Measured on the sheet's mean codes and taken back through the AgX toe, that is the +0.45 EV reported. It is roughly half of SDR's contrast: the "dark and grey".
 - **The same scene in SDR** [run] (`HdrMode.Sdr`, 8-bit sRGB): the Meadow sky averages code 105.7 and the ground 87.4, against 79.5 and 69.8 on a PQ-as-sRGB sheet. +1 EV takes them to 140.9 and 120.1. The SDR still shows a blue sky and a lit meadow, unlike any N10a sheet.
@@ -92,7 +92,7 @@ No engine found excludes the sky by default. All of them offer a mask for it. Ou
 
 | Option | Cost | Effect | Risk |
 | --- | --- | --- | --- |
-| A. Fix the captures first: a real SDR switch for Scripted Runs (`Hdr = Sdr`), and the sheet tool tone-maps or refuses PQ stills | a flag in the sample or engine and a check in `sheet.cs` | sheets show the game as an SDR player sees it: about a stop brighter, with twice the contrast (#254, #255) | none; needed before any look decision |
+| A. Fix the captures first: a real SDR switch for Scripted Runs (`Hdr = Sdr`), and the sheet tool tone-maps or refuses PQ stills | a flag in the sample or engine and a check in `sheet.cs` | sheets show the game as an SDR player sees it: about a stop brighter, with twice the contrast (#251, #252) | none; needed before any look decision |
 | B. Leave the metering | none | the ground stays 1.0 to 1.2 EV under grey at Meadow | the frame stays darker than photographs, once A shows it right |
 | C. Lower or widen the band (40–90 as in HDRP, or 10–90 as in Bevy) | one default, plus golden recaptures | 10–90 gives about +0.67 EV at Meadow (the whole frame's −0.69 minus the meter's lean) | the dawn goldens shift; the band was tuned for dawn (exposure.md) |
 | D. Meter the ground: weight sky pixels down (depth at the far plane) | `exposure.slang` reads depth, two weights; tests | up to +1.19 EV at Meadow; independent of how much sky is in view | a frame of all sky needs a floor; splitscreen shares the histogram |
