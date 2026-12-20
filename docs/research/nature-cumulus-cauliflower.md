@@ -21,7 +21,7 @@ Tags: [V] read at the cited source this session, [S] secondary, [M] memory, unve
 | cumulus_billows_JanneNaukkarinen.jpg | Scattered mediocris over a lake horizon: rounded billowed tops with grey creases | https://commons.wikimedia.org/wiki/File:Cumulus_mediocris_3.JPG | Janne Naukkarinen | Public domain |
 | cumulus_billows_Accuruss.jpg | Rising cumulus in hazy light: packed lobes, soft grey creases, low contrast | https://commons.wikimedia.org/wiki/File:Russdionne-rising_cumulus-clouds-P1010142.JPG | Accuruss | Public domain |
 
-**Measured on the photographs** [calc]: relative luminance (sRGB decoded to linear, Rec. 709 weights) over the cloud and sky pixels of each frame. A photograph's exposure is unknown, so only ratios are kept.
+**Measured on the photographs** [calc]: relative luminance (sRGB decoded to linear, Rec. 709 weights) over the cloud and sky pixels of each frame.
 
 Ratios to the sunlit tops, taken as the 95th percentile of the cloud pixels. Cloud pixels are those with red above 90 of 255 and blue less than 60 above red, so the darkest shade falls out and the 10th percentile reads high. Each photograph's upper sky part only.
 
@@ -34,7 +34,7 @@ Ratios to the sunlit tops, taken as the 95th percentile of the cloud pixels. Clo
 | billows_JanneNaukkarinen | side, hazy | 0.59 | 0.39 | 0.36 |
 | sun-side_Bambizoe (N10a) | sun to the side | 0.45 | 0.29 | 0.15 |
 
-Close cauliflower lobes put creases at about 0.26 to 0.29 of the tops, and far or hazy fields at about 0.4. Front light lifts the median to about 0.7. The sky is 0.1 to 0.2 of the tops on clear days: the tops are 5 to 10 times brighter than the blue beside them. On the Gåseberg close-up the outline goes from sky to sunlit cloud within about 4 px, on a lobe about 250 px wide.
+Creases sit at 0.26 to 0.29 of the tops on close lobes and about 0.4 on far or hazy fields; clear sky at 0.1 to 0.2, so tops are 5 to 10 times the blue. On the Gåseberg close-up the outline goes from sky to sunlit cloud within about 4 px, on a lobe about 250 px wide.
 
 **Targets** added to the set's:
 
@@ -48,7 +48,7 @@ Close cauliflower lobes put creases at about 0.26 to 0.29 of the tops, and far o
 
 ## 2. Techniques, with their cost at our resolution
 
-Our numbers: the trace buffer is 429 × 242 at a 1286 × 724 render (High, 67 % of 1080p), one pixel in each 4 × 4 block traced a Frame, about 6,500 rays. A full sample inside cloud fetches the shape, the detail and the weather once and the shape and weather 7 times for the light: about 17 fetches. The `clouds` pass costs 0.35 ms p50 on the laptop RTX 3070 (115 W), +0.47 ms on−off, against the clouds' share of 0.72 ms and the 1.0 ms cap. Costs below are [calc] estimates from that, not measurements.
+Our numbers: the trace buffer is 429 × 242 at a 1286 × 724 render (High, 67 % of 1080p), one pixel in each 4 × 4 block traced a Frame, about 6,500 rays. A full sample inside cloud fetches the shape, the detail and the weather once and the shape and weather 7 times for the light: about 17 fetches. The `clouds` pass costs 0.35 ms p50 on the laptop RTX 3070 (115 W), +0.47 ms on−off, against the clouds' share of 0.72 ms and the 1.0 ms cap. Costs below are [calc] estimates.
 
 **Crisp outlines: a density shaper after erosion.** Nubis³ raises the eroded density to a power of 0.3 to 0.6 to "sharpen" it, and Nubis Evolved's envelope model to 0.27 [V]. An exponent below 1 makes density jump to near full within a thin shell at the iso-surface, where our linear remap ramps over the whole eroded band [A]. One `pow` per full sample: under 0.01 ms. It raises coverage at the edges, so the coverage widening is re-tuned against the Gpu coverage test.
 
