@@ -81,6 +81,8 @@ struct ViewConstants
                          // offset of a cut-out's threshold this Frame (TemporalAa.CutoutOffset), in [0, 1); w: the fade
                          // dither's (TemporalAa.FadeOffset), in 1/128ths, a whole number. All 0 without TAA and in a
                          // cascade, where each pixel keeps one threshold.
+    float4 contactArea;  // the View's area in pixels of the contact shadows written this Frame before its shading
+                         // (ambient.slang's contactAt): xy offset, zw size; 0 while they are off and in a cascade
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

@@ -863,6 +863,91 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // N9b's contact shadows on the GPU match their CPU mirror (ContactShadows.March, which ContactShadowsTests hold to
+    // their bars) run on the same Frame's pre-pass depth and normals: the test scene under a low sun, first over the
+    // whole target without TAA (the noise's phase 0), then in an inset View under TAA held at jitter phase 3, where the
+    // march rebuilds points less the jitter and places samples with it, over the View's own pixels. Rounding may move a
+    // ray's sample across a pixel edge, so a few pixels may differ; the cubes' feet must be shaded. The Frames allocate
+    // nothing.
+    [Fact]
+    public void Contact_shadows_match_their_CPU_mirror_on_the_pre_pass_depth_with_and_without_TAA()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " contact shadows", folder, new int2(160, 90));
+        var renderer = host.Game.Rendering;
+        var root = new ReferenceFrames().Root;
+        var sun = Normalize(new double3(-0.8, 0.28, -0.5));
+        renderer.Light = new DirectionalLight(default, sun, new float3(1, 1, 1), 0.2f);
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(root, new double3(0, 2.5, 9)) };
+        var view = renderer.AddView(camera);
+        AddTestScene(renderer, root);
+        host.Client.RunFrame();
+        var size = renderer.MainSwapchain.Extent;
+        using var depth = new TargetReadback(renderer.Gpu, size, onArm: true);
+        using var normals = new TargetReadback(renderer.Gpu, size, sizeof(uint), VkImageAspectFlags.ColorBit, onArm: true);
+        using var contact = new ContactReadback(renderer.Gpu, renderer.ViewPass!.Contact, size);
+        renderer.Graph.AddPass("depth readback", RenderPhase.Capture, TargetReadback.Record, depth)
+            .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        renderer.Graph.AddPass("normal readback", RenderPhase.Capture, TargetReadback.Record, normals)
+            .Use(renderer.GBuffer.Normals, ResourceAccess.TransferSource)
+            .KeepAlive();
+        renderer.Graph.AddPass("contact readback", RenderPhase.Capture, ContactReadback.Record, contact).KeepAlive();
+        foreach (var (area, phase) in ((ViewArea, int?)[])[(ViewArea.Full, null), (new ViewArea(0.2f, 0.25f, 0.7f, 0.7f), 3)])
+        {
+            view.Area = area;
+            renderer.Settings = renderer.Settings with { TemporalAa = phase is not null };
+            renderer.ViewPass.HeldJitter = phase;
+            Allocations.AssertNone(host.Client.RunFrame, runs: 4);
+            depth.Arm();
+            normals.Arm();
+            contact.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+
+            // The View's own pixels, as an image of its own size, as the march sees them.
+            var (offset, pixels) = area.Pixels(size);
+            var z = Crop(depth.Read<float>(), size, offset, pixels);
+            var packed = Crop(normals.Read<uint>(), size, offset, pixels);
+            var gpu = Crop(contact.Read(), size, offset, pixels);
+            var cameraView = new CameraView(camera, pixels.X / (double)pixels.Y);
+            var toLight = cameraView.Direction(FrameTransform.Identity, sun);
+            var jitter = phase is { } p ? TemporalAa.NdcJitterOf(p, pixels) : default;
+            var steps = renderer.ViewPass.ContactSteps;
+            var (differ, shaded) = (0, 0);
+            for (var y = 0; y < pixels.Y; y++)
+            {
+                for (var x = 0; x < pixels.X; x++)
+                {
+                    var i = (y * pixels.X) + x;
+                    var normal = ThinGBuffer.DecodeNormal(new uint2(packed[i] & 0xFFFF, packed[i] >> 16));
+                    var noise = ContactShadows.Noise(new int2(x, y) + offset, phase ?? 0);
+                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise);
+                    differ += Math.Abs(cpu - gpu[i]) > 0.01f ? 1 : 0;
+                    shaded += gpu[i] < 0.75f ? 1 : 0;
+                }
+            }
+
+            Assert.True(steps > 0, "Contact shadows did not draw at the default settings.");
+            Assert.True(differ <= pixels.X * pixels.Y / 100, $"{area}: {differ} of {pixels.X * pixels.Y} pixels differ from the CPU mirror.");
+            Assert.True(shaded >= 20, $"{area}: only {shaded} pixels are in contact shadow.");
+        }
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The texels of a target inside an area, row by row.
+    private static T[] Crop<T>(T[] texels, int2 size, int2 offset, int2 area)
+    {
+        var crop = new T[area.X * area.Y];
+        for (var y = 0; y < area.Y; y++)
+        {
+            Array.Copy(texels, ((offset.Y + y) * size.X) + offset.X, crop, y * area.X, area.X);
+        }
+
+        return crop;
+    }
+
     // N9a's cache: a cached cascade that a walk scrolled and a moving cube dirtied, redrawing only its strips and the
     // cube's old and new bounds, holds the same map, texel for texel through its wrap, as the same cascade drawn whole at
     // the walk's end. The walk allocates nothing. The software renderer draws two 256² cascades here.
@@ -1180,6 +1265,78 @@ public sealed unsafe class ViewTests : IDisposable
         public float[] Read()
         {
             var count = _size * _size;
+            GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(count * sizeof(float))), "vmaInvalidateAllocation");
+            return new ReadOnlySpan<float>(_mapped, count).ToArray();
+        }
+
+        public void Dispose() => _gpu.Allocator.DestroyBuffer(_buffer, _memory);
+    }
+
+    // Copies the contact shadows' image into a host-visible buffer once armed, after the Views pass's shading read it.
+    private sealed class ContactReadback : IDisposable
+    {
+        private readonly GpuDevice _gpu;
+        private readonly ContactShadows _contact;
+        private readonly int2 _size;
+        private readonly VkBuffer _buffer;
+        private readonly VmaAllocation _memory;
+        private readonly float* _mapped;
+        private bool _armed;
+
+        public ContactReadback(GpuDevice gpu, ContactShadows contact, int2 size)
+        {
+            (_gpu, _contact, _size) = (gpu, contact, size);
+            var info = new VkBufferCreateInfo { Size = (Brutal.ByteSize64)(size.X * size.Y * sizeof(float)), Usage = VkBufferUsageFlags.TransferDstBit, SharingMode = VkSharingMode.Exclusive };
+            var allocation = new VmaAllocationCreateInfo
+            {
+                Usage = VmaMemoryUsage.Auto,
+                Flags = VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit,
+            };
+            GpuDevice.Check(gpu.Allocator.CreateBuffer(info, allocation, out _buffer, out _memory, out var allocated), "vmaCreateBuffer");
+            _mapped = (float*)allocated.PMappedData;
+        }
+
+        public static void Record(in PassContext pass)
+        {
+            var readback = (ContactReadback)pass.State!;
+            if (!readback._armed)
+            {
+                return;
+            }
+
+            readback._armed = false;
+            ref var table = ref pass.Device!.PInvoke;
+            var before = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.FragmentShaderBit,
+                SrcAccessMask = VkAccessFlags2.ShaderStorageWriteBit,
+                DstStageMask = VkPipelineStageFlags2.CopyBit,
+                DstAccessMask = VkAccessFlags2.TransferReadBit,
+            };
+            var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &before };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+            var region = new VkBufferImageCopy
+            {
+                ImageSubresource = new VkImageSubresourceLayers { AspectMask = VkImageAspectFlags.ColorBit, LayerCount = 1 },
+                ImageExtent = new VkExtent3D(readback._size.X, readback._size.Y, 1),
+            };
+            table.vkCmdCopyImageToBuffer.Invoke(pass.Commands, readback._contact.Image, VkImageLayout.General, readback._buffer, 1, &region);
+            var after = new VkMemoryBarrier2
+            {
+                SrcStageMask = VkPipelineStageFlags2.CopyBit,
+                SrcAccessMask = VkAccessFlags2.TransferWriteBit,
+                DstStageMask = VkPipelineStageFlags2.HostBit | VkPipelineStageFlags2.ComputeShaderBit,
+                DstAccessMask = VkAccessFlags2.HostReadBit,
+            };
+            dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &after };
+            table.vkCmdPipelineBarrier2.Invoke(pass.Commands, &dependency);
+        }
+
+        public void Arm() => _armed = true;
+
+        public float[] Read()
+        {
+            var count = _size.X * _size.Y;
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory, (Brutal.ByteSize)0, (Brutal.ByteSize)(count * sizeof(float))), "vmaInvalidateAllocation");
             return new ReadOnlySpan<float>(_mapped, count).ToArray();
         }

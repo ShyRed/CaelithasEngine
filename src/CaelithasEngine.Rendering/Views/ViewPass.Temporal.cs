@@ -45,6 +45,13 @@ internal sealed partial class ViewPass
             _occlusionViews[v] = _occlusionViews[v] with { Phase = phase };
         }
 
+        if (_contactViews[v].Jitter.W > 0)
+        {
+            // After WriteContactArea: the march places its samples with the jitter the depth is drawn with, and its noise
+            // steps with the phase while the history follows; a View whose history restarts keeps phase 0's still dither.
+            _contactViews[v] = _contactViews[v] with { Jitter = new float4(jitter.X, jitter.Y, _follows[v] ? phase : 0, _contactSteps) };
+        }
+
         // The turn from this Frame's view axes into the last Frame's, by which the resolve reprojects the sky: row i is
         // the last camera's axis i in this camera's axes.
         ref readonly var last = ref _lastCameras[v];

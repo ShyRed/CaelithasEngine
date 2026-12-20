@@ -43,6 +43,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/depth-prepass.md](design/depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits (split out of views-and-depth.md) |
 | [design/gpu-culling.md](design/gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band (split out of rendering.md) |
 | [design/sun-shadows.md](design/sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |
+| [design/contact-shadows.md](design/contact-shadows.md) | The sun's screen-space contact shadows for grass and rocks: a jittered march over this Frame's depth that TAA averages, its reach, thickness and budget |
 | [design/sky-ambient.md](design/sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax (split out of rendering.md) |
 | [design/foliage.md](design/foliage.md) | Wind from the Wind Word, foliage transmission, MSAA and alpha-to-coverage for cut-outs, the Impostor hand-over |

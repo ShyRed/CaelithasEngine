@@ -100,6 +100,13 @@ public sealed record RenderingSettings
     public OcclusionQuality AmbientOcclusion { get; init; } = OcclusionQuality.Medium;
 
     /// <summary>
+    /// Whether the sun darkens the creases where grass, leaves and rocks meet what they stand on, from this Frame's depth
+    /// (contact shadows), while <see cref="Shadows"/> is not <see cref="ShadowQuality.Off"/>. True by default; changing
+    /// it costs nothing. The Shadow Quality sets their steps.
+    /// </summary>
+    public bool ContactShadows { get; init; } = true;
+
+    /// <summary>
     /// How much sooner meshes switch to their coarser Detail Levels and Impostors: each step of 1 halves the distance
     /// every switch happens at, and −1 doubles it. 0 by default; clamped to −2 to 3.
     /// </summary>

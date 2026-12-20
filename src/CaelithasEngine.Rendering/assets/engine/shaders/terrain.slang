@@ -417,7 +417,7 @@ float4 terrainFragment(StandInOut input) : SV_Target
 {
     float3 normal = normalize(input.normal);
     SurfaceData s = groundSurface(input.viewPosition, input.normal, normal, groundAlbedo(input.height, input.slope), 1.0, 1.0);
-    return lit(input.viewPosition, input.normal, s, sunLight(view->shadow, input.viewPosition, normal));
+    return lit(input.viewPosition, input.normal, s, sunLight(view->shadow, input.viewPosition, normal) * contactAt(view, input.position));
 }
 
 // The pre-pass's material byte for terrain.
@@ -715,7 +715,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     float3 normal = normalize(input.normal);
     float3 shading = normalize(toView(turned(bent)));
-    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal);
+    float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal)
+        * contactAt(view, input.position);
     return lit(input.viewPosition, input.normal, groundSurface(input.viewPosition, input.normal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 

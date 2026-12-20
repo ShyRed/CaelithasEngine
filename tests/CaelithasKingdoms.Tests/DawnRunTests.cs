@@ -190,7 +190,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // leaves out.
     // Each measured run writes its own --measure JSON with the settings it switched to, the index lists the runs in
     // order, and the player's settings come back at the end, the renderer's too, vsync included, though every window
-    // presented uncapped. With the walk replayed on the fake clock,
+    // presented uncapped. At an output size, the passes list the present pass that blits it into the window (#240).
+    // With the walk replayed on the fake clock,
     // both rounds of a segment draw the same triangles, give or take a Node or chunk a worker integrates a Frame apart.
     [Fact]
     public void One_launch_measures_segments_in_alternating_rounds_from_the_same_walk_after_a_settle()
@@ -216,7 +217,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         {
             builder.Time = time;
             builder.SettingsStore = store;
-            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Segments", Size = new int2(320, 180) } });
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Segments", Size = new int2(320, 180) }, OutputSize = new int2(384, 216) });
             builder.UseAssets(new AssetOptions
             {
                 AssetsDirectory = folder.Combine("assets"),
@@ -251,6 +252,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             Assert.Equal(name == "anime" ? "Anime" : "Photoreal", root.GetProperty("shading"u8).GetString());
             Assert.NotEqual("FifoKHR", root.GetProperty("presentMode"u8).GetString());
             Assert.True(root.GetProperty("launchSeconds"u8).GetDouble() > 0);
+            var passes = root.GetProperty("passesMs"u8);
+            Assert.True(passes.TryGetProperty("present"u8, out _), "An output size blits into the window in a present pass, which the run lists.");
+            Assert.False(passes.TryGetProperty("screenshot"u8, out _), "No Frame captured, so no screenshot pass is listed.");
             var drawn = root.GetProperty("triangles"u8).GetProperty("p50"u8).GetDouble();
             if (round == 1)
             {

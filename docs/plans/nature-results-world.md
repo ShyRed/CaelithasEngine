@@ -40,3 +40,55 @@ What the nature foundation's world sessions built and measured, from N9a on: [N9
 - A camera turn dirties the out-of-view terrain Nodes' ground ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229)).
 - A single-leaf tree's Caster Level casts as dense as its uncut cards ([#231](https://github.com/ShyRed/CaelithasEngine/issues/231)).
 - Arrivals still swap halfway in the cascades rather than fading ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)).
+
+## N9b. Contact shadows
+
+**Built** ([contact-shadows.md](../design/contact-shadows.md), research [nature-contact-shadows.md](../research/nature-contact-shadows.md)):
+
+- **A jittered march in its own pass.** A compute dispatch per View marches from each pixel towards the casting light over this Frame's depth. It runs in GTAO's depth-read window, with one barrier pair for both. Its noise steps with TAA's jitter phase, so the history averages it, as Unreal's default method does. Bend Studio's scan stays the upgrade path ([#242](https://github.com/ShyRed/CaelithasEngine/issues/242)).
+- **What it darkens:** the casting light's visibility, in mesh, terrain and Impostor shading. Grass, which casts no shadow-map shadow, gets shade on the ground between its blades. A surface facing away from the light reads lit, so backlit blades keep their transmission.
+- **`--measure`** times it as the View part `ContactShadows`, with a provisional tripwire row, and lists `present` under `--output-size` (#240).
+
+**Strengthened** after the maintainer's first look found the shade too subtle. Looking into a low sun, the blades that shade a patch of ground hide behind nearer blades in the depth, so a ray passed behind those near blades as if they were 4 cm thin. A variant sheet, all from one build, at the Meadow, Close and Edge stops, gave these mean lumas for the Meadow stop's grass crop:
+
+| Variant | Mean luma |
+| --- | --- |
+| First cut: 48 px held to 1.5 m, 4 cm + 1%/m, later hits to half | 57.3 |
+| Reach and fade alone: twice and three times the reach, 16 steps | 57.7 to 57.8 |
+| Chosen: 96 px held to 2.5 m, 30 cm + 2%/m, later hits to 0.8 | 55.8 |
+| 1 m + 5%/m | 53.7 |
+| Contact shade forced to full on every surface facing the sun | 36.3 |
+| Sun off (no direct light within 50 m) | 31.0 |
+
+- **What changed on screen:** at the Edge stop, under a side sun, grass tufts now cast clear shade on the ground: the crop's mean luma went from 75.6 to 68.6.
+- **No halos** at the rock's top edge, at trunks over far ground, or among leaves.
+- **What is still out of reach:** the rest of the meadow's shade needs grass that casts into the cascades ([#247](https://github.com/ShyRed/CaelithasEngine/issues/247)).
+
+**Measured** on a laptop RTX 3070 (115 W), driver 617.14.
+
+- **The walk:** `--stop edge --settle` with W and Shift held, in the default wind.
+- **Settings:** 1920 × 1080 output (`--output-size`), High, Render Scale 67%, Photoreal, TAA, SDR, uncapped (`ImmediateKHR`).
+- **Windows:** one 600-Frame warm-up, then 3,000-Frame windows. Every window settled with the exposure still.
+- **After:** the frozen head `57fa3bb`, in one launch with segments contact on and off, two rounds alternating.
+- **Before:** main at `ec16ec4`, one launch, two windows.
+- **Hold:** 9 min of wall time for both launches and the captures.
+
+Times are ms, p50 / p95.
+
+| | main | Head, on | Head, off |
+| --- | --- | --- | --- |
+| GPU Frame, round 1 | 10.61 / 13.14 | 11.19 / 13.64 | 10.77 / 13.25 |
+| GPU Frame, round 2 | 10.63 / 13.14 | 11.00 / 13.58 | 10.84 / 13.29 |
+| `ContactShadows` (View part) | | 0.097 / 0.132 | 0 |
+| GTAO (View part) | 0.078 | 0.078 | 0.078 |
+| `views` | 7.32 | 7.70 | 7.54 |
+
+- **It fits its share:** the pass takes 0.097 ms p50, against the laptop's bar of about 0.24 ms (the RTX 5090's 0.05 ms share times the laptop's factor of 4.8). That matches the first cut's 0.097 / 0.137: the longer stride costs nothing measurable.
+- **The GPU Frame** grows about 0.3 ms p50 with contact shadows on against off: the pass, plus the shading's extra Load. The rounds are noisy, and main measured 10.82 ms in an earlier launch, so the spread between launches is about 0.2 ms.
+- **Deferred:** the RTX 5090 against its 0.05 ms share, and Low on the AMD integrated GPU, where GTAO is off and the depth window opens for contact shadows alone ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+
+**Approval:**
+
+- **Before and after sheets** at the Meadow, Close and Edge stops, with `--wind 0` so both sides hold the same pose, beside the Reference Set (`scenes/contact-shadows`). With them, 1:1 crops with an ×8 difference, the variant sheet, and a 10 s Meadow clip in the default wind.
+- **The Meadow stop** faces the sun, so the change shows as shade on the ground under the near grass.
+- **The maintainer's verdicts** are quoted in the PR.

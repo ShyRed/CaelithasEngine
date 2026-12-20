@@ -46,8 +46,10 @@ internal sealed class MeasureStep : IScriptedStep
     // How long a start-up measurement waits for the forest and the terrain before it writes what it has.
     private const double GiveUpSeconds = 300;
 
-    // The graph passes reported by name, and the View's parts.
-    private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output"];
+    // The graph passes reported by name, and the View's parts. Those from Optional on are written only when the graph had
+    // them during the window: present under --output-size, screenshot on a capture's Frame.
+    private static readonly string[] Passes = ["cull", "shadows", "views", "atmosphere", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output", "present", "screenshot"];
+    private static readonly int Optional = Array.IndexOf(Passes, "present");
 
     private readonly GameContext _game;
     private readonly DawnScene _scene;
@@ -70,6 +72,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _commands = new double[Capacity];
     private readonly double[] _instances = new double[Capacity];
     private readonly int[] _passIndex = new int[Passes.Length];
+    private readonly bool[] _passSeen = new bool[Passes.Length];
     private long _started;
     private long _last;
     private int _frames;
@@ -151,6 +154,7 @@ internal sealed class MeasureStep : IScriptedStep
         (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
         (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt, _visibleReach) = (-1, -1, -1, -1, -1);
         (GpuP50, GpuP95, Seconds) = (0, 0, 0);
+        Array.Clear(_passSeen);
     }
 
     public StepStatus Advance()
@@ -203,6 +207,7 @@ internal sealed class MeasureStep : IScriptedStep
                 }
 
                 _passes[p][f] = _passIndex[p] < 0 ? 0 : timings.LastPassMilliseconds(_passIndex[p]);
+                _passSeen[p] |= _passIndex[p] >= 0 && f >= Skipped;
             }
 
             for (var part = 0; part < _parts.Length; part++)
@@ -412,7 +417,10 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteStartObject("passesMs"u8);
         for (var p = 0; p < Passes.Length; p++)
         {
-            Summary(json, Passes[p], _passes[p].AsSpan(from, span));
+            if (p < Optional || _passSeen[p])
+            {
+                Summary(json, Passes[p], _passes[p].AsSpan(from, span));
+            }
         }
 
         json.WriteEndObject();

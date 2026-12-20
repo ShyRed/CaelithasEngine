@@ -1,7 +1,7 @@
 // The lights and the ambient at a lit point (docs/design/sky-ambient.md): included by mesh.slang, impostor.slang and
 // terrain.slang after shadows.slang and `import shading;`, so every lit draw builds its LightSamples and its
 // AmbientSample the same way. Set 1 is the receivers' set (ShadowMaps.CreateSetLayout): the shadow maps at binding 0,
-// then what this file reads.
+// then what this file reads, the sun's contact shadows at binding 5 among them.
 
 // Per View a layer: its sky-view table at mip 0 and its mips below (SkyRadiance), linear, clamped.
 [[vk::binding(1, 1)]] Sampler2DArray<float4> skyRadiance;
@@ -15,6 +15,10 @@
 // The forest canopy over the first View's ground (Canopy): x the share of the sky the crowns let through to the floor,
 // averaged over a few metres; y their tops' and z their bases' heights above the map's plane in metres. Linear, clamped.
 [[vk::binding(4, 1)]] Sampler2D<float4> canopyMap;
+
+// This Frame's contact shadows (ContactShadows), written between the View's depth pre-pass and its shading at the
+// Scene Target's resolution: 1 lit, 0 in full contact shadow. Read with Load at the shaded pixel.
+[[vk::binding(5, 1)]] Texture2D<float> contactShadows;
 
 // A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
@@ -33,6 +37,20 @@ void lightsAt(ViewConstants* view, float shadow, out LightSample first, out Ligh
     second.color = view->light2.rgb;
     second.visibility = 1.0;
     second.strength = 0.0;
+}
+
+// The sun's contact shadow at the pixel being shaded (its SV_Position), which multiplies the shadow maps' visibility
+// of the light that casts: 1 while contact shadows are off, or outside the View's area.
+float contactAt(ViewConstants* view, float4 position)
+{
+    float4 area = view->contactArea;
+    int2 pixel = int2(position.xy);
+    if (area.z == 0.0 || any(float2(pixel) < area.xy) || any(float2(pixel) >= area.xy + area.zw))
+    {
+        return 1.0;
+    }
+
+    return contactShadows.Load(int3(pixel, 0));
 }
 
 float3 toLocal(ViewConstants* view, float3 v)

@@ -301,7 +301,7 @@
     {
       "path": "engine/shaders/ambient.slang",
       "kind": "shader",
-      "title": "The sky's light at a lit point: both lights, the harmonics, the specular sky, last Frame's GTAO and the canopy",
+      "title": "The sky's light at a lit point: both lights, the harmonics, the specular sky, last Frame's GTAO, the canopy and the sun's contact shadows",
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "modified": false
@@ -313,6 +313,14 @@
       "author": "CaelithasEngine contributors",
       "licence": "MIT",
       "notes": "A port of Intel's XeGTAO (MIT, Copyright (C) 2016-2021, Intel Corporation); the notice ships as notices/CaelithasEngine.Rendering/XeGTAO-LICENSE.txt.",
+      "modified": false
+    },
+    {
+      "path": "engine/shaders/contact-shadows.slang",
+      "kind": "shader",
+      "title": "The sun's screen-space contact shadows: a jittered march towards the light over this Frame's depth",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
       "modified": false
     },
     {

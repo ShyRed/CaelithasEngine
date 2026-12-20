@@ -92,6 +92,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly AssetCache _cache = null!;
     private readonly CompiledShader _edgeShader = null!;
     private readonly CompiledShader _occlusionShader = null!;
+    private readonly CompiledShader _contactShader = null!;
     private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
@@ -176,7 +177,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -198,9 +199,10 @@ public sealed unsafe partial class Renderer : IDisposable
         _taaShader = shaders[18];
         _sharpenShader = shaders[19];
         _inputsShader = shaders[20];
-        _meshShaders = [.. shaders.Skip(21).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(21 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(21 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
+        _contactShader = shaders[21];
+        _meshShaders = [.. shaders.Skip(22).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(22 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(22 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -893,7 +895,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var view = new View(camera, area ?? ViewArea.Full);
         EnsureAmbientParts();
         _views ??= new ViewPass(
-            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
+            Gpu, _meshShaders, _cullShader, _compactShader, _hizShader, _edgeShader, _occlusionShader, _contactShader, _pipelineCache.Handle, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, GBuffer, _content, Streaming, _fallbackMesh, _meshBuffer, _instances, _materials,
             new ImpostorParts(_impostorShaders, _bakeShader, _resolveShader, _cardMesh, _cache, _logger)) { Marks = Timings };
         _content.Views.Add(view);
         UpdateScenePasses();
@@ -1585,6 +1587,7 @@ public sealed unsafe partial class Renderer : IDisposable
             // The upscaler's extra bias while one upscales: a View TAA resolves beside a plug-in takes the plug-in's too.
             _content.GradientScale = TemporalAa.GradientScale(render, output, _taaPass is not null ? _upscaling!.Upscaler.MipBiasOffset : 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
+            _content.ContactShadows = _settings.Value.ContactShadows;
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
         }
