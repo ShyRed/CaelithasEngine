@@ -683,7 +683,9 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
         float t = (float(i) + jitter) * dt;
         float3 n = float3(start + (light.xy * t), job.layer.x + (light.z * t));
         float y;
-        float d = i < steps ? saturate(densityAt(job.layer, n, y) * Core) : 0.0;
+        // A thin dense skin, the visible clouds' Shaper twice over and without their erosion, so a rim's optical depth
+        // rises as fast as the outline that casts it: the shadow's edge measures under 50 m on the ground (N10b).
+        float d = i < steps ? pow(saturate(densityAt(job.layer, n, y) * Core), Shaper * Shaper) : 0.0;
         depth += d * job.medium.x * dt;
         bool solid = d > 0.0;
         front = solid ? t : front;
