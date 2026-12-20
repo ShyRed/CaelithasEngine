@@ -8,6 +8,7 @@
 //   View, the pixel is traced itself. While the camera moves the traced pixel is written whole, so an error heals in 16
 //   Frames; while it holds still, each visit's ray takes another of its 3 x 3 Scene Target pixels and blends in at
 //   1 / min(k + 1, 9), so the texel converges to their average over 144 Frames (#249).
+// - skyCloudsMain puts the clouds into each View's sky light, after the trace phases have read the clear one.
 // - shadowMain traces the clouds' shadow map, a Beer shadow map in the noise's axes that every lit surface reads
 //   (AtmospherePass.CloudShadows.cs, ambient.slang's cloudShadowAt).
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
@@ -696,5 +697,80 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
     if (inside)
     {
         cloudShadowOut[texel] = blended;
+    }
+}
+
+static const uint SkyCloudDirections = 128;
+
+groupshared float3 skyCloudSums[SkyCloudDirections][9];
+groupshared float2 skyCloudThrough[SkyCloudDirections];
+
+// The clouds in the View's sky light (N10b, docs/design/sky-ambient.md): one workgroup per View, one thread per point
+// of a 128-point lattice over the upper hemisphere. Each traces the clouds there as a pixel would and swaps the clear
+// sky's radiance for what the clouds leave of it plus their own light; the difference, projected as the atmosphere
+// pass's skyAmbientMain projects the sky, is added to the View's AmbientLight, which the trace phases read clear before
+// this. The ground below the horizon follows: its direct light dims by the clouds' mean transmittance over the sky,
+// cosine-weighted, and its sky light by the change. sh[0].w, the exposure's open light, stays the clear sky's (#248).
+[shader("compute")]
+[numthreads(128, 1, 1)]
+void skyCloudsMain(uint3 thread : SV_GroupThreadID)
+{
+    uint t = thread.x;
+    CloudView c = clouds[view];
+    float z = 1.0 - ((float(t) + 0.5) / float(SkyCloudDirections));
+    float r = sqrt(max(0.0, 1.0 - (z * z)));
+    float phi = float(t) * GoldenAngle;
+    float3 d = float3(r * cos(phi), r * sin(phi), z);
+    float distance;
+    float4 cloud = trace(c, d, 0.5, distance);
+    float3 change = cloud.rgb - ((1.0 - cloud.a) * skyViewLoad(d));
+    float basis[9];
+    skyAmbientBasis(d, basis);
+    for (uint j = 0; j < 9; j++)
+    {
+        skyCloudSums[t][j] = change * basis[j];
+    }
+
+    skyCloudThrough[t] = float2(cloud.a * z, z);
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = SkyCloudDirections / 2; stride > 0; stride /= 2)
+    {
+        if (t < stride)
+        {
+            for (uint j = 0; j < 9; j++)
+            {
+                skyCloudSums[t][j] += skyCloudSums[t + stride][j];
+            }
+
+            skyCloudThrough[t] += skyCloudThrough[t + stride];
+        }
+
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    if (t == 0)
+    {
+        Atmosphere a = *atmosphere;
+        float solidAngle = 2.0 * Pi / float(SkyCloudDirections);
+        float3 sh[9];
+        for (uint j = 0; j < 9; j++)
+        {
+            sh[j] = skyCloudSums[0][j] * (SkyAmbientBand[j] * solidAngle);
+        }
+
+        float through = skyCloudThrough[0].x / max(skyCloudThrough[0].y, 1e-6);
+        float3 ground = a.groundAlbedo.xyz * ((a.ambient.rgb * (through - 1.0)) + sh[0] + sh[2] + (2.0 * sh[6]));
+        sh[0] += 0.5 * ground;
+        sh[2] -= 0.5 * ground;
+        AmbientLight light = ambientOut[view];
+        for (uint j = 0; j < 9; j++)
+        {
+            float3 sum = light.sh[j].rgb + sh[j];
+            float3 kept = float3(isnan(sum.x) ? 0.0 : sum.x, isnan(sum.y) ? 0.0 : sum.y, isnan(sum.z) ? 0.0 : sum.z);
+            light.sh[j].rgb = clamp(kept, float3(-a.sun.z), float3(a.sun.z));
+        }
+
+        light.ground.rgb = max(light.ground.rgb + ground, float3(0.0));
+        ambientOut[view] = light;
     }
 }
