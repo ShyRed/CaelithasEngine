@@ -8,7 +8,8 @@
 //   View, the pixel is traced itself. While the camera moves the traced pixel is written whole, so an error heals in 16
 //   Frames; while it holds still, each visit's ray takes another of its 3 x 3 Scene Target pixels and blends in at
 //   1 / min(k + 1, 9), so the texel converges to their average over 144 Frames (#249).
-// - skyCloudsMain puts the clouds into each View's sky light, after the trace phases have read the clear one.
+// - skyCloudsTraceMain refreshes one direction in 8 of each View's sky-light lattice a Frame, kept in skyCloudSamples
+//   across Frames, and skyCloudsMain sums them into the View's sky light after the trace phases have read the clear one.
 // - shadowMain traces the clouds' shadow map, a Beer shadow map in the noise's axes that every lit surface reads
 //   (AtmospherePass.CloudShadows.cs, ambient.slang's cloudShadowAt).
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
@@ -814,7 +815,15 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
 {
     uint t = thread.x;
     float3 d = skyCloudDirection(t);
+    // A direction this Frame did not refresh was traced pre-exposed for an earlier Frame: rescaled by the exposure's
+    // change, as the clouds' history is, and kept so.
     float4 kept = skyCloudSamples[(view * SkyCloudDirections) + t];
+    if (pad > 1u && (t % pad) != mip)
+    {
+        kept.rgb *= clouds[view].medium.z;
+        skyCloudSamples[(view * SkyCloudDirections) + t] = kept;
+    }
+
     float3 change = kept.rgb;
     float4 cloud = float4(0.0, 0.0, 0.0, kept.a);
     float z = d.z;
