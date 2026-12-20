@@ -675,7 +675,7 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
         float rise = (job.medium.z - job.layer.x) / light.z;
         float slab = job.medium.w / light.z;
         // The transmittance the composite shows for the same cloud: its slab, faded in with the density at the rim.
-        float2 cloud = flatDensity(job.layer, flatFieldAt(start + (light.xy * rise), job.light.w));
+        float2 cloud = flatDensity(job.layer, flatFieldAt(start + (light.xy * rise), 0.0));
         float shown = lerp(1.0, exp(-cloud.y * job.medium.x * slab), smoothstep(0.0, 0.5, cloud.x));
         float flatDepth = -log(max(shown, 1e-4));
         fresh = float4(rise + (0.5 * slab), flatDepth / max(slab, 1.0), flatDepth, 1.0);

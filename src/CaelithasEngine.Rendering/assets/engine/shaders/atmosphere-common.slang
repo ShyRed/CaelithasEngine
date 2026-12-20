@@ -427,9 +427,10 @@ float2 shellHits(float h, float mu, float alt)
 static const float FlatThickness = 0.5;     // the share of the layer a flat cloud stands for, at type 1; a third of it at 0
 static const float FlatTexels = 1024.0;     // the field's side over one weather tile
 static const float FlatSliceAltitude = 1500.0; // where the bake reads the shape volume
-static const float FlatWidening = 0.6;
+static const float FlatWidening = 0.85;
 static const float FlatOvercast = 8.0;
 static const float FlatG = 0.85;
+static const float FlatCap = 0.65;          // as ProfileCap, lower: the shape carves lobes and gaps into a patch's middle, not a filled blob
 static const float FlatSkin = 0.5;         // the density's power at the outline: a crisp skin, the thin rims kept wispy by the opacity's ramp           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
 
 // A flat cloud from the field: x its opacity's density, crisp at the skin and wispy where thin, as densityAt grades a
@@ -440,11 +441,11 @@ float2 flatDensity(float4 layer, float4 field)
     float coverage = layer.z + (FlatWidening * layer.z * (1.0 - layer.z));
     float overcast = pow(layer.z, FlatOvercast);
     float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, field.x), 1.0, overcast) * smoothstep(0.0, 0.05, layer.z);
-    float cap = lerp(ProfileCap, 1.0, overcast);
-    float shape = dot(field.yzw, float3(0.55, 0.3, 0.15));
+    float cap = lerp(FlatCap, 1.0, overcast);
+    float shape = dot(field.yzw, float3(0.45, 0.33, 0.22));
     float raw = remap(shape, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local;
     float density = saturate(raw * Core);
-    return float2(pow(density, FlatSkin), density);
+    return float2(pow(density, FlatSkin), saturate(raw * 2.5));
 }
 
 // How thick a flat cloud is, metres, by the layer's type.
