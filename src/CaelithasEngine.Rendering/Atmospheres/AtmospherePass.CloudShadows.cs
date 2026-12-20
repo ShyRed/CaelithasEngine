@@ -13,16 +13,17 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // shadow map (Hillaire 2020) of the low layer along the light that casts the shadows, traced by clouds.slang's
 // shadowMain in the clouds pass's first phase, which every lit surface reads (ambient.slang's cloudShadowAt).
 // - Its window is a square of texels in the noise's own axes, on the plane of the layer's base, centred where the light
-//   casts the ground under the first drawing View's camera onto that plane. The noise drifts with the wind, so a texel's column of cloud
-//   never changes as it drifts: the wind moves the shadows without a new trace.
+//   casts the first drawing View's camera onto that plane, or the ground under it when the camera is above the base.
+//   The noise drifts with the wind, so a texel's column of cloud never changes as it drifts: the wind moves the shadows
+//   without a new trace.
 // - The window's origin is an index of whole texels, never wrapped (the noise wraps every 38.4 km, which is no multiple
-//   of the window's side), and the image is a ring: window texel r lives at (r + origin) mod the side. A window that moves
-//   traces only the bands it uncovers, written whole.
+//   of the window's side), and the image is a ring: window texel r lives at (r + origin) mod the side. A window that
+//   moves traces only the bands it uncovers, written whole.
 // - Every Frame one texel in each 8 x 8 block is traced again and blended in at 1 / min(k + 1, 16) of its visits, so
-//   each march's jitter averages out and the light's slow turn is followed. A new anchor, a change of body, description,
-//   Recipe or window size, a light turned half a degree since the last fresh trace, or a jump of half the window traces
-//   it afresh. Goldens (CloudsEveryPixel) trace it afresh whenever the light moves at all and skip the refresh, so a
-//   still does not depend on the Frame it is taken on.
+//   each march's jitter averages out and the light's slow turn is followed. A new anchor, a change of body,
+//   description, Recipe or window size, a light turned half a degree since the last fresh trace, or a jump of half the
+//   window traces it afresh. Goldens (CloudsEveryPixel) trace it afresh whenever the light moves at all and skip the
+//   refresh, so a still does not depend on the Frame it is taken on.
 // - A low light's slant through the layer grows long: its up part is clamped at sin 6 degrees, and below that the
 //   shadows fade to a uniform dimming by the coverage.
 // Owned by the main thread; recording allocates nothing.
@@ -64,9 +65,10 @@ internal sealed unsafe partial class AtmospherePass
         var light = new double3(Dot(local, Local(basis.East, lights)), Dot(local, Local(basis.North, lights)), Math.Max(rise, LowestLight));
         light *= 1 / Length(light);
         var layerBase = (double)record.Layer.X;
-        // Centred where the light casts the ground under the camera, not the camera itself: from a raised camera the
-        // ground it sees lies under it, and its own altitude would move the window off it.
-        var below = layerBase;
+        // Centred where the light casts the ground near the camera: at the camera's own altitude while it stands below
+        // the base, as a player on the ground does, and at the base from above it, where the ground it sees lies under it.
+        // The terrain's height under a raised camera is a follow-up.
+        var below = layerBase - Math.Clamp(basis.Altitude, 0, layerBase);
         var originU = (long)Math.Floor((basis.U + (light.X / light.Z * below)) / ShadowTexel) - (side / 2);
         var originV = (long)Math.Floor((basis.V + (light.Y / light.Z * below)) / ShadowTexel) - (side / 2);
 

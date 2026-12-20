@@ -369,9 +369,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.35 of the sunlit (the Reference Set's grass: 0.14,
     // docs/research/nature-cloud-shadows.md; 0.26 on the laptop's GPU, the clouds' own light in the sky light lifting the
     // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
-    // shifts the shading four pixels downwind, within 0.05 on average. A window the camera moves 300 m traces only the
-    // bands it uncovers, which shade the ground within 2% of a fresh trace. A small map keeps lavapipe's full traces short,
-    // and a Recipe's change traces it afresh, so each capture settles one Frame.
+    // shifts the shading four pixels downwind, within 0.05 on average. A window the camera moves 1 km traces only the
+    // bands it uncovers, a quarter of them in view, which shade the ground within 2% of a fresh trace. A small map keeps
+    // lavapipe's full traces short, and a Recipe's change traces it afresh, so each capture settles one Frame.
     [Fact]
     public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind()
     {
@@ -445,9 +445,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         var shift = Moved(4);
 
-        // The camera and ground 300 m east, the clouds as they were: the ring's bands only, against a fresh trace that a
-        // new window size forces.
-        var moved = camera.Position.Offset + new double3(300, 0, 0);
+        // The camera and ground 1 km east, the clouds as they were: the ring's bands only (50 of the window's 128 texels,
+        // the View seeing about a quarter of them), against a fresh trace that a new window size forces.
+        var moved = camera.Position.Offset + new double3(1_000, 0, 0);
         camera.Position = new UniversePosition(zone, moved);
         ground.Position = new UniversePosition(zone, moved - new double3(0, 2_000 + Altitude, 0));
         readback.Capture(host, settle: 2);
