@@ -402,6 +402,17 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"mean |T reprojected - T traced| {error:F4}, cloudy share {cloudy:P1}");
         Assert.InRange(cloudy, 0.1, 0.9);
         Assert.True(error < 0.11, $"The reprojected clouds differ from a full trace by {error:F3} in transmittance on average.");
+
+        // Another Atmosphere coming and going re-anchors the clouds' noise, dropping the wind's 800 m of drift: their
+        // history restarts on that Frame, so the still camera's clouds match a full trace at once.
+        renderer.AtmospherePass.CloudsEveryPixel = false;
+        host.Client.RunFrame();
+        renderer.RemoveAtmosphere(renderer.AddAtmosphere(earth, new UniversePosition(galaxy, default)));
+        var anchored = readback.Transmittances(host);
+        renderer.AtmospherePass.CloudsEveryPixel = true;
+        var moved = readback.Transmittances(host).Zip(anchored, (a, b) => Math.Abs(a - b)).Average();
+        TestContext.Current.TestOutputHelper?.WriteLine($"after a new anchor {moved:F4}");
+        Assert.True(moved < 0.02, $"After a new anchor the clouds differ from a full trace by {moved:F3} in transmittance on average.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
