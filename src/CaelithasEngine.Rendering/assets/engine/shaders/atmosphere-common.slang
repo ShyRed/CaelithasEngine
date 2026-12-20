@@ -427,11 +427,13 @@ float2 shellHits(float h, float mu, float alt)
 static const float FlatThickness = 0.5;     // the share of the layer a flat cloud stands for, at type 1; a third of it at 0
 static const float FlatTexels = 1024.0;     // the field's side over one weather tile
 static const float FlatSliceAltitude = 1500.0; // where the bake reads the shape volume
-static const float FlatWidening = 0.85;
+static const float FlatWidening = 2.0;
 static const float FlatOvercast = 8.0;
 static const float FlatG = 0.85;
 static const float FlatCap = 0.65;          // as ProfileCap, lower: the shape carves lobes and gaps into a patch's middle, not a filled blob
-static const float FlatSkin = 0.5;         // the density's power at the outline: a crisp skin, the thin rims kept wispy by the opacity's ramp           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
+static const float FlatSkin = 0.5;
+static const float FlatErosion = 0.55;      // how deep the finer octaves eat into a flat cloud's body at its rim
+static const float FlatWarp = 400.0;        // metres the finer octaves bend the outline by         // the density's power at the outline: a crisp skin, the thin rims kept wispy by the opacity's ramp           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
 
 // A flat cloud from the field: x its opacity's density, crisp at the skin and wispy where thin, as densityAt grades a
 // cloud at its middle height with the shape's three octaves as lobes; y the share of the cloud's thickness the column
@@ -442,8 +444,11 @@ float2 flatDensity(float4 layer, float4 field)
     float overcast = pow(layer.z, FlatOvercast);
     float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, field.x), 1.0, overcast) * smoothstep(0.0, 0.05, layer.z);
     float cap = lerp(FlatCap, 1.0, overcast);
-    float shape = dot(field.yzw, float3(0.45, 0.33, 0.22));
-    float raw = remap(shape, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local;
+    // The coarse octave sets each cloud's body; the finer two then eat into it as the volumetric layer's detail erodes
+    // its edges, cutting the thin rims into lobes and wisps while the cores, dense well past the erosion, stay whole.
+    float body = remap(field.y, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local;
+    float fine = dot(field.zw, float2(0.6, 0.4));
+    float raw = remap(body, fine * FlatErosion, 1.0, 0.0, 1.0) * saturate(body * 4.0);
     float density = saturate(raw * Core);
     return float2(pow(density, FlatSkin), saturate(raw * 2.5));
 }
@@ -455,10 +460,16 @@ float flatThickness(CloudView c)
 }
 
 // The field at a point of the noise plane, at a footprint of `footprint` metres.
+// The field at a point of the noise plane, at a footprint of `footprint` metres. The finer octaves at the point warp
+// where the coverage and the coarse octave are read, so a cloud's silhouette bends into lobes instead of tracing the
+// coarse noise's smooth contour; both taps take the footprint's mip, so far away the warp averages out, not aliases.
 float4 flatFieldAt(float2 n, float footprint)
 {
     float lod = log2(max(footprint * FlatTexels / WeatherTile, 1.0));
-    return flatTable.SampleLevel(n / WeatherTile, lod);
+    float4 here = flatTable.SampleLevel(n / WeatherTile, lod);
+    float2 warp = (here.zw - 0.5) * FlatWarp;
+    float4 bent = flatTable.SampleLevel((n + warp) / WeatherTile, lod);
+    return float4(bent.xy, here.zw);
 }
 
 // The flat clouds along a direction (local axes) from the View: pre-exposed luminance and transmittance, and the
