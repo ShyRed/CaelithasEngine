@@ -47,11 +47,12 @@ static const float OctavePhase = 0.5;       // orders of scattering
 static const float MaskBelow = 0.05;        // E0: the patch mask grades from 1 - coverage - MaskBelow (N10a: 0.15 each way)
 static const float MaskAbove = 0.35;        // E0: ... to 1 - coverage + MaskAbove
 static const float ProfileCap = 0.85;       // E0: the most of the shape the profile keeps; 1 cut boxes (N10a)
-static const float CoverageWidening = 1.0;  // E0: re-tuned with the Gpu coverage test
+static const float CoverageWidening = 1.3;  // E0: re-tuned with the Gpu coverage test
 static const float VerticalStretch = 2.0;   // E0: how much faster the shape varies with height than across
-static const float Shaper = 0.5;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
+static const float Shaper = 0.4;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
 static const float AmbientByDepth = 1;       // L1: 0 for N10a's height gradient alone, 1 for ambient by thinness
 static const float SkyOcclusion = 0.6;         // L reserve: how much the base density 150 m up shades the ambient
+static const uint ErodedCone = 0;            // the light's first cone samples that see the erosion; 0 for N10a
 static const float FoldShare = 0.5;         // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
 
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -231,7 +232,13 @@ float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
         float3 q = p + (sun * Reach[i]);
         float r = length(float3(q.xy, q.z + ground() + atmosphere->radii.z));
         float alt = r - ground();
-        depth += coarseDensity(c, q, alt) * extinction * (Reach[i] - last);
+        // The nearest samples see the eroded detail, so a lobe shades the crease beside it (N10c); the rest see the
+        // coarse shape only, for cost.
+        float3 qn;
+        float qy;
+        float qb = baseDensity(c, q, alt, qn, qy);
+        float coneDensity = i < ErodedCone ? (qb > 0.0 ? erodedDensity(qb, qn, qy) : 0.0) : saturate(qb * Core);
+        depth += coneDensity * extinction * (Reach[i] - last);
         last = Reach[i];
     }
 

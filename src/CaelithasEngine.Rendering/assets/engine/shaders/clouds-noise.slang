@@ -30,7 +30,7 @@ float remap(float v, float low, float high, float toLow, float toHigh)
     return toLow + ((saturate((v - low) / max(high - low, 1e-5))) * (toHigh - toLow));
 }
 
-static const float WorleyShare = 0.35;  // S3 prototype (N10c); 0 for N10a
+static const float WorleyShare = 0.6;  // S3 prototype (N10c); 0 for N10a
 
 // Worley fBm on 0 to 1, 1 at the feature points: three octaves of 1 - F1, cells per tile `cells`, doubling.
 float worleyFbm(uint3 key, float3 unit, uint cells)
