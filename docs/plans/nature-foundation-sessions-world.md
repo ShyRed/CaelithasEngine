@@ -114,6 +114,16 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 - **Goldens:** as N10a, both presets.
 - **Depends on:** N10a · **GPU:** M · **Effort:** 3 days.
 
+### N10c. Cumulus cauliflower
+
+- **Goal:** the cauliflower look of real cumulus, domed and lobed clouds with crisp outlines, against the Reference Set; no stair-steps on outlines and no grid in the horizon band; Scripted Run stills in true SDR first, so every sheet shows what the maintainer sees ([#251](https://github.com/ShyRed/CaelithasEngine/issues/251), [#249](https://github.com/ShyRed/CaelithasEngine/issues/249)).
+- **Scope:** Scripted Runs (`--hdr sdr|hdr|auto`, SDR by default, as its own PR first); `clouds.slang`, `clouds-noise.slang`, `atmosphere-common.slang`, `atmosphere.slang`, `AtmospherePass.Clouds.cs`. Docs: `scripted-runs.md`, `clouds-and-weather-look.md`, `atmosphere-and-sky.md`. Exposure stays as it is ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)).
+- **Research first:** the Reference Set for cauliflower cumulus, measured ratios on its photographs, and published techniques with their cost at our resolution ([nature-cumulus-cauliflower.md](../research/nature-cumulus-cauliflower.md)).
+- **Done when:** outlines show no stair-steps and the horizon band no grid, on SDR stills and a turn-and-stop clip; the cost fits the clouds' share (0.72 ms on−off, 1.0 ms cap at High on the laptop, measured relatively); the maintainer approves the look at Meadow, Edge, sun behind and side-lit, and the clip without ghosting.
+- **Tests:** a Scripted Run captures SDR whatever the settings say; the coverage test within 0.1 of the Recipe; a LocalGpu test that a still camera's clouds converge to the average over each buffer pixel's footprint; allocation-free.
+- **Goldens:** `sky-*`, `dawn-*`, through CI.
+- **Depends on:** N10a · **GPU:** M · **Effort:** 3 days.
+
 ## N11. The exit run
 
 - **Goal:** the scripted walk meets the exit pair at High, 67% to 1080p: the look half (the camera stops' sheets approved, no visible shimmer) and the cost half (at most 2.3 ms p95 on the 5090; the World share of 11.5 ms on a laptop RTX 3070 (115 W); Low's target met on the integrated GPU).

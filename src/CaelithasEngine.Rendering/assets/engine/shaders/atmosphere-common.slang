@@ -90,7 +90,8 @@ struct CloudView
     float4 layer;           // x: base altitude; y: top altitude, metres; z: coverage; w: type
     float4 medium;          // x: extinction per metre; y: this Frame's Bayer index 0 to 15; z: Exposure.Scale now over last Frame's; w: 1 to draw clouds
     float4 light;           // xyz: unit direction to the light that casts the shadows (the sun or the moon), local axes; w: 1 for the moon
-    float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table)
+    float4 lightColour;     // rgb: the moon's illuminance, pre-exposed, when it casts (the sun's comes from the transmittance table);
+                            // w: whole 16-Frame cycles the camera has held still, -1 while it moves or the history restarts
     int4 area;              // the View's area of the cloud buffer, inside its tile: offset xy, size zw, in buffer pixels
     int4 scene;             // the View's area of the Scene Target the buffer follows: offset xy, size zw, in pixels
     int4 tile;              // xy: where the View's tile starts in the cloud images (each View has its own, down them);
@@ -129,8 +130,19 @@ struct CloudView
 [[vk::binding(0, 1)]] Sampler2D<float4> cloudsTable;    // rgb: the clouds' pre-exposed luminance; a: the sky's transmittance through them
 [[vk::binding(1, 1)]] Sampler2D<float> cloudsDistance;  // the transmittance-weighted distance to the clouds, metres
 
-// The clouds over the Scene Target's pixel, upsampled from the cloud buffer, and their distance; transmittance 1 and no
-// light where the View draws none.
+// Where the Scene Target's pixel falls in the cloud buffer, in buffer pixels: buffer pixel q covers Scene Target pixels
+// 3q to 3q + 2, its centre at 3q + 1.5. Clamped into the View's area, lo to hi (texel centres), so no tap reads the
+// next View's tile.
+float2 cloudsPoint(CloudView c, float2 pixel, out float2 lo, out float2 hi)
+{
+    lo = float2(c.area.xy) + 0.5;
+    hi = float2(c.area.xy + c.area.zw) - 0.5;
+    return clamp((pixel * c.move.w) + float2(c.tile.xy), lo, hi);
+}
+
+// The clouds over the Scene Target's pixel, one bilinear tap of the cloud buffer, and their distance; transmittance 1
+// and no light where the View draws none. For the sky objects, which read the transmittance at a point, and to decide
+// whether a surface pixel needs cloudsSharpAt.
 float4 cloudsAt(float2 pixel, out float distance)
 {
     CloudView c = clouds[view];
@@ -143,11 +155,59 @@ float4 cloudsAt(float2 pixel, out float distance)
     uint width;
     uint height;
     cloudsTable.GetDimensions(width, height);
-    // Buffer pixel q covers Scene Target pixels 3q to 3q + 2; its centre is at 3q + 1.5. Clamped into the View's area.
-    float2 at = clamp((pixel * c.move.w) + float2(c.tile.xy), float2(c.area.xy) + 0.5, float2(c.area.xy + c.area.zw) - 0.5);
-    float2 uv = at / float2(width, height);
+    float2 lo;
+    float2 hi;
+    float2 uv = cloudsPoint(c, pixel, lo, hi) / float2(width, height);
     distance = cloudsDistance.SampleLevel(uv, 0);
     return cloudsTable.SampleLevel(uv, 0);
+}
+
+// The clouds over the Scene Target's pixel, upsampled from the cloud buffer by Catmull-Rom from five bilinear taps
+// (Jimenez 2016), clamped to the 2 x 2 texels around the point so the lobes never ring around a bright rim
+// (docs/research/nature-cumulus-cauliflower.md): one bilinear tap magnifies the buffer's near-binary edges 3 times
+// into stair-steps (#249). The distance stays one bilinear tap.
+float4 cloudsSharpAt(float2 pixel, out float distance)
+{
+    CloudView c = clouds[view];
+    if (c.medium.w == 0.0)
+    {
+        distance = 0.0;
+        return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    uint width;
+    uint height;
+    cloudsTable.GetDimensions(width, height);
+    float2 size = float2(width, height);
+    float2 lo;
+    float2 hi;
+    float2 at = cloudsPoint(c, pixel, lo, hi);
+    distance = cloudsDistance.SampleLevel(at / size, 0);
+    float2 centre = floor(at - 0.5) + 0.5;
+    float2 f = at - centre;
+    float2 w0 = f * (-0.5 + (f * (1.0 - (0.5 * f))));
+    float2 w1 = 1.0 + (f * f * (-2.5 + (1.5 * f)));
+    float2 w2 = f * (0.5 + (f * (2.0 - (1.5 * f))));
+    float2 w3 = f * f * (-0.5 + (0.5 * f));
+    float2 w12 = w1 + w2;
+    float2 tc0 = clamp(centre - 1.0, lo, hi) / size;
+    float2 tc3 = clamp(centre + 2.0, lo, hi) / size;
+    float2 tc12 = clamp(centre + (w2 / w12), lo, hi) / size;
+    float4 sum = (cloudsTable.SampleLevel(float2(tc12.x, tc0.y), 0) * (w12.x * w0.y))
+        + (cloudsTable.SampleLevel(float2(tc0.x, tc12.y), 0) * (w0.x * w12.y))
+        + (cloudsTable.SampleLevel(tc12, 0) * (w12.x * w12.y))
+        + (cloudsTable.SampleLevel(float2(tc3.x, tc12.y), 0) * (w3.x * w12.y))
+        + (cloudsTable.SampleLevel(float2(tc12.x, tc3.y), 0) * (w12.x * w3.y));
+    float total = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
+    float4 value = sum / total;
+
+    float2 near = clamp(centre, lo, hi);
+    float2 far = clamp(centre + 1.0, lo, hi);
+    float4 a = cloudsTable.SampleLevel(near / size, 0);
+    float4 b = cloudsTable.SampleLevel(float2(far.x, near.y) / size, 0);
+    float4 d = cloudsTable.SampleLevel(float2(near.x, far.y) / size, 0);
+    float4 e = cloudsTable.SampleLevel(far / size, 0);
+    return clamp(value, min(min(a, b), min(d, e)), max(max(a, b), max(d, e)));
 }
 
 // Bruneton's rule: texel i of n holds unit value i / (n - 1).

@@ -297,8 +297,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
     // The clouds cover the share of the sky their Recipe asks for, seen from below: a View looking straight up, its
     // history restarted at each of 16 places on a 4 x 4 grid across one weather tile (every cloud pixel traced), the
-    // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little;
-    // another Seed than the default the coverage's widening was tuned on.
+    // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little.
+    // N10c tuned the coverage's widening on this Seed at 0.3 and 0.6, so 0.85 is the coverage it was not tuned on.
     [Fact]
     public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing()
     {
@@ -318,7 +318,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         using var readback = new CloudReadback(renderer);
 
         var shares = new List<string>();
-        foreach (var coverage in (double[])[0, 0.3, 0.6, 1])
+        foreach (var coverage in (double[])[0, 0.3, 0.6, 0.85, 1])
         {
             atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Coverage = coverage, Type = 0 };
             var share = 0.0;
@@ -333,12 +333,14 @@ public sealed unsafe class AtmosphereTests : IDisposable
             if (coverage == 0.6)
             {
                 // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
-                // View traces into a tile of its own.
+                // View traces into a tile of its own. Both reads trace every pixel through its centre with a fixed
+                // jitter, so they hold no history and only the inset differs: a still camera's history keeps blending.
+                renderer.AtmospherePass!.CloudsEveryPixel = true;
                 var alone = readback.CloudyShare(host);
                 var inset = renderer.AddView(new Camera { Position = camera.Position }, new ViewArea(0, 0, 0.5f, 0.5f));
-                host.Client.RunFrame();
                 var under = readback.CloudyShare(host);
                 renderer.RemoveView(inset);
+                renderer.AtmospherePass.CloudsEveryPixel = false;
                 Assert.Equal(alone, under, 3);
             }
 
@@ -414,6 +416,102 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine($"after a new anchor {moved:F4}");
         Assert.True(moved < 0.02, $"After a new anchor the clouds differ from a full trace by {moved:F3} in transmittance on average.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A still camera's traced pixels send their rays through each of their 3 x 3 Scene Target pixels in turn and blend
+    // them (#249, E2), so a buffer pixel holds the average over its footprint, not one ray through its centre: closer to a
+    // reference that traces every Scene Target pixel (a host three times the size with every pixel traced, averaged in
+    // 3 x 3 blocks) than the same View's centre rays are, after 160 Frames and still after 232, past the blend's ninth
+    // visit (the centre rays: 1.01 before E2, 0.19 with it, laptop RTX 3070). Under wind the history drifts and is
+    // resampled each Frame, which keeps N10a's written-whole history about 1.3 times the centre rays' distance from the
+    // reference (0.060 against 0.046 at about 2 buffer pixels a cycle): within 1.5 times it, at a light breeze, where the
+    // blend runs (about half a buffer pixel a cycle), and at that breeze, where it must stop (2.3 times with it on).
+    // LocalGpu: 232 Frames are too many for lavapipe.
+    [Theory]
+    [Trait("Category", "LocalGpu")]
+    [InlineData(0.0)]
+    [InlineData(0.25)]
+    [InlineData(1.0)]
+    public void A_still_cameras_clouds_converge_to_the_average_over_each_buffer_pixels_footprint(double windSecondsPerFrame)
+    {
+        double[][] Clouds(int2 size, bool everyPixel, int[] reads, double windSeconds, out int2 buffer, out double[] centre)
+        {
+            using var folder = new TemporaryFolder();
+            using var host = Start(nameof(AtmosphereTests) + " cloud footprint", folder, size);
+            var renderer = host.Game.Rendering;
+            var earth = AtmosphereDesc.Earth;
+            var universe = new ReferenceFrames();
+            var galaxy = universe.Add(FrameKind.Galaxy, universe.Root, FramePlacement.InSector(default, default));
+            var system = universe.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+            var zone = universe.Add(FrameKind.Zone, system, FramePlacement.At(new double3(0, earth.GroundRadius, 0)));
+            renderer.Frames = universe;
+            var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
+            atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(3), Coverage = 0.5 };
+            renderer.Light = new DirectionalLight(zone, new double3(0.5, 0.8, 0.3), new float3(1), 0.05f);
+            renderer.Wind = new Wind(zone, new double3(1, 0, 0.4), 10, 0);
+            var camera = new Camera { VerticalFieldOfView = 1.2, Orientation = Rotation.About(double3.UnitX, 0.6), Position = new UniversePosition(zone, new double3(0, 2, 0)) };
+            renderer.AddView(camera, ViewArea.Full);
+            renderer.ViewPass!.WindSeconds = 0;
+            using var readback = new CloudReadback(renderer);
+            renderer.AtmospherePass!.CloudsEveryPixel = everyPixel;
+            var results = new double[reads.Length][];
+            var frame = 0;
+            for (var r = 0; r < reads.Length; r++)
+            {
+                for (; frame < reads[r]; frame++)
+                {
+                    renderer.ViewPass.WindSeconds += windSeconds;
+                    host.Client.RunFrame();
+                }
+
+                results[r] = readback.Transmittances(host);
+                frame++;
+            }
+
+            renderer.AtmospherePass.CloudsEveryPixel = true;
+            centre = readback.Transmittances(host);
+            buffer = renderer.AtmospherePass.CloudBufferSize;
+            Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+            return results;
+        }
+
+        // The wind's clock moves only between the reads, so each read and the reference see the clouds at one time.
+        var still = windSecondsPerFrame == 0;
+        var reads = still ? (int[])[160, 232] : [160];
+        var converged = Clouds(new int2(96, 64), everyPixel: false, reads, windSecondsPerFrame, out var size, out var centred);
+        var fine = Clouds(new int2(288, 192), everyPixel: true, still ? [0] : [160], windSecondsPerFrame, out var fineSize, out _)[0];
+
+        for (var r = 0; r < reads.Length; r++)
+        {
+            double blended = 0;
+            double centres = 0;
+            var count = 0;
+            for (var y = 0; y < fineSize.Y / 3; y++)
+            {
+                for (var x = 0; x < size.X; x++)
+                {
+                    var reference = 0.0;
+                    for (var j = 0; j < 3; j++)
+                    {
+                        for (var i = 0; i < 3; i++)
+                        {
+                            reference += fine[(((3 * y) + j) * fineSize.X) + (3 * x) + i] / 9;
+                        }
+                    }
+
+                    blended += Math.Abs(converged[r][(y * size.X) + x] - reference);
+                    centres += Math.Abs(centred[(y * size.X) + x] - reference);
+                    count++;
+                }
+            }
+
+            blended /= count;
+            centres /= count;
+            TestContext.Current.TestOutputHelper?.WriteLine($"wind {windSecondsPerFrame} s a Frame, Frame {reads[r]}: mean |T - footprint average| blended {blended:F4}, centre rays {centres:F4}");
+            Assert.True(
+                still ? blended < centres * 0.5 : blended < centres * 1.5,
+                $"After {reads[r]} Frames at {windSecondsPerFrame} wind seconds a Frame the clouds are {blended:F4} from their footprints' average, the centre rays {centres:F4}.");
+        }
     }
 
     // Slice 21's moonlit pixel: level grey ground straight below the camera, under a full moon 30 degrees up with the sun

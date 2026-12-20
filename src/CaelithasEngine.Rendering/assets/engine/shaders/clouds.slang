@@ -3,9 +3,11 @@
 // history (docs/research/nature-cumulus.md).
 // - traceMain marches one pixel of each 4 x 4 block a Frame, in Bayer order, into the trace image; or, on a Frame whose
 //   history restarts, every pixel straight into the cloud buffer.
-// - reprojectMain fills the cloud buffer: the block's traced pixel as it is, every other pixel from last Frame's buffer,
-//   reprojected by the camera's move and turn and the wind's advance at the clouds' distance; where that lands outside
-//   last Frame's View, the pixel is traced itself. The traced pixel is never blended, so any error heals in 16 Frames.
+// - reprojectMain fills the cloud buffer: every pixel but the block's traced one from last Frame's buffer, reprojected by
+//   the camera's move and turn and the wind's advance at the clouds' distance; where that lands outside last Frame's
+//   View, the pixel is traced itself. While the camera moves the traced pixel is written whole, so an error heals in 16
+//   Frames; while it holds still, each visit's ray takes another of its 3 x 3 Scene Target pixels and blends in at
+//   1 / min(k + 1, 9), so the texel converges to their average over 144 Frames (#249).
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
 // Units: metres; luminance pre-exposed, as the sky's.
 
@@ -43,6 +45,15 @@ static const float OctaveExtinction = 0.25; // by a, the light by b and the phas
 static const float OctaveLight = 0.75;      // inside of a cumulus goes black, where the real one is lit by its many
 static const float OctavePhase = 0.5;       // orders of scattering
 
+// The cauliflower (docs/research/nature-cumulus-cauliflower.md, #249).
+static const float MaskBelow = 0.05;        // the weather patch's mask grades from 1 - coverage - MaskBelow ...
+static const float MaskAbove = 0.35;        // ... to 1 - coverage + MaskAbove, so it reaches 1 only towards a patch's middle
+static const float ProfileCap = 0.85;       // the most of the shape the profile keeps below overcast: at 1 clouds were boxes
+static const float CoverageWidening = 1.3;  // widens the threshold where the coverage is partial; tuned to the Gpu coverage test
+static const float VerticalStretch = 2.0;   // how much faster the shape varies with height than across
+static const float Shaper = 0.4;            // the eroded density's power above the wisp band, for a thin dense skin (Nubis³)
+static const float FoldShare = 0.5;         // how much of the billowy erosion is the folded detail (Nubis³'s ridge fold)
+
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
 // The pixel of a 4 x 4 block whose Bayer value is index.
@@ -66,12 +77,37 @@ int2 tracedPixel(CloudView c, int2 block)
     return c.area.xy + local;
 }
 
-// The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre.
-float3 rayOf(CloudView c, int2 q)
+// The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre, or
+// offset by `offset` Scene Target pixels from it.
+float3 rayOf(CloudView c, int2 q, float2 offset = float2(0.0))
 {
     float divisor = 1.0 / c.move.w;
-    float2 uv = ((float2(q - c.tile.xy) * divisor) + (0.5 * divisor) - float2(c.scene.xy)) / float2(c.scene.zw);
+    float2 uv = ((float2(q - c.tile.xy) * divisor) + (0.5 * divisor) + offset - float2(c.scene.xy)) / float2(c.scene.zw);
     return normalize(viewToLocal(viewRay(uv)));
+}
+
+// The sub-pixel offset a traced buffer pixel's ray takes on visit k of a still camera (#249, E2): one of the centres of
+// its 3 x 3 Scene Target pixels, all nine in nine visits, in an order scrambled per 4 x 4 block so the View's edges do
+// not step together; the centre while the camera moves (k < 0).
+float2 visitOffset(int2 block, float k)
+{
+    if (k < 0.0)
+    {
+        return float2(0.0);
+    }
+
+    uint scramble = (uint(block.x) * 73856093u) ^ (uint(block.y) * 19349663u);
+    uint o = (uint(k) + (scramble % 9u)) % 9u;
+    // A Latin square: each aligned run of three visits covers every row and every column once, so a texel's partial sums stay
+    // near its average where a raster order swung a 3-of-9 edge texel between 0.22 and 0.46 (the review of N10c).
+    return float2(float(o % 3u), float((o + (o / 3u)) % 3u)) - 1.0;
+}
+
+// The weight visit k of a traced pixel takes in the history: 1, 1/2, ... 1/9, then 1/9, so a still texel holds the box
+// average of its nine sub-pixel rays; 1 while the camera moves.
+float visitWeight(float k)
+{
+    return k < 0.0 ? 1.0 : 1.0 / min(k + 1.0, 9.0);
 }
 
 float remap(float v, float low, float high, float toLow, float toHigh)
@@ -144,20 +180,29 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
     }
 
     float2 weather = weatherTable.SampleLevel(n.xy / WeatherTile, 0);
-    // About `coverage` of the ground has the weather's r above 1 - coverage; a soft edge, and nothing at 0. The shape
-    // leaves part of each patch clear, so the threshold is widened where the coverage is partial, to cover what the
-    // Recipe asks for seen from below (the Gpu coverage test).
-    float coverage = c.layer.z + (0.1 * c.layer.z * (1.0 - c.layer.z));
-    float local = smoothstep(1.0 - coverage - 0.15, 1.0 - coverage + 0.15, weather.x) * smoothstep(0.0, 0.05, c.layer.z);
+    // About `coverage` of the ground has the weather's r above 1 - coverage. The mask grades over a wide band of r, so
+    // it reaches 1 only towards a patch's middle: a near-binary mask cut each cloud as its patch's outline extruded
+    // between two flat heights, a box (#249, E0). The shape leaves part of each patch clear, so the threshold is widened
+    // where the coverage is partial, to cover what the Recipe asks for seen from below (the Gpu coverage test).
+    float coverage = c.layer.z + (CoverageWidening * c.layer.z * (1.0 - c.layer.z));
+    float overcast = pow(c.layer.z, 4.0);
+    float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, weather.x), 1.0, overcast) * smoothstep(0.0, 0.05, c.layer.z);
 
-    // Flat bases, rounded tops as high as the type lets the cloud grow: humilis to a third of the layer, congestus to
-    // all. The profile shapes the threshold, so a cloud narrows towards its top instead of standing as a wall, and the
-    // density rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
+    // Flat bases, domed tops: the type sets how high a cloud may grow, humilis to a third of the layer, congestus to all,
+    // and the mask scales it, so tops rise towards a patch's middle and fall to its rim. The profile shapes the
+    // threshold, and never reaches 1, so the shape volume carves every cloud through, not only at its rim; the density
+    // rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
     float type = saturate(c.layer.w * (0.6 + (0.8 * weather.y)));
-    float tallest = lerp(0.3, 1.0, type);
-    float profile = smoothstep(0.0, 0.08, y) * smoothstep(tallest, tallest * 0.4, y);
-    float shape = shapeTable.SampleLevel(n / ShapeTile, 0);
-    float shaped = local * profile;
+    float tallest = max(lerp(0.3, 1.0, type) * sqrt(local), 0.02);
+    // A dome: the threshold rises all the way up, so sides lean in and tops round off instead of standing as walls
+    // under a flat lid; overcast keeps N10a's flat-topped slab.
+    float h = saturate(y / tallest);
+    float profile = smoothstep(0.0, 0.08, y) * lerp(saturate(1.0 - (h * h)), smoothstep(1.0, 0.4, h), overcast);
+    // The shape varies faster with height than across, so a cloud a third of a cell tall still has lobes up its sides.
+    float shape = shapeTable.SampleLevel(float3(n.xy, n.z * VerticalStretch) / ShapeTile, 0);
+    // Overcast closes the holes: the cap rises to 1 as the coverage does.
+    float cap = lerp(ProfileCap, 1.0, overcast);
+    float shaped = cap * local * profile;
     return remap(shape, 1.0 - shaped, 1.0, 0.0, 1.0) * local * lerp(0.5, 1.0, saturate(y / tallest));
 }
 
@@ -166,10 +211,16 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
 float erodedDensity(float d, float3 n, float y)
 {
     float detail = detailTable.SampleLevel(n / DetailTile, 0);
-    float erosion = lerp(detail, 1.0 - detail, saturate(y * 8.0));
+    // Billowy above the base: the inverted detail, part folded so each cell's border becomes a crease. Folded only in
+    // part, since the finest octave's 50 m cells match FineStep and a full fold there shimmers.
+    float folded = abs((abs((2.0 * detail) - 1.0) * 2.0) - 1.0);
+    float billowy = lerp(1.0 - detail, folded * folded, FoldShare);
+    float erosion = lerp(detail, billowy, saturate(y * 8.0));
     // Deeper towards the top, where the cauliflower's lobes stand out against the sky.
     float depth = lerp(Erosion * 0.7, Erosion * 1.4, saturate(y));
-    return saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
+    float density = saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
+    // A thin, dense skin above the wisp band, so outlines read crisp; the wisps at the base keep their ramp.
+    return pow(density, lerp(1.0, Shaper, saturate((y - 0.1) * 10.0)));
 }
 
 // The density without erosion, for the light's cone samples.
@@ -306,6 +357,8 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 
         // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them.
         float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y);
+        // More sky light where the cloud is thin, at its edges and between lobes, less in its core.
+        ambient *= 0.35 + (0.65 * sqrt(saturate(1.0 - base)));
         float3 source = sigma * ((sunlight * scattered) + ambient);
         float segment = exp(-sigma * dt);
         luminance += transmittance * ((source - (source * segment)) / sigma);
@@ -354,8 +407,13 @@ void traceMain(uint3 id : SV_DispatchThreadID)
         q = tracedPixel(c, int2(id.xy));
     }
 
+    // A fresh history traces through texel centres, as the goldens hold; a still camera's visits walk the sub-pixel
+    // offsets, and their march jitter moves on each visit too, so the blend averages the step noise as well.
+    float k = every ? -1.0 : c.lightColour.w;
+    float2 offset = visitOffset(int2(id.xy), k);
+    float frame = every ? 0.0 : c.medium.y + (16.0 * max(k, 0.0));
     float distance;
-    float4 result = trace(c, rayOf(c, q), gradientNoiseAt(float2(q), every ? 0.0 : c.medium.y), distance);
+    float4 result = trace(c, rayOf(c, q, offset), gradientNoiseAt(float2(q), frame), distance);
     if (every)
     {
         cloudsOut[q] = result;
@@ -415,7 +473,9 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     int2 traced = tracedPixel(c, int2(id.xy) / 4);
     float4 fresh = traceOut[traced];
     float freshDistance = traceDistanceOut[traced];
-    if (all(q == traced) || c.lastProjection.z == 0.0)
+    float weight = visitWeight(c.lightColour.w);
+    bool isTraced = all(q == traced);
+    if (c.lastProjection.z == 0.0 || (isTraced && weight >= 1.0))
     {
         cloudsOut[q] = fresh;
         cloudsDistanceOut[q] = freshDistance;
@@ -476,8 +536,10 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
     // whole: there the range would follow the Bayer order and make edges flicker, and no ghost arises.
     if (c.tile.w == 0)
     {
-        cloudsOut[q] = history;
-        cloudsDistanceOut[q] = historyDistance.SampleLevel(at / size, 0);
+        // Still: the traced pixel blends into its history (E2), every other pixel keeps it.
+        float lastDistance = historyDistance.SampleLevel(at / size, 0);
+        cloudsOut[q] = isTraced ? lerp(history, fresh, weight) : history;
+        cloudsDistanceOut[q] = isTraced ? lerp(lastDistance, freshDistance, weight) : lastDistance;
         return;
     }
 

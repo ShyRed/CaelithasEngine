@@ -41,7 +41,7 @@ internal sealed unsafe partial class AtmospherePass
     };
 
     // The look of the clouds' noise volumes and density (Visual Output, ADR 0029): bump it with any change to either.
-    public const int CloudsLookRevision = 1;
+    public const int CloudsLookRevision = 2;
 
     public const VkFormat CloudFormat = VkFormat.R16G16B16A16SFloat;
     public const VkFormat CloudDistanceFormat = VkFormat.R16SFloat;
@@ -52,6 +52,16 @@ internal sealed unsafe partial class AtmospherePass
     // How far a View's camera may move, or the wind carry the clouds, in one Frame before its clouds' history restarts,
     // in metres.
     private const double JumpMetres = 200;
+
+    // A typical distance to the clouds, for how far the wind carries them in buffer pixels: the layer's middle seen
+    // about 30 degrees up.
+    private const double ReferenceDistance = 3_000;
+
+    // The most buffer pixels the wind may carry the clouds in a 16-Frame cycle for their traced pixels to blend: each
+    // Frame resamples the drifting history, and past this a held blend ends blurrier than a history written whole (the
+    // LocalGpu footprint test: 2.3 times it at 2 buffer pixels a cycle). The sample's default breeze, 7 m/s, moves about a
+    // quarter of a buffer pixel a cycle at 60 Frames a second.
+    private const double MostDrift = 1;
 
     // The weather noise's tile, the noise origin's wrap (clouds.slang's WeatherTile).
     private const double WeatherTile = 38_400;
@@ -101,6 +111,10 @@ internal sealed unsafe partial class AtmospherePass
     private readonly long[] _anchored = new long[MaxBodies];
     private readonly CloudRecord[] _cloudRecords = new CloudRecord[MaxViews];
     private readonly bool[] _cloudEvery = new bool[MaxViews];
+
+    // The Frame each View's camera last moved, or its history restarted: the traced pixels' sub-pixel rays and their
+    // blend count whole 16-Frame cycles from it (CycleOf).
+    private readonly long[] _stillSince = new long[MaxViews];
     private int _cloudViews;
 
     public static void RecordClouds(in PassContext pass) => ((AtmospherePass)pass.State!).RecordCloudsInto(pass);
@@ -531,7 +545,7 @@ internal sealed unsafe partial class AtmospherePass
                 (float)Math.Max(0, recipe.Base), (float)Math.Max(recipe.Base + 1, recipe.Top), (float)Math.Clamp(recipe.Coverage, 0, 1), (float)Math.Clamp(recipe.Type, 0, 1)),
             Medium = new float4((float)Math.Max(0, recipe.Extinction), bayer, (float)exposureRatio, draws ? 1 : 0),
             Light = Narrow(lightDirection, moonCasts ? 1 : 0),
-            LightColour = new float4(lights.CasterColor * MathF.PI, 0),
+            LightColour = new float4(lights.CasterColor * MathF.PI, CycleOf(v, every, Moving(last, camera, move), advance, camera, size.Y)),
             Area = area,
             Scene = new int4(offset.X, offset.Y, size.X, size.Y),
             Tile = new int4(0, tile, SlowTurn(last.AxisZ, camera) ? 1 : 0, Moving(last, camera, move) ? 1 : 0),
@@ -540,6 +554,34 @@ internal sealed unsafe partial class AtmospherePass
             _cloudFrame, camera.Frame, camera.Origin, camera.AxisX, camera.AxisY, camera.AxisZ, new float2(camera.Projection.X, camera.Projection.Y),
             area, _cloudSize, body, atmosphere.Version, atmosphere.CloudsVersion, draws, atmosphere);
         return record;
+    }
+
+    // The whole 16-Frame cycles View v's camera has held still, which clouds.slang turns into each traced pixel's
+    // sub-pixel ray and its weight in the history, 1 / min(k + 1, 9): a texel then holds the box average of its 3 x 3
+    // Scene pixels after 144 Frames (#249, E2). -1 while it moves, its history restarts, or the wind carries the clouds
+    // more than MostDrift buffer pixels a cycle at ReferenceDistance: rays through texel centres, written whole.
+    [HotPath]
+    private float CycleOf(int v, bool every, bool moving, double3 advance, in CameraView camera, int sceneHeight)
+    {
+        if (every || moving)
+        {
+            _stillSince[v] = _cloudFrame;
+            return -1;
+        }
+
+        var bufferPixel = CloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(sceneHeight, 1);
+        var drift = Length(advance) * 16 / (ReferenceDistance * bufferPixel);
+        if (drift > MostDrift)
+        {
+            // Too windy to blend: the count starts again from the first visit once the wind drops.
+            _stillSince[v] = _cloudFrame;
+            return -1;
+        }
+
+        // Wrapped past the ninth visit, by a multiple of 9, so the offsets keep their order and the march jitter's frame,
+        // 16 k on the GPU, stays where a float holds it exactly.
+        var k = (_cloudFrame - _stillSince[v]) / 16;
+        return k < 9 ? k : 9 + ((k - 9) % 144);
     }
 
     // Body b's noise anchor in View camera's frame: set from the first View that draws it, kept while its frame holds.
@@ -584,9 +626,11 @@ internal sealed unsafe partial class AtmospherePass
         return Math.Acos(cos) < fieldOfView / 8;
     }
 
-    // Whether the camera turned or moved since the last Frame, by more than float noise: its history is then clamped.
+    // Whether the camera turned, moved or zoomed since the last Frame, by more than float noise: its history is then
+    // clamped, and its traced pixels are written whole.
     private static bool Moving(in CloudHistory last, in CameraView camera, double3 move) =>
-        Length(move) > 1e-3 || Dot(last.AxisZ, camera.AxisZ) < 1 - 1e-9 || Dot(last.AxisX, camera.AxisX) < 1 - 1e-9;
+        Length(move) > 1e-3 || Dot(last.AxisZ, camera.AxisZ) < 1 - 1e-9 || Dot(last.AxisX, camera.AxisX) < 1 - 1e-9 ||
+        Math.Abs(last.Projection.Y - camera.Projection.Y) > 1e-6 || Math.Abs(last.Projection.X - camera.Projection.X) > 1e-6;
 
     // The wind's clock in seconds: the held one, else the app's since the clouds first drew.
     private double WindClock()

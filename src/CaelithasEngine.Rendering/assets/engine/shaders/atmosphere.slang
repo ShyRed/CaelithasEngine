@@ -381,6 +381,9 @@ float4 compositeFragment(float4 position : SV_Position) : SV_Target
         return aerial;
     }
 
+    // Only where clouds hide the surface: the sharp upsample's nine taps on cloud edges over far terrain alone.
+    clouds = cloudsSharpAt(position.xy, cloudDistance);
+
     // Clouds nearer than the surface, as on a far ridge: they hide it and the air behind them, and the air in front of
     // them adds its light and dims theirs.
     float4 front = aerialAt(uv, cloudDistance);
@@ -399,7 +402,7 @@ float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
     float2 uv = (position.xy - a.area.xy) / a.area.zw;
     float3 sky = skyViewAt(normalize(viewToLocal(viewRay(uv))));
     float distance;
-    float4 clouds = cloudsAt(position.xy, distance);
+    float4 clouds = cloudsSharpAt(position.xy, distance);
     if (clouds.a >= 1.0)
     {
         return float4(sky, 1.0);
