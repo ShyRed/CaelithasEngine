@@ -369,7 +369,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.35 of the sunlit (the Reference Set's grass: 0.14,
     // docs/research/nature-cloud-shadows.md; 0.26 on the laptop's GPU, the clouds' own light in the sky light lifting the
     // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
-    // shifts the shading four pixels downwind, within 0.05 on average. A small map keeps lavapipe's full traces short.
+    // shifts the shading four pixels downwind, within 0.05 on average. A window the camera moves 300 m traces only the
+    // bands it uncovers, which shade the ground within 2% of a fresh trace. A small map keeps lavapipe's full traces short,
+    // and a Recipe's change traces it afresh, so each capture settles one Frame.
     [Fact]
     public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind()
     {
@@ -397,10 +399,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         double[] Shading()
         {
             atmosphere.Clouds = clouds with { Coverage = 0 };
-            readback.Capture(host);
+            readback.Capture(host, settle: 1);
             var clear = Luminances();
             atmosphere.Clouds = clouds;
-            readback.Capture(host);
+            readback.Capture(host, settle: 1);
             return [.. Luminances().Zip(clear, (shaded, open) => shaded / open)];
         }
 
@@ -442,11 +444,25 @@ public sealed unsafe class AtmosphereTests : IDisposable
         }
 
         var shift = Moved(4);
+
+        // The camera and ground 300 m east, the clouds as they were: the ring's bands only, against a fresh trace that a
+        // new window size forces.
+        var moved = camera.Position.Offset + new double3(300, 0, 0);
+        camera.Position = new UniversePosition(zone, moved);
+        ground.Position = new UniversePosition(zone, moved - new double3(0, 2_000 + Altitude, 0));
+        readback.Capture(host, settle: 2);
+        var banded = Luminances();
+        renderer.AtmospherePass.CloudShadowTexels = 120;
+        readback.Capture(host, settle: 1);
+        var traced = Luminances();
+        var bands = banded.Zip(traced, (a, b) => Math.Abs(a - b)).Sum() / traced.Sum();
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place");
+            $"shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place, "
+            + $"a moved window's bands {bands:P2} from a fresh trace");
         Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
         Assert.InRange(depth, 0.08, 0.35);
         Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");
+        Assert.True(bands <= 0.02, $"A moved window's bands shade the ground {bands:P2} away from a fresh trace.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

@@ -413,7 +413,6 @@ internal sealed unsafe partial class AtmospherePass
 
         _cloudViews = views;
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(_cloudRings[pass.Slot].Memory, default, (Brutal.ByteSize)(views * sizeof(CloudRecord))), "vmaFlushAllocation");
-        PrepareShadowMap(views, pass.Slot);
         _lastSeconds = seconds;
         _lastExposure = exposure;
 
@@ -430,6 +429,9 @@ internal sealed unsafe partial class AtmospherePass
             _cloudsFresh = false;
             _bakedSeed = null;
         }
+
+        // After FreshClouds, which clears the shadow map and forgets its window: the jobs then trace it afresh.
+        PrepareShadowMap(views, pass.Slot);
 
         var set = _cloudSets[parity];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 1, 1, &set, 0, null);
