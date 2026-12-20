@@ -7,6 +7,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
 | [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
 | [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext`, `TickContext` and `FrameContext`, the Authority and Tick Systems, the client and Frame Systems, `TestHost`, process roles, the core split |
+| [design/scripted-runs.md](design/scripted-runs.md) | Scripted Runs: steps, exit codes, screenshots (SDR by default, `--hdr` for PQ), timing and goldens |
 | [design/threading.md](design/threading.md) | Owner threads, worker schedulers, the Frame and the Tick |
 | [design/api-guidelines.md](design/api-guidelines.md) | Naming, API shape, docs in code, analyzers, errors, versioning |
 | [design/universe.md](design/universe.md) | Rails, Galaxies, Star Systems, Orbital Bodies, Surfaces |
@@ -71,7 +72,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/platform.md](design/platform.md) | Windows, displays, devices, key labels, text input, focus loss, the contract suite (split out of ui-and-input.md) |
 | [design/gameplay.md](design/gameplay.md) | Pathfinding, Dialogue, Stats, interaction, inventory, behaviour, saves |
 | [design/generative-ai.md](design/generative-ai.md) | Language model and ComfyUI clients, safety, in-game and in-Editor uses |
-| [design/editor-and-tools.md](design/editor-and-tools.md) | The Editor, Debug Views, Scripted Runs, testing helpers, Bench and Preview tools |
+| [design/editor-and-tools.md](design/editor-and-tools.md) | The Editor, Debug Views, testing helpers, Bench and Preview tools |
 | [design/testing-and-ci.md](design/testing-and-ci.md) | What to test and never test, test budgets, rules for every change |
 | [design/ci-pipeline.md](design/ci-pipeline.md) | CI, nightly and release workflows, pipeline rules, answered and open questions |
 | [design/native-code.md](design/native-code.md) | Our C/C++ shims: thin-shim and pinned-upstream rules, the native quality gates, CodeQL for C/C++, every third-party native library with its commit and licence |
