@@ -428,7 +428,8 @@ static const float FlatThickness = 0.5;     // the share of the layer a flat clo
 static const float FlatTexels = 1024.0;     // the field's side over one weather tile
 static const float FlatSliceAltitude = 1500.0; // where the bake reads the shape volume
 static const float FlatWidening = 0.6;
-static const float FlatOvercast = 8.0;      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
+static const float FlatOvercast = 8.0;
+static const float FlatG = 0.85;           // the mean forward scattering of a cloud droplet, for the two-stream transmission      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
 
 // A flat cloud's density from the field (weather coverage, shape), as densityAt grades a cloud at its middle height.
 float flatDensity(float4 layer, float2 field)
@@ -467,13 +468,16 @@ float4 flatClouds(CloudView c, float3 direction, float footprint, out float dist
     float3 p = direction * max(t, 0.0);
     float2 n = float2(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w);
     float slant = max(abs(direction.z), 0.05);
-    float d = flatDensity(c.layer, flatFieldAt(n, max(t, 1.0) * footprint / slant)) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
+    // A mip coarser than the footprint softens the outlines, which a cumulus's wisps blur.
+    float d = flatDensity(c.layer, flatFieldAt(n, 2.0 * max(t, 1.0) * footprint / slant)) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
     float thick = flatThickness(c);
-    float depth = d * c.medium.x * thick / slant;
-    float through = hit ? exp(-depth) : 1.0;
+    float column = d * c.medium.x * thick;
+    float depth = column / slant;
+    float through = hit ? lerp(1.0, exp(-depth), smoothstep(0.0, 0.35, d)) : 1.0;
 
-    // Light: the slab's own shadow towards the light, a forward lobe and an even share for the many scatterings; the
-    // sky's light from above.
+    // Light: what the slab lets through of the light that casts the shadows, diffusely as two-stream theory has it for
+    // a forward-scattering cloud, so thick middles darken and thin edges stay bright; a forward lobe the single
+    // scattering keeps near the light; and the sky's light from above.
     float3 light = c.light.xyz;
     bool moon = c.light.w > 0.0;
     float radius = ground() + h;
@@ -482,10 +486,11 @@ float4 flatClouds(CloudView c, float3 direction, float footprint, out float dist
     float cosTheta = dot(direction, light);
     float g2 = 0.36;
     float forward = (1.0 - g2) / (4.0 * Pi * pow(1.0 + g2 - (1.2 * cosTheta), 1.5));
-    float self = 0.35 + (0.65 * exp(-d * c.medium.x * thick * 0.5 / max(light.z, 0.1)));
+    float sunDepth = column / max(light.z, 0.1);
+    float diffuse = 1.0 / (1.0 + (0.75 * (1.0 - FlatG) * sunDepth));
     AmbientLight sky = ambientOut[view];
     float3 above = shWhite(sky.sh, float3(0.0, 0.0, 1.0));
-    float3 shown = (sunlight * ((0.6 * forward) + (0.1 / Pi)) * self) + (0.9 * above);
+    float3 shown = (sunlight * ((diffuse / Pi) + (forward * exp(-sunDepth)))) + (0.5 * above);
     return float4(hit ? safe(shown * (1.0 - through)) : float3(0.0), through);
 }
 
