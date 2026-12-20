@@ -20,17 +20,65 @@
 // Scene Target's resolution: 1 lit, 0 in full contact shadow. Read with Load at the shaded pixel.
 [[vk::binding(5, 1)]] Texture2D<float> contactShadows;
 
+// The clouds' shadow map (AtmospherePass's shadowMain in clouds.slang), read with Load: a Beer shadow map along the light
+// that casts the shadows, x the distance up the light's ray from the layer's base to where the light first meets cloud,
+// y the mean extinction below it, z the most optical depth.
+[[vk::binding(6, 1)]] Texture2D<float4> cloudShadowMap;
+
 // A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
 static const float OcclusionTolerance = 0.06;
 
+// The clouds' shadow map's texel at a point of the map image, bilinear between the four around it, wrapping at its side.
+float4 cloudShadowTexel(float2 at, int side)
+{
+    at -= 0.5;
+    int2 i = int2(floor(at));
+    float2 f = at - float2(i);
+    int2 a = ((i % side) + side) % side;
+    int2 b = (a + 1) % side;
+    float4 low = lerp(cloudShadowMap.Load(int3(a.x, a.y, 0)), cloudShadowMap.Load(int3(b.x, a.y, 0)), f.x);
+    float4 high = lerp(cloudShadowMap.Load(int3(a.x, b.y, 0)), cloudShadowMap.Load(int3(b.x, b.y, 0)), f.x);
+    return lerp(low, high, f.y);
+}
+
+// The clouds' transmittance towards the light that casts the shadows, at a camera-relative point p in view axes: the
+// point moved along the light onto the layer's base plane picks the map's texel, and its distance up the light's ray
+// against where the light meets cloud gives Hillaire's Beer optical depth, min(most, mean x max(0, front - t)). It
+// fades to none over the outer fifth of the window's radius, and to a uniform dimming as the light sets. 1 without
+// clouds.
+float cloudShadowAt(ViewConstants* view, float3 p)
+{
+    float4 info = view->cloudInfo;
+    if (info.x == 0.0)
+    {
+        return 1.0;
+    }
+
+    float up = dot(view->cloud2.xyz, p);
+    float altitude = up + view->cloud2.w - (max(dot(p, p) - (up * up), 0.0) * info.w);
+    float2 across = float2(dot(view->cloud0.xyz, p) + view->cloud0.w, dot(view->cloud1.xyz, p) + view->cloud1.w);
+    float4 light = view->cloudSun;
+    float below = light.z - altitude;
+    float2 at = across + (light.xy * below);
+    float half = 0.5 * info.x;
+    float reach = saturate((1.0 - (length(at - half) / half)) * 5.0);
+    float4 beer = cloudShadowTexel(at + info.yz, int(info.x));
+    float depth = min(beer.z, beer.y * max(0.0, beer.x + (below * light.w)));
+    float4 fade = view->cloudFade;
+    float open = fade.x + fade.y;
+    return lerp(open, (exp(-depth) * fade.x) + fade.y, reach);
+}
+
 // The two directional lights at a point whose shadow-map visibility is shadow: the first casts, as much as the View's
 // shadow strength says; the second does not. A geometric normal facing away from a light leaves it unlit, as at a
 // terminator.
-void lightsAt(ViewConstants* view, float shadow, out LightSample first, out LightSample second)
+// The clouds' shadow at a camera-relative point p (view axes) dims the first light's colour, as the air's transmittance
+// does, not its visibility: the twilight fade and Anime's threshold shape the shadow maps' shadow alone.
+void lightsAt(ViewConstants* view, float shadow, float3 p, out LightSample first, out LightSample second)
 {
     first.toLight = view->toLight.xyz;
-    first.color = view->light.rgb;
+    first.color = view->light.rgb * cloudShadowAt(view, p);
     first.visibility = shadow;
     first.strength = view->toLight.w;
     second.toLight = view->toLight2.xyz;

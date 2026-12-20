@@ -408,7 +408,7 @@ float4 lit(float3 viewPosition, float3 normal, SurfaceData s, float visibility)
 {
     LightSample first;
     LightSample second;
-    lightsAt(view, visibility, first, second);
+    lightsAt(view, visibility, viewPosition, first, second);
     return stored(lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, viewPosition, normalize(normal)), view->materials));
 }
 

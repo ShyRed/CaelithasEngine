@@ -83,6 +83,13 @@ struct ViewConstants
                          // cascade, where each pixel keeps one threshold.
     float4 contactArea;  // the View's area in pixels of the contact shadows written this Frame before its shading
                          // (ambient.slang's contactAt): xy offset, zw size; 0 while they are off and in a cascade
+    float4 cloud0;       // rows from view axes, camera-relative, into the clouds' shadow map's window (ambient.slang's
+    float4 cloud1;       // cloudShadowAt): x and y in texels across it, z the altitude in metres, before the body's curve;
+    float4 cloud2;       // cloud2.xyz is up in view axes
+    float4 cloudInfo;    // x: the window's side in texels, 0 for no cloud shadows; yz: where its texel 0 is in the map; w: 1 / (2 x the body's radius)
+    float4 cloudSun;     // xy: the texels a shadow moves along the map per metre below the layer's base; z: the base's altitude; w: 1 / the light's up part
+    float4 cloudFade;    // x: the share of the map's shadow, which fades to a uniform dimming as the light sets; y: that
+                         // dimming's transmittance times the rest of the share: the two add to 1 in clear sky
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.
