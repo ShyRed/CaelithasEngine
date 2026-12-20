@@ -50,6 +50,8 @@ static const float ProfileCap = 0.85;       // E0: the most of the shape the pro
 static const float CoverageWidening = 1.0;  // E0: re-tuned with the Gpu coverage test
 static const float VerticalStretch = 2.0;   // E0: how much faster the shape varies with height than across
 static const float Shaper = 0.5;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
+static const float AmbientByDepth = 1;       // L1: 0 for N10a's height gradient alone, 1 for ambient by thinness
+static const float SkyOcclusion = 0.6;         // L reserve: how much the base density 150 m up shades the ambient
 static const float FoldShare = 0.5;         // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
 
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -330,6 +332,12 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 
         // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them.
         float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y);
+        // L1 (Nubis 2022): more sky light where the cloud is thin, at its edges and between lobes, less in its core.
+        ambient *= lerp(1.0, 0.35 + (0.65 * sqrt(saturate(1.0 - base))), AmbientByDepth);
+        // L reserve: the cloud above shades the sky's light, one sample of its base density 150 m up.
+        float3 above = p + float3(0.0, 0.0, 150.0);
+        float aboveRadius = length(float3(above.xy, above.z + ground() + a.radii.z));
+        ambient *= 1.0 - (SkyOcclusion * coarseDensity(c, above, aboveRadius - ground()));
         float3 source = sigma * ((sunlight * scattered) + ambient);
         float segment = exp(-sigma * dt);
         luminance += transmittance * ((source - (source * segment)) / sigma);
