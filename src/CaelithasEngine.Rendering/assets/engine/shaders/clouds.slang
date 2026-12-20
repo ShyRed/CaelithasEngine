@@ -30,10 +30,7 @@ static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
 static const uint MostSteps = 64;           // at the horizon
 static const uint FewestSteps = 24;         // at the zenith
 static const float Opaque = 0.02;           // the march stops below this transmittance
-static const float Breakup = 0.45;          // how deep the outline breakup cuts a cloud's edge
 static const float Erosion = 0.5;           // how deep the detail volume erodes a cloud's edge (Schneider 2015: 0.2 to 0.5)
-static const float AmbientOcclusion = 0.0;  // how much the cloud above a point dims the sky's light there
-static const float InScatterStrength = 0.0; // how far the in-scatter probability darkens rims and creases
 static const float Core = 3.0;              // density scale: the shape's remap peaks near a third
 static const float FineStep = 50.0;         // metres between samples inside a cloud
 static const uint EmptyRun = 6;             // clear fine samples before the march steps coarsely again
@@ -43,7 +40,7 @@ static const float BackG = -0.3;
 static const float ForwardShare = 0.7;
 static const uint Octaves = 4;              // multiple scattering (Hillaire 2016): each octave scales the extinction
 static const float OctaveExtinction = 0.25; // by a, the light by b and the phase's g by c, a <= b; without them the
-static const float OctaveLight = 0.6;       // inside of a cumulus goes black, where the real one is lit by its many
+static const float OctaveLight = 0.75;      // inside of a cumulus goes black, where the real one is lit by its many
 static const float OctavePhase = 0.5;       // orders of scattering
 
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -172,13 +169,7 @@ float erodedDensity(float d, float3 n, float y)
     float erosion = lerp(detail, 1.0 - detail, saturate(y * 8.0));
     // Deeper towards the top, where the cauliflower's lobes stand out against the sky.
     float depth = lerp(Erosion * 0.7, Erosion * 1.4, saturate(y));
-    d = remap(d, erosion * depth, 1.0, 0.0, 1.0);
-
-    // Outline breakup: the shape volume again at twice its frequency, billows of about 40 to 170 m, eroding the edge
-    // more towards the top, so a silhouette is bumpy at a scale the buffer resolves, not a smooth curve.
-    float billow = shapeTable.SampleLevel((n / (ShapeTile * 0.5)) + float3(0.37, 0.61, 0.23), 0);
-    d = remap(d, (1.0 - billow) * Breakup * lerp(0.4, 1.0, saturate(y)), 1.0, 0.0, 1.0);
-    return saturate(d * Core);
+    return saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
 }
 
 // The density without erosion, for the light's cone samples.
@@ -205,7 +196,7 @@ float phase(float cosTheta, float scale)
 // one far one (Schneider 2015), without erosion.
 float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
 {
-    static const float Reach[7] = { 10.0, 25.0, 50.0, 100.0, 200.0, 400.0, 1600.0 };
+    static const float Reach[7] = { 10.0, 40.0, 100.0, 200.0, 360.0, 640.0, 1600.0 };
     float depth = 0.0;
     float last = 0.0;
     float extinction = c.medium.x;
@@ -300,10 +291,6 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         bool shadow = sunCosZenith < 0.0 && radius * sqrt(max(0.0, 1.0 - (sunCosZenith * sunCosZenith))) <= ground();
         float3 sunlight = shadow ? float3(0.0) : (moon ? c.lightColour.rgb : transmittanceToSun(alt, sunCosZenith) * a.sun.y);
         float depth = sunDepth(c, p, sun, direction.z, t);
-        // Nubis's in-scatter probability (Schneider 2017): light reaches the eye from deep inside a cloud more than from
-        // its thin rims and the creases between billows, which darkens them and draws the cauliflower; faded out towards
-        // the sun, so the silver lining stays.
-        float inScatter = lerp(lerp(1.0, 0.05 + pow(density, remap(y, 0.3, 0.85, 0.5, 2.0)), InScatterStrength), 1.0, saturate(cosTheta));
         float scattered = 0.0;
         float ka = 1.0;
         float kb = 1.0;
@@ -316,11 +303,9 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
             kg *= OctavePhase;
         }
 
-        // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them,
-        // dimmed by the cloud above the point, so the creases and the underside are not filled flat.
-        float occlusion = exp(-AmbientOcclusion * density * (1.0 - y) * (c.layer.y - c.layer.x) * extinction);
-        float3 ambient = lerp(below, sky, y) * lerp(0.35, 0.85, y) * occlusion;
-        float3 source = sigma * ((sunlight * scattered * inScatter) + ambient);
+        // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them.
+        float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y);
+        float3 source = sigma * ((sunlight * scattered) + ambient);
         float segment = exp(-sigma * dt);
         luminance += transmittance * ((source - (source * segment)) / sigma);
         weighted += t * transmittance * (1.0 - segment);

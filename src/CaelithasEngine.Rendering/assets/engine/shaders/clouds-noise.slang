@@ -2,7 +2,7 @@
 // noise (noise.slang, ADR 0029): Visual Output, so a change here bumps AtmospherePass.CloudsLookRevision. Every volume tiles.
 // - shape, 128³ R8 over 4.8 km: Perlin-Worley, gradient fBm from 7 cells remapped by Worley fBm from 14 cells, billows of
 //   about 340, 170 and 85 m (Schneider 2015).
-// - detail, 32³ R8 over 0.6 km: three Worley octaves.
+// - detail, 32³ R8 over 0.4 km: three Worley octaves.
 // - weather, 256² RG8 over 38.4 km: r, the coverage noise, near uniform on 0 to 1 so a coverage c covers about c of
 //   the ground; g, the type noise.
 // Compiled with ShaderFloats.Precise, as noise.slang asks.
