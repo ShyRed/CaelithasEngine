@@ -62,6 +62,11 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly ILogger _logger;
     private readonly SettingsSection<RenderingSettings> _settings;
 
+    // A Scripted Run's HDR mode (--hdr, else SDR), which wins over the settings without being saved; null for theirs.
+    private HdrMode? _hdrPin;
+    private bool _hdrPinnedByCommandLine;
+    private bool _hdrSetInCode;
+
     // A cost, not game time: measured on the real clock even when a test fakes the app's TimeProvider.
     private readonly long _started = TimeProvider.System.GetTimestamp();
     // The start-up probe's 64 points take well under a millisecond, even on lavapipe; a GPU that takes this long is hung.
@@ -590,6 +595,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private float4 SceneClear => _content.Atmosphere is null ? ClearColor : default;
 
     /// <summary>The main window's HDR mode. Setting it recreates the swapchain before the next Frame and keeps it in <see cref="Settings"/>.</summary>
+    /// <remarks>A Scripted Run renders in SDR, or in the mode <c>--hdr</c> names, whatever the settings say, and leaves them as they were (<see cref="RenderingFeature"/>).</remarks>
     public HdrMode Hdr
     {
         get => MainSwapchain.Mode;
@@ -614,11 +620,33 @@ public sealed unsafe partial class Renderer : IDisposable
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            if (value.Hdr != _settings.Value.Hdr)
+            {
+                // Code chose a mode: it wins over a Scripted Run's default, never over --hdr.
+                _hdrSetInCode = true;
+                _hdrPin = _hdrPinnedByCommandLine ? _hdrPin : null;
+            }
+
             _settings.Value = value;
-            MainSwapchain.Mode = value.Hdr;
+            MainSwapchain.Mode = _hdrPin ?? value.Hdr;
             MainSwapchain.VSync = value.VSync;
             UpdatePostPasses();
         }
+    }
+
+    // Pins the main window's HDR mode for a Scripted Run without changing the settings, which the file saves: --hdr pins
+    // it for the whole run; the default, SDR, only while code has not chosen a mode itself. Before the first Frame, the
+    // swapchain is created once, in the pinned mode.
+    internal void PinHdr(HdrMode mode, bool fromCommandLine)
+    {
+        if (!fromCommandLine && (_hdrSetInCode || _hdrPinnedByCommandLine))
+        {
+            return;
+        }
+
+        _hdrPin = mode;
+        _hdrPinnedByCommandLine |= fromCommandLine;
+        MainSwapchain.Mode = mode;
     }
 
     /// <summary>Adds an upscaler plug-in under a name, which <see cref="RenderingSettings.Upscaler"/> then picks in place of TAA's own.</summary>

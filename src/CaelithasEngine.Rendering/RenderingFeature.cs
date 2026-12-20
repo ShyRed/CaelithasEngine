@@ -7,6 +7,7 @@ using CaelithasEngine.Rendering.Screenshots;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering;
 
@@ -205,9 +206,17 @@ public abstract class BrutalSplashFeature : Feature;
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
 /// acceptable GPU, or with no acceptable GPU that <c>--device name</c> names (<see cref="RenderingOptions.RequiredDevice"/>). <c>--output-size 1920x1080</c>
 /// sets <see cref="RenderingOptions.OutputSize"/>.
+/// <para>
+/// A Scripted Run renders in SDR whatever <see cref="RenderingSettings.Hdr"/> says, so its captures are 8-bit sRGB PNGs
+/// (<c>cICP</c> 1/13/0/1) on an HDR display too, unless code sets <see cref="Renderer.Hdr"/> itself. <c>--hdr sdr|hdr|auto</c>
+/// pins the mode for the whole run instead: <c>hdr</c> is HDR (PQ PNGs), and its screenshots fail on a display without HDR;
+/// <c>auto</c> is HDR wherever the display offers it. The settings keep their own mode, which the file saves. Each
+/// screenshot logs its PNG's depth, transfer and primaries, and an HDR one must be named <c>…-hdr.png</c>, an SDR one
+/// must not: a name that says otherwise fails <c>Build()</c> when <c>--hdr</c> fixes the mode, else the step.
+/// </para>
 /// </remarks>
 /// <param name="options">The main window and validation, or <see langword="null"/> for the defaults.</param>
-public sealed class RenderingFeature(RenderingOptions? options) : Feature
+public sealed partial class RenderingFeature(RenderingOptions? options) : Feature
 {
     /// <inheritdoc/>
     public override string UseCall => "UseRendering()";
@@ -266,13 +275,52 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
             chosen = chosen with { OutputSize = outputSize };
         }
 
-        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, game.Logging.CreateLogger("CaelithasEngine.Rendering"), game.Time, game.Generation);
+        var hdr = HdrArgument(game.Args);
+        var logger = game.Logging.CreateLogger("CaelithasEngine.Rendering");
+        var renderer = new Renderer(game.Platform, game.Assets, chosen, settings, logger, game.Time, game.Generation);
+        if (hdr is { } pinned)
+        {
+            renderer.PinHdr(pinned == CaptureMode.Sdr ? HdrMode.Sdr : HdrMode.Auto, fromCommandLine: true);
+        }
+
         game.Services.Add(renderer);
-        game.Client.Add(new RenderSystem(renderer));
-        game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path), example: "out/menu.png");
+        game.Client.Add(new RenderSystem(renderer, game.ScriptedRun));
+        game.ScriptedRun.AddStep("--screenshot", path => new ScreenshotStep(renderer, path, hdr, logger), example: "out/menu.png");
         game.ScriptedRun.AddStep("--record", value => new RecordStep(game, renderer, value), example: "20:out/walk.mp4", clock: StepClock.Stepped);
         game.ScriptedRun.AddStep("--gpu-timing", path => new GpuTimingStep(renderer, path), example: "out/timings.json");
         game.ScriptedRun.AddStep("--expect-resident", name => new ExpectResidentStep(game.Assets, renderer.Streaming, name), example: "props/avocado/avocado.mesh");
+    }
+
+    // --hdr sdr|hdr|auto: the HDR mode a Scripted Run pins, read before the renderer is made; null when not given.
+    private static CaptureMode? HdrArgument(IReadOnlyList<string> args)
+    {
+        CaptureMode? mode = null;
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] != "--hdr")
+            {
+                continue;
+            }
+
+            var value = i + 1 < args.Count ? args[i + 1] : "";
+            CaptureMode? parsed = value switch
+            {
+                "sdr" => CaptureMode.Sdr,
+                "hdr" => CaptureMode.Hdr,
+                "auto" => CaptureMode.Auto,
+                _ => null,
+            };
+            if (mode is not null || parsed is null)
+            {
+                throw new ArgumentException(
+                    mode is not null ? "--hdr is given twice: name one mode." : $"--hdr needs sdr, hdr or auto, such as --hdr sdr, not '{value}'.",
+                    nameof(args));
+            }
+
+            mode = parsed;
+        }
+
+        return mode;
     }
 
     // --output-size 1920x1080: RenderingOptions.OutputSize, read before the renderer is made, as --device is.
@@ -304,23 +352,62 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
         return size;
     }
 
-    private sealed class RenderSystem(Renderer renderer) : IFrameSystem
+    // What --hdr asks a Scripted Run's captures to be.
+    private enum CaptureMode
     {
-        [Core.Analysis.HotPath]
-        public void Frame(in FrameContext frame) => renderer.RenderFrame();
+        Sdr,
+        Hdr,
+        Auto,
     }
 
-    // --screenshot <path>: the next rendered Frame as a PNG; done when the file is written.
-    private sealed class ScreenshotStep : IScriptedStep
+    private sealed class RenderSystem(Renderer renderer, ScriptedRun scriptedRun) : IFrameSystem
+    {
+        private bool _started;
+
+        [Core.Analysis.HotPath]
+        public void Frame(in FrameContext frame)
+        {
+            if (!_started)
+            {
+                // The steps are read after every Feature started, so the first Frame is the first to know of them.
+                _started = true;
+                if (scriptedRun.IsActive)
+                {
+                    renderer.PinHdr(HdrMode.Sdr, fromCommandLine: false);
+                }
+            }
+
+            renderer.RenderFrame();
+        }
+    }
+
+    // --screenshot <path>: the next rendered Frame as a PNG; done when the file is written. HDR files end in -hdr.
+    private sealed partial class ScreenshotStep : IScriptedStep
     {
         private readonly Renderer _renderer;
         private readonly string _path;
+        private readonly CaptureMode? _mode;
+        private readonly ILogger _logger;
+        private readonly bool _namedHdr;
+        private SurfaceFormatChoice _format;
         private ScreenshotHandle _saved;
 
-        public ScreenshotStep(Renderer renderer, string path)
+        public ScreenshotStep(Renderer renderer, string path, CaptureMode? mode, ILogger logger)
         {
             _renderer = renderer;
             _path = path;
+            _mode = mode;
+            _logger = logger;
+            _namedHdr = Path.GetFileNameWithoutExtension(path).EndsWith("-hdr", StringComparison.OrdinalIgnoreCase);
+            if (mode == CaptureMode.Hdr && !_namedHdr)
+            {
+                throw new ArgumentException($"--hdr hdr writes 16-bit PQ PNGs, so --screenshot's name must end in -hdr, such as out/meadow-hdr.png, not '{path}'.", nameof(path));
+            }
+
+            if (mode == CaptureMode.Sdr && _namedHdr)
+            {
+                throw new ArgumentException($"--hdr sdr writes 8-bit sRGB PNGs, so --screenshot's name can't end in -hdr: '{path}'.", nameof(path));
+            }
 
             // At Build, so the plan and its timings don't change in the middle of the run.
             renderer.EnableScreenshots();
@@ -330,13 +417,46 @@ public sealed class RenderingFeature(RenderingOptions? options) : Feature
         {
             if (_saved == default)
             {
+                var swapchain = _renderer.MainSwapchain;
+                if (swapchain.Generation == 0)
+                {
+                    // Not created yet: its format, and so the capture's, is not known.
+                    return StepStatus.Running;
+                }
+
+                _format = swapchain.Format;
+                if (_mode == CaptureMode.Hdr && !_format.IsHdr)
+                {
+                    return StepStatus.Failed($"--hdr hdr asks for PQ, but the window is SDR ({_format.Encoding}): the display offers no HDR, so {_path} can't be taken.");
+                }
+
+                if (_format.IsHdr != _namedHdr)
+                {
+                    return StepStatus.Failed(_format.IsHdr
+                        ? $"The window is HDR ({_format.Encoding}), so {_path} would be a 16-bit PQ PNG: name it …-hdr.png, or capture SDR with --hdr sdr."
+                        : $"The window is SDR ({_format.Encoding}), so {_path} would be an 8-bit sRGB PNG: drop -hdr from its name, or capture PQ with --hdr hdr.");
+                }
+
                 _saved = _renderer.TakeScreenshot(_path);
             }
 
-            return !_saved.IsFinished ? StepStatus.Running
-                : _saved.Failure is { } reason ? StepStatus.Failed(reason)
-                : StepStatus.Done;
+            if (!_saved.IsFinished)
+            {
+                return StepStatus.Running;
+            }
+
+            if (_saved.Failure is { } reason)
+            {
+                return StepStatus.Failed(reason);
+            }
+
+            var deep = _format.IsHdr || _format.Format is Brutal.VulkanApi.VkFormat.A2B10G10R10UNormPack32 or Brutal.VulkanApi.VkFormat.A2R10G10B10UNormPack32;
+            LogCaptured(_logger, _path, deep ? 16 : 8, _format.IsHdr ? "PQ" : "sRGB", _format.IsHdr ? "Rec. 2020" : "Rec. 709", _format.IsHdr ? "9/16/0/1" : "1/13/0/1", _format.Format, _format.Encoding);
+            return StepStatus.Done;
         }
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "Screenshot {Path}: {Bits}-bit PNG, {Transfer} transfer, {Primaries} primaries, cICP {Cicp}, from {Format} holding {Encoding}")]
+        private static partial void LogCaptured(ILogger logger, string path, int bits, string transfer, string primaries, string cicp, Brutal.VulkanApi.VkFormat format, OutputEncoding encoding);
     }
 
     // --expect-resident <name>: loads the mesh or texture, wants all of it each Frame, done once it is resident.

@@ -16,21 +16,28 @@ public sealed class ScreenshotRunTests
 {
     private const string Title = nameof(ScreenshotRunTests);
 
+    // A Scripted Run captures SDR whatever the player's settings say (#251): an 8-bit sRGB PNG, cICP 1/13/0/1, and the
+    // settings keep their own mode for the file. --hdr hdr asks for PQ, whose files must say so: a name without -hdr
+    // fails the run's Build.
     [Fact]
-    public void A_Scripted_Run_screenshots_a_clear_colour_as_the_CPU_reference_encodes_it_and_writes_the_timings()
+    public void A_Scripted_Run_screenshots_a_clear_colour_in_SDR_whatever_the_settings_say_as_the_CPU_reference_encodes_it_and_writes_the_timings()
     {
         using var folder = new TemporaryFolder();
         var screenshot = folder.Combine("out", "clear-colour.png");
         var timings = folder.Combine("out", "timings.json");
-        using var host = TestHost.Start(
-            builder => builder
+        var store = new InMemorySettingsStore { Text = """{ "RenderingSettings": { "Hdr": "Hdr10" } }""" };
+        void Configure(EngineAppBuilder builder)
+        {
+            builder.SettingsStore = store;
+            builder
                 .UseClient()
                 .UsePlatform()
                 .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
-                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
-            ["--wait", "2", "--screenshot", screenshot, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
+                .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" });
+        }
+
+        using var host = TestHost.Start(Configure, ["--wait", "2", "--screenshot", screenshot, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
         var renderer = host.Game.Rendering;
-        renderer.Hdr = HdrMode.Sdr;
         renderer.ClearColor = new float4(0.18f, 0.5f, 1.5f, 1f);
 
         var exitCode = host.App.Run();
@@ -38,7 +45,11 @@ public sealed class ScreenshotRunTests
         Assert.Equal(ExitCode.Passed, (ExitCode)exitCode);
         var png = PngImage.Read(screenshot);
         var expected = Expected(renderer.ClearColor, renderer.Output);
+        Assert.Equal(HdrMode.Sdr, renderer.Hdr);
         Assert.Equal((renderer.MainSwapchain.Extent.X, renderer.MainSwapchain.Extent.Y, 8), (png.Width, png.Height, png.BitDepth));
+        Assert.Equal([1, 13, 0, 1], png.Chunk("cICP"));
+        host.Game.Settings.Save();
+        Assert.Contains("\"Hdr\": \"Hdr10\"", store.Text, StringComparison.Ordinal);
         for (var i = 0; i < png.Samples.Length; i++)
         {
             Assert.True(Math.Abs(png.Samples[i] - expected[i % 3]) <= 1, $"Sample {i} is {png.Samples[i]}, the CPU reference {expected[i % 3]}.");
@@ -57,6 +68,10 @@ public sealed class ScreenshotRunTests
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{renderer.Gpu.Info.Name}, {renderer.MainSwapchain.Format.Format}: the run took {host.Client.FramesRun - 21} Frames; " +
             $"screenshot pixel {png.Sample(0, 0, 0)} {png.Sample(0, 0, 1)} {png.Sample(0, 0, 2)}\n{report.RootElement}");
+
+        // Last: a second host shuts the window system down when it fails, which loses the first window's surface.
+        var refused = Assert.Throws<ArgumentException>(() => TestHost.Start(Configure, ["--hdr", "hdr", "--screenshot", folder.Combine("out", "pq.png"), "--quit"]));
+        Assert.Contains("-hdr", refused.Message, StringComparison.Ordinal);
     }
 
     // --output-size renders into a target of its own size whatever the window's, and the present pass scales it into the
