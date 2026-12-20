@@ -366,8 +366,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // The clouds' shadows on the ground (N10b): seen straight down from 600 m, under a 1,200 m base, the sun 70 degrees up,
     // at 16 places 9.6 km apart, a Frame with clouds against one without them gives each pixel's share of the clear sky's
     // light. Clouds of Recipe coverage 0.3 shade 0.3 of the ground within 0.1, as from below they cover that share of the
-    // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.3 of the sunlit (the Reference Set's grass: 0.14,
-    // docs/research/nature-cloud-shadows.md). The shadows travel with the clouds: a wind that carries them four pixels
+    // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.35 of the sunlit (the Reference Set's grass: 0.14,
+    // docs/research/nature-cloud-shadows.md; 0.28 on the laptop's GPU, the clouds' own light in the sky light lifting the
+    // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
     // shifts the shading four pixels downwind, within 0.05 on average. A small map keeps lavapipe's full traces short.
     [Theory]
     [InlineData(CloudQuality.High)]
@@ -445,8 +446,71 @@ public sealed unsafe class AtmosphereTests : IDisposable
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"{quality}: shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place");
         Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
-        Assert.InRange(depth, 0.08, 0.3);
+        Assert.InRange(depth, 0.08, 0.35);
         Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The sky's light sees the clouds (N10b). Under a full cover a white surface facing up shows the cloud base above
+    // it: the harmonics' up-facing light within 10% of the mean luminance of a View looking straight up at that base,
+    // 90 degrees wide, which a white Lambertian under a uniform sky would show (0.96 of it on the laptop's GPU; the clear
+    // sky's light was 0.17 of it). A Recipe of coverage 0 leaves the sky light
+    // as no clouds do, within 0.1% of its band 0.
+    [Fact]
+    public void The_sky_light_sees_the_clouds_and_a_clear_Recipe_leaves_it_as_no_clouds_do()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " cloudy sky light", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0.6, 0.77, 0.2), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(12);
+        var camera = new Camera
+        {
+            Orientation = Rotation.About(double3.UnitX, Math.PI / 2), VerticalFieldOfView = Math.PI / 2, Position = new UniversePosition(zone, new double3(1_000, 2, 1_000)),
+        };
+        renderer.AddView(camera, ViewArea.Full);
+        renderer.AtmospherePass!.CloudsEveryPixel = true;
+        using var tables = new TableReadback(renderer, atmosphere);
+        using var scene = new SceneReadback(renderer, size);
+        double3[] Harmonics()
+        {
+            var pass = renderer.Graph.AddPass("table readback", RenderPhase.Capture, TableReadback.Record, tables)
+                .Use(tables.SkyView, ResourceAccess.TransferSource)
+                .Use(tables.Aerial, ResourceAccess.TransferSource)
+                .KeepAlive();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            renderer.Graph.Remove(pass);
+            return tables.Harmonics();
+        }
+
+        var clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Type = 0 };
+        atmosphere.Clouds = null;
+        host.Client.RunFrame();
+        var none = Harmonics();
+        atmosphere.Clouds = clouds with { Coverage = 0 };
+        host.Client.RunFrame();
+        var clear = Harmonics();
+        var band0 = Mean(none[0]);
+        var change = none.Zip(clear, (a, b) => Math.Max(Math.Abs(a.X - b.X), Math.Max(Math.Abs(a.Y - b.Y), Math.Abs(a.Z - b.Z)))).Max() / band0;
+
+        atmosphere.Clouds = clouds with { Coverage = 1 };
+        scene.Capture(host);
+        var cloudy = Harmonics();
+        var shown = 0.0;
+        for (var i = 0; i < size.X * size.Y; i++)
+        {
+            shown += AtmosphereReference.Luminance(scene.Mean(i % size.X, i / size.X)) / (size.X * size.Y);
+        }
+
+        var up = AtmosphereReference.Luminance(SkyIrradiance.Evaluate(cloudy, double3.UnitZ));
+        var open = AtmosphereReference.Luminance(SkyIrradiance.Evaluate(none, double3.UnitZ));
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"coverage 0 changes the harmonics by {change:P3} of band 0; under full cover a white surface facing up shows {up:F4}, the cloud base {shown:F4}, the clear sky {open:F4}");
+        Assert.True(change <= 0.001, $"A clear Recipe changes the sky light by {change:P3} of its band 0.");
+        Assert.Equal(1, up / shown, 0.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

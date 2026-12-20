@@ -33,7 +33,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
-    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain", "shadowMain");
+    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain", "shadowMain", "skyCloudsMain");
 
     public static readonly ShaderRequest CloudsNoiseShader = new("engine/shaders/clouds-noise.slang", "shapeMain", "detailMain", "weatherMain")
     {
@@ -106,6 +106,7 @@ internal sealed unsafe partial class AtmospherePass
     private VkPipeline _cloudEdge;
     private VkPipeline _cloudSun;
     private VkPipeline _cloudShadowTrace;
+    private VkPipeline _cloudSky;
     private VkSampler _repeat;
     private OwnedImage _shape;
     private OwnedImage _detail;
@@ -253,6 +254,7 @@ internal sealed unsafe partial class AtmospherePass
         _cloudEdge = CreateCompute(cache, _cloudsModule, "edgeMain\0"u8);
         _cloudSun = CreateCompute(cache, _cloudsModule, "sunMain\0"u8);
         _cloudShadowTrace = CreateCompute(cache, _cloudsModule, "shadowMain\0"u8);
+        _cloudSky = CreateCompute(cache, _cloudsModule, "skyCloudsMain\0"u8);
     }
 
     // 0, 1: this Frame's buffer, sampled; 2 to 4: the volumes as storage; 5 to 7: sampled, repeating; 8, 9: the trace
@@ -450,9 +452,14 @@ internal sealed unsafe partial class AtmospherePass
         var cloudRing = _cloudRings[pass.Slot].Address;
 
         // The trace of every View, then the reprojection, which reads the trace, then the pixels it found uncovered,
-        // then the sun's transmittance.
-        for (var phase = 0; phase < 4; phase++)
+        // then the sun's transmittance; then the clouds into the sky light, which the phases before read clear.
+        for (var phase = 0; phase < 5; phase++)
         {
+            if (phase == 4)
+            {
+                Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderStorageReadBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            }
+
             var bound = -1;
             for (var v = 0; v < views; v++)
             {
@@ -463,7 +470,7 @@ internal sealed unsafe partial class AtmospherePass
                     continue;
                 }
 
-                if (phase == 0 && !draws)
+                if (phase is 0 or 4 && !draws)
                 {
                     continue;
                 }
@@ -497,8 +504,12 @@ internal sealed unsafe partial class AtmospherePass
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudEdge);
                         table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
                         break;
-                    default:
+                    case 3:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSun);
+                        table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+                        break;
+                    default:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSky);
                         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
                         break;
                 }
@@ -834,7 +845,7 @@ internal sealed unsafe partial class AtmospherePass
             Destroy(_cloudShadow);
         }
 
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun, _cloudShadowTrace])
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun, _cloudShadowTrace, _cloudSky])
         {
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);
         }
