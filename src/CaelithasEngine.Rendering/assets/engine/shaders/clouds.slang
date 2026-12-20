@@ -8,6 +8,8 @@
 //   View, the pixel is traced itself. While the camera moves the traced pixel is written whole, so an error heals in 16
 //   Frames; while it holds still, each visit's ray takes another of its 3 x 3 Scene Target pixels and blends in at
 //   1 / min(k + 1, 9), so the texel converges to their average over 144 Frames (#249).
+// - shadowMain traces the clouds' shadow map, a Beer shadow map in the noise's axes that every lit surface reads
+//   (AtmospherePass.CloudShadows.cs, ambient.slang's cloudShadowAt).
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
 // Units: metres; luminance pre-exposed, as the sky's.
 
@@ -23,6 +25,29 @@
 [[vk::binding(12, 1)]] [format("rgba16f")] RWTexture2D<float4> cloudsOut;  // this Frame's, which bindings 0 and 1 read
 [[vk::binding(13, 1)]] [format("r16f")] RWTexture2D<float> cloudsDistanceOut;
 [[vk::binding(14, 1)]] RWStructuredBuffer<float> sunThroughOut;  // per View: the clouds' transmittance towards the sun, for the glare
+
+// The clouds' shadow map (N10b, docs/design/clouds-and-weather-look.md): a Beer shadow map (Hillaire 2020) of the layer
+// along the light that casts the shadows, on the plane of the layer's base, in the noise's own axes, so the wind moves
+// the shadows without a new trace. Each texel holds, along the light's ray up from the base: x the distance to the
+// densest point nearest the light, where the light first meets cloud; y the mean extinction below it; z the most
+// optical depth; w the visits blended in. Addressed as a ring: window texel r is at (r + ring) mod the side. Receivers
+// read it through ambient.slang's cloudShadowAt.
+[[vk::binding(15, 1)]] [format("rgba16f")] RWTexture2D<float4> cloudShadowOut;
+
+// One dispatch of the shadow map's trace (AtmospherePass.ShadowJob): thread (i, j) traces window texel rect.xy + step.x *
+// (i, j) + step.yz, if i < rect.z and j < rect.w.
+struct ShadowJob
+{
+    int4 rect;      // xy: the first window texel; zw: threads across and down
+    int4 step;      // x: texels between threads; yz: the offset within that stride; w: 1 to write each texel whole
+    int4 ring;      // x: the window's side in texels; yz: where window texel 0 is in the image
+    int4 tile;      // xy: window texel 0's index in the weather noise's tile, along its two axes; z: texels per tile; w: the visit, for the jitter
+    float4 light;   // xyz: unit direction to the light in the noise's axes (u, v, up), its up part at least sin 6 degrees; w: texel size, metres
+    float4 layer;   // as CloudView.layer
+    float4 medium;  // x: extinction per metre
+};
+
+[[vk::binding(16, 1)]] StructuredBuffer<ShadowJob> shadowJobs;
 
 static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
 static const float DetailTile = 400.0;      // of the 32³ detail volume
@@ -167,13 +192,13 @@ float altitudeAlong(float mu, float t, out float radius)
     return ((h * ((2.0 * ground()) + h)) + grown) / (radius + ground());
 }
 
-// The base density at a point p (local axes, from the camera) at altitude alt, before erosion: the weather's coverage
-// and type, the type's height profile and the shape volume; and the noise point and the height in the layer, for
-// the erosion. 0 outside the layer and the weather's patches.
-float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
+// The base density at noise point n (the noise's two horizontal axes in metres, then the altitude) of a layer
+// (CloudView.layer), and the height in the layer: what baseDensity reads, for the shadow map too, which marches in the
+// noise's own axes.
+float densityAt(float4 layer, float3 n, out float y)
 {
-    y = (alt - c.layer.x) / max(c.layer.y - c.layer.x, 1.0);
-    n = float3(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w, alt);
+    float alt = n.z;
+    y = (alt - layer.x) / max(layer.y - layer.x, 1.0);
     if (y <= 0.0 || y >= 1.0)
     {
         return 0.0;
@@ -184,15 +209,15 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
     // it reaches 1 only towards a patch's middle: a near-binary mask cut each cloud as its patch's outline extruded
     // between two flat heights, a box (#249, E0). The shape leaves part of each patch clear, so the threshold is widened
     // where the coverage is partial, to cover what the Recipe asks for seen from below (the Gpu coverage test).
-    float coverage = c.layer.z + (CoverageWidening * c.layer.z * (1.0 - c.layer.z));
-    float overcast = pow(c.layer.z, 4.0);
-    float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, weather.x), 1.0, overcast) * smoothstep(0.0, 0.05, c.layer.z);
+    float coverage = layer.z + (CoverageWidening * layer.z * (1.0 - layer.z));
+    float overcast = pow(layer.z, 4.0);
+    float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, weather.x), 1.0, overcast) * smoothstep(0.0, 0.05, layer.z);
 
     // Flat bases, domed tops: the type sets how high a cloud may grow, humilis to a third of the layer, congestus to all,
     // and the mask scales it, so tops rise towards a patch's middle and fall to its rim. The profile shapes the
     // threshold, and never reaches 1, so the shape volume carves every cloud through, not only at its rim; the density
     // rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
-    float type = saturate(c.layer.w * (0.6 + (0.8 * weather.y)));
+    float type = saturate(layer.w * (0.6 + (0.8 * weather.y)));
     float tallest = max(lerp(0.3, 1.0, type) * sqrt(local), 0.02);
     // A dome: the threshold rises all the way up, so sides lean in and tops round off instead of standing as walls
     // under a flat lid; overcast keeps N10a's flat-topped slab.
@@ -204,6 +229,15 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
     float cap = lerp(ProfileCap, 1.0, overcast);
     float shaped = cap * local * profile;
     return remap(shape, 1.0 - shaped, 1.0, 0.0, 1.0) * local * lerp(0.5, 1.0, saturate(y / tallest));
+}
+
+// The base density at a point p (local axes, from the camera) at altitude alt, before erosion: the weather's coverage
+// and type, the type's height profile and the shape volume; and the noise point and the height in the layer, for
+// the erosion. 0 outside the layer and the weather's patches.
+float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
+{
+    n = float3(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w, alt);
+    return densityAt(c.layer, n, y);
 }
 
 // A base density eroded by the detail volume: wispy at the base, billowed higher up (Schneider 2015), then dense cores,
@@ -602,4 +636,65 @@ void edgeMain(uint3 id : SV_DispatchThreadID)
     float distance;
     cloudsOut[q] = trace(c, rayOf(c, q), gradientNoiseAt(float2(q), c.medium.y), distance);
     cloudsDistanceOut[q] = distance;
+}
+
+static const float ShadowStep = 125.0;      // the longest step of the shadow map's march, metres: a low sun's long slant takes more
+static const uint ShadowSteps = 48;         // the most steps
+static const uint FewestShadowSteps = 8;
+static const float ShadowVisits = 16.0;     // a refreshed texel blends in at 1 / min(k + 1, 16)
+
+// A hash of a texel to [0, 1), for its march's jitter.
+float texelHash(int2 texel)
+{
+    uint h = (uint(texel.x) * 73856093u) ^ (uint(texel.y) * 19349663u);
+    h = (h ^ (h >> 13)) * 0x5bd1e995u;
+    return float((h ^ (h >> 15)) & 0xffffu) / 65536.0;
+}
+
+// The shadow map's trace: per job (the push constant's view), one thread per texel it names. Each marches the coarse
+// density up the light's ray from the layer's base to its top, and blends what it finds into the texel at
+// 1 / min(k + 1, 16) of its visits, or writes it whole on a fresh trace, so the march's jitter averages out. A step
+// count, not early exits: llvmpipe crashed on divergent returns before a march (#250).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void shadowMain(uint3 id : SV_DispatchThreadID)
+{
+    ShadowJob job = shadowJobs[view];
+    bool inside = all(int2(id.xy) < job.rect.zw);
+    int side = job.ring.x;
+    int2 window = job.rect.xy + (int2(id.xy) * job.step.x) + job.step.yz;
+    int2 texel = (window + job.ring.yz) % side;
+    int2 tiled = (job.tile.xy + window) % job.tile.z;
+    float2 start = (float2(tiled) + 0.5) * job.light.w;
+
+    float3 light = job.light.xyz;
+    float span = (job.layer.y - job.layer.x) / light.z;
+    uint steps = clamp(uint(ceil(span / ShadowStep)), FewestShadowSteps, ShadowSteps);
+    float dt = span / float(steps);
+    float4 last = cloudShadowOut[texel];
+    float k = job.step.w > 0 ? 0.0 : last.w;
+    float jitter = frac(texelHash(tiled) + (k * 0.618034));
+    float depth = 0.0;
+    float front = -1.0;
+    float back = 3.0e38;
+    for (uint i = 0; i < ShadowSteps; i++)
+    {
+        float t = (float(i) + jitter) * dt;
+        float3 n = float3(start + (light.xy * t), job.layer.x + (light.z * t));
+        float y;
+        float d = i < steps ? saturate(densityAt(job.layer, n, y) * Core) : 0.0;
+        depth += d * job.medium.x * dt;
+        bool solid = d > 0.0;
+        front = solid ? t : front;
+        back = solid ? min(back, t) : back;
+    }
+
+    float mean = depth / max(front - back + dt, dt);
+    float4 fresh = float4(max(front, 0.0), front < 0.0 ? 0.0 : mean, depth, 1.0);
+    float weight = 1.0 / min(k + 1.0, ShadowVisits);
+    float4 blended = float4(lerp(last.xyz, fresh.xyz, weight), min(k + 1.0, ShadowVisits));
+    if (inside)
+    {
+        cloudShadowOut[texel] = blended;
+    }
 }

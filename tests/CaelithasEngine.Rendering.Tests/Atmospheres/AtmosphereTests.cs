@@ -363,6 +363,93 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // The clouds' shadows on the ground (N10b): seen straight down from 600 m, under a 1,200 m base, the sun 70 degrees up,
+    // at 16 places 9.6 km apart, a Frame with clouds against one without them gives each pixel's share of the clear sky's
+    // light. Clouds of Recipe coverage 0.3 shade 0.3 of the ground within 0.1, as from below they cover that share of the
+    // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.3 of the sunlit (the Reference Set's grass: 0.14,
+    // docs/research/nature-cloud-shadows.md). The shadows travel with the clouds: a wind that carries them four pixels
+    // shifts the shading four pixels downwind, within 0.05 on average. A small map keeps lavapipe's full traces short.
+    [Theory]
+    [InlineData(CloudQuality.High)]
+    public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind(CloudQuality quality)
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " cloud shadows", folder, size);
+        var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { Clouds = quality, AmbientOcclusion = OcclusionQuality.Off };
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.AtmospherePass!.CloudShadowTexels = 128;
+        renderer.Light = new DirectionalLight(zone, new double3(0.25, 0.94, 0.2), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(12);
+        var (vertices, indices) = ViewTests.Cube();
+        var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -2_000, 0)));
+        ground.Scale = 4_000;
+        ground.Albedo = new float3(0.3f);
+        const double Altitude = 600;
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), VerticalFieldOfView = Math.PI / 2 };
+        renderer.AddView(camera, ViewArea.Full);
+        renderer.ViewPass!.WindSeconds = 0;
+        using var readback = new SceneReadback(renderer, size);
+        var clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Coverage = 0.3, Type = 0 };
+
+        // Each pixel's luminance with the clouds over that without them.
+        double[] Shading()
+        {
+            atmosphere.Clouds = clouds with { Coverage = 0 };
+            readback.Capture(host);
+            var clear = Luminances();
+            atmosphere.Clouds = clouds;
+            readback.Capture(host);
+            return [.. Luminances().Zip(clear, (shaded, open) => shaded / open)];
+        }
+
+        double[] Luminances() =>
+            [.. Enumerable.Range(0, size.X * size.Y).Select(i => AtmosphereReference.Luminance(readback.Mean(i % size.X, i / size.X)))];
+
+        var share = 0.0;
+        var depths = new List<double>();
+        for (var i = 0; i < 16; i++)
+        {
+            var place = new double3(((i % 4) * 9_600) + 1_000, 0, ((i / 4) * 9_600) + 1_000);
+            camera.Position = new UniversePosition(zone, place + new double3(0, Altitude, 0));
+            ground.Position = new UniversePosition(zone, place + new double3(0, -2_000, 0));
+            var shading = Shading();
+            share += shading.Count(s => s < 0.6) / (double)shading.Length / 16;
+            depths.AddRange(shading.Where(s => s < 0.6));
+        }
+
+        depths.Sort();
+        var depth = depths.Count == 0 ? 1 : depths[depths.Count / 2];
+
+        // A wind east at 5 m/s, 10 aloft, for 7.5 s: 75 m, four pixels of the 1,200 m the View sees across.
+        var before = Shading();
+        renderer.Wind = new Wind(zone, new double3(1, 0, 0), 5, 0);
+        renderer.ViewPass.WindSeconds += 7.5;
+        var after = Shading();
+        double Moved(int by)
+        {
+            var sum = 0.0;
+            for (var y = 0; y < size.Y; y++)
+            {
+                for (var x = 0; x + 4 < size.X; x++)
+                {
+                    sum += Math.Abs(after[(y * size.X) + x + by] - before[(y * size.X) + x]);
+                }
+            }
+
+            return sum / (size.Y * (size.X - 4));
+        }
+
+        var shift = Moved(4);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{quality}: shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place");
+        Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
+        Assert.InRange(depth, 0.08, 0.3);
+        Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // The clouds' own history: while the camera turns 0.3 degrees a Frame and a strong wind carries the clouds 40 m a
     // Frame, the reprojected buffer (one pixel in 16 traced) stays within a small mean error of a full trace of the same
     // Frame. The rest is the resampling's blur over the 16-Frame cycle: 0.08 on the laptop's GPU, where a wrong wind sign
