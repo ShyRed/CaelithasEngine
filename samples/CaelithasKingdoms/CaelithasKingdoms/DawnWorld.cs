@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
@@ -68,6 +69,10 @@ public sealed record DawnRecipe
     /// <see cref="WindGusts"/> and <see cref="WindAzimuthDegrees"/> go.
     /// </remarks>
     public double WindSpeed { get; init; } = 7;
+
+    /// <summary>The morning's clouds: fair-weather cumulus over about 30% of the sky (between 2 and 3 oktas), bases at 1,200 m.</summary>
+    /// <remarks>A stand-in until weather exists, as <see cref="WindSpeed"/>: the Weather Map will give coverage and type.</remarks>
+    public CloudRecipe Clouds { get; init; } = CloudRecipe.FairWeather with { Seed = new Seed(53), Coverage = 0.3, Type = 0.3 };
 
     /// <summary>How much the wind gusts, 0 (steady) to 1: 0.35, gusts to about 1.35 times the mean, as a breeze has.</summary>
     public double WindGusts { get; init; } = 0.35;

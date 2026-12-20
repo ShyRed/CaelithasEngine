@@ -198,6 +198,8 @@ internal sealed unsafe partial class AtmospherePass
             ColorAttachments = &color,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        var clouds = CloudSet;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &clouds, 0, null);
         var bound = -1;
         for (var v = 0; v < _preparedViews; v++)
         {
@@ -216,6 +218,7 @@ internal sealed unsafe partial class AtmospherePass
             var push = new Push
             {
                 Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews, Sky = buffer.Address,
+                Clouds = CloudAddress(pass.Slot),
             };
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyObjects);

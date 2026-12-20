@@ -3,6 +3,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Swapchains;
@@ -55,7 +56,7 @@ public sealed class ExposureTests : IDisposable
         renderer.AutoExposure = new AutoExposure();
 
         var day = Settle(host);
-        Assert.Equal(["scene clear", "atmosphere", "cull", "shadows", "views", "sky", "sky objects", "scene copy", "exposure", "glare", "bloom", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "atmosphere", "clouds", "cull", "shadows", "views", "sky", "sky objects", "scene copy", "exposure", "glare", "bloom", "output"], renderer.Plan.Passes.Select(p => p.Pass.Name));
         sun.SunIlluminance /= 256;
         var darker = FramesUntilWithin(host, day - 8);
         var night = Settle(host);
@@ -142,7 +143,14 @@ public sealed class ExposureTests : IDisposable
         var body = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(new long3(3343, 0, 10), default, tilt));
         renderer.Frames = frames;
         var centre = new UniversePosition(body, default);
-        renderer.AddAtmosphere(earth, centre);
+        var atmosphere = renderer.AddAtmosphere(earth, centre);
+        if (scene == "sunrise")
+        {
+            // Fair-weather cumulus at sunrise, every cloud pixel traced each Frame so the golden does not depend on the
+            // Frame it is taken on.
+            atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(5) };
+            renderer.AtmospherePass!.CloudsEveryPixel = true;
+        }
         renderer.Light = new DirectionalLight(body, BodyFixed(point, sun), new float3(1), 0.05f);
         var sky = new GalaxySky(new GalaxyRecipe(Seed.From(42), GalaxyShape.MilkyWay), SkyParameters.Physical);
         var objects = new SkyObject[GalaxySky.GlowTileCount + 16_000];

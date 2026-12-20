@@ -264,6 +264,7 @@ internal sealed unsafe class GlarePass : IDisposable
                 Extent = new float2(radius, radius),
                 Colour = new float4((float)colour.X, (float)colour.Y, (float)colour.Z, _wasDrawn[v] ? easing : 1f),
                 View = (uint)v,
+                SunThrough = _content.Atmosphere?.SunThroughAddress ?? 0,
             };
             _ndc[v] = new float4((float)ndc.X, (float)ndc.Y, (float)(reach * projection.X), (float)(reach * projection.Y));
         }
@@ -530,7 +531,6 @@ internal sealed unsafe class GlarePass : IDisposable
         public float4 Colour;
         public uint View;
         public uint Unused0;
-        public uint Unused1;
-        public uint Unused2;
+        public ulong SunThrough;
     }
 }

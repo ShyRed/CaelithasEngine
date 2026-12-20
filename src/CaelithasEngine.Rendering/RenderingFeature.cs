@@ -117,6 +117,10 @@ public sealed record RenderingSettings
     /// 32 by default, 0 for none. Clamped to 0 to 32.
     /// </summary>
     public int ParallaxSteps { get; init; } = 32;
+
+    /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
+    public CloudQuality Clouds { get; init; } = CloudQuality.High;
 }
 
 /// <summary>How the game sets up rendering in code.</summary>

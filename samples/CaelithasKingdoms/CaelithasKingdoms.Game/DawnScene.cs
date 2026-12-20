@@ -183,6 +183,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         var centre = new UniversePosition(_body, default);
         _atmosphere = renderer.AddAtmosphere(world.Atmosphere, centre);
+        // A summer morning's fair-weather cumulus (docs/research/nature-cumulus.md, "Reference Set").
+        _atmosphere.Clouds = recipe.Clouds;
         // The default 8 px error, or less in short windows: selection stops refining above the eye once the projection
         // scale falls below about 50 per pixel of error (docs/design/terrain-rendering.md, "Level of detail and pool
         // size"), so keep it at 60 or more.
@@ -371,6 +373,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
+    /// <summary>How fast the Ground Camera turns right on its own, in degrees a second, as a held look would: for clips that pan slowly (<c>--turn</c>), whatever the reduced-motion setting; 0, the default, for none.</summary>
+    public double TurnDegrees { get; set; }
+
     /// <summary>
     /// The morning's wind speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/>: 0 for still air, null for the
     /// recipe's. Applies at once while the morning runs, else when it starts.
@@ -514,6 +519,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (Math.Abs(_turn.X) > 1e-4)
         {
             walker.Turn(-_turn.X * TurnRate * seconds);
+        }
+
+        if (TurnDegrees != 0)
+        {
+            walker.Turn(-TurnDegrees * Degree * seconds);
         }
 
         if (Math.Abs(_turn.Y) > 1e-4)

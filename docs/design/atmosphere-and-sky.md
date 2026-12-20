@@ -70,7 +70,7 @@ A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/
 
 Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop (later). Moonlight reaches meshes and the terrain through the sky ambient ([sky-ambient.md](sky-ambient.md)). Not yet: Sky Objects without an Atmosphere, the moon's Surface (maria), planets in the sky, the opposition surge, Glare around the moon (only the sun has it, [hdr-output.md](hdr-output.md#post-passes)), a smoothed background for the threshold.
 
-Clouds, their layers in `AtmosphereDesc` and the Weather Map: [clouds-and-weather-look.md](clouds-and-weather-look.md).
+Clouds, their Recipe and the Weather Map: [clouds-and-weather-look.md](clouds-and-weather-look.md).
 
 ## Tests
 

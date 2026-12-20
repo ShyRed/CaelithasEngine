@@ -90,7 +90,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private bool _disposed;
 
     public AtmospherePass(
-        GpuDevice gpu, CompiledShader shader, CompiledShader skyObjectsShader, VkPipelineCache cache, ViewContent content,
+        GpuDevice gpu, CompiledShader shader, CompiledShader skyObjectsShader, CompiledShader cloudsShader, CompiledShader cloudsNoiseShader, VkPipelineCache cache, ViewContent content,
         GraphResource scene, VkFormat sceneFormat, GraphResource depth, GraphResource skyView, GraphResource aerial, SkyRadiance radiance)
     {
         if (!shader.Succeeded)
@@ -118,14 +118,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         Aerial = aerial;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
-
+        _module = CreateModule(shader);
         _linear = CreateSampler(VkFilter.Linear);
         _nearest = CreateSampler(VkFilter.Nearest);
 
@@ -150,7 +143,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _setLayout = setLayout;
 
         var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Size = (Brutal.ByteSize32)sizeof(Push) };
-        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
+        // Set 0: a body's tables and the per-View tables; set 1: the clouds (AtmospherePass.Clouds.cs).
+        var setLayouts = stackalloc VkDescriptorSetLayout[2];
+        setLayouts[0] = setLayout;
+        setLayouts[1] = CreateCloudSetLayout();
+        var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
@@ -179,6 +176,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, SkyBlend.Haze);
         _compositeSky = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeSkyFragment\0"u8, SkyBlend.Behind);
         CreateSkyObjects(skyObjectsShader, cache, sceneFormat);
+        CreateClouds(cloudsShader, cloudsNoiseShader);
+        CreateCloudPipelines(cache);
     }
 
     // The per-View sky-view tables, 192 × (108 × MaxViews), RGBA16F.
@@ -218,6 +217,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
         var tables = new BodyTables(this);
         instance.Tables = tables;
+        ForgetAnchors();
         if (_images is not null)
         {
             WriteViewTables(tables.Set, _images);
@@ -232,6 +232,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             _gpu.WaitIdle();
             tables.Dispose();
             instance.Tables = null;
+            ForgetAnchors();
         }
     }
 
@@ -239,6 +240,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     public void Bind(GraphImages images)
     {
         _images = images;
+        BindClouds(images);
         foreach (var atmosphere in _content.Atmospheres)
         {
             WriteViewTables(atmosphere.Tables!.Set, images);
@@ -342,6 +344,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
         _preparedViews = views.Count;
         PickCaster(views.Count);
+        EnsureCloudTiles(views.Count);
     }
 
     // The light that casts the shadows: the stronger of the sun and the moon in the first View, after transmittance.
@@ -416,6 +419,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         }
 
         DisposeSkyObjects();
+        DisposeClouds();
 
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
@@ -666,6 +670,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             ColorAttachments = &color,
         };
         table.vkCmdBeginRendering.Invoke(commands, &rendering);
+        var clouds = CloudSet;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &clouds, 0, null);
         var bound = -1;
         for (var v = 0; v < _preparedViews; v++)
         {
@@ -681,7 +687,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 bound = _bodyOf[v];
             }
 
-            var push = new Push { Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews };
+            var push = new Push
+            {
+                Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews,
+                Clouds = CloudAddress(pass.Slot),
+            };
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
 
             // The haze over the surfaces first, then the sky behind them, which the haze must not dim.
@@ -784,29 +794,42 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     private static float4 Narrow(double3 value, double w = 0) => new((float)value.X, (float)value.Y, (float)value.Z, (float)w);
 
-    private VkSampler CreateSampler(VkFilter filter)
+    private VkShaderModule CreateModule(CompiledShader shader)
+    {
+        fixed (byte* code = shader.Spirv.Span)
+        {
+            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
+            VkShaderModule module;
+            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
+            return module;
+        }
+    }
+
+    private VkSampler CreateSampler(VkFilter filter, VkSamplerAddressMode address = VkSamplerAddressMode.ClampToEdge)
     {
         var info = new VkSamplerCreateInfo
         {
             MagFilter = filter,
             MinFilter = filter,
             MipmapMode = VkSamplerMipmapMode.Nearest,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
-            AddressModeW = VkSamplerAddressMode.ClampToEdge,
+            AddressModeU = address,
+            AddressModeV = address,
+            AddressModeW = address,
         };
         VkSampler sampler;
         GpuDevice.Check(_device.PInvoke.vkCreateSampler.Invoke(_device.Handle, &info, null, &sampler), "vkCreateSampler");
         return sampler;
     }
 
-    private VkPipeline CreateCompute(VkPipelineCache cache, ReadOnlySpan<byte> entryPoint)
+    private VkPipeline CreateCompute(VkPipelineCache cache, ReadOnlySpan<byte> entryPoint) => CreateCompute(cache, _module, entryPoint);
+
+    private VkPipeline CreateCompute(VkPipelineCache cache, VkShaderModule module, ReadOnlySpan<byte> entryPoint)
     {
         fixed (byte* name = entryPoint)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name },
                 Layout = _layout,
             };
             VkPipeline pipeline;
@@ -926,6 +949,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         public ulong AmbientOut;
         public uint Mip;
         public uint Pad;
+        public ulong Clouds;
     }
 
     // One frame slot's AmbientLights, a View each, written and read on the GPU only.
@@ -1015,18 +1039,18 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     internal readonly record struct OwnedImage(VkImage Image, VkImageView View, VmaAllocation Memory);
 
-    private OwnedImage CreateImage(VkFormat format, int width, int height)
+    private OwnedImage CreateImage(VkFormat format, int width, int height, int depth = 1)
     {
         var info = new VkImageCreateInfo
         {
-            ImageType = VkImageType._2D,
+            ImageType = depth > 1 ? VkImageType._3D : VkImageType._2D,
             Format = format,
-            Extent = new VkExtent3D(width, height, 1),
+            Extent = new VkExtent3D(width, height, depth),
             MipLevels = 1,
             ArrayLayers = 1,
             Samples = VkSampleCountFlags._1Bit,
             Tiling = VkImageTiling.Optimal,
-            Usage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferSrcBit,
+            Usage = VkImageUsageFlags.StorageBit | VkImageUsageFlags.SampledBit | VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.TransferDstBit,
             SharingMode = VkSharingMode.Exclusive,
             InitialLayout = VkImageLayout.Undefined,
         };
@@ -1036,7 +1060,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             new VkImageViewCreateInfo
             {
                 Image = image,
-                ViewType = VkImageViewType._2D,
+                ViewType = depth > 1 ? VkImageViewType._3D : VkImageViewType._2D,
                 Format = format,
                 SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
             },
