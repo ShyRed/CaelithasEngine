@@ -57,6 +57,9 @@ internal sealed unsafe partial class AtmospherePass
     // about 30 degrees up.
     private const double ReferenceDistance = 3_000;
 
+    // The most buffer pixels the wind may carry the clouds in a 16-Frame cycle for their traced pixels to blend.
+    private const double MostDrift = 4;
+
     // The weather noise's tile, the noise origin's wrap (clouds.slang's WeatherTile).
     private const double WeatherTile = 38_400;
 
@@ -553,7 +556,8 @@ internal sealed unsafe partial class AtmospherePass
     // The whole 16-Frame cycles View v's camera has held still, which clouds.slang turns into each traced pixel's
     // sub-pixel ray and its weight in the history, 1 / min(k + 1, 9): a texel then holds the box average of its 3 x 3
     // Scene pixels after 144 Frames (#249, E2). -1 while it moves, its history restarts, or the wind carries the clouds
-    // more than half a buffer pixel a cycle at ReferenceDistance: rays through texel centres, written whole.
+    // more than MostDrift buffer pixels a cycle at ReferenceDistance: rays through texel centres, written whole. The
+    // history is reprojected along the wind, so a default breeze (about 2 buffer pixels a cycle) still blends.
     [HotPath]
     private float CycleOf(int v, bool every, bool moving, double3 advance, in CameraView camera, int sceneHeight)
     {
@@ -565,7 +569,7 @@ internal sealed unsafe partial class AtmospherePass
 
         var bufferPixel = CloudDivisor * 2 * Math.Atan(1 / Math.Max(camera.Projection.Y, 1e-6)) / Math.Max(sceneHeight, 1);
         var drift = Length(advance) * 16 / (ReferenceDistance * bufferPixel);
-        return drift > 0.5 ? -1 : (_cloudFrame - _stillSince[v]) / 16;
+        return drift > MostDrift ? -1 : (_cloudFrame - _stillSince[v]) / 16;
     }
 
     // Body b's noise anchor in View camera's frame: set from the first View that draws it, kept while its frame holds.
