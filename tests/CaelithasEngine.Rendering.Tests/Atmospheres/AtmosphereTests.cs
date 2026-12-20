@@ -298,13 +298,20 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // The clouds cover the share of the sky their Recipe asks for, seen from below: a View looking straight up, its
     // history restarted at each of 16 places on a 4 x 4 grid across one weather tile (every cloud pixel traced), the
     // share of the cloud buffer at transmittance under one half, averaged. Flat clouds (Type 0), so their sides add little.
-    // N10c tuned the coverage's widening on this Seed at 0.3 and 0.6, so 0.85 is the coverage it was not tuned on.
-    [Fact]
-    public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing()
+    // N10c tuned the coverage's widening on this Seed at 0.3 and 0.6, so 0.85 is the coverage it was not tuned on. The
+    // flat layer (Low and Medium, N10b) traces no buffer: there a pixel is cloudy where the sky differs from the same View
+    // without clouds by more than a quarter. Turning High on and back to Flat leaves the flat clouds as they were, and
+    // Flat on and back to High the volumetric ones: neither keeps the other's history.
+    [Theory]
+    [InlineData(CloudQuality.High)]
+    [InlineData(CloudQuality.Flat)]
+    public void Clouds_cover_the_share_of_the_sky_their_Recipe_asks_for_and_a_Frame_allocates_nothing(CloudQuality quality)
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(AtmosphereTests) + " clouds", folder, new int2(64, 64));
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " clouds", folder, size);
         var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { Clouds = quality };
         var earth = AtmosphereDesc.Earth;
         var frames = new ReferenceFrames();
         var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
@@ -316,6 +323,25 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, Math.PI / 2), VerticalFieldOfView = Math.PI / 2, Position = new UniversePosition(zone, new double3(0, 2, 0)) };
         renderer.AddView(camera, ViewArea.Full);
         using var readback = new CloudReadback(renderer);
+        using var scene = new SceneReadback(renderer, size);
+        double Share()
+        {
+            if (quality == CloudQuality.High)
+            {
+                return readback.CloudyShare(host);
+            }
+
+            var clouds = atmosphere.Clouds!.Value;
+            atmosphere.Clouds = clouds with { Coverage = 0 };
+            scene.Capture(host);
+            var clear = Luminances();
+            atmosphere.Clouds = clouds;
+            scene.Capture(host);
+            return Luminances().Zip(clear, (cloudy, open) => Math.Abs(cloudy - open) > 0.25 * open).Count(c => c) / (double)clear.Length;
+        }
+
+        double[] Luminances() =>
+            [.. Enumerable.Range(0, size.X * size.Y).Select(i => AtmosphereReference.Luminance(scene.Mean(i % size.X, i / size.X)))];
 
         var shares = new List<string>();
         foreach (var coverage in (double[])[0, 0.3, 0.6, 0.85, 1])
@@ -326,11 +352,24 @@ public sealed unsafe class AtmosphereTests : IDisposable
             {
                 // 9.6 km apart, past the 200 m a Frame that restarts the history.
                 camera.Position = new UniversePosition(zone, new double3(((i % 4) * 9_600) + 1_000, 2, ((i / 4) * 9_600) + 1_000));
-                share += readback.CloudyShare(host) / 16;
+                share += Share() / 16;
             }
 
             shares.Add($"{coverage:F1} -> {share:F3}");
-            if (coverage == 0.6)
+            if (coverage == 0.6 && quality == CloudQuality.Flat)
+            {
+                // To High and back: the flat clouds come back as they were; to Flat and back from High, its clouds do.
+                var flat = Share();
+                renderer.Settings = renderer.Settings with { Clouds = CloudQuality.High };
+                var high = readback.CloudyShare(host);
+                renderer.Settings = renderer.Settings with { Clouds = CloudQuality.Flat };
+                Assert.Equal(flat, Share(), 3);
+                renderer.Settings = renderer.Settings with { Clouds = CloudQuality.High };
+                Assert.Equal(high, readback.CloudyShare(host), 3);
+                renderer.Settings = renderer.Settings with { Clouds = CloudQuality.Flat };
+            }
+
+            if (coverage == 0.6 && quality == CloudQuality.High)
             {
                 // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
                 // View traces into a tile of its own. Both reads trace every pixel through its centre with a fixed
@@ -350,15 +389,15 @@ public sealed unsafe class AtmosphereTests : IDisposable
             }
             else if (coverage == 1)
             {
-                Assert.True(share >= 0.95, $"Coverage 1 covers {share:P1} of the sky.");
+                Assert.True(share >= 0.95, $"Coverage 1 covers {share:P1} of the sky ({string.Join(", ", shares)}).");
             }
             else
             {
-                Assert.True(Math.Abs(share - coverage) <= 0.1, $"Coverage {coverage} covers {share:P1} of the sky.");
+                Assert.True(Math.Abs(share - coverage) <= 0.1, $"Coverage {coverage} covers {share:P1} of the sky ({string.Join(", ", shares)}).");
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine("coverage -> cloudy share: " + string.Join(", ", shares));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{quality}: coverage -> cloudy share: " + string.Join(", ", shares));
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
@@ -372,6 +411,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // shifts the shading four pixels downwind, within 0.05 on average. A small map keeps lavapipe's full traces short.
     [Theory]
     [InlineData(CloudQuality.High)]
+    [InlineData(CloudQuality.Flat)]
     public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind(CloudQuality quality)
     {
         using var folder = new TemporaryFolder();

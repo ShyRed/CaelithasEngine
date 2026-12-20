@@ -97,6 +97,8 @@ struct CloudView
     int4 tile;              // xy: where the View's tile starts in the cloud images (each View has its own, down them);
                             // z: 1 to trace the pixels a slow turn uncovers, 0 on a fast one; w: 1 while the camera
                             // turns or moves, when the history is clamped to the Frame's traced pixels
+    float4 flat;            // x: 1 for the flat layer (CloudQuality.Flat), drawn here, 0 for the volumetric buffer; y: the
+                            // flat layer's altitude, metres; z: the angle one Scene Target pixel spans, radians
 };
 
 [[vk::push_constant]] cbuffer Push
@@ -129,6 +131,8 @@ struct CloudView
 // objects and the trace read this Frame's cloud buffer through 0 and 1; clouds.slang declares the rest.
 [[vk::binding(0, 1)]] Sampler2D<float4> cloudsTable;    // rgb: the clouds' pre-exposed luminance; a: the sky's transmittance through them
 [[vk::binding(1, 1)]] Sampler2D<float> cloudsDistance;  // the transmittance-weighted distance to the clouds, metres
+[[vk::binding(17, 1)]] Sampler2D<float2> flatTable;     // the flat layer's field over one weather tile: x the weather's coverage,
+                                                        // y the shape volume at one height; mipped, trilinear, repeat
 
 // Where the Scene Target's pixel falls in the cloud buffer, in buffer pixels: buffer pixel q covers Scene Target pixels
 // 3q to 3q + 2, its centre at 3q + 1.5. Clamped into the View's area, lo to hi (texel centres), so no tap reads the
@@ -152,6 +156,11 @@ float4 cloudsAt(float2 pixel, out float distance)
         return float4(0.0, 0.0, 0.0, 1.0);
     }
 
+    if (c.flat.x > 0.0)
+    {
+        return flatCloudsAtPixel(c, pixel, distance);
+    }
+
     uint width;
     uint height;
     cloudsTable.GetDimensions(width, height);
@@ -173,6 +182,11 @@ float4 cloudsSharpAt(float2 pixel, out float distance)
     {
         distance = 0.0;
         return float4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    if (c.flat.x > 0.0)
+    {
+        return flatCloudsAtPixel(c, pixel, distance);
     }
 
     uint width;
@@ -371,3 +385,114 @@ void skyAmbientBasis(float3 d, out float basis[9])
 
 static const float SkyAmbientBand[9] = {
     0.0795774715, 0.1591549431, 0.1591549431, 0.1591549431, 0.2984155183, 0.2984155183, 0.0248679597, 0.2984155183, 0.0746038796 };
+
+// The low cloud layer's constants and helpers, for the clouds pass (clouds.slang) and the flat layer below.
+static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
+static const float WeatherTile = 38400.0;   // of the 256² weather noise: a multiple of both, the noise origin's wrap
+static const float FadeStart = 30000.0;     // clouds fade out between these distances, where the march is coarse and
+static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
+static const float Core = 3.0;              // density scale: the shape's remap peaks near a third
+static const float MaskBelow = 0.05;        // the weather patch's mask grades from 1 - coverage - MaskBelow ...
+static const float MaskAbove = 0.35;        // ... to 1 - coverage + MaskAbove, so it reaches 1 only towards a patch's middle
+static const float ProfileCap = 0.85;       // the most of the shape the profile keeps below overcast: at 1 clouds were boxes
+static const float CoverageWidening = 1.3;  // widens the threshold where the coverage is partial; tuned to the Gpu coverage test
+static const float VerticalStretch = 2.0;   // how much faster the shape varies with height than across
+
+float remap(float v, float low, float high, float toLow, float toHigh)
+{
+    return toLow + (saturate((v - low) / max(high - low, 1e-5)) * (toHigh - toLow));
+}
+
+// Where a ray from the View's altitude h, zenith cosine mu, meets the sphere at altitude alt: the near root in x and
+// the far one in y, both -1 when it misses. In altitude form, as atmosphere.slang, for float radii.
+float2 shellHits(float h, float mu, float alt)
+{
+    float r = ground() + h;
+    float b = r * mu;
+    float c = (h - alt) * ((2.0 * ground()) + h + alt);
+    float discriminant = (b * b) - c;
+    if (discriminant < 0.0)
+    {
+        return float2(-1.0);
+    }
+
+    float s = sqrt(discriminant);
+    return float2(-b - s, -b + s);
+}
+
+// The flat layer (CloudQuality.Flat, N10b): one shell at c.flat.y, its density from the baked field, read at the mip
+// its footprint asks for, so the horizon does not alias (#249). Its thickness follows the type, as the volumetric
+// layer's tops do; it is lit by the light that casts the shadows through a slab's self-shadow and a forward lobe, and by
+// the sky above.
+static const float FlatThickness = 0.5;     // the share of the layer a flat cloud stands for, at type 1; a third of it at 0
+static const float FlatTexels = 1024.0;     // the field's side over one weather tile
+static const float FlatSliceAltitude = 1500.0; // where the bake reads the shape volume
+static const float FlatWidening = 0.6;
+static const float FlatOvercast = 8.0;      // the coverage's power at which a flat layer closes into overcast: later than a volumetric one's 4     // as CoverageWidening, for a flat cloud, which no height carves: tuned to the Gpu coverage test
+
+// A flat cloud's density from the field (weather coverage, shape), as densityAt grades a cloud at its middle height.
+float flatDensity(float4 layer, float2 field)
+{
+    float coverage = layer.z + (FlatWidening * layer.z * (1.0 - layer.z));
+    float overcast = pow(layer.z, FlatOvercast);
+    float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, field.x), 1.0, overcast) * smoothstep(0.0, 0.05, layer.z);
+    float cap = lerp(ProfileCap, 1.0, overcast);
+    return saturate(remap(field.y, 1.0 - (cap * local), 1.0, 0.0, 1.0) * local * Core);
+}
+
+// How thick a flat cloud is, metres, by the layer's type.
+float flatThickness(CloudView c)
+{
+    return (c.layer.y - c.layer.x) * FlatThickness * lerp(0.35, 1.0, c.layer.w);
+}
+
+// The field at a point of the noise plane, at a footprint of `footprint` metres.
+float2 flatFieldAt(float2 n, float footprint)
+{
+    float lod = log2(max(footprint * FlatTexels / WeatherTile, 1.0));
+    return flatTable.SampleLevel(n / WeatherTile, lod);
+}
+
+// The flat clouds along a direction (local axes) from the View: pre-exposed luminance and transmittance, and the
+// distance to the shell; clear where the ray misses it or runs past FadeEnd. footprint: the angle the ray stands for.
+float4 flatClouds(CloudView c, float3 direction, float footprint, out float distance)
+{
+    Atmosphere a = *atmosphere;
+    float h = a.radii.z;
+    float altitude = c.flat.y;
+    float2 hits = shellHits(h, direction.z, altitude);
+    float t = h < altitude ? hits.y : hits.x;
+    bool hit = t > 0.0 && (h < altitude ? direction.z > 0.0 : true);
+    distance = hit ? t : 0.0;
+    float3 p = direction * max(t, 0.0);
+    float2 n = float2(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w);
+    float slant = max(abs(direction.z), 0.05);
+    float d = flatDensity(c.layer, flatFieldAt(n, max(t, 1.0) * footprint / slant)) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
+    float thick = flatThickness(c);
+    float depth = d * c.medium.x * thick / slant;
+    float through = hit ? exp(-depth) : 1.0;
+
+    // Light: the slab's own shadow towards the light, a forward lobe and an even share for the many scatterings; the
+    // sky's light from above.
+    float3 light = c.light.xyz;
+    bool moon = c.light.w > 0.0;
+    float radius = ground() + h;
+    float sunCosZenith = (dot(p, light) + (radius * light.z)) / max(length(float3(p.xy, p.z + radius)), 1.0);
+    float3 sunlight = moon ? c.lightColour.rgb : transmittanceToSun(altitude, sunCosZenith) * a.sun.y;
+    float cosTheta = dot(direction, light);
+    float g2 = 0.36;
+    float forward = (1.0 - g2) / (4.0 * Pi * pow(1.0 + g2 - (1.2 * cosTheta), 1.5));
+    float self = 0.35 + (0.65 * exp(-d * c.medium.x * thick * 0.5 / max(light.z, 0.1)));
+    AmbientLight sky = ambientOut[view];
+    float3 above = shWhite(sky.sh, float3(0.0, 0.0, 1.0));
+    float3 shown = (sunlight * ((0.6 * forward) + (0.1 / Pi)) * self) + (0.9 * above);
+    return float4(hit ? safe(shown * (1.0 - through)) : float3(0.0), through);
+}
+
+// The flat clouds over the Scene Target's pixel, for the composite and the sky objects.
+float4 flatCloudsAtPixel(CloudView c, float2 pixel, out float distance)
+{
+    Atmosphere a = *atmosphere;
+    float2 uv = (pixel - a.area.xy) / a.area.zw;
+    return flatClouds(c, normalize(viewToLocal(viewRay(uv))), c.flat.z, distance);
+}

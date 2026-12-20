@@ -690,7 +690,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             var push = new Push
             {
                 Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews,
-                Clouds = CloudAddress(pass.Slot),
+                Clouds = CloudAddress(pass.Slot), AmbientOut = _ambient[pass.Slot].Address,
             };
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
 

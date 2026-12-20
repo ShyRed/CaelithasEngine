@@ -25,11 +25,6 @@ uint3 keyOf(uint salt)
     return pcg3d(uint3(mip, pad, salt));
 }
 
-float remap(float v, float low, float high, float toLow, float toHigh)
-{
-    return toLow + ((saturate((v - low) / max(high - low, 1e-5))) * (toHigh - toLow));
-}
-
 static const float WorleyShare = 0.6;  // the share of the shape that is the Worley cells alone, so they read as billows (N10c)
 
 // Worley fBm on 0 to 1, 1 at the feature points: three octaves of 1 - F1, cells per tile `cells`, doubling.

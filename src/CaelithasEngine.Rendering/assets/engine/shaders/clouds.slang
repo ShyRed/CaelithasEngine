@@ -50,16 +50,14 @@ struct ShadowJob
 
 [[vk::binding(16, 1)]] StructuredBuffer<ShadowJob> shadowJobs;
 
-static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
+// The flat layer's field (atmosphere-common.slang's flatTable), mip 0, which flatMain bakes.
+[[vk::binding(18, 1)]] [format("rg8")] RWTexture2D<float2> flatOut;
+
 static const float DetailTile = 400.0;      // of the 32³ detail volume
-static const float WeatherTile = 38400.0;   // of the 256² weather noise: a multiple of both, the noise origin's wrap
-static const float FadeStart = 30000.0;     // clouds fade out between these distances, where the march is coarse and
-static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
 static const uint MostSteps = 64;           // at the horizon
 static const uint FewestSteps = 24;         // at the zenith
 static const float Opaque = 0.02;           // the march stops below this transmittance
 static const float Erosion = 0.5;           // how deep the detail volume erodes a cloud's edge (Schneider 2015: 0.2 to 0.5)
-static const float Core = 3.0;              // density scale: the shape's remap peaks near a third
 static const float FineStep = 50.0;         // metres between samples inside a cloud
 static const uint EmptyRun = 6;             // clear fine samples before the march steps coarsely again
 static const uint MostIterations = 160;     // samples a ray may take, coarse and fine
@@ -72,11 +70,6 @@ static const float OctaveLight = 0.75;      // inside of a cumulus goes black, w
 static const float OctavePhase = 0.5;       // orders of scattering
 
 // The cauliflower (docs/research/nature-cumulus-cauliflower.md, #249).
-static const float MaskBelow = 0.05;        // the weather patch's mask grades from 1 - coverage - MaskBelow ...
-static const float MaskAbove = 0.35;        // ... to 1 - coverage + MaskAbove, so it reaches 1 only towards a patch's middle
-static const float ProfileCap = 0.85;       // the most of the shape the profile keeps below overcast: at 1 clouds were boxes
-static const float CoverageWidening = 1.3;  // widens the threshold where the coverage is partial; tuned to the Gpu coverage test
-static const float VerticalStretch = 2.0;   // how much faster the shape varies with height than across
 static const float Shaper = 0.4;            // the eroded density's power above the wisp band, for a thin dense skin (Nubis³)
 static const float FoldShare = 0.5;         // how much of the billowy erosion is the folded detail (Nubis³'s ridge fold)
 
@@ -134,28 +127,6 @@ float2 visitOffset(int2 block, float k)
 float visitWeight(float k)
 {
     return k < 0.0 ? 1.0 : 1.0 / min(k + 1.0, 9.0);
-}
-
-float remap(float v, float low, float high, float toLow, float toHigh)
-{
-    return toLow + (saturate((v - low) / max(high - low, 1e-5)) * (toHigh - toLow));
-}
-
-// Where a ray from the View's altitude h, zenith cosine mu, meets the sphere at altitude alt: the near root in x and
-// the far one in y, both -1 when it misses. In altitude form, as atmosphere.slang, for float radii.
-float2 shellHits(float h, float mu, float alt)
-{
-    float r = ground() + h;
-    float b = r * mu;
-    float c = (h - alt) * ((2.0 * ground()) + h + alt);
-    float discriminant = (b * b) - c;
-    if (discriminant < 0.0)
-    {
-        return float2(-1.0);
-    }
-
-    float s = sqrt(discriminant);
-    return float2(-b - s, -b + s);
 }
 
 // The stretch of the ray inside the layer: start in x, end in y; x >= y for none.
@@ -608,9 +579,13 @@ void sunMain(uint3 id : SV_DispatchThreadID)
 {
     CloudView c = clouds[view];
     float through = 1.0;
-    if (c.medium.w > 0.0)
+    float distance;
+    if (c.medium.w > 0.0 && c.flat.x > 0.0)
     {
-        float distance;
+        through = flatClouds(c, sunAt(atmosphere->sun.x), 0.0, distance).a;
+    }
+    else if (c.medium.w > 0.0)
+    {
         through = trace(c, sunAt(atmosphere->sun.x), 0.5, distance).a;
     }
 
@@ -692,6 +667,14 @@ void shadowMain(uint3 id : SV_DispatchThreadID)
 
     float mean = depth / max(front - back + dt, dt);
     float4 fresh = float4(max(front, 0.0), front < 0.0 ? 0.0 : mean, depth, 1.0);
+    if (job.medium.y > 0.0)
+    {
+        // The flat layer: one crossing of its shell, its slab's optical depth along the light, nothing to march.
+        float rise = (job.medium.z - job.layer.x) / light.z;
+        float slab = job.medium.w / light.z;
+        float flatDepth = flatDensity(job.layer, flatFieldAt(start + (light.xy * rise), job.light.w)) * job.medium.x * slab;
+        fresh = float4(rise + (0.5 * slab), flatDepth / max(slab, 1.0), flatDepth, 1.0);
+    }
     float weight = 1.0 / min(k + 1.0, ShadowVisits);
     float4 blended = float4(lerp(last.xyz, fresh.xyz, weight), min(k + 1.0, ShadowVisits));
     if (inside)
@@ -722,7 +705,8 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
     float phi = float(t) * GoldenAngle;
     float3 d = float3(r * cos(phi), r * sin(phi), z);
     float distance;
-    float4 cloud = trace(c, d, 0.5, distance);
+    // The flat layer at a coarse footprint: the 128 directions each stand for about 0.2 radians.
+    float4 cloud = c.flat.x > 0.0 ? flatClouds(c, d, 0.2, distance) : trace(c, d, 0.5, distance);
     float3 change = cloud.rgb - ((1.0 - cloud.a) * skyViewLoad(d));
     float basis[9];
     skyAmbientBasis(d, basis);
@@ -773,4 +757,17 @@ void skyCloudsMain(uint3 thread : SV_GroupThreadID)
         light.ground.rgb = max(light.ground.rgb + ground, float3(0.0));
         ambientOut[view] = light;
     }
+}
+
+// The flat layer's field, when the Seed's noise volumes are baked: per texel of one weather tile, the weather's
+// coverage and the shape volume at one height, which flatDensity grades by the Recipe at draw time; the mips follow by
+// blits (AtmospherePass.BakeFlatField).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void flatMain(uint3 id : SV_DispatchThreadID)
+{
+    float2 n = (float2(id.xy) + 0.5) * (WeatherTile / FlatTexels);
+    float coverage = weatherTable.SampleLevel(n / WeatherTile, 0).x;
+    float shape = shapeTable.SampleLevel(float3(n, FlatSliceAltitude * VerticalStretch) / ShapeTile, 0);
+    flatOut[int2(id.xy)] = float2(coverage, shape);
 }
