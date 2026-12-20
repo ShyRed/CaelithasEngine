@@ -99,7 +99,7 @@ float2 visitOffset(int2 block, float k)
 
     uint scramble = (uint(block.x) * 73856093u) ^ (uint(block.y) * 19349663u);
     uint o = (uint(k) + (scramble % 9u)) % 9u;
-    // A Latin square: each run of three visits covers every row and every column once, so a texel's partial sums stay
+    // A Latin square: each aligned run of three visits covers every row and every column once, so a texel's partial sums stay
     // near its average where a raster order swung a 3-of-9 edge texel between 0.22 and 0.46 (the review of N10c).
     return float2(float(o % 3u), float((o + (o / 3u)) % 3u)) - 1.0;
 }
