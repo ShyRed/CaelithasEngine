@@ -25,7 +25,7 @@
 [[vk::binding(11, 1)]] Sampler2D<float> historyDistance;
 [[vk::binding(12, 1)]] [format("rgba16f")] RWTexture2D<float4> cloudsOut;  // this Frame's, which bindings 0 and 1 read
 [[vk::binding(13, 1)]] [format("r16f")] RWTexture2D<float> cloudsDistanceOut;
-[[vk::binding(14, 1)]] RWStructuredBuffer<float> sunThroughOut;  // per View: the clouds' transmittance towards the sun, for the glare
+[[vk::binding(14, 1)]] RWStructuredBuffer<float> sunThroughOut;  // per View: the clouds' transmittance towards the sun, for the glare and a low sun's light (ambient.slang)
 
 // The clouds' shadow map (N10b, docs/design/clouds-and-weather-look.md): a Beer shadow map (Hillaire 2020) of the layer
 // along the light that casts the shadows, on the plane of the layer's base, in the noise's own axes, so the wind moves

@@ -148,7 +148,8 @@ internal sealed unsafe partial class AtmospherePass
 
     public static void RecordClouds(in PassContext pass) => ((AtmospherePass)pass.State!).RecordCloudsInto(pass);
 
-    // Where each View's clouds' transmittance towards the sun is: the glare's visible share multiplies by it.
+    // Where each View's clouds' transmittance towards the sun is: the glare's visible share multiplies by it, and a low
+    // sun's light on the View's surfaces (CloudShadowRows.SunThrough).
     public ulong SunThroughAddress => _sunThrough.Address;
 
     // Traces every cloud pixel each Frame, as a restarted history does, with a fixed jitter: goldens hold it, so the
