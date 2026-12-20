@@ -367,18 +367,17 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // at 16 places 9.6 km apart, a Frame with clouds against one without them gives each pixel's share of the clear sky's
     // light. Clouds of Recipe coverage 0.3 shade 0.3 of the ground within 0.1, as from below they cover that share of the
     // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.35 of the sunlit (the Reference Set's grass: 0.14,
-    // docs/research/nature-cloud-shadows.md; 0.28 on the laptop's GPU, the clouds' own light in the sky light lifting the
+    // docs/research/nature-cloud-shadows.md; 0.26 on the laptop's GPU, the clouds' own light in the sky light lifting the
     // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
     // shifts the shading four pixels downwind, within 0.05 on average. A small map keeps lavapipe's full traces short.
-    [Theory]
-    [InlineData(CloudQuality.High)]
-    public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind(CloudQuality quality)
+    [Fact]
+    public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind()
     {
         using var folder = new TemporaryFolder();
         var size = new int2(64, 64);
         using var host = Start(nameof(AtmosphereTests) + " cloud shadows", folder, size);
         var renderer = host.Game.Rendering;
-        renderer.Settings = renderer.Settings with { Clouds = quality, AmbientOcclusion = OcclusionQuality.Off };
+        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off };
         var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
         renderer.AtmospherePass!.CloudShadowTexels = 128;
         renderer.Light = new DirectionalLight(zone, new double3(0.25, 0.94, 0.2), new float3(1), 0.05f);
@@ -444,7 +443,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         var shift = Moved(4);
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"{quality}: shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place");
+            $"shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place");
         Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
         Assert.InRange(depth, 0.08, 0.35);
         Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");

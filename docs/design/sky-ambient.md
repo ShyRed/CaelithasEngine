@@ -9,7 +9,7 @@ The light that does not come straight from the sun: the sky's, the moon's, the n
 | Diffuse sky | L2 spherical harmonics per View per Frame, from the View's Sky-View Table | Nine colours; under 3% mean error for any sky (Ramamoorthi and Hanrahan) |
 | Projection | 2,048 Fibonacci directions over the upper hemisphere, one workgroup per View, bilinear reads | Equal solid angles, so no per-texel weights for the table's squared mapping |
 | Below the horizon | One ground colour: its albedo times the direct light on level ground and the sky above it | Exact in L2: `0.5 L (1 − z)` |
-| Mirror | The terms odd in the sky's local y are 0 | The table holds half a turn, mirrored about the sun's vertical |
+| Mirror | The terms odd in the sky's local y are 0 for the clear sky | The table holds half a turn, mirrored about the sun's vertical; clouds break the mirror |
 | Night floor | 0.002 lux × `SkyBrightness.Airglow`, isotropic, in band 0 | Starlight and airglow; the ground is never black |
 | Specular sky | An 8-mip chain on the Sky-View Table, `lod = 7 · perceptual roughness` | Free beside the table; no cube capture |
 | Split sum | Slice 14's DFG table, not the analytic fit | The table was there already, and exact |
@@ -25,6 +25,8 @@ The light that does not come straight from the sun: the sky's, the moon's, the n
 Each Frame, after the Sky-View Tables, the Atmosphere pass projects each View's table and writes an `AmbientLight` for it into a per-slot buffer: nine coefficients with each band's `A_l / π` and basis constant folded in, the ground's radiance, and the horizon. A white Lambertian surface facing `n` shows `shWhite(sh, n)`, clamped at 0. Everything is in Scene Target units, so pre-exposed. Without an Atmosphere the Views pass writes a flat one, `DirectionalLight.Color × Ambient` in band 0 and as the ground.
 
 The same pass copies each View's table into its layer of `SkyRadiance`, a 192 × 108 RGBA16F array with 8 mips of 2 × 2 averages. Specular reads it in the mirror direction, in the table's own mapping, and blends to the ground colour below the horizon over `0.02 + 0.5 r²` radians. The mips are box filters, not GGX convolutions, and the `n = v = r` assumption is the split sum's: grazing reflections are a little sharp.
+
+**Clouds (N10b).** The Sky-View Table holds no clouds. After the clouds pass has traced with the clear sky light, it traces 128 directions of the upper hemisphere per View (a flat layer: one crossing each), swaps each one's clear radiance for what the clouds leave of it plus their own light, and adds the difference, projected the same way, to the `AmbientLight`: all nine coefficients, so the terms odd in y may be nonzero. The ground's direct light dims by the clouds' mean transmittance over the sky. `sh[0].w`, the exposure's open light, stays the clear sky's ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)). The specular sky stays clear.
 
 The moon does not add to the Sky-View Table, which holds the sun's in-scatter only. A moonlit sky's glow is missing; the night floor covers part of it.
 
