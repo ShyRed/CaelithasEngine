@@ -43,6 +43,15 @@ static const float OctaveExtinction = 0.25; // by a, the light by b and the phas
 static const float OctaveLight = 0.75;      // inside of a cumulus goes black, where the real one is lit by its many
 static const float OctavePhase = 0.5;       // orders of scattering
 
+// Prototype constants for N10c's judging sheet (docs/research/nature-cumulus-cauliflower.md); fixed at the freeze.
+static const float MaskBelow = 0.05;        // E0: the patch mask grades from 1 - coverage - MaskBelow (N10a: 0.15 each way)
+static const float MaskAbove = 0.35;        // E0: ... to 1 - coverage + MaskAbove
+static const float ProfileCap = 0.85;       // E0: the most of the shape the profile keeps; 1 cut boxes (N10a)
+static const float CoverageWidening = 1.0;  // E0: re-tuned with the Gpu coverage test
+static const float VerticalStretch = 2.0;   // E0: how much faster the shape varies with height than across
+static const float Shaper = 0.5;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
+static const float FoldShare = 0.5;         // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
+
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
 // The pixel of a 4 x 4 block whose Bayer value is index.
@@ -144,29 +153,34 @@ float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
     }
 
     float2 weather = weatherTable.SampleLevel(n.xy / WeatherTile, 0);
-    // About `coverage` of the ground has the weather's r above 1 - coverage; a soft edge, and nothing at 0. The shape
-    // leaves part of each patch clear, so the threshold is widened where the coverage is partial, to cover what the
-    // Recipe asks for seen from below (the Gpu coverage test).
-    float coverage = c.layer.z + (0.1 * c.layer.z * (1.0 - c.layer.z));
-    float local = smoothstep(1.0 - coverage - 0.15, 1.0 - coverage + 0.15, weather.x) * smoothstep(0.0, 0.05, c.layer.z);
+    // About `coverage` of the ground has the weather's r above 1 - coverage. The mask grades over a wide band of r, so
+    // it reaches 1 only towards a patch's middle: a near-binary mask cut each cloud as its patch's outline extruded
+    // between two flat heights, a box (#249, E0). The shape leaves part of each patch clear, so the threshold is widened
+    // where the coverage is partial, to cover what the Recipe asks for seen from below (the Gpu coverage test).
+    float coverage = c.layer.z + (CoverageWidening * c.layer.z * (1.0 - c.layer.z));
+    float overcast = pow(c.layer.z, 4.0);
+    float local = lerp(smoothstep(1.0 - coverage - MaskBelow, 1.0 - coverage + MaskAbove, weather.x), 1.0, overcast) * smoothstep(0.0, 0.05, c.layer.z);
 
-    // Flat bases, rounded tops as high as the type lets the cloud grow: humilis to a third of the layer, congestus to
-    // all. The profile shapes the threshold, so a cloud narrows towards its top instead of standing as a wall, and the
-    // density rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
+    // Flat bases, domed tops: the type sets how high a cloud may grow, humilis to a third of the layer, congestus to all,
+    // and the mask scales it, so tops rise towards a patch's middle and fall to its rim. The profile shapes the
+    // threshold, and never reaches 1, so the shape volume carves every cloud through, not only at its rim; the density
+    // rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
     float type = saturate(c.layer.w * (0.6 + (0.8 * weather.y)));
-    float tallest = lerp(0.3, 1.0, type);
-    float profile = smoothstep(0.0, 0.08, y) * smoothstep(tallest, tallest * 0.4, y);
-    float shape = shapeTable.SampleLevel(n / ShapeTile, 0);
-    float shaped = local * profile;
+    float tallest = max(lerp(0.3, 1.0, type) * sqrt(local), 0.02);
+    // A dome: the threshold rises all the way up, so sides lean in and tops round off instead of standing as walls
+    // under a flat lid; overcast keeps N10a's flat-topped slab.
+    float h = saturate(y / tallest);
+    float profile = smoothstep(0.0, 0.08, y) * lerp(saturate(1.0 - (h * h)), smoothstep(1.0, 0.4, h), overcast);
+    // The shape varies faster with height than across, so a cloud a third of a cell tall still has lobes up its sides.
+    float shape = shapeTable.SampleLevel(float3(n.xy, n.z * VerticalStretch) / ShapeTile, 0);
+    // Overcast closes the holes: the cap rises to 1 as the coverage does.
+    float cap = lerp(ProfileCap, 1.0, overcast);
+    float shaped = cap * local * profile;
     return remap(shape, 1.0 - shaped, 1.0, 0.0, 1.0) * local * lerp(0.5, 1.0, saturate(y / tallest));
 }
 
 // A base density eroded by the detail volume: wispy at the base, billowed higher up (Schneider 2015), then dense cores,
 // so a cloud's edge is a thin skin as a cumulus's is, not a haze.
-// Prototype constants for N10c's judging sheet (docs/research/nature-cumulus-cauliflower.md); fixed at the freeze.
-static const float Shaper = 0.5;      // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
-static const float FoldShare = 0.5;   // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
-
 float erodedDensity(float d, float3 n, float y)
 {
     float detail = detailTable.SampleLevel(n / DetailTile, 0);
