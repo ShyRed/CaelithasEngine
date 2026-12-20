@@ -14,7 +14,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 
 // The "clouds" pass (engine/shaders/clouds.slang, after "atmosphere", whose sky light it reads), docs/design/clouds-and-weather-look.md
 // and docs/research/nature-cumulus.md: per View whose Atmosphere names a CloudRecipe, the low layer is traced into a
-// buffer a quarter of the Scene Target's width and height, one pixel of each 4 x 4 block a Frame in Bayer order, and
+// buffer a third of the Scene Target's width and height, one pixel of each 4 x 4 block a Frame in Bayer order, and
 // the rest reprojected from the last Frame's buffer: the clouds' own history, never TAA's. "sky" composites it behind
 // the surfaces and over far ones, and "sky objects" and the glare dim by it.
 // - The noise volumes (clouds-noise.slang) are Visual Output from the GPU noise, baked when the Seed of the first View
@@ -209,7 +209,7 @@ internal sealed unsafe partial class AtmospherePass
         _ => VkDescriptorType.CombinedImageSampler,
     };
 
-    // Sizes the cloud buffer to the bound Scene Target, a quarter of each axis rounded up: one such tile per View, down
+    // Sizes the cloud buffer to the bound Scene Target, a third of each axis rounded up: one such tile per View, down
     // the images, so Views that overlap (an inset) never share pixels or history. The GPU is idle.
     private void BindClouds(GraphImages images)
     {

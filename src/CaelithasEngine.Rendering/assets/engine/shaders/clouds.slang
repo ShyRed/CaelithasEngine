@@ -1,5 +1,5 @@
 // The clouds (CaelithasEngine.Rendering.Atmospheres.AtmospherePass, AtmospherePass.Clouds.cs): the low volumetric layer
-// of docs/design/clouds-and-weather-look.md, in a buffer a quarter of the Scene Target's width and height, with its own
+// of docs/design/clouds-and-weather-look.md, in a buffer a third of the Scene Target's width and height, with its own
 // history (docs/research/nature-cumulus.md).
 // - traceMain marches one pixel of each 4 x 4 block a Frame, in Bayer order, into the trace image; or, on a Frame whose
 //   history restarts, every pixel straight into the cloud buffer.

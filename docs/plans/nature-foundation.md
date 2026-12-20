@@ -62,8 +62,9 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N9a | Caster Levels and the shadow cache. Built: opaque, still Caster Levels and cached cascades from 1 on, redrawn by dirty rects; `shadows` −65% / −78% at p50 / p95 on a laptop 3070 at 1280 × 720 ([results](nature-results-world.md#n9a-caster-levels-and-the-shadow-cache)) | Core | 4 | N4a, N7b | M |
 | N9b | Contact shadows. Built: a jittered march over this Frame's depth that TAA averages, for grass and rocks, 30 cm thick after the maintainer's review; 0.097 ms p50 on a laptop 3070 at the pinned walk, about +0.3 ms on the GPU Frame ([results](nature-results-world.md#n9b-contact-shadows)) | Core | 3 | N2b, N4a | M |
 | N9c | Forest-interior light and exposure calibration: canopy sky light and the meter from measured stands and photos, before N5d is judged | Core | 2–3 | N2b | C |
-| N10a | Cumulus. Built: volumetric cumulus at quarter resolution with their own history, from a Recipe; the `clouds` pass 0.31 ms p50 on a laptop 3070 at High, 67% to 1080p ([results](nature-results-world.md#n10a-cumulus)) | Core | 4 | N2c, N4a | M |
+| N10a | Cumulus. Built: volumetric cumulus at a third of the resolution with their own history, from a Recipe; the `clouds` pass about 0.35 ms p50 on a laptop 3070 at High, 67% to 1080p ([results](nature-results-world.md#n10a-cumulus)) | Core | 4 | N2c, N4a | M |
 | N10b | Cloud shadows and the flat layer | Core | 3 | N10a | M |
+| N10c | Cumulus cauliflower: billowed tops, creases and crisp outlines, against the Reference Set ([#249](https://github.com/ShyRed/CaelithasEngine/issues/249)) | Core | 3 | N10a | M |
 | PC1 | One Generation pool and the throttle, merged with risk 12's terrain-streaming session ([design](../design/progressive-content.md)). Done: laptop warm terrain 4.58 to 1.75 s, 23 to 15 Generation threads ([results](nature-results-progressive.md#pc1-one-generation-pool-and-the-throttle)) | Core | 3–4 | N4a | L |
 | PC2 | The sample's forest arrives progressively: Ladders, Stand-ins, arrival fades; before the Worlds phase. Built in two rounds: laptop first trees 9.8 to 1.7 s cold, cold Settled 42.9 to 41.7 s; the 1 s, 0.5 s and Visible bars missed ([results](nature-results-progressive.md#pc2-the-samples-forest-arrives-progressively)) | Content | 3–4 | PC1, N5d | L |
 | N11 | The exit run | Exit | 2–3 | all | M, L |
@@ -74,7 +75,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 - **Content:** N3a → N3b → N3c. From N3a, four Generator chains run at once in `Procedural`: N5a → N5b and N5c → N5d; N7a → N7b → N7c; N6a; then N6b → N6c → N8a once N4a has landed, with N6d after N6b. N8b needs only N4a.
 - **N1a and N3a start together,** now that ADR 0029 is accepted.
 
-The local GPU is the bottleneck. After N4a every look slice that measures joins one **GPU queue**, and that queue is the critical path: N4a → N2d → N6b → N9b → N6c → N9a → N8a → N10a → N10b → N11. N2d follows N4a so that N4a's preset table and the content slices are not held up by the plug-in. The orchestrator may swap neighbours in the queue when one is not ready; no two M sessions run at once. The content Generators (N3, N5, N6a, N7) need no GPU and run beside it.
+The local GPU is the bottleneck. After N4a every look slice that measures joins one **GPU queue**, and that queue is the critical path: N4a → N2d → N6b → N9b → N6c → N9a → N8a → N10a → N10b → N10c → N11. N2d follows N4a so that N4a's preset table and the content slices are not held up by the plug-in. The orchestrator may swap neighbours in the queue when one is not ready; no two M sessions run at once. The content Generators (N3, N5, N6a, N7) need no GPU and run beside it.
 
 ## Start order
 
