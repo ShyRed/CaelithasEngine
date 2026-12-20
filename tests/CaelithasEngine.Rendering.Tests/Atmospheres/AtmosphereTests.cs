@@ -163,10 +163,11 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.Frames = frames;
 
         // Slice 12's test scene on the ground of an Earth whose centre is in the Star System frame, the sun 3 degrees
-        // up to the left, and a far block 6 km away, behind 6 km of Aerial Perspective, under fair-weather cumulus traced
-        // in full each Frame.
+        // up to the left, and a far block 6 km away, behind 6 km of Aerial Perspective, under sparse fair-weather cumulus
+        // traced in full each Frame: sparse, so the sun disc shows at 3 degrees and the blocks keep their long shadows (a
+        // low sun's light follows its disc, N10b; the maintainer's choice for this scene).
         var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
-        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(5) };
+        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(5), Coverage = 0.12 };
         renderer.AtmospherePass!.CloudsEveryPixel = true;
         renderer.Light = new DirectionalLight(zone, new double3(-0.9986, 0.0523, -0.2), new float3(1), 0.05f);
         renderer.Exposure = new Exposure(11);
