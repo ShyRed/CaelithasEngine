@@ -99,7 +99,7 @@ A settings type is a `sealed record` with a parameterless constructor and its de
 
 ## Scripted Runs and exit codes
 
-`GameContext.ScriptedRun` holds a Scripted Run's steps, read from the command line once every Feature started; Features add step kinds in `Start`. The client runs them before each Frame's input poll, and an app without a client before each Tick, so a Dedicated Server gets `--quit`, `--wait` and `--timeout` too. `Run()` returns the exit code (0 passed, 1 step failed, 2 timed out, 3 crashed) for `Main` to return; during a Scripted Run a Frame or Tick exception becomes 3 instead of being rethrown. Steps and codes: [editor-and-tools.md](editor-and-tools.md#scripted-runs).
+`GameContext.ScriptedRun` holds a Scripted Run's steps, read from the command line once every Feature started; Features add step kinds in `Start`. The client runs them before each Frame's input poll, and an app without a client before each Tick, so a Dedicated Server gets `--quit`, `--wait` and `--timeout` too. `Run()` returns the exit code (0 passed, 1 step failed, 2 timed out, 3 crashed) for `Main` to return; during a Scripted Run a Frame or Tick exception becomes 3 instead of being rethrown. Steps and codes: [scripted-runs.md](scripted-runs.md).
 
 ## TestHost
 

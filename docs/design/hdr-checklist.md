@@ -16,6 +16,8 @@ Headless tests check the HDR encode against CPU references ([hdr-output.md](hdr-
 
 The game's log (standard output) prints one line per swapchain: `Swapchain WxH <format>/<colour space>, encoding <Pq|ScRgb|Srgb|SrgbByFormat>`. Every step below names the encoding to expect. A settings file left from earlier runs changes the defaults: delete `%APPDATA%\Caelithas Kingdoms\settings.json` (Windows) or `~/.config/caelithas kingdoms/settings.json` (Linux) before starting.
 
+Stills for the record come from the engine, never from a screen grab. A Scripted Run captures SDR by default; add `--hdr hdr` for a 16-bit PQ PNG, named `…-hdr.png`, such as `--hdr hdr --screenshot out/sunrise-hdr.png`. The log line `Screenshot <path>: 16-bit PNG, PQ transfer, Rec. 2020 primaries` confirms it.
+
 ## Steps
 
 Tick each box, or write down what you saw instead.
