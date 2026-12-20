@@ -162,10 +162,6 @@ float4 cloudsAt(float2 pixel, out float distance)
     return cloudsTable.SampleLevel(uv, 0);
 }
 
-// Prototype switch for N10c's judging sheet: 0 bilinear (N10a), 1 Catmull-Rom, 2 a dithered single tap that TAA
-// resolves (Bauer 2019). Removed at the freeze.
-static const uint CloudsUpsample = 1;
-
 // The clouds over the Scene Target's pixel, upsampled from the cloud buffer by Catmull-Rom from five bilinear taps
 // (Jimenez 2016), clamped to the 2 x 2 texels around the point so the lobes never ring around a bright rim
 // (docs/research/nature-cumulus-cauliflower.md): one bilinear tap magnifies the buffer's near-binary edges 3 times
@@ -187,22 +183,6 @@ float4 cloudsSharpAt(float2 pixel, out float distance)
     float2 hi;
     float2 at = cloudsPoint(c, pixel, lo, hi);
     distance = cloudsDistance.SampleLevel(at / size, 0);
-    if (CloudsUpsample == 0)
-    {
-        return cloudsTable.SampleLevel(at / size, 0);
-    }
-
-    if (CloudsUpsample == 2)
-    {
-        // Interleaved gradient noise (Jimenez 2014) per pixel and Frame: the nearest texel to a point jittered by up to
-        // half a texel each way.
-        float2 seed = pixel + (5.588238 * c.medium.y);
-        float n0 = frac(52.9829189 * frac((0.06711056 * seed.x) + (0.00583715 * seed.y)));
-        float n1 = frac(52.9829189 * frac((0.06711056 * (seed.y + 17.0)) + (0.00583715 * (seed.x + 31.0))));
-        float2 jittered = clamp(floor(at + float2(n0, n1) - 0.5) + 0.5, lo, hi);
-        return cloudsTable.SampleLevel(jittered / size, 0);
-    }
-
     float2 centre = floor(at - 0.5) + 0.5;
     float2 f = at - centre;
     float2 w0 = f * (-0.5 + (f * (1.0 - (0.5 * f))));

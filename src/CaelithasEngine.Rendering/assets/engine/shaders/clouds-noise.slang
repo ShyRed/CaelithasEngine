@@ -30,7 +30,7 @@ float remap(float v, float low, float high, float toLow, float toHigh)
     return toLow + ((saturate((v - low) / max(high - low, 1e-5))) * (toHigh - toLow));
 }
 
-static const float WorleyShare = 0.6;  // S3 prototype (N10c); 0 for N10a
+static const float WorleyShare = 0.6;  // the share of the shape that is the Worley cells alone, so they read as billows (N10c)
 
 // Worley fBm on 0 to 1, 1 at the feature points: three octaves of 1 - F1, cells per tile `cells`, doubling.
 float worleyFbm(uint3 key, float3 unit, uint cells)
@@ -74,7 +74,6 @@ void shapeMain(uint3 id : SV_DispatchThreadID)
     float perlin = saturate((gradientFbm(keyOf(1), unit, 7, 4) * 1.4) + 0.5);
     float worley = worleyFbm(keyOf(2), unit, 14);
     // Perlin-Worley: the billows of Worley over the connected blobs of Perlin.
-    // S3 (N10c prototype): part of the shape is the Worley cells alone, so they read as discrete billows.
     shapeOut[id] = lerp(remap(perlin, worley - 1.0, 1.0, 0.0, 1.0), worley, WorleyShare);
 }
 

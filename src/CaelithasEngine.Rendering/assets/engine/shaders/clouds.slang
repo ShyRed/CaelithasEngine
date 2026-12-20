@@ -3,9 +3,11 @@
 // history (docs/research/nature-cumulus.md).
 // - traceMain marches one pixel of each 4 x 4 block a Frame, in Bayer order, into the trace image; or, on a Frame whose
 //   history restarts, every pixel straight into the cloud buffer.
-// - reprojectMain fills the cloud buffer: the block's traced pixel as it is, every other pixel from last Frame's buffer,
-//   reprojected by the camera's move and turn and the wind's advance at the clouds' distance; where that lands outside
-//   last Frame's View, the pixel is traced itself. The traced pixel is never blended, so any error heals in 16 Frames.
+// - reprojectMain fills the cloud buffer: every pixel but the block's traced one from last Frame's buffer, reprojected by
+//   the camera's move and turn and the wind's advance at the clouds' distance; where that lands outside last Frame's
+//   View, the pixel is traced itself. While the camera moves the traced pixel is written whole, so an error heals in 16
+//   Frames; while it holds still, each visit's ray takes another of its 3 x 3 Scene Target pixels and blends in at
+//   1 / min(k + 1, 9), so the texel converges to their average over 144 Frames (#249).
 // The sky composite (atmosphere.slang) upsamples the buffer behind every surface, inside the Aerial Perspective.
 // Units: metres; luminance pre-exposed, as the sky's.
 
@@ -43,18 +45,15 @@ static const float OctaveExtinction = 0.25; // by a, the light by b and the phas
 static const float OctaveLight = 0.75;      // inside of a cumulus goes black, where the real one is lit by its many
 static const float OctavePhase = 0.5;       // orders of scattering
 
-// Prototype constants for N10c's judging sheet (docs/research/nature-cumulus-cauliflower.md); fixed at the freeze.
-static const float MaskBelow = 0.05;        // E0: the patch mask grades from 1 - coverage - MaskBelow (N10a: 0.15 each way)
-static const float MaskAbove = 0.35;        // E0: ... to 1 - coverage + MaskAbove
-static const float ProfileCap = 0.85;       // E0: the most of the shape the profile keeps; 1 cut boxes (N10a)
-static const float CoverageWidening = 1.3;  // E0: re-tuned with the Gpu coverage test
-static const float VerticalStretch = 2.0;   // E0: how much faster the shape varies with height than across
-static const float Shaper = 0.4;            // S1: the eroded density's power above the wisp band (Nubis³: 0.3 to 0.6); 1 for none
-static const float AmbientByDepth = 1;       // L1: 0 for N10a's height gradient alone, 1 for ambient by thinness
-static const float SkyOcclusion = 0.6;         // L reserve: how much the base density 150 m up shades the ambient
-static const float SubTexel = 1;              // E2 prototype switch: 0 turns the sub-pixel rays and the blend off
-static const uint ErodedCone = 0;            // the light's first cone samples that see the erosion; 0 for N10a
-static const float FoldShare = 0.5;         // S2: how much of the billowy erosion is the folded detail (Nubis³'s ridge fold); 0 for none
+// The cauliflower (docs/research/nature-cumulus-cauliflower.md, #249).
+static const float MaskBelow = 0.05;        // the weather patch's mask grades from 1 - coverage - MaskBelow ...
+static const float MaskAbove = 0.35;        // ... to 1 - coverage + MaskAbove, so it reaches 1 only towards a patch's middle
+static const float ProfileCap = 0.85;       // the most of the shape the profile keeps below overcast: at 1 clouds were boxes
+static const float CoverageWidening = 1.3;  // widens the threshold where the coverage is partial; tuned to the Gpu coverage test
+static const float VerticalStretch = 2.0;   // how much faster the shape varies with height than across
+static const float Shaper = 0.4;            // the eroded density's power above the wisp band, for a thin dense skin (Nubis³)
+static const float SkyOcclusion = 0.6;      // how much the base density 150 m up shades the sky's light
+static const float FoldShare = 0.5;         // how much of the billowy erosion is the folded detail (Nubis³'s ridge fold)
 
 static const uint Bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
@@ -93,21 +92,23 @@ float3 rayOf(CloudView c, int2 q, float2 offset = float2(0.0))
 // not step together; the centre while the camera moves (k < 0).
 float2 visitOffset(int2 block, float k)
 {
-    if (k < 0.0 || SubTexel == 0.0)
+    if (k < 0.0)
     {
         return float2(0.0);
     }
 
     uint scramble = (uint(block.x) * 73856093u) ^ (uint(block.y) * 19349663u);
     uint o = (uint(k) + (scramble % 9u)) % 9u;
-    return float2(float(o % 3u), float(o / 3u)) - 1.0;
+    // A Latin square: each run of three visits covers every row and every column once, so a texel's partial sums stay
+    // near its average where a raster order swung a 3-of-9 edge texel between 0.22 and 0.46 (the review of N10c).
+    return float2(float(o % 3u), float((o + (o / 3u)) % 3u)) - 1.0;
 }
 
 // The weight visit k of a traced pixel takes in the history: 1, 1/2, ... 1/9, then 1/9, so a still texel holds the box
 // average of its nine sub-pixel rays; 1 while the camera moves.
 float visitWeight(float k)
 {
-    return k < 0.0 || SubTexel == 0.0 ? 1.0 : 1.0 / min(k + 1.0, 9.0);
+    return k < 0.0 ? 1.0 : 1.0 / min(k + 1.0, 9.0);
 }
 
 float remap(float v, float low, float high, float toLow, float toHigh)
@@ -256,13 +257,7 @@ float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
         float3 q = p + (sun * Reach[i]);
         float r = length(float3(q.xy, q.z + ground() + atmosphere->radii.z));
         float alt = r - ground();
-        // The nearest samples see the eroded detail, so a lobe shades the crease beside it (N10c); the rest see the
-        // coarse shape only, for cost.
-        float3 qn;
-        float qy;
-        float qb = baseDensity(c, q, alt, qn, qy);
-        float coneDensity = i < ErodedCone ? (qb > 0.0 ? erodedDensity(qb, qn, qy) : 0.0) : saturate(qb * Core);
-        depth += coneDensity * extinction * (Reach[i] - last);
+        depth += coarseDensity(c, q, alt) * extinction * (Reach[i] - last);
         last = Reach[i];
     }
 
@@ -363,9 +358,9 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 
         // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them.
         float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y);
-        // L1 (Nubis 2022): more sky light where the cloud is thin, at its edges and between lobes, less in its core.
-        ambient *= lerp(1.0, 0.35 + (0.65 * sqrt(saturate(1.0 - base))), AmbientByDepth);
-        // L reserve: the cloud above shades the sky's light, one sample of its base density 150 m up.
+        // More sky light where the cloud is thin, at its edges and between lobes, less in its core.
+        ambient *= 0.35 + (0.65 * sqrt(saturate(1.0 - base)));
+        // The cloud above shades the sky's light: one sample of its base density 150 m up.
         float3 above = p + float3(0.0, 0.0, 150.0);
         float aboveRadius = length(float3(above.xy, above.z + ground() + a.radii.z));
         ambient *= 1.0 - (SkyOcclusion * coarseDensity(c, above, aboveRadius - ground()));
