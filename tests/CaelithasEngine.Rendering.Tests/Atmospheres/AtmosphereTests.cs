@@ -333,10 +333,15 @@ public sealed unsafe class AtmosphereTests : IDisposable
             if (coverage == 0.6)
             {
                 // An inset over the View, its camera looking at the ground, leaves the View's clouds as they were: each
-                // View traces into a tile of its own.
+                // View traces into a tile of its own. Read 16 Frames apart, a whole cycle of the traced pixels on a still
+                // camera and clock, so both reads see the same history and only the inset differs.
                 var alone = readback.CloudyShare(host);
                 var inset = renderer.AddView(new Camera { Position = camera.Position }, new ViewArea(0, 0, 0.5f, 0.5f));
-                host.Client.RunFrame();
+                for (var frame = 0; frame < 15; frame++)
+                {
+                    host.Client.RunFrame();
+                }
+
                 var under = readback.CloudyShare(host);
                 renderer.RemoveView(inset);
                 Assert.Equal(alone, under, 3);
