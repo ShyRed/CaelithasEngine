@@ -60,7 +60,8 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/render-scale.md](design/render-scale.md) | The Render Scale: scaled targets, the Post Target, TAAU's reconstruction, mip bias, RCAS sharpening, and the upscaler seam FSR plugs into |
 | [design/temporal-aa.md](design/temporal-aa.md) | TAA: Halton jitter, the history and the resolve, resets and `View.Cut`, its order before the post passes, its known limits |
 | [design/views-and-depth.md](design/views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share (split out of rendering.md) |
-| [design/atmosphere-and-sky.md](design/atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units, Sky Objects (split out of rendering.md) |
+| [design/atmosphere-and-sky.md](design/atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units (split out of rendering.md) |
+| [design/sky-objects.md](design/sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere (split out of atmosphere-and-sky.md) |
 | [design/clouds-and-weather-look.md](design/clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; not built (split out of atmosphere-and-sky.md) |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |

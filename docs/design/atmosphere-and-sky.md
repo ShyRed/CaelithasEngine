@@ -49,28 +49,7 @@ Why the details: squared slices halve the worst aerial-perspective error against
 
 A sun of `E` lux above the Atmosphere is white, `(E, E, E)`, so luminance is cd/m² per channel and photometric Y is `0.2126 R + 0.7152 G + 0.0722 B`. Earth at noon: 112 klux of sun on the ground from 128 klux above, and a 1.2 kcd/m² zenith with the sun 60° up. The Scene Target is pre-exposed with `Exposure.Ev100`, fixed (slice 17) or metered and adapted ([exposure.md](exposure.md), slice 19), and the sun disc is clamped below FP16's maximum after exposure ([hdr-output.md](hdr-output.md)). The stars' dawn fade compares physical luminance, not exposed values, so auto exposure does not fade them twice.
 
-## Sky Objects
-
-`Renderer.SkyObjects` (`SkyObjects`) holds the sun's angular radius, the `SkyMoon`, the stars, `SkyBrightness` and `Twinkle`. The `sky objects` pass (after `sky`, `engine/shaders/sky-objects.slang`) adds them by the share of the pixel no surface covers, `1 − alpha`, as light outside the Atmosphere times the transmittance along the view ray, read from the View's body table; the composite already added the in-scatter in front. It shares the Atmosphere's pipeline layout and descriptor sets (binding 9: the glow cube map), and its data goes through the push block's former padding, so the block stays 32 bytes. Per View, a full-screen triangle draws the glow, the sun and the moon; then one instanced quad per star. `SkyObjectLight` and `StarSplat` are the CPU twins the tests check. Research: [sky-objects.md](../research/sky-objects.md).
-
-| Object | Light | Why |
-| --- | --- | --- |
-| Sun disc | `AtmosphereInstance.SunIlluminance` over the disc, limb-darkened `μ^α`, α = (0.455, 0.508, 0.605) at 610, 550 and 465 nm (Hestroffer and Magnan 1998), μ clamped to 0.02 | One number per channel; the mean keeps the illuminance, so the limb reddens without changing the light |
-| Moon | `E = E_sun · p · (R/d)² · Φ(α)`, Φ Allen's lunar law to 150°, then Lommel–Seeliger's; shaded `μ0 / (μ0 + μ)` scaled by Φ/Φ_LS so the disc sums to E; p = 0.12 | Lommel–Seeliger alone is four times too bright at quarter; the phase follows the drawn directions ([ADR 0023](../adr/0023-physics-derives-defaults-overrides-win.md)) |
-| Earthshine | The home body as a Lambert sphere of geometric albedo 0.434 at phase 180° − α, seen at `SkyMoon.HomeAngularRadius` | Our moon's night side gets 1.2e-4 of sunlight at new moon |
-| Stars | `GalaxySky` lux times the blackbody colour, faded by Hecht's contrast threshold (Schaefer's constants in lux and cd/m²) against the sky-view and glow behind, and twinkled | Stars leave as the dawn sky brightens: magnitude 6.5 at 2e-4 cd/m², 3.3 at 1 cd/m² |
-| Glow | Glow Tile flux over its solid angle, as an RGBA16F cube map in units of 1e-4 cd/m² | FP16 keeps the faint band; Vulkan filters cube maps across faces |
-
-- **Star Splats:** a Gaussian of 0.8 px integrated over each pixel by erf and normalised over its `(2⌈3σ⌉ + 1)²` block, so a star's light is exact at any sub-pixel position and its peak flickers 1.4 times at most. Past a peak of 1.0 (Paper White) σ grows, to 2.5 px, conserving its light, so bright stars look larger; the cap applies to the peak, not the star.
-- **Small discs:** a disc drawn by pixel coverage gets its light wrong below a few pixels (19 times at 0.1 px), so a sun or moon under 2 px in radius is a splat carrying its whole illuminance, σ = √(0.8² + ρ²/4), fading into the disc by 3 px. The disc's light is divided by the edge ramp's extra area, 1 + 1/(12ρ²). Light kept within 1.5% at any size and position (`StarSplat.WriteDisc`, a property test).
-- **Brightness Multipliers:** moonlight (sunlit and earthshine), starlight (also in the threshold) and glow, on top of `SkyParameters.GlowStrength`. A 5° moon reflects 92 times our moon's light, and its earthshine is 92 times brighter too: keeping that is a choice.
-- **Twinkle:** a swing of `Twinkle · sec(z)^1.5`, at most 2.5 times the zenith's and at most 1, so the mean stays 1, by two sines of 6 to 20 Hz per star, whole cycles in the clock's 600 s wrap; 0.2 by default. A game sets it to 0 under reduced motion: no WCAG criterion requires it, but it is ambient motion the game adds.
-- **FP16:** each object is scaled, keeping its hue, so that it plus the sky behind it stays under the 32,768 cap; NaN becomes 0 and infinity finite first. A star over the glow can pass it by the glow's value. Glow beyond FP16 holds at its largest value. A moon with multiplier 0 is not drawn and hides nothing.
-- **The query** never runs on the main thread, which runs the Frame: a query from a new place costs a jump, about 10 ms. A worker owns the `GalaxySky`, queries into one of two buffers when the observer moves far enough to change the sky (never on a planet), and queues the filled one to the main thread. There `SetStars` copies it (about 0.1 ms for 11,000 objects) and the buffer goes back; each frame slot uploads it once per change. Nothing allocates once grown (the night test hands a sky over every Frame).
-
-Approaching a star goes point, disc, then a real **Orbital Body** with Surface and Atmosphere, without a pop (later). Moonlight reaches meshes and the terrain through the sky ambient ([sky-ambient.md](sky-ambient.md)). Not yet: Sky Objects without an Atmosphere, the moon's Surface (maria), planets in the sky, the opposition surge, Glare around the moon (only the sun has it, [hdr-output.md](hdr-output.md#post-passes)), a smoothed background for the threshold.
-
-Clouds, their Recipe and the Weather Map: [clouds-and-weather-look.md](clouds-and-weather-look.md).
+Clouds, their Recipe and the Weather Map: [clouds-and-weather-look.md](clouds-and-weather-look.md). The sun, moon, stars and galaxy glow: [sky-objects.md](sky-objects.md).
 
 ## Tests
 
