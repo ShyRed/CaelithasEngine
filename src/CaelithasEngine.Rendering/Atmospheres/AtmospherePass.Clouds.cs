@@ -33,7 +33,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
-    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "sunMain");
+    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain");
 
     public static readonly ShaderRequest CloudsNoiseShader = new("engine/shaders/clouds-noise.slang", "shapeMain", "detailMain", "weatherMain")
     {
@@ -47,7 +47,7 @@ internal sealed unsafe partial class AtmospherePass
     public const VkFormat CloudDistanceFormat = VkFormat.R16SFloat;
 
     // The cloud buffer's pixels per Scene Target pixel, each axis.
-    public const int CloudDivisor = 4;
+    public const int CloudDivisor = 3;
 
     // How far a View's camera may move, or the wind carry the clouds, in one Frame before its clouds' history restarts,
     // in metres.
@@ -74,6 +74,7 @@ internal sealed unsafe partial class AtmospherePass
     private VkPipeline _cloudWeather;
     private VkPipeline _cloudTrace;
     private VkPipeline _cloudReproject;
+    private VkPipeline _cloudEdge;
     private VkPipeline _cloudSun;
     private VkSampler _repeat;
     private OwnedImage _shape;
@@ -195,6 +196,7 @@ internal sealed unsafe partial class AtmospherePass
         _cloudWeather = CreateCompute(cache, _cloudsNoiseModule, "weatherMain\0"u8);
         _cloudTrace = CreateCompute(cache, _cloudsModule, "traceMain\0"u8);
         _cloudReproject = CreateCompute(cache, _cloudsModule, "reprojectMain\0"u8);
+        _cloudEdge = CreateCompute(cache, _cloudsModule, "edgeMain\0"u8);
         _cloudSun = CreateCompute(cache, _cloudsModule, "sunMain\0"u8);
     }
 
@@ -386,15 +388,16 @@ internal sealed unsafe partial class AtmospherePass
         var ring = _rings[pass.Slot].Address;
         var cloudRing = _cloudRings[pass.Slot].Address;
 
-        // The trace of every View, then the reprojection, which reads the trace.
-        for (var phase = 0; phase < 3; phase++)
+        // The trace of every View, then the reprojection, which reads the trace, then the pixels it found uncovered,
+        // then the sun's transmittance.
+        for (var phase = 0; phase < 4; phase++)
         {
             var bound = -1;
             for (var v = 0; v < views; v++)
             {
                 ref readonly var record = ref _cloudRecords[v];
                 var draws = record.Medium.W > 0;
-                if (phase == 1 && (!draws || _cloudEvery[v]))
+                if (phase is 1 or 2 && (!draws || _cloudEvery[v]))
                 {
                     continue;
                 }
@@ -429,6 +432,10 @@ internal sealed unsafe partial class AtmospherePass
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudReproject);
                         table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
                         break;
+                    case 2:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudEdge);
+                        table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
+                        break;
                     default:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSun);
                         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
@@ -436,7 +443,7 @@ internal sealed unsafe partial class AtmospherePass
                 }
             }
 
-            if (phase == 0)
+            if (phase is 0 or 1)
             {
                 Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             }
@@ -716,7 +723,7 @@ internal sealed unsafe partial class AtmospherePass
             _gpu.Allocator.DestroyBuffer(_sunThrough.Buffer, _sunThrough.Memory);
         }
 
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudSun])
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun])
         {
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);
         }

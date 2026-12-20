@@ -23,13 +23,16 @@
 [[vk::binding(14, 1)]] RWStructuredBuffer<float> sunThroughOut;  // per View: the clouds' transmittance towards the sun, for the glare
 
 static const float ShapeTile = 4800.0;      // metres per repeat of the 128³ shape volume
-static const float DetailTile = 600.0;      // of the 32³ detail volume
+static const float DetailTile = 400.0;      // of the 32³ detail volume
 static const float WeatherTile = 38400.0;   // of the 256² weather texture: a multiple of both, the noise origin's wrap
 static const float FadeStart = 30000.0;     // clouds fade out between these distances, where the march is coarse and
 static const float FadeEnd = 60000.0;       // the Aerial Perspective hides them
 static const uint MostSteps = 64;           // at the horizon
 static const uint FewestSteps = 24;         // at the zenith
 static const float Opaque = 0.02;           // the march stops below this transmittance
+static const float Erosion = 0.5;           // how deep the detail volume erodes a cloud's edge (Schneider 2015: 0.2 to 0.5)
+static const float AmbientOcclusion = 0.0;  // how much the cloud above a point dims the sky's light there
+static const float InScatterStrength = 0.0; // how far the in-scatter probability darkens rims and creases
 static const float Core = 3.0;              // density scale: the shape's remap peaks near a third
 static const float FineStep = 50.0;         // metres between samples inside a cloud
 static const uint EmptyRun = 6;             // clear fine samples before the march steps coarsely again
@@ -68,7 +71,8 @@ int2 tracedPixel(CloudView c, int2 block)
 // The View's ray through buffer pixel q, in local axes, unit length: through the Scene Target pixel at its centre.
 float3 rayOf(CloudView c, int2 q)
 {
-    float2 uv = ((float2(q - c.tile.xy) * 4.0) + 2.0 - float2(c.scene.xy)) / float2(c.scene.zw);
+    float divisor = 1.0 / c.move.w;
+    float2 uv = ((float2(q - c.tile.xy) * divisor) + (0.5 * divisor) - float2(c.scene.xy)) / float2(c.scene.zw);
     return normalize(viewToLocal(viewRay(uv)));
 }
 
@@ -97,39 +101,17 @@ float2 shellHits(float h, float mu, float alt)
 // The stretch of the ray inside the layer: start in x, end in y; x >= y for none.
 float2 layerSpan(CloudView c, float3 direction)
 {
+    // Selects, not early returns: llvmpipe crashed on this shader with divergent returns before the march.
     float h = atmosphere->radii.z;
     float mu = direction.z;
-    float2 base = shellHits(h, mu, c.layer.x);
-    float2 top = shellHits(h, mu, c.layer.y);
-    float start;
-    float end;
-    if (h < c.layer.x)
-    {
-        if (distanceToGround(h, mu) >= 0.0)
-        {
-            return float2(1.0, 0.0);
-        }
-
-        start = base.y;
-        end = top.y;
-    }
-    else if (h <= c.layer.y)
-    {
-        start = 0.0;
-        end = base.x > 0.0 ? base.x : top.y;
-    }
-    else
-    {
-        if (top.x < 0.0)
-        {
-            return float2(1.0, 0.0);
-        }
-
-        start = top.x;
-        end = base.x > 0.0 ? base.x : top.y;
-    }
-
-    return float2(start, min(end, FadeEnd));
+    float2 lower = shellHits(h, mu, c.layer.x);
+    float2 upper = shellHits(h, mu, c.layer.y);
+    bool below = h < c.layer.x;
+    bool inside = !below && h <= c.layer.y;
+    bool missed = below ? distanceToGround(h, mu) >= 0.0 : (!inside && upper.x < 0.0);
+    float start = below ? lower.y : (inside ? 0.0 : upper.x);
+    float end = below ? upper.y : (lower.x > 0.0 ? lower.x : upper.y);
+    return missed ? float2(1.0, 0.0) : float2(start, min(end, FadeEnd));
 }
 
 // Where the ray meets the layer's middle altitude, within its span: the distance a clear pixel reprojects at, so the
@@ -151,46 +133,53 @@ float altitudeAlong(float mu, float t, out float radius)
     return ((h * ((2.0 * ground()) + h)) + grown) / (radius + ground());
 }
 
-// The density on 0 to 1 at a point p (local axes, from the camera) at altitude alt: the weather's coverage and type,
-// the type's height profile and the shape volume, eroded by the detail volume when `detailed`.
-float densityAt(CloudView c, float3 p, float alt, bool detailed)
+// The base density at a point p (local axes, from the camera) at altitude alt, before erosion: the weather's coverage
+// and type, the type's height profile and the shape volume; and the noise point and the height in the layer, for
+// the erosion. 0 outside the layer and the weather's patches.
+float baseDensity(CloudView c, float3 p, float alt, out float3 n, out float y)
 {
-    float y = (alt - c.layer.x) / max(c.layer.y - c.layer.x, 1.0);
+    y = (alt - c.layer.x) / max(c.layer.y - c.layer.x, 1.0);
+    n = float3(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w, alt);
     if (y <= 0.0 || y >= 1.0)
     {
         return 0.0;
     }
 
-    float3 n = float3(dot(p, c.noiseX.xyz) + c.noiseX.w, dot(p, c.noiseY.xyz) + c.noiseY.w, alt);
     float2 weather = weatherTable.SampleLevel(n.xy / WeatherTile, 0);
     // About `coverage` of the ground has the weather's r above 1 - coverage; a soft edge, and nothing at 0. The shape
     // leaves part of each patch clear, so the threshold is widened where the coverage is partial, to cover what the
     // Recipe asks for seen from below (the Gpu coverage test).
     float coverage = c.layer.z + (0.1 * c.layer.z * (1.0 - c.layer.z));
     float local = smoothstep(1.0 - coverage - 0.15, 1.0 - coverage + 0.15, weather.x) * smoothstep(0.0, 0.05, c.layer.z);
-    if (local <= 0.0)
-    {
-        return 0.0;
-    }
 
-    // Flat bases, rounded tops as high as the type lets the cloud grow: humilis to a third of the layer, congestus to all.
+    // Flat bases, rounded tops as high as the type lets the cloud grow: humilis to a third of the layer, congestus to
+    // all. The profile shapes the threshold, so a cloud narrows towards its top instead of standing as a wall, and the
+    // density rises with height (Schneider 2017), so the tops read hardest, where a cumulus's cauliflower is.
     float type = saturate(c.layer.w * (0.6 + (0.8 * weather.y)));
     float tallest = lerp(0.3, 1.0, type);
     float profile = smoothstep(0.0, 0.08, y) * smoothstep(tallest, tallest * 0.4, y);
     float shape = shapeTable.SampleLevel(n / ShapeTile, 0);
-    // The coverage tapers with the profile, so a cloud narrows towards its top and base instead of standing as a wall.
     float shaped = local * profile;
-    float d = remap(shape, 1.0 - shaped, 1.0, 0.0, 1.0) * shaped;
-    if (detailed && d > 0.0)
-    {
-        // Wispy at the base, billowed higher up.
-        float detail = detailTable.SampleLevel(n / DetailTile, 0);
-        float erosion = lerp(detail, 1.0 - detail, saturate(y * 8.0));
-        d = remap(d, erosion * 0.45, 1.0, 0.0, 1.0);
-    }
+    return remap(shape, 1.0 - shaped, 1.0, 0.0, 1.0) * local * lerp(0.5, 1.0, saturate(y / tallest));
+}
 
-    // Dense cores, so a cloud's edge is a thin skin as a cumulus's is, not a haze.
-    return saturate(d * Core);
+// A base density eroded by the detail volume: wispy at the base, billowed higher up (Schneider 2015), then dense cores,
+// so a cloud's edge is a thin skin as a cumulus's is, not a haze.
+float erodedDensity(float d, float3 n, float y)
+{
+    float detail = detailTable.SampleLevel(n / DetailTile, 0);
+    float erosion = lerp(detail, 1.0 - detail, saturate(y * 8.0));
+    // Deeper towards the top, where the cauliflower's lobes stand out against the sky.
+    float depth = lerp(Erosion * 0.7, Erosion * 1.4, saturate(y));
+    return saturate(remap(d, erosion * depth, 1.0, 0.0, 1.0) * Core);
+}
+
+// The density without erosion, for the light's cone samples.
+float coarseDensity(CloudView c, float3 p, float alt)
+{
+    float3 n;
+    float y;
+    return saturate(baseDensity(c, p, alt, n, y) * Core);
 }
 
 float henyeyGreenstein(float g, float cosTheta)
@@ -205,19 +194,20 @@ float phase(float cosTheta, float scale)
     return lerp(henyeyGreenstein(BackG * scale, cosTheta), henyeyGreenstein(ForwardG * scale, cosTheta), ForwardShare);
 }
 
-// The optical depth towards the sun from p: five cone samples, then one far one (Schneider 2015), shape only.
+// The optical depth towards the sun from p: six cone samples, the first 10 m out so a billow shades its neighbour, then
+// one far one (Schneider 2015), without erosion.
 float sunDepth(CloudView c, float3 p, float3 sun, float mu, float t)
 {
-    static const float Reach[6] = { 40.0, 100.0, 200.0, 360.0, 640.0, 1600.0 };
+    static const float Reach[7] = { 10.0, 40.0, 100.0, 200.0, 360.0, 640.0, 1600.0 };
     float depth = 0.0;
     float last = 0.0;
     float extinction = c.medium.x;
-    for (uint i = 0; i < 6; i++)
+    for (uint i = 0; i < 7; i++)
     {
         float3 q = p + (sun * Reach[i]);
         float r = length(float3(q.xy, q.z + ground() + atmosphere->radii.z));
         float alt = r - ground();
-        depth += densityAt(c, q, alt, false) * extinction * (Reach[i] - last);
+        depth += coarseDensity(c, q, alt) * extinction * (Reach[i] - last);
         last = Reach[i];
     }
 
@@ -237,10 +227,6 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
 {
     float2 span = layerSpan(c, direction);
     distance = span.x < span.y ? middleDistance(c, direction, span) : 0.0;
-    if (span.x >= span.y)
-    {
-        return float4(0.0, 0.0, 0.0, 1.0);
-    }
 
     Atmosphere a = *atmosphere;
     AmbientLight light = ambientOut[view];
@@ -270,7 +256,10 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         float alt = altitudeAlong(direction.z, t, radius);
         float3 p = direction * t;
         float dt = inCloud ? fine : coarse;
-        if (densityAt(c, p, alt, false) <= 0.0)
+        float3 n;
+        float height;
+        float base = baseDensity(c, p, alt, n, height);
+        if (base <= 0.0)
         {
             if (inCloud && ++empty >= EmptyRun)
             {
@@ -292,7 +281,7 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         empty = 0;
         t += dt;
         marched = t;
-        float density = densityAt(c, p, alt, true) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
+        float density = erodedDensity(base, n, height) * saturate((FadeEnd - t) / (FadeEnd - FadeStart));
         if (density <= 0.0)
         {
             continue;
@@ -304,6 +293,10 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
         bool shadow = sunCosZenith < 0.0 && radius * sqrt(max(0.0, 1.0 - (sunCosZenith * sunCosZenith))) <= ground();
         float3 sunlight = shadow ? float3(0.0) : (moon ? c.lightColour.rgb : transmittanceToSun(alt, sunCosZenith) * a.sun.y);
         float depth = sunDepth(c, p, sun, direction.z, t);
+        // Nubis's in-scatter probability (Schneider 2017): light reaches the eye from deep inside a cloud more than from
+        // its thin rims and the creases between billows, which darkens them and draws the cauliflower; faded out towards
+        // the sun, so the silver lining stays.
+        float inScatter = lerp(lerp(1.0, 0.05 + pow(density, remap(y, 0.3, 0.85, 0.5, 2.0)), InScatterStrength), 1.0, saturate(cosTheta));
         float scattered = 0.0;
         float ka = 1.0;
         float kb = 1.0;
@@ -316,9 +309,11 @@ float4 trace(CloudView c, float3 direction, float jitter, out float distance)
             kg *= OctavePhase;
         }
 
-        // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them.
-        float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y);
-        float3 source = sigma * ((sunlight * scattered) + ambient);
+        // The sky's light from above at the top, the ground's from below at the base, as a white surface would show them,
+        // dimmed by the cloud above the point, so the creases and the underside are not filled flat.
+        float occlusion = exp(-AmbientOcclusion * density * (1.0 - y) * (c.layer.y - c.layer.x) * extinction);
+        float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y) * occlusion;
+        float3 source = sigma * ((sunlight * scattered * inScatter) + ambient);
         float segment = exp(-sigma * dt);
         luminance += transmittance * ((source - (source * segment)) / sigma);
         weighted += t * transmittance * (1.0 - segment);
@@ -457,7 +452,7 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
 
     if (any(uv < 0.0) || any(uv > 1.0))
     {
-        // Sky the last Frame did not see, as a pan or a turn uncovers it at the screen's edge: traced here, since the
+        // Sky the last Frame did not see, as a pan or a turn uncovers it at the screen's edge: traced by edgeMain, since the
         // block's one traced pixel stands out as streaks and blocks there. A slow pan uncovers a strip a pixel or two
         // wide a Frame; on a turn too fast for that (tile.z 0) the block's pixel serves, as motion hides it.
         if (c.tile.z == 0)
@@ -467,9 +462,10 @@ void reprojectMain(uint3 id : SV_DispatchThreadID)
             return;
         }
 
-        float tracedDistance;
-        cloudsOut[q] = trace(c, direction, gradientNoiseAt(float2(q), c.medium.y), tracedDistance);
-        cloudsDistanceOut[q] = tracedDistance;
+        // Marked for edgeMain, which traces it: a second march here would double this shader's size, which llvmpipe
+        // fails to compile.
+        cloudsOut[q] = float4(0.0, 0.0, 0.0, -1.0);
+        cloudsDistanceOut[q] = 0.0;
         return;
     }
 
@@ -529,4 +525,26 @@ void sunMain(uint3 id : SV_DispatchThreadID)
     }
 
     sunThroughOut[view] = through;
+}
+
+// The pixels reprojectMain marked as uncovered (transmittance -1), traced: per View, one thread per pixel of its area.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void edgeMain(uint3 id : SV_DispatchThreadID)
+{
+    CloudView c = clouds[view];
+    if (any(int2(id.xy) >= c.area.zw))
+    {
+        return;
+    }
+
+    int2 q = c.area.xy + int2(id.xy);
+    if (cloudsOut[q].a >= 0.0)
+    {
+        return;
+    }
+
+    float distance;
+    cloudsOut[q] = trace(c, rayOf(c, q), gradientNoiseAt(float2(q), c.medium.y), distance);
+    cloudsDistanceOut[q] = distance;
 }

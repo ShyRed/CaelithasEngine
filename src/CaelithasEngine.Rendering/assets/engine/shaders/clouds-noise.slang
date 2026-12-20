@@ -1,6 +1,7 @@
 // The clouds' noise volumes (CaelithasEngine.Rendering.Atmospheres.AtmospherePass.Clouds.cs), baked once per Seed from the GPU
 // noise (noise.slang, ADR 0029): Visual Output, so a change here bumps AtmospherePass.CloudsLookRevision. Every volume tiles.
-// - shape, 128³ R8 over 4.8 km: Perlin-Worley, gradient fBm remapped by Worley fBm (Schneider 2015).
+// - shape, 128³ R8 over 4.8 km: Perlin-Worley, gradient fBm from 7 cells remapped by Worley fBm from 14 cells, billows of
+//   about 340, 170 and 85 m (Schneider 2015).
 // - detail, 32³ R8 over 0.6 km: three Worley octaves.
 // - weather, 256² RG8 over 38.4 km: r, the coverage noise, near uniform on 0 to 1 so a coverage c covers about c of
 //   the ground; g, the type noise.
@@ -68,8 +69,8 @@ float gradientFbm(uint3 key, float3 unit, uint cells, uint count)
 void shapeMain(uint3 id : SV_DispatchThreadID)
 {
     float3 unit = (float3(id) + 0.5) / float(ShapeSize);
-    float perlin = saturate((gradientFbm(keyOf(1), unit, 4, 4) * 1.4) + 0.5);
-    float worley = worleyFbm(keyOf(2), unit, 6);
+    float perlin = saturate((gradientFbm(keyOf(1), unit, 7, 4) * 1.4) + 0.5);
+    float worley = worleyFbm(keyOf(2), unit, 14);
     // Perlin-Worley: the billows of Worley over the connected blobs of Perlin.
     shapeOut[id] = remap(perlin, worley - 1.0, 1.0, 0.0, 1.0);
 }
