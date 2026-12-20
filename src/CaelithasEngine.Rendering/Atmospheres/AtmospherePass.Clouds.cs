@@ -80,14 +80,15 @@ internal sealed unsafe partial class AtmospherePass
     private const int MostShadowJobs = 3;
 
     // A light this far up or less casts the shadow of a slant through the layer, so its up part is clamped there; the
-    // map fades to a uniform dimming between the lower of these and the higher (low sun, finding 3 of the plan's review).
+    // map fades out between the lower of these and the higher, to the camera's transmittance towards the sun (low sun,
+    // finding 3 of the plan's review; the maintainer's sunrise, 2026-12-20).
     private static readonly double LowestLight = Math.Sin(6 * Math.PI / 180);
     private static readonly double SetLight = Math.Sin(2 * Math.PI / 180);
 
     // A turn of the light past this cosine since the last fresh trace traces the map afresh: half a degree.
     private static readonly double LightTurn = Math.Cos(0.5 * Math.PI / 180);
 
-    // The uniform dimming under a set sun: this share of the covered sky's light lost, times the coverage.
+    // A casting moon's uniform dimming as it sets: this share of the covered sky's light lost, times the coverage.
     private const double SetDimming = 0.7;
     private const int ShapeSize = 128;
     private const int DetailSize = 32;

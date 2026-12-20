@@ -370,10 +370,13 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // docs/research/nature-cloud-shadows.md; 0.26 on the laptop's GPU, the clouds' own light in the sky light lifting the
     // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
     // shifts the shading four pixels downwind, within 0.05 on average. A window the camera moves 1 km traces only the
-    // bands it uncovers, a quarter of them in view, which shade the ground within 2% of a fresh trace. A small map keeps
-    // lavapipe's full traces short, and a Recipe's change traces it afresh, so each capture settles one Frame.
+    // bands it uncovers, a quarter of them in view, which shade the ground within 2% of a fresh trace. With the sun 3
+    // degrees up, past the map's reach, the light follows the sun disc: shown (clouds of coverage 0), a sun-facing wall is
+    // lit as with no clouds, within 5%, and a block's shadow on it shows; hidden behind full cover, the wall takes no
+    // direct light, so the block's shadow is gone, within 10%. A small map keeps lavapipe's full traces short, and a
+    // Recipe's change traces it afresh, so each capture settles one Frame.
     [Fact]
-    public void Clouds_shade_the_share_of_the_ground_they_cover_and_their_shadows_travel_with_the_wind()
+    public void Clouds_shade_the_share_of_the_ground_they_cover_their_shadows_travel_with_the_wind_and_a_low_sun_shows_with_its_disc()
     {
         using var folder = new TemporaryFolder();
         var size = new int2(64, 64);
@@ -463,6 +466,44 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.InRange(depth, 0.08, 0.35);
         Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");
         Assert.True(bands <= 0.02, $"A moved window's bands shade the ground {bands:P2} away from a fresh trace.");
+
+        // The sun 3 degrees up in the east, a 20 m wall facing it and a 4 m block 20 m in front casting its shadow onto
+        // the wall's north half; the camera sees both halves past the block.
+        var sunrise = Math.PI * 3 / 180;
+        renderer.Light = new DirectionalLight(zone, new double3(Math.Cos(sunrise), Math.Sin(sunrise), 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(9);
+        var at = new double3(60_000, 0, 1_000);
+        ground.Position = new UniversePosition(zone, at - new double3(0, 2_000, 0));
+        var wall = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, at + new double3(0, 10, 0)));
+        wall.Scale = 20;
+        var block = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, at + new double3(30, 10, -5)));
+        block.Scale = 4;
+        camera.Position = new UniversePosition(zone, at + new double3(60, 10, 12));
+        camera.Orientation = Rotation.About(double3.UnitY, Math.PI / 2);
+        var view = new CameraView(camera, 1);
+        double Wall(double z)
+        {
+            var d = new double3(10.01, 10, z) + at - camera.Position.Offset;
+            var (vx, vy, vz) = (Dot(d, Widen(view.ViewRow0)), Dot(d, Widen(view.ViewRow1)), Dot(d, Widen(view.ViewRow2)));
+            var pixel = new int2((int)(((view.Projection.X * vx / -vz) + 1) / 2 * size.X), (int)(((-view.Projection.Y * vy / -vz) + 1) / 2 * size.Y));
+            return AtmosphereReference.Luminance(readback.Mean(pixel.X, pixel.Y));
+        }
+
+        (double Lit, double Shaded) Sunrise(CloudRecipe? recipe)
+        {
+            atmosphere.Clouds = recipe;
+            readback.Capture(host, settle: 2);
+            return (Wall(5), Wall(-5));
+        }
+
+        var open = Sunrise(null);
+        var shown = Sunrise(clouds with { Coverage = 0 });
+        var hidden = Sunrise(clouds with { Coverage = 1 });
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"at 3 degrees: no clouds lit {open.Lit:F4} shaded {open.Shaded:F4}; the sun shown lit {shown.Lit:F4} shaded {shown.Shaded:F4}; hidden lit {hidden.Lit:F4} shaded {hidden.Shaded:F4}");
+        Assert.Equal(1, shown.Lit / open.Lit, 0.05);
+        Assert.True(shown.Shaded / shown.Lit < 0.7, $"With the sun shown the block's shadow keeps {shown.Shaded / shown.Lit:P0} of the lit wall.");
+        Assert.Equal(1, hidden.Shaded / hidden.Lit, 0.1);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -897,6 +938,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static double3 Widen(float3 v) => new(v.X, v.Y, v.Z);
 
     private static double Mean(double3 v) => (v.X + v.Y + v.Z) / 3;
 

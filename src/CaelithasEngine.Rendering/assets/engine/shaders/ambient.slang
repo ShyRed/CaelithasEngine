@@ -67,9 +67,12 @@ float cloudShadowAt(ViewConstants* view, float3 p)
     float reach = saturate((1.0 - (length(at - half) / half)) * 5.0);
     float4 beer = cloudShadowTexel(at + info.yz, int(info.x));
     float depth = min(beer.z, beer.y * max(0.0, beer.x + (below * light.w)));
+    // As the light sets the map fades out, its slant through the layer too long to trace, and the rest takes the clouds'
+    // transmittance towards the sun from the View's camera: the sun disc showing gives full direct light and long, hard
+    // geometry shadows, hidden behind a cloud none, as the player sees it. A casting moon keeps a coverage dimming.
     float4 fade = view->cloudFade;
-    float open = fade.x + fade.y;
-    return lerp(open, (exp(-depth) * fade.x) + fade.y, reach);
+    float low = fade.z > 0.0 ? (1.0 - fade.x) * view->cloudSunThrough[0] : fade.y;
+    return lerp(fade.x + low, (exp(-depth) * fade.x) + low, reach);
 }
 
 // The two directional lights at a point whose shadow-map visibility is shadow: the first casts, as much as the View's

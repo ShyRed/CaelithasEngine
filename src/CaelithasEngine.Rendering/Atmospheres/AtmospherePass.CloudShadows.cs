@@ -24,8 +24,10 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 //   description, Recipe or window size, a light turned half a degree since the last fresh trace, or a jump of half the
 //   window traces it afresh. Goldens (CloudsEveryPixel) trace it afresh whenever the light moves at all and skip the
 //   refresh, so a still does not depend on the Frame it is taken on.
-// - A low light's slant through the layer grows long: its up part is clamped at sin 6 degrees, and below that the
-//   shadows fade to a uniform dimming by the coverage.
+// - A low light's slant through the layer grows long: its up part is clamped at sin 6 degrees, and below that the map
+//   fades to the clouds' transmittance towards the sun from each View's camera (sunMain's, which the glare reads), so
+//   a sunrise's light shows or not as the sun disc does, and geometry keeps its long shadows; a casting moon fades to
+//   a uniform dimming by the coverage.
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
@@ -149,7 +151,8 @@ internal sealed unsafe partial class AtmospherePass
                 Cloud2 = new float4(up, (float)at.Altitude),
                 Info = new float4(side, ring.Y, ring.Z, (float)(0.5 / at.Radius)),
                 Sun = new float4((float)(light.X / light.Z / ShadowTexel), (float)(light.Y / light.Z / ShadowTexel), record.Layer.X, (float)(1 / light.Z)),
-                Fade = new float4((float)keep, (float)((1 - keep) * dimmed), 0, 0),
+                Fade = _moonCasts ? new float4((float)keep, (float)((1 - keep) * dimmed), 0, 0) : new float4((float)keep, 0, 1, 0),
+                SunThrough = _sunThrough.Address + (ulong)(v * sizeof(float)),
             };
         }
     }
@@ -205,6 +208,8 @@ internal sealed unsafe partial class AtmospherePass
         public float4 Info;
         public float4 Sun;
         public float4 Fade;
+        public ulong SunThrough;
+        public ulong Pad;
     }
 
     // clouds.slang's ShadowJob, byte for byte.
