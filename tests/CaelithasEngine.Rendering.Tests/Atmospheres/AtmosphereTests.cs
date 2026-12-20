@@ -512,8 +512,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
     // The sky's light sees the clouds (N10b). Under a full cover a white surface facing up shows the cloud base above
     // it: the harmonics' up-facing light within 10% of the mean luminance of a View looking straight up at that base,
     // 90 degrees wide, which a white Lambertian under a uniform sky would show (0.96 of it on the laptop's GPU; the clear
-    // sky's light was 0.17 of it). A Recipe of coverage 0 leaves the sky light
-    // as no clouds do, within 0.1% of its band 0.
+    // sky's light was 0.17 of it). A Recipe of coverage 0 leaves the sky light as no clouds do, within 0.1% of its band
+    // 0. A Frame refreshes one direction of the sky light's lattice in 8: a wind that carries half-covering clouds 150 m
+    // leaves it stale, and 8 Frames later it is within a tenth of that distance of a full trace.
     [Fact]
     public void The_sky_light_sees_the_clouds_and_a_clear_Recipe_leaves_it_as_no_clouds_do()
     {
@@ -569,6 +570,30 @@ public sealed unsafe class AtmosphereTests : IDisposable
             $"coverage 0 changes the harmonics by {change:P3} of band 0; under full cover a white surface facing up shows {up:F4}, the cloud base {shown:F4}, the clear sky {open:F4}");
         Assert.True(change <= 0.001, $"A clear Recipe changes the sky light by {change:P3} of its band 0.");
         Assert.Equal(1, up / shown, 0.1);
+
+        // Half cover, traced in full, then refreshed one direction in 8 a Frame while the wind moves the clouds 150 m,
+        // short of the 200 m that restarts their history.
+        renderer.ViewPass!.WindSeconds = 0;
+        renderer.Wind = new Wind(zone, new double3(1, 0, 0), 10, 0);
+        atmosphere.Clouds = clouds with { Coverage = 0.5 };
+        scene.Capture(host, settle: 2);
+        renderer.AtmospherePass.CloudsEveryPixel = false;
+        host.Client.RunFrame();
+        renderer.ViewPass.WindSeconds += 7.5;
+        var stale = Harmonics();
+        for (var i = 0; i < 8; i++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var amortised = Harmonics();
+        renderer.AtmospherePass.CloudsEveryPixel = true;
+        var full = Harmonics();
+        double Apart(double3[] a, double3[] b) => a.Zip(b, (x, y) => Math.Abs(x.X - y.X) + Math.Abs(x.Y - y.Y) + Math.Abs(x.Z - y.Z)).Sum();
+        var (staleApart, amortisedApart) = (Apart(stale, full), Apart(amortised, full));
+        TestContext.Current.TestOutputHelper?.WriteLine($"after a 150 m drift the sky light is {staleApart:F4} from a full trace, 8 Frames later {amortisedApart:F4}");
+        Assert.True(staleApart > 0, "The drift left the sky light as it was.");
+        Assert.True(amortisedApart <= 0.1 * staleApart, $"8 Frames after the drift the sky light is {amortisedApart:F4} from a full trace, from {staleApart:F4}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

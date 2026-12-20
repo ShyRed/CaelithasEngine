@@ -707,25 +707,117 @@ static const uint SkyCloudDirections = 128;
 groupshared float3 skyCloudSums[SkyCloudDirections][9];
 groupshared float2 skyCloudThrough[SkyCloudDirections];
 
-// The clouds in the View's sky light (N10b, docs/design/sky-ambient.md): one workgroup per View, one thread per point
-// of a 128-point lattice over the upper hemisphere. Each traces the clouds there as a pixel would and swaps the clear
-// sky's radiance for what the clouds leave of it plus their own light; the difference, projected as the atmosphere
-// pass's skyAmbientMain projects the sky, is added to the View's AmbientLight, which the trace phases read clear before
-// this. The ground below the horizon follows: its direct light dims by the clouds' mean transmittance over the sky,
-// cosine-weighted, and its sky light by the change. sh[0].w, the exposure's open light, stays the clear sky's (#248).
+// Per View and direction of the sky light's lattice: rgb the clouds' change to the clear sky's radiance, a their
+// transmittance (skyCloudsTraceMain), kept across Frames.
+[[vk::binding(17, 1)]] RWStructuredBuffer<float4> skyCloudSamples;
+
+static const uint SkySteps = 24;           // the sky light's march: fixed steps through the layer, no fine ones
+static const float SkyReach[3] = { 40.0, 200.0, 1000.0 }; // and three cone samples towards the light, not seven
+
+// The clouds along a direction for the sky light, which L2 harmonics blur: trace()'s density and light, marched in
+// SkySteps even steps with three cone samples, a few times cheaper; the sky-light test holds it to the cloud base the
+// View shows. Fixed steps and selects, no early exit (#250).
+float4 traceSky(CloudView c, float3 direction)
+{
+    float2 span = layerSpan(c, direction);
+    Atmosphere a = *atmosphere;
+    AmbientLight light = ambientOut[view];
+    float3 sky = shWhite(light.sh, float3(0.0, 0.0, 1.0));
+    float3 below = shWhite(light.sh, float3(0.0, 0.0, -1.0));
+    float3 sun = c.light.xyz;
+    bool moon = c.light.w > 0.0;
+    float cosTheta = dot(direction, sun);
+    float extinction = c.medium.x;
+    float dt = max(span.y - span.x, 0.0) / float(SkySteps);
+    float3 luminance = float3(0.0);
+    float transmittance = 1.0;
+    for (uint s = 0; s < SkySteps; s++)
+    {
+        float t = span.x + ((float(s) + 0.5) * dt);
+        float radius;
+        float alt = altitudeAlong(direction.z, t, radius);
+        float3 p = direction * t;
+        float3 n;
+        float height;
+        float base = baseDensity(c, p, alt, n, height);
+        float density = base > 0.0 ? erodedDensity(base, n, height) * saturate((FadeEnd - t) / (FadeEnd - FadeStart)) : 0.0;
+        float sigma = max(density * extinction, 1e-6);
+        float y = saturate((alt - c.layer.x) / max(c.layer.y - c.layer.x, 1.0));
+        float sunCosZenith = (dot(p, sun) + ((ground() + a.radii.z) * sun.z)) / radius;
+        bool shadow = sunCosZenith < 0.0 && radius * sqrt(max(0.0, 1.0 - (sunCosZenith * sunCosZenith))) <= ground();
+        float3 sunlight = shadow ? float3(0.0) : (moon ? c.lightColour.rgb : transmittanceToSun(alt, sunCosZenith) * a.sun.y);
+        float depth = 0.0;
+        float last = 0.0;
+        for (uint k = 0; k < 3; k++)
+        {
+            float3 q = p + (sun * SkyReach[k]);
+            float r = length(float3(q.xy, q.z + ground() + a.radii.z));
+            depth += coarseDensity(c, q, r - ground()) * extinction * (SkyReach[k] - last);
+            last = SkyReach[k];
+        }
+
+        float scattered = 0.0;
+        float ka = 1.0;
+        float kb = 1.0;
+        float kg = 1.0;
+        for (uint o = 0; o < Octaves; o++)
+        {
+            scattered += kb * phase(cosTheta, kg) * exp(-depth * ka);
+            ka *= OctaveExtinction;
+            kb *= OctaveLight;
+            kg *= OctavePhase;
+        }
+
+        float3 ambient = lerp(below, sky, y) * lerp(0.5, 1.0, y) * (0.35 + (0.65 * sqrt(saturate(1.0 - base))));
+        float3 source = sigma * ((sunlight * scattered) + ambient);
+        float segment = exp(-sigma * dt);
+        luminance += density > 0.0 ? transmittance * ((source - (source * segment)) / sigma) : float3(0.0);
+        transmittance *= density > 0.0 ? segment : 1.0;
+    }
+
+    return float4(safe(luminance), transmittance);
+}
+
+// A direction of the sky light's lattice: point i of SkyCloudDirections over the upper hemisphere, equal areas.
+float3 skyCloudDirection(uint i)
+{
+    float z = 1.0 - ((float(i) + 0.5) / float(SkyCloudDirections));
+    float r = sqrt(max(0.0, 1.0 - (z * z)));
+    float phi = float(i) * GoldenAngle;
+    return float3(r * cos(phi), r * sin(phi), z);
+}
+
+// The clouds in the View's sky light, first half (N10b, docs/design/sky-ambient.md): one thread per direction of a
+// 128-point lattice over the upper hemisphere that this Frame refreshes, in workgroups of 16. Each traces the clouds
+// there as a pixel would and keeps, per View and direction, how they change the clear sky's radiance (their own light
+// less what they hide of it) and their transmittance. The sky light changes slowly, so a Frame refreshes one direction
+// in 8 (the push constant's mip is which, its pad 8), every one of them when the View's history restarts or the sun
+// jumps (pad 1).
+[shader("compute")]
+[numthreads(16, 1, 1)]
+void skyCloudsTraceMain(uint3 id : SV_DispatchThreadID)
+{
+    CloudView c = clouds[view];
+    uint i = (id.x * pad) + mip;
+    float3 d = skyCloudDirection(i);
+    float4 cloud = traceSky(c, d);
+    skyCloudSamples[(view * SkyCloudDirections) + i] = float4(cloud.rgb - ((1.0 - cloud.a) * skyViewLoad(d)), cloud.a);
+}
+
+// The second half: one workgroup per View, one thread per direction, projects the kept changes as the atmosphere
+// pass's skyAmbientMain projects the sky and adds them to the View's AmbientLight, which the trace phases read clear
+// before this. The ground below the horizon follows: its direct light dims by the clouds' mean transmittance over the
+// sky, cosine-weighted, and its sky light by the change. sh[0].w, the exposure's open light, stays the clear sky's (#248).
 [shader("compute")]
 [numthreads(128, 1, 1)]
 void skyCloudsMain(uint3 thread : SV_GroupThreadID)
 {
     uint t = thread.x;
-    CloudView c = clouds[view];
-    float z = 1.0 - ((float(t) + 0.5) / float(SkyCloudDirections));
-    float r = sqrt(max(0.0, 1.0 - (z * z)));
-    float phi = float(t) * GoldenAngle;
-    float3 d = float3(r * cos(phi), r * sin(phi), z);
-    float distance;
-    float4 cloud = trace(c, d, 0.5, distance);
-    float3 change = cloud.rgb - ((1.0 - cloud.a) * skyViewLoad(d));
+    float3 d = skyCloudDirection(t);
+    float4 kept = skyCloudSamples[(view * SkyCloudDirections) + t];
+    float3 change = kept.rgb;
+    float4 cloud = float4(0.0, 0.0, 0.0, kept.a);
+    float z = d.z;
     float basis[9];
     skyAmbientBasis(d, basis);
     for (uint j = 0; j < 9; j++)

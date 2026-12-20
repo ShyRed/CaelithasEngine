@@ -64,6 +64,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _interval = new double[Capacity];
     private readonly double[][] _passes = new double[Passes.Length][];
     private readonly double[][] _parts = new double[Enum.GetValues<ViewPart>().Length][];
+    private readonly double[][] _cloudParts = new double[Enum.GetValues<CloudPart>().Length][];
     private readonly double[] _triangles = new double[Capacity];
     private readonly double[] _shadowTriangles = new double[Capacity];
     private readonly double[] _terrainTriangles = new double[Capacity];
@@ -130,6 +131,11 @@ internal sealed class MeasureStep : IScriptedStep
         for (var i = 0; i < _parts.Length; i++)
         {
             _parts[i] = new double[Capacity];
+        }
+
+        for (var i = 0; i < _cloudParts.Length; i++)
+        {
+            _cloudParts[i] = new double[Capacity];
         }
     }
 
@@ -213,6 +219,11 @@ internal sealed class MeasureStep : IScriptedStep
             for (var part = 0; part < _parts.Length; part++)
             {
                 _parts[part][f] = timings.LastViewPartMilliseconds((ViewPart)part);
+            }
+
+            for (var part = 0; part < _cloudParts.Length; part++)
+            {
+                _cloudParts[part][f] = timings.LastCloudPartMilliseconds((CloudPart)part);
             }
 
             var counts = renderer.DrawCounts;
@@ -428,6 +439,13 @@ internal sealed class MeasureStep : IScriptedStep
         for (var part = 0; part < _parts.Length; part++)
         {
             Summary(json, ((ViewPart)part).ToString(), _parts[part].AsSpan(from, span));
+        }
+
+        json.WriteEndObject();
+        json.WriteStartObject("cloudPartsMs"u8);
+        for (var part = 0; part < _cloudParts.Length; part++)
+        {
+            Summary(json, ((CloudPart)part).ToString(), _cloudParts[part].AsSpan(from, span));
         }
 
         json.WriteEndObject();

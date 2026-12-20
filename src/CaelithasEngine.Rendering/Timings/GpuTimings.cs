@@ -72,6 +72,9 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
     private const int Steps = 13;
 
+    // The clouds pass's steps' timestamps (CloudStep), after the View's.
+    private const int CloudSteps = 8;
+
     private readonly Device _device;
     private readonly VkQueryPool[] _pools = new VkQueryPool[Slots];
     private readonly int[] _written = new int[Slots];
@@ -88,6 +91,8 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private double _frameSum;
     private readonly int[] _steps = new int[Slots];
     private readonly double[] _parts = new double[Steps - 1];
+    private readonly int[] _cloudSteps = new int[Slots];
+    private readonly double[] _cloudParts = new double[CloudSteps - 1];
     private bool _disposed;
 
     internal GpuTimings(GpuDevice gpu, int timestampValidBits, float timestampPeriod, string driver)
@@ -132,6 +137,12 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     /// <see cref="MeasureViewParts"/> is set; 0 for a part the Frame skipped, such as the foliage's with no foliage.
     /// </summary>
     public double LastViewPartMilliseconds(ViewPart part) => _parts[(int)part];
+
+    /// <summary>
+    /// The last measured Frame's time of one part of the clouds pass, every View's together, in milliseconds, while
+    /// <see cref="MeasureViewParts"/> is set (eight more timestamps a Frame); 0 for a part the Frame skipped.
+    /// </summary>
+    public double LastCloudPartMilliseconds(CloudPart part) => _cloudParts[(int)part];
 
     /// <summary>The statistics since the plan last changed, with the GPU, driver and timestamp period.</summary>
     public GpuTimingReport Report()
@@ -186,6 +197,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
         DroppedFrames = 0;
         Array.Clear(_written);
         Array.Clear(_steps);
+        Array.Clear(_cloudSteps);
         if (!IsSupported || count + 1 <= _capacity)
         {
             return;
@@ -193,10 +205,10 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
 
         DestroyPools();
         _capacity = Math.Max(16, (count + 1) * 2);
-        _results = new ulong[(_capacity + Steps) * 2];
+        _results = new ulong[(_capacity + Steps + CloudSteps) * 2];
         for (var slot = 0; slot < Slots; slot++)
         {
-            var info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = _capacity + Steps };
+            var info = new VkQueryPoolCreateInfo { QueryType = VkQueryType.Timestamp, QueryCount = _capacity + Steps + CloudSteps };
             VkQueryPool pool;
             GpuDevice.Check(_device.PInvoke.vkCreateQueryPool.Invoke(_device.Handle, &info, null, &pool), "vkCreateQueryPool");
             _pools[slot] = pool;
@@ -218,9 +230,11 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
         }
 
         ReadSteps(slot);
-        _device.PInvoke.vkCmdResetQueryPool.Invoke(commands, _pools[slot], 0, _capacity + Steps);
+        ReadCloudSteps(slot);
+        _device.PInvoke.vkCmdResetQueryPool.Invoke(commands, _pools[slot], 0, _capacity + Steps + CloudSteps);
         _written[slot] = 0;
         _steps[slot] = 0;
+        _cloudSteps[slot] = 0;
     }
 
     // A step of a View in the Views pass: the first View's each Frame, while measuring its parts.
@@ -235,6 +249,56 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
 
         _device.PInvoke.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _pools[slot], _capacity + (int)step);
         _steps[slot] |= bit;
+    }
+
+    // A step of the clouds pass, while measuring the parts.
+    [HotPath]
+    internal void MarkCloud(VkCommandBuffer commands, int slot, CloudStep step)
+    {
+        var bit = 1 << (int)step;
+        if (!IsSupported || !MeasureViewParts || _capacity == 0 || (_cloudSteps[slot] & bit) != 0)
+        {
+            return;
+        }
+
+        _device.PInvoke.vkCmdWriteTimestamp2.Invoke(commands, VkPipelineStageFlags2.AllCommandsBit, _pools[slot], _capacity + Steps + (int)step);
+        _cloudSteps[slot] |= bit;
+    }
+
+    // The slot's last clouds steps, as ReadSteps reads a View's.
+    [HotPath]
+    private void ReadCloudSteps(int slot)
+    {
+        var written = _cloudSteps[slot];
+        const int ends = (1 << (int)CloudStep.Start) | (1 << (int)CloudStep.End);
+        if ((written & ends) != ends)
+        {
+            return;
+        }
+
+        fixed (ulong* results = _results)
+        {
+            var result = _device.PInvoke.vkGetQueryPoolResults.Invoke(
+                _device.Handle, _pools[slot], _capacity + Steps, CloudSteps, (nuint)(CloudSteps * 2 * sizeof(ulong)), results,
+                (Brutal.ByteSize64)(2 * sizeof(ulong)), VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
+            if (result != VkResult.Success && result != VkResult.NotReady)
+            {
+                GpuDevice.Check(result, "vkGetQueryPoolResults");
+            }
+        }
+
+        var before = 0;
+        for (var step = 1; step < CloudSteps; step++)
+        {
+            if ((written & (1 << step)) == 0 || _results[(step * 2) + 1] == 0)
+            {
+                _cloudParts[step - 1] = 0;
+                continue;
+            }
+
+            _cloudParts[step - 1] = Milliseconds(_results[before * 2], _results[step * 2]);
+            before = step;
+        }
     }
 
     // The slot's last View steps, once it wrote its start and end: each part from the step before it that was written.
@@ -373,6 +437,48 @@ public enum ViewPart
 
     /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines.</summary>
     Finish,
+}
+
+/// <summary>
+/// A part of the clouds pass, every View's together, as <see cref="GpuTimings.LastCloudPartMilliseconds"/> measures it.
+/// The first three need nothing of one another and overlap on the GPU, so each part counts what finished after the one
+/// before: the sum of the three is theirs together, the split between them approximate.
+/// </summary>
+public enum CloudPart
+{
+    /// <summary>The cloud shadow map's trace: the refreshed texels and the bands a moving window uncovers.</summary>
+    ShadowMap,
+
+    /// <summary>The trace of the sky light's directions this Frame refreshes, each View's.</summary>
+    SkyTrace,
+
+    /// <summary>The trace of each View's cloud pixels this Frame.</summary>
+    Trace,
+
+    /// <summary>The reprojection of each View's cloud history.</summary>
+    Reproject,
+
+    /// <summary>The trace of the pixels the reprojection found uncovered.</summary>
+    Edge,
+
+    /// <summary>Each View's clouds' transmittance towards the sun.</summary>
+    Sun,
+
+    /// <summary>The clouds' change to each View's sky light, summed over every direction.</summary>
+    SkyLight,
+}
+
+// The steps of the clouds pass, between which a measurement writes timestamps (GpuTimings.MarkCloud).
+internal enum CloudStep
+{
+    Start,
+    ShadowMapped,
+    SkyTraced,
+    Traced,
+    Reprojected,
+    Edged,
+    Sunned,
+    End,
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
