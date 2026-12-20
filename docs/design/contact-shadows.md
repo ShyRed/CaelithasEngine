@@ -36,7 +36,7 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
 
 ## Budget and tests
 
-- **Budget:** 0.05 ms p50 on the RTX 5090 ([nature-tripwires.md](../research/nature-tripwires.md)), provisional until that GPU measures it ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)). On the laptop RTX 3070 the bar is about 0.24 ms. Measured in [nature-results-world.md](../plans/nature-results-world.md#n9b-contact-shadows).
+- **Budget:** 0.05 ms p50 on the RTX 5090 ([nature-tripwires.md](../research/nature-tripwires.md)), provisional until that GPU measures it ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)). On the laptop RTX 3070 the bar is about 0.24 ms. Measured in [nature-results-shadows.md](../plans/nature-results-shadows.md#n9b-contact-shadows).
 - **`ContactShadowsTests`:** properties on the CPU mirror `ContactShadows.March`, over depth ray-cast from analytic scenes:
   - open ground never shadows itself, at any eye height, pitch, jitter and sun above 3°, and at the walk's resolution;
   - a box's foot away from the sun is shaded, and its sunward foot and the ground past the march are not;
