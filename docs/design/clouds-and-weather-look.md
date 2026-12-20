@@ -35,7 +35,7 @@ Caps inside the shares of [visual-foundation-budget.md](../research/visual-found
 
 | Preset and machine | Clouds | Other weather | Form |
 | --- | --- | --- | --- |
-| High, laptop RTX 3070 (115 W) | at most 1.0 ms, shadows included; N10a's low layer about 0.35 ms p50 | at most 0.7 ms | volumetric low layer, 2D high layer, streak rain |
+| High, laptop RTX 3070 (115 W) | at most 1.0 ms, shadows included; N10a's low layer 0.35 ms p50 (measured) | at most 0.7 ms | volumetric low layer, 2D high layer, streak rain |
 | Medium | inside the same shares | | flat layers, low and high |
 | Low, AMD integrated GPU | all weather together at most 0.5 ms | | flat clouds, image-space rain |
 

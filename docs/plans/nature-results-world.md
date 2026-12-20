@@ -101,15 +101,14 @@ Times are ms, p50 / p95.
 - The sky composite draws the clouds behind surfaces and over far ones, inside the Aerial Perspective; the sun, moon, stars and glare dim behind them. `RenderingSettings.Clouds` turns them off; the sample keeps them at High and Ultra, with fair-weather cumulus at Coverage 0.3.
 - Coverage is checked against the Recipe from below (0.3 covers 0.27, 0.6 covers 0.56 on a Seed other than the one tuned on, which gives 0.31 and 0.65), and the reprojection against a full trace while the camera turns and the wind blows.
 
-**Measured** on a laptop RTX 3070 (115 W): High at 67% to 1920 × 1080, Photoreal, TAA, SDR, uncapped, the Edge walk with W and Shift, the default wind, a 600-Frame warm-up, 3,000-Frame windows, clouds on and off alternating in one launch, at the frozen commit:
+**Measured** on a laptop RTX 3070 (115 W): High at 67% to 1920 × 1080, Photoreal, TAA, SDR, uncapped, the Edge walk with W and Shift, the default wind, a 600-Frame warm-up, 3,000-Frame windows, clouds on and off alternating in one launch, at the frozen commit with the final look:
 
 | | `clouds` p50 / p95 | GPU Frame p50 / p95 |
 | --- | --- | --- |
-| Clouds on (2 rounds) | 0.296 / 0.646, 0.315 / 0.650 ms | 10.90 / 13.53, 11.07 / 13.71 ms |
-| Clouds off (2 rounds) | — | 10.69 / 13.18, 10.74 / 13.24 ms |
-| `main` before N10a (2 rounds) | — | 10.73 / 13.16, 10.80 / 13.18 ms |
+| Clouds on (2 rounds) | 0.340 / 0.665, 0.353 / 0.680 ms | 11.43 / 14.10, 11.47 / 13.97 ms |
+| Clouds off (2 rounds) | — | 10.94 / 13.46, 11.00 / 13.72 ms |
 
-- Clouds add 0.27 ms p50 to the GPU Frame (on against off in one launch); the pass itself is 0.31 ms p50, the sky composite 0.02 ms more. That fits the plan's 1.0 ms cap at High, and the `clouds` tripwire share of 0.15 ms p50 on the RTX 5090 scaled by the laptop's factor of about 4.8 (0.72 ms). The RTX 5090 number is a row of [#221](https://github.com/ShyRed/CaelithasEngine/issues/221).
-- Against `main` the GPU Frame moved within launch-to-launch noise; on against off in one launch is the number to hold.
+- Clouds add 0.47 to 0.48 ms p50 to the GPU Frame (on against off in one launch): the pass itself 0.35 ms p50, the sky composite and sky objects 0.03 ms more, the rest spread over the Frame. That fits the plan's 1.0 ms cap at High, and the `clouds` tripwire share of 0.15 ms p50 on the RTX 5090 scaled by the laptop's factor of about 4.8 (0.72 ms). The RTX 5090 number is a row of [#221](https://github.com/ShyRed/CaelithasEngine/issues/221).
+- The first freeze, with a quarter-resolution buffer and softer detail, measured 0.30 and 0.31 ms p50 for the pass and +0.27 ms on the Frame, and against `main` before N10a its Frame moved within launch-to-launch noise; the third-resolution buffer and the 10 m cone sample cost the difference.
 
 **Left:** a faint comb of holes at a cloud's top edge in the top rows during a turn, whose seed the Gpu test does not reproduce ([#245](https://github.com/ShyRed/CaelithasEngine/issues/245)); the exposure lands clouds and ground darker than photographs ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)); the look is soft, approved to ship as it is, and the cauliflower is N10c ([#249](https://github.com/ShyRed/CaelithasEngine/issues/249)); cloud shadows and the flat layer are N10b.
