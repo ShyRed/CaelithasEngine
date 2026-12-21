@@ -108,6 +108,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _cloudsShader = null!;
     private readonly CompiledShader _cloudsNoiseShader = null!;
     private readonly CompiledShader[] _terrainShaders = null!;
+    private readonly CompiledShader[] _grassShaders = null!;
     private readonly CompiledShader _exposureShader = null!;
     private readonly CompiledShader _bloomShader = null!;
     private readonly CompiledShader _glareShader = null!;
@@ -185,7 +186,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -212,7 +213,8 @@ public sealed unsafe partial class Renderer : IDisposable
         _cloudsNoiseShader = shaders[23];
         _meshShaders = [.. shaders.Skip(24).Take(ViewPass.Shaders.Length)];
         _impostorShaders = [.. shaders.Skip(24 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(24 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(24 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _grassShaders = [.. shaders.Skip(24 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -1309,6 +1311,47 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>
+    /// Grows grass blades on a body's Nodes from their Grass Fields: around every View's camera each Frame, denser near
+    /// it, thinning with distance as <see cref="RenderingSettings.Scatter"/> sets, swayed by the <see cref="Wind"/>.
+    /// </summary>
+    /// <param name="centre">The body's centre: Node origins are offsets from it in its frame's axes.</param>
+    /// <returns>The layer, to place Nodes' fields on.</returns>
+    /// <exception cref="InvalidOperationException">No View was added yet.</exception>
+    /// <example>
+    /// <code>
+    /// var grass = renderer.AddGrass(new UniversePosition(body, default));
+    /// surfaceGrass.Build(ground, chunk, field);   // the Node's Grass Field, on a Generation thread
+    /// grass.Place(ground, chunk, field);          // on the main thread
+    /// </code>
+    /// </example>
+    public GrassLayer AddGrass(UniversePosition centre)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_views is null)
+        {
+            throw new InvalidOperationException("Add a View before grass: the blades grow in the Views pass.");
+        }
+
+        _content.Grass ??= new GrassDraw(
+            Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout);
+        return _content.Grass.AddLayer(centre);
+    }
+
+    /// <summary>Stops drawing a grass layer and frees its Nodes' fields.</summary>
+    /// <returns>Whether the layer was drawing.</returns>
+    public bool RemoveGrass(GrassLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        if (layer.Removed || _content.Grass is null)
+        {
+            return false;
+        }
+
+        _content.Grass.RemoveLayer(layer);
+        return true;
+    }
+
+    /// <summary>
     /// Draws every CPU layer of <paramref name="scatter"/>, such as trees, bushes and rocks, Node by Node as
     /// <see cref="CpuScatterLayers.Place"/> gives them: one Instance Group per Node, culled and drawn like any other.
     /// Every variant starts empty, and <see cref="CpuScatterLayers.SetVariant"/> fills it once its mesh exists; meanwhile
@@ -1551,6 +1594,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _content.Terrain?.Dispose();
         _content.Scatter?.Dispose();
+        _content.Grass?.Dispose();
         _content.Canopy?.Dispose();
         _content.SkyRadiance?.Dispose();
         Streaming.Dispose();
@@ -1612,6 +1656,31 @@ public sealed unsafe partial class Renderer : IDisposable
         if (_viewsPass is not null)
         {
             _content.ScatterQuality = _settings.Value.Scatter;
+            if (_content.Grass is { } grass)
+            {
+                grass.Enabled = _settings.Value.Grass;
+                var distances = GrassDraw.BladeDistancesOf(_settings.Value.Scatter);
+                if (_settings.Value.GrassFar > 0)
+                {
+                    var far = _settings.Value.GrassFar;
+                    distances = distances with { Knee = Math.Min(distances.Knee, far), Far = far };
+                }
+
+                if (_settings.Value.GrassRho > 0)
+                {
+                    distances = distances with { Rho0 = _settings.Value.GrassRho };
+                }
+
+                if (_settings.Value.GrassFull > 0)
+                {
+                    distances = distances with { Full = _settings.Value.GrassFull, Knee = Math.Max(distances.Knee, _settings.Value.GrassFull) };
+                }
+
+                grass.Distances = distances;
+                grass.Pulled = _settings.Value.GrassPull;
+                grass.ShadeMode = _settings.Value.GrassShade;
+            }
+
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.Shadows = _settings.Value.Shadows;
@@ -1621,7 +1690,7 @@ public sealed unsafe partial class Renderer : IDisposable
             // The upscaler's extra bias while one upscales: a View TAA resolves beside a plug-in takes the plug-in's too.
             _content.GradientScale = TemporalAa.GradientScale(render, output, _taaPass is not null ? _upscaling!.Upscaler.MipBiasOffset : 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
-            _content.ContactShadows = _settings.Value.ContactShadows;
+            _content.ContactShadows = _settings.Value.ContactShadows && Environment.GetEnvironmentVariable("CAELITHAS_NOCONTACT") != "1"; // N6b prototype switch
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
         }
@@ -1653,6 +1722,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _screenshots.Collect(frame.Slot);
+        _content.Grass?.Collect(frame.Slot);
         if (_exposurePass is not null)
         {
             _exposure!.Collect(frame.Slot);
@@ -1664,6 +1734,7 @@ public sealed unsafe partial class Renderer : IDisposable
         // Uploads first: the transfers' acquire barriers go ahead of every pass that may read what they wrote.
         _ring.BeginFrame(frame.Slot, frame.Commands);
         Streaming.Update();
+        _content.Grass?.Upload(_ring);
         var uploaded = _ring.EndFrame();
 
         // Then the meshes and instance records that changed, which the cull and the draws read.

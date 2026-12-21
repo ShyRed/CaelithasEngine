@@ -137,7 +137,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     public VkImageView Layer(int layer) => _layers[layer];
 
     // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: seven combined
-    // image samplers.
+    // image samplers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {
         var bindings = stackalloc VkDescriptorSetLayoutBinding[ReceiverBindings];
@@ -145,7 +145,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
-                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit,
+                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
             };
         }
 
