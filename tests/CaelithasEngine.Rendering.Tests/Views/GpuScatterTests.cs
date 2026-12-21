@@ -73,7 +73,7 @@ public sealed class GpuScatterTests : IDisposable
         var terrain = renderer.AddTerrain(Ground, centre, new TerrainOptions { PixelError = 2 });
         var walker = new GroundCamera(Ground, centre, direction, ahead - direction) { Pitch = -0.3 };
         walker.Camera.VerticalFieldOfView = 1.0;
-        renderer.AddView(walker.Camera);
+        var view = renderer.AddView(walker.Camera);
         var blades = renderer.AddGrass(centre);
         renderer.Light = new DirectionalLight(frame, direction + ((ahead - direction) * -3e3), new float3(1.3f, 1.25f, 1.2f), 0.25f);
 
@@ -146,9 +146,18 @@ public sealed class GpuScatterTests : IDisposable
 
         Assert.Equal(nodes.Count, grass.Drawn);
         Assert.Equal(mirror.Values.Sum(probes => probes.Length), grass.Instances);
+        // The blades grow in over their Nodes' first quarter second (GrassDraw's arrival), on the fake clock.
+        host.Time.Advance(TimeSpan.FromSeconds(0.5));
+        host.Client.RunFrame();
         CompareBlades(host, renderer, walker.Camera, centre, twins);
         var path = Shoot(host, folder, "scatter-grass");
-        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "scatter-grass");
+        view.ShadingPreset = ShadingPreset.Anime;
+        var anime = Shoot(host, folder, "scatter-grass-anime");
+        view.ShadingPreset = ShadingPreset.Photoreal;
+        var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
+        Assert.Multiple(
+            () => Goldens.AssertMatches(path, driver, "scatter-grass"),
+            () => Goldens.AssertMatches(anime, driver, "scatter-grass-anime"));
 
         // A Node placed again each Frame keeps drawing its earlier grass until the new counts are back.
         grass.Probing = false;
