@@ -450,12 +450,15 @@ static const float PlaneTighten = 0.3;
 static const float PlaneSkip = 0.05;
 // The sward under and past the blades (texturedFragment): a meadow's leaf area at full cover, for the gap fraction
 // exp(-0.5 LAI / cos), and the colours of its base and tips against the kinds' colour, as grass.slang's blades shade
-// them; how much of the layers' macro tint it takes; fallen leaves' colour (docs/research/nature-meadow-ground.md).
+// them; how much of the layers' macro tint it takes; fallen leaves' colour, dry beech leaves in shade; the range of the
+// layers' fine detail it keeps (docs/research/nature-meadow-ground.md).
 static const float SwardLeafArea = 4.0;
 static const float3 SwardBase = float3(0.30, 0.33, 0.27);
 static const float3 SwardTip = float3(1.10, 1.15, 0.75);
 static const float SwardTintPower = 0.7;
-static const float3 LitterColour = float3(0.13, 0.085, 0.045);
+static const float3 LitterColour = float3(0.19, 0.12, 0.055);
+static const float SwardDetailLow = 0.3;
+static const float SwardDetailHigh = 2.5;
 
 // The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
 // renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
@@ -499,6 +502,7 @@ struct LayerSum
     float occlusion;
     float height;
     float3 tint;         // the macro tint alone, which the sward's colour takes too
+    float3 mean;         // the colour without its fine detail: the texture's mean, tinted, which the sward's detail is over
 };
 
 // One layer on one plane: colour (with its macro tint), the normal map whiteout-blended with the ground's normal in
@@ -542,6 +546,7 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     sum.occlusion += (1.0 + (m.occlusion * (occlusionTexel - 1.0))) * weight;
     sum.height += height * weight;
     sum.tint += tint * weight;
+    sum.mean += m.baseColor.rgb * mean * tint * weight;
 }
 
 void add(inout LayerSum sum, LayerSum part, float weight)
@@ -552,6 +557,7 @@ void add(inout LayerSum sum, LayerSum part, float weight)
     sum.occlusion += part.occlusion * weight;
     sum.height += part.height * weight;
     sum.tint += part.tint * weight;
+    sum.mean += part.mean * weight;
 }
 
 LayerSum emptySum()
@@ -563,6 +569,7 @@ LayerSum emptySum()
     sum.occlusion = 0.0;
     sum.height = 0.0;
     sum.tint = float3(0.0, 0.0, 0.0);
+    sum.mean = float3(0.0, 0.0, 0.0);
     return sum;
 }
 
@@ -722,6 +729,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float roughness = (a.roughness * blendA) + (b.roughness * blendB);
     float occlusion = (a.occlusion * blendA) + (b.occlusion * blendB);
     float3 tint = (a.tint * blendA) + (b.tint * blendB);
+    float3 meanColour = (a.mean * blendA) + (b.mean * blendB);
 
     // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
     // blades nor the ground past them show the layers' soil. Near the eye, where blades stand, the ground is the sward's
@@ -743,7 +751,10 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float4 fade = view->groundCoverFade;
         float bladesGone = fade.z > 0.0 ? max(smoothstep(fade.z * 0.6, fade.z * 0.85, distance), 1.0 - known) : 1.0;
         float3 sward = lerp(base, seen, bladesGone);
-        float3 ground = lerp(sward, LitterColour, saturate(litter / max(cover + litter, 1e-3)));
+        // The layers' fine detail, their colour over its mean, kept under the sward and the litter, so neither reads as a
+        // flat paint; far off the texture's mips filter it to about 1.
+        float detail = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
+        float3 ground = lerp(sward, LitterColour, saturate(litter / max(cover + litter, 1e-3))) * detail;
         float share = swardRule * saturate(cover + litter);
         colour = lerp(colour, ground, share);
         bent = normalize(lerp(bent, n, share));

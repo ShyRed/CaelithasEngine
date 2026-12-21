@@ -16,6 +16,9 @@ Status: built (N6c-1) · How the ground under and past the grass blades reads as
 | Past the map | Its outer 32 texels fade out into `TerrainMaterial.Sward` | A colour to the horizon, and where no field has arrived |
 | The sward term | Where Flat and Slope lie: the base colour (0.30 of the kinds') under drawn blades, turning to what a sward shows between 0.6 and 0.85 of the blades' far distance, before they shrink; there, the tips (1.10, 1.15, 0.75 of the kinds') mixed with the base by the gap fraction `exp(−0.5 · 4 · cover / cos θ)`; litter brown where litter shows; the layers' soil where the field is bare | Gaps between drawn blades are a sward's shaded floor, not soil; a real sward from far shows its tips (nature-meadow-ground.md, sections 3 and 5) |
 | Far variation | The sward takes the layers' macro tint to the power 0.7 | A far slope past the map is not one flat colour; no repeat shows at 1:1 (N6c-1, batch 2) |
+| Fine detail | The sward and the litter keep the layers' colour over its mean, clamped to 0.3 to 2.5 | Neither reads as flat paint under the crowns; far off the mips filter it to about 1 (N6c-1, batch 3) |
+| Litter | Dry beech leaves in shade (0.19, 0.12, 0.055), where the field's litter shows through its cover | Litter falls tenfold over 10 to 15 m from an edge; the field follows the crowns' shade |
+| Trunk rings | None of their own: the roots' meshes and the litter under the crowns stand in | Litter already covers the floor under every crown, so a ring is not seen apart from it at the stops; a field channel for it would cost a byte the texel does not have |
 | Opt-in | `TerrainMaterial.Sward`, null by default | Terrain without grass, and the `terrain-*` fixtures, keep their output |
 | Root darkening | On the blades, by density (grass-blades.md) | The blades' roots and the ground beneath meet at the same shade |
 
