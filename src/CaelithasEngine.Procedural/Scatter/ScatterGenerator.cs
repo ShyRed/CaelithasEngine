@@ -33,11 +33,19 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     /// <summary>The smallest spacing, in metres.</summary>
     public const double MinSpacing = 0.05;
 
+    /// <summary>The largest <see cref="ScatterLightContext.Radius"/>, in the layer's spacings: it bounds the instances
+    /// counted around each one.</summary>
+    public const int MaxContextSpacings = 64;
+
+    /// <summary>The largest <see cref="ScatterLightContext.Lopsidedness"/>: past the most instances a radius can hold,
+    /// |S|² never reaches it times Σ|o|², so a larger one would only mean "never Edge".</summary>
+    public const double MaxLopsidedness = 65_536;
+
     /// <inheritdoc/>
     public override string Id => "scatter";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="TerrainGenerator.MinRadius"/> to
@@ -120,6 +128,22 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             }
 
             halo[i] = layers[i].Gpu ? 0 : (int)needed;
+        }
+
+        // A layer with a Light Context counts its own instances within the context's radius of each of the Node's, so
+        // its halo reaches that far, plus the cell an instance's point falls in.
+        for (var i = 0; i < layers.Length; i++)
+        {
+            if (layers[i].Context is { } light)
+            {
+                var needed = (int)Math.Ceiling(light.Radius / (metres / cells[i])) + 1;
+                if (needed + SurfaceScatter.Reach > cells[i])
+                {
+                    throw new ArgumentOutOfRangeException(nameof(recipe), light.Radius, $"Layer '{layers[i].Name}': a Light Context radius of {light.Radius} m needs {needed} cells around a Node of {cells[i]}; keep the radius below about a Node's side.");
+                }
+
+                halo[i] = Math.Max(halo[i], needed);
+            }
         }
 
         for (var i = layers.Length - 2; i >= 0; i--)
@@ -226,6 +250,42 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         if (!(layer.MinScale > 0 && layer.MinScale <= layer.MaxScale && float.IsFinite(layer.MaxScale) && layer.MaxScale <= 65_504))
         {
             throw new ArgumentOutOfRangeException(nameof(layer), (layer.MinScale, layer.MaxScale), $"Layer '{layer.Name}': expected scales from above 0 up to 65,504, the smallest first.");
+        }
+
+        if (layer.Context is { } light)
+        {
+            if (layer.Gpu)
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), layer.Name, $"Layer '{layer.Name}': a Light Context needs a CPU layer; the GPU Scatter keeps no instances to count.");
+            }
+
+            if (!(light.Radius > 0 && light.Radius <= MaxContextSpacings * layer.Spacing))
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), light.Radius, $"Layer '{layer.Name}': expected a Light Context radius above 0 and at most {MaxContextSpacings} spacings, {MaxContextSpacings * layer.Spacing} m.");
+            }
+
+            if (light.OpenBelow < 0 || !(light.Lopsidedness > 0 && light.Lopsidedness <= MaxLopsidedness))
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), (light.OpenBelow, light.Lopsidedness), $"Layer '{layer.Name}': expected a Light Context's OpenBelow from 0 and a Lopsidedness above 0 and at most {MaxLopsidedness}.");
+            }
+
+            foreach (var context in (ReadOnlySpan<LightContext>)[LightContext.Open, LightContext.Edge, LightContext.Interior])
+            {
+                var set = light.WeightsFor(context);
+                var sum = 0L;
+                if (!set.IsDefault)
+                {
+                    foreach (var weight in set)
+                    {
+                        sum += weight < 0 ? int.MinValue : weight;
+                    }
+                }
+
+                if (set.IsDefault || set.Length != weights.Length || sum < 1 || sum > 65_536)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(layer), context, $"Layer '{layer.Name}': expected the Light Context's {context} weights as {weights.Length} weights from 0, one per variant, summing to 1 to 65,536.");
+                }
+            }
         }
     }
 }

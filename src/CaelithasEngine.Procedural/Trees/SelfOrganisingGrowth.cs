@@ -74,8 +74,8 @@ internal static class SelfOrganisingGrowth
     // The most a limb's or twig's two ranks tilt from the horizontal, in radians.
     private const float RankTilt = 0.6f;
 
-    // A stand's leaf area times the extinction coefficient, for a stand whose leaves shade as a beech's (LeafShade 1;
-    // the stand is of the tree's own kind, so it scales with LeafShade): light under neighbours of the same height falls as
+    // A stand's leaf area times the extinction coefficient, for a stand as dark as a beech's (StandShade 1; the stand is
+    // of the tree's own kind, so it scales with StandShade): light under neighbours of the same height falls as
     // e^(−K · depth / height).
     private const double StandExtinction = 2.5;
 
@@ -683,6 +683,7 @@ internal static class SelfOrganisingGrowth
 
         // A neighbour's shadow, in a = 1 units, as a share of full light.
         private readonly float _leafShade;
+        private readonly float _standShade;
 
         // How much of a stand's shade reaches each column of cells along x: all of it inside a stand, and at an edge
         // all on the forest's side (−X), none on the open side, half over the trunk.
@@ -704,6 +705,7 @@ internal static class SelfOrganisingGrowth
             _outside = scratch.Take<bool>(X * Y * Z);
             _depth = ShadowDepth;
             _leafShade = recipe.LeafShade / FullLight;
+            _standShade = (recipe.StandShade > 0 ? recipe.StandShade : recipe.LeafShade) / FullLight;
             _cast = scratch.Take<int>(ShadowDepth + 1);
             _side = scratch.Take<float>(X);
             for (var x = 0; x < X; x++)
@@ -829,14 +831,14 @@ internal static class SelfOrganisingGrowth
         }
 
         // A stand's shade by layer, from the layer's top so the tallest shoot's own layer is lit: neighbours as tall
-        // as the tree leave e^(−K · LeafShade · depth / height) of the light.
+        // as the tree leave e^(−K · StandShade · depth / height) of the light.
         public void StandShade(Span<float> layerShade, float stand, float top)
         {
             for (var y = 0; y < Y; y++)
             {
                 var depth = top - (_origin.Y + ((y + 1) * _cell));
                 layerShade[y] = stand > 0 && depth > 0 && top > 0
-                    ? stand * (float)(1 - DetMath.Exp(-StandExtinction * _leafShade * FullLight * depth / top))
+                    ? stand * (float)(1 - DetMath.Exp(-StandExtinction * _standShade * FullLight * depth / top))
                     : 0;
             }
         }

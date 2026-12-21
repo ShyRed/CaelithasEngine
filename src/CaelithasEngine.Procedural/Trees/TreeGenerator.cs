@@ -46,7 +46,7 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
     public override string Id => "tree";
 
     /// <inheritdoc />
-    public override int Version => 5;
+    public override int Version => 6;
 
     /// <inheritdoc />
     public override int LookRevision => 2;
@@ -118,6 +118,10 @@ public sealed class TreeGenerator : Generator<TreeRecipe, TreeBundle>
         Range(recipe.Phototropism, 0, 2, nameof(TreeRecipe.Phototropism));
         Range(recipe.LatePhototropism, 0, 2, nameof(TreeRecipe.LatePhototropism));
         Range(recipe.LeafShade, 0.1f, 2, nameof(TreeRecipe.LeafShade));
+        if (recipe.StandShade != 0)
+        {
+            Range(recipe.StandShade, 0.1f, 2, nameof(TreeRecipe.StandShade));
+        }
         Range(recipe.ReiterationAge, 0, 1, nameof(TreeRecipe.ReiterationAge));
         Axis(recipe.TrunkAxis, nameof(TreeRecipe.TrunkAxis));
         Axis(recipe.LimbAxis, nameof(TreeRecipe.LimbAxis));

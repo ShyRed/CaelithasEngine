@@ -54,6 +54,13 @@ public sealed record ScatterLayer(string Name, double Spacing)
     /// </summary>
     public bool Gpu { get; init; }
 
+    /// <summary>
+    /// The Light Context each instance takes from the layer's own instances around it, such as a tree at a forest's edge
+    /// or inside it; its weights then pick the variant. Null: one set of <see cref="Weights"/> for every instance. CPU
+    /// layers only.
+    /// </summary>
+    public ScatterLightContext? Context { get; init; }
+
     /// <summary>Writes every field, in declaration order.</summary>
     public void Write(ref RecipeWriter writer)
     {
@@ -74,6 +81,98 @@ public sealed record ScatterLayer(string Name, double Spacing)
         writer.Write(MinScale);
         writer.Write(MaxScale);
         writer.Write(Gpu);
+        writer.Write(Context is not null);
+        Context?.Write(ref writer);
+    }
+}
+
+/// <summary>A layer instance's Light Context, from how its layer's instances stand around it.</summary>
+/// <remarks>Any Scatter layer's, such as trees' or shrubs'; a forest maps it to the tree Generator's own
+/// <c>TreeLight</c>, the light a tree Recipe grows in.</remarks>
+public enum LightContext
+{
+    /// <summary>Fewer than <see cref="ScatterLightContext.OpenBelow"/> instances stand within the radius.</summary>
+    Open,
+
+    /// <summary>The instances within the radius stand to one side: the instance is turned so its +X faces away from them.</summary>
+    Edge,
+
+    /// <summary>The instances within the radius stand around it.</summary>
+    Interior,
+}
+
+/// <summary>
+/// How a Scatter layer gives each instance a <see cref="LightContext"/> from its own layer's instances within
+/// <paramref name="Radius"/>, and which variants each context draws (docs/research/nature-forest-context.md).
+/// </summary>
+/// <remarks>
+/// <para>
+/// With N instances within the radius at offsets oᵢ and S = Σ oᵢ: <see cref="LightContext.Open"/> when N is below
+/// <see cref="OpenBelow"/>; <see cref="LightContext.Edge"/> when |S|² ≥ <see cref="Lopsidedness"/> · Σ |oᵢ|², Rayleigh's
+/// test, which instances standing evenly around pass with a chance of about e^−Lopsidedness and a half disc of N passes
+/// at about 0.36 N; <see cref="LightContext.Interior"/> otherwise. An Edge instance's turn points its +X away from S,
+/// to the open side, as a tree grown at an edge leans (<c>TreeLight.Edge</c>); the others keep their random turn.
+/// </para>
+/// <para>
+/// Counted in the Scatter's fixed point on its lattice, whose cells stretch a little away from a face's centre, so the
+/// radius holds in metres at its smallest around each Node. Near a cube corner, where a Node's window misses the Nodes
+/// past the corner, an instance may see fewer instances than stand there. Each weights array is the length of the
+/// layer's <see cref="ScatterLayer.Weights"/>, from 0 each, summing to 1 to 65,536. The context follows the layer's
+/// <see cref="ScatterLayer.Density"/>, so a thinner Quality may give a surviving instance another context, and with it
+/// another variant.
+/// </para>
+/// </remarks>
+/// <param name="Radius">The radius in metres, above 0 and at most 64 times the layer's spacing.</param>
+/// <example>
+/// <code>
+/// var trees = new ScatterLayer("trees", 2)
+/// {
+///     Weights = [1, 1, 1, 1],
+///     Context = new ScatterLightContext(15) { Open = [1, 1, 0, 0], Edge = [1, 1, 0, 0], Interior = [0, 0, 1, 1] },
+/// };
+/// </code>
+/// </example>
+public sealed record ScatterLightContext(double Radius)
+{
+    /// <summary>Instances within the radius below which an instance is <see cref="LightContext.Open"/>, from 0: 3 by default.</summary>
+    public int OpenBelow { get; init; } = 3;
+
+    /// <summary>Rayleigh's threshold for <see cref="LightContext.Edge"/>, above 0 and at most
+    /// <see cref="ScatterGenerator.MaxLopsidedness"/>: 4 by default, about 2% of instances standing evenly among others.</summary>
+    public double Lopsidedness { get; init; } = 4;
+
+    /// <summary>The variants' weights for an <see cref="LightContext.Open"/> instance.</summary>
+    public ImmutableArray<int> Open { get; init; }
+
+    /// <summary>The variants' weights for an <see cref="LightContext.Edge"/> instance.</summary>
+    public ImmutableArray<int> Edge { get; init; }
+
+    /// <summary>The variants' weights for an <see cref="LightContext.Interior"/> instance.</summary>
+    public ImmutableArray<int> Interior { get; init; }
+
+    /// <summary>The weights for <paramref name="context"/>.</summary>
+    public ImmutableArray<int> WeightsFor(LightContext context) => context switch
+    {
+        LightContext.Open => Open,
+        LightContext.Edge => Edge,
+        _ => Interior,
+    };
+
+    /// <summary>Writes every field, in declaration order.</summary>
+    public void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Radius);
+        writer.Write(OpenBelow);
+        writer.Write(Lopsidedness);
+        foreach (var weights in (ReadOnlySpan<ImmutableArray<int>>)[Open, Edge, Interior])
+        {
+            var list = weights.IsDefault ? [] : weights;
+            writer.Write(list.Length);
+            foreach (var weight in list)
+            {
+                writer.Write(weight);
+            }
+        }
     }
 }
 

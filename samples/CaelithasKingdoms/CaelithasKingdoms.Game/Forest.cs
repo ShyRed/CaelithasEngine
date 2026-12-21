@@ -155,14 +155,14 @@ internal sealed class Forest : IDisposable
         _assets.Dispose();
     }
 
-    // The CPU layers' variants, layer by layer: each tree species' individuals stand in for each other, as do the
+    // The CPU layers' variants, layer by layer: each tree species' individuals, interior and edge, stand in for each other, as do the
     // shrubs, the boulders and the slabs.
     private static ScatterVariant[] Variants(ForestRecipe recipe)
     {
         var variants = new List<ScatterVariant>();
         for (var i = 0; i < recipe.Trees.Length; i++)
         {
-            variants.Add(new ScatterVariant(i / recipe.Individuals, VertexKind.Foliage));
+            variants.Add(new ScatterVariant(recipe.SpeciesOf(i), VertexKind.Foliage));
         }
 
         foreach (var _ in recipe.Shrubs)

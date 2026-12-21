@@ -70,3 +70,69 @@ What the tree sessions of the [nature foundation](nature-foundation.md) built an
 **What a player sees:** the beech's crown is fuller and rounder and starts lower; the birch's crown is a wider ovoid with leaves hanging in curtains down most of it; the spruce is a dense cone to the ground instead of a thin spire. Heights, leaf materials and the open-grown placement are unchanged; N7c gives the forest its contexts and N5d its new leaves.
 
 **ICTree** cannot serve as a Preview report: its repository is MIT, but its project page forbids commercial use without permission and its weights carry no licence. Nothing of it enters the repository.
+
+## N7c. The sample's forest by context
+
+**Result:** Built ([procedural-content.md](../design/procedural-content.md#cpu-scatter), [sample-game.md](../design/sample-game.md#the-forest-m3); research and Reference Set [nature-forest-context.md](../research/nature-forest-context.md)). **Maintainer's verdict, 2026-12-21:** approved on the Edge, Interior and Close sheet and a walk from the meadow into the stand, with follow-ups for the forest-edge mantle (#274) and denser spruce tops (#275).
+
+- **Light Context in the CPU Scatter:** a layer's `ScatterLightContext` gives each instance a context from its own layer's instances within a radius, in the Scatter's fixed point.
+  - Open below 3 instances; Edge by Rayleigh's test, |Σo|² ≥ 4 · Σ|o|²; Interior otherwise.
+  - Each context rolls the variant by its own weights.
+  - An Edge instance turns its +X away from the instances around it, as `TreeLight.Edge` grows.
+  - The Scatter Generator's `Version` is 2.
+- **The sample:** each species has two individuals grown inside a stand and one at an edge, nine meshes as before.
+  - Shares of broadleaf, conifer and birch are 45/30/25 inside and 35/25/40 at an edge.
+  - An Open tree draws an edge individual.
+  - A species' first mesh comes before any second one.
+- **#177, the stand-grown spruce:** its `LeafShade` of 1.4 made its stand darker than a beech's, though a spruce stand lets 4% of the sky through against beech's 1.3%. A new Recipe field, `StandShade`, sets the stand apart from the crown; the spruce's is 0.8. The Tree Generator's `Version` is 6. Only the stand-grown and edge spruce skeletons moved.
+
+**Context by stand** (the Procedural tests' ground, 550 stems a hectare, edge on an altitude contour; sweep in the slice's notes): at R = 15 m and k = 4:
+- all 84 trees deeper than 17 m are Interior;
+- all 22 within 3.75 m of the edge are Edge, and they face the open ground;
+- at R = 10 m only 7 of 15 edge trees were found.
+
+**The stand-grown spruce** (16 Seeds; live crown from the 2nd percentile of leaves, bulk from the 10th):
+
+| | Live crown | Bulk crown | Widest radius |
+| --- | --- | --- | --- |
+| Before (stand as `LeafShade` 1.4) | 0.49 | 0.33 | 0.066 H |
+| After (`StandShade` 0.8) | 0.73 | 0.53 | 0.107 H |
+| Measured | 0.62 to 0.75 [V] | 0.4 to 0.6 [S] | 0.08 to 0.12 H [M] |
+
+The limb point of #177 needed no change: the 0.09 to 0.10 was measured in stands. The stand-grown spruce's thickest low limb is about 0.07 of the stem, and open-grown trees carry thicker ones (0.17 here), as branch diameter rises with spacing.
+
+**Cost**, on a laptop RTX 3070 (115 W):
+- **Bench** (`Scatter.Forest*`, two alternating rounds a side, no allocations either way):
+
+  | Baseline | Scatter.ForestNode | Scatter.ForestNodeCorner |
+  | --- | --- | --- |
+  | main ca81daa, full count | +44.7% | +34.1% |
+  | main dc1606c, instance bits | +34.4%, 369 to 496 µs | +27.9% |
+
+  That is over the plan's +25% bar: +127 µs per 76 m Node on a worker thread. The orchestrator accepted it, as the bigger window, not the count, takes most of it and start-up did not move.
+- **Start-up**, from Play: High, Photoreal, FIFO, 1280 × 720; main dc1606c, cold `--rebuild-cache`.
+
+  | Seconds | Main | 15 meshes | 9 meshes |
+  | --- | --- | --- | --- |
+  | First trees, cold | 3.48, 3.58 | 3.56, 3.31 | 3.33 |
+  | Visible, cold | 3.86, 4.57 | 4.58, 4.19 | 4.12 |
+  | Settled, cold | 42.3, 42.4 | 51.2, 50.7 | 39.7 |
+  | First trees / Visible / Settled, warm | 2.34 / 2.54 / 16.8 | 2.23 / 2.48 / 16.3 | – |
+
+  Fifteen meshes (three interior and two edge per species, the maintainer's first choice) cost cold Settled 20%, over the 10% bar, so the sample takes the agreed fallback of nine (#273).
+- **Forest walk** (slice 23's walk from the Edge still): High, Photoreal, TAA, 67%, 1280 × 720, uncapped; 3,000 Frames after 600; two alternating pairs against main dc1606c; means of two, p50 / p95. The triangle and command counts hold, so there is no re-budget.
+
+  | | Main | N7c | Change |
+  | --- | --- | --- | --- |
+  | Instances | 416,535 | 416,535 | 0 |
+  | Commands | 200.5 / 226.5 | 197.5 / 224 | −1.5% / −1.1% |
+  | Triangles (Views) | 4.45M / 5.17M | 4.26M / 4.90M | −4.3% / −5.2% |
+  | GPU Frame, ms | 7.11 / 7.89 | 7.14 / 7.91 | +0.4% / +0.2% |
+  | `shadows`, ms | 1.09 / 1.45 | 1.13 / 1.49 | +4.1% / +2.8% |
+  | Foliage shading, ms | 1.51 / 1.69 | 1.46 / 1.62 | −3.2% / −3.9% |
+
+**Look:** the spruces have full crowns instead of bare poles with tufts, and stand trees have clear boles under high crowns. Two gaps remain against the photographs:
+- **The edge:** a band of bare trunks shows under the canopy along the meadow, where the edge photographs show foliage to the ground: young trees and shrubs, and crowns low on the open side (#274).
+- **Spruce tops at range:** the interior spruces' tops clear the beech canopy as whorled tufts. The upper crown is full by leaf share and radius, so the cause is the spruce's top architecture (#275).
+
+**Follow-ups:** #273, each tree variant's cold Settled cost; #274, the forest-edge mantle; #275, denser spruce tops at range.

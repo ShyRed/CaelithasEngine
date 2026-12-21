@@ -237,9 +237,19 @@ public readonly record struct TreeRecipe : IRecipe
     /// <summary>
     /// Self-organising growth: how much shade each internode's leaves cast on the buds below, from 0.1 to 2, 1 for a
     /// beech's. Below 1 suits sparse, small-leaved crowns such as a birch's, whose lower limbs then keep their light. A
-    /// stand (<see cref="Light"/>) is of the tree's own kind, so it darkens the stand's shade too.
+    /// stand (<see cref="Light"/>) is of the tree's own kind, so it darkens the stand's shade too, unless
+    /// <see cref="StandShade"/> says otherwise.
     /// </summary>
     public float LeafShade { get; init; } = 1;
+
+    /// <summary>
+    /// Self-organising growth: how dark a closed stand of the tree's kind is (<see cref="Light"/>), from 0.1 to 2, 1 for
+    /// a beech stand's; 0 takes <see cref="LeafShade"/>. A dense crown need not make a dark stand: closed Norway spruce
+    /// lets about 4% of the sky's light reach the floor and beech 1.3%, so a spruce stand is about 0.74 of a beech's,
+    /// ln 0.04 / ln 0.013 (docs/research/nature-forest-light.md). The spruce takes 0.8, which keeps its stand-grown live
+    /// crown within the measured 0.62 to 0.75 of its height (docs/research/nature-forest-context.md).
+    /// </summary>
+    public float StandShade { get; init; }
 
     /// <summary>Self-organising growth: the trunk's architecture; its <see cref="TreeOrder.Angle"/> is unused.</summary>
     public TreeOrder TrunkAxis { get; init; } = new();
@@ -399,6 +409,7 @@ public readonly record struct TreeRecipe : IRecipe
         writer.Write(Phototropism);
         writer.Write((int)Light);
         writer.Write(LeafShade);
+        writer.Write(StandShade);
         writer.Write(LatePhototropism);
         writer.Write(TrunkAxis);
         writer.Write(LimbAxis);
@@ -512,6 +523,7 @@ public static class TreeSpecies
         ApicalControl = 0.7f,
         ShedThreshold = 0.1f,
         LeafShade = 1.4f,
+        StandShade = 0.8f,
         PipeExponent = 2,
         TrunkAxis = new() { Axes = TreeAxes.Monopodial, Whorl = 6, Divergence = 2.399963f, Gravitropism = 0.6f, LateGravitropism = 0.6f },
         LimbAxis = new() { Axes = TreeAxes.Monopodial, Angle = 1.35f, Whorl = 2, Internode = 0.3f, Divergence = 0, Gravitropism = 0.05f, LateGravitropism = -0.1f },

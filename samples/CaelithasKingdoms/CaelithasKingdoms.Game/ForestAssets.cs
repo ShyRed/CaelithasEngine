@@ -74,6 +74,12 @@ internal sealed class ForestAssets : IDisposable
     private readonly double _nearReach;
     private readonly int _fineRuns;
     private readonly int _trees;
+
+    // Each tree variant's species, and per species the nearest variant still without a mesh while none of the species
+    // has one (Prioritise): a species' first mesh comes before any second one, as Stand-ins are by species.
+    private readonly int[] _speciesOf;
+    private readonly int[] _speciesFirst;
+    private readonly bool[] _speciesMade;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private int _built;
@@ -117,11 +123,34 @@ internal sealed class ForestAssets : IDisposable
         var variants = new List<Variant>();
         var trees = recipe.Trees;
         _trees = trees.Length;
-        foreach (var tree in trees)
+        _speciesOf = new int[trees.Length];
+        _speciesFirst = new int[recipe.SpeciesShares.Length];
+        _speciesMade = new bool[recipe.SpeciesShares.Length];
+        for (var i = 0; i < trees.Length; i++)
         {
+            _speciesOf[i] = recipe.SpeciesOf(i);
+        }
+
+        // The floor light of the forest's mixed stand under full cover: its species' measured shares of the open sky,
+        // closed beech 0.013, young dense Norway spruce 0.04 and closed birch 0.15, weighted by the stand's shares of the
+        // trees, not by crown area (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance,
+        // as the canopy map averages it, not of its log.
+        var mixedStand = 0f;
+        var shares = 0f;
+        for (var species = 0; species < recipe.SpeciesShares.Length; species++)
+        {
+            mixedStand += recipe.SpeciesShares[species] * FloorLight[species];
+            shares += recipe.SpeciesShares[species];
+        }
+
+        mixedStand /= shares;
+        // Each species' first individual before the rest, until Nodes place them (Prioritise).
+        for (var i = 0; i < trees.Length; i++)
+        {
+            var tree = trees[i];
             var variant = new Variant(variants.Count, Material(tree.Bark, Role.TreeBark), Material(tree.Leaves, Role.Leaves));
             variants.Add(variant);
-            Ask(_treeRequests, tree, variant, NearPriority);
+            Ask(_treeRequests, tree, variant, recipe.SpeciesOf(i) != (i == 0 ? -1 : recipe.SpeciesOf(i - 1)) ? NearPriority : FarPriority);
         }
 
         foreach (var shrub in recipe.Shrubs)
@@ -153,7 +182,7 @@ internal sealed class ForestAssets : IDisposable
         }
 
         crown /= trees.Length;
-        Canopy = [new CanopyShape(crown.X * 0.8f, crown.Y, MixedStand), default, default];
+        Canopy = [new CanopyShape(crown.X * 0.8f, crown.Y, mixedStand), default, default];
     }
 
     // When generating started, as a TimeProvider timestamp.
@@ -268,11 +297,8 @@ internal sealed class ForestAssets : IDisposable
         _made.Clear();
     }
 
-    // The floor light of the forest's mixed stand under full cover: its species' measured shares of the open sky, closed
-    // beech 0.013, young dense Norway spruce 0.04 and closed birch 0.15, weighted by ForestRecipe's 45, 30 and 25 hundredths
-    // of the trees, not by crown area (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance,
-    // as the canopy map averages it, not of its log.
-    private const float MixedStand = (0.45f * 0.013f) + (0.30f * 0.04f) + (0.25f * 0.15f);
+    // A closed stand's floor light by species, broadleaf, conifer and birch, as a share of the open sky.
+    private static readonly float[] FloorLight = [0.013f, 0.04f, 0.15f];
 
     // Each variant's and material's priority, from the layers' projected sizes: nearest first. The fine maps follow the
     // same order (AskFine).
@@ -284,12 +310,33 @@ internal sealed class ForestAssets : IDisposable
             maps.Priority = maps.Clump ? ClumpPriority : FarPriority;
         }
 
+        Array.Fill(_speciesFirst, -1);
+        Array.Clear(_speciesMade);
+        for (var v = 0; v < _trees; v++)
+        {
+            var species = _speciesOf[v];
+            if (_variants[v].Output is not null)
+            {
+                _speciesMade[species] = true;
+            }
+            else if (_speciesFirst[species] < 0 || _wanted[v] > _wanted[_speciesFirst[species]])
+            {
+                _speciesFirst[species] = v;
+            }
+        }
+
         for (var v = 0; v < _variants.Length; v++)
         {
             var variant = _variants[v];
 
-            // Its nearest instance's distance, about its largest scale (about 1) over its projected size.
+            // Its nearest instance's distance, about its largest scale (about 1) over its projected size. A tree whose
+            // species has no mesh yet waits behind that species' nearest one.
             var size = _wanted[v] > 0 ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
+            if (v < _trees && !_speciesMade[_speciesOf[v]] && _speciesFirst[_speciesOf[v]] != v)
+            {
+                size = FarPriority;
+            }
+
             if (variant.Output is null)
             {
                 variant.SetPriority(variant.Request, size);

@@ -101,7 +101,8 @@ public sealed class ScatterChunk
     /// <see cref="SurfaceScatter.Margin"/> of the Node's edges, in no set order: each as its own Node places it, but
     /// from this chunk's <see cref="Origin"/>. Within about the margin and a clearance of a cube corner some may be
     /// missing, since the Node cannot see past the corner; none is ever extra. Empty for a GPU layer and when the margin
-    /// is 0.
+    /// is 0. For a layer with a Light Context, the position and scale are its own Node's, but the variant and turn are
+    /// rolled as Interior: its context would need instances past the window.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
     public ReadOnlySpan<ScatterInstance> Around(int layer)
@@ -179,7 +180,16 @@ internal sealed class ScatterWindow
         Key = new ulong[side * side];
         Slot = new byte[side * side];
         Flags = new byte[side * side];
+        Words = (side + 63) / 64;
+        Instances = new ulong[side * Words];
     }
+
+    /// <summary>64-bit words along a row of <see cref="Instances"/>.</summary>
+    public int Words { get; }
+
+    /// <summary>A bit per cell holding an instance, row by row, <see cref="Words"/> to a row: written for a layer with a
+    /// Light Context, so its count visits only the cells that hold one.</summary>
+    public ulong[] Instances { get; }
 
     public int Side { get; }
 
@@ -216,6 +226,8 @@ internal sealed class ScatterSlots
         SlopeT = new float[Count * layers];
         ClearanceBound = new long[Count * layers * layers];
         ClearanceLimit = new Int128[Count * layers * layers];
+        ContextLimit = new long[Count * layers];
+        ContextReach = new int[Count * layers];
     }
 
     public int Layers { get; }
@@ -242,4 +254,10 @@ internal sealed class ScatterSlots
 
     /// <summary>The same, squared: past 2^63 once a fine layer clears a coarse one by many of its cells.</summary>
     public Int128[] ClearanceLimit { get; }
+
+    /// <summary>Per slot and layer: the Light Context's squared radius in (2^-20 cell)², rounded up; 0 without one.</summary>
+    public long[] ContextLimit { get; }
+
+    /// <summary>Per slot and layer: the Light Context's radius in whole cells, rounded up.</summary>
+    public int[] ContextReach { get; }
 }

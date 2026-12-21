@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -171,6 +172,13 @@ public sealed class SurfaceScatter
         output.Up = up;
         output.East = along * (1 / Math.Sqrt(Dot(along, along)));
 
+        // The lattice's axes at the Node's centre in East and North, for an Edge instance's turn: a step along x is
+        // East, of length |along|, and a step along y is (yEast, yNorth), on the same scale.
+        var north = Cross(up, output.East);
+        var acrossY = CubeSphere.LatticeDirection(node, SurfaceChunk.Quads / 2, (SurfaceChunk.Quads / 2) + 1, SurfaceChunk.Quads)
+            - CubeSphere.LatticeDirection(node, SurfaceChunk.Quads / 2, (SurfaceChunk.Quads / 2) - 1, SurfaceChunk.Quads);
+        var frame = new LatticeFrame(Math.Sqrt(Dot(along, along)), Dot(acrossY, output.East), Dot(acrossY, north));
+
         var slots = output.Slots;
         for (var slot = 0; slot < ScatterSlots.Count; slot++)
         {
@@ -194,7 +202,12 @@ public sealed class SurfaceScatter
             Candidates(plan, layer, ground, slots, window, node);
             Survivors(plan, layer, slots, window);
             Instances(layer, output);
-            Emit(plan, layer, centre, window, output);
+            if (plan.Context is not null)
+            {
+                InstanceBits(window);
+            }
+
+            Emit(plan, layer, centre, window, output, slots.ContextLimit[(4 * slots.Layers) + layer], slots.ContextReach[(4 * slots.Layers) + layer], frame);
             if (Margin > 0 && !plan.Gpu)
             {
                 EmitAround(plan, layer, ground, slots, window, output);
@@ -367,6 +380,8 @@ public sealed class SurfaceScatter
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
+    private static double3 Cross(double3 a, double3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
+
     /// <summary>A Node's spacing, density, slope and clearance constants, from the lattice's stretch around it.</summary>
     private void SlotConstants(ScatterSlots slots, int slot)
     {
@@ -399,6 +414,9 @@ public sealed class SurfaceScatter
             slots.DensityLimit[index] = (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
             slots.SlopeS[index] = (float)(1 / (quadS * quadS));
             slots.SlopeT[index] = (float)(1 / (quadT * quadT));
+            var context = plan.Context is { } light ? light.Radius / cell : 0;
+            slots.ContextLimit[index] = (long)Math.Ceiling(context * context * ((double)One * One));
+            slots.ContextReach[index] = (int)Math.Ceiling(context);
             for (var earlier = 0; earlier < layer; earlier++)
             {
                 // Pairs across two lattices compare in units of 2^-20 / (cells × cells) of a Node: see Clear.
@@ -588,8 +606,9 @@ public sealed class SurfaceScatter
         return true;
     }
 
-    /// <summary>Writes the instances in the Node's own cells, on the chunk's triangles.</summary>
-    private static void Emit(LayerPlan plan, int layer, SurfaceChunk centre, ScatterWindow window, ScatterChunk output)
+    /// <summary>Writes the instances in the Node's own cells, on the chunk's triangles, each with its Light Context
+    /// where the layer has one.</summary>
+    private static void Emit(LayerPlan plan, int layer, SurfaceChunk centre, ScatterWindow window, ScatterChunk output, long contextLimit, int contextReach, in LatticeFrame frame)
     {
         var points = centre.Points;
         var origin = output.Origin;
@@ -606,9 +625,126 @@ public sealed class SurfaceScatter
                 }
 
                 var ground = GroundPoint(points, cells, cx, cy, window.U[w], window.V[w]);
-                output.Add(layer, Instance(plan, window.Key[w], ground - origin), window.Key[w]);
+                var light = LightContext.Interior;
+                var turn = -1;
+                if (plan.Context is not null)
+                {
+                    light = Light(plan, window, w, contextLimit, contextReach, frame, out turn);
+                }
+
+                output.Add(layer, Instance(plan, window.Key[w], ground - origin, light, turn), window.Key[w]);
             }
         }
+    }
+
+    /// <summary>Writes the window's <see cref="ScatterWindow.Instances"/> bits from its flags.</summary>
+    private static void InstanceBits(ScatterWindow window)
+    {
+        var side = window.Side;
+        var words = window.Words;
+        var bits = window.Instances;
+        Array.Clear(bits);
+        for (var wy = 0; wy < side; wy++)
+        {
+            for (var wx = 0; wx < side; wx++)
+            {
+                if ((window.Flags[(wy * side) + wx] & ScatterWindow.Instance) != 0)
+                {
+                    bits[(wy * words) + (wx >> 6)] |= 1UL << (wx & 63);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// An instance's Light Context from the layer's instances within the radius (<see cref="ScatterLightContext"/>), in
+    /// the window's fixed point: offsets in 2^-20 of a cell, exact as 64-bit integers, their squares summed in 128 bits.
+    /// </summary>
+    /// <param name="plan">The layer's plan, with its Light Context.</param>
+    /// <param name="window">The layer's window, its instances flagged out to the Light Context's radius.</param>
+    /// <param name="w">The instance's cell in the window.</param>
+    /// <param name="limit">The radius squared, in (2^-20 cell)², for this Node.</param>
+    /// <param name="reach">The radius in whole cells, rounded up, for this Node.</param>
+    /// <param name="frame">The lattice's axes in East and North at this Node.</param>
+    /// <param name="turn">An Edge instance's turn, its +X away from the instances around it, in 1,024 steps; otherwise -1.</param>
+    private static LightContext Light(LayerPlan plan, ScatterWindow window, int w, long limit, int reach, in LatticeFrame frame, out int turn)
+    {
+        turn = -1;
+        var side = window.Side;
+        var u = window.U[w];
+        var v = window.V[w];
+        var count = 0;
+        long sumX = 0, sumY = 0;
+        Int128 squares = 0;
+        // Only the cells holding an instance, by their bits, row by row: about one cell in ten in a forest.
+        var words = window.Words;
+        var bits = window.Instances;
+        var wx = w % side;
+        var wy = w / side;
+        var lo = wx - reach;
+        var hi = wx + reach;
+        for (var dy = -reach; dy <= reach; dy++)
+        {
+            var row = (wy + dy) * words;
+            for (var k = lo >> 6; k <= hi >> 6; k++)
+            {
+                var word = bits[row + k];
+                if (k == lo >> 6)
+                {
+                    word &= ulong.MaxValue << (lo & 63);
+                }
+
+                if (k == hi >> 6 && (hi & 63) != 63)
+                {
+                    word &= (1UL << ((hi & 63) + 1)) - 1;
+                }
+
+                while (word != 0)
+                {
+                    var dx = (k << 6) + System.Numerics.BitOperations.TrailingZeroCount(word) - wx;
+                    word &= word - 1;
+                    var o = w + (dy * side) + dx;
+                    if (o == w)
+                    {
+                        continue;
+                    }
+
+                    var ddx = ((long)dx * One) + window.U[o] - u;
+                    var ddy = ((long)dy * One) + window.V[o] - v;
+                    var square = (ddx * ddx) + (ddy * ddy);
+                    if (square > limit)
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    sumX += ddx;
+                    sumY += ddy;
+                    squares += square;
+                }
+            }
+        }
+
+        var light = plan.Context!;
+        if (count < light.OpenBelow || count == 0)
+        {
+            return LightContext.Open;
+        }
+
+        // Rayleigh's test, |S|² ≥ k · Σ|o|², with k in 1/256ths: exact in 128 bits.
+        var lopsided = ((((Int128)sumX * sumX) + ((Int128)sumY * sumY)) << 8) >= plan.ContextThreshold * squares;
+        if (!lopsided)
+        {
+            return LightContext.Interior;
+        }
+
+        // Away from S, in East and North: the sums are whole numbers below 2^53, so every operation is exact or
+        // correctly rounded, and DetMath.Atan2 is the same on every OS.
+        var east = -((sumX * frame.XEast) + (sumY * frame.YEast));
+        var north = -(sumY * frame.YNorth);
+        var angle = DetMath.Atan2(north, east);
+        turn = (int)((long)Math.Floor(angle * (1024 / (2 * Math.PI))) & 1023);
+        return LightContext.Edge;
     }
 
     /// <summary>
@@ -658,7 +794,8 @@ public sealed class SurfaceScatter
                 var u = (int)(hash >> 44);
                 var v = (int)((hash >> 24) & 0xFFFFF);
                 var point = GroundPoint(ground.Chunk(slot)!.Points, cells, cx, cy, u, v);
-                output.AddAround(layer, Instance(plan, key, point - origin));
+                // Context-free: its Light Context would need instances past the window.
+                output.AddAround(layer, Instance(plan, key, point - origin, LightContext.Interior, -1));
             }
         }
     }
@@ -709,11 +846,13 @@ public sealed class SurfaceScatter
     }
 
     /// <summary>An instance at <paramref name="offset"/> from its chunk's origin, with the attributes its cell's key picks.</summary>
-    private static ScatterInstance Instance(LayerPlan plan, ulong key, double3 offset)
+    /// <remarks>Its Light Context picks the weights its variant is rolled by; a <paramref name="turn"/> of 0 or more
+    /// replaces the rolled turn.</remarks>
+    private static ScatterInstance Instance(LayerPlan plan, ulong key, double3 offset, LightContext light, int turn)
     {
         var attributes = new Seed(plan.Seed.At(key).Value).At(0).Value;
-        var variant = plan.Variant((int)(attributes >> 48));
-        var turn = (int)((attributes >> 38) & 0x3FF);
+        var variant = plan.Variant((int)(attributes >> 48), light);
+        turn = turn >= 0 ? turn : (int)((attributes >> 38) & 0x3FF);
         var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
         return new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale);
     }
@@ -721,10 +860,14 @@ public sealed class SurfaceScatter
     /// <summary>Which third of the 3 × 3 Nodes a cell coordinate falls in: −1, 0 or 1.</summary>
     private static int Side(int cell, int cells) => cell < 0 ? -1 : cell >= cells ? 1 : 0;
 
+    /// <summary>The lattice's axes at a Node's centre in East and North, on one scale: x is (XEast, 0), y is (YEast, YNorth).</summary>
+    private readonly record struct LatticeFrame(double XEast, double YEast, double YNorth);
+
     /// <summary>One layer's constants, fixed by the Recipe and the radius.</summary>
     internal sealed class LayerPlan
     {
         private readonly int[] _variantLimits;
+        private readonly int[][]? _contextLimits;
 
         public LayerPlan(ScatterLayer layer, Seed seed, int cells, int level, int halo, int corner, float tanSquared)
         {
@@ -745,21 +888,20 @@ public sealed class SurfaceScatter
             MinScale = layer.MinScale;
             ScaleRange = layer.MaxScale - layer.MinScale;
 
-            var weights = layer.Weights;
-            var total = 0L;
-            foreach (var weight in weights)
+            _variantLimits = Limits(layer.Weights);
+            Context = layer.Context;
+            if (layer.Context is { } light)
             {
-                total += weight;
-            }
-
-            _variantLimits = new int[weights.Length];
-            var sum = 0L;
-            for (var i = 0; i < weights.Length; i++)
-            {
-                sum += weights[i];
-                _variantLimits[i] = (int)(sum * 65536 / total);
+                _contextLimits = [Limits(light.Open), Limits(light.Edge), Limits(light.Interior)];
+                ContextThreshold = (long)Math.Ceiling(light.Lopsidedness * 256);
             }
         }
+
+        /// <summary>The layer's Light Context, or null.</summary>
+        public ScatterLightContext? Context { get; }
+
+        /// <summary>The Light Context's Lopsidedness in 1/256ths, rounded up.</summary>
+        public long ContextThreshold { get; }
 
         public Seed Seed { get; }
 
@@ -857,18 +999,39 @@ public sealed class SurfaceScatter
         /// <summary>The 16-bit roll each variant is picked below, cumulative by the weights.</summary>
         public ReadOnlySpan<int> VariantLimits => _variantLimits;
 
-        /// <summary>The variant a 16-bit roll picks by the weights.</summary>
-        public int Variant(int roll)
+        /// <summary>The variant a 16-bit roll picks by the weights of its Light Context, or the layer's own without one.</summary>
+        public int Variant(int roll, LightContext light)
         {
-            for (var i = 0; i < _variantLimits.Length; i++)
+            var limits = _contextLimits is null ? _variantLimits : _contextLimits[(int)light];
+            for (var i = 0; i < limits.Length; i++)
             {
-                if (roll < _variantLimits[i])
+                if (roll < limits[i])
                 {
                     return i;
                 }
             }
 
-            return _variantLimits.Length - 1;
+            return limits.Length - 1;
+        }
+
+        // Cumulative 16-bit limits, the last 65,536.
+        private static int[] Limits(System.Collections.Immutable.ImmutableArray<int> weights)
+        {
+            var total = 0L;
+            foreach (var weight in weights)
+            {
+                total += weight;
+            }
+
+            var limits = new int[weights.Length];
+            var sum = 0L;
+            for (var i = 0; i < weights.Length; i++)
+            {
+                sum += weights[i];
+                limits[i] = (int)(sum * 65536 / total);
+            }
+
+            return limits;
         }
     }
 }

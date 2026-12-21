@@ -7,7 +7,8 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Tests.Scatter;
 
-/// <summary>CPU Scatter placed per Node: pinned, spaced and cleared everywhere, independent of order, allocation-free.</summary>
+/// <summary>CPU Scatter placed per Node: pinned, spaced and cleared everywhere, independent of order, allocation-free, and lit by
+/// its stand.</summary>
 [Collection(SerialTests.Name)]
 public sealed class ScatterTests
 {
@@ -18,7 +19,15 @@ public sealed class ScatterTests
 
     private static readonly ScatterRecipe Forest = new(Seed.From(7), Ground.Radius,
     [
-        new ScatterLayer("trees", 3) { MaxSlope = 35, MinAltitude = 0, Weights = [5, 3, 2], MinScale = 0.8f, MaxScale = 1.2f },
+        new ScatterLayer("trees", 3)
+        {
+            MaxSlope = 35,
+            MinAltitude = 0,
+            Weights = [5, 3, 2],
+            MinScale = 0.8f,
+            MaxScale = 1.2f,
+            Context = new ScatterLightContext(12) { Open = [1, 0, 0], Edge = [1, 1, 0], Interior = [0, 1, 1] },
+        },
         new ScatterLayer("bushes", 1.5) { Density = 0.4, Clearance = 1, MaxSlope = 40, Weights = [1, 1] },
         new ScatterLayer("rocks", 2) { Density = 0.1, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
     ]);
@@ -142,10 +151,115 @@ public sealed class ScatterTests
         }
     }
 
+    // A forest whose edge is the contour through the interior patch's centre, a stand of about 550 trees a hectare as
+    // the sample's, each variant one Light Context. Measured against the ground: trees deep inside the stand are Interior,
+    // trees at its edge are Edge and face the open ground around them, and a thinned stand is more open. Rates, not every tree: the
+    // neighbours of a tree inside the stand still stand a little unevenly around it.
+    [Fact]
+    public void Place_LightContext_FollowsTheStandsDensity()
+    {
+        const double Reach = 15;
+        var centre = Centre("interior");
+        var ground = new ScatterGround();
+        ground.Build(Ground, centre);
+        var middle = ground.Chunk(4)!.Points[SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2)];
+        var treeLine = Length(middle) - Ground.Radius;
+        var context = new ScatterLightContext(Reach) { Open = [1, 0, 0], Edge = [0, 1, 0], Interior = [0, 0, 1] };
+        var stand = new ScatterLayer("trees", 2) { Density = 0.7, MinAltitude = treeLine, Weights = [1, 1, 1], Context = context };
+
+        var dense = Contexts(stand);
+        var thinned = Contexts(stand with { Density = 0.02 });
+
+        // Ground below the tree line, on a 1 m grid around the Node: the open side of the edge.
+        var chunk = new ScatterChunk(new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [stand]), new GenContext(new GenScratch(0))));
+        chunk.Scatter.Place(ground, chunk);
+        var east = chunk.East;
+        var north = Cross(chunk.Up, east);
+        var open = new List<double3>();
+        for (var y = -60; y <= 60; y++)
+        {
+            for (var x = -60; x <= 60; x++)
+            {
+                var point = middle + (east * x) + (north * y);
+                var direction = point * (1 / Length(point));
+                var height = Ground.Sample(direction).Height;
+                if (height < treeLine)
+                {
+                    open.Add(direction * (Ground.Radius + height));
+                }
+            }
+        }
+
+        Assert.NotEmpty(open);
+        int deep = 0, deepInterior = 0, rim = 0, rimEdge = 0, facing = 0;
+        foreach (var (point, light, facingOut) in dense)
+        {
+            var (distance, outward) = Nearest(point, open, Reach);
+            if (distance > Reach + 2)
+            {
+                deep++;
+                deepInterior += light == LightContext.Interior ? 1 : 0;
+            }
+            else if (distance < Reach / 4)
+            {
+                rim++;
+                rimEdge += light == LightContext.Edge ? 1 : 0;
+                facing += light == LightContext.Edge && Dot(facingOut, outward) > Math.Cos(Math.PI / 6) ? 1 : 0;
+            }
+        }
+
+        Assert.True(deep > 20 && rim > 10, $"{deep} trees deep in the stand and {rim} at its edge; expected a stand with an edge.");
+        Assert.True(deepInterior >= 0.9 * deep, $"{deepInterior} of {deep} trees deep in the stand are Interior.");
+        Assert.True(rimEdge >= 0.8 * rim, $"{rimEdge} of {rim} trees at the edge are Edge.");
+        Assert.True(facing >= 0.9 * rimEdge, $"{facing} of {rimEdge} Edge trees face out of the stand within 30°.\n");
+        var denseOpen = dense.Count(t => t.Light == LightContext.Open) / (double)dense.Count;
+        var thinnedOpen = thinned.Count(t => t.Light == LightContext.Open) / (double)thinned.Count;
+        Assert.True(denseOpen < 0.02 && thinnedOpen > 0.3, $"Open: {denseOpen:P0} of the stand, {thinnedOpen:P0} of the thinned one.");
+
+        // Each tree of the centre Node: where it stands, its context and its +X, which the renderer turns towards
+        // East · cos(turn) + North · sin(turn).
+        List<(double3 Point, LightContext Light, double3 Facing)> Contexts(ScatterLayer layer)
+        {
+            var scatter = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [layer]), new GenContext(new GenScratch(0)));
+            var placed = new ScatterChunk(scatter);
+            scatter.Place(ground, placed);
+            var up = placed.Up;
+            var e = placed.East;
+            var n = Cross(up, e);
+            var trees = new List<(double3, LightContext, double3)>();
+            foreach (var instance in placed.Layer(0))
+            {
+                var angle = instance.Turn * 2 * Math.PI;
+                trees.Add((placed.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z), (LightContext)instance.Variant, (e * Math.Cos(angle)) + (n * Math.Sin(angle))));
+            }
+
+            return trees;
+        }
+
+        // The distance to the nearest open ground, and the direction to the open ground within the radius, on average.
+        static (double Distance, double3 Outward) Nearest(double3 point, List<double3> points, double radius)
+        {
+            var best = double.MaxValue;
+            var towards = default(double3);
+            foreach (var p in points)
+            {
+                var d = Length(p - point);
+                best = Math.Min(best, d);
+                if (d < radius)
+                {
+                    towards += p - point;
+                }
+            }
+
+            var length = Length(towards);
+            return (best, length > 0 ? towards * (1 / length) : towards);
+        }
+    }
+
     [Fact]
     public void Generate_FixedRecipe_PlacesPinnedInstances()
     {
-        GoldenTest.Check(new ScatterGenerator(), Forest, version: 1, "bf353b4fbc2c747e628e6754ef9ced27", (scatter, golden) =>
+        GoldenTest.Check(new ScatterGenerator(), Forest, version: 2, "ee86d8daf272c31736a8999cd4e71538", (scatter, golden) =>
         {
             var ground = new ScatterGround();
             var chunk = new ScatterChunk(scatter);
@@ -341,4 +455,8 @@ public sealed class ScatterTests
     }
 
     private static double Length(double3 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static double3 Cross(double3 a, double3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));
 }
