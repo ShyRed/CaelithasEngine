@@ -51,7 +51,7 @@ One session is one slice and one pull request, run as M3 was: research first, an
 | N5c | Bark Generator | Content | 3 | N3a, N0a | – |
 | N5d | The sample's species, Close-stop approval. Built: cards from the baked atlas's measured footprint, the species on baked twigs and bark tiles; foliage +7% and shadows +21% at p50 on a laptop 3070 ([results](nature-results-content.md#n5d-the-samples-species-and-the-close-stop-approval)); approved 2026-12-18 | Content | 2 | N5b, N5c, N2b, N4a, N9c | C |
 | N6a | Grass Field. Done: thins under crowns, bare at trunks and rocks, seamless between Nodes; 7.3 ms a Surface Chunk on a laptop CPU ([results](nature-results-grass.md#n6a-grass-field)) | Content | 3 | N3a | – |
-| N6b | Blades | Content | 4 | N6a, N5a, N2b, N4a | M |
+| N6b | Blades. Done: per-Frame blades from the Grass Field, 400/m² near, grass parts 1.15 to 1.30 ms p95 on a laptop RTX 3070 against 1.56, cheaper than M3's Clumps ([results](nature-results-grass.md#n6b-blades)) | Content | 4 | N6a, N5a, N2b, N4a | M |
 | N6c | Flowers, debris and the hand-over | Content | 3 | N6b | M |
 | N6d | Grass that bends and is trampled | Content | 3 | N6b | C |
 | N7a | Self-organising growth. Done: buds compete for light, shaded limbs are shed; the broadleaf's crown interior holds a fifth of its shell's leaf density, and a closed stand lifts its crown base from 31% to 58% of the height ([results](nature-results-trees.md#n7a-self-organising-growth)) | Content | 4 | N3a | – |

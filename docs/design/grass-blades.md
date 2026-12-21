@@ -23,7 +23,7 @@ Status: built (N6b) · How the renderer grows grass blades from each Node's Gras
 
 ## Cost
 
-High at 67% of 1080p on a laptop RTX 3070 (115 W), Meadow stop: the grass parts (`GrassBlades`, `GrassDraw`, `GrassShading`) 1.36 to 1.40 ms p95 against the 1.56 ms gate (the RTX 5090's 0.30 ms share × 5.2), about +0.3 ms on the Frame against no grass. The `grass` tripwire row holds the 0.30 ms share. Measured numbers: the results doc.
+High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades`, `GrassDraw`, `GrassShading`) 1.15 ms p95 at the Meadow stop and 1.30 on the Edge walk against the 1.56 ms gate (the RTX 5090's 0.30 ms share × 5.2), about +0.1 ms on the Frame against no grass and cheaper than M3's Clumps. The `grass` tripwire row holds the 0.30 ms share. Measured numbers: the results doc.
 
 ## Memory
 
