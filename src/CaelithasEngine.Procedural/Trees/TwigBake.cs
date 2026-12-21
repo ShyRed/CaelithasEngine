@@ -25,7 +25,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// used: Preview's checked-in previews match on every OS.
 /// </para>
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class TwigBake
 {
     // Rows along a leaf's strip, and a needle's; two columns either side of the midrib.

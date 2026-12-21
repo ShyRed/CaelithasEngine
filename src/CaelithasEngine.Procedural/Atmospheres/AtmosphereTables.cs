@@ -32,7 +32,7 @@ public readonly record struct AtmosphereTablesRecipe(AtmosphereDesc Atmosphere, 
 /// double3 zenith = tables.SkyLuminance(viewCosZenith: 1, cosAzimuthToSun: 0);   // cd/m²
 /// </code>
 /// </example>
-[Deterministic]
+[VisualOutput]
 public sealed class AtmosphereTablesGenerator : Generator<AtmosphereTablesRecipe, AtmosphereTables>
 {
     /// <inheritdoc/>

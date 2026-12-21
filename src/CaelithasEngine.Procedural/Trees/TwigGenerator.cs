@@ -29,7 +29,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// var coverage = atlas.Twigs[0].Coverage;
 /// </code>
 /// </example>
-[Deterministic]
+[VisualOutput]
 public sealed class TwigGenerator : Generator<TwigRecipe, TwigBundle>
 {
     /// <summary><see cref="Version"/> as a constant, which a Leaf Cluster material's key carries.</summary>

@@ -15,7 +15,7 @@ namespace CaelithasEngine.Procedural.Leaves;
 /// lobes and forward-pointing serrate teeth whose tips sit at the secondaries' ends, as in Bilsborough et al. 2011's
 /// model, where a tooth forms where a vein meets the margin (docs/research/nature-leaf-generator.md).
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class LeafOutline
 {
     public const int Samples = 2048;

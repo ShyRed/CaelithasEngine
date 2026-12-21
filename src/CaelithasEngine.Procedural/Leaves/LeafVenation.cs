@@ -22,7 +22,7 @@ namespace CaelithasEngine.Procedural.Leaves;
 /// loop. Veinlet widths follow Murray's law with exponent 2, as in the paper's figures.
 /// </para>
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class LeafVenation
 {
     // Half-widths in blade lengths: the midrib's at the blade's base, then the secondaries', tertiaries' and veinlets'

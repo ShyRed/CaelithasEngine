@@ -9,7 +9,7 @@ namespace CaelithasEngine.Procedural.Bark;
 /// A scalar field over one bark tile, repeating across its edges: fBm drawn on a grid, read back bilinearly. Coarse
 /// fields are drawn at a grid of their own and read at any size, so the pattern is the same at every map size.
 /// </summary>
-[Deterministic]
+[VisualOutput]
 internal sealed class BarkField
 {
     private readonly float[] _values;

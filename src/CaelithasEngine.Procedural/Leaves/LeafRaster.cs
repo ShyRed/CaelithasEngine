@@ -43,7 +43,7 @@ internal sealed class LeafMaps(int size)
 /// age at the margin and tip, necrotic spots with a yellow halo, and some insect holes. Lines thinner than a texel are
 /// drawn with their width as their strength, so they fade instead of aliasing.
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class LeafRaster
 {
     // Vein strengths by order (midrib, secondary, tertiary, veinlet) in the upper face's colour, the lower face's

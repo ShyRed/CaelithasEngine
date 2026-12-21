@@ -21,7 +21,7 @@ namespace CaelithasEngine.Procedural.Bark;
 /// furrow statistics follow what a map can show.
 /// </para>
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal static class BarkRaster
 {
     // The grids of the coarse fields (mottle, aged patches, plate values), of the moss and lichen patches, and of the
