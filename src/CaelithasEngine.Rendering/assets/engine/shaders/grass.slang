@@ -60,6 +60,9 @@ static const uint CardKinds = 6;
 static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03), float3(0.40, 0.25, 0.11), float3(0.52, 0.42, 0.14) };
 static const float CardSizes[6] = { 0.040, 0.024, 0.022, 0.032, 0.070, 0.050 };
 static const float StemWidth = 0.003;
+// A head's stem thins out over its last metre to StemFar, past which the head floats on the sward alone (the
+// maintainer: "Keep the density, drop the stems beyond 10 m"): a pixel-wide stem far off drew a field of sticks.
+static const float StemFar = 10.0;
 
 // No atlas yet: cards draw their flat colours.
 static const uint AtlasNone = 0xFFFFFFFFu;
@@ -490,8 +493,9 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         uint ch = bladeHash(h, 11u);
         uint cardKind = flower ? min((near0 >> 24u) & 0xFFu, 3u) : 4u + (bladeHash(ch, 2u) & 1u);
         float headroom = flower ? (distanceShare * flowerDensity) - roll : (distanceShare * (flowerDensity + leafDensity)) - roll;
-        // A head stands over the sward, its stem 1.1 to 1.5 of the grass's height; a leaf lies on the ground.
-        float stem = flower ? height * (1.1 + (0.4 * unitOf(bladeHash(ch, 3u)))) : 0.0;
+        // A head sits among the sward's tips, its stem 0.8 to 1.15 of the grass's height, so the stems hide in the blades
+        // (the buttercup-heads photograph); a leaf lies on the ground.
+        float stem = flower ? height * (0.8 + (0.35 * unitOf(bladeHash(ch, 3u)))) : 0.0;
         uint cardSlot;
         InterlockedAdd(counts[flower ? 18 : 24], 1u, cardSlot);
         if (cardSlot < (flower ? flowerCapacity : leafCapacity))
@@ -914,7 +918,9 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     {
         // The stem: a thin strip from the root to the head, facing the camera; none under a leaf.
         float3 stemSide = normalize(cross(up, facingCamera) + (east * 1e-4));
-        float stemWidth = leaf ? 0.0 : max(StemWidth, pixel) * grow;
+        float stemFade = 1.0 - smoothstep(StemFar - 1.0, StemFar, distance);
+        // At least half a pixel, which TAA resolves to a faint line: a stem of 3 mm is under a pixel past 2 m.
+        float stemWidth = leaf ? 0.0 : max(StemWidth, 0.5 * pixel) * grow * stemFade;
         local = lerp(card.root, head, (corner.y + 1.0) * 0.5) + (stemSide * (0.5 * stemWidth * corner.x));
         uv = float2(0.0, 3.0);
     }
@@ -1015,7 +1021,8 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
     float3 flat = CardColors[min(input.kind, CardKinds - 1u)];
     float3 variation = input.color / max(flat, float3(1e-3, 1e-3, 1e-3));
     float3 drawn = usesAtlas(input.pixels) ? atlasAt(input.kind, input.uv).rgb * variation : input.color;
-    float3 base = stem ? KindColors[0] * 0.9 : drawn;
+    // The stem in the sward's shade, darker than the blades' lit tips around it.
+    float3 base = stem ? KindColors[0] * 0.6 : drawn;
     SurfaceData s;
     s.normal = n;
     s.toEye = normalize(-input.viewPosition);
