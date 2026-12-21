@@ -256,6 +256,7 @@ internal sealed unsafe class GroundCover : IDisposable
             _redraw = false;
             Drawn = false;
             _drawnOnce = false;
+            _fading = false;
             return;
         }
 
@@ -291,7 +292,7 @@ internal sealed unsafe class GroundCover : IDisposable
         _redraw = !Drawn || _version != _drawnVersion || _centre != _drawnCentre;
     }
 
-    // In the cull pass, before the Views pass: the maps' first barrier, then a redraw if Prepare asked for one.
+    // In its own pass, ground cover, before the cull: the maps' first barrier, then a redraw if Prepare asked for one.
     [HotPath]
     public void Record(VkCommandBuffer commands, int slot)
     {
