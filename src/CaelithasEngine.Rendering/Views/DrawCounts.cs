@@ -33,6 +33,13 @@ public readonly record struct DrawCounts(
     /// </summary>
     public int ShadowCascadesRedrawn { get; init; }
 
+    /// <summary>Grass blades the first View drew (<see cref="Renderer.AddGrass"/>), near and far; their triangles and two
+    /// counted indirect draws are in the View and pre-pass counts.</summary>
+    public long GrassBlades { get; init; }
+
+    /// <summary>Whether the first View had more grass blades or work items than their lists hold, so some were dropped.</summary>
+    public bool GrassOverflowed { get; init; }
+
     /// <summary>Triangles drawn, each once: the Views' shading and the cascades'. The pre-pass draws <see cref="PrePassTriangles"/> more.</summary>
     public long Triangles => ViewTriangles + ShadowTriangles;
 

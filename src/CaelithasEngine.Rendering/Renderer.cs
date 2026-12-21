@@ -362,14 +362,20 @@ public sealed unsafe partial class Renderer : IDisposable
             var nodes = terrain?.LastNodesDrawn ?? 0;
             var shadowNodes = terrain?.ShadowNodesDrawn ?? 0;
             // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
-            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode);
-            var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0);
+            // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
+            var grass = _content.Grass;
+            var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L);
+            var bladeCommands = grass is { HasNodes: true } ? 2 : 0;
+            var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + bladeTriangles;
+            var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
                 views.Instances, viewTriangles, viewCommands,
                 cascades.Instances, cascades.Triangles + (shadowNodes * perCaster), cascades.Commands + (terrain?.ShadowDraws ?? 0),
                 (nodes * perNode) + (shadowNodes * perCaster), viewTriangles, viewCommands)
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
+                GrassBlades = grass is null ? 0 : grass.Near + grass.Far,
+                GrassOverflowed = grass?.Overflowed ?? false,
             };
         }
     }
@@ -379,6 +385,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
     // The GPU Scatter once a layer was added, for tests that wait for its placements.
     internal GpuScatter? Scatter => _content.Scatter;
+
+    // The grass blades once a grass layer was added, for the Gpu test that compares them with their CPU twin.
+    internal GrassDraw? Grass => _content.Grass;
 
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
@@ -1659,26 +1668,7 @@ public sealed unsafe partial class Renderer : IDisposable
             if (_content.Grass is { } grass)
             {
                 grass.Enabled = _settings.Value.Grass;
-                var distances = GrassDraw.BladeDistancesOf(_settings.Value.Scatter);
-                if (_settings.Value.GrassFar > 0)
-                {
-                    var far = _settings.Value.GrassFar;
-                    distances = distances with { Knee = Math.Min(distances.Knee, far), Far = far };
-                }
-
-                if (_settings.Value.GrassRho > 0)
-                {
-                    distances = distances with { Rho0 = _settings.Value.GrassRho };
-                }
-
-                if (_settings.Value.GrassFull > 0)
-                {
-                    distances = distances with { Full = _settings.Value.GrassFull, Knee = Math.Max(distances.Knee, _settings.Value.GrassFull) };
-                }
-
-                grass.Distances = distances;
-                grass.Pulled = _settings.Value.GrassPull;
-                grass.ShadeMode = _settings.Value.GrassShade;
+                grass.Distances = BladeDistances.Of(_settings.Value.Scatter);
             }
 
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
@@ -1690,7 +1680,7 @@ public sealed unsafe partial class Renderer : IDisposable
             // The upscaler's extra bias while one upscales: a View TAA resolves beside a plug-in takes the plug-in's too.
             _content.GradientScale = TemporalAa.GradientScale(render, output, _taaPass is not null ? _upscaling!.Upscaler.MipBiasOffset : 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
-            _content.ContactShadows = _settings.Value.ContactShadows && Environment.GetEnvironmentVariable("CAELITHAS_NOCONTACT") != "1"; // N6b prototype switch
+            _content.ContactShadows = _settings.Value.ContactShadows;
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
         }

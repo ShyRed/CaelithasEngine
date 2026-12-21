@@ -138,11 +138,6 @@ internal sealed unsafe class GrassDraw : IDisposable
     private const VkShaderStageFlags DrawStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
     private const VkShaderStageFlags AllStages = DrawStages | VkShaderStageFlags.ComputeBit;
 
-    // The gust field: cells of this many metres, 64 to its period, scrolled downwind at this share of the wind's speed.
-    public const double GustCell = 6;
-    public const double GustPeriod = 64;
-    public const double GustSpeed = 1.5;
-
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
@@ -153,8 +148,8 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _dispatch;
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
-    // Per preset, preset * 4 + pulled * 2 + prepass.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    // Per preset, preset * 2 + prepass.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 2];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
@@ -163,13 +158,13 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly Stack<Slice> _free = new();
     private readonly List<Slice> _uploading = [];
     private readonly List<Slice> _arrived = [];
+    private readonly List<NodeId> _probeNodes = [];
     private readonly List<Slice> _drawn = [];
     private readonly List<GrassLayer> _layers = [];
     private readonly Frame[] _frames = new Frame[Swapchain.FramesInFlight];
     private NodeRecord[] _nodeRecords = new NodeRecord[Slots];
     private int _nodeCount;
     private long _frame;
-    private long _logged;
 
     // The gust field's offset downwind, cells, and its last value, and per View the camera's place on the field.
     private double _gustOffset;
@@ -267,36 +262,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         return [.. indices];
     }
 
-    // The density by distance for the Views' Quality, or the prototype's override (CAELITHAS_BLADES="rho,full,knee,far").
-    public BladeDistances Distances { get; set; } = BladeDistancesOf(ScatterQuality.High);
+    // The density by distance for the Views' Quality (RenderingSettings.Scatter).
+    public BladeDistances Distances { get; set; } = BladeDistances.Of(ScatterQuality.High);
 
     // Whether blades draw (RenderingSettings.Grass).
     public bool Enabled { get; set; } = true;
-
-    // N6b prototype: whether the draws pull every vertex from one non-instanced draw per list instead of instancing.
-    public bool Pulled { get; set; }
-
-    // N6b prototype: the blade shading's mode (grass.slang's GrassView.debug).
-    public int ShadeMode { get; set; }
-
-    public static BladeDistances BladeDistancesOf(ScatterQuality quality)
-    {
-        var overridden = Environment.GetEnvironmentVariable("CAELITHAS_BLADES");
-        if (overridden is { Length: > 0 })
-        {
-            var parts = overridden.Split(',');
-            return new BladeDistances(float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture),
-                float.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture), float.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        return quality switch
-        {
-            ScatterQuality.Low => new BladeDistances(200, 3, 9, 25),
-            ScatterQuality.Medium => new BladeDistances(300, 4, 12, 40),
-            ScatterQuality.Ultra => new BladeDistances(500, 6, 18, 80),
-            _ => new BladeDistances(400, 5, 15, 60),
-        };
-    }
 
     // Blades this Frame, from the counts of the Frame that last finished in a slot: near, far, and whether a list or
     // the work items overflowed.
@@ -466,13 +436,12 @@ internal sealed unsafe class GrassDraw : IDisposable
             };
         }
 
-        // The gust field moves downwind by the wind's speed times GustSpeed over the clock's step, in cells, wrapped to
-        // its period: integrated, so a change of speed never jumps it, and wrapped in double, so it never loses cells.
-        var step = double.IsNaN(_lastWindSeconds) ? 0 : windSeconds - _lastWindSeconds;
-        step = step < 0 ? step + FoliageWind.Period : step;
+        // The gust field moves downwind over the clock's step (GrassWind): integrated, so a change of speed never jumps
+        // it, and wrapped in double, so it never loses cells.
+        var step = GrassWind.Step(_lastWindSeconds, windSeconds);
         _lastWindSeconds = windSeconds;
         _lastGustOffset = _gustOffset;
-        _gustOffset = (_gustOffset + (wind.Speed * GustSpeed * step / GustCell)) % GustPeriod;
+        _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
     }
 
     // In the Views pass, per View once its foliage pyramid is built: clears its counts, then the tile pass, the
@@ -518,14 +487,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         var push = PushFor(frame, view, inputs);
         ref var table = ref _device.PInvoke;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &shadows, 0, null);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 4) + (Pulled ? 2 : 0) + (prepass ? 1 : 0)]);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
-        if (Pulled)
-        {
-            var pulled = (ulong)(((view * CountWords) + 18) * sizeof(uint));
-            table.vkCmdDrawIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)pulled, 2, 4 * sizeof(uint));
-            return;
-        }
 
         table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, default, VkIndexType.UInt16);
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
@@ -547,16 +510,36 @@ internal sealed unsafe class GrassDraw : IDisposable
         Near = (int)Math.Min(counts[1], NearCapacity);
         Far = (int)Math.Min(counts[2], FarCapacity);
         Overflowed = counts[3] != 0;
-
-        // N6b prototype only: the counts on the console every 300 Collects.
-        if (Environment.GetEnvironmentVariable("CAELITHAS_GRASS_LOG") == "1" && (++_logged % 300) == 0)
+        if (Probing && !frame.Probe.Handle.IsNull())
         {
-            LogCounts(counts[1], counts[2], counts[0], counts[3], counts[26], counts[27], counts[28]);
+            ReadProbe(frame, counts);
         }
     }
 
-    private void LogCounts(uint near, uint far, uint items, uint overflow, uint full, uint ring, uint past) =>
-        Console.WriteLine($"grass: near {near}, far {far}, items {items}, overflow {overflow}, nodes {_nodeCount}, bands {full} / {ring} / {past}, distances {Distances}");
+    // For the Gpu test's comparison with the CPU twin: while set, the first View's blades come back each Frame, each
+    // with its Node and root, in Probe. Not for a hot path: it reads megabytes back.
+    internal bool Probing { get; set; }
+
+    internal List<BladeProbe> Probe { get; } = [];
+
+    private void ReadProbe(in Frame frame, uint* counts)
+    {
+        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(frame.Probe.Memory, default, (Brutal.ByteSize)(nuint)frame.Probe.Bytes), "vmaInvalidateAllocation");
+        Probe.Clear();
+        var near = Math.Min(counts[1], NearCapacity);
+        var far = Math.Min(counts[2], FarCapacity);
+        var records = (byte*)frame.Probe.Mapped;
+        for (var i = 0; i < near + far; i++)
+        {
+            var index = i < near ? i : NearCapacity + (i - near);
+            var record = (float*)(records + ((long)index * BladeBytes));
+            var row = (int)(((uint*)record)[3] & 0xFFFF);
+            if (row < _probeNodes.Count)
+            {
+                Probe.Add(new BladeProbe(_probeNodes[row], new float3(record[0], record[1], record[2]), i < near));
+            }
+        }
+    }
 
     // At the end of the Views pass: the first View's counts to the host.
     [HotPath]
@@ -570,6 +553,29 @@ internal sealed unsafe class GrassDraw : IDisposable
 
         var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)) };
         _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Counts.Handle, frame.Readback.Handle, 1, &region);
+        if (Probing)
+        {
+            CopyProbe(commands, slot);
+        }
+    }
+
+    private void CopyProbe(VkCommandBuffer commands, int slot)
+    {
+        ref var frame = ref _frames[slot];
+        if (frame.Probe.Handle.IsNull())
+        {
+            frame.Probe = CreateBuffer((long)(NearCapacity + FarCapacity) * BladeBytes, host: true, default, random: true);
+        }
+
+        // The node table's order this Frame, which the blades' rows name.
+        _probeNodes.Clear();
+        foreach (var slice in _drawn)
+        {
+            _probeNodes.Add(slice.Node);
+        }
+
+        var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)((long)(NearCapacity + FarCapacity) * BladeBytes) };
+        _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Blades.Handle, frame.Probe.Handle, 1, &region);
     }
 
     public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
@@ -604,7 +610,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var axes = inputs.WindAxisX;
         var axisY = inputs.WindAxisY;
         var camera = inputs.CameraPlace;
-        var place = new double2(Wrap(camera.X / GustCell), Wrap(camera.Y / GustCell));
+        var place = new double2(Wrap(camera.X / GrassWind.Cell), Wrap(camera.Y / GrassWind.Cell));
         var last = _lastCameraPlaces[view] = _cameraPlaces[view] == default ? place : _cameraPlaces[view];
         _cameraPlaces[view] = place;
         var settings = (ViewRecord*)frame.Settings.Mapped + view;
@@ -614,10 +620,9 @@ internal sealed unsafe class GrassDraw : IDisposable
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Planes = inputs.Planes,
             Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
-            WindAxes = new float4(axes, (float)(1 / GustCell)),
+            WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
-            Debug = new float4(ShadeMode, 0, 0, 0),
         };
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
@@ -626,8 +631,8 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     private static double Wrap(double cells)
     {
-        var w = cells % GustPeriod;
-        return w < 0 ? w + GustPeriod : w;
+        var w = cells % GrassWind.Period;
+        return w < 0 ? w + GrassWind.Period : w;
     }
 
     private Push PushFor(Frame frame, int view, in GrassInputs inputs) => new()
@@ -689,11 +694,8 @@ internal sealed unsafe class GrassDraw : IDisposable
     {
         for (var preset = 0; preset < _modules.Length; preset++)
         {
-            for (var pulled = 0; pulled < 2; pulled++)
-            {
-                _pipelines[(preset * 4) + (pulled * 2)] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false, pulled == 1);
-                _pipelines[(preset * 4) + (pulled * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true, pulled == 1);
-            }
+            _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false);
+            _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true);
         }
     }
 
@@ -711,18 +713,14 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
     // testing depth EQUAL and writing colour alone.
-    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, bool pulled)
+    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            var values = stackalloc uint[2];
-            values[0] = (uint)preset;
-            values[1] = pulled ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[2];
-            entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 2, MapEntries = entries, DataSize = (Brutal.ByteSize64)(2 * sizeof(uint)), Data = values };
+            var presetValue = (uint)preset;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -830,6 +828,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         DestroyBuffer(frame.Blades);
         DestroyBuffer(frame.Counts);
         DestroyBuffer(frame.Readback);
+        DestroyBuffer(frame.Probe);
     }
 
     public void Dispose()
@@ -920,6 +919,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public Buffer Blades;
         public Buffer Counts;
         public Buffer Readback;
+        public Buffer Probe;
     }
 
     internal readonly struct Buffer(VkBuffer handle, VmaAllocation memory, byte* mapped, ulong address, long bytes)
@@ -958,7 +958,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 WindAxes;
         public float4 WindAxisY;
         public float4 WindCamera;
-        public float4 Debug;
     }
 
     // grass.slang's push constants.
@@ -981,6 +980,9 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint ItemCapacity;
     }
 }
+
+// One blade the probe read back: its Node, its root in the Node's frame, and whether it drew in the near list.
+internal readonly record struct BladeProbe(NodeId Node, float3 Root, bool Near);
 
 // What the Views pass hands the grass for one View: its constants and group transforms, its frustum, pyramid and size,
 // and the gust field's axes and the camera's place on them.

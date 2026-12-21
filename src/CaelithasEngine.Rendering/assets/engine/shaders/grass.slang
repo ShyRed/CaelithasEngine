@@ -17,9 +17,6 @@ extern struct ShadingModel : IShadingModel;
 
 [[vk::constant_id(0)]] const uint Preset = 0;
 
-// 1: the draws pull every vertex from one non-instanced draw per list (the prototype's comparison), 0: instanced.
-[[vk::constant_id(1)]] const uint Pull = 0;
-
 static const uint Quads = 64;             // SurfaceChunk.Quads: tiles along a Node's side
 static const uint Samples = 65;           // ground points along a side
 static const uint FieldSide = 257;        // GrassField.Side
@@ -81,7 +78,6 @@ struct GrassView
     float4 windAxes;     // xyz: the field's x axis in frame axes; w: cells per metre
     float4 windAxisY;    // xyz: its y axis in frame axes; w: the camera's place on the field's x this Frame, cells
     float4 windCamera;   // x: the camera's place on y this Frame; z, w: on x and y the last Frame, cells
-    float4 debug;        // N6b prototype: x the shading mode, 0 full, 1 no shadow taps, 2 no ambient lookup, 3 flat colour
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -92,8 +88,7 @@ struct GrassView
     GrassNode* nodes;
     Item* items;
     Blade* blades;       // near list from 0, far list from farFirst
-    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, the dispatch (4 to 6), the two indexed draws (8 to 17),
-                         // the two pulled draws (18 to 25), blades kept per distance band (26 to 28)
+    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6) and the two draws (8 to 17)
     GrassView* settings;
     uint nodeCount;
     uint nearCapacity;
@@ -383,8 +378,6 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     uint limit = near ? nearCapacity : farCapacity;
     if (kept)
     {
-        uint band = distance <= settings->distances.y ? 0u : distance <= settings->distances.z ? 1u : 2u;
-        InterlockedAdd(counts[26 + band], 1u);
         InterlockedAdd(counts[near ? 1 : 2], 1u, slot);
         if (slot < limit)
         {
@@ -431,34 +424,8 @@ void grassDraws()
     counts[15] = 39;
     counts[16] = 0;
     counts[17] = farFirst;
-
-    // VkDrawIndirectCommand, pulled: vertexCount, instanceCount, firstVertex, firstInstance.
-    counts[18] = counts[9] * 39;
-    counts[19] = 1;
-    counts[20] = 0;
-    counts[21] = 0;
-    counts[22] = counts[14] * 15;
-    counts[23] = 1;
-    counts[24] = 0;
-    counts[25] = farFirst;
 }
 
-// The index buffers' contents (GrassDraw.BladeIndices), for the pulled draws.
-static const uint NearIndices[39] = { 0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6, 6, 7, 9, 6, 9, 8, 8, 9, 11, 8, 11, 10,
-    10, 11, 13, 10, 13, 12, 12, 13, 14 };
-static const uint FarIndices[15] = { 0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 6 };
-
-// Which blade and which of its vertices a draw's vertex is: instanced, the instance and the indexed vertex; pulled,
-// from the vertex id, with the list's first blade as the draw's first instance.
-void bladeVertexOf(uint vertexId, uint instanceId, out uint blade, out uint vertex)
-{
-    bool near = instanceId < farFirst;
-    uint per = near ? 39u : 15u;
-    uint local = vertexId % per;
-    uint pulled = near ? NearIndices[local] : FarIndices[local];
-    blade = Pull != 0 ? instanceId + (vertexId / per) : instanceId;
-    vertex = Pull != 0 ? pulled : vertexId;
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The draws.
@@ -469,7 +436,6 @@ struct BladeOut
     float3 viewPosition : POSITION;
     float3 normal : NORMAL;
     float3 color : COLOR;
-    float3 sway : TEXCOORD0;
     float2 along : TEXCOORD1;     // x: 0 at the root to 1 at the tip; y: -1 to 1 across
     nointerpolation float sun : TEXCOORD2; // the blade's sun visibility from the blade pass
 };
@@ -508,7 +474,6 @@ struct Placed
     float4 position;
     float3 viewPosition;
     float3 normal;
-    float3 sway;
 };
 
 // One vertex of a blade, placed by this Frame's pose or the last's: the shape in the Node's axes, bent by the gust,
@@ -600,7 +565,6 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     p.position = jittered(view, clipWith(pose.projection, view->depth, viewPosition));
     p.viewPosition = viewPosition;
     p.normal = toViewOf(pose, turn(g, normal));
-    p.sway = float3(0.0);
     return p;
 }
 
@@ -610,12 +574,9 @@ Blade bladeAt(uint instance)
 }
 
 [shader("vertex")]
-BladeOut bladeVertex(uint vertexId : SV_VertexID, uint instanceId : SV_VulkanInstanceID)
+BladeOut bladeVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
 {
-    uint instance;
-    uint vertex;
-    bladeVertexOf(vertexId, instanceId, instance, vertex);
-    bool near = instanceId < farFirst;
+    bool near = instance < farFirst;
     Blade blade = bladeAt(instance);
     Placed p = placedBlade(blade, vertex, near, false);
     uint last = near ? 14u : 6u;
@@ -624,19 +585,15 @@ BladeOut bladeVertex(uint vertexId : SV_VertexID, uint instanceId : SV_VulkanIns
     o.viewPosition = p.viewPosition;
     o.normal = p.normal;
     o.color = float3(float(blade.color & 0xFFu), float((blade.color >> 8u) & 0xFFu), float((blade.color >> 16u) & 0xFFu)) * (1.0 / (255.0 * 4.0));
-    o.sway = p.sway;
     o.sun = unpackPair(blade.fade, FadeRange).y;
     o.along = float2(vertex == last ? 1.0 : alongOf(vertex, near), vertex == last ? 0.0 : ((vertex & 1u) == 0u ? -1.0 : 1.0));
     return o;
 }
 
 [shader("vertex")]
-BladePrepassOut bladePrepassVertex(uint vertexId : SV_VertexID, uint instanceId : SV_VulkanInstanceID)
+BladePrepassOut bladePrepassVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
 {
-    uint instance;
-    uint vertex;
-    bladeVertexOf(vertexId, instanceId, instance, vertex);
-    bool near = instanceId < farFirst;
+    bool near = instance < farFirst;
     Blade blade = bladeAt(instance);
     Placed now = placedBlade(blade, vertex, near, false);
     Placed before = placedBlade(blade, vertex, near, true);
@@ -680,29 +637,9 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     // colour passes, shifted towards yellow, within foliageColor's energy cap.
     s.transmission = foliageColor(base * float3(1.35, 1.3, 0.8));
     s.emitted = float3(0.0);
-    uint mode = uint(settings->debug.x);
-    if (mode == 3u)
-    {
-        return stored(base * view->light.rgb * 0.3);
-    }
-
     LightSample first;
     LightSample second;
-    float shadow = mode == 1u ? 1.0 : input.sun * contactAt(view, input.position);
-    lightsAt(view, shadow, input.viewPosition, first, second);
-    AmbientSample ambient;
-    if (mode == 2u)
-    {
-        ambient.irradiance = view->sky.rgb;
-        ambient.radiance = view->sky.rgb;
-        ambient.average = view->sky.rgb;
-        ambient.visibility = 1.0;
-        ambient.canopy = 1.0;
-    }
-    else
-    {
-        ambient = ambientAt(view, s, input.viewPosition, n);
-    }
-
+    lightsAt(view, input.sun * contactAt(view, input.position), input.viewPosition, first, second);
+    AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
     return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
 }
