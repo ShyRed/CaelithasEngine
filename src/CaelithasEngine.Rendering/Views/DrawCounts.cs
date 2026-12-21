@@ -41,6 +41,13 @@ public readonly record struct DrawCounts(
     /// triangles and counted indirect draw are in the View and pre-pass counts.</summary>
     public long GrassCards { get; init; }
 
+    /// <summary>The Ground Cover map's redraws since it was made for its centre's moving, which a measure's window
+    /// differences.</summary>
+    public long GroundCoverRecentres { get; init; }
+
+    /// <summary>The Ground Cover map's redraws since it was made for its Nodes' arriving, growing in or leaving.</summary>
+    public long GroundCoverNodeRedraws { get; init; }
+
     /// <summary>Whether the first View had more grass blades or work items than their lists hold, so some were dropped.</summary>
     public bool GrassOverflowed { get; init; }
 

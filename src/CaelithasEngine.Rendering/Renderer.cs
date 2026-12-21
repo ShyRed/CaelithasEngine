@@ -380,6 +380,8 @@ public sealed unsafe partial class Renderer : IDisposable
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
                 GrassBlades = grass is null ? 0 : grass.Near + grass.Far,
                 GrassCards = grass?.CardCount ?? 0,
+                GroundCoverRecentres = _content.GroundCover?.RedrawsForCentre ?? 0,
+                GroundCoverNodeRedraws = _content.GroundCover?.RedrawsForNodes ?? 0,
                 GrassOverflowed = grass?.Overflowed ?? false,
             };
         }

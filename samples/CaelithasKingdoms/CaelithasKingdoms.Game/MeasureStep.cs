@@ -71,6 +71,8 @@ internal sealed class MeasureStep : IScriptedStep
     private long _grassCards;
     private readonly double[] _shadowCommands = new double[Capacity];
     private readonly double[] _shadowRedrawn = new double[Capacity];
+    private readonly long[] _coverRecentres = new long[Capacity];
+    private readonly long[] _coverNodeRedraws = new long[Capacity];
     private readonly double[] _commands = new double[Capacity];
     private readonly double[] _instances = new double[Capacity];
     private readonly int[] _passIndex = new int[Passes.Length];
@@ -233,6 +235,8 @@ internal sealed class MeasureStep : IScriptedStep
             _terrainTriangles[f] = counts.TerrainTriangles;
             _shadowCommands[f] = counts.ShadowCommands;
             _shadowRedrawn[f] = counts.ShadowCascadesRedrawn;
+            _coverRecentres[f] = counts.GroundCoverRecentres;
+            _coverNodeRedraws[f] = counts.GroundCoverNodeRedraws;
             _commands[f] = counts.Commands;
             _instances[f] = counts.ViewInstances;
             _grassCards = Math.Max(_grassCards, counts.GrassCards);
@@ -484,6 +488,9 @@ internal sealed class MeasureStep : IScriptedStep
         Summary(json, "commands", _commands.AsSpan(from, span));
         Summary(json, "shadowCommands", _shadowCommands.AsSpan(from, span));
         Summary(json, "shadowCascadesRedrawn", _shadowRedrawn.AsSpan(from, span));
+        // The Ground Cover map's redraws in the window, by reason: its counts are running totals.
+        json.WriteNumber("groundCoverRecentres"u8, span == 0 ? 0 : _coverRecentres[from + span - 1] - _coverRecentres[from]);
+        json.WriteNumber("groundCoverNodeRedraws"u8, span == 0 ? 0 : _coverNodeRedraws[from + span - 1] - _coverNodeRedraws[from]);
         Summary(json, "visibleInstances", _instances.AsSpan(from, span));
         json.WriteEndObject();
     }

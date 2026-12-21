@@ -200,6 +200,12 @@ internal sealed unsafe class GroundCover : IDisposable
     // Whether Prepare asked the cull pass to draw it this Frame.
     public bool Pending => _redraw;
 
+    // The redraws since the map was made, for its centre's moving and for its Nodes' arriving, growing in or leaving;
+    // one for both counts in each.
+    public long RedrawsForCentre { get; private set; }
+
+    public long RedrawsForNodes { get; private set; }
+
     // How far the camera may stray from the anchor before the map's plane moves with it (DefaultAnchorReach); a test sets
     // it smaller to cross an anchor in a few metres.
     public double AnchorReach { get; set; } = DefaultAnchorReach;
@@ -380,6 +386,8 @@ internal sealed unsafe class GroundCover : IDisposable
             CopyProbe(commands);
         }
 
+        RedrawsForCentre += _centre != _drawnCentre ? 1 : 0;
+        RedrawsForNodes += !Drawn || _version != _drawnVersion ? 1 : 0;
         _drawnVersion = _version;
         _drawnCentre = _centre;
         Drawn = true;
