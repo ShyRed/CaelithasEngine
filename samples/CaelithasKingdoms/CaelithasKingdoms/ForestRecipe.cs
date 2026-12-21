@@ -126,6 +126,16 @@ public sealed record ForestRecipe
         .. Enumerable.Range(0, Individuals).Select(i => RockRecipe.From(RockShape.Slab, Seed.From((ulong)i))),
     ];
 
+    /// <summary>
+    /// The Grass Field's Recipe: N6a's temperate meadow, bare 0.3 m at trunks with a 0.5 m fade under crowns that stop
+    /// 0.65 of the daylight, less at shrubs, and bare at rocks.
+    /// </summary>
+    public GrassFieldRecipe GrassField => new()
+    {
+        Seed = Seed.Derive("grass-field"),
+        Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
+    };
+
     /// <summary>The ground's Clumps: meadow grass, then flowering grass.</summary>
     public ImmutableArray<GrassRecipe> Grass => [GrassSpecies.Meadow(Seed.From(0)), GrassSpecies.Flowers(Seed.From(0))];
 

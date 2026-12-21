@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering;
@@ -43,7 +44,10 @@ internal sealed class Forest : IDisposable
     private readonly double _treeScale;
     private readonly double _nodeSlack;
     private ForestStreamer? _streamer;
+    private readonly SurfaceGrass _fields;
+    private readonly SurfaceScatter _margin;
     private GpuScatterLayer? _grass;
+    private GrassLayer? _blades;
     private double3 _eye;
 
     // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
@@ -58,6 +62,8 @@ internal sealed class Forest : IDisposable
         _centre = centre;
         _quality = quality;
         _scatter = new ScatterGenerator().Generate(recipe.Scatter(ground.Radius, quality.Density), new GenContext(new GenScratch(0)));
+        _fields = new GrassFieldGenerator().Generate(recipe.GrassField, new GenContext(new GenScratch(0)));
+        _margin = _scatter.WithMargin(_fields.MarginFor(_scatter));
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
         _nodeSlack = NodeSide(ground, _scatter) * 0.75;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
@@ -97,7 +103,7 @@ internal sealed class Forest : IDisposable
                 return Readiness.Placed;
             }
 
-            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || _grass is null || _grass.Drawn < _grass.Nodes
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || (_grass is not null && _grass.Drawn < _grass.Nodes)
                 || !_assets.IsSettled)
             {
                 return Readiness.Visible;
@@ -133,8 +139,18 @@ internal sealed class Forest : IDisposable
                 return;
             }
 
-            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool);
+            // N6b's prototype: M3's Clumps only behind a switch, for the cost gate's comparison.
+            if (Environment.GetEnvironmentVariable("CAELITHAS_CLUMPS") == "1")
+            {
+                _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
+            }
+
+            if (Environment.GetEnvironmentVariable("CAELITHAS_GRASS") != "0")
+            {
+                _blades = _renderer.AddGrass(_centre);
+            }
+
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, _blades is null ? null : _fields, _margin);
             _streamer.Start(eye);
         }
 
@@ -149,6 +165,11 @@ internal sealed class Forest : IDisposable
         if (_grass is not null)
         {
             _renderer.RemoveScatter(_grass);
+        }
+
+        if (_blades is not null)
+        {
+            _renderer.RemoveGrass(_blades);
         }
 
         _renderer.RemoveCanopy(_canopy);
@@ -188,7 +209,8 @@ internal sealed class Forest : IDisposable
 
         if (drop.Grass)
         {
-            _grass!.Remove(drop.Node);
+            _grass?.Remove(drop.Node);
+            _blades?.Remove(drop.Node);
         }
     }
 
@@ -207,7 +229,11 @@ internal sealed class Forest : IDisposable
 
         if (item.Grass)
         {
-            _grass!.Place(item.Ground, item.Chunk);
+            _grass?.Place(item.Ground, item.Chunk);
+            if (item.Field is not null)
+            {
+                _blades?.Place(item.Ground, item.MarginChunk!, item.Field);
+            }
         }
     }
 
