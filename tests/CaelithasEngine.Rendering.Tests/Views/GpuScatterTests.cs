@@ -170,7 +170,8 @@ public sealed class GpuScatterTests : IDisposable
         var last = new ScatterChunk(scatter);
         scatter.PlaceMirror(ground, last);
         var fewest = int.MaxValue;
-        // The walk passes a step of the Ground Cover map's centre each Frame, so it redraws, which allocates nothing either.
+        // The walk redraws the Ground Cover map on most Frames, as it passes a step of its centre, which allocates nothing
+        // either.
         Allocations.AssertNone(
             () =>
             {
@@ -319,9 +320,10 @@ public sealed class GpuScatterTests : IDisposable
             return (sward, ground, cover.ProbedFrame);
         }
 
-        // Each walk passes a step of the map's centre (GroundCover.CentreStep texels), which redraws it.
-        var first = Draw(4.5);
-        var second = Draw(4.5);
+        // Each walk passes a step of the map's centre (GroundCover.CentreStep texels, 4 m), which redraws it: 6 m projects
+        // to at least 4.2 m on its east or north axis, whatever the heading.
+        var first = Draw(6);
+        var second = Draw(6);
         cover.Probing = false;
         Assert.True(Unpack(first.Ground[(GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2)]).Y > 0.9, "The map has no field under the camera.");
 
