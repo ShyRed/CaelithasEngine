@@ -129,13 +129,15 @@ public sealed record ForestRecipe
     /// <summary>
     /// The Grass Field's Recipe: N6a's temperate meadow, bare 0.3 m at trunks with a 0.5 m fade under crowns that stop
     /// 0.65 of the daylight, less at shrubs, and bare at rocks; its drifts of daisy, buttercup, campion and dandelion,
-    /// the flower heads' kinds (N6c).
+    /// the flower heads' kinds (N6c), and buttercups scattered between them at 5 %, as the Meadow references show.
     /// </summary>
     public GrassFieldRecipe GrassField => new()
     {
         Seed = Seed.Derive("grass-field"),
         Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
         FlowerKinds = [3, 3, 2, 2],
+        ScatteredFlowers = 0.05f,
+        ScatteredKind = 1,
     };
 
     /// <summary>The grass's flower heads and fallen leaves: the default heads, and the forest's broadleaf and birch leaves.</summary>

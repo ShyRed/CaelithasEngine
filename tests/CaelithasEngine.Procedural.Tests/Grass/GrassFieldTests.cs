@@ -27,7 +27,8 @@ public sealed class GrassFieldTests
 
     // Across Seeds: shade only ever lowers the density, and to under half within 0.6 of a tree's crown radius; open
     // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights
-    // sum to 1; litter lies thick deep under the trees' crowns, and none where no crown shades.
+    // sum to 1; litter lies thick deep under the trees' crowns, and none where no crown shades. A Recipe's scattered
+    // kind takes the flowers outside drifts and changes nothing else.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -44,6 +45,11 @@ public sealed class GrassFieldTests
         var unshaded = new GrassField();
         grass.Build(ground, placed, shaded);
         open.Build(ground, placed, unshaded);
+        var buttercups = new GrassField();
+        new GrassFieldGenerator().Generate(Field(seed) with { ScatteredKind = 1 }, Context).Build(ground, placed, buttercups);
+        var recipe = grass.Recipe;
+        var driftMiddle = (int)(255 * (recipe.ScatteredFlowers + (0.5f * (recipe.DriftFlowers - recipe.ScatteredFlowers)))) + 1;
+        var turned = 0;
 
         var layers = grass.Recipe.Layers;
         var instances = Instances(placed);
@@ -57,6 +63,10 @@ public sealed class GrassFieldTests
         {
             var a = shaded.Texels[t];
             var b = unshaded.Texels[t];
+            var c = buttercups.Texels[t];
+            Assert.True(c.DensityByte == a.DensityByte && c.FlowersByte == a.FlowersByte && c.Weights == a.Weights && c.LitterByte == a.LitterByte, $"The scattered kind changed texel {t} beyond its flower kind.");
+            Assert.True(a.FlowersByte < driftMiddle || c.FlowerKind == a.FlowerKind, $"Texel {t} in a drift's middle (flowers {a.FlowersByte}) changed its kind.");
+            turned += a.FlowersByte > 0 && a.FlowerKind != 1 && c.FlowerKind == 1 ? 1 : 0;
             Assert.True(a.DensityByte <= b.DensityByte, $"Shade raised texel {t}'s density from {b.DensityByte} to {a.DensityByte}.");
             Assert.Equal(255u, (a.Weights & 0xFF) + ((a.Weights >> 8) & 0xFF) + ((a.Weights >> 16) & 0xFF) + (a.Weights >> 24));
 
@@ -98,6 +108,7 @@ public sealed class GrassFieldTests
         Assert.True(under < 0.5 * underOpen, $"Under crowns the density is {under / underOpen:P0} of the open's; expected under 50 %.");
         Assert.True(litterUnder > 0.8 * underCount, $"Deep under crowns the litter averages {litterUnder / underCount:0.00}; expected over 0.8.");
         Assert.True(litterFree > 0, "Crowns shade every texel.");
+        Assert.True(turned > 100, $"Only {turned} scattered flowers took the scattered kind.");
     }
 
     // #158: the bare ground around a trunk is ragged, not a disc. Around a trunk with no other instance near, texels at
