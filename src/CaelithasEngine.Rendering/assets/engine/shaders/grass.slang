@@ -30,6 +30,9 @@ static const float HeightStep = 1.0 / 127.5;
 // leaf ranges and lighter for the dry kind, and base width in metres, two to three times the floras' blades
 // (docs/research/nature-grass-blades.md).
 static const float ClumpCell = 0.6;
+
+// The share of the contact shadow a blade receives (see bladeFragment).
+static const float BladeContact = 0.5;
 static const float3 KindColors[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
 static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
 
@@ -650,7 +653,10 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     s.emitted = float3(0.0);
     LightSample first;
     LightSample second;
-    lightsAt(view, input.sun * contactAt(view, input.position), input.viewPosition, first, second);
+    // Contact shadows capped for thin occluders: a blade receives BladeContact of the contact shadow its neighbours
+    // cast, so the sward keeps some depth without the sunlit view's 27% darkening (the maintainer, 2026-12-21).
+    float contact = lerp(1.0, contactAt(view, input.position), BladeContact);
+    lightsAt(view, input.sun * contact, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
     return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
 }
