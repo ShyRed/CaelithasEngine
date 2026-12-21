@@ -44,7 +44,8 @@ public sealed class TreeGeneratorTests
     [InlineData("birch", "caster", null)]
     [InlineData("broadleaf-low-poly", "level1", null)]
     [InlineData("broadleaf-interior", "skeleton", "d0f9c6e8629934c44b40299af79da6f4")]
-    [InlineData("conifer-edge", "skeleton", "e22ac743cb6046b0c532aaec22fc5adf")]
+    [InlineData("conifer-edge", "skeleton", "97a6f0d09aa364d56127ffd09c5f80a4")]
+    [InlineData("conifer-interior", "skeleton", "9af31ba3be92b10b374f1b9bd38edb13")]
     public void Species_FixedSeed_SkeletonIsPinnedAndEveryStageIsPure(string species, string stage, string? hash)
     {
         Action<TreeBundle, GoldenHash> write = (tree, golden) =>
@@ -75,7 +76,7 @@ public sealed class TreeGeneratorTests
         }
         else
         {
-            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 5, hash, write, Scratch);
+            GoldenTest.Check(new TreeGenerator(), Recipe(species, 7), version: 6, hash, write, Scratch);
         }
     }
 
@@ -155,22 +156,27 @@ public sealed class TreeGeneratorTests
     // ellipsoid are under the row's share as dense as in the outer half (space colonisation filled a broadleaf's at
     // about 0.5; a spruce's cone is not hollow, so it has no bound); an open-grown crown ratio is within the row's
     // range and an interior tree's within its stand range, its lowest leaves higher by at least the row's share of the
-    // height; and an edge tree's leaves lean towards the open side, +X, by over 4% of its height.
+    // height, and its crown at its widest at least the row's share of the height from the trunk; and an edge tree's
+    // leaves lean towards the open side, +X, by over 4% of its height. A stand-grown spruce's live crown is 0.62 to 0.75
+    // of its height, and its crown at least 0.08 of it wide in radius (N7c, docs/research/nature-forest-context.md),
+    // not the narrow tuft N7b grew (#177).
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("broadleaf", 0.35, 0.75, 1.0, 0.4, 0.55, 0.15)]
-    [InlineData("birch", 0.45, 0.7, 1.0, 0.45, 0.65, 0.08)]
-    [InlineData("conifer", double.PositiveInfinity, 0.85, 1.0, 0.4, 0.65, 0.3)]
-    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt(string species, double thinned, double openLeast, double openMost, double interiorLeast, double interiorMost, double raise)
+    [InlineData("broadleaf", 0.35, 0.75, 1.0, 0.4, 0.55, 0.15, 0.15)]
+    [InlineData("birch", 0.45, 0.7, 1.0, 0.45, 0.65, 0.08, 0.15)]
+    [InlineData("conifer", double.PositiveInfinity, 0.85, 1.0, 0.62, 0.75, 0.15, 0.08)]
+    public void SelfOrganised_FixedSeeds_CrownThinsInsideAndLightShapesIt(string species, double thinned, double openLeast, double openMost, double interiorLeast, double interiorMost, double raise, double interiorWidest)
     {
-        var (thinning, openBase, interiorBase, lean) = (0.0, 0.0, 0.0, 0.0);
+        var (thinning, openBase, interiorBase, lean, widest) = (0.0, 0.0, 0.0, 0.0, 0.0);
         const int seeds = 32;
         for (var seed = 0UL; seed < seeds; seed++)
         {
             var open = Leaves(Recipe(species, seed));
             thinning += InnerOverOuterDensity(open) / seeds;
             openBase += CrownBase(open) / seeds;
-            interiorBase += CrownBase(Leaves(Recipe(species + "-interior", seed))) / seeds;
+            var interior = Leaves(Recipe(species + "-interior", seed));
+            interiorBase += CrownBase(interior) / seeds;
+            widest += interior.Max(c => MathF.Sqrt((c.X * c.X) + (c.Z * c.Z))) / interior.Max(c => c.Y) / seeds;
             var edge = Leaves(Recipe(species + "-edge", seed));
             lean += edge.Average(c => c.X) / edge.Max(c => c.Y) / seeds;
         }
@@ -179,6 +185,7 @@ public sealed class TreeGeneratorTests
         Assert.InRange(1 - openBase, openLeast, openMost);
         Assert.InRange(1 - interiorBase, interiorLeast, interiorMost);
         Assert.True(interiorBase >= openBase + raise, $"{species}: the crown starts at {openBase:P0} of the height in the open and {interiorBase:P0} inside a stand.");
+        Assert.True(widest >= interiorWidest, $"{species}: a stand-grown crown reaches {widest:P1} of the height from the trunk.");
         Assert.True(lean > 0.04, $"{species}: an edge tree's leaves lean {lean:P1} of its height towards the open side.");
 
         static System.Numerics.Vector3[] Leaves(TreeRecipe recipe)
