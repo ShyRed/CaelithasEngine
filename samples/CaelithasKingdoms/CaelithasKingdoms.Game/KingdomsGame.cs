@@ -41,7 +41,7 @@ public static class KingdomsGame
         return app;
     }
 
-    /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them; a measuring run's segments are not saved.</summary>
+    /// <summary>Runs the game until it stops, then saves the settings, so closing the window inside Settings keeps them. A Scripted Run saves nothing here (#271): its steps, a measuring run's segments included, are not the player, and the settings file stays as the player left it. The Settings screen saves when the player returns from it, a Scripted Run's visit included.</summary>
     /// <returns>The exit code for <c>Main</c>.</returns>
     public static int Run(EngineApp app)
     {
@@ -54,7 +54,12 @@ public static class KingdomsGame
             measured.Restore();
         }
 
-        app.Context.Settings.Save();
+        // A Scripted Run's steps change settings the player never chose; they must not reach the player's file (#271).
+        if (!app.Context.ScriptedRun.IsActive)
+        {
+            app.Context.Settings.Save();
+        }
+
         return code;
     }
 }

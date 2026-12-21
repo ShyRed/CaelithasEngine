@@ -266,7 +266,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             }
         }
 
-        // The player's settings, not the last segment's, are what the run saved.
+        // The run itself saves nothing (#271). Saving now, as the player's Settings screen would, writes what it left in
+        // memory: the player's settings, not the last segment's.
+        app.Context.Settings.Save();
         using var saved = JsonDocument.Parse(store.Text!);
         var graphics = saved.RootElement.GetProperty("KingdomsGraphics"u8).Deserialize(KingdomsGraphicsJson.Default.KingdomsGraphics);
         Assert.Equal(new KingdomsGraphics { Quality = GraphicsQuality.Lavapipe }, graphics);

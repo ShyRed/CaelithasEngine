@@ -26,6 +26,8 @@ Screenshots come from the renderer's own frames: the encoded swapchain image aft
 
 **SDR by default** (#251). A Scripted Run renders SDR whatever the settings say, unless code sets `Renderer.Hdr` itself: a PQ still is a different image, which the tone mapper fits to the display's headroom, and can't be turned back into the SDR one. `--hdr sdr|hdr|auto` pins the mode for the whole run; `hdr` captures 16-bit PQ for the [HDR checklist](hdr-checklist.md) and fails on a display without HDR, and `auto` takes whatever the display gives. The pin never changes `RenderingSettings`, so the settings file keeps the player's own mode. An HDR file must be named `…-hdr.png` and an SDR one must not: a name that says otherwise fails `Build()` when `--hdr` fixes the mode, else the step at capture. Each capture logs its depth, transfer and primaries (`RenderingFeature`).
 
+**A Scripted Run never saves the player's settings file** (#271). A run's steps and `--measure` segments change settings in memory that the player never chose, and one saved run once dropped a player's `Hdr`. The sample's `KingdomsGame.Run` skips its final `Settings.Save()` whenever the run has steps or a `--timeout`; the Settings screen still saves when the player returns from it, so a run that walks it and checks the file (`MainMenuRunTests`) needs no opt-in. Tests give the run an in-memory settings store, never the player's file.
+
 ## Timing and goldens
 
 - GPU pass timing is `GpuTimings` JSON, written once a Frame was measured. Canned settings skip first-run dialogs. The sample's `--measure` walks measure several settings in one launch ([sample-measuring.md](sample-measuring.md)).
