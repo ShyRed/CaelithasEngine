@@ -73,6 +73,28 @@ public sealed class MainMenuRunTests
             $"{renderer.Gpu.Info.Name}: the main menu Scripted Run by {device} took {took.TotalSeconds:F1} s, {app.Context.Client.FramesRun} Frames.");
     }
 
+    // #271: a Scripted Run is not the player: what it does to the settings in memory never reaches their file. Only the
+    // Settings screen's own save (above) does, and a run that never opens it leaves the file as it was.
+    [Fact]
+    public void A_Scripted_Run_that_changes_RenderingSettings_leaves_the_settings_file_as_it_was()
+    {
+        using var folder = new TemporaryFolder();
+        const string Before = "{\n  \"RenderingSettings\": { \"Hdr\": \"Sdr\" }\n}";
+        var store = new InMemorySettingsStore { Text = Before };
+        using var app = KingdomsGame.Build(["--wait", "3", "--quit", "--timeout", "60"], builder =>
+        {
+            builder.SettingsStore = store;
+            builder.UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") });
+        });
+        var renderer = app.Context.Rendering;
+        renderer.Settings = renderer.Settings with { Bloom = !renderer.Settings.Bloom };
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Assert.Equal(Before, store.Text);
+    }
+
     private static void AssertCorner(string path, Skin skin)
     {
         var png = PngImage.Read(path);
