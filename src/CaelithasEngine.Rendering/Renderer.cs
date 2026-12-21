@@ -1349,7 +1349,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _content.Grass ??= new GrassDraw(
-            Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout);
+            Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout, _views.Materials);
         return _content.Grass.AddLayer(centre);
     }
 

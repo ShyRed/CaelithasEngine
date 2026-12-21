@@ -99,7 +99,8 @@ internal sealed unsafe partial class ViewPass
         var drawn = grass is { HasNodes: true } ? grass.Drawn : null;
         // The blades' far distance, where the ground takes over from them; 0 while none draw.
         var far = grass is { HasNodes: true } ? grass.Distances.Far : 0;
-        var none = new float4(1, 0, far, 0);
+        var leafFar = grass is { HasNodes: true } ? grass.Cards.LeafFar : 0;
+        var none = new float4(1, 0, far, leafFar);
         if (cover is null || drawn is null || views.Count == 0)
         {
             for (var v = 0; v < views.Count; v++)
@@ -137,7 +138,7 @@ internal sealed unsafe partial class ViewPass
             lighting.GroundCover2 = fade < 1 ? Row(camera, toCamera.ApplyDirection(previous.East), before, 1 / GroundCover.Texel, GroundCover.Side * 0.5) : default;
             lighting.GroundCover3 = fade < 1 ? Row(camera, toCamera.ApplyDirection(previous.North), before, 1 / GroundCover.Texel, GroundCover.Side * 0.5) : default;
             lighting.GroundCoverInfo = new float4(1, GroundCover.Side, GroundCover.EdgeTexels, current.Layer);
-            lighting.GroundCoverFade = new float4(fade, previous.Layer, far, 0);
+            lighting.GroundCoverFade = new float4(fade, previous.Layer, far, leafFar);
         }
     }
 

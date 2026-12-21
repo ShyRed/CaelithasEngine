@@ -18,7 +18,7 @@ namespace CaelithasKingdoms.Game;
 // The forest's meshes and materials, each arriving on its own (ADR 0031, docs/design/progressive-content.md): every
 // Generator of the ForestRecipe runs on the host's Generation pool, read from the Asset Cache when an earlier run stored
 // it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
-// Ground band beside the Surface Chunks and the nearest Nodes, the Clumps' foremost, each by its nearest instance's
+// Ground band beside the Surface Chunks and the nearest Nodes, each by its nearest instance's
 // distance over the near forest's reach. The fine maps run in the Placement band beside the other Nodes' builds, at most
 // FineRuns at once, nearest first, so neither waits for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
 // in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
@@ -30,10 +30,13 @@ internal sealed class ForestAssets : IDisposable
 
     // Priorities in the Ground band are a distance over the near forest's reach (the grass's), negated, as the near
     // Nodes and the terrain's Surface Chunks take theirs over their own reach (ForestStreamer), so the band orders them on
-    // one scale. The Clumps, which the Nodes wait for, run as if 5% of that reach away; a variant before any Node is
-    // placed as if 10%; one placed by its nearest instance; one no placed Node holds behind every Surface Chunk, out of
+    // one scale. A variant before any Node is placed runs as if 10% of that reach away; one placed by its nearest instance; one no placed Node holds behind every Surface Chunk, out of
     // view ones included (their priorities reach about -3).
-    private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -4f;
+    private const float NearPriority = -0.1f, FarPriority = -4f;
+
+    // The grass's head atlas: in the Placement band behind the tree meshes, which Placed and Visible wait for, and ahead
+    // of the far materials (critique of N6c-2, item 5); the cards draw flat colours until its coarse rung arrives.
+    private const float CardPriority = -1f;
 
     // Texels along a side of the grass's flower head atlas: 4 × 4 cells of 128.
     private const int CardAtlasSize = 512;
@@ -111,8 +114,8 @@ internal sealed class ForestAssets : IDisposable
         _shrubRequests = _scheduler.Add(new BushGenerator(), new Sink<BushRecipe, TreeBundle>((key, shrub) => _meshKeys[key].Output = shrub));
         _rockRequests = _scheduler.Add(new RockGenerator(), new Sink<RockRecipe, MeshBundle>((key, rock) => _meshKeys[key].Output = rock));
 
-        // The grass's flower heads and fallen leaves first, with the Clumps' near priority, then the CPU layers'
-        // variants layer by layer: trees, shrubs, rocks.
+        // The grass's flower heads and fallen leaves (CardPriority), then the CPU layers' variants layer by layer: trees,
+        // shrubs, rocks.
         _cards = Material(FlowerHeadMaterials.Atlas(recipe.FlowerHeads, CardAtlasSize), Role.Blade);
 
         var variants = new List<Variant>();
@@ -303,7 +306,7 @@ internal sealed class ForestAssets : IDisposable
         _layers.Wanted(eye, _wanted);
         foreach (var maps in _maps)
         {
-            maps.Priority = maps.Clump ? ClumpPriority : FarPriority;
+            maps.Priority = maps.Cards ? CardPriority : FarPriority;
         }
 
         Array.Fill(_speciesFirst, -1);
@@ -519,8 +522,8 @@ internal sealed class ForestAssets : IDisposable
         {
             // A Recipe of 64² or less is its own coarse rung, which counts as fine once it arrives.
             var fine = recipe.Size > CoarseSize ? recipe : (MaterialRecipe?)null;
-            maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Clump = role == Role.Blade };
-            maps.Priority = maps.Clump ? ClumpPriority : NearPriority;
+            maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Cards = role == Role.Blade };
+            maps.Priority = maps.Cards ? CardPriority : NearPriority;
             _maps.Add(maps);
             _mapKeys[key] = (maps, true);
             if (fine is not null)
@@ -584,7 +587,8 @@ internal sealed class ForestAssets : IDisposable
 
         public MaterialRecipe? Fine { get; } = fine;
 
-        public bool Clump { get; init; }
+        // Whether these are the grass's head atlas's maps.
+        public bool Cards { get; init; }
 
         public float Priority;
 

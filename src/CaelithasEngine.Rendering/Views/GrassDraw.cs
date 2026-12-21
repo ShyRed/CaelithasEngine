@@ -8,6 +8,7 @@ using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Swapchains;
@@ -43,6 +44,12 @@ public sealed class GrassLayer
 
     /// <summary>The Nodes whose fields are on the GPU.</summary>
     public int Drawn { get; internal set; }
+
+    /// <summary>
+    /// The flower head and fallen leaf atlas the grass's cards sample, as a <see cref="FlowerHeadMaterials.Atlas"/>
+    /// material made with <see cref="Renderer.CreateMaterial"/>; null draws them in flat colours, as before it arrives.
+    /// </summary>
+    public Material? Cards { get; set; }
 
     internal bool Removed;
 
@@ -131,11 +138,15 @@ internal sealed unsafe class GrassDraw : IDisposable
     public const int FarCapacity = 160_000;
     public const int ItemCapacity = 1 << 17;
 
-    // Cards per View: flower heads to 40 m and fallen leaves to 20 m on High (CardDistances), after the blades' lists.
-    public const int CardCapacity = 40_000;
+    // Cards per View, after the blades' lists: flower heads to 40 m and fallen leaves to 20 m on High (CardDistances).
+    public const int FlowerCapacity = 24_000;
+    public const int LeafCapacity = 16_000;
 
-    // Each View's run of blade records: the near list, the far list, then the cards.
-    private const int BladesPerView = NearCapacity + FarCapacity + CardCapacity;
+    // Each View's run of blade records: the near list, the far list, then the flowers and the leaves.
+    private const int BladesPerView = NearCapacity + FarCapacity + FlowerCapacity + LeafCapacity;
+
+    // The atlas row grass.slang reads as none.
+    private const uint AtlasNone = uint.MaxValue;
 
     public const int FieldBytes = GrassField.Side * GrassField.Side * 8;
 
@@ -156,14 +167,19 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly ViewContent _content;
     private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
+
+    // The cards' draws: set 0 the material table's textures, whose head atlas they sample; set 1 the receivers'.
+    private readonly VkPipelineLayout _cardLayout;
+    private readonly MaterialTable _materials;
+    private uint _atlasRow = AtlasNone;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
     private readonly VkPipeline _tiles;
     private readonly VkPipeline _dispatch;
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
     // Per preset, preset * 2 + prepass.
-    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the cards'.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the flowers', then the leaves'.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 6];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
@@ -191,7 +207,8 @@ internal sealed unsafe class GrassDraw : IDisposable
     private bool _disposed;
 
     public GrassDraw(
-        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, VkDescriptorSetLayout cullSetLayout)
+        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, VkDescriptorSetLayout cullSetLayout,
+        MaterialTable materials)
     {
         foreach (var shader in shaders)
         {
@@ -210,6 +227,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         _content = content;
+        _materials = materials;
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
         ref var vk = ref _device.PInvoke;
@@ -237,6 +255,10 @@ internal sealed unsafe class GrassDraw : IDisposable
             VkPipelineLayout layout;
             GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
             _layout = layout;
+            setLayouts[0] = materials.SetLayout;
+            VkPipelineLayout cardLayout;
+            GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &cardLayout), "vkCreatePipelineLayout");
+            _cardLayout = cardLayout;
             _tiles = CreateCompute(cache, "grassTiles\0"u8);
             _dispatch = CreateCompute(cache, "grassDispatch\0"u8);
             _blades = CreateCompute(cache, "grassBlades\0"u8);
@@ -299,8 +321,29 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     public bool Overflowed { get; private set; }
 
-    // Cards this Frame, flowers and fallen leaves together, as Near and Far count blades.
-    public int CardCount { get; private set; }
+    // Cards this Frame, as Near and Far count blades: flower heads and fallen leaves.
+    public int Flowers { get; private set; }
+
+    public int Leaves { get; private set; }
+
+    public int CardCount => Flowers + Leaves;
+
+    // The head atlas the first layer that has one gives, which the cards sample; null for flat colours.
+    public Material? CardMaterial
+    {
+        get
+        {
+            foreach (var layer in _layers)
+            {
+                if (layer.Cards is { } cards)
+                {
+                    return cards;
+                }
+            }
+
+            return null;
+        }
+    }
 
     // Whether any Node draws: the Views pass then runs its foliage phase for the blades.
     public bool HasNodes => Enabled && _drawn.Count > 0;
@@ -445,8 +488,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     // In the Views pass's Prepare, once the groups' rows are known: the node table, and the gust field's offset from
     // the wind clock. meshCount is the GroupView table's first group row.
     [HotPath]
-    public void Prepare(int meshCount, Wind wind, double windSeconds)
+    public void Prepare(int meshCount, Wind wind, double windSeconds, int atlasRow)
     {
+        _atlasRow = atlasRow < 0 ? AtlasNone : (uint)atlasRow;
         if (_nodeRecords.Length < _drawn.Count)
         {
             Array.Resize(ref _nodeRecords, _drawn.Count * 2);
@@ -543,10 +587,18 @@ internal sealed unsafe class GrassDraw : IDisposable
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
         table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
 
-        // The cards, their own pipeline and one counted draw.
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(ShadingPreset.All.Length * 2) + (preset.Index * 2) + (prepass ? 1 : 0)]);
-        var cards = (ulong)(((view * CountWords) + 19) * sizeof(uint));
-        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)cards, 1, 5 * sizeof(uint));
+        // The cards in their own layout, the material table's textures at set 0: the flowers' draw, then the leaves'.
+        var cardSets = stackalloc VkDescriptorSet[2];
+        cardSets[0] = _materials.Set(slot);
+        cardSets[1] = shadows;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _cardLayout, 0, 2, cardSets, 0, null);
+        table.vkCmdPushConstants.Invoke(commands, _cardLayout, AllStages, 0, sizeof(Push), &push);
+        var presets = ShadingPreset.All.Length * 2;
+        var pass = (preset.Index * 2) + (prepass ? 1 : 0);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[presets + pass]);
+        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 19) * sizeof(uint)), 1, 5 * sizeof(uint));
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(2 * presets) + pass]);
+        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 25) * sizeof(uint)), 1, 5 * sizeof(uint));
     }
 
     // After the Frame that last used a slot finished: what its counts say, for the walk's tests and the overlay.
@@ -556,7 +608,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var frame = _frames[slot];
         if (frame.Readback.Handle.IsNull() || !_copied[slot])
         {
-            (Near, Far, Overflowed, CardCount) = (0, 0, false, 0);
+            (Near, Far, Overflowed, Flowers, Leaves) = (0, 0, false, 0, 0);
             return;
         }
 
@@ -565,7 +617,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         Near = (int)Math.Min(counts[1], NearCapacity);
         Far = (int)Math.Min(counts[2], FarCapacity);
         Overflowed = counts[3] != 0;
-        CardCount = (int)Math.Min(counts[18], CardCapacity);
+        Flowers = (int)Math.Min(counts[18], FlowerCapacity);
+        Leaves = (int)Math.Min(counts[24], LeafCapacity);
         if (Probing && !frame.Probe.Handle.IsNull())
         {
             ReadProbe(frame, counts);
@@ -682,6 +735,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
+            Atlas = new uint4(_atlasRow, 0, 0, 0),
             Planes = inputs.Planes,
             Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
@@ -715,8 +769,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         Area = inputs.Area,
         Levels = inputs.Levels,
         ItemCapacity = ItemCapacity,
-        CardCapacity = CardCapacity,
-        CardFirst = NearCapacity + FarCapacity,
+        FlowerCapacity = FlowerCapacity,
+        FlowerFirst = NearCapacity + FarCapacity,
+        LeafCapacity = LeafCapacity,
+        LeafFirst = NearCapacity + FarCapacity + FlowerCapacity,
     };
 
     private Frame Grow(int slot, int views)
@@ -760,11 +816,14 @@ internal sealed unsafe class GrassDraw : IDisposable
     {
         for (var preset = 0; preset < _modules.Length; preset++)
         {
-            _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false);
-            _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true);
-            var cards = (ShadingPreset.All.Length * 2) + (preset * 2);
-            _pipelines[cards] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false);
-            _pipelines[cards + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true);
+            _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false, _layout);
+            _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true, _layout);
+            var flowers = (ShadingPreset.All.Length * 2) + (preset * 2);
+            _pipelines[flowers] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _cardLayout);
+            _pipelines[flowers + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _cardLayout);
+            var leaves = flowers + (ShadingPreset.All.Length * 2);
+            _pipelines[leaves] = CreateDraw(cache, _modules[preset], preset, "leafVertex\0"u8, "leafFragment\0"u8, prepass: false, _cardLayout);
+            _pipelines[leaves + 1] = CreateDraw(cache, _modules[preset], preset, "leafPrepassVertex\0"u8, "leafPrepass\0"u8, prepass: true, _cardLayout);
         }
     }
 
@@ -782,7 +841,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
     // testing depth EQUAL and writing colour alone.
-    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass)
+    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -853,7 +912,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 DepthStencilState = &depthState,
                 ColorBlendState = &blend,
                 DynamicState = &dynamic,
-                Layout = _layout,
+                Layout = layout,
             };
             VkPipeline pipeline;
             GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
@@ -936,6 +995,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         if (!_layout.IsNull())
         {
             table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
+        }
+
+        if (!_cardLayout.IsNull())
+        {
+            table.vkDestroyPipelineLayout.Invoke(handle, _cardLayout, null);
         }
 
         if (!_shadowSetLayout.IsNull())
@@ -1029,6 +1093,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 WindAxisY;
         public float4 WindCamera;
         public float4 Cards;
+        public uint4 Atlas;
     }
 
     // grass.slang's push constants.
@@ -1049,8 +1114,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int2 Area;
         public uint Levels;
         public uint ItemCapacity;
-        public uint CardCapacity;
-        public uint CardFirst;
+        public uint FlowerCapacity;
+        public uint FlowerFirst;
+        public uint LeafCapacity;
+        public uint LeafFirst;
     }
 }
 

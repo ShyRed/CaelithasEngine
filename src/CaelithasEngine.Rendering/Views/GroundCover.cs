@@ -519,6 +519,9 @@ internal sealed unsafe class GroundCover : IDisposable
                 }
 
                 colour /= 255;
+                var flowers = Math.Clamp(texel.FlowersByte * (FlowerCover / 255), 0, 1);
+                var flowerColour = FlowerColors[Math.Min((int)texel.FlowerKind, 3)];
+                colour = colour + ((flowerColour - colour) * flowers);
                 var litter = texel.LitterByte * (255 - density) / 255;
                 sums[t] += (uint)((colour.X * arrival * ColourScale) + 0.5f);
                 sums[Plane + t] += (uint)((colour.Y * arrival * ColourScale) + 0.5f);
@@ -569,6 +572,10 @@ internal sealed unsafe class GroundCover : IDisposable
             new float4((float)Math.Sqrt(Math.Clamp(colour.X, 0, 1)), (float)Math.Sqrt(Math.Clamp(colour.Y, 0, 1)), (float)Math.Sqrt(Math.Clamp(colour.Z, 0, 1)), (float)Math.Clamp(cover, 0, 1)),
             new float4((float)Math.Clamp(litter, 0, 1), (float)known, (float)Math.Clamp(height, 0, 1), 0));
     }
+
+    // ground-cover.slang's flower colours (grass.slang's CardColors) and their cover at a full flowers byte.
+    private static readonly float3[] FlowerColors = [new(0.76f, 0.74f, 0.62f), new(0.66f, 0.46f, 0.03f), new(0.48f, 0.07f, 0.20f), new(0.70f, 0.45f, 0.03f)];
+    private const float FlowerCover = 250 * MathF.PI * 0.015f * 0.015f;
 
     // grass.slang's KindColors, which ground-cover.slang repeats.
     private static readonly float3[] KindColors = [new(0.105f, 0.185f, 0.033f), new(0.076f, 0.170f, 0.045f), new(0.190f, 0.180f, 0.065f), new(0.064f, 0.132f, 0.033f)];

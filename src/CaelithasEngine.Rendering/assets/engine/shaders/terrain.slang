@@ -457,6 +457,9 @@ static const float3 SwardBase = float3(0.30, 0.33, 0.27);
 static const float3 SwardTip = float3(1.10, 1.15, 0.75);
 static const float SwardTintPower = 0.7;
 static const float3 LitterColour = float3(0.19, 0.12, 0.055);
+
+// The share of the litter's cover the grass's fallen leaves draw near (High's 40 leaves per m² of about 35 cm²).
+static const float DebrisCover = 0.14;
 static const float SwardDetailLow = 0.3;
 static const float SwardDetailHigh = 2.5;
 
@@ -742,7 +745,11 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
         float3 kinds = lerp(input.sward.rgb, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
         float cover = lerp(1.0, field.cover, known);
-        float litter = field.litter * known;
+        // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
+        // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
+        float leafFar = view->groundCoverFade.w;
+        float drawnLeaves = leafFar > 0.0 ? DebrisCover * (1.0 - smoothstep(0.85 * leafFar, leafFar, length(input.viewPosition))) : 0.0;
+        float litter = field.litter * known * (1.0 - drawnLeaves);
         float distance = length(input.viewPosition);
         float upward = saturate(dot(normalize(input.normal), -input.viewPosition / max(distance, 1e-3)));
         float gap = exp(-0.5 * SwardLeafArea * cover / max(upward, 0.05));

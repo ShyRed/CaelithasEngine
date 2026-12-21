@@ -140,6 +140,8 @@ internal sealed class Forest : IDisposable
             _streamer.Start(eye);
         }
 
+        // The cards' head atlas once its coarse rung exists, then its fine maps as they swap in.
+        _blades!.Cards = _assets.Cards;
         _streamer.Look(eye);
         _streamer.Take(NodesPerFrame, _drop, _place);
     }
