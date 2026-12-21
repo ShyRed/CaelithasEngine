@@ -34,7 +34,7 @@ static const float ClumpCell = 0.6;
 // Root darkening: the light at a blade's root in a full sward, about exp(-0.5 LAI) with scattered light added
 // (docs/research/nature-meadow-ground.md); past the knee it eases back to N6b's flat 0.8 by the far distance, so far
 // roots do not read as dark spots (Ghost of Tsushima's lesson).
-static const float RootFull = 0.3;
+static const float RootFull = 0.55;
 static const float RootFar = 0.8;
 
 // The light at the root of a blade standing in a sward of this density (0 to 1) at this distance from the eye, with
