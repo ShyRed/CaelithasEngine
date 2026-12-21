@@ -504,13 +504,15 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         if (cardSlot < (stemmed ? stemmedCapacity : quadCapacity))
         {
             Blade seed;
-            seed.root = float3(asfloat(item.tile), asfloat(ch), headroom);
+            // The tile and the hash in uint fields: as float bits a small tile is a denormal and a hash may be a NaN,
+            // which a driver need not keep.
+            seed.root = float3(headroom, stem, 0.0);
             seed.node = item.node | (cardKind << 16u);
-            seed.size = asuint(stem);
+            seed.size = 0;
             seed.fade = 0;
             seed.gust = 0;
-            seed.shape = 0;
-            seed.color = 0;
+            seed.shape = ch;
+            seed.color = item.tile;
             seed.rootShade = 0.0;
             seed.pad1 = 0;
             seed.pad2 = 0;
@@ -538,10 +540,10 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         Blade seed = blades[at0];
         uint node = seed.node & 0xFFFFu;
         uint cardKind = seed.node >> 16u;
-        uint tile = asuint(seed.root.x);
-        uint ch = asuint(seed.root.y);
-        float headroom = seed.root.z;
-        float stem = asfloat(seed.size);
+        uint tile = seed.color;
+        uint ch = seed.shape;
+        float headroom = seed.root.x;
+        float stem = seed.root.y;
         GrassNode n = nodes[node];
         GroupView g = groups[n.group & IndexMask];
         GroupView before = view->previousGroups[n.group & IndexMask];
@@ -569,7 +571,8 @@ void grassCards(uint3 id : SV_DispatchThreadID)
     }
 }
 
-// The two counted indirect draws, their counts clamped to the lists' capacities.
+// The four counted indirect draws (near and far blades, stemmed heads, quad cards), their counts clamped to the lists'
+// capacities.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void grassDraws()
@@ -1045,29 +1048,4 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
     lightsAt(view, input.sun * contact, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
     return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
-}
-
-// The fallen leaves' own pipeline pair (critique 7): the same placement and shading, drawn from the leaf list.
-[shader("vertex")]
-CardOut quadVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
-{
-    return cardVertex(vertex, instance);
-}
-
-[shader("vertex")]
-CardPrepassOut quadPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
-{
-    return cardPrepassVertex(vertex, instance);
-}
-
-[shader("fragment")]
-PrepassOut quadPrepass(CardPrepassOut input, bool front : SV_IsFrontFace)
-{
-    return cardPrepass(input, front);
-}
-
-[shader("fragment")]
-float4 quadFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
-{
-    return cardFragment(input, front);
 }

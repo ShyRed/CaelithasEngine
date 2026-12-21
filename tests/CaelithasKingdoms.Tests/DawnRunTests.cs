@@ -182,7 +182,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
                 // The grass blades on the forest floor, thinned under the crowns but there, its fallen leaves and flower
                 // heads, and none dropped.
                 Assert.InRange(counts.GrassBlades, 1, 208_000);
-                Assert.InRange(counts.GrassCards, 1, 40_000);
+                Assert.InRange(counts.GrassCards, 1, 112_000); // GrassDraw's StemmedCapacity and QuadCapacity
                 Assert.False(counts.GrassOverflowed, "The grass blades or cards overflowed their lists.");
             }
         }

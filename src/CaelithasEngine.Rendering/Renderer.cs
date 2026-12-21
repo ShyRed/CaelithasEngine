@@ -367,9 +367,10 @@ public sealed unsafe partial class Renderer : IDisposable
             // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
             // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
             var grass = _content.Grass;
-            var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L) + (grass.CardCount * 4L);
+            // Cards: a stemmed head's stem and head, 4 triangles; a quad card's 2; their two commands in one draw.
+            var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L) + (grass.StemmedCards * 4L) + (grass.QuadCards * 2L);
             var bladeCommands = grass is { Near: > 0 } or { Far: > 0 } ? 2 : 0;
-            bladeCommands += grass is { CardCount: > 0 } ? 1 : 0;
+            bladeCommands += grass is { CardCount: > 0 } ? 2 : 0;
             var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + bladeTriangles;
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(

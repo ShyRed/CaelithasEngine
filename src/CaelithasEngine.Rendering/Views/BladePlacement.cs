@@ -37,8 +37,9 @@ internal readonly record struct BladeDistances(float Rho0, float Full, float Kne
 /// The grass's cards by Quality: flower heads and fallen leaves grown from the same candidates as the blades, in bands
 /// of the blades' roll below theirs, so their share is the blades' at every distance and never more (grass.slang).
 /// </summary>
-/// <param name="FlowerRho">Flower heads per m² at a full flowers byte: a drift's heart (0.4) holds 0.4 of it, 100 on
-/// High, as the Reference Set's drifts show (docs/research/nature-meadow-ground.md).</param>
+/// <param name="FlowerRho">Flower heads per m² at a full flowers byte: a drift's heart (0.4) holds 0.4 of it, 300 on
+/// High, three times the Reference Set's estimate (the maintainer: "Do the third batch with yellower drifts and more
+/// heads").</param>
 /// <param name="LeafRho">Fallen leaves per m² at full litter on bare ground, fewer under grass by its density.</param>
 /// <param name="FlowerFar">Metres past which no head stands: the drifts' colour carries them on (the maintainer:
 /// "Heads to 40 m, then drift colour").</param>

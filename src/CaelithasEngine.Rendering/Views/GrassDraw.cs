@@ -126,7 +126,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
             "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
-            "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass", "quadVertex", "quadFragment", "quadPrepassVertex", "quadPrepass")
+            "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -179,9 +179,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
     private readonly VkPipeline _cards;
-    // Per preset, preset * 2 + prepass.
-    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the stemmed heads', then the quad cards'.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 6];
+    // Per Shading Preset (preset * 2 + prepass): the blades' shading and pre-pass pipelines, then the cards', which
+    // draw both card lists.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
@@ -247,7 +247,6 @@ internal sealed unsafe class GrassDraw : IDisposable
                 }
             }
 
-            // Set 0: the View's Hi-Z pyramid, as the cull binds it; set 1: the receivers' shadow maps and lighting.
             _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
             // Set 0: the material table's textures, which the cards' head atlas is sampled from (materials.slang's set);
             // set 1: the receivers' shadow maps and lighting; set 2: the View's Hi-Z pyramid, as the cull binds it.
@@ -595,13 +594,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
         table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
 
-        // The cards: the stemmed heads' draw, then the quads', each with its own pipeline.
-        var presets = ShadingPreset.All.Length * 2;
-        var pass = (preset.Index * 2) + (prepass ? 1 : 0);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[presets + pass]);
-        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 19) * sizeof(uint)), 1, 5 * sizeof(uint));
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(2 * presets) + pass]);
-        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 25) * sizeof(uint)), 1, 5 * sizeof(uint));
+        // The cards: the stemmed heads' command (counts 19 to 23) and the quads' (25 to 29), six words apart, in one
+        // indirect draw with the cards' pipeline.
+        var pass = (ShadingPreset.All.Length * 2) + (preset.Index * 2) + (prepass ? 1 : 0);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pass]);
+        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 19) * sizeof(uint)), 2, 6 * sizeof(uint));
     }
 
     // After the Frame that last used a slot finished: what its counts say, for the walk's tests and the overlay.
@@ -824,9 +821,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             var stemmed = (ShadingPreset.All.Length * 2) + (preset * 2);
             _pipelines[stemmed] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _layout);
             _pipelines[stemmed + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _layout);
-            var quads = stemmed + (ShadingPreset.All.Length * 2);
-            _pipelines[quads] = CreateDraw(cache, _modules[preset], preset, "quadVertex\0"u8, "quadFragment\0"u8, prepass: false, _layout);
-            _pipelines[quads + 1] = CreateDraw(cache, _modules[preset], preset, "quadPrepassVertex\0"u8, "quadPrepass\0"u8, prepass: true, _layout);
         }
     }
 
