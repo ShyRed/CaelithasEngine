@@ -142,7 +142,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // Cards per View, after the blades' lists (CardDistances): flower heads on their stems to grass.slang's StemFar
     // (10 m), then quads alone, the heads past it to 40 m on High and the fallen leaves to 20 m.
-    public const int StemmedCapacity = 16_000;
+    public const int StemmedCapacity = 48_000;
     public const int QuadCapacity = 64_000;
 
     // Each View's run of blade records: the near list, the far list, then the stemmed heads and the quad cards.

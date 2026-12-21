@@ -33,7 +33,7 @@ High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades
 
 ## Memory
 
-Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled. Per View and frame slot: 208,000 blades and 80,000 cards (16,000 heads on stems within 10 m, 64,000 quads: the heads past it and the fallen leaves) of 48 bytes (13.8 MB) and 131,072 work items.
+Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled. Per View and frame slot: 208,000 blades and 112,000 cards (48,000 heads on stems within 10 m, 64,000 quads: the heads past it and the fallen leaves) of 48 bytes (15.4 MB) and 131,072 work items.
 
 ## Readiness
 
