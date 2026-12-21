@@ -124,7 +124,9 @@ internal sealed unsafe class GrassDraw : IDisposable
 {
     // One request per Shading Preset, by its Index, as TerrainDraw's.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest("engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass")
+        new ShaderRequest(
+            "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
+            "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass", "leafVertex", "leafFragment", "leafPrepassVertex", "leafPrepass")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -168,8 +170,6 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
 
-    // The cards' draws: set 0 the material table's textures, whose head atlas they sample; set 1 the receivers'.
-    private readonly VkPipelineLayout _cardLayout;
     private readonly MaterialTable _materials;
     private uint _atlasRow = AtlasNone;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
@@ -247,18 +247,17 @@ internal sealed unsafe class GrassDraw : IDisposable
 
             // Set 0: the View's Hi-Z pyramid, as the cull binds it; set 1: the receivers' shadow maps and lighting.
             _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
-            var setLayouts = stackalloc VkDescriptorSetLayout[2];
-            setLayouts[0] = cullSetLayout;
+            // Set 0: the material table's textures, which the cards' head atlas is sampled from (materials.slang's set);
+            // set 1: the receivers' shadow maps and lighting; set 2: the View's Hi-Z pyramid, as the cull binds it.
+            var setLayouts = stackalloc VkDescriptorSetLayout[3];
+            setLayouts[0] = materials.SetLayout;
             setLayouts[1] = _shadowSetLayout;
+            setLayouts[2] = cullSetLayout;
             var range = new VkPushConstantRange { StageFlags = AllStages, Size = (Brutal.ByteSize32)sizeof(Push) };
-            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
+            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 3, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
             VkPipelineLayout layout;
             GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
             _layout = layout;
-            setLayouts[0] = materials.SetLayout;
-            VkPipelineLayout cardLayout;
-            GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &cardLayout), "vkCreatePipelineLayout");
-            _cardLayout = cardLayout;
             _tiles = CreateCompute(cache, "grassTiles\0"u8);
             _dispatch = CreateCompute(cache, "grassDispatch\0"u8);
             _blades = CreateCompute(cache, "grassBlades\0"u8);
@@ -543,10 +542,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         ref var table = ref _device.PInvoke;
         table.vkCmdFillBuffer.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(view * CountWords * sizeof(uint)), (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)), 0);
         GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
-        var sets = stackalloc VkDescriptorSet[2];
-        sets[0] = pyramid;
+        var sets = stackalloc VkDescriptorSet[3];
+        sets[0] = _materials.Set(slot);
         sets[1] = shadows;
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 2, sets, 0, null);
+        sets[2] = pyramid;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 3, sets, 0, null);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _tiles);
         table.vkCmdDispatch.Invoke(commands, _nodeCount * TilesPerNode / 64, 1, 1);
@@ -579,7 +579,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         var frame = _frames[slot];
         var push = PushFor(frame, view, inputs);
         ref var table = ref _device.PInvoke;
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &shadows, 0, null);
+        var drawSets = stackalloc VkDescriptorSet[2];
+        drawSets[0] = _materials.Set(slot);
+        drawSets[1] = shadows;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 2, drawSets, 0, null);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
 
@@ -587,12 +590,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
         table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
 
-        // The cards in their own layout, the material table's textures at set 0: the flowers' draw, then the leaves'.
-        var cardSets = stackalloc VkDescriptorSet[2];
-        cardSets[0] = _materials.Set(slot);
-        cardSets[1] = shadows;
-        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _cardLayout, 0, 2, cardSets, 0, null);
-        table.vkCmdPushConstants.Invoke(commands, _cardLayout, AllStages, 0, sizeof(Push), &push);
+        // The cards: the flowers' draw, then the leaves', each with its own pipeline.
         var presets = ShadingPreset.All.Length * 2;
         var pass = (preset.Index * 2) + (prepass ? 1 : 0);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[presets + pass]);
@@ -819,11 +817,11 @@ internal sealed unsafe class GrassDraw : IDisposable
             _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false, _layout);
             _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true, _layout);
             var flowers = (ShadingPreset.All.Length * 2) + (preset * 2);
-            _pipelines[flowers] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _cardLayout);
-            _pipelines[flowers + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _cardLayout);
+            _pipelines[flowers] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _layout);
+            _pipelines[flowers + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _layout);
             var leaves = flowers + (ShadingPreset.All.Length * 2);
-            _pipelines[leaves] = CreateDraw(cache, _modules[preset], preset, "leafVertex\0"u8, "leafFragment\0"u8, prepass: false, _cardLayout);
-            _pipelines[leaves + 1] = CreateDraw(cache, _modules[preset], preset, "leafPrepassVertex\0"u8, "leafPrepass\0"u8, prepass: true, _cardLayout);
+            _pipelines[leaves] = CreateDraw(cache, _modules[preset], preset, "leafVertex\0"u8, "leafFragment\0"u8, prepass: false, _layout);
+            _pipelines[leaves + 1] = CreateDraw(cache, _modules[preset], preset, "leafPrepassVertex\0"u8, "leafPrepass\0"u8, prepass: true, _layout);
         }
     }
 
@@ -997,10 +995,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         }
 
-        if (!_cardLayout.IsNull())
-        {
-            table.vkDestroyPipelineLayout.Invoke(handle, _cardLayout, null);
-        }
 
         if (!_shadowSetLayout.IsNull())
         {

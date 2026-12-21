@@ -149,7 +149,8 @@ struct GrassView
 };
 
 // The View's Hi-Z pyramid, which the tile pass tests against (cull.slang's).
-[[vk::binding(0, 0)]] Texture2D<float> pyramid;
+// Set 2, as materials.slang's textures take set 0 for the cards (GrassDraw's layout).
+[[vk::binding(0, 2)]] Texture2D<float> pyramid;
 
 // BladePlacement.Hash and Unit.
 uint bladeHash(uint a, uint b)
