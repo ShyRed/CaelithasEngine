@@ -426,7 +426,8 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
 
     // Past the heads' far distance a blade carries the drift's flower cover they no longer draw, flowerCover less the
     // drawn cover: with heads that keep their area as they thin, that is none while they draw (coverage conserved).
-    uint flowerWord = n.field[(uint(round(fy)) * FieldSide) + uint(round(fx))].x;
+    // The field's flowers and flower kind at the candidate's corner texel, the word the density's bilinear read fetched.
+    uint flowerWord = a;
     float flowerCover = settings->cards.x * float((flowerWord >> 16u) & 0xFFu) * (1.0 / 255.0) * 3.14159265 * HeadRadius * HeadRadius;
     float headsGone = smoothstep(0.85 * settings->cards.z, settings->cards.z, distance);
     color = lerp(color, CardColors[min((flowerWord >> 24u) & 0xFFu, 3u)], saturate(flowerCover * headsGone));
@@ -472,7 +473,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     // Cards from the same candidate and roll, in bands below the blade's: a flower where the roll is under the share
     // times the field's flower density, a fallen leaf where it is under that plus its litter's, so a far card is always
     // a near one and their share never exceeds the blades'. Each lies at a point of its own on the tile.
-    uint near0 = n.field[(uint(round(fy)) * FieldSide) + uint(round(fx))].x;
+    uint near0 = flowerWord;
     uint litterWord = weights >> 24u;
     float4 cards = settings->cards;
     float flowerDensity = (cards.x / settings->distances.x) * float((near0 >> 16u) & 0xFFu) * (1.0 / 255.0);

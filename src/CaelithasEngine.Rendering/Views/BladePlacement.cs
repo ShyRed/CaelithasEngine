@@ -188,8 +188,10 @@ internal static class BladePlacement
             Texel(field, fx, fy, out var density, out _);
             var root = OnGround(ground, x, y, u, v);
             var distance = Length(root - camera);
+            // Flowers at the corner texel the density's bilinear read starts from, litter at the nearest, as the shader reads them.
+            var corner = field[(Math.Min((int)fy, FieldSide - 2) * FieldSide) + Math.Min((int)fx, FieldSide - 2)];
             var nearest = field[((int)MathF.Round(fy, MidpointRounding.AwayFromZero) * FieldSide) + (int)MathF.Round(fx, MidpointRounding.AwayFromZero)];
-            var flowerDensity = cards.FlowerRho / distances.Rho0 * ((nearest.X >> 16) & 0xFF) * (1f / 255);
+            var flowerDensity = cards.FlowerRho / distances.Rho0 * ((corner.X >> 16) & 0xFF) * (1f / 255);
             var leafDensity = cards.LeafRho / distances.Rho0 * (nearest.Y >> 24) * (1f / 255) * (1 - density);
             var share = distances.Share(distance);
             var flower = distance < cards.FlowerFar && roll < share * flowerDensity;
@@ -204,7 +206,7 @@ internal static class BladePlacement
             var ch = Hash(h, 11);
             var cu = Unit(ch);
             var cv = Unit(Hash(ch, 1));
-            var kind = flower ? (int)Math.Min((nearest.X >> 24) & 0xFF, 3) : 4 + (int)(Hash(ch, 2) & 1);
+            var kind = flower ? (int)Math.Min((corner.X >> 24) & 0xFF, 3) : 4 + (int)(Hash(ch, 2) & 1);
             into[count++] = new PlacedCard(i, cu, cv, OnGround(ground, x, y, cu, cv), kind, roll, root);
         }
 
