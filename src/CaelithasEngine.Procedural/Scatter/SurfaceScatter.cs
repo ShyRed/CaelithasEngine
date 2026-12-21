@@ -202,6 +202,11 @@ public sealed class SurfaceScatter
             Candidates(plan, layer, ground, slots, window, node);
             Survivors(plan, layer, slots, window);
             Instances(layer, output);
+            if (plan.Context is not null)
+            {
+                InstanceBits(window);
+            }
+
             Emit(plan, layer, centre, window, output, slots.ContextLimit[(4 * slots.Layers) + layer], slots.ContextReach[(4 * slots.Layers) + layer], frame);
             if (Margin > 0 && !plan.Gpu)
             {
@@ -632,6 +637,25 @@ public sealed class SurfaceScatter
         }
     }
 
+    /// <summary>Writes the window's <see cref="ScatterWindow.Instances"/> bits from its flags.</summary>
+    private static void InstanceBits(ScatterWindow window)
+    {
+        var side = window.Side;
+        var words = window.Words;
+        var bits = window.Instances;
+        Array.Clear(bits);
+        for (var wy = 0; wy < side; wy++)
+        {
+            for (var wx = 0; wx < side; wx++)
+            {
+                if ((window.Flags[(wy * side) + wx] & ScatterWindow.Instance) != 0)
+                {
+                    bits[(wy * words) + (wx >> 6)] |= 1UL << (wx & 63);
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// An instance's Light Context from the layer's instances within the radius (<see cref="ScatterLightContext"/>), in
     /// the window's fixed point: offsets in 2^-20 of a cell, exact as 64-bit integers, their squares summed in 128 bits.
@@ -652,28 +676,52 @@ public sealed class SurfaceScatter
         var count = 0;
         long sumX = 0, sumY = 0;
         Int128 squares = 0;
+        // Only the cells holding an instance, by their bits, row by row: about one cell in ten in a forest.
+        var words = window.Words;
+        var bits = window.Instances;
+        var wx = w % side;
+        var wy = w / side;
+        var lo = wx - reach;
+        var hi = wx + reach;
         for (var dy = -reach; dy <= reach; dy++)
         {
-            for (var dx = -reach; dx <= reach; dx++)
+            var row = (wy + dy) * words;
+            for (var k = lo >> 6; k <= hi >> 6; k++)
             {
-                var o = w + (dy * side) + dx;
-                if (o == w || (window.Flags[o] & ScatterWindow.Instance) == 0)
+                var word = bits[row + k];
+                if (k == lo >> 6)
                 {
-                    continue;
+                    word &= ulong.MaxValue << (lo & 63);
                 }
 
-                var ddx = ((long)dx * One) + window.U[o] - u;
-                var ddy = ((long)dy * One) + window.V[o] - v;
-                var square = (ddx * ddx) + (ddy * ddy);
-                if (square > limit)
+                if (k == hi >> 6 && (hi & 63) != 63)
                 {
-                    continue;
+                    word &= (1UL << ((hi & 63) + 1)) - 1;
                 }
 
-                count++;
-                sumX += ddx;
-                sumY += ddy;
-                squares += square;
+                while (word != 0)
+                {
+                    var dx = (k << 6) + System.Numerics.BitOperations.TrailingZeroCount(word) - wx;
+                    word &= word - 1;
+                    var o = w + (dy * side) + dx;
+                    if (o == w)
+                    {
+                        continue;
+                    }
+
+                    var ddx = ((long)dx * One) + window.U[o] - u;
+                    var ddy = ((long)dy * One) + window.V[o] - v;
+                    var square = (ddx * ddx) + (ddy * ddy);
+                    if (square > limit)
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    sumX += ddx;
+                    sumY += ddy;
+                    squares += square;
+                }
             }
         }
 

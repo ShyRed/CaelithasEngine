@@ -179,7 +179,16 @@ internal sealed class ScatterWindow
         Key = new ulong[side * side];
         Slot = new byte[side * side];
         Flags = new byte[side * side];
+        Words = (side + 63) / 64;
+        Instances = new ulong[side * Words];
     }
+
+    /// <summary>64-bit words along a row of <see cref="Instances"/>.</summary>
+    public int Words { get; }
+
+    /// <summary>A bit per cell holding an instance, row by row, <see cref="Words"/> to a row: written for a layer with a
+    /// Light Context, so its count visits only the cells that hold one.</summary>
+    public ulong[] Instances { get; }
 
     public int Side { get; }
 
