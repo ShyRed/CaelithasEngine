@@ -42,7 +42,7 @@ A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: 
 
 ### Grass Field
 
-`GrassFieldGenerator` turns a `GrassFieldRecipe` into a `SurfaceGrass`, whose `Build(ground, placed, field)` writes one Node's **Grass Field**: 257 × 257 texels on the Surface Chunk's lattice (4 per quad, about 0.3 m on Earth), 8 bytes each: density, height, flowers, flower kind and four kind weights. It reads only Gameplay Output, so it is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) with a Look Revision and property tests ([research](../research/nature-grass-field.md#design-and-results)).
+`GrassFieldGenerator` turns a `GrassFieldRecipe` into a `SurfaceGrass`, whose `Build(ground, placed, field)` writes one Node's **Grass Field**: 257 × 257 texels on the Surface Chunk's lattice (4 per quad, about 0.3 m on Earth), 8 bytes each: density, height, flowers, flower kind and four kind weights. It reads only Gameplay Output, so it is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) with a Look Revision and property tests ([research](../research/nature-grass-field.md#design-and-results)). The renderer grows blades from it ([grass-blades.md](grass-blades.md)).
 
 | Topic | Decision | Why |
 | --- | --- | --- |

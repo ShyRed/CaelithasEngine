@@ -137,7 +137,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     public VkImageView Layer(int layer) => _layers[layer];
 
     // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: seven combined
-    // image samplers.
+    // image samplers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {
         var bindings = stackalloc VkDescriptorSetLayoutBinding[ReceiverBindings];
@@ -145,7 +145,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
-                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit,
+                Binding = i, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit | VkShaderStageFlags.ComputeBit,
             };
         }
 
@@ -187,7 +187,8 @@ internal sealed unsafe class ShadowMaps : IDisposable
         var range = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.DepthBit, LevelCount = 1, LayerCount = Layers };
         var barrier = new VkImageMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            // The receivers that read last Frame: fragment shaders, and the grass's blade pass in compute.
+            SrcStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
             SrcAccessMask = VkAccessFlags2.None,
             DstStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             DstAccessMask = VkAccessFlags2.DepthStencilAttachmentReadBit | VkAccessFlags2.DepthStencilAttachmentWriteBit,
@@ -226,7 +227,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
         {
             SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit,
             SrcAccessMask = VkAccessFlags2.DepthStencilAttachmentWriteBit,
-            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
+            DstStageMask = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
             OldLayout = VkImageLayout.DepthAttachmentOptimal,
             NewLayout = VkImageLayout.ShaderReadOnlyOptimal,

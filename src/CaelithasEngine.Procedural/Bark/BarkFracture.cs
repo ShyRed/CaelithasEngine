@@ -36,7 +36,7 @@ internal readonly record struct BarkCrack(int Start, int Count, int Birth, bool 
 /// reader wraps them. Cost grows with the cells times the cracks' total length: well under 0.1 s at 256².
 /// </para>
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class BarkFracture
 {
     /// <summary>The growth steps: the threshold falls from <see cref="FirstThreshold"/> to 1 over them.</summary>

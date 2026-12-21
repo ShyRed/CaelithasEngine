@@ -153,6 +153,15 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/grass.slang",
+      "kind": "shader",
+      "title": "Grass blades: per-tile generation from the Grass Field into counted indirect draws, cubic Bezier blades",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false,
+      "notes": "After the published descriptions of Ghost of Tsushima's grass (Wohllaib, GDC 2021) and Jahrmann and Wimmer 2017's length correction; PCG hash after Jarzynski and Olano 2020; written from the descriptions, no code copied."
+    },
+    {
       "path": "engine/shaders/scatter.slang",
       "kind": "shader",
       "title": "GPU Scatter: Matern II thinning per Node, appending into the instance pool",

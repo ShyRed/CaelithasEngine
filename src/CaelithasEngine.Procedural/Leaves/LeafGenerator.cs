@@ -26,7 +26,7 @@ namespace CaelithasEngine.Procedural.Leaves;
 /// var aspect = atlas.Leaves[0].Aspect;
 /// </code>
 /// </example>
-[Deterministic]
+[VisualOutput]
 public sealed class LeafGenerator : Generator<LeafRecipe, LeafBundle>
 {
     /// <summary><see cref="Version"/> as a constant, which a leaf material's key carries.</summary>

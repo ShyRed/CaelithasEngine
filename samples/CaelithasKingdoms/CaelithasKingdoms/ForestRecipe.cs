@@ -126,6 +126,16 @@ public sealed record ForestRecipe
         .. Enumerable.Range(0, Individuals).Select(i => RockRecipe.From(RockShape.Slab, Seed.From((ulong)i))),
     ];
 
+    /// <summary>
+    /// The Grass Field's Recipe: N6a's temperate meadow, bare 0.3 m at trunks with a 0.5 m fade under crowns that stop
+    /// 0.65 of the daylight, less at shrubs, and bare at rocks.
+    /// </summary>
+    public GrassFieldRecipe GrassField => new()
+    {
+        Seed = Seed.Derive("grass-field"),
+        Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
+    };
+
     /// <summary>The ground's Clumps: meadow grass, then flowering grass.</summary>
     public ImmutableArray<GrassRecipe> Grass => [GrassSpecies.Meadow(Seed.From(0)), GrassSpecies.Flowers(Seed.From(0))];
 
@@ -182,11 +192,14 @@ public sealed record ForestRecipe
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
             },
-            new ScatterLayer("grass", 0.2)
+            // The flower Clumps alone, at their share when the layer held both, a fifth: spaced 0.45 m, not thinned by
+            // Density, since the spacing's thinning keeps more of the rest; (0.2 / 0.45)^2 is about a fifth. The grass
+            // itself is blades from the Grass Field (N6b), until N6c's flowers replace these.
+            new ScatterLayer("grass", 0.45)
             {
                 MaxSlope = 40,
                 Clearance = 0.8,
-                Weights = [4, 1],
+                Weights = [0, 1],
                 MinScale = 0.8f,
                 MaxScale = 1.3f,
                 Gpu = true,

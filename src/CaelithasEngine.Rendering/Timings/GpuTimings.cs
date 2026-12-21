@@ -70,7 +70,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
 
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
-    private const int Steps = 13;
+    private const int Steps = 16;
 
     // The clouds pass's steps' timestamps (CloudStep), after the View's.
     private const int CloudSteps = 8;
@@ -127,8 +127,8 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     public double LastPassMilliseconds(int index) => _last[index];
 
     /// <summary>
-    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): thirteen more
-    /// timestamps a Frame, between its draws, two of them between shading draws. False by default.
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): sixteen more
+    /// timestamps a Frame, between its draws, three of them between shading draws. False by default.
     /// </summary>
     public bool MeasureViewParts { get; set; }
 
@@ -420,8 +420,14 @@ public enum ViewPart
     /// <summary>The foliage phase's cull: trees' leaves, shrubs and the GPU Scatter's grass.</summary>
     FoliageCull,
 
+    /// <summary>The grass blades' tile and blade passes and their fix-ups (Renderer.AddGrass).</summary>
+    GrassBlades,
+
     /// <summary>The foliage phase's depth pre-pass draws, where its cut-outs discard.</summary>
     FoliageDraw,
+
+    /// <summary>The grass blades' depth pre-pass draws.</summary>
+    GrassDraw,
 
     /// <summary>GTAO from the pre-pass's depth and normals, before the shading reads it.</summary>
     Occlusion,
@@ -434,6 +440,9 @@ public enum ViewPart
 
     /// <summary>The foliage phase's shading draws, depth <c>EQUAL</c>.</summary>
     FoliageShading,
+
+    /// <summary>The grass blades' shading draws, depth <c>EQUAL</c>.</summary>
+    GrassShading,
 
     /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines.</summary>
     Finish,

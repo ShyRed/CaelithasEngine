@@ -372,11 +372,14 @@ internal enum ViewStep
     LateDrawn,
     FoliagePyramidBuilt,
     FoliageCulled,
+    GrassGrown,
     FoliageDrawn,
+    GrassDrawn,
     Occluded,
     ContactShadowed,
     SolidShaded,
     FoliageShaded,
+    GrassShaded,
     End,
 }
 

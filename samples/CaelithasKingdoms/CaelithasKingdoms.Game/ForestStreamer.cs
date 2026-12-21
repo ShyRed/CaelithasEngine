@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -24,6 +25,8 @@ internal sealed class ForestStreamer : IDisposable
 
     private readonly ISurface _surface;
     private readonly SurfaceScatter _scatter;
+    private readonly SurfaceScatter? _margin;
+    private readonly SurfaceGrass? _grass;
     private readonly double _reach;
     private readonly double _grassReach;
     private readonly GenerationLane _lane;
@@ -44,10 +47,14 @@ internal sealed class ForestStreamer : IDisposable
     private bool _stopping;
     private int _inFlight;
 
-    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, GenerationPool pool)
+    // grass and margin: the Grass Field's Generator output and the Scatter with its margin, which a Node with grass is
+    // placed again with to build its field; null for no fields.
+    public ForestStreamer(ISurface surface, SurfaceScatter scatter, double reach, double grassReach, GenerationPool pool, SurfaceGrass? grass = null, SurfaceScatter? margin = null)
     {
         _surface = surface;
         _scatter = scatter;
+        _grass = grass;
+        _margin = margin;
         _reach = reach;
         _grassReach = grassReach;
         _lane = pool.AddLane(GenerationBand.Placement);
@@ -65,6 +72,10 @@ internal sealed class ForestStreamer : IDisposable
     {
         public readonly ScatterGround Ground = new();
         public readonly ScatterChunk Chunk = new(scatter);
+
+        // With grass: the Node placed again with the margin, and its Grass Field built from it.
+        public readonly ScatterChunk? MarginChunk = owner._margin is null ? null : new(owner._margin);
+        public readonly GrassField? Field = owner._grass is null ? null : new();
         internal Job? Job;
         internal StreamingRequest Request;
 
@@ -84,6 +95,11 @@ internal sealed class ForestStreamer : IDisposable
         {
             Ground.Build(owner._surface, Node);
             owner._scatter.Place(Ground, Chunk);
+            if (Grass && owner._grass is { } grass && MarginChunk is not null && Field is not null)
+            {
+                owner._margin!.Place(Ground, MarginChunk);
+                grass.Build(Ground, MarginChunk, Field);
+            }
         }
 
         // Its build was cancelled: the item goes back to the free stack, on whichever thread the cancel landed.

@@ -117,6 +117,7 @@ internal sealed unsafe partial class ViewPass
 
         // A terrain added later starts single-sampled; until a Frame records with it, its pipelines are unused.
         _content.Terrain?.UseSamples(_cache, samples);
+        _content.Grass?.UseSamples(_cache, samples);
     }
 
     // While recording: the multisampled targets at the Scene Target's size, made again when it or the samples change,

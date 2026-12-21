@@ -36,7 +36,7 @@ namespace CaelithasEngine.Procedural.Grass;
 /// MeshBundle clump = new GrassGenerator().Generate(GrassSpecies.Flowers(Seed.From(9)), context);
 /// </code>
 /// </example>
-[Deterministic]
+[VisualOutput]
 public sealed class GrassGenerator : Generator<GrassRecipe, MeshBundle>
 {
     /// <summary>The material slot of the blades and the card.</summary>

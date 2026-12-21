@@ -1,0 +1,1018 @@
+using System.Collections.Immutable;
+using System.Runtime.InteropServices;
+using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Vma;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Grass;
+using CaelithasEngine.Procedural.Scatter;
+using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Streaming;
+using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Rendering.Views;
+
+/// <summary>
+/// Grass blades on a body's Nodes (<see cref="Renderer.AddGrass"/>): each placed Node's Grass Field, from which the
+/// renderer grows blades around every View's camera each Frame.
+/// </summary>
+/// <remarks>
+/// Owned by the main thread. <see cref="Place"/> copies the field and the ground at once, so both may be reused straight
+/// after; the Node's blades show once its copy has reached the GPU, a Frame or a few later.
+/// </remarks>
+public sealed class GrassLayer
+{
+    private readonly GrassDraw _owner;
+    private readonly Dictionary<NodeId, GrassDraw.Slice> _nodes = [];
+
+    internal GrassLayer(GrassDraw owner, UniversePosition centre)
+    {
+        _owner = owner;
+        Centre = centre;
+    }
+
+    /// <summary>The body's centre: Node origins are offsets from it in its frame's axes.</summary>
+    public UniversePosition Centre { get; }
+
+    /// <summary>The Nodes placed, uploading or drawn.</summary>
+    public int Nodes => _nodes.Count;
+
+    /// <summary>The Nodes whose fields are on the GPU.</summary>
+    public int Drawn { get; internal set; }
+
+    internal bool Removed;
+
+    /// <summary>
+    /// Places grass on <paramref name="placed"/>'s Node from its Grass Field, replacing any earlier placement there.
+    /// </summary>
+    /// <param name="ground">The built ground of the Node and its neighbours, as the Scatter placed on.</param>
+    /// <param name="placed">The Node's CPU Scatter: its origin and axes.</param>
+    /// <param name="field">The Node's Grass Field, built from <paramref name="ground"/> and <paramref name="placed"/>.</param>
+    /// <returns>Whether the Node was placed: false while every one of the renderer's field slots is taken, when any
+    /// earlier placement there stays.</returns>
+    /// <exception cref="ArgumentException">The field, ground and chunk are of different Nodes.</exception>
+    /// <exception cref="InvalidOperationException">The layer was removed.</exception>
+    [HotPath]
+    public bool Place(ScatterGround ground, ScatterChunk placed, GrassField field)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(placed);
+        ArgumentNullException.ThrowIfNull(field);
+        if (Removed)
+        {
+            throw new InvalidOperationException("This grass layer was removed from the renderer.");
+        }
+
+        if (placed.Node != ground.Node || field.Node != ground.Node || !ground.TryGetChunk(0, 0, out _))
+        {
+            throw new ArgumentException("The ground, the placed chunk and the field must be built for the same Node.", nameof(field));
+        }
+
+        // A new slot first: with none free, the Node keeps the grass it had.
+        var slice = _owner.Queue(this, ground, placed, field);
+        if (slice is null)
+        {
+            return false;
+        }
+
+        Remove(placed.Node);
+        _nodes[placed.Node] = slice;
+        return true;
+    }
+
+    /// <summary>Stops drawing grass on <paramref name="node"/>.</summary>
+    /// <returns>Whether grass was placed there.</returns>
+    [HotPath]
+    public bool Remove(NodeId node)
+    {
+        if (!_nodes.Remove(node, out var slice))
+        {
+            return false;
+        }
+
+        _owner.Release(slice);
+        return true;
+    }
+
+    internal void RemoveAll()
+    {
+        foreach (var slice in _nodes.Values)
+        {
+            _owner.Release(slice);
+        }
+
+        _nodes.Clear();
+    }
+}
+
+// The grass blades (engine/shaders/grass.slang): each placed Node's Grass Field and ground in a buffer of its own, sent
+// through the Staging Ring; per View and Frame, the tile pass, the blade pass and the two counted indirect draws, into
+// the pre-pass and the shading after the foliage. Each Node is an empty Instance Group, so its transform from each View
+// and the last Frame's come from the Views pass's GroupView tables. Owned by the main thread.
+internal sealed unsafe class GrassDraw : IDisposable
+{
+    // One request per Shading Preset, by its Index, as TerrainDraw's.
+    public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
+        new ShaderRequest("engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass")
+        {
+            Links = [preset.Module],
+            Floats = ShaderFloats.Precise,
+        })];
+
+    // Field slots: the most Nodes with grass at once, each 528 KB of field and 66 KB of ground. Ultra's grass reach holds
+    // about 33 Nodes; a Node past them is refused (GrassLayer.Place) and the forest is not Settled.
+    public const int Slots = 40;
+
+    public const int NearCapacity = 48_000;
+    public const int FarCapacity = 160_000;
+    public const int ItemCapacity = 1 << 17;
+
+    private const int FieldBytes = GrassField.Side * GrassField.Side * 8;
+    private const int GroundSamples = SurfaceChunk.Samples * SurfaceChunk.Samples;
+    private const int GroundBytes = GroundSamples * 16;
+    private const int SliceBytes = FieldBytes + GroundBytes;
+    private const int BladeBytes = 48;
+    private const int CountWords = 32;
+    private const int TilesPerNode = SurfaceChunk.Quads * SurfaceChunk.Quads;
+    private const VkShaderStageFlags DrawStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
+    private const VkShaderStageFlags AllStages = DrawStages | VkShaderStageFlags.ComputeBit;
+
+    private readonly GpuDevice _gpu;
+    private readonly Device _device;
+    private readonly ViewContent _content;
+    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly VkPipelineLayout _layout;
+    private readonly VkDescriptorSetLayout _shadowSetLayout;
+    private readonly VkPipeline _tiles;
+    private readonly VkPipeline _dispatch;
+    private readonly VkPipeline _blades;
+    private readonly VkPipeline _draws;
+    // Per preset, preset * 2 + prepass.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 2];
+    private readonly VkFormat _sceneFormat;
+    private readonly VkFormat _depthFormat;
+    private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
+    private readonly Buffer _indices;
+    private readonly Slice[] _slices = new Slice[Slots];
+    private readonly Stack<Slice> _free = new();
+    private readonly List<Slice> _uploading = [];
+    private readonly List<Slice> _arrived = [];
+    private readonly List<NodeId> _probeNodes = [];
+    private readonly bool[] _recorded = new bool[Swapchain.FramesInFlight];
+    private readonly bool[] _copied = new bool[Swapchain.FramesInFlight];
+    private readonly List<Slice> _drawn = [];
+    private readonly List<GrassLayer> _layers = [];
+    private readonly Frame[] _frames = new Frame[Swapchain.FramesInFlight];
+    private NodeRecord[] _nodeRecords = new NodeRecord[Slots];
+    private int _nodeCount;
+    private long _frame;
+
+    // The gust field's offset downwind, cells, and its last value, and per View the camera's place on the field.
+    private double _gustOffset;
+    private double _lastGustOffset;
+    private double _lastWindSeconds = double.NaN;
+    private double2[] _cameraPlaces = new double2[4];
+    private double2[] _lastCameraPlaces = new double2[4];
+    private bool _disposed;
+
+    public GrassDraw(
+        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, VkDescriptorSetLayout cullSetLayout)
+    {
+        foreach (var shader in shaders)
+        {
+            if (!shader.Succeeded)
+            {
+                throw new InvalidOperationException($"The engine's grass shader failed to compile:\n{shader.Diagnostics}");
+            }
+
+            if (shader.Layout.PushConstantBytes != sizeof(Push))
+            {
+                throw new InvalidOperationException(
+                    $"grass.slang's push constants take {shader.Layout.PushConstantBytes} bytes and GrassDraw.Push {sizeof(Push)}: make the two layouts match.");
+            }
+        }
+
+        _gpu = gpu;
+        _device = gpu.Device;
+        _content = content;
+        _sceneFormat = sceneFormat;
+        _depthFormat = depthFormat;
+        ref var vk = ref _device.PInvoke;
+        var handle = _device.Handle;
+        try
+        {
+            for (var i = 0; i < _modules.Length; i++)
+            {
+                fixed (byte* code = shaders[i].Spirv.Span)
+                {
+                    var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
+                    VkShaderModule module;
+                    GpuDevice.Check(vk.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
+                    _modules[i] = module;
+                }
+            }
+
+            // Set 0: the View's Hi-Z pyramid, as the cull binds it; set 1: the receivers' shadow maps and lighting.
+            _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
+            var setLayouts = stackalloc VkDescriptorSetLayout[2];
+            setLayouts[0] = cullSetLayout;
+            setLayouts[1] = _shadowSetLayout;
+            var range = new VkPushConstantRange { StageFlags = AllStages, Size = (Brutal.ByteSize32)sizeof(Push) };
+            var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 2, SetLayouts = setLayouts, PushConstantRangeCount = 1, PushConstantRanges = &range };
+            VkPipelineLayout layout;
+            GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+            _layout = layout;
+            _tiles = CreateCompute(cache, "grassTiles\0"u8);
+            _dispatch = CreateCompute(cache, "grassDispatch\0"u8);
+            _blades = CreateCompute(cache, "grassBlades\0"u8);
+            _draws = CreateCompute(cache, "grassDraws\0"u8);
+            CreateDrawPipelines(cache);
+
+            ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3)];
+            _indices = CreateBuffer(indices.Length * sizeof(ushort), host: true, VkBufferUsageFlags.IndexBufferBit);
+            MemoryMarshal.AsBytes(indices.AsSpan()).CopyTo(new Span<byte>(_indices.Mapped, indices.Length * sizeof(ushort)));
+            GpuDevice.Check(gpu.Allocator.FlushAllocation(_indices.Memory, default, (Brutal.ByteSize)(indices.Length * sizeof(ushort))), "vmaFlushAllocation");
+
+            for (var i = Slots - 1; i >= 0; i--)
+            {
+                var buffer = CreateBuffer(SliceBytes, host: false, default);
+                _slices[i] = new Slice(buffer, new byte[SliceBytes]);
+                _free.Push(_slices[i]);
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    // Indices of one blade of pairs pairs and a tip: two triangles a pair of pairs, wound either way (the blade is
+    // drawn double-sided), then the tip's.
+    public static ushort[] BladeIndices(int pairs)
+    {
+        var indices = new List<ushort>();
+        for (var p = 0; p < pairs - 1; p++)
+        {
+            var a = (ushort)(2 * p);
+            indices.AddRange([a, (ushort)(a + 1), (ushort)(a + 3), a, (ushort)(a + 3), (ushort)(a + 2)]);
+        }
+
+        var last = (ushort)(2 * (pairs - 1));
+        indices.AddRange([last, (ushort)(last + 1), (ushort)(last + 2)]);
+        return [.. indices];
+    }
+
+    // The density by distance for the Views' Quality (RenderingSettings.Scatter).
+    public BladeDistances Distances { get; set; } = BladeDistances.Of(ScatterQuality.High);
+
+    // Whether blades draw (RenderingSettings.Grass).
+    public bool Enabled { get; set; } = true;
+
+    // Blades this Frame, from the counts of the Frame that last finished in a slot: near, far, and whether a list or
+    // the work items overflowed.
+    public int Near { get; private set; }
+
+    public int Far { get; private set; }
+
+    public bool Overflowed { get; private set; }
+
+    // Whether any Node draws: the Views pass then runs its foliage phase for the blades.
+    public bool HasNodes => Enabled && _drawn.Count > 0;
+
+    public GrassLayer AddLayer(UniversePosition centre)
+    {
+        var layer = new GrassLayer(this, centre);
+        _layers.Add(layer);
+        return layer;
+    }
+
+    public void RemoveLayer(GrassLayer layer)
+    {
+        if (_layers.Remove(layer))
+        {
+            layer.RemoveAll();
+            layer.Removed = true;
+        }
+    }
+
+    // A Node's field and ground into a free slot's CPU copy, to upload over the next Frames; null with no slot free.
+    public Slice? Queue(GrassLayer layer, ScatterGround ground, ScatterChunk placed, GrassField field)
+    {
+        if (!_free.TryPop(out var slice))
+        {
+            return null;
+        }
+
+        MemoryMarshal.AsBytes(field.Texels).CopyTo(slice.Staged.AsSpan(0, FieldBytes));
+        ground.TryGetChunk(0, 0, out var chunk);
+        var points = chunk!.Points;
+        var origin = placed.Origin;
+        var target = MemoryMarshal.Cast<byte, float4>(slice.Staged.AsSpan(FieldBytes, GroundBytes));
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var p = points[SurfaceChunk.IndexOf(i, j)] - origin;
+                target[(j * SurfaceChunk.Samples) + i] = new float4((float)p.X, (float)p.Y, (float)p.Z, 0);
+            }
+        }
+
+        slice.Layer = layer;
+        slice.Node = placed.Node;
+        var node = placed.Node;
+        slice.Hash = BladePlacement.Hash(BladePlacement.Hash((uint)((node.Face << 8) | node.Level), (uint)node.X), (uint)node.Y);
+        slice.Origin = layer.Centre with { Offset = layer.Centre.Offset + origin };
+        slice.Up = new float3((float)placed.Up.X, (float)placed.Up.Y, (float)placed.Up.Z);
+        slice.East = new float3((float)placed.East.X, (float)placed.East.Y, (float)placed.East.Z);
+        slice.Uploaded = 0;
+        slice.State = SliceState.Uploading;
+        _uploading.Add(slice);
+        return slice;
+    }
+
+    // A Node's grass stops drawing; its slot is free again once the Frames that may read it have finished.
+    public void Release(Slice slice)
+    {
+        switch (slice.State)
+        {
+            case SliceState.Uploading:
+                _uploading.Remove(slice);
+                break;
+            case SliceState.Arrived:
+                _arrived.Remove(slice);
+                break;
+            case SliceState.Drawn:
+                _drawn.Remove(slice);
+                _content.Groups.Remove(slice.Group!);
+                slice.Group!.Removed = true;
+                _content.ReturnGroup(slice.Group);
+                slice.Group = null;
+                slice.Layer!.Drawn--;
+                break;
+        }
+
+        slice.State = SliceState.Retiring;
+        slice.RetiredAt = _frame;
+    }
+
+    // Between the Staging Ring's BeginFrame and EndFrame: copies what fits of every uploading Node; one fully copied
+    // becomes an empty Instance Group and draws from this Frame on.
+    [HotPath]
+    public void Upload(StagingRing ring)
+    {
+        _frame++;
+        foreach (var slice in _slices)
+        {
+            if (slice.State == SliceState.Retiring && _frame - slice.RetiredAt > Swapchain.FramesInFlight)
+            {
+                slice.State = SliceState.Free;
+                _free.Push(slice);
+            }
+        }
+
+        for (var i = 0; i < _uploading.Count && ring.HasRoom; i++)
+        {
+            var slice = _uploading[i];
+            var copied = ring.CopyToBuffer(slice.Staged.AsSpan(slice.Uploaded), slice.Buffer.Handle, (ulong)slice.Uploaded);
+            slice.Uploaded += copied;
+            if (slice.Uploaded < SliceBytes)
+            {
+                continue;
+            }
+
+            ring.FinishBuffer(slice.Buffer.Handle);
+            _uploading.RemoveAt(i--);
+            slice.State = SliceState.Arrived;
+            _arrived.Add(slice);
+        }
+    }
+
+    // At the start of the Views pass's Prepare, before it writes the groups' transforms: every Node whose field
+    // arrived in an earlier Frame becomes an empty Instance Group, and draws from this Frame on.
+    [HotPath]
+    public void Adopt()
+    {
+        foreach (var slice in _arrived)
+        {
+            var group = _content.RentGroup();
+            group.Reset(slice.Origin, 0, 0, foliage: 0, scatter: true);
+            group.Uploaded = true;
+            _content.Groups.Add(group);
+            slice.Group = group;
+            slice.ArrivedAt = _content.Time.GetTimestamp();
+            slice.State = SliceState.Drawn;
+            slice.Layer!.Drawn++;
+            _drawn.Add(slice);
+        }
+
+        _arrived.Clear();
+    }
+
+    // In the Views pass's Prepare, once the groups' rows are known: the node table, and the gust field's offset from
+    // the wind clock. meshCount is the GroupView table's first group row.
+    [HotPath]
+    public void Prepare(int meshCount, Wind wind, double windSeconds)
+    {
+        if (_nodeRecords.Length < _drawn.Count)
+        {
+            Array.Resize(ref _nodeRecords, _drawn.Count * 2);
+        }
+
+        _nodeCount = 0;
+        var groups = _content.Groups;
+        var now = _content.Time.GetTimestamp();
+        foreach (var slice in _drawn)
+        {
+            var row = groups.IndexOf(slice.Group!);
+            var arrival = (float)Math.Clamp(_content.Time.GetElapsedTime(slice.ArrivedAt, now).TotalSeconds / 0.25, 0, 1);
+            _nodeRecords[_nodeCount++] = new NodeRecord
+            {
+                Field = slice.Buffer.Address,
+                Ground = slice.Buffer.Address + FieldBytes,
+                Hash = slice.Hash,
+                Group = (uint)(meshCount + row),
+                Up = new float4(slice.Up, arrival),
+                East = new float4(slice.East, 0),
+            };
+        }
+
+        // The gust field moves downwind over the clock's step (GrassWind): integrated, so a change of speed never jumps
+        // it, and wrapped in double, so it never loses cells.
+        var step = GrassWind.Step(_lastWindSeconds, windSeconds);
+        _lastWindSeconds = windSeconds;
+        _lastGustOffset = _gustOffset;
+        _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
+    }
+
+    // In the Views pass before any View records: buffers for every View in this slot, grown only here, never while
+    // the Frame's commands may already name the old ones. The slot's last Frame has finished, so they are free.
+    public void BeginViews(int slot, int views)
+    {
+        var frame = _frames[slot];
+        if (frame.Views < views || frame.Nodes.Handle.IsNull())
+        {
+            Grow(slot, Math.Max(views, 1));
+        }
+    }
+
+    // In the Views pass, per View once its foliage pyramid is built: clears its counts, then the tile pass, the
+    // dispatch's fix-up, the blade pass and the draws' fix-up, with barriers between and to the draws.
+    [HotPath]
+    public void Record(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet pyramid, VkDescriptorSet shadows)
+    {
+        var frame = PrepareFrame(slot, view, inputs);
+        var push = PushFor(frame, view, inputs);
+        ref var table = ref _device.PInvoke;
+        table.vkCmdFillBuffer.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(view * CountWords * sizeof(uint)), (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)), 0);
+        GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+        var sets = stackalloc VkDescriptorSet[2];
+        sets[0] = pyramid;
+        sets[1] = shadows;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 2, sets, 0, null);
+        table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _tiles);
+        table.vkCmdDispatch.Invoke(commands, _nodeCount * TilesPerNode / 64, 1, 1);
+        ComputeBarrier(commands);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _dispatch);
+        table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _blades);
+        table.vkCmdDispatchIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 4) * sizeof(uint)));
+        ComputeBarrier(commands);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _draws);
+        table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
+            VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+        if (view == 0)
+        {
+            _recorded[slot] = true;
+        }
+    }
+
+    // Inside the pre-pass or the shading scope, after the foliage: the near and the far blades, each one counted
+    // indirect draw.
+    [HotPath]
+    public void Draw(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet shadows, ShadingPreset preset, bool prepass)
+    {
+        var frame = _frames[slot];
+        var push = PushFor(frame, view, inputs);
+        ref var table = ref _device.PInvoke;
+        table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 1, 1, &shadows, 0, null);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
+        table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
+
+        table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, default, VkIndexType.UInt16);
+        var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
+        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
+    }
+
+    // After the Frame that last used a slot finished: what its counts say, for the walk's tests and the overlay.
+    [HotPath]
+    public void Collect(int slot)
+    {
+        var frame = _frames[slot];
+        if (frame.Readback.Handle.IsNull() || !_copied[slot])
+        {
+            (Near, Far, Overflowed) = (0, 0, false);
+            return;
+        }
+
+        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(frame.Readback.Memory, default, (Brutal.ByteSize)(nuint)frame.Readback.Bytes), "vmaInvalidateAllocation");
+        var counts = (uint*)frame.Readback.Mapped;
+        Near = (int)Math.Min(counts[1], NearCapacity);
+        Far = (int)Math.Min(counts[2], FarCapacity);
+        Overflowed = counts[3] != 0;
+        if (Probing && !frame.Probe.Handle.IsNull())
+        {
+            ReadProbe(frame, counts);
+        }
+    }
+
+    // For the Gpu test's comparison with the CPU twin: while set, the first View's blades come back each Frame, each
+    // with its Node and root, in Probe. Not for a hot path: it reads megabytes back.
+    internal bool Probing { get; set; }
+
+    internal List<BladeProbe> Probe { get; } = [];
+
+    private void ReadProbe(in Frame frame, uint* counts)
+    {
+        GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(frame.Probe.Memory, default, (Brutal.ByteSize)(nuint)frame.Probe.Bytes), "vmaInvalidateAllocation");
+        Probe.Clear();
+        var near = Math.Min(counts[1], NearCapacity);
+        var far = Math.Min(counts[2], FarCapacity);
+        var records = (byte*)frame.Probe.Mapped;
+        for (var i = 0; i < near + far; i++)
+        {
+            var index = i < near ? i : NearCapacity + (i - near);
+            var record = (float*)(records + ((long)index * BladeBytes));
+            var row = (int)(((uint*)record)[3] & 0xFFFF);
+            if (row < _probeNodes.Count)
+            {
+                Probe.Add(new BladeProbe(_probeNodes[row], new float3(record[0], record[1], record[2]), i < near));
+            }
+        }
+    }
+
+    // At the end of the Views pass: the first View's counts to the host.
+    [HotPath]
+    public void CopyCounts(VkCommandBuffer commands, int slot)
+    {
+        // A Frame whose first View grew no grass leaves nothing to count: Collect then reads zeros.
+        var frame = _frames[slot];
+        _copied[slot] = _recorded[slot] && !frame.Counts.Handle.IsNull();
+        _recorded[slot] = false;
+        if (!_copied[slot])
+        {
+            return;
+        }
+
+        // The compute fix-up's counts and the blades the draws read, to the copy; the copy to the host, which reads
+        // them once the Frame's fence says it finished (Collect).
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.DrawIndirectBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit);
+        var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)) };
+        _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Counts.Handle, frame.Readback.Handle, 1, &region);
+        if (Probing)
+        {
+            CopyProbe(commands, slot);
+        }
+
+        GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.HostBit, VkAccessFlags2.HostReadBit);
+    }
+
+    private void CopyProbe(VkCommandBuffer commands, int slot)
+    {
+        ref var frame = ref _frames[slot];
+        if (frame.Probe.Handle.IsNull())
+        {
+            frame.Probe = CreateBuffer((long)(NearCapacity + FarCapacity) * BladeBytes, host: true, default, random: true);
+        }
+
+        // The node table's order this Frame, which the blades' rows name.
+        _probeNodes.Clear();
+        foreach (var slice in _drawn)
+        {
+            _probeNodes.Add(slice.Node);
+        }
+
+        var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)((long)(NearCapacity + FarCapacity) * BladeBytes) };
+        _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Blades.Handle, frame.Probe.Handle, 1, &region);
+    }
+
+    public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
+    {
+        if (samples == _samples)
+        {
+            return;
+        }
+
+        DestroyDrawPipelines();
+        _samples = samples;
+        CreateDrawPipelines(cache);
+    }
+
+    private Frame PrepareFrame(int slot, int view, in GrassInputs inputs)
+    {
+        var frame = _frames[slot];
+
+        // The node table, then this View's settings: the distances, the frustum, the gust field.
+        var nodes = new Span<NodeRecord>(frame.Nodes.Mapped, Slots);
+        _nodeRecords.AsSpan(0, Math.Min(_nodeCount, Slots)).CopyTo(nodes);
+        if (_cameraPlaces.Length <= view)
+        {
+            Array.Resize(ref _cameraPlaces, (view + 1) * 2);
+            Array.Resize(ref _lastCameraPlaces, (view + 1) * 2);
+        }
+
+        var axes = inputs.WindAxisX;
+        var axisY = inputs.WindAxisY;
+        var camera = inputs.CameraPlace;
+        var place = new double2(Wrap(camera.X / GrassWind.Cell), Wrap(camera.Y / GrassWind.Cell));
+        var last = _lastCameraPlaces[view] = _cameraPlaces[view] == default || inputs.AxesChosen ? place : _cameraPlaces[view];
+        _cameraPlaces[view] = place;
+        var settings = (ViewRecord*)frame.Settings.Mapped + view;
+        var d = Distances;
+        *settings = new ViewRecord
+        {
+            Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
+            Planes = inputs.Planes,
+            Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
+            WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
+            WindAxisY = new float4(axisY, (float)place.X),
+            WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
+        };
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
+        GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
+        return frame;
+    }
+
+    private static double Wrap(double cells)
+    {
+        var w = cells % GrassWind.Period;
+        return w < 0 ? w + GrassWind.Period : w;
+    }
+
+    private Push PushFor(Frame frame, int view, in GrassInputs inputs) => new()
+    {
+        View = inputs.View,
+        Groups = inputs.Groups,
+        Nodes = frame.Nodes.Address,
+        Items = frame.Items.Address + (ulong)((long)view * ItemCapacity * 16),
+        Blades = frame.Blades.Address + (ulong)((long)view * (NearCapacity + FarCapacity) * BladeBytes),
+        Counts = frame.Counts.Address + (ulong)(view * CountWords * sizeof(uint)),
+        Settings = frame.Settings.Address + (ulong)(view * sizeof(ViewRecord)),
+        NodeCount = (uint)Math.Min(_nodeCount, Slots),
+        NearCapacity = NearCapacity,
+        FarCapacity = FarCapacity,
+        FarFirst = NearCapacity,
+        Area = inputs.Area,
+        Levels = inputs.Levels,
+        ItemCapacity = ItemCapacity,
+    };
+
+    private Frame Grow(int slot, int views)
+    {
+        var old = _frames[slot];
+        DestroyFrame(old);
+        var frame = new Frame
+        {
+            Views = views,
+            Nodes = CreateBuffer(Slots * sizeof(NodeRecord), host: true, default),
+            Settings = CreateBuffer(views * sizeof(ViewRecord), host: true, default),
+            Items = CreateBuffer((long)views * ItemCapacity * 16, host: false, default),
+            Blades = CreateBuffer((long)views * (NearCapacity + FarCapacity) * BladeBytes, host: false, default),
+            Counts = CreateBuffer(views * CountWords * sizeof(uint), host: false, VkBufferUsageFlags.IndirectBufferBit),
+            Readback = CreateBuffer(CountWords * sizeof(uint), host: true, default, random: true),
+        };
+        _frames[slot] = frame;
+        return frame;
+    }
+
+    private void ComputeBarrier(VkCommandBuffer commands) => GpuArena.Barrier(
+        _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+        VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+
+    private VkPipeline CreateCompute(VkPipelineCache cache, ReadOnlySpan<byte> entryPoint)
+    {
+        fixed (byte* name = entryPoint)
+        {
+            var info = new VkComputePipelineCreateInfo
+            {
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[0], Name = name },
+                Layout = _layout,
+            };
+            VkPipeline pipeline;
+            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            return pipeline;
+        }
+    }
+
+    private void CreateDrawPipelines(VkPipelineCache cache)
+    {
+        for (var preset = 0; preset < _modules.Length; preset++)
+        {
+            _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false);
+            _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true);
+        }
+    }
+
+    private void DestroyDrawPipelines()
+    {
+        for (var i = 0; i < _pipelines.Length; i++)
+        {
+            if (!_pipelines[i].IsNull())
+            {
+                _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _pipelines[i], null);
+                _pipelines[i] = default;
+            }
+        }
+    }
+
+    // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
+    // testing depth EQUAL and writing colour alone.
+    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass)
+    {
+        fixed (byte* vertex = vertexName)
+        fixed (byte* fragment = fragmentName)
+        {
+            var presetValue = (uint)preset;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
+            var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            var vertexInput = new VkPipelineVertexInputStateCreateInfo();
+            var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
+            var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
+            var raster = new VkPipelineRasterizationStateCreateInfo
+            {
+                PolygonMode = VkPolygonMode.Fill,
+                CullMode = VkCullModeFlags.None,
+                FrontFace = VkFrontFace.CounterClockwise,
+                LineWidth = 1,
+            };
+            var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = _samples };
+            var stencil = (RenderTargets.AspectOf(_depthFormat) & VkImageAspectFlags.StencilBit) != 0;
+            var depthState = new VkPipelineDepthStencilStateCreateInfo
+            {
+                DepthTestEnable = true,
+                DepthWriteEnable = prepass,
+                DepthCompareOp = prepass ? VkCompareOp.Greater : VkCompareOp.Equal,
+                StencilTestEnable = stencil && prepass,
+                Front = ViewPass.StencilWrite(ground: false),
+                Back = ViewPass.StencilWrite(ground: false),
+            };
+            var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[ThinGBuffer.Targets];
+            blendAttachments[0] = new VkPipelineColorBlendAttachmentState
+            {
+                ColorWriteMask = prepass
+                    ? VkColorComponentFlags.RBit | VkColorComponentFlags.GBit
+                    : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
+            };
+            blendAttachments[1] = blendAttachments[0];
+            blendAttachments[2] = blendAttachments[0];
+            var colorCount = prepass ? ThinGBuffer.Targets : 1;
+            var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = colorCount, Attachments = blendAttachments };
+            var dynamicStates = stackalloc VkDynamicState[2];
+            dynamicStates[0] = VkDynamicState.Viewport;
+            dynamicStates[1] = VkDynamicState.Scissor;
+            var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
+            var colorFormats = stackalloc VkFormat[ThinGBuffer.Targets];
+            colorFormats[0] = prepass ? ThinGBuffer.NormalFormat : _sceneFormat;
+            colorFormats[1] = ThinGBuffer.MaterialFormat;
+            colorFormats[2] = ThinGBuffer.MotionFormat;
+            var rendering = new VkPipelineRenderingCreateInfo
+            {
+                ColorAttachmentCount = colorCount,
+                ColorAttachmentFormats = colorFormats,
+                DepthAttachmentFormat = _depthFormat,
+                StencilAttachmentFormat = stencil ? _depthFormat : VkFormat.Undefined,
+            };
+            var info = new VkGraphicsPipelineCreateInfo
+            {
+                Next = &rendering,
+                StageCount = 2,
+                Stages = stages,
+                VertexInputState = &vertexInput,
+                InputAssemblyState = &assembly,
+                ViewportState = &viewport,
+                RasterizationState = &raster,
+                MultisampleState = &multisample,
+                DepthStencilState = &depthState,
+                ColorBlendState = &blend,
+                DynamicState = &dynamic,
+                Layout = _layout,
+            };
+            VkPipeline pipeline;
+            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
+            return pipeline;
+        }
+    }
+
+    private Buffer CreateBuffer(long bytes, bool host, VkBufferUsageFlags extra, bool random = false)
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit | VkBufferUsageFlags.TransferSrcBit | VkBufferUsageFlags.ShaderDeviceAddressBit | extra,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = host
+            ? new VmaAllocationCreateInfo
+            {
+                Usage = VmaMemoryUsage.Auto,
+                Flags = (random ? VmaAllocationCreateFlags.HostAccessRandomBit : VmaAllocationCreateFlags.HostAccessSequentialWriteBit) | VmaAllocationCreateFlags.MappedBit,
+            }
+            : new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        var address = _device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
+        return new Buffer(buffer, memory, host ? (byte*)allocated.PMappedData : null, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address), bytes);
+    }
+
+    private void DestroyBuffer(in Buffer buffer)
+    {
+        if (!buffer.Handle.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(buffer.Handle, buffer.Memory);
+        }
+    }
+
+    private void DestroyFrame(in Frame frame)
+    {
+        DestroyBuffer(frame.Nodes);
+        DestroyBuffer(frame.Settings);
+        DestroyBuffer(frame.Items);
+        DestroyBuffer(frame.Blades);
+        DestroyBuffer(frame.Counts);
+        DestroyBuffer(frame.Readback);
+        DestroyBuffer(frame.Probe);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        ref var table = ref _device.PInvoke;
+        var handle = _device.Handle;
+        foreach (var frame in _frames)
+        {
+            DestroyFrame(frame);
+        }
+
+        foreach (var slice in _slices)
+        {
+            if (slice is not null)
+            {
+                DestroyBuffer(slice.Buffer);
+            }
+        }
+
+        DestroyBuffer(_indices);
+        DestroyDrawPipelines();
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_tiles, _dispatch, _blades, _draws])
+        {
+            if (!pipeline.IsNull())
+            {
+                table.vkDestroyPipeline.Invoke(handle, pipeline, null);
+            }
+        }
+
+        if (!_layout.IsNull())
+        {
+            table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
+        }
+
+        if (!_shadowSetLayout.IsNull())
+        {
+            table.vkDestroyDescriptorSetLayout.Invoke(handle, _shadowSetLayout, null);
+        }
+
+        foreach (var module in _modules)
+        {
+            if (!module.IsNull())
+            {
+                table.vkDestroyShaderModule.Invoke(handle, module, null);
+            }
+        }
+    }
+
+    internal enum SliceState
+    {
+        Free,
+        Uploading,
+        Arrived,
+        Drawn,
+        Retiring,
+    }
+
+    // One Node's field slot: its device buffer and the CPU copy it uploads from.
+    internal sealed class Slice(Buffer buffer, byte[] staged)
+    {
+        public readonly Buffer Buffer = buffer;
+        public readonly byte[] Staged = staged;
+        public GrassLayer? Layer;
+        public NodeId Node;
+        public uint Hash;
+        public UniversePosition Origin;
+        public float3 Up;
+        public float3 East;
+        public int Uploaded;
+        public SliceState State;
+        public long RetiredAt;
+        public long ArrivedAt;
+        public InstanceGroup? Group;
+    }
+
+    private struct Frame
+    {
+        public int Views;
+        public Buffer Nodes;
+        public Buffer Settings;
+        public Buffer Items;
+        public Buffer Blades;
+        public Buffer Counts;
+        public Buffer Readback;
+        public Buffer Probe;
+    }
+
+    internal readonly struct Buffer(VkBuffer handle, VmaAllocation memory, byte* mapped, ulong address, long bytes)
+    {
+        public VkBuffer Handle { get; } = handle;
+
+        public VmaAllocation Memory { get; } = memory;
+
+        public byte* Mapped { get; } = mapped;
+
+        public ulong Address { get; } = address;
+
+        public long Bytes { get; } = bytes;
+    }
+
+    // grass.slang's GrassNode, 64 bytes.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NodeRecord
+    {
+        public ulong Field;
+        public ulong Ground;
+        public uint Hash;
+        public uint Group;
+        public uint2 Pad;
+        public float4 Up;
+        public float4 East;
+    }
+
+    // grass.slang's GrassView, 96 bytes.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ViewRecord
+    {
+        public float4 Distances;
+        public float4 Planes;
+        public float4 Wind;
+        public float4 WindAxes;
+        public float4 WindAxisY;
+        public float4 WindCamera;
+    }
+
+    // grass.slang's push constants.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Push
+    {
+        public ulong View;
+        public ulong Groups;
+        public ulong Nodes;
+        public ulong Items;
+        public ulong Blades;
+        public ulong Counts;
+        public ulong Settings;
+        public uint NodeCount;
+        public uint NearCapacity;
+        public uint FarCapacity;
+        public uint FarFirst;
+        public int2 Area;
+        public uint Levels;
+        public uint ItemCapacity;
+    }
+}
+
+// One blade the probe read back: its Node, its root in the Node's frame, and whether it drew in the near list.
+internal readonly record struct BladeProbe(NodeId Node, float3 Root, bool Near);
+
+// What the Views pass hands the grass for one View: its constants and group transforms, its frustum, pyramid and size,
+// and the gust field's axes and the camera's place on them.
+// AxesChosen: the gust field's axes were chosen again this Frame, so the last Frame's place, on the old ones, is dropped.
+internal readonly record struct GrassInputs(
+    ulong View, ulong Groups, float4 Planes, int2 Area, uint Levels, float3 WindAxisX, float3 WindAxisY, double2 CameraPlace, bool AxesChosen);

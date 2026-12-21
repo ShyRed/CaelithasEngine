@@ -64,6 +64,9 @@ internal sealed class ViewContent
     // The GPU Scatter once a layer was added: it places Nodes in the cull pass and adds their groups when they finish.
     public GpuScatter? Scatter;
 
+    // The grass blades once a grass layer was added: they grow in each View's foliage phase from the Nodes' fields.
+    public GrassDraw? Grass;
+
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
 
@@ -222,6 +225,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // its camera-relative transform, MeshInstances first.
     private ViewLighting[] _lighting = [];
     private float4[] _wind = [];
+    private GustField[] _grassFields = [];
+    private double _windSeconds;
     private float4 _windTime;
     private long _windStarted = -1;
     private GroupView[] _groupViews = [];
@@ -328,6 +333,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         // Before the groups are counted: Nodes whose counts are back join them.
         _content.Scatter?.Update();
+        _content.Grass?.Adopt();
         ResolveProxies();
         PrepareGroupArrivals();
         _materials.Use(Material.Default, _frame);
@@ -392,10 +398,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
             WriteGroupViews(camera, v * groupCount);
             PreparePreviousGroups(v, v * groupCount);
             _wind[v] = WindIn(camera.Frame);
+            PrepareGrassField(v, camera);
         }
 
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
+        _content.Grass?.Prepare(meshes.Count, _content.Wind, _windSeconds);
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
@@ -601,6 +609,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             seconds = _content.Time.GetElapsedTime(_windStarted).TotalSeconds;
         }
 
+        _windSeconds = seconds;
         var wrapped = seconds % FoliageWind.Period;
         _windTime = new float4((float)(wrapped < 0 ? wrapped + FoliageWind.Period : wrapped), (float)focal, _content.ParallaxSteps, 1);
     }
@@ -739,6 +748,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _occlusionNormals = pass.Images.Image(_gbufferNormals);
         _occlusionNormalsView = pass.Images.View(_gbufferNormals);
         _occlusionResolved = multisampled;
+        _content.Grass?.BeginViews(pass.Slot, _culledViews);
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
@@ -750,6 +760,68 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         _content.Terrain?.Finish(commands, pass.Slot);
+        _content.Grass?.CopyCounts(commands, pass.Slot);
+    }
+
+    // The grass's gust field for a View: its x axis along the wind, its y square to it across the ground, both fixed
+    // in the camera frame's axes once chosen, and the camera's place on them in metres, in double (GrassDraw). Fixed
+    // axes make the field a projection of the ground itself, so gusts stay where they are as the camera walks; they
+    // are chosen again only when the wind turns or the camera has gone 2 km, where the curve of a body would tilt them.
+    [HotPath]
+    private void PrepareGrassField(int v, in CameraView camera)
+    {
+        if (_content.Grass is null)
+        {
+            return;
+        }
+
+        if (_grassFields.Length <= v)
+        {
+            Array.Resize(ref _grassFields, (v + 1) * 2);
+        }
+
+        var origin = camera.Origin;
+        var w = _wind[v];
+        var wind = new double3(w.X, w.Y, w.Z);
+        ref var field = ref _grassFields[v];
+        var moved = origin - field.Anchor;
+        // Turned: against the wind as it was when the axes were chosen, raw, so a wind that is not horizontal here
+        // never makes them be chosen again each Frame.
+        var turned = Dot(wind, wind) > 1e-12
+            && (Dot(field.Wind, field.Wind) <= 1e-12 || Dot(wind, field.Wind) < 0.999 * Math.Sqrt(Dot(wind, wind) * Dot(field.Wind, field.Wind)));
+        var chosen = field.Frame != camera.Frame || field.AlongD == default || turned || Dot(moved, moved) > 2_000.0 * 2_000.0;
+        if (chosen)
+        {
+            var length = Math.Sqrt(Dot(origin, origin));
+            var up = length > 1 ? origin * (1 / length) : new double3(0, 1, 0);
+            var along = wind - (up * Dot(wind, up));
+            if (Dot(along, along) < 1e-12)
+            {
+                along = Math.Abs(up.X) < 0.9 ? new double3(1, 0, 0) : new double3(0, 0, 1);
+                along -= up * Dot(along, up);
+            }
+
+            along *= 1 / Math.Sqrt(Dot(along, along));
+            var across = new double3((up.Y * along.Z) - (up.Z * along.Y), (up.Z * along.X) - (up.X * along.Z), (up.X * along.Y) - (up.Y * along.X));
+            field = field with { Frame = camera.Frame, Anchor = origin, AlongD = along, AcrossD = across, Wind = wind };
+        }
+
+        var place = new double2(Dot(origin, field.AlongD), Dot(origin, field.AcrossD));
+        var a = field.AlongD;
+        var c = field.AcrossD;
+        field = field with { AxisX = new float3((float)a.X, (float)a.Y, (float)a.Z), AxisY = new float3((float)c.X, (float)c.Y, (float)c.Z), Place = place, Chosen = chosen };
+    }
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    // One View's grass inputs this Frame: its constants and groups, frustum, size and pyramid, and its gust field.
+    private GrassInputs GrassInputsFor(int slot, int view)
+    {
+        var (_, area) = _content.Views[view].Area.Pixels(_targetSize);
+        var field = _grassFields[view];
+        return new GrassInputs(
+            ViewAddress(slot, view), _rings[slot].Address + (ulong)_ringLayout.Groups + (ulong)(view * _preparedGroups * sizeof(GroupView)), _cullViews[view].Planes, area,
+            (uint)HiZ.Levels(area), field.AxisX, field.AxisY, field.Place, field.Chosen);
     }
 
     // One View. The pre-pass: its early instances and terrain Nodes, then, while there are either, the pyramid, the late
@@ -766,7 +838,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var instances = _commandCount > 0;
         var terrain = _content.Terrain;
         var nodes = terrain is not null && terrain.Draws(index);
-        var foliage = instances && HasFoliagePhase;
+        var grass = _content.Grass is { HasNodes: true } blades && (instances || nodes) ? blades : null;
+        var foliageInstances = instances && HasFoliagePhase;
+        var foliage = foliageInstances || grass is not null;
         var preset = view.ShadingPreset;
         var multisampled = !target.Multisampled.IsNull();
         BeginPrepass(commands, target, offset, size, last: !(instances || nodes));
@@ -835,13 +909,25 @@ internal sealed unsafe partial class ViewPass : IDisposable
             {
                 RecordPyramid(commands, target.Depth, multisampled, offset, size);
                 marks?.Mark(commands, slot, ViewStep.FoliagePyramidBuilt);
-                RecordCullPhase(commands, slot, index, CullMode.Foliage);
+                if (foliageInstances)
+                {
+                    RecordCullPhase(commands, slot, index, CullMode.Foliage);
+                }
+
                 marks?.Mark(commands, slot, ViewStep.FoliageCulled);
+                grass?.Record(commands, slot, index, GrassInputsFor(slot, index), _cullSet, _shadowMaps.Set(slot));
+                marks?.Mark(commands, slot, ViewStep.GrassGrown);
                 RecordBackToDrawing(commands, target.Depth, multisampled);
                 BeginPrepass(commands, target, offset, size, last: true);
-                DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: true);
-                table.vkCmdEndRendering.Invoke(commands);
+                if (foliageInstances)
+                {
+                    DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: true);
+                }
+
                 marks?.Mark(commands, slot, ViewStep.FoliageDrawn);
+                grass?.Draw(commands, slot, index, GrassInputsFor(slot, index), _shadowMaps.Set(slot), preset, prepass: true);
+                table.vkCmdEndRendering.Invoke(commands);
+                marks?.Mark(commands, slot, ViewStep.GrassDrawn);
             }
         }
 
@@ -877,8 +963,14 @@ internal sealed unsafe partial class ViewPass : IDisposable
         marks?.Mark(commands, slot, ViewStep.SolidShaded);
         if (foliage)
         {
-            DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: false);
+            if (foliageInstances)
+            {
+                DrawPhase(commands, slot, index, draw, CullMode.Foliage, preset, prepass: false);
+            }
+
             marks?.Mark(commands, slot, ViewStep.FoliageShaded);
+            grass?.Draw(commands, slot, index, GrassInputsFor(slot, index), _shadowMaps.Set(slot), preset, prepass: false);
+            marks?.Mark(commands, slot, ViewStep.GrassShaded);
         }
 
         // An Atmosphere draws the sky in its own pass, after this one. Otherwise the sky goes last, so it fills only
@@ -1419,3 +1511,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Meshes;
     }
 }
+
+// A View's grass gust field (ViewPass.PrepareGrassField): its axes, fixed in a camera frame's axes once chosen, where
+// they were chosen, and the camera's place on them this Frame.
+internal readonly record struct GustField(
+    FrameId Frame, double3 Anchor, double3 AlongD, double3 AcrossD, double3 Wind, float3 AxisX, float3 AxisY, double2 Place, bool Chosen);

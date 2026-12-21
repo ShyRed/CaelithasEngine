@@ -35,6 +35,9 @@ internal sealed unsafe partial class ViewPass
 
     private VkShaderModule _cullModule;
     private VkDescriptorSetLayout _cullSetLayout;
+
+    // The cull's pyramid set, which the grass's tile pass binds too.
+    internal VkDescriptorSetLayout CullSetLayout => _cullSetLayout;
     private VkPipelineLayout _cullLayout;
     private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Cached + 1];
     private VkShaderModule _compactModule;

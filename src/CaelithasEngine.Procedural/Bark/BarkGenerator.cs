@@ -27,7 +27,7 @@ namespace CaelithasEngine.Procedural.Bark;
 /// var spacing = bark.Statistics.FurrowSpacing;
 /// </code>
 /// </example>
-[Deterministic]
+[VisualOutput]
 public sealed class BarkGenerator : Generator<BarkRecipe, BarkBundle>
 {
     /// <summary><see cref="Version"/> as a constant, which a bark material's key carries.</summary>

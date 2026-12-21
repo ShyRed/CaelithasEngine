@@ -42,7 +42,7 @@ Arithmetic rules apply to everything that shapes gameplay-relevant output: geome
 | The texture encoder, `caelithas_texenc` | `BlockEncoderTests` pins its BC7, BC5 and BC6H blocks for one fixed picture on every OS | Bumps `Texenc.ExpectedVersion`, which `MaterialTextureGenerator.Version` carries |
 
 - A Generator with both kinds tests each stage as its kind: a tree's skeleton is pinned and its levels are pure. A rock's hull comes from Level 0's draft, so that path stays exact and is never marked `[VisualOutput]`, though the drawn Level 0 is tested as Visual: `CE0003` does not follow calls.
-- N3b moved the Tree, Bush, Grass, Rock, Material, Material Texture, Atmosphere Tables and Glare Generators to this split. The Leaf and Bark Generators were written under ADR 0029 and never pinned a hash.
+- N3b moved the Tree, Bush, Grass, Rock, Material, Material Texture, Atmosphere Tables and Glare Generators to this split. The Leaf and Bark Generators were written under ADR 0029 and never pinned a hash. The wholly visual ones, Grass Field, Grass, Leaf, Twig, Bark and Atmosphere Tables, are marked `[VisualOutput]` with their helpers, so `CE0003` skips them; the Tree, Bush, Rock, Scatter and Terrain Generators keep `[Deterministic]` for their Gameplay stages.
 - The Atmosphere Tables, Glare and Material Texture Generators have no Preview picture, so only their purity and properties hold them: a look change there without a Look Revision passes CI. A Preview adapter would close that.
 
 ## Preview tool

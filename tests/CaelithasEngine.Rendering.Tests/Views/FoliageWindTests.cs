@@ -66,6 +66,40 @@ public sealed class FoliageWindTests
             iter: 20_000);
     }
 
+    // The grass's travelling gusts (GrassWind, grass.slang's gust field): a gust moves downwind at GrassWind.Speed times
+    // the wind's speed, the field stays between 0 and 1, and neither the wind clock's wrap nor the field's own makes a
+    // blade's gust jump, as a blade samples the field at its root less the integrated offset.
+    [Fact]
+    public void Grass_gusts_travel_downwind_and_never_jump_at_the_clock_or_the_field_wrapping()
+    {
+        Gen.Select(Gen.Float[-500, 500], Gen.Float[-500, 500], Gen.Double[0, GrassWind.Period], Gen.Double[0, 20], Gen.Double[0, FoliageWind.Period])
+            .Sample(
+                (x, y, offset, speed, clock) =>
+                {
+                    var point = new float2(x, y);
+                    var gust = GrassWind.Gust(point - new float2((float)offset, 0));
+                    Assert.InRange(gust, 0f, 1f);
+
+                    // A short step later, across the clock's wrap or not, the offset has moved by the wind's distance.
+                    const double Step = 0.01;
+                    var later = (clock + Step) % FoliageWind.Period;
+                    var step = GrassWind.Step(clock, later);
+                    Assert.Equal(Step, step, 1e-9);
+                    var moved = GrassWind.Advance(offset, speed, step);
+                    var expected = speed * GrassWind.Speed * Step / GrassWind.Cell;
+                    var travelled = (moved - offset + GrassWind.Period) % GrassWind.Period;
+                    Assert.Equal(expected, travelled, 1e-9);
+
+                    // The gust the offset carried there is the one that stood a field's travel upwind, and a whole
+                    // period of offset, as the wrap leaves, changes nothing.
+                    var carried = GrassWind.Gust(point + new float2((float)travelled, 0) - new float2((float)(offset + travelled), 0));
+                    Assert.Equal(gust, carried, 1e-3f);
+                    var wrapped = GrassWind.Gust(point - new float2((float)(offset - GrassWind.Period), 0));
+                    Assert.Equal(gust, wrapped, 1e-3f);
+                },
+                iter: 20_000);
+    }
+
     private static float3 Normalize(float3 v) => v * (1 / Length(v));
 
     private static float Length(float3 v) => MathF.Sqrt((v.X * v.X) + (v.Y * v.Y) + (v.Z * v.Z));

@@ -55,6 +55,9 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<ScatterQuality>))]
     public ScatterQuality Scatter { get; init; } = ScatterQuality.High;
 
+    /// <summary>Whether grass blades draw from the grass layers' Grass Fields (<see cref="Renderer.AddGrass"/>). True by default.</summary>
+    public bool Grass { get; init; } = true;
+
     /// <summary>How sharp and how far the sun's shadows draw. Defaults to <see cref="ShadowQuality.High"/>; the software renderer draws <see cref="ShadowQuality.Minimal"/> at most.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<ShadowQuality>))]
     public ShadowQuality Shadows { get; init; } = ShadowQuality.High;

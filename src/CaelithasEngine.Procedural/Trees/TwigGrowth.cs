@@ -65,7 +65,7 @@ internal readonly record struct TwigLeaf(TwigVec Base, TwigVec Forward, TwigVec 
 /// needles at the golden angle all round, turned partly to the sides. Some nodes bear side shoots instead, on alternate
 /// sides, and with <see cref="TwigRecipe.Orders"/> 2 those bear their own.
 /// </remarks>
-[Deterministic]
+[VisualOutput]
 internal sealed class TwigGrowth
 {
     // The golden angle, between successive needles of a spiral: 137.5°.
