@@ -73,7 +73,7 @@ What the tree sessions of the [nature foundation](nature-foundation.md) built an
 
 ## N7c. The sample's forest by context
 
-**Result:** Built ([procedural-content.md](../design/procedural-content.md#cpu-scatter), [sample-game.md](../design/sample-game.md#the-forest-m3); research and Reference Set [nature-forest-context.md](../research/nature-forest-context.md)).
+**Result:** Built ([procedural-content.md](../design/procedural-content.md#cpu-scatter), [sample-game.md](../design/sample-game.md#the-forest-m3); research and Reference Set [nature-forest-context.md](../research/nature-forest-context.md)). **Maintainer's verdict, 2026-12-21:** approved on the Edge, Interior and Close sheet and a walk from the meadow into the stand, with follow-ups for the forest-edge mantle (#274) and denser spruce tops (#275).
 
 - **Light Context in the CPU Scatter:** a layer's `ScatterLightContext` gives each instance a context from its own layer's instances within a radius, in the Scatter's fixed point.
   - Open below 3 instances; Edge by Rayleigh's test, |Σo|² ≥ 4 · Σ|o|²; Interior otherwise.
@@ -120,5 +120,19 @@ The limb point of #177 needed no change: the 0.09 to 0.10 was measured in stands
   | First trees / Visible / Settled, warm | 2.34 / 2.54 / 16.8 | 2.23 / 2.48 / 16.3 | – |
 
   Fifteen meshes (three interior and two edge per species, the maintainer's first choice) cost cold Settled 20%, over the 10% bar, so the sample takes the agreed fallback of nine (#273).
+- **Forest walk** (slice 23's walk from the Edge still): High, Photoreal, TAA, 67%, 1280 × 720, uncapped; 3,000 Frames after 600; two alternating pairs against main dc1606c; means of two, p50 / p95. The triangle and command counts hold, so there is no re-budget.
 
-**Follow-ups:** #273, each tree variant's cold Settled cost.
+  | | Main | N7c | Change |
+  | --- | --- | --- | --- |
+  | Instances | 416,535 | 416,535 | 0 |
+  | Commands | 200.5 / 226.5 | 197.5 / 224 | −1.5% / −1.1% |
+  | Triangles (Views) | 4.45M / 5.17M | 4.26M / 4.90M | −4.3% / −5.2% |
+  | GPU Frame, ms | 7.11 / 7.89 | 7.14 / 7.91 | +0.4% / +0.2% |
+  | `shadows`, ms | 1.09 / 1.45 | 1.13 / 1.49 | +4.1% / +2.8% |
+  | Foliage shading, ms | 1.51 / 1.69 | 1.46 / 1.62 | −3.2% / −3.9% |
+
+**Look:** the spruces have full crowns instead of bare poles with tufts, and stand trees have clear boles under high crowns. Two gaps remain against the photographs:
+- **The edge:** a band of bare trunks shows under the canopy along the meadow, where the edge photographs show foliage to the ground: young trees and shrubs, and crowns low on the open side (#274).
+- **Spruce tops at range:** the interior spruces' tops clear the beech canopy as whorled tufts. The upper crown is full by leaf share and radius, so the cause is the spruce's top architecture (#275).
+
+**Follow-ups:** #273, each tree variant's cold Settled cost; #274, the forest-edge mantle; #275, denser spruce tops at range.
