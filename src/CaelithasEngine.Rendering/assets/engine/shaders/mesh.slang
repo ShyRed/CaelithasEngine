@@ -129,6 +129,7 @@ struct ColourOut
     float2 uv : TEXCOORD0;
     float4 color : COLOR;
     nointerpolation uint material : MATERIAL;
+    float3 viewPosition : POSITION;
 };
 
 // PackedVertex's octahedral pair back to a unit vector.
@@ -311,6 +312,7 @@ ColourOut colourOf(Placed p)
     o.uv = p.uv;
     o.color = p.color;
     o.material = p.material;
+    o.viewPosition = p.viewPosition;
     return o;
 }
 
@@ -525,7 +527,7 @@ float3 shade(MaterialRecord m, MeshOut input, Coords c, TangentFrame f, float3 b
     SurfaceData s = surfaceOf(m, input, c, f, baseColor);
     LightSample first;
     LightSample second;
-    lightsAt(view, sunLight(view->shadow, input.viewPosition, input.sway, f.n) * contactAt(view, input.position), first, second);
+    lightsAt(view, sunLight(view->shadow, input.viewPosition, input.sway, f.n) * contactAt(view, input.position), input.viewPosition, first, second);
     return lightSurface<ShadingModel>(s, first, second, ambientAt(view, s, input.viewPosition, f.n), dfg) + s.emitted;
 }
 
@@ -546,7 +548,7 @@ float4 meshFragment(MeshOut input, bool front : SV_IsFrontFace) : SV_Target
 float4 outlineFragment(ColourOut input) : SV_Target
 {
     MaterialRecord m = materials[input.material];
-    return stored(baseColorOf(m, input.color, coordsOf(m, input.uv)).rgb * view->light.rgb * OutlineShade);
+    return stored(baseColorOf(m, input.color, coordsOf(m, input.uv)).rgb * view->light.rgb * cloudShadowAt(view, input.viewPosition) * OutlineShade);
 }
 
 // Under MSAA, a cut-out's coverage as a mask of the pixel's Coverage samples: their dithered share, a run of them

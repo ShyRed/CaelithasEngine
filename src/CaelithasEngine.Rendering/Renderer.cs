@@ -986,7 +986,7 @@ public sealed unsafe partial class Renderer : IDisposable
             EnsureAmbientParts();
             _atmosphere = new AtmospherePass(
                 Gpu, _atmosphereShader, _skyObjectsShader, _cloudsShader, _cloudsNoiseShader, _pipelineCache.Handle, _content, SceneTarget, Graph.Resources[SceneTarget.Index].Format, DepthTarget, skyView, aerial,
-                _content.SkyRadiance!);
+                _content.SkyRadiance!) { Marks = Timings };
         }
 
         _atmosphere.Add(instance);

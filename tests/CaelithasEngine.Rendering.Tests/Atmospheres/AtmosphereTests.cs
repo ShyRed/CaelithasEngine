@@ -163,10 +163,11 @@ public sealed unsafe class AtmosphereTests : IDisposable
         renderer.Frames = frames;
 
         // Slice 12's test scene on the ground of an Earth whose centre is in the Star System frame, the sun 3 degrees
-        // up to the left, and a far block 6 km away, behind 6 km of Aerial Perspective, under fair-weather cumulus traced
-        // in full each Frame.
+        // up to the left, and a far block 6 km away, behind 6 km of Aerial Perspective, under sparse fair-weather cumulus
+        // traced in full each Frame: sparse, so the sun disc shows at 3 degrees and the blocks keep their long shadows (a
+        // low sun's light follows its disc, N10b; the maintainer's choice for this scene).
         var atmosphere = renderer.AddAtmosphere(earth, new UniversePosition(system, default));
-        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(5) };
+        atmosphere.Clouds = CloudRecipe.FairWeather with { Seed = new Seed(5), Coverage = 0.12 };
         renderer.AtmospherePass!.CloudsEveryPixel = true;
         renderer.Light = new DirectionalLight(zone, new double3(-0.9986, 0.0523, -0.2), new float3(1), 0.05f);
         renderer.Exposure = new Exposure(11);
@@ -360,6 +361,241 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         TestContext.Current.TestOutputHelper?.WriteLine("coverage -> cloudy share: " + string.Join(", ", shares));
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The clouds' shadows on the ground (N10b): seen straight down from 600 m, under a 1,200 m base, the sun 70 degrees up,
+    // at 16 places 9.6 km apart, a Frame with clouds against one without them gives each pixel's share of the clear sky's
+    // light. Clouds of Recipe coverage 0.3 shade 0.3 of the ground within 0.1, as from below they cover that share of the
+    // sky; shaded ground keeps about the sky's light alone, 0.08 to 0.35 of the sunlit (the Reference Set's grass: 0.14,
+    // docs/research/nature-cloud-shadows.md; 0.26 on the laptop's GPU, the clouds' own light in the sky light lifting the
+    // shade from 0.13 with a clear one). The shadows travel with the clouds: a wind that carries them four pixels
+    // shifts the shading four pixels downwind, within 0.05 on average. A window the camera moves 1 km traces only the
+    // bands it uncovers, a quarter of them in view, which shade the ground within 2% of a fresh trace. With the sun 3
+    // degrees up, where the map keeps 0.16 of the light's dimming and the rest follows the sun disc: shown (clouds of
+    // coverage 0), a sun-facing wall is lit as with no clouds, within 5%, and a block's shadow on it shows; hidden behind
+    // full cover, the wall takes no direct light, so the block's shadow is gone, within 5% (the coverage dimming this
+    // replaced kept a quarter of the direct light there). A small map keeps lavapipe's full traces short, and a
+    // Recipe's change traces it afresh, so each capture settles one Frame.
+    [Fact]
+    public void Clouds_shade_the_share_of_the_ground_they_cover_their_shadows_travel_with_the_wind_and_a_low_sun_shows_with_its_disc()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " cloud shadows", folder, size);
+        var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.Off };
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.AtmospherePass!.CloudShadowTexels = 128;
+        renderer.Light = new DirectionalLight(zone, new double3(0.25, 0.94, 0.2), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(12);
+        var (vertices, indices) = ViewTests.Cube();
+        var ground = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, new double3(0, -2_000, 0)));
+        ground.Scale = 4_000;
+        ground.Albedo = new float3(0.3f);
+        const double Altitude = 600;
+        var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -Math.PI / 2), VerticalFieldOfView = Math.PI / 2 };
+        renderer.AddView(camera, ViewArea.Full);
+        renderer.ViewPass!.WindSeconds = 0;
+        using var readback = new SceneReadback(renderer, size);
+        var clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Coverage = 0.3, Type = 0 };
+
+        // Each pixel's luminance with the clouds over that without them.
+        double[] Shading()
+        {
+            atmosphere.Clouds = clouds with { Coverage = 0 };
+            readback.Capture(host, settle: 1);
+            var clear = Luminances();
+            atmosphere.Clouds = clouds;
+            readback.Capture(host, settle: 1);
+            return [.. Luminances().Zip(clear, (shaded, open) => shaded / open)];
+        }
+
+        double[] Luminances() =>
+            [.. Enumerable.Range(0, size.X * size.Y).Select(i => AtmosphereReference.Luminance(readback.Mean(i % size.X, i / size.X)))];
+
+        var share = 0.0;
+        var depths = new List<double>();
+        for (var i = 0; i < 16; i++)
+        {
+            var place = new double3(((i % 4) * 9_600) + 1_000, 0, ((i / 4) * 9_600) + 1_000);
+            camera.Position = new UniversePosition(zone, place + new double3(0, Altitude, 0));
+            ground.Position = new UniversePosition(zone, place + new double3(0, -2_000, 0));
+            var shading = Shading();
+            share += shading.Count(s => s < 0.6) / (double)shading.Length / 16;
+            depths.AddRange(shading.Where(s => s < 0.6));
+        }
+
+        depths.Sort();
+        var depth = depths.Count == 0 ? 1 : depths[depths.Count / 2];
+
+        // A wind east at 5 m/s, 10 aloft, for 7.5 s: 75 m, four pixels of the 1,200 m the View sees across.
+        var before = Shading();
+        renderer.Wind = new Wind(zone, new double3(1, 0, 0), 5, 0);
+        renderer.ViewPass.WindSeconds += 7.5;
+        var after = Shading();
+        double Moved(int by)
+        {
+            var sum = 0.0;
+            for (var y = 0; y < size.Y; y++)
+            {
+                for (var x = 0; x + 4 < size.X; x++)
+                {
+                    sum += Math.Abs(after[(y * size.X) + x + by] - before[(y * size.X) + x]);
+                }
+            }
+
+            return sum / (size.Y * (size.X - 4));
+        }
+
+        var shift = Moved(4);
+
+        // The camera and ground 1 km east, the clouds as they were: the ring's bands only (50 of the window's 128 texels,
+        // the View seeing about a quarter of them), against a fresh trace that a new window size forces.
+        var moved = camera.Position.Offset + new double3(1_000, 0, 0);
+        camera.Position = new UniversePosition(zone, moved);
+        ground.Position = new UniversePosition(zone, moved - new double3(0, 2_000 + Altitude, 0));
+        readback.Capture(host, settle: 2);
+        var banded = Luminances();
+        renderer.AtmospherePass.CloudShadowTexels = 120;
+        readback.Capture(host, settle: 1);
+        var traced = Luminances();
+        var bands = banded.Zip(traced, (a, b) => Math.Abs(a - b)).Sum() / traced.Sum();
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"shaded share {share:P1}, median shade {depth:F3} of the sunlit, after the wind {shift:F3} four pixels downwind and {Moved(0):F3} in place, "
+            + $"a moved window's bands {bands:P2} from a fresh trace");
+        Assert.True(Math.Abs(share - 0.3) <= 0.1, $"Coverage 0.3 shades {share:P1} of the ground.");
+        Assert.InRange(depth, 0.08, 0.35);
+        Assert.True(shift <= 0.05, $"Four pixels downwind the shading differs by {shift:F3} on average.");
+        Assert.True(bands <= 0.02, $"A moved window's bands shade the ground {bands:P2} away from a fresh trace.");
+
+        // The sun 3 degrees up in the east, a 20 m wall facing it and an 8 m block 20 m in front casting its shadow onto
+        // the wall's north half, wider than the samples; the camera sees both halves past the block.
+        var sunrise = Math.PI * 3 / 180;
+        renderer.Light = new DirectionalLight(zone, new double3(Math.Cos(sunrise), Math.Sin(sunrise), 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(9);
+        var at = new double3(60_000, 0, 1_000);
+        ground.Position = new UniversePosition(zone, at - new double3(0, 2_000, 0));
+        var wall = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, at + new double3(0, 10, 0)));
+        wall.Scale = 20;
+        var block = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(zone, at + new double3(30, 10, -5)));
+        block.Scale = 8;
+        camera.Position = new UniversePosition(zone, at + new double3(60, 10, 16));
+        camera.Orientation = Rotation.About(double3.UnitY, Math.PI / 2);
+        var view = new CameraView(camera, 1);
+        double Wall(double z)
+        {
+            var d = new double3(10.01, 10, z) + at - camera.Position.Offset;
+            var (vx, vy, vz) = (Dot(d, Widen(view.ViewRow0)), Dot(d, Widen(view.ViewRow1)), Dot(d, Widen(view.ViewRow2)));
+            var pixel = new int2((int)(((view.Projection.X * vx / -vz) + 1) / 2 * size.X), (int)(((-view.Projection.Y * vy / -vz) + 1) / 2 * size.Y));
+            return AtmosphereReference.Luminance(readback.Mean(pixel.X, pixel.Y));
+        }
+
+        (double Lit, double Shaded) Sunrise(CloudRecipe? recipe)
+        {
+            atmosphere.Clouds = recipe;
+            readback.Capture(host, settle: 2);
+            return (Wall(5), Wall(-5));
+        }
+
+        var open = Sunrise(null);
+        var shown = Sunrise(clouds with { Coverage = 0 });
+        var hidden = Sunrise(clouds with { Coverage = 1 });
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"at 3 degrees: no clouds lit {open.Lit:F4} shaded {open.Shaded:F4}; the sun shown lit {shown.Lit:F4} shaded {shown.Shaded:F4}; hidden lit {hidden.Lit:F4} shaded {hidden.Shaded:F4}");
+        Assert.Equal(1, shown.Lit / open.Lit, 0.05);
+        Assert.True(shown.Shaded / shown.Lit < 0.7, $"With the sun shown the block's shadow keeps {shown.Shaded / shown.Lit:P0} of the lit wall.");
+        Assert.Equal(1, hidden.Shaded / hidden.Lit, 0.05);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // The sky's light sees the clouds (N10b). Under a full cover a white surface facing up shows the cloud base above
+    // it: the harmonics' up-facing light within 10% of the mean luminance of a View looking straight up at that base,
+    // 90 degrees wide, which a white Lambertian under a uniform sky would show (1.04 of it on the laptop's GPU; the clear
+    // sky's light was 0.17 of it). A Recipe of coverage 0 leaves the sky light as no clouds do, within 0.1% of its band
+    // 0. A Frame refreshes one direction of the sky light's lattice in 8: a wind that carries half-covering clouds 150 m
+    // leaves it stale, and one cycle later it is within a tenth of that distance of a full trace.
+    [Fact]
+    public void The_sky_light_sees_the_clouds_and_a_clear_Recipe_leaves_it_as_no_clouds_do()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(64, 64);
+        using var host = Start(nameof(AtmosphereTests) + " cloudy sky light", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0.6, 0.77, 0.2), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(12);
+        var camera = new Camera
+        {
+            Orientation = Rotation.About(double3.UnitX, Math.PI / 2), VerticalFieldOfView = Math.PI / 2, Position = new UniversePosition(zone, new double3(1_000, 2, 1_000)),
+        };
+        renderer.AddView(camera, ViewArea.Full);
+        renderer.AtmospherePass!.CloudsEveryPixel = true;
+        using var tables = new TableReadback(renderer, atmosphere);
+        using var scene = new SceneReadback(renderer, size);
+        double3[] Harmonics()
+        {
+            var pass = renderer.Graph.AddPass("table readback", RenderPhase.Capture, TableReadback.Record, tables)
+                .Use(tables.SkyView, ResourceAccess.TransferSource)
+                .Use(tables.Aerial, ResourceAccess.TransferSource)
+                .KeepAlive();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            renderer.Graph.Remove(pass);
+            return tables.Harmonics();
+        }
+
+        var clouds = CloudRecipe.FairWeather with { Seed = new Seed(9), Type = 0 };
+        atmosphere.Clouds = null;
+        host.Client.RunFrame();
+        var none = Harmonics();
+        atmosphere.Clouds = clouds with { Coverage = 0 };
+        host.Client.RunFrame();
+        var clear = Harmonics();
+        var band0 = Mean(none[0]);
+        var change = none.Zip(clear, (a, b) => Math.Max(Math.Abs(a.X - b.X), Math.Max(Math.Abs(a.Y - b.Y), Math.Abs(a.Z - b.Z)))).Max() / band0;
+
+        atmosphere.Clouds = clouds with { Coverage = 1 };
+        scene.Capture(host);
+        var cloudy = Harmonics();
+        var shown = 0.0;
+        for (var i = 0; i < size.X * size.Y; i++)
+        {
+            shown += AtmosphereReference.Luminance(scene.Mean(i % size.X, i / size.X)) / (size.X * size.Y);
+        }
+
+        var up = AtmosphereReference.Luminance(SkyIrradiance.Evaluate(cloudy, double3.UnitZ));
+        var open = AtmosphereReference.Luminance(SkyIrradiance.Evaluate(none, double3.UnitZ));
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"coverage 0 changes the harmonics by {change:P3} of band 0; under full cover a white surface facing up shows {up:F4}, the cloud base {shown:F4}, the clear sky {open:F4}");
+        Assert.True(change <= 0.001, $"A clear Recipe changes the sky light by {change:P3} of its band 0.");
+        Assert.Equal(1, up / shown, 0.1);
+
+        // Half cover, traced in full, then refreshed one direction in 8 a Frame while the wind moves the clouds 150 m,
+        // short of the 200 m that restarts their history.
+        renderer.ViewPass!.WindSeconds = 0;
+        renderer.Wind = new Wind(zone, new double3(1, 0, 0), 10, 0);
+        atmosphere.Clouds = clouds with { Coverage = 0.5 };
+        scene.Capture(host, settle: 2);
+        renderer.AtmospherePass.CloudsEveryPixel = false;
+        host.Client.RunFrame();
+        renderer.ViewPass.WindSeconds += 7.5;
+        var stale = Harmonics();
+
+        // The stale Frame refreshed one direction in 8 and Harmonics runs one more: 6 between, so a longer cycle fails.
+        for (var i = 0; i < 6; i++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var amortised = Harmonics();
+        renderer.AtmospherePass.CloudsEveryPixel = true;
+        var full = Harmonics();
+        double Apart(double3[] a, double3[] b) => a.Zip(b, (x, y) => Math.Abs(x.X - y.X) + Math.Abs(x.Y - y.Y) + Math.Abs(x.Z - y.Z)).Sum();
+        var (staleApart, amortisedApart) = (Apart(stale, full), Apart(amortised, full));
+        TestContext.Current.TestOutputHelper?.WriteLine($"after a 150 m drift the sky light is {staleApart:F4} from a full trace, a cycle later {amortisedApart:F4}");
+        Assert.True(staleApart > 0, "The drift left the sky light as it was.");
+        Assert.True(amortisedApart <= 0.1 * staleApart, $"A cycle after the drift the sky light is {amortisedApart:F4} from a full trace, from {staleApart:F4}.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -731,6 +967,8 @@ public sealed unsafe class AtmosphereTests : IDisposable
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
+
+    private static double3 Widen(float3 v) => new(v.X, v.Y, v.Z);
 
     private static double Mean(double3 v) => (v.X + v.Y + v.Z) / 3;
 

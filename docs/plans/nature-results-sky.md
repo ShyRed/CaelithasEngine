@@ -43,3 +43,23 @@ What the nature foundation's cloud and sky sessions built and measured, from N10
 - Crease to sunlit top, on SDR stills with the photographs' decode: side-lit 0.45 against close-up photographs' 0.26 to 0.29; front-lit 0.37 against 0.43.
 
 **Left:** side-lit creases lighter than photographs ([#259](https://github.com/ShyRed/CaelithasEngine/issues/259)); the blend under stronger wind ([#260](https://github.com/ShyRed/CaelithasEngine/issues/260)) and while moving ([#261](https://github.com/ShyRed/CaelithasEngine/issues/261)); the reserves ([#262](https://github.com/ShyRed/CaelithasEngine/issues/262)); the comb during a turn ([#245](https://github.com/ShyRed/CaelithasEngine/issues/245)); the exposure ([#248](https://github.com/ShyRed/CaelithasEngine/issues/248)).
+
+## N10b. Cloud shadows
+
+**Built** ([#267](https://github.com/ShyRed/CaelithasEngine/pull/267), research [nature-cloud-shadows.md](../research/nature-cloud-shadows.md), [clouds-and-weather-look.md](../design/clouds-and-weather-look.md), [sky-ambient.md](../design/sky-ambient.md)); the flat layer for Low and Medium split out by the maintainer into [#266](https://github.com/ShyRed/CaelithasEngine/issues/266):
+
+- A Beer shadow map of the cloud layer along the casting light, 1,024 texels of 20 m in the noise's drifting axes, so the wind carries the shadows with no new trace; a ring with an unwrapped origin, one texel in 64 refreshed a Frame. Every lit surface dims the casting light's colour by it; edges measure a median of 36 m on the ground, 10% to 90%, after the maintainer asked for sharper ones (74 m first).
+- Below 6° the map fades to the clouds' transmittance towards the sun from the camera, so a sunrise's light comes and goes with the sun disc (the maintainer: "Keep it, and give the sunrise scene sparser clouds"); travelling patches at sunrise are [#270](https://github.com/ShyRed/CaelithasEngine/issues/270).
+- The clouds in the sky light: per View, 128 directions kept across Frames, one in 8 refreshed by a short march beside the trace, summed into the `AmbientLight`; the exposure's open light stays clear.
+
+**Measured** on a laptop RTX 3070 (115 W), N10c's protocol, at 23550ec, after a cost round (the first freeze measured the pass at 0.99 / 1.12 ms and the walk's on−off at +0.71 ms):
+
+| Run | GPU Frame on−off, p50 / p95 | `clouds` pass, p50 / p95 |
+| --- | --- | --- |
+| Edge walk, 2 rounds | +0.488 / +0.530, +0.564 / +0.530 | 0.466 / 0.793, 0.568 / 0.879 |
+| Edge still, 2 rounds | +0.396 / +0.497, +0.410 / +0.535 | 0.420 / 0.749, 0.428 / 0.758 |
+
+- On−off +0.53 ms p50 walking, +0.40 still, inside the clouds' 0.72 ms share; the pass under the 1.0 ms cap at p95.
+- The pass's parts (`cloudPartsMs`), walking p50: shadow map 0.029, sky-light trace 0.043, trace 0.30 to 0.33, reprojection 0.02 to 0.05, edges under 0.01, sun 0.02, sky-light sum 0.007 ms. The first three overlap on the GPU: their sum is exact, the split approximate.
+
+**Left:** the per-pixel ground bounce ([#265](https://github.com/ShyRed/CaelithasEngine/issues/265)); the terrain under a raised camera ([#268](https://github.com/ShyRed/CaelithasEngine/issues/268)); the test's placement oracle and length ([#269](https://github.com/ShyRed/CaelithasEngine/issues/269)); Scripted Runs saving the player's settings ([#271](https://github.com/ShyRed/CaelithasEngine/issues/271)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).

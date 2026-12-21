@@ -1348,6 +1348,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong TerrainMotion;
         public float4 Jitter;
         public float4 ContactArea;
+        public AtmospherePass.CloudShadowRows Clouds;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same

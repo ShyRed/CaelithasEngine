@@ -8,6 +8,7 @@ using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Swapchains;
+using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasEngine.Rendering.Atmospheres;
@@ -33,7 +34,7 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 // Owned by the main thread; recording allocates nothing.
 internal sealed unsafe partial class AtmospherePass
 {
-    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain");
+    public static readonly ShaderRequest CloudsShader = new("engine/shaders/clouds.slang", "traceMain", "reprojectMain", "edgeMain", "sunMain", "shadowMain", "skyCloudsTraceMain", "skyCloudsMain");
 
     public static readonly ShaderRequest CloudsNoiseShader = new("engine/shaders/clouds-noise.slang", "shapeMain", "detailMain", "weatherMain")
     {
@@ -41,7 +42,7 @@ internal sealed unsafe partial class AtmospherePass
     };
 
     // The look of the clouds' noise volumes and density (Visual Output, ADR 0029): bump it with any change to either.
-    public const int CloudsLookRevision = 2;
+    public const int CloudsLookRevision = 3;
 
     public const VkFormat CloudFormat = VkFormat.R16G16B16A16SFloat;
     public const VkFormat CloudDistanceFormat = VkFormat.R16SFloat;
@@ -69,7 +70,36 @@ internal sealed unsafe partial class AtmospherePass
     // The wind at the clouds' base against Renderer.Wind's, near the ground.
     private const double WindAloft = 2;
 
-    private const int CloudBindingCount = 15;
+    private const int CloudBindingCount = 18;
+
+    // The sky light's lattice of directions over the upper hemisphere (clouds.slang's SkyCloudDirections), and how
+    // many Frames refresh every one of them: 16 a Frame.
+    private const int SkyDirections = 128;
+    private const int SkyCycle = 8;
+
+    // A turn of the light past this cosine since a View's sky light last traced every direction traces them again: one
+    // degree.
+    private static readonly double SkyLightTurn = Math.Cos(Math.PI / 180);
+
+    // The clouds' shadow map (shadowMain, N10b): a ring of CloudShadowSide² texels of ShadowTexel metres, in the noise's
+    // axes, around the point the light casts the first drawing View's camera to on the layer's base.
+    public const int CloudShadowSide = 1024;
+    private const double ShadowTexel = 20;
+
+    // Its jobs a Frame: a fresh trace, or the refreshed texels plus the bands a moving window uncovers across and down.
+    private const int MostShadowJobs = 3;
+
+    // A light this far up or less casts the shadow of a slant through the layer, so its up part is clamped there; the
+    // map fades out between the lower of these and the higher, to the camera's transmittance towards the sun (low sun,
+    // finding 3 of the plan's review; the maintainer's sunrise, 2026-12-20).
+    private static readonly double LowestLight = Math.Sin(6 * Math.PI / 180);
+    private static readonly double SetLight = Math.Sin(2 * Math.PI / 180);
+
+    // A turn of the light past this cosine since the last fresh trace traces the map afresh: half a degree.
+    private static readonly double LightTurn = Math.Cos(0.5 * Math.PI / 180);
+
+    // A casting moon's uniform dimming as it sets: this share of the covered sky's light lost, times the coverage.
+    private const double SetDimming = 0.7;
     private const int ShapeSize = 128;
     private const int DetailSize = 32;
     private const int WeatherSize = 256;
@@ -86,12 +116,25 @@ internal sealed unsafe partial class AtmospherePass
     private VkPipeline _cloudReproject;
     private VkPipeline _cloudEdge;
     private VkPipeline _cloudSun;
+    private VkPipeline _cloudShadowTrace;
+    private VkPipeline _cloudSky;
+    private VkPipeline _cloudSkyTrace;
+    private CloudRing _skySamples;
+    private readonly double3[] _skyLight = new double3[MaxViews];
+    private readonly bool[] _skyEvery = new bool[MaxViews];
     private VkSampler _repeat;
     private OwnedImage _shape;
     private OwnedImage _detail;
     private OwnedImage _weather;
     private OwnedImage _trace;
     private OwnedImage _traceDistance;
+    private OwnedImage _cloudShadow;
+    private CloudRing _shadowJobs;
+    private ShadowWindow _shadowWindow;
+    private readonly ShadowJob[] _jobs = new ShadowJob[MostShadowJobs];
+    private int _jobCount;
+    private readonly CloudShadowRows[] _shadowRows = new CloudShadowRows[MaxViews];
+    private readonly ShadowBasis[] _shadowBasis = new ShadowBasis[MaxViews];
     private readonly OwnedImage[] _cloudColour = new OwnedImage[2];
     private readonly OwnedImage[] _cloudDistance = new OwnedImage[2];
     private readonly CloudRing[] _cloudRings = new CloudRing[Swapchain.FramesInFlight];
@@ -119,7 +162,11 @@ internal sealed unsafe partial class AtmospherePass
 
     public static void RecordClouds(in PassContext pass) => ((AtmospherePass)pass.State!).RecordCloudsInto(pass);
 
-    // Where each View's clouds' transmittance towards the sun is: the glare's visible share multiplies by it.
+    // Writes the clouds pass's steps' timestamps while the Frame's parts are measured (GpuTimings.MarkCloud).
+    internal GpuTimings? Marks { get; set; }
+
+    // Where each View's clouds' transmittance towards the sun is: the glare's visible share multiplies by it, and a low
+    // sun's light on the View's surfaces (CloudShadowRows.SunThrough).
     public ulong SunThroughAddress => _sunThrough.Address;
 
     // Traces every cloud pixel each Frame, as a restarted history does, with a fixed jitter: goldens hold it, so the
@@ -131,6 +178,17 @@ internal sealed unsafe partial class AtmospherePass
     internal VkImage CloudBuffer => _cloudColour[_cloudParity].Image;
 
     internal int2 CloudBufferSize => _cloudSize;
+
+    // The side of the shadow map's window in texels, at most CloudShadowSide, a multiple of 8: a test that is no golden
+    // keeps lavapipe's fresh traces short with a small one.
+    internal int CloudShadowTexels { get; set; } = CloudShadowSide;
+
+    // The clouds' shadow map, in GENERAL, which the receivers' set names.
+    public VkImageView CloudShadowView => _cloudShadow.View;
+
+    // View v's rows into the shadow map this Frame (ViewConstants' cloud0 to cloudFade), set as the clouds pass records,
+    // before the cull pass writes the View's constants: none where no cloud shadows fall.
+    public CloudShadowRows CloudShadow(int view) => _shadowRows[view];
 
     private void CreateClouds(CompiledShader clouds, CompiledShader noise)
     {
@@ -164,6 +222,9 @@ internal sealed unsafe partial class AtmospherePass
         }
 
         _sunThrough = CreateCloudRing(MaxViews * sizeof(float), mapped: false);
+        _shadowJobs = CreateCloudRing(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob), mapped: true);
+        _skySamples = CreateCloudRing(MaxViews * SkyDirections * 16, mapped: false);
+        _cloudShadow = CreateImage(CloudFormat, CloudShadowSide, CloudShadowSide);
         CreateCloudBuffers(new int2(1, 1), 1);
     }
 
@@ -186,8 +247,8 @@ internal sealed unsafe partial class AtmospherePass
 
         var sizes = stackalloc VkDescriptorPoolSize[3];
         sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * 7 };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * 7 };
-        sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 2 * 8 };
+        sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * 3 };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 2, PoolSizeCount = 3, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(_device.PInvoke.vkCreateDescriptorPool.Invoke(_device.Handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -212,14 +273,18 @@ internal sealed unsafe partial class AtmospherePass
         _cloudReproject = CreateCompute(cache, _cloudsModule, "reprojectMain\0"u8);
         _cloudEdge = CreateCompute(cache, _cloudsModule, "edgeMain\0"u8);
         _cloudSun = CreateCompute(cache, _cloudsModule, "sunMain\0"u8);
+        _cloudShadowTrace = CreateCompute(cache, _cloudsModule, "shadowMain\0"u8);
+        _cloudSky = CreateCompute(cache, _cloudsModule, "skyCloudsMain\0"u8);
+        _cloudSkyTrace = CreateCompute(cache, _cloudsModule, "skyCloudsTraceMain\0"u8);
     }
 
     // 0, 1: this Frame's buffer, sampled; 2 to 4: the volumes as storage; 5 to 7: sampled, repeating; 8, 9: the trace
-    // image; 10, 11: the last Frame's buffer, sampled; 12, 13: this Frame's, as storage; 14: the sun's transmittances.
+    // image; 10, 11: the last Frame's buffer, sampled; 12, 13: this Frame's, as storage; 14: the sun's transmittances;
+    // 15: the shadow map, as storage; 16: its jobs; 17: the sky light's kept directions.
     private static VkDescriptorType CloudDescriptor(int binding) => binding switch
     {
-        14 => VkDescriptorType.StorageBuffer,
-        2 or 3 or 4 or 8 or 9 or 12 or 13 => VkDescriptorType.StorageImage,
+        14 or 16 or 17 => VkDescriptorType.StorageBuffer,
+        2 or 3 or 4 or 8 or 9 or 12 or 13 or 15 => VkDescriptorType.StorageImage,
         _ => VkDescriptorType.CombinedImageSampler,
     };
 
@@ -309,15 +374,20 @@ internal sealed unsafe partial class AtmospherePass
         infos[11] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = _cloudDistance[p ^ 1].View, ImageLayout = general };
         infos[12] = new VkDescriptorImageInfo { ImageView = _cloudColour[p].View, ImageLayout = general };
         infos[13] = new VkDescriptorImageInfo { ImageView = _cloudDistance[p].View, ImageLayout = general };
-        var buffer = new VkDescriptorBufferInfo { Buffer = _sunThrough.Buffer, Range = (Brutal.ByteSize64)(MaxViews * sizeof(float)) };
+        infos[15] = new VkDescriptorImageInfo { ImageView = _cloudShadow.View, ImageLayout = general };
+        var buffers = stackalloc VkDescriptorBufferInfo[3];
+        buffers[0] = new VkDescriptorBufferInfo { Buffer = _sunThrough.Buffer, Range = (Brutal.ByteSize64)(MaxViews * sizeof(float)) };
+        buffers[1] = new VkDescriptorBufferInfo { Buffer = _shadowJobs.Buffer, Range = (Brutal.ByteSize64)(Swapchain.FramesInFlight * MostShadowJobs * sizeof(ShadowJob)) };
+        buffers[2] = new VkDescriptorBufferInfo { Buffer = _skySamples.Buffer, Range = (Brutal.ByteSize64)(MaxViews * SkyDirections * 16) };
         var writes = stackalloc VkWriteDescriptorSet[CloudBindingCount];
         for (var i = 0; i < CloudBindingCount; i++)
         {
+            var isBuffer = i is 14 or 16 or 17;
             writes[i] = new VkWriteDescriptorSet
             {
                 DstSet = _cloudSets[p], DstBinding = i, DescriptorCount = 1, DescriptorType = CloudDescriptor(i),
-                ImageInfo = i == 14 ? null : infos + i,
-                BufferInfo = i == 14 ? &buffer : null,
+                ImageInfo = isBuffer ? null : infos + i,
+                BufferInfo = i == 14 ? buffers : (i == 16 ? buffers + 1 : (i == 17 ? buffers + 2 : null)),
             };
         }
 
@@ -382,6 +452,9 @@ internal sealed unsafe partial class AtmospherePass
             _bakedSeed = null;
         }
 
+        // After FreshClouds, which clears the shadow map and forgets its window: the jobs then trace it afresh.
+        PrepareShadowMap(views, pass.Slot);
+
         var set = _cloudSets[parity];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 1, 1, &set, 0, null);
         var stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
@@ -402,21 +475,33 @@ internal sealed unsafe partial class AtmospherePass
         var ring = _rings[pass.Slot].Address;
         var cloudRing = _cloudRings[pass.Slot].Address;
 
-        // The trace of every View, then the reprojection, which reads the trace, then the pixels it found uncovered,
-        // then the sun's transmittance.
-        for (var phase = 0; phase < 4; phase++)
+        // Phase 0: the shadow map's jobs, the sky light's directions this Frame refreshes and the trace of every View,
+        // which need nothing of one another, so they overlap; then the reprojection, which reads the trace, the pixels it
+        // found uncovered and the sun's transmittance; then the sky light's change summed into each View's AmbientLight,
+        // which the phases before read clear.
+        var marks = Marks;
+        marks?.MarkCloud(commands, pass.Slot, CloudStep.Start);
+        RecordShadowJobs(commands, pass.Slot, ring, cloudRing, stages);
+        marks?.MarkCloud(commands, pass.Slot, CloudStep.ShadowMapped);
+        var skyLane = (uint)(_cloudFrame % SkyCycle);
+        for (var phase = 0; phase < 6; phase++)
         {
+            if (phase == 5)
+            {
+                Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderStorageReadBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            }
+
             var bound = -1;
             for (var v = 0; v < views; v++)
             {
                 ref readonly var record = ref _cloudRecords[v];
                 var draws = record.Medium.W > 0;
-                if (phase is 1 or 2 && (!draws || _cloudEvery[v]))
+                if (phase is 2 or 3 && (!draws || _cloudEvery[v]))
                 {
                     continue;
                 }
 
-                if (phase == 0 && !draws)
+                if (phase is 0 or 1 or 5 && !draws)
                 {
                     continue;
                 }
@@ -432,32 +517,51 @@ internal sealed unsafe partial class AtmospherePass
                 {
                     Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = (uint)views,
                     AmbientOut = _ambient[pass.Slot].Address, Clouds = cloudRing,
+                    Mip = _skyEvery[v] ? 0 : skyLane, Pad = _skyEvery[v] ? 1u : SkyCycle,
                 };
                 table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
                 var area = record.Area;
                 switch (phase)
                 {
                     case 0:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSkyTrace);
+                        table.vkCmdDispatch.Invoke(commands, (_skyEvery[v] ? SkyDirections : SkyDirections / SkyCycle) / 16, 1, 1);
+                        break;
+                    case 1:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudTrace);
                         var cells = _cloudEvery[v] ? new int2(area.Z, area.W) : new int2((area.Z + 3) / 4, (area.W + 3) / 4);
                         table.vkCmdDispatch.Invoke(commands, (cells.X + 7) / 8, (cells.Y + 7) / 8, 1);
                         break;
-                    case 1:
+                    case 2:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudReproject);
                         table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
                         break;
-                    case 2:
+                    case 3:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudEdge);
                         table.vkCmdDispatch.Invoke(commands, (area.Z + 7) / 8, (area.W + 7) / 8, 1);
                         break;
-                    default:
+                    case 4:
                         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSun);
+                        table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+                        break;
+                    default:
+                        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudSky);
                         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
                         break;
                 }
             }
 
-            if (phase is 0 or 1)
+            marks?.MarkCloud(commands, pass.Slot, phase switch
+            {
+                0 => CloudStep.SkyTraced,
+                1 => CloudStep.Traced,
+                2 => CloudStep.Reprojected,
+                3 => CloudStep.Edged,
+                4 => CloudStep.Sunned,
+                _ => CloudStep.End,
+            });
+
+            if (phase is 1 or 2)
             {
                 Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             }
@@ -516,6 +620,16 @@ internal sealed unsafe partial class AtmospherePass
         var every = !follows || CloudsEveryPixel || _anchored[body] == _cloudFrame || Length(advance) > JumpMetres;
         _cloudEvery[v] = every;
 
+        // The sky light traces every direction again when the history restarts, for goldens, or when the light has
+        // turned a degree since it last did; else a Frame refreshes one direction in SkyCycle.
+        var caster = _lights[v].Caster;
+        var skyEvery = every || CloudsEveryPixel || Dot(caster, _skyLight[v]) < SkyLightTurn;
+        _skyEvery[v] = skyEvery;
+        if (skyEvery)
+        {
+            _skyLight[v] = caster;
+        }
+
         // The wind's offset of the noise, accumulated once a Frame per body over the time since that body last drew, so a
         // change of wind never jumps the field.
         ref var drift = ref _drift[body];
@@ -523,12 +637,17 @@ internal sealed unsafe partial class AtmospherePass
         {
             var since = drift.Frame == 0 ? 0 : seconds - drift.Seconds;
             var blown = velocity * since;
-            drift = new CloudDrift(_cloudFrame, seconds, Wrap(drift.East + Dot(blown, anchor.East)), Wrap(drift.North + Dot(blown, anchor.North)));
+            drift = new CloudDrift(
+                _cloudFrame, seconds, Wrap(drift.East + Dot(blown, anchor.East)), Wrap(drift.North + Dot(blown, anchor.North)),
+                drift.EastTotal + Dot(blown, anchor.East), drift.NorthTotal + Dot(blown, anchor.North));
         }
 
         var fromAnchor = camera.Origin - anchor.Point;
         var u = Wrap(Dot(fromAnchor, anchor.East) - drift.East);
         var w = Wrap(Dot(fromAnchor, anchor.North) - drift.North);
+        _shadowBasis[v] = new ShadowBasis(
+            Dot(fromAnchor, anchor.East) - drift.EastTotal, Dot(fromAnchor, anchor.North) - drift.NorthTotal, anchor.East, anchor.North, up,
+            _views[v].Radii.Z, atmosphere.Description.GroundRadius, view.Camera);
         var recipe = atmosphere.Clouds ?? CloudRecipe.FairWeather;
         var moonCasts = _moonCasts;
         var lightDirection = moonCasts ? Local(lights.Caster, lights) : new double3(Math.Sqrt(Math.Max(0, 1 - (_views[v].Sun.X * _views[v].Sun.X))), 0, _views[v].Sun.X);
@@ -662,7 +781,7 @@ internal sealed unsafe partial class AtmospherePass
 
     private void FreshClouds(VkCommandBuffer commands)
     {
-        var images = stackalloc VkImage[9];
+        var images = stackalloc VkImage[10];
         images[0] = _shape.Image;
         images[1] = _detail.Image;
         images[2] = _weather.Image;
@@ -672,8 +791,9 @@ internal sealed unsafe partial class AtmospherePass
         images[6] = _cloudColour[1].Image;
         images[7] = _cloudDistance[0].Image;
         images[8] = _cloudDistance[1].Image;
-        var barriers = stackalloc VkImageMemoryBarrier2[9];
-        for (var i = 0; i < 9; i++)
+        images[9] = _cloudShadow.Image;
+        var barriers = stackalloc VkImageMemoryBarrier2[10];
+        for (var i = 0; i < 10; i++)
         {
             barriers[i] = new VkImageMemoryBarrier2
             {
@@ -689,7 +809,7 @@ internal sealed unsafe partial class AtmospherePass
             };
         }
 
-        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 9, ImageMemoryBarriers = barriers };
+        var dependency = new VkDependencyInfo { ImageMemoryBarrierCount = 10, ImageMemoryBarriers = barriers };
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
 
         // A restarted history traces every pixel of each View before the composite reads it, but filters reach a texel
@@ -698,7 +818,9 @@ internal sealed unsafe partial class AtmospherePass
         var clear = default(VkClearColorValue);
         clear.Float32[3] = 1;
         var none = default(VkClearColorValue);
-        for (var i = 3; i < 9; i++)
+        // The shadow map: no optical depth anywhere, and its window traced afresh.
+        _shadowWindow = default;
+        for (var i = 3; i < 10; i++)
         {
             var value = i is 3 or 5 or 6 ? clear : none;
             _device.PInvoke.vkCmdClearColorImage.Invoke(commands, images[i], VkImageLayout.General, &value, 1, &range);
@@ -768,7 +890,18 @@ internal sealed unsafe partial class AtmospherePass
             _gpu.Allocator.DestroyBuffer(_sunThrough.Buffer, _sunThrough.Memory);
         }
 
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun])
+        if (!_skySamples.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(_skySamples.Buffer, _skySamples.Memory);
+        }
+
+        if (!_shadowJobs.Buffer.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(_shadowJobs.Buffer, _shadowJobs.Memory);
+            Destroy(_cloudShadow);
+        }
+
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_cloudShape, _cloudDetail, _cloudWeather, _cloudTrace, _cloudReproject, _cloudEdge, _cloudSun, _cloudShadowTrace, _cloudSky, _cloudSkyTrace])
         {
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);
         }
@@ -800,7 +933,8 @@ internal sealed unsafe partial class AtmospherePass
     private readonly record struct CloudAnchor(Universe.FrameId Frame, double3 Point, double3 East, double3 North);
 
     // A body's noise offset by the wind along its anchor's axes, wrapped, and the Frame it was last advanced in.
-    private readonly record struct CloudDrift(long Frame, double Seconds, double East, double North);
+    // EastTotal and NorthTotal: the same, never wrapped, for the shadow map's window, whose texel indices must not jump.
+    private readonly record struct CloudDrift(long Frame, double Seconds, double East, double North, double EastTotal, double NorthTotal);
 
     // clouds.slang's CloudView, byte for byte.
     [StructLayout(LayoutKind.Sequential)]

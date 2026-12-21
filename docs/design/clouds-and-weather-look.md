@@ -1,8 +1,8 @@
 # Clouds and the look of weather
 
-Status: the volumetric low layer is built (N10a), from a Recipe; cloud shadows and the flat layer are N10b; reading the Weather Map and the rest of the weather look arrive in the Weather look phase ([roadmap.md](roadmap.md)) · Packages: `CaelithasEngine.Rendering` (`AtmospherePass`, `clouds.slang`), `CaelithasEngine.Procedural` (`CloudRecipe`)
+Status: the volumetric low layer is built (N10a), from a Recipe, with its shadows (N10b); the flat layer for Low and Medium is [#266](https://github.com/ShyRed/CaelithasEngine/issues/266); reading the Weather Map and the rest of the weather look arrive in the Weather look phase ([roadmap.md](roadmap.md)) · Packages: `CaelithasEngine.Rendering` (`AtmospherePass`, `clouds.slang`), `CaelithasEngine.Procedural` (`CloudRecipe`)
 
-What the clouds and the wet and snowy surfaces look like, and what they may cost. The weather itself (wind, precipitation, storms) is Gameplay Output and lives in [climate-and-weather.md](climate-and-weather.md); everything here is Visual Output built from it ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Split out of [atmosphere-and-sky.md](atmosphere-and-sky.md), which was at its size limit. Research: [weather-rendering.md](../research/weather-rendering.md), [nature-cumulus.md](../research/nature-cumulus.md).
+What the clouds and the wet and snowy surfaces look like, and what they may cost. The weather itself (wind, precipitation, storms) is Gameplay Output and lives in [climate-and-weather.md](climate-and-weather.md); everything here is Visual Output built from it ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)). Split out of [atmosphere-and-sky.md](atmosphere-and-sky.md), which was at its size limit. Research: [weather-rendering.md](../research/weather-rendering.md), [nature-cumulus.md](../research/nature-cumulus.md), [nature-cloud-shadows.md](../research/nature-cloud-shadows.md).
 
 ## Decisions at a glance
 
@@ -14,6 +14,7 @@ What the clouds and the wet and snowy surfaces look like, and what they may cost
 | Input | The **Weather Map**: 6 × 512² RGBA16F (coverage, precipitation, cloud type), built on the GPU from the Gameplay fields | One input for clouds, rain, fog and wind |
 | Coverage today | `AtmosphereInstance.Clouds`, a `CloudRecipe` (coverage, type, base, top, extinction, Seed), until weather exists; ADR 0030's `Weather.At` and the Weather Map replace its coverage and type, and its wind replaces `Renderer.Wind` | N10a lands before the weather core |
 | History | Clouds keep their own history, not TAA's | TAA reprojects cloud pixels by the camera's turn alone, so wind-moved clouds ghost |
+| Shadows | A Beer shadow map (Hillaire 2020) in the noise's own axes, dimming the casting light's colour on every lit surface | The wind moves it without a new trace; an exponential map darkens with distance below the cloud |
 | Wet and snowy surfaces | WetLevel and SnowLevel per pixel, extra inputs to the existing shading step | No new materials; levels carry history |
 | Budget | Inside each preset's existing share (below) | Weather adds no frame time of its own |
 
@@ -27,7 +28,7 @@ What the clouds and the wet and snowy surfaces look like, and what they may cost
 - **From orbit:** the same density function at a larger step, so the ground-to-space change does not pop. The limb march stays M9's. Venus-like and gas-giant bodies show only the shell.
 - **Weather Map:** rebuilt on the GPU every few seconds from the Weather function and Climate fields, six faces of 512². It is Visual Output: no hash pins it and nothing flows back to the simulation.
 - **History:** the clouds' own, never TAA's: while the camera moves the traced pixel is written whole, through its texel's centre; while it holds still, each visit's ray passes through another of the texel's 3 × 3 Scene Target pixels and blends in at 1 / min(k + 1, 9) for visit k, so after 144 Frames a texel holds their box average and edges no longer step on the buffer's grid (N10c, [#249](https://github.com/ShyRed/CaelithasEngine/issues/249)); a ghost on a still camera then fades over about nine visits instead of one. A wind carrying the clouds more than one buffer pixel a cycle writes the traced pixels whole, as while moving, since each Frame's resampling of a long-held history blurs them; the sample's 7 m/s breeze moves about a quarter of one. The rest is reprojected from the last Frame's buffer by the camera's move and turn and the wind's advance at the clouds' distance, Catmull-Rom clamped to its footprint and rescaled by the exposure's change. It restarts, tracing every pixel, on a cut, a missed Frame, or a change of area, size, body, description or Recipe. TAA then sees clouds that move less than a pixel a Frame ([temporal-aa.md](temporal-aa.md)).
-- **Shadows (N10b):** a Beer shadow map of the same shell dims the sun on terrain and meshes and in the sky ambient ([sky-ambient.md](sky-ambient.md)). On Low the flat layer is the mask. Until then terrain is not dimmed under a cloud and the sky light ignores the clouds.
+- **Shadows (N10b):** the clouds pass traces a Beer shadow map along the light that casts the shadows: per texel the distance up the light's ray to the first cloud, the mean extinction below and the most optical depth. Its window, 1,024 texels of 20 m, lies on the layer's base in the noise's axes, centred where the light casts the first drawing View's camera (the ground under it, from above the base), so the wind carries the shadows with no new trace. The image is a ring with a whole, unwrapped texel origin: a moving window traces only the bands it uncovers. One texel in each 8 × 8 block is traced again a Frame and blended in at 1 / min(k + 1, 16); a jump of half the window, a Recipe change or half a degree of the sun's turn traces it afresh. The march takes the density with a thin dense skin, the visible clouds' power twice over, so edges measure about 36 m on the ground, 10% to 90%. Below 6° the light's up part is clamped and the map fades to the clouds' transmittance towards the sun from the camera, the glare's, so a sunrise's light comes and goes with the sun disc and geometry keeps its long shadows (a casting moon fades to a dimming by the coverage); below about 0.7° its ray meets the layer past the clouds' 60 km fade, so it shows through overcast; sunrise's travelling patches need a longer march ([#270](https://github.com/ShyRed/CaelithasEngine/issues/270)). Receivers (`lightsAt`) dim the casting light's colour, not its visibility, so the twilight fade and Anime's threshold stay the shadow maps'; the map fades out over its outer fifth. Mechanics: `AtmospherePass.CloudShadows.cs`.
 
 ## Budgets
 
@@ -35,9 +36,9 @@ Caps inside the shares of [visual-foundation-budget.md](../research/visual-found
 
 | Preset and machine | Clouds | Other weather | Form |
 | --- | --- | --- | --- |
-| High, laptop RTX 3070 (115 W) | at most 1.0 ms, shadows included; N10a's low layer 0.35 ms p50 (measured); N10c's in [nature-results-sky.md](../plans/nature-results-sky.md) | at most 0.7 ms | volumetric low layer, 2D high layer, streak rain |
-| Medium | inside the same shares | | flat layers, low and high |
-| Low, AMD integrated GPU | all weather together at most 0.5 ms | | flat clouds, image-space rain |
+| High, laptop RTX 3070 (115 W) | at most 1.0 ms, shadows included; N10a's low layer 0.35 ms p50 (measured); N10c's in [nature-results-sky.md](../plans/nature-results-sky.md), N10b's shadows measured there before merge | at most 0.7 ms | volumetric low layer and its shadows, 2D high layer, streak rain |
+| Medium | inside the same shares | | flat layers, low and high ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)) |
+| Low, AMD integrated GPU | all weather together at most 0.5 ms | | flat clouds ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)), image-space rain |
 
 Ultra may add a half-resolution trace, a second volumetric layer and lens drops.
 
@@ -47,10 +48,10 @@ Ultra may add a half-resolution trace, a second volumetric layer and lens drops.
 
 ## Tests
 
-A Gpu test of cloud coverage against the Recipe (`AtmosphereTests`: seen from below, within 0.1) and, later, against the Weather Map; goldens trace every cloud pixel each Frame (`CloudsEveryPixel`); allocation-free passes; a camera pan with a wind-moved cloud shows no ghost, judged at the Camera Stops on a real GPU; budgets are logged and held in Bench, never asserted in tests.
+A Gpu test of cloud coverage against the Recipe (`AtmosphereTests`: seen from below, within 0.1) and, later, against the Weather Map; the ground shaded by the share the clouds cover, at the shade the sky's light alone leaves, its shadows carried by the wind; the sky light under a full cover matching the cloud base; goldens trace every cloud pixel each Frame (`CloudsEveryPixel`); allocation-free passes; a camera pan with a wind-moved cloud shows no ghost, judged at the Camera Stops on a real GPU; budgets are logged and held in Bench, never asserted in tests.
 
 ## Open questions
 
 - Whether the Weather Map's 512² faces are enough for storm edges at orbit.
 - Several bodies with clouds share one set of noise volumes, the first drawing View's Seed: enough until a body needs its own look.
-- Whether Medium needs its own preset or shares Low's flat layers.
+- Whether Medium needs its own preset or shares Low's flat layers ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266)).

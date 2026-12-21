@@ -420,7 +420,6 @@ float4 compositeSkyFragment(float4 position : SV_Position) : SV_Target
 // isotropic floor. The table is mirrored across the sun's vertical plane, so the harmonics odd in local y are 0.
 static const uint SkyAmbientThreads = 64;
 static const uint SkyAmbientDirections = 2048;
-static const float GoldenAngle = 2.39996322972865332;
 
 groupshared float3 skyAmbientSums[SkyAmbientThreads][9];
 
@@ -432,37 +431,6 @@ float3 skyAmbientDirection(uint i)
     float phi = float(i) * GoldenAngle;
     return float3(r * cos(phi), r * sin(phi), z);
 }
-
-// The View's sky-view table at a local direction, bilinear by hand: the pass still holds it as a storage image.
-float3 skyViewLoad(float3 direction)
-{
-    float2 texel = (skyViewCoordinates(direction) * float2(SkyViewWidth, SkyViewHeight)) - 0.5;
-    float2 low = floor(texel);
-    float2 f = texel - low;
-    int2 a = clamp(int2(low), int2(0), int2(SkyViewWidth - 1, SkyViewHeight - 1));
-    int2 b = clamp(int2(low) + 1, int2(0), int2(SkyViewWidth - 1, SkyViewHeight - 1));
-    uint row = view * SkyViewHeight;
-    float3 top = lerp(skyViewOut[uint2(a.x, row + a.y)].rgb, skyViewOut[uint2(b.x, row + a.y)].rgb, f.x);
-    float3 bottom = lerp(skyViewOut[uint2(a.x, row + b.y)].rgb, skyViewOut[uint2(b.x, row + b.y)].rgb, f.x);
-    return lerp(top, bottom, f.y);
-}
-
-// The basis without its constants, in sky-light.slang's order, and each band's A_l / pi times Y_lm's constant squared.
-void skyAmbientBasis(float3 d, out float basis[9])
-{
-    basis[0] = 1.0;
-    basis[1] = d.y;
-    basis[2] = d.z;
-    basis[3] = d.x;
-    basis[4] = d.x * d.y;
-    basis[5] = d.y * d.z;
-    basis[6] = (3.0 * d.z * d.z) - 1.0;
-    basis[7] = d.x * d.z;
-    basis[8] = (d.x * d.x) - (d.y * d.y);
-}
-
-static const float SkyAmbientBand[9] = {
-    0.0795774715, 0.1591549431, 0.1591549431, 0.1591549431, 0.2984155183, 0.2984155183, 0.0248679597, 0.2984155183, 0.0746038796 };
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
