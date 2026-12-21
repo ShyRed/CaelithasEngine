@@ -192,11 +192,11 @@ public sealed record ForestRecipe
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
             },
-            // The flower Clumps alone, at a fifth of the candidates, their share when the layer held both: the grass itself
-            // is blades from the Grass Field (N6b), until N6c's flowers replace these.
-            new ScatterLayer("grass", 0.2)
+            // The flower Clumps alone, at their share when the layer held both, a fifth: spaced 0.45 m, not thinned by
+            // Density, since the spacing's thinning keeps more of the rest; (0.2 / 0.45)^2 is about a fifth. The grass
+            // itself is blades from the Grass Field (N6b), until N6c's flowers replace these.
+            new ScatterLayer("grass", 0.45)
             {
-                Density = 0.2,
                 MaxSlope = 40,
                 Clearance = 0.8,
                 Weights = [0, 1],
