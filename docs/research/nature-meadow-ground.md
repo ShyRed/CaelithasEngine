@@ -70,6 +70,6 @@ No CC0 photograph of summer twigs or leaf litter in a meadow was found; the fore
 | Flower heads | Daisy 30 to 50 mm, buttercup 20 to 30, campion 18 to 25, dandelion 25 to 40 [A] | Head Generator property test |
 | Flower cover | 10 to 20% seen from above in drift hearts, 5 to 10% over open meadow | Preview `flowerPercent`, meadow sheet |
 | Drift colour | A drift's tint holds from 10 m to the horizon, no step at the heads' or the blades' end | Sunlit sheet, 1:1 crops |
-| Litter | Falls tenfold over 10 to 15 m from an edge; zero in open meadow 15 m from any crown | Grass Field property test |
-| Bare rims | Ragged: the bare radius around a trunk varies by at least a third of its fade | Grass Field property test (#158) |
+| Litter | Full under crowns, none past each layer's `Litter` reach (12 m in the sample, after the edge transect) | `Build_AnySeed_ThinsUnderCrownsAndBaresFootprints` |
+| Bare rims | Ragged: texels at one distance from a trunk keep shares of grass a third of full cover apart | `Build_AnySeed_RaggedBareRims` (#158) |
 | Root darkening | Blade base 20 to 35% of the tip's brightness in dense sward, fading with distance | Close and Meadow crops |

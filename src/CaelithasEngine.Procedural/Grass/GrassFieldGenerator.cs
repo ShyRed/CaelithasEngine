@@ -25,7 +25,8 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 0;
+    /// <remarks>1: litter under and past the crowns, ragged bare rims (#158).</remarks>
+    public override int LookRevision => 1;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is outside its documented range; the message names it.</exception>

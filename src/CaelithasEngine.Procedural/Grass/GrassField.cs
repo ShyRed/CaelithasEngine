@@ -7,7 +7,8 @@ namespace CaelithasEngine.Procedural.Grass;
 
 /// <summary>
 /// One texel of a <see cref="GrassField"/>, 8 bytes as a GPU reads them, two RGBA8 texels: density, height, flowers
-/// and flower kind, then the weights of up to four kinds of grass.
+/// and flower kind, then the weights of the first three kinds of grass and the litter. The fourth kind's weight is
+/// what the first three leave of 255.
 /// </summary>
 [VisualOutput]
 [StructLayout(LayoutKind.Sequential)]
@@ -34,15 +35,16 @@ public readonly struct GrassFieldTexel
     /// <summary>Which of the Recipe's flower kinds grows here.</summary>
     public readonly byte FlowerKind;
 
-    private readonly uint _weights;
+    // Kinds 0 to 2's weights in the low three bytes, the litter in the top one.
+    private readonly uint _packed;
 
-    internal GrassFieldTexel(byte density, byte height, byte flowers, byte flowerKind, uint weights)
+    internal GrassFieldTexel(byte density, byte height, byte flowers, byte flowerKind, uint weights, byte litter)
     {
         DensityByte = density;
         HeightByte = height;
         FlowersByte = flowers;
         FlowerKind = flowerKind;
-        _weights = weights;
+        _packed = (weights & 0x00FF_FFFFu) | ((uint)litter << 24);
     }
 
     /// <summary>The share of full grass cover, from 0 (bare) to 1.</summary>
@@ -54,15 +56,29 @@ public readonly struct GrassFieldTexel
     /// <summary>The share of Clumps that are flowers, from 0 to 1.</summary>
     public float Flowers => FlowersByte * (1f / 255);
 
+    /// <summary><see cref="Litter"/> in 255ths.</summary>
+    public byte LitterByte => (byte)(_packed >> 24);
+
+    /// <summary>How thickly fallen leaves cover the ground, from 0 (none) to 1 (all of it), under the grass or not.</summary>
+    public float Litter => LitterByte * (1f / 255);
+
     /// <summary>The weights of the kinds of grass, kind 0 in the low byte, in 255ths summing to 255.</summary>
-    public uint Weights => _weights;
+    public uint Weights
+    {
+        get
+        {
+            var three = _packed & 0x00FF_FFFFu;
+            var rest = 255 - (int)((three & 0xFF) + ((three >> 8) & 0xFF) + (three >> 16));
+            return three | ((uint)rest << 24);
+        }
+    }
 
     /// <summary>One kind's weight, from 0 to 1.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not from 0 to <see cref="Kinds"/> − 1.</exception>
     public float Weight(int kind)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)kind, (uint)Kinds, nameof(kind));
-        return ((_weights >> (8 * kind)) & 0xFF) * (1f / 255);
+        return ((Weights >> (8 * kind)) & 0xFF) * (1f / 255);
     }
 }
 
@@ -127,6 +143,9 @@ public sealed class GrassField
 
     /// <summary>What the footprints leave of each texel's grass, from 0 to 1.</summary>
     internal float[] Bare { get; } = new float[Side * Side];
+
+    /// <summary>How thickly the crowns' fallen leaves cover each texel, from 0 to 1.</summary>
+    internal float[] Litter { get; } = new float[Side * Side];
 
     /// <summary>Per chunk sample: how far the terrain's rules leave the ground to grass, from 0 to 1.</summary>
     internal float[] Ground { get; } = new float[SurfaceChunk.Samples * SurfaceChunk.Samples];

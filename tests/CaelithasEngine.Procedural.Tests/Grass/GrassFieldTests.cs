@@ -26,7 +26,8 @@ public sealed class GrassFieldTests
     public static TheoryData<string> Patches => ["interior", "edge", "corner", "small"];
 
     // Across Seeds: shade only ever lowers the density, and to under half within 0.6 of a tree's crown radius; open
-    // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights sum to 1.
+    // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights
+    // sum to 1; the trees' litter lies thick under their crowns and none past every crown's litter reach.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -50,6 +51,8 @@ public sealed class GrassFieldTests
         double under = 0, underOpen = 0;
         var underCount = 0;
         var bareCount = 0;
+        double litterUnder = 0;
+        var litterFree = 0;
         for (var t = 0; t < points.Length; t++)
         {
             var a = shaded.Texels[t];
@@ -59,6 +62,7 @@ public sealed class GrassFieldTests
 
             var shadedHere = false;
             var deep = false;
+            var littered = false;
             foreach (var (layer, position, scale) in instances)
             {
                 var shape = layers[layer];
@@ -71,6 +75,13 @@ public sealed class GrassFieldTests
 
                 shadedHere |= shape.Opacity > 0 && d < (shape.Crown * scale) + grass.Recipe.CrownSoftness;
                 deep |= layer == 0 && d < 0.6 * shape.Crown * scale;
+                littered |= shape.Litter > 0 && d < (shape.Crown * scale) + shape.Litter + shaded.TexelSize;
+            }
+
+            if (!littered)
+            {
+                Assert.True(a.LitterByte == 0, $"Texel {t} lies past every crown's litter reach but has litter {a.LitterByte}.");
+                litterFree++;
             }
 
             if (!shadedHere)
@@ -82,6 +93,7 @@ public sealed class GrassFieldTests
             {
                 under += a.DensityByte;
                 underOpen += b.DensityByte;
+                litterUnder += a.Litter;
                 underCount++;
             }
         }
@@ -89,6 +101,69 @@ public sealed class GrassFieldTests
         Assert.True(bareCount > 100, $"Only {bareCount} texels lie in footprints.");
         Assert.True(underCount > 1_000 && underOpen > 0, $"Only {underCount} texels lie deep under crowns.");
         Assert.True(under < 0.5 * underOpen, $"Under crowns the density is {under / underOpen:P0} of the open's; expected under 50 %.");
+        Assert.True(litterUnder > 0.8 * underCount, $"Deep under crowns the litter averages {litterUnder / underCount:0.00}; expected over 0.8.");
+        Assert.True(litterFree > 0, "No texel lies past every crown's litter reach.");
+    }
+
+    // #158: the bare ground around a trunk is ragged, not a disc. Around a trunk with no other instance near, texels at
+    // about the same distance from it (one 10 cm ring) keep shares of their grass a third of the full cover apart or
+    // more; a disc keeps them within about 0.15. Only the band between the footprint and its fade changes.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Build_AnySeed_RaggedBareRims(int seed)
+    {
+        var scatter = Scatter(seed, out var grass);
+        var unbared = new GrassFieldGenerator().Generate(Field(seed) with { Layers = [.. Field(seed).Layers.Select(l => l with { Footprint = 0 })] }, Context);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("interior"));
+        var placed = new ScatterChunk(scatter);
+        scatter.Place(ground, placed);
+        var bared = new GrassField();
+        var open = new GrassField();
+        grass.Build(ground, placed, bared);
+        unbared.Build(ground, placed, open);
+
+        var layers = grass.Recipe.Layers;
+        var instances = Instances(placed);
+        var points = TexelPoints(ground);
+        var lone = 0;
+        var ragged = 0;
+        foreach (var (layer, position, scale) in instances)
+        {
+            var reach = (layers[layer].Footprint + layers[layer].Fade) * scale;
+            if (layer != 0 || instances.Any(o => o.Position != position && Horizontal(position, o.Position) < reach + ((layers[o.Layer].Footprint + layers[o.Layer].Fade) * o.Scale) + 1))
+            {
+                continue;
+            }
+
+            // The share each texel keeps, binned by its distance in 10 cm rings, about eight texels each in the band.
+            var rings = new Dictionary<int, (double Low, double High, int Count)>();
+            for (var t = 0; t < points.Length; t++)
+            {
+                var d = Horizontal(points[t], position);
+                if (d > reach + 1 || open.Texels[t].DensityByte < 64)
+                {
+                    continue;
+                }
+
+                var share = bared.Texels[t].DensityByte / (double)open.Texels[t].DensityByte;
+                var ring = (int)(d / 0.1);
+                var (low, high, count) = rings.GetValueOrDefault(ring, (1.0, 0.0, 0));
+                rings[ring] = (Math.Min(low, share), Math.Max(high, share), count + 1);
+            }
+
+            if (rings.Values.Count(r => r.Count >= 6) < 4)
+            {
+                continue;
+            }
+
+            lone++;
+            ragged += rings.Values.Any(r => r.Count >= 6 && r.High - r.Low >= 1 / 3.0) ? 1 : 0;
+        }
+
+        Assert.True(lone >= 3, $"Only {lone} lone trunks lie in the Node.");
+        Assert.True(ragged >= 0.8 * lone, $"{ragged} of {lone} lone trunks have a ragged rim; expected at least 80 %.");
     }
 
     // Two Nodes' fields hold the same texels where they meet, except within 40 m of a cube corner, past which no Node
@@ -190,7 +265,7 @@ public sealed class GrassFieldTests
     private static GrassFieldRecipe Field(int seed, float crown = 3.5f) => new()
     {
         Seed = Seed.From((ulong)seed + 100),
-        Layers = [new(Footprint: 0.5f, Fade: 1, Crown: crown, Opacity: 0.9f), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
+        Layers = [new(Footprint: 0.5f, Fade: 1, Crown: crown, Opacity: 0.9f, Litter: 2), new(0.3f, 0.5f, 1, 0.6f), new(0.6f, 0.6f, 0, 0)],
     };
 
     // Every CPU instance the Node knows of: its own and those around it, by layer, at their ground points.
