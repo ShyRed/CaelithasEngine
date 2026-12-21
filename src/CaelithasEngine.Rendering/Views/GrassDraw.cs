@@ -638,7 +638,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var axisY = inputs.WindAxisY;
         var camera = inputs.CameraPlace;
         var place = new double2(Wrap(camera.X / GrassWind.Cell), Wrap(camera.Y / GrassWind.Cell));
-        var last = _lastCameraPlaces[view] = _cameraPlaces[view] == default ? place : _cameraPlaces[view];
+        var last = _lastCameraPlaces[view] = _cameraPlaces[view] == default || inputs.AxesChosen ? place : _cameraPlaces[view];
         _cameraPlaces[view] = place;
         var settings = (ViewRecord*)frame.Settings.Mapped + view;
         var d = Distances;
@@ -1013,4 +1013,6 @@ internal readonly record struct BladeProbe(NodeId Node, float3 Root, bool Near);
 
 // What the Views pass hands the grass for one View: its constants and group transforms, its frustum, pyramid and size,
 // and the gust field's axes and the camera's place on them.
-internal readonly record struct GrassInputs(ulong View, ulong Groups, float4 Planes, int2 Area, uint Levels, float3 WindAxisX, float3 WindAxisY, double2 CameraPlace);
+// AxesChosen: the gust field's axes were chosen again this Frame, so the last Frame's place, on the old ones, is dropped.
+internal readonly record struct GrassInputs(
+    ulong View, ulong Groups, float4 Planes, int2 Area, uint Levels, float3 WindAxisX, float3 WindAxisY, double2 CameraPlace, bool AxesChosen);

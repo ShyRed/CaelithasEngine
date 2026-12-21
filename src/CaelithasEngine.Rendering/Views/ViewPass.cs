@@ -785,8 +785,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var wind = new double3(w.X, w.Y, w.Z);
         ref var field = ref _grassFields[v];
         var moved = origin - field.Anchor;
-        var turned = Dot(wind, wind) > 1e-12 && Dot(wind, field.AlongD) < 0.999 * Math.Sqrt(Dot(wind, wind));
-        if (field.Frame != camera.Frame || field.AlongD == default || turned || Dot(moved, moved) > 2_000.0 * 2_000.0)
+        // Turned: against the wind as it was when the axes were chosen, raw, so a wind that is not horizontal here
+        // never makes them be chosen again each Frame.
+        var turned = Dot(wind, wind) > 1e-12
+            && (Dot(field.Wind, field.Wind) <= 1e-12 || Dot(wind, field.Wind) < 0.999 * Math.Sqrt(Dot(wind, wind) * Dot(field.Wind, field.Wind)));
+        var chosen = field.Frame != camera.Frame || field.AlongD == default || turned || Dot(moved, moved) > 2_000.0 * 2_000.0;
+        if (chosen)
         {
             var length = Math.Sqrt(Dot(origin, origin));
             var up = length > 1 ? origin * (1 / length) : new double3(0, 1, 0);
@@ -799,13 +803,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             along *= 1 / Math.Sqrt(Dot(along, along));
             var across = new double3((up.Y * along.Z) - (up.Z * along.Y), (up.Z * along.X) - (up.X * along.Z), (up.X * along.Y) - (up.Y * along.X));
-            field = field with { Frame = camera.Frame, Anchor = origin, AlongD = along, AcrossD = across };
+            field = field with { Frame = camera.Frame, Anchor = origin, AlongD = along, AcrossD = across, Wind = wind };
         }
 
         var place = new double2(Dot(origin, field.AlongD), Dot(origin, field.AcrossD));
         var a = field.AlongD;
         var c = field.AcrossD;
-        field = field with { AxisX = new float3((float)a.X, (float)a.Y, (float)a.Z), AxisY = new float3((float)c.X, (float)c.Y, (float)c.Z), Place = place };
+        field = field with { AxisX = new float3((float)a.X, (float)a.Y, (float)a.Z), AxisY = new float3((float)c.X, (float)c.Y, (float)c.Z), Place = place, Chosen = chosen };
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
@@ -817,7 +821,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var field = _grassFields[view];
         return new GrassInputs(
             ViewAddress(slot, view), _rings[slot].Address + (ulong)_ringLayout.Groups + (ulong)(view * _preparedGroups * sizeof(GroupView)), _cullViews[view].Planes, area,
-            (uint)HiZ.Levels(area), field.AxisX, field.AxisY, field.Place);
+            (uint)HiZ.Levels(area), field.AxisX, field.AxisY, field.Place, field.Chosen);
     }
 
     // One View. The pre-pass: its early instances and terrain Nodes, then, while there are either, the pyramid, the late
@@ -1510,4 +1514,5 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
 // A View's grass gust field (ViewPass.PrepareGrassField): its axes, fixed in a camera frame's axes once chosen, where
 // they were chosen, and the camera's place on them this Frame.
-internal readonly record struct GustField(FrameId Frame, double3 Anchor, double3 AlongD, double3 AcrossD, float3 AxisX, float3 AxisY, double2 Place);
+internal readonly record struct GustField(
+    FrameId Frame, double3 Anchor, double3 AlongD, double3 AcrossD, double3 Wind, float3 AxisX, float3 AxisY, double2 Place, bool Chosen);
