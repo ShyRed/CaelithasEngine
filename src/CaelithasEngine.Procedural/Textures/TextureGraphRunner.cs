@@ -318,24 +318,42 @@ internal sealed class TextureGraphRunner : IDisposable
         var recipe = _graph.Flowers[node.I1];
         var side = FlowerHeadRecipe.SideFor(recipe.Heads.Length + (recipe.Litter.IsDefault ? 0 : recipe.Litter.Length));
         var atlas = _flowers[node.I1] ??= new FlowerHeadGenerator().Generate(recipe with { Seed = _seed, CellSize = Math.Max(32, _size / side) }, context);
+        // An atlas wider than the map (its cells are at least 32 texels, so a coarse rung's are) is box-filtered down
+        // by whole texels, so every rung holds the whole grid of cells.
         var width = atlas.Columns * atlas.CellSize;
+        var scale = Math.Max(1, width / _size);
+        var weight = 1f / (scale * scale);
         var channels = node.Channels;
         for (var y = 0; y < _size; y++)
         {
-            var row = Math.Min(WrapIndex(y + _originY), width - 1) * width;
+            var top = WrapIndex(y + _originY) * scale;
             for (var x = 0; x < _size; x++)
             {
-                var from = (row + Math.Min(WrapIndex(x + _originX), width - 1)) * 4;
+                var left = WrapIndex(x + _originX) * scale;
+                float r = 0, g = 0, b = 0, a = 0;
+                for (var dy = 0; dy < scale; dy++)
+                {
+                    var row = Math.Min(top + dy, width - 1) * width;
+                    for (var dx = 0; dx < scale; dx++)
+                    {
+                        var from = (row + Math.Min(left + dx, width - 1)) * 4;
+                        r += atlas.Albedo[from];
+                        g += atlas.Albedo[from + 1];
+                        b += atlas.Albedo[from + 2];
+                        a += atlas.Albedo[from + 3];
+                    }
+                }
+
                 var to = ((y * _size) + x) * channels;
                 if (channels == 3)
                 {
-                    output[to] = atlas.Albedo[from];
-                    output[to + 1] = atlas.Albedo[from + 1];
-                    output[to + 2] = atlas.Albedo[from + 2];
+                    output[to] = r * weight;
+                    output[to + 1] = g * weight;
+                    output[to + 2] = b * weight;
                 }
                 else
                 {
-                    output[to] = atlas.Albedo[from + 3];
+                    output[to] = a * weight;
                 }
             }
         }

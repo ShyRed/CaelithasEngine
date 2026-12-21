@@ -104,7 +104,8 @@ public sealed class MaterialGeneratorTests
     // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes;
     // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md); a flower head atlas's six
     // heads and fallen leaves fill 8 to 30% of its sixteen cells. Coverage holds within
-    // 1% where N5b's brief asks 5%.
+    // 1% where N5b's brief asks 5%. The 64² coarse rung, generated on its own, holds the same picture: its coverage is
+    // within 3% of the full map's (a flower head atlas's once held only its first cells, at twice the scale).
     [Theory]
     [InlineData("Leaf", 0.2, 0.8)]
     [InlineData("Twig", 0.4, 0.5)]
@@ -128,6 +129,9 @@ public sealed class MaterialGeneratorTests
         {
             Assert.InRange(Coverage(textures.Albedo, level), top - 0.01, top + 0.01);
         }
+
+        var coarse = new MaterialTextureGenerator().Generate(Atlas(template, Seed.From(3), 64), Context);
+        Assert.InRange(Coverage(coarse.Albedo, 0), top - 0.03, top + 0.03);
 
         var decoded = BlockEncoder.Decode(Ktx2Format.Bc7Srgb, 256, 256, textures.Albedo.Levels[0]);
         var error = 0.0;

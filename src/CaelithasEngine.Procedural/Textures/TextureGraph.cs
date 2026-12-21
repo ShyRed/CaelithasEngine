@@ -431,8 +431,8 @@ internal enum TextureOp : byte
     HeightToAO,
     Leaf,
     Bark,
-    FlowerHead,
     Twig,
+    FlowerHead,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>
