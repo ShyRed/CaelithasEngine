@@ -51,6 +51,7 @@ internal sealed class Forest : IDisposable
     // Nodes whose Grass Field the renderer refused, every field slot taken: the forest is then never Settled.
     private int _bladesRefused;
     private double3 _eye;
+    private bool _nearPlaced;
 
     // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
     public Forest(Renderer renderer, AssetCache cache, GenerationPool pool, ISurface ground, UniversePosition centre, ForestRecipe recipe, QualityLevel quality, double verticalFieldOfView, TimeProvider time)
@@ -132,7 +133,9 @@ internal sealed class Forest : IDisposable
     public void Frame(double3 eye)
     {
         _eye = eye;
-        _assets.Update(eye * _ground.Radius);
+        // Once true it stays: the near forest's Nodes are placed, and the Assets' priorities follow only what is placed.
+        _nearPlaced = _nearPlaced || (_streamer is not null && MeshReach is { } reach && _streamer.IsPlacedWithin(reach + _nodeSlack));
+        _assets.Update(eye * _ground.Radius, _nearPlaced);
         if (_streamer is null)
         {
             _blades = _renderer.AddGrass(_centre);
