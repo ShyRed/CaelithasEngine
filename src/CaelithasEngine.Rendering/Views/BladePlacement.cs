@@ -15,14 +15,14 @@ namespace CaelithasEngine.Rendering.Views;
 /// <param name="Far">Metres past which no blade stands.</param>
 internal readonly record struct BladeDistances(float Rho0, float Full, float Knee, float Far)
 {
-    /// <summary>The distances for a Quality: High keeps 400 blades/m² to 5 m and none past 60 m, which N6b measured at
-    /// 1.36 to 1.40 ms p95 on a laptop RTX 3070 (115 W), inside the grass's share (nature-results-grass.md).</summary>
+    /// <summary>The distances for a Quality: High keeps 400 blades/m² to 3 m and none past 60 m, inside the grass's
+    /// share on a laptop RTX 3070 (115 W) on the Edge walk too, where 5 m measured 0.03 ms over (nature-results-grass.md).</summary>
     public static BladeDistances Of(ScatterQuality quality) => quality switch
     {
         ScatterQuality.Low => new BladeDistances(200, 3, 9, 25),
         ScatterQuality.Medium => new BladeDistances(300, 4, 12, 40),
         ScatterQuality.Ultra => new BladeDistances(500, 6, 18, 80),
-        _ => new BladeDistances(400, 5, 15, 60),
+        _ => new BladeDistances(400, 3, 15, 60),
     };
 
     /// <summary>The share of <see cref="Rho0"/> that stands at <paramref name="distance"/> metres, from 1 down to 0.</summary>
