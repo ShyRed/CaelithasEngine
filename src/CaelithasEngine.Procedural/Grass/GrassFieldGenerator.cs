@@ -66,6 +66,7 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
         }
 
         var problem = Range(recipe.CrownSoftness, 0, 16, "CrownSoftness")
+            ?? Range(recipe.LitterShade, 0.1f, 1, "LitterShade")
             ?? Range(recipe.LightFloor, 0, 0.9f, "LightFloor")
             ?? Range(recipe.LightFull, recipe.LightFloor + 0.01f, 1, "LightFull")
             ?? Range(recipe.LightExponent, 0.1f, 4, "LightExponent")

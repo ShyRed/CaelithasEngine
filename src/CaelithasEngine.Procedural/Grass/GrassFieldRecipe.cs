@@ -54,17 +54,14 @@ public readonly record struct GrassKind(float Height)
 /// <param name="Crown">The radius in metres of the crown seen from above, from 0; 0 for a layer that casts no shade.</param>
 /// <param name="Opacity">The share of daylight one crown stops at its middle, from 0 to 1: about 0.65 for a broadleaf
 /// tree, which alone leaves the sky around it, while three overlapping let 5 % through, as a closed beech canopy does.</param>
-/// <param name="Litter">The metres past the crown's edge over which its fallen leaves thin out to none, from 0; 0 for a
-/// layer that drops none. Inside the crown the ground is covered: litter falls about tenfold over 10 to 15 m from a
-/// forest's edge.</param>
 /// <example>
 /// <code>
-/// var trees = new GrassFieldLayer(Footprint: 0.4f, Fade: 0.6f, Crown: 4, Opacity: 0.65f, Litter: 12);
+/// var trees = new GrassFieldLayer(Footprint: 0.4f, Fade: 0.6f, Crown: 4, Opacity: 0.65f);
 /// var rocks = new GrassFieldLayer(Footprint: 0.6f, Fade: 0.4f, Crown: 0, Opacity: 0);
 /// </code>
 /// </example>
 [VisualOutput]
-public readonly record struct GrassFieldLayer(float Footprint, float Fade, float Crown, float Opacity, float Litter = 0)
+public readonly record struct GrassFieldLayer(float Footprint, float Fade, float Crown, float Opacity)
 {
     /// <summary>Writes every field, in declaration order.</summary>
     public void Write(ref RecipeWriter writer)
@@ -73,7 +70,6 @@ public readonly record struct GrassFieldLayer(float Footprint, float Fade, float
         writer.Write(Fade);
         writer.Write(Crown);
         writer.Write(Opacity);
-        writer.Write(Litter);
     }
 }
 
@@ -117,6 +113,11 @@ public readonly record struct GrassFieldRecipe : IRecipe
 
     /// <summary>The metres over which a crown's shade fades out at its rim, centred on the rim, from 0.</summary>
     public float CrownSoftness { get; init; } = 1.5f;
+
+    /// <summary>The crowns' shade, one less the share of daylight they leave, at which their fallen leaves cover the
+    /// ground, from 0.1 to 1. Litter starts at a shade of 0.05 and lies wherever crowns shade, under the grass or not:
+    /// how much of it shows is the renderer's, by the grass's density.</summary>
+    public float LitterShade { get; init; } = 0.5f;
 
     /// <summary>The share of daylight below which no grass grows, from 0: about the light compensation point.</summary>
     public float LightFloor { get; init; } = 0.03f;
@@ -187,6 +188,7 @@ public readonly record struct GrassFieldRecipe : IRecipe
         }
 
         writer.Write(CrownSoftness);
+        writer.Write(LitterShade);
         writer.Write(LightFloor);
         writer.Write(LightFull);
         writer.Write(LightExponent);

@@ -135,11 +135,6 @@ public sealed class SurfaceGrass
                 margin = Math.Max(margin, (layer.Crown * scale) + (0.5 * Recipe.CrownSoftness));
             }
 
-            if (layer.Crown > 0 && layer.Litter > 0)
-            {
-                margin = Math.Max(margin, (layer.Crown * scale) + layer.Litter);
-            }
-
             if (layer.Footprint > 0)
             {
                 margin = Math.Max(margin, (layer.Footprint + layer.Fade) * scale);
@@ -191,7 +186,6 @@ public sealed class SurfaceGrass
 
         output.Light.AsSpan().Fill(1);
         output.Bare.AsSpan().Fill(1);
-        output.Litter.AsSpan().Clear();
         var frame = new Frame(placed.Origin, east, north, up);
         var count = Math.Min(_layers.Length, scatter.CpuLayers);
         for (var l = 0; l < count; l++)
@@ -420,8 +414,7 @@ public sealed class SurfaceGrass
     private void Splat(ReadOnlySpan<ScatterInstance> instances, in GrassFieldLayer layer, in Frame frame, float pad, GrassField output)
     {
         var shades = layer.Crown > 0 && layer.Opacity > 0;
-        var drops = layer.Crown > 0 && layer.Litter > 0;
-        if (!shades && !drops && !(layer.Footprint > 0))
+        if (!shades && !(layer.Footprint > 0))
         {
             return;
         }
@@ -432,7 +425,6 @@ public sealed class SurfaceGrass
         var z = output.Z;
         var light = output.Light;
         var bare = output.Bare;
-        var litter = output.Litter;
 
         // The body's polar axis in the Node's axes: the rims' angles are taken from it, the same in every Node.
         var pole = new float3((float)frame.East.Z, (float)frame.North.Z, (float)frame.Up.Z);
@@ -454,7 +446,7 @@ public sealed class SurfaceGrass
             var footprint = layer.Footprint > 0 ? (layer.Footprint * scale) + pad : 0;
             // At least the pad of fade, so a footprint's rim is a ramp, never a step.
             var fade = MathF.Max(layer.Fade * scale, pad);
-            var reach = MathF.Max(MathF.Max(shades ? crown + soft : 0, drops ? crown + layer.Litter : 0), footprint > 0 ? footprint + fade : 0);
+            var reach = MathF.Max(shades ? crown + soft : 0, footprint > 0 ? footprint + fade : 0);
             if (!Locate(output, cx, cy, reach, out var i0, out var i1, out var j0, out var j1))
             {
                 continue;
@@ -493,11 +485,6 @@ public sealed class SurfaceGrass
                     if (shades)
                     {
                         light[t] *= 1 - (layer.Opacity * (1 - Ramp(crown - soft, crown + soft, d)));
-                    }
-
-                    if (drops)
-                    {
-                        litter[t] = MathF.Max(litter[t], 1 - Ramp(crown, crown + layer.Litter, d));
                     }
 
                     if (footprint > 0 && d < footprint + fade)
@@ -574,8 +561,8 @@ public sealed class SurfaceGrass
         var noise = output.Noise;
         var light = output.Light;
         var bare = output.Bare;
-        var litter = output.Litter;
         var texels = output.Output;
+        var litterShade = recipe.LitterShade;
         const int Plane = NoiseSide * NoiseSide;
         const float Quarter = 1f / GrassField.TexelsPerQuad;
         const int PerNoise = GrassField.TexelsPerQuad * NoiseStep;
@@ -636,7 +623,7 @@ public sealed class SurfaceGrass
                     flowerKind++;
                 }
 
-                texels[t] = new GrassFieldTexel(Byte(density), (byte)Math.Clamp((int)((height / GrassFieldTexel.HeightStep) + 0.5f), 0, 255), Byte(flowers), (byte)flowerKind, Weights(weights[..kinds.Length], total), Byte(litter[t]));
+                texels[t] = new GrassFieldTexel(Byte(density), (byte)Math.Clamp((int)((height / GrassFieldTexel.HeightStep) + 0.5f), 0, 255), Byte(flowers), (byte)flowerKind, Weights(weights[..kinds.Length], total), Byte(Ramp(0.05f, litterShade, 1 - sun)));
             }
         }
     }
