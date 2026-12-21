@@ -75,9 +75,6 @@ public sealed record ForestRecipe
     /// </summary>
     public ImmutableArray<int> EdgeShares { get; init; } = [35, 25, 40];
 
-    // N6b prototype only, not for the PR: main's grass and flower Clumps, for V0 columns and the cost comparison.
-    private static bool V0Clumps => Environment.GetEnvironmentVariable("CAELITHAS_CLUMPS") == "1";
-
     /// <summary>The layers' order in <see cref="Scatter"/>.</summary>
     public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2, GrassLayer = 3;
 
@@ -199,10 +196,10 @@ public sealed record ForestRecipe
             // is blades from the Grass Field (N6b), until N6c's flowers replace these.
             new ScatterLayer("grass", 0.2)
             {
-                Density = V0Clumps ? 1 : 0.2,
+                Density = 0.2,
                 MaxSlope = 40,
                 Clearance = 0.8,
-                Weights = V0Clumps ? ImmutableArray.Create(4, 1) : ImmutableArray.Create(0, 1),
+                Weights = [0, 1],
                 MinScale = 0.8f,
                 MaxScale = 1.3f,
                 Gpu = true,

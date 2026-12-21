@@ -140,13 +140,8 @@ internal sealed class Forest : IDisposable
             }
 
             _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
-
-            if (Environment.GetEnvironmentVariable("CAELITHAS_GRASS") != "0")
-            {
-                _blades = _renderer.AddGrass(_centre);
-            }
-
-            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, _blades is null ? null : _fields, _margin);
+            _blades = _renderer.AddGrass(_centre);
+            _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, _fields, _margin);
             _streamer.Start(eye);
         }
 
