@@ -126,7 +126,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
             "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
-            "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass", "leafVertex", "leafFragment", "leafPrepassVertex", "leafPrepass")
+            "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass", "quadVertex", "quadFragment", "quadPrepassVertex", "quadPrepass")
         {
             Links = [preset.Module],
             Floats = ShaderFloats.Precise,
@@ -140,12 +140,13 @@ internal sealed unsafe class GrassDraw : IDisposable
     public const int FarCapacity = 160_000;
     public const int ItemCapacity = 1 << 17;
 
-    // Cards per View, after the blades' lists: flower heads to 40 m and fallen leaves to 20 m on High (CardDistances).
-    public const int FlowerCapacity = 64_000;
-    public const int LeafCapacity = 16_000;
+    // Cards per View, after the blades' lists (CardDistances): flower heads on their stems to grass.slang's StemFar
+    // (10 m), then quads alone, the heads past it to 40 m on High and the fallen leaves to 20 m.
+    public const int StemmedCapacity = 16_000;
+    public const int QuadCapacity = 64_000;
 
-    // Each View's run of blade records: the near list, the far list, then the flowers and the leaves.
-    private const int BladesPerView = NearCapacity + FarCapacity + FlowerCapacity + LeafCapacity;
+    // Each View's run of blade records: the near list, the far list, then the stemmed heads and the quad cards.
+    private const int BladesPerView = NearCapacity + FarCapacity + StemmedCapacity + QuadCapacity;
 
     // The atlas row grass.slang reads as none.
     private const uint AtlasNone = uint.MaxValue;
@@ -179,7 +180,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _draws;
     private readonly VkPipeline _cards;
     // Per preset, preset * 2 + prepass.
-    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the flowers', then the leaves'.
+    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the stemmed heads', then the quad cards'.
     private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 6];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
@@ -322,12 +323,12 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     public bool Overflowed { get; private set; }
 
-    // Cards this Frame, as Near and Far count blades: flower heads and fallen leaves.
-    public int Flowers { get; private set; }
+    // Cards this Frame, as Near and Far count blades: heads on their stems, and quads (heads past StemFar, fallen leaves).
+    public int StemmedCards { get; private set; }
 
-    public int Leaves { get; private set; }
+    public int QuadCards { get; private set; }
 
-    public int CardCount => Flowers + Leaves;
+    public int CardCount => StemmedCards + QuadCards;
 
     // The head atlas the first layer that has one gives, which the cards sample; null for flat colours.
     public Material? CardMaterial
@@ -564,7 +565,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _draws);
         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cards);
-        table.vkCmdDispatch.Invoke(commands, (FlowerCapacity + LeafCapacity + 63) / 64, 1, 1);
+        table.vkCmdDispatch.Invoke(commands, (StemmedCapacity + QuadCapacity + 63) / 64, 1, 1);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
@@ -594,7 +595,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
         table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
 
-        // The cards: the flowers' draw, then the leaves', each with its own pipeline.
+        // The cards: the stemmed heads' draw, then the quads', each with its own pipeline.
         var presets = ShadingPreset.All.Length * 2;
         var pass = (preset.Index * 2) + (prepass ? 1 : 0);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[presets + pass]);
@@ -610,7 +611,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var frame = _frames[slot];
         if (frame.Readback.Handle.IsNull() || !_copied[slot])
         {
-            (Near, Far, Overflowed, Flowers, Leaves) = (0, 0, false, 0, 0);
+            (Near, Far, Overflowed, StemmedCards, QuadCards) = (0, 0, false, 0, 0);
             return;
         }
 
@@ -619,8 +620,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         Near = (int)Math.Min(counts[1], NearCapacity);
         Far = (int)Math.Min(counts[2], FarCapacity);
         Overflowed = counts[3] != 0;
-        Flowers = (int)Math.Min(counts[18], FlowerCapacity);
-        Leaves = (int)Math.Min(counts[24], LeafCapacity);
+        StemmedCards = (int)Math.Min(counts[18], StemmedCapacity);
+        QuadCards = (int)Math.Min(counts[24], QuadCapacity);
         if (Probing && !frame.Probe.Handle.IsNull())
         {
             ReadProbe(frame, counts);
@@ -771,10 +772,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         Area = inputs.Area,
         Levels = inputs.Levels,
         ItemCapacity = ItemCapacity,
-        FlowerCapacity = FlowerCapacity,
-        FlowerFirst = NearCapacity + FarCapacity,
-        LeafCapacity = LeafCapacity,
-        LeafFirst = NearCapacity + FarCapacity + FlowerCapacity,
+        StemmedCapacity = StemmedCapacity,
+        StemmedFirst = NearCapacity + FarCapacity,
+        QuadCapacity = QuadCapacity,
+        QuadFirst = NearCapacity + FarCapacity + StemmedCapacity,
     };
 
     private Frame Grow(int slot, int views)
@@ -820,12 +821,12 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false, _layout);
             _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true, _layout);
-            var flowers = (ShadingPreset.All.Length * 2) + (preset * 2);
-            _pipelines[flowers] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _layout);
-            _pipelines[flowers + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _layout);
-            var leaves = flowers + (ShadingPreset.All.Length * 2);
-            _pipelines[leaves] = CreateDraw(cache, _modules[preset], preset, "leafVertex\0"u8, "leafFragment\0"u8, prepass: false, _layout);
-            _pipelines[leaves + 1] = CreateDraw(cache, _modules[preset], preset, "leafPrepassVertex\0"u8, "leafPrepass\0"u8, prepass: true, _layout);
+            var stemmed = (ShadingPreset.All.Length * 2) + (preset * 2);
+            _pipelines[stemmed] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false, _layout);
+            _pipelines[stemmed + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true, _layout);
+            var quads = stemmed + (ShadingPreset.All.Length * 2);
+            _pipelines[quads] = CreateDraw(cache, _modules[preset], preset, "quadVertex\0"u8, "quadFragment\0"u8, prepass: false, _layout);
+            _pipelines[quads + 1] = CreateDraw(cache, _modules[preset], preset, "quadPrepassVertex\0"u8, "quadPrepass\0"u8, prepass: true, _layout);
         }
     }
 
@@ -1112,10 +1113,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int2 Area;
         public uint Levels;
         public uint ItemCapacity;
-        public uint FlowerCapacity;
-        public uint FlowerFirst;
-        public uint LeafCapacity;
-        public uint LeafFirst;
+        public uint StemmedCapacity;
+        public uint StemmedFirst;
+        public uint QuadCapacity;
+        public uint QuadFirst;
     }
 }
 

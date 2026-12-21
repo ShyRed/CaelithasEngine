@@ -135,9 +135,9 @@ struct GrassView
     GroupView* groups;   // this View's, this Frame's; the last Frame's are view->previousGroups
     GrassNode* nodes;
     Item* items;
-    Blade* blades;       // near list from 0, far list from farFirst, flowers from flowerFirst, leaves from leafFirst
+    Blade* blades;       // near list from 0, far list from farFirst, stemmed heads from stemmedFirst, quad cards from quadFirst
     uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6), the two blade draws (8 to 17),
-                         // 18 flowers and their draw (19 to 23), 24 fallen leaves and theirs (25 to 29)
+                         // 18 stemmed heads and their draw (19 to 23), 24 quad cards and theirs (25 to 29)
     GrassView* settings;
     uint nodeCount;
     uint nearCapacity;
@@ -146,10 +146,10 @@ struct GrassView
     uint2 area;          // the View's size in pixels
     uint levels;         // its Hi-Z pyramid's levels
     uint itemCapacity;
-    uint flowerCapacity;
-    uint flowerFirst;
-    uint leafCapacity;
-    uint leafFirst;
+    uint stemmedCapacity;
+    uint stemmedFirst;
+    uint quadCapacity;
+    uint quadFirst;
 };
 
 // The View's Hi-Z pyramid, which the tile pass tests against (cull.slang's).
@@ -496,9 +496,12 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         // A head sits among the sward's tips, its stem 0.8 to 1.15 of the grass's height, so the stems hide in the blades
         // (the buttercup-heads photograph); a leaf lies on the ground.
         float stem = flower ? height * (0.8 + (0.35 * unitOf(bladeHash(ch, 3u)))) : 0.0;
+        // A head past StemFar has no stem to draw, so it goes to the quads' list with the leaves, which draws its quad's
+        // six indices only (the maintainer: "Keep the density, drop the stems beyond 10 m").
+        bool stemmed = flower && distance < StemFar;
         uint cardSlot;
-        InterlockedAdd(counts[flower ? 18 : 24], 1u, cardSlot);
-        if (cardSlot < (flower ? flowerCapacity : leafCapacity))
+        InterlockedAdd(counts[stemmed ? 18 : 24], 1u, cardSlot);
+        if (cardSlot < (stemmed ? stemmedCapacity : quadCapacity))
         {
             Blade seed;
             seed.root = float3(asfloat(item.tile), asfloat(ch), headroom);
@@ -511,7 +514,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             seed.rootShade = 0.0;
             seed.pad1 = 0;
             seed.pad2 = 0;
-            blades[(flower ? flowerFirst : leafFirst) + cardSlot] = seed;
+            blades[(stemmed ? stemmedFirst : quadFirst) + cardSlot] = seed;
         }
         else
         {
@@ -520,18 +523,18 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     }
 }
 
-// The card pass: one thread per slot of the flower and the leaf lists, which lie next to each other. Each kept card's
+// The card pass: one thread per slot of the stemmed and the quad lists, which lie next to each other. Each kept card's
 // seed from the blade pass becomes its card, at a point of its own on the tile.
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void grassCards(uint3 id : SV_DispatchThreadID)
 {
-    bool leafList = id.x >= flowerCapacity;
-    uint slot = leafList ? id.x - flowerCapacity : id.x;
-    uint count = leafList ? min(counts[24], leafCapacity) : min(counts[18], flowerCapacity);
+    bool quadList = id.x >= stemmedCapacity;
+    uint slot = quadList ? id.x - stemmedCapacity : id.x;
+    uint count = quadList ? min(counts[24], quadCapacity) : min(counts[18], stemmedCapacity);
     if (slot < count)
     {
-        uint at0 = (leafList ? leafFirst : flowerFirst) + slot;
+        uint at0 = (quadList ? quadFirst : stemmedFirst) + slot;
         Blade seed = blades[at0];
         uint node = seed.node & 0xFFFFu;
         uint cardKind = seed.node >> 16u;
@@ -583,16 +586,16 @@ void grassDraws()
     counts[16] = 0;
     counts[17] = farFirst;
     counts[19] = CardIndices;
-    counts[20] = min(counts[18], flowerCapacity);
+    counts[20] = min(counts[18], stemmedCapacity);
     counts[21] = CardFirstIndex;
     counts[22] = 0;
-    counts[23] = flowerFirst;
-    // A leaf has no stem: its quad's indices only.
+    counts[23] = stemmedFirst;
+    // A quad card, a far head or a leaf, has no stem: its quad's indices only.
     counts[25] = CardIndices / 2u;
-    counts[26] = min(counts[24], leafCapacity);
+    counts[26] = min(counts[24], quadCapacity);
     counts[27] = CardFirstIndex + (CardIndices / 2u);
     counts[28] = 0;
-    counts[29] = leafFirst;
+    counts[29] = quadFirst;
 }
 
 
@@ -1046,25 +1049,25 @@ float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
 
 // The fallen leaves' own pipeline pair (critique 7): the same placement and shading, drawn from the leaf list.
 [shader("vertex")]
-CardOut leafVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
+CardOut quadVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
 {
     return cardVertex(vertex, instance);
 }
 
 [shader("vertex")]
-CardPrepassOut leafPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
+CardPrepassOut quadPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
 {
     return cardPrepassVertex(vertex, instance);
 }
 
 [shader("fragment")]
-PrepassOut leafPrepass(CardPrepassOut input, bool front : SV_IsFrontFace)
+PrepassOut quadPrepass(CardPrepassOut input, bool front : SV_IsFrontFace)
 {
     return cardPrepass(input, front);
 }
 
 [shader("fragment")]
-float4 leafFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
+float4 quadFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
 {
     return cardFragment(input, front);
 }
