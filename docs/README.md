@@ -48,6 +48,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 | [design/sky-ambient.md](design/sky-ambient.md) | The sky's light on surfaces: L2 harmonics and a mip chain from the Sky-View Table, moonlight and the caster, the night floor, XeGTAO and the canopy map |
 | [design/materials.md](design/materials.md) | The material record and table, bindless textures, Photoreal's BRDF and its energy compensation, vertex kinds, pipeline buckets, cut-outs, parallax (split out of rendering.md) |
 | [design/foliage.md](design/foliage.md) | Wind from the Wind Word, foliage transmission, MSAA and alpha-to-coverage for cut-outs, the Impostor hand-over |
+| [design/grass-blades.md](design/grass-blades.md) | Grass blades grown each Frame from the Grass Field: tiles, stratified thinning, Bézier blades, clumps, per-blade sun, travelling gusts, motion, cost |
 | [design/impostors.md](design/impostors.md) | Baking an Impostor Atlas on the GPU from a Mesh Bundle, its schedule, cache key and finishing, the Impostor Detail Level in the cull, the card and its three-frame blend, lighting (split out of rendering.md) |
 | [design/shading-presets.md](design/shading-presets.md) | Shading Presets: the linked `ShadingModel`, Photoreal and Anime, inverted-hull outlines and the edge pass, the Anime tone curve, switching cost |
 | [design/shader-pipeline.md](design/shader-pipeline.md) | Slang compiling on workers, SPIR-V cache keys, the pipeline-cache blob header, permutation tables (split out of rendering.md) |

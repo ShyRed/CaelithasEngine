@@ -1,0 +1,30 @@
+# Grass blades
+
+Status: built (N6b) · How the renderer grows grass blades from each Node's Grass Field ([procedural-content.md](procedural-content.md#grass-field)), every Frame, per View. Research and Reference Set: [nature-grass-blades.md](../research/nature-grass-blades.md). Results: [nature-results-grass.md](../plans/nature-results-grass.md#n6b-blades). The mechanics are in `grass.slang`, `GrassDraw`, its CPU twin `BladePlacement` and `GrassWind`.
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Where blades come from | Generated each Frame per View from the Grass Field, stored nowhere | Memory does not grow with density, thinning follows the camera, and N6c and N6d plug into one shader |
+| Tiles | One per Surface Chunk quad (4 × 4 field texels, about 1.2 m), candidates on the Node's lattice | Candidates never move with the camera or the floating origin |
+| Thinning | A stratified roll `(i + u) / N` per candidate; a tile visits only those that can pass at its nearest point | A far survivor is always a near survivor, so nothing flickers, and far tiles cost a few threads |
+| Density by distance (`BladeDistances`) | All to `Full`, half per distance doubling at twice the width to `Knee`, then as the square of the distance to `Far`, widened to at least 1.2 px. High: 400/m², 5, 15, 60 m | The brief's rule near; past the knee, blades per pixel stay level. The ground past `Far` is N6c's hand-over |
+| Shape | A cubic Bézier (Ghost of Tsushima's), arc kept to the blade's height after the wind; 15 vertices near, 7 far, the far set's points a subset of the near's; near while over 40 px tall | A blade switching lists keeps its points |
+| Clumps | The nearest of 3 × 3 jittered points on a 0.6 m grid sets facing, height, lean and a colour offset | Tufts that lean together, as the Reference Set shows |
+| Kinds | The Grass Field's four weights pick each blade's kind, with its own colour and width (6 to 10 mm, two to three times the floras') | A drawn blade stands for several real leaves |
+| Sun shadow | Taken once per blade in the blade pass, at 0.6 of its height; contact shadows stay per pixel | Per pixel it cost about 1 ms on thin blades on a laptop RTX 3070 (115 W); the maintainer chose per blade (2026-12-21) |
+| Normals | Bent ±30° across the width, blending towards up with distance | A rounded blade, and specular that does not sparkle at a sub-pixel width |
+| Wind | A periodic value noise of 6 m cells scrolled downwind at 1.5 × the wind, its offset integrated in double on the CPU, plus a per-blade sway at 48 cycles a wind period | Gusts travel; neither the clock's wrap nor a change of speed jumps them |
+| Motion | The pre-pass places each vertex again with the last Frame's group transform, clock and gust | Motion vectors from the first Frame; no history is kept |
+| Draws | Two counted indirect draws, clamped to their lists' capacities by a one-thread fix-up, with an overflow flag in `DrawCounts` | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2) |
+| Shadow casting | None: blades only receive | #247 stays open: no headroom in the walk |
+| Bending under contacts | `grassInteraction` returns no bend until N6d fills it | N6d's hook |
+
+## Cost
+
+High at 67% of 1080p on a laptop RTX 3070 (115 W), Meadow stop: the grass parts (`GrassBlades`, `GrassDraw`, `GrassShading`) 1.36 to 1.40 ms p95 against the 1.56 ms gate (the RTX 5090's 0.30 ms share × 5.2), about +0.3 ms on the Frame against no grass. The `grass` tripwire row holds the 0.30 ms share. Measured numbers: the results doc.
+
+## Readiness
+
+A Node's grass is Visible once its field reaches the GPU (ground shows where it has not) and grows in over 0.25 s; the forest is Settled once every Node within the blades' far distance has its field there ([progressive-content-kinds.md](progressive-content-kinds.md)).

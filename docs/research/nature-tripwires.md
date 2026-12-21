@@ -26,7 +26,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 
 ## Pass shares of High's 2.3 ms
 
-[A] The groups are what `--measure` can time apart (graph passes and the first View's parts), plus shares held for the passes the later slices add: grass blades (N6b), contact shadows (N9b) and clouds (N10a). Until N6b separates it, M3's grass is in the foliage's share. Shares at p95 sum past 2.3 ms because the tails of different passes rarely fall in the same Frame.
+[A] The groups are what `--measure` can time apart (graph passes and the first View's parts), plus shares held for the passes the later slices add: grass blades (N6b), contact shadows (N9b) and clouds (N10a). The GPU Scatter's flower Clumps stay in the foliage's share. Shares at p95 sum past 2.3 ms because the tails of different passes rarely fall in the same Frame.
 
 | Group | Passes | Statistic | Share at High |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | TAA | `upscaler inputs`, `post clear`, `taa`, `taa sharpen`, `scene copy` | p50 | 0.20 ms (FSR's 0.18 fits) |
 | sky | `atmosphere`, `sky`, `sky objects` | p50 | 0.12 ms |
 | post | exposure, glare, bloom, local exposure, output | p50 | 0.10 ms |
-| grass blades (N6b) | held | p95 | 0.30 ms |
+| grass blades (N6b) | `GrassBlades`, `GrassDraw`, `GrassShading` | p95 | 0.30 ms |
 | contact shadows (N9b) | held | p50 | 0.05 ms |
 | clouds (N10a) | `clouds` | p50 | 0.15 ms |
 

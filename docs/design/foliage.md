@@ -1,6 +1,6 @@
 # Foliage
 
-How trees, bushes and grass move in the wind and take the light, and how the Views anti-alias their cut-outs. Built in M3 slice 17 ([plan](../plans/m3-slices-rendering.md#17-foliage-rendering)). Research: [foliage-shading-and-wind.md](../research/foliage-shading-and-wind.md), [foliage-msaa-and-cards.md](../research/foliage-msaa-and-cards.md) and [flora-wind.md](../research/flora-wind.md). The mechanics are in `wind.slang` and its CPU mirror `FoliageWind`, `shading.slang`'s `foliageTransmission` and `ViewPass.Msaa`.
+How trees, bushes and grass move in the wind and take the light, and how the Views anti-alias their cut-outs. Built in M3 slice 17 ([plan](../plans/m3-slices-rendering.md#17-foliage-rendering)). Research: [foliage-shading-and-wind.md](../research/foliage-shading-and-wind.md), [foliage-msaa-and-cards.md](../research/foliage-msaa-and-cards.md) and [flora-wind.md](../research/flora-wind.md). The mechanics are in `wind.slang` and its CPU mirror `FoliageWind`, `shading.slang`'s `foliageTransmission` and `ViewPass.Msaa`. Grass blades have their own doc: [grass-blades.md](grass-blades.md).
 
 ## Decisions at a glance
 
