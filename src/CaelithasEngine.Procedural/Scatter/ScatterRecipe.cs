@@ -87,6 +87,8 @@ public sealed record ScatterLayer(string Name, double Spacing)
 }
 
 /// <summary>A layer instance's Light Context, from how its layer's instances stand around it.</summary>
+/// <remarks>Any Scatter layer's, such as trees' or shrubs'; a forest maps it to the tree Generator's own
+/// <c>TreeLight</c>, the light a tree Recipe grows in.</remarks>
 public enum LightContext
 {
     /// <summary>Fewer than <see cref="ScatterLightContext.OpenBelow"/> instances stand within the radius.</summary>
@@ -115,7 +117,9 @@ public enum LightContext
 /// Counted in the Scatter's fixed point on its lattice, whose cells stretch a little away from a face's centre, so the
 /// radius holds in metres at its smallest around each Node. Near a cube corner, where a Node's window misses the Nodes
 /// past the corner, an instance may see fewer instances than stand there. Each weights array is the length of the
-/// layer's <see cref="ScatterLayer.Weights"/>, from 0 each, summing to 1 to 65,536.
+/// layer's <see cref="ScatterLayer.Weights"/>, from 0 each, summing to 1 to 65,536. The context follows the layer's
+/// <see cref="ScatterLayer.Density"/>, so a thinner Quality may give a surviving instance another context, and with it
+/// another variant.
 /// </para>
 /// </remarks>
 /// <param name="Radius">The radius in metres, above 0 and at most 64 times the layer's spacing.</param>
@@ -133,8 +137,8 @@ public sealed record ScatterLightContext(double Radius)
     /// <summary>Instances within the radius below which an instance is <see cref="LightContext.Open"/>, from 0: 3 by default.</summary>
     public int OpenBelow { get; init; } = 3;
 
-    /// <summary>Rayleigh's threshold for <see cref="LightContext.Edge"/>, above 0: 4 by default, about 2% of instances
-    /// standing evenly among others.</summary>
+    /// <summary>Rayleigh's threshold for <see cref="LightContext.Edge"/>, above 0 and at most
+    /// <see cref="ScatterGenerator.MaxLopsidedness"/>: 4 by default, about 2% of instances standing evenly among others.</summary>
     public double Lopsidedness { get; init; } = 4;
 
     /// <summary>The variants' weights for an <see cref="LightContext.Open"/> instance.</summary>

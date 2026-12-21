@@ -78,8 +78,8 @@ internal sealed class ForestAssets : IDisposable
     // Each tree variant's species, and per species the nearest variant still without a mesh while none of the species
     // has one (Prioritise): a species' first mesh comes before any second one, as Stand-ins are by species.
     private readonly int[] _speciesOf;
-    private readonly int[] _speciesFirst = new int[3];
-    private readonly bool[] _speciesMade = new bool[3];
+    private readonly int[] _speciesFirst;
+    private readonly bool[] _speciesMade;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private int _built;
@@ -124,6 +124,8 @@ internal sealed class ForestAssets : IDisposable
         var trees = recipe.Trees;
         _trees = trees.Length;
         _speciesOf = new int[trees.Length];
+        _speciesFirst = new int[recipe.SpeciesShares.Length];
+        _speciesMade = new bool[recipe.SpeciesShares.Length];
         for (var i = 0; i < trees.Length; i++)
         {
             _speciesOf[i] = recipe.SpeciesOf(i);
@@ -135,7 +137,7 @@ internal sealed class ForestAssets : IDisposable
         // as the canopy map averages it, not of its log.
         var mixedStand = 0f;
         var shares = 0f;
-        for (var species = 0; species < 3; species++)
+        for (var species = 0; species < recipe.SpeciesShares.Length; species++)
         {
             mixedStand += recipe.SpeciesShares[species] * FloorLight[species];
             shares += recipe.SpeciesShares[species];

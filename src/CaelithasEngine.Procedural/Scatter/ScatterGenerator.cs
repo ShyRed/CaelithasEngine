@@ -37,6 +37,10 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     /// counted around each one.</summary>
     public const int MaxContextSpacings = 64;
 
+    /// <summary>The largest <see cref="ScatterLightContext.Lopsidedness"/>: past the most instances a radius can hold,
+    /// |S|² never reaches it times Σ|o|², so a larger one would only mean "never Edge".</summary>
+    public const double MaxLopsidedness = 65_536;
+
     /// <inheritdoc/>
     public override string Id => "scatter";
 
@@ -132,7 +136,13 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         {
             if (layers[i].Context is { } light)
             {
-                halo[i] = Math.Max(halo[i], (int)Math.Ceiling(light.Radius / (metres / cells[i])) + 1);
+                var needed = (int)Math.Ceiling(light.Radius / (metres / cells[i])) + 1;
+                if (needed + SurfaceScatter.Reach > cells[i])
+                {
+                    throw new ArgumentOutOfRangeException(nameof(recipe), light.Radius, $"Layer '{layers[i].Name}': a Light Context radius of {light.Radius} m needs {needed} cells around a Node of {cells[i]}; keep the radius below about a Node's side.");
+                }
+
+                halo[i] = Math.Max(halo[i], needed);
             }
         }
 
@@ -254,9 +264,9 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
                 throw new ArgumentOutOfRangeException(nameof(layer), light.Radius, $"Layer '{layer.Name}': expected a Light Context radius above 0 and at most {MaxContextSpacings} spacings, {MaxContextSpacings * layer.Spacing} m.");
             }
 
-            if (light.OpenBelow < 0 || !(light.Lopsidedness > 0 && double.IsFinite(light.Lopsidedness)))
+            if (light.OpenBelow < 0 || !(light.Lopsidedness > 0 && light.Lopsidedness <= MaxLopsidedness))
             {
-                throw new ArgumentOutOfRangeException(nameof(layer), (light.OpenBelow, light.Lopsidedness), $"Layer '{layer.Name}': expected a Light Context's OpenBelow from 0 and a finite Lopsidedness above 0.");
+                throw new ArgumentOutOfRangeException(nameof(layer), (light.OpenBelow, light.Lopsidedness), $"Layer '{layer.Name}': expected a Light Context's OpenBelow from 0 and a Lopsidedness above 0 and at most {MaxLopsidedness}.");
             }
 
             foreach (var context in (ReadOnlySpan<LightContext>)[LightContext.Open, LightContext.Edge, LightContext.Interior])

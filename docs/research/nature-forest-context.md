@@ -21,18 +21,29 @@ Most primary sources here were paywalled or blocked to the fetch tool, so few nu
 
 ## 2. How crowns respond
 
-- **Displacement toward free space.** In old-growth beech (Serrahn), the crown centre stands a mean 1.95 m from the stem base, 0.37 of the crown radius, away from the neighbour-pressure vector of size, distance and position (Schröter 2012) [S]. In Sudeten relict beech the mean is about 1.5 m, mostly downslope [S]. Neighbourhood also shapes crown asymmetry in spruce and birch (Russ J Ecosyst Ecol 2016) [S], with no numbers found.
+- **Displacement toward free space.** In old-growth beech (Serrahn), the crown centre stands a mean 1.95 m from the stem base, 0.37 of the crown radius, away from the neighbour-pressure vector of size, distance and position (Schröter 2012) [S]. In Sudeten relict beech the mean is about 1.5 m, mostly downslope [S]. The trees around also shape crown asymmetry in spruce and birch (Russ J Ecosyst Ecol 2016) [S], with no numbers found.
 - **Edge depth.** A review found edge influence on crown length weak and no deeper than about 20 m [S]. Gap-border trees have lower crown bases and larger crown volumes than interior trees (Bohnhorst et al. 2024, TLS, 249 trees) [S]. Forestry's edge mantle of 10 to 20 m is in [forest-sample.md](forest-sample.md) [S].
-- **Spruce live crown ratio.** 0.62 to 0.75, similar for edge and interior trees, in strip-cut stands (Frontiers in Plant Science 2021) [V]. Crown length over height in a Czech and Austrian leaf-area table runs 0.37 to 0.58 from pole to mature stands [S]. An open-grown spruce keeps live limbs nearly to the ground, 0.8 to 1.0 [M]. Crown ratio rises as density falls (Pretzsch) [S]. A stand-grown spruce's crown is the upper 40 to 60%, not the upper quarter [A].
+- **Spruce live crown ratio.** 0.62 to 0.75, similar for edge and interior trees, in strip-cut stands (Frontiers in Plant Science 2021) [V]. Crown length over height in a Czech and Austrian leaf-area table runs 0.37 to 0.58 from pole to mature stands [S]. An open-grown spruce keeps live limbs nearly to the ground, 0.8 to 1.0 [M]. Crown ratio rises as density falls (Pretzsch) [S]. A stand-grown spruce's bulk crown, where most of its foliage is, is the upper 40 to 60%, not the upper quarter; its live crown runs lower, to its lowest live limb [A].
 - **Spruce limb thickness.** Branch diameter rises strongly as density falls (Mäkinen et al. 2003) [S]. The thickest limb at 2 to 3 m is 0.09 to 0.10 of the stem's radius, as N7b cited ([nature-species-architecture.md](nature-species-architecture.md)) and #177 repeats; not re-checked here.
 - **Birch and beech in stands.** Birch needs a live crown of at least half its height to keep growing (Zalitis and Zalitis 2007) [S]. Birch is a pioneer with a high crown base and sits at edges and in gaps ([forest-sample.md](forest-sample.md)). No beech crown-ratio source was found. N7b's interior beech reaches 0.55.
 
 ## 3. The rule N7c uses [A]
 
-- **Radius** R = 10 m: about four spacings, under the one measured beech value (12 m), and about 17 neighbours inside a stand, enough for the classes to separate.
-- **Open** when fewer than 3 neighbours stand within R; **Edge** when the neighbours' mean offset is at least 0.2 R (half of a half disc's 0.42 R); **Interior** otherwise.
-- **Edge direction:** away from the mean offset. The tree Generator's Edge crown already leans to its +X side ([flora-generators.md](../design/flora-generators.md#trees)), so the Scatter turns +X to face the gap.
-- **Check:** along a straight edge, the Edge band should be about R deep, inside the 10 to 20 m mantle.
+- **Radius** R = 15 m. That is about four stem spacings at 550 a hectare, about 39 neighbours inside a stand and 20 at an edge [calc].
+- **Open** when fewer than 3 neighbours stand within R.
+- **Edge** by Rayleigh's test on the neighbours' offsets oᵢ: |Σ oᵢ|² ≥ 4 · Σ |oᵢ|².
+  - Trees standing evenly around a tree pass with a chance of about e^−4, 2% [calc].
+  - A half disc of N neighbours scores about 0.36 N, so about 7 at an edge [calc].
+- **Interior** otherwise.
+- **Why not the count or the mean offset at 10 m:** at 10 m an interior tree's mean offset spreads about 0.12 R per axis [calc], so a threshold of 0.2 R would mark about a quarter of interior trees as edge.
+- **Direction:** away from Σ oᵢ. The tree Generator's Edge crown leans to its +X side ([flora-generators.md](../design/flora-generators.md#trees)), so the Scatter turns +X to face the gap.
+- **Measured** on the Procedural tests' ground, 550 stems a hectare, with the edge on an altitude contour:
+  - at R = 15 m and k = 4, all 84 trees more than R + 2 m inside are Interior;
+  - all 22 within R/4 of the edge are Edge, and all face the open ground within R to within 30°;
+  - Edge trees stand a mean 4.2 m from the contour.
+  - At R = 10 m, 7 of 15 edge trees were Edge.
+  - The same stand thinned to a density of 0.02, from 0.7, is 45% Open.
+- **Stand-grown spruce** (#177): its stand was as dark as its dense crowns made it, darker than a beech stand, though closed spruce lets 4% of the sky reach the floor against beech's 1.3% ([nature-forest-light.md](nature-forest-light.md)). The tree Generator's `StandShade` of 0.8 brings its live crown into section 2's measured 0.62 to 0.75.
 
 ## 4. Photographs
 
@@ -52,12 +63,12 @@ Earlier photographs used here are already listed in [nature-species-reference.md
 
 | Target | Range | Checked by |
 | --- | --- | --- |
-| Interior trees deeper than R + 2 m inside a straight edge | all Interior | Scatter property test |
-| Edge trees within R / 2 of the edge | Edge, +X within 30° of outward | Scatter property test |
-| Edge band depth along a straight edge | about R (10 m), within the 10 to 20 m mantle | Scatter property test |
-| Interior spruce live crown ratio | 0.40 to 0.60 [S] | species statistics rows, Preview's flora report |
-| Interior spruce crown radius at 0.75 of the height | at least 0.6 of the open spruce's; 0.08 to 0.12 H at its widest [M] | species statistics rows |
-| Spruce thickest limb at 2 to 3 m over the stem's radius | 0.07 to 0.12 (measured 0.09 to 0.10) | species statistics rows |
+| Trees more than R + 2 m inside a stand's edge | at least 90% Interior (measured 100%) | Scatter property test |
+| Trees within R / 4 of the edge | at least 80% Edge, 90% of them with +X within 30° of the open ground (measured 100%, 100%) | Scatter property test |
+| The stand thinned to a density of 0.02, from 0.7 | over 30% Open (measured 45%), under 2% in the full stand | Scatter property test |
+| Interior spruce live crown ratio | 0.62 to 0.75 [V]; the leaf-area table's 0.4 to 0.6 [S] is the bulk crown, 0.50 at the 10th percentile of leaves | tree crown property rows |
+| Interior spruce crown radius at its widest | at least 0.08 H; 0.08 to 0.12 H in the photographs [M] | tree crown property rows |
+| Spruce thickest limb near the crown base over the stem's radius | 0.09 to 0.10 measured in stands [V]; open-grown trees carry thicker | recorded (about 0.07 stand-grown, 0.17 open) |
 | Edge crowns from the meadow | live crowns to the ground on the open side, as the five photographs | Edge sheet, maintainer |
 
 ## Sources

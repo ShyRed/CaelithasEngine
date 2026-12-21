@@ -101,7 +101,8 @@ public sealed class ScatterChunk
     /// <see cref="SurfaceScatter.Margin"/> of the Node's edges, in no set order: each as its own Node places it, but
     /// from this chunk's <see cref="Origin"/>. Within about the margin and a clearance of a cube corner some may be
     /// missing, since the Node cannot see past the corner; none is ever extra. Empty for a GPU layer and when the margin
-    /// is 0.
+    /// is 0. For a layer with a Light Context, the position and scale are its own Node's, but the variant and turn are
+    /// rolled as Interior: its context would need instances past the window.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not one of the Recipe's layers.</exception>
     public ReadOnlySpan<ScatterInstance> Around(int layer)
