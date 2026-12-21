@@ -32,7 +32,7 @@ static const float HeightStep = 1.0 / 127.5;
 // leaf ranges and lighter for the dry kind, and base width in metres, two to three times the floras' blades
 // (docs/research/nature-grass-blades.md).
 static const float ClumpCell = 0.6;
-static const float3 KindColors[4] = { float3(0.095, 0.180, 0.034), float3(0.070, 0.165, 0.048), float3(0.185, 0.175, 0.068), float3(0.058, 0.125, 0.034) };
+static const float3 KindColors[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
 static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
 
 // One resident Node in this View (GrassDraw.NodeRecord), 64 bytes.
@@ -661,7 +661,7 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
 
     // Darker and greener at the base, lighter and yellower to the tip.
     float t = input.along.x;
-    float3 base = input.color * lerp(float3(0.75, 0.8, 0.7), float3(1.2, 1.12, 0.85), t);
+    float3 base = input.color * lerp(float3(0.85, 0.88, 0.8), float3(1.25, 1.18, 0.85), t);
 
     // The midrib: a paler line down the blade's middle, where the leaf folds (the Reference Set's close-ups).
     base *= 1.0 + (0.12 * (1.0 - smoothstep(0.0, 0.18, abs(input.along.y))));
@@ -673,10 +673,12 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     s.f0 = float3(0.04, 0.04, 0.04);
     s.metallic = 0.0;
     s.perceptualRoughness = filteredPerceptualRoughness(0.55, n);
-    s.occlusion = lerp(0.7, 1.0, t);
+    s.occlusion = lerp(0.8, 1.0, t);
     s.threshold = 1.0;
     s.rim = 1.0;
-    s.transmission = foliageColor(base);
+    // Lit through from behind, a blade glows yellow-green (the Reference Set's backlit blades): more than its own
+    // colour passes, shifted towards yellow, within foliageColor's energy cap.
+    s.transmission = foliageColor(base * float3(1.35, 1.3, 0.8));
     s.emitted = float3(0.0);
     uint mode = uint(settings->debug.x);
     if (mode == 3u)
