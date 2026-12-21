@@ -3,6 +3,8 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using System.Runtime.InteropServices;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Materials;
@@ -59,6 +61,10 @@ public sealed class GpuScatterTests : IDisposable
         var grass = renderer.AddScatter(scatter, GrassLayer, centre, Clumps(renderer));
         grass.Probing = true;
 
+        // Grass blades too, from each Node's Grass Field, bare at the rocks (N6b).
+        var fields = new GrassFieldGenerator().Generate(Field, new GenContext(new GenScratch(0)));
+        var margin = scatter.WithMargin(fields.MarginFor(scatter));
+
         // The camera 20 m inside the last Node of face 1, looking over the edge onto face 2's Nodes.
         var node = new NodeId(1, scatter.Level, (1 << scatter.Level) - 1, 1_500);
         var side = 1 << scatter.Level;
@@ -68,6 +74,7 @@ public sealed class GpuScatterTests : IDisposable
         var walker = new GroundCamera(Ground, centre, direction, ahead - direction) { Pitch = -0.3 };
         walker.Camera.VerticalFieldOfView = 1.0;
         renderer.AddView(walker.Camera);
+        var blades = renderer.AddGrass(centre);
         renderer.Light = new DirectionalLight(frame, direction + ((ahead - direction) * -3e3), new float3(1.3f, 1.25f, 1.2f), 0.25f);
 
         // The 3 × 3 Nodes there, and those around the corner where faces 4, 0 and 2 meet, the third face's too.
@@ -95,6 +102,8 @@ public sealed class GpuScatterTests : IDisposable
 
         var ground = new ScatterGround();
         var mirror = new Dictionary<NodeId, ScatterProbe[]>();
+        var field = new GrassField();
+        var twins = new Dictionary<NodeId, BladeTwin>();
         foreach (var placed in nodes)
         {
             ground.Build(Ground, placed);
@@ -102,6 +111,11 @@ public sealed class GpuScatterTests : IDisposable
             scatter.PlaceMirror(ground, chunk);
             grass.Place(ground, chunk);
             mirror[placed] = Probes(chunk);
+            var around = new ScatterChunk(margin);
+            margin.Place(ground, around);
+            fields.Build(ground, around, field);
+            Assert.True(blades.Place(ground, around, field));
+            twins[placed] = BladeTwin.Of(ground, around, field);
         }
 
         // Frames that never begin still prepare, so each would start more Nodes than the next recorded Frame takes.
@@ -115,7 +129,8 @@ public sealed class GpuScatterTests : IDisposable
             () =>
             {
                 host.Client.RunFrame();
-                var settled = renderer.Scatter!.Pending == 0 && terrain.Stats is { Requested: 0, Integrated: 0 } && terrain.Pool.PendingCount == 0;
+                var settled = renderer.Scatter!.Pending == 0 && terrain.Stats is { Requested: 0, Integrated: 0 } && terrain.Pool.PendingCount == 0
+                    && blades.Drawn == nodes.Count;
                 quiet = settled ? quiet + 1 : 0;
                 return quiet >= 3;
             },
@@ -131,6 +146,7 @@ public sealed class GpuScatterTests : IDisposable
 
         Assert.Equal(nodes.Count, grass.Drawn);
         Assert.Equal(mirror.Values.Sum(probes => probes.Length), grass.Instances);
+        CompareBlades(host, renderer, walker.Camera, centre, twins);
         var path = Shoot(host, folder, "scatter-grass");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "scatter-grass");
 
@@ -219,6 +235,49 @@ public sealed class GpuScatterTests : IDisposable
         Assert.Equal((first * 12L) + (second * 24L), settled.ViewTriangles);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         Assert.True(renderer.RemoveScatter(layers));
+    }
+
+    // The blades' Grass Field: N6a's meadow with the rocks' footprints bare.
+    private static readonly GrassFieldRecipe Field = new()
+    {
+        Seed = Seed.From(9),
+        Layers = [new GrassFieldLayer(Footprint: 0.6f, Fade: 0.4f, Crown: 0, Opacity: 0)],
+    };
+
+    // The blade diagnostic (N6b's plan: a diagnostic, not a gate): every blade the GPU drew on a Node is a candidate of
+    // the CPU twin (BladePlacement), and on every tile where the GPU drew any, the twin's sure blades (rolls more than
+    // 0.002 inside their threshold, taller than the GPU's 1 cm floor) are all there.
+    private static void CompareBlades(TestHost host, Renderer renderer, Camera camera, UniversePosition centre, Dictionary<NodeId, BladeTwin> twins)
+    {
+        var draw = renderer.Grass!;
+        draw.Probing = true;
+        for (var i = 0; i < Swapchain.FramesInFlight + 2; i++)
+        {
+            host.Client.RunFrame();
+        }
+
+        draw.Probing = false;
+        var probe = draw.Probe.ToArray();
+        Assert.True(probe.Length > 1_000, $"Only {probe.Length} blades came back.");
+        var eye = camera.Position.Offset;
+        var compared = 0;
+        foreach (var (node, twin) in twins)
+        {
+            var gpu = probe.Where(b => b.Node == node).Select(b => b.Root).ToArray();
+            if (gpu.Length == 0)
+            {
+                continue;
+            }
+
+            var offset = eye - (centre.Offset + twin.Origin);
+            var report = twin.Compare(gpu, new float3((float)offset.X, (float)offset.Y, (float)offset.Z), draw.Distances);
+            // Float rounding may move a root across a 5 mm cell's edge: a thousandth of the blades may miss their cell.
+            Assert.True(report.Unknown * 1_000 <= gpu.Length, $"{report.Unknown} of {gpu.Length} GPU blades on {node} are no candidate of the twin.");
+            Assert.True(report.Missing * 1_000 <= report.Sure, $"{report.Missing} of the twin's {report.Sure} sure blades on {node}'s drawn tiles are missing.");
+            compared += gpu.Length;
+        }
+
+        Assert.True(compared > 1_000, $"Only {compared} blades compared.");
     }
 
     // One Frame, then the condition.
@@ -323,4 +382,96 @@ public sealed class GpuScatterTests : IDisposable
         Assert.True(shot.IsWritten, shot.Failure);
         return path;
     }
+}
+
+// One Node's blades on the CPU (BladePlacement) for the diagnostic above: its field and drawn ground as GrassDraw uploads
+// them, its candidates and, for a camera, the blades it keeps.
+internal sealed class BladeTwin
+{
+    private readonly uint2[] _field;
+    private readonly float3[] _ground;
+    private readonly uint _hash;
+
+    private BladeTwin(uint2[] field, float3[] ground, uint hash, double3 origin)
+    {
+        _field = field;
+        _ground = ground;
+        _hash = hash;
+        Origin = origin;
+    }
+
+    public double3 Origin { get; }
+
+    public static BladeTwin Of(ScatterGround ground, ScatterChunk placed, GrassField field)
+    {
+        Assert.True(ground.TryGetChunk(0, 0, out var chunk));
+        var points = new float3[SurfaceChunk.Samples * SurfaceChunk.Samples];
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var p = chunk.Points[SurfaceChunk.IndexOf(i, j)] - placed.Origin;
+                points[(j * SurfaceChunk.Samples) + i] = new float3((float)p.X, (float)p.Y, (float)p.Z);
+            }
+        }
+
+        var node = placed.Node;
+        var hash = BladePlacement.Hash(BladePlacement.Hash((uint)((node.Face << 8) | node.Level), (uint)node.X), (uint)node.Y);
+        return new BladeTwin(MemoryMarshal.Cast<GrassFieldTexel, uint2>(field.Texels).ToArray(), points, hash, placed.Origin);
+    }
+
+    public (int Unknown, int Missing, int Sure) Compare(float3[] gpu, float3 camera, BladeDistances distances)
+    {
+        // Every candidate with grass under it, by a 5 mm cell, with its tile; then the blades the twin keeps for sure.
+        var everyone = distances with { Full = 1e9f, Knee = 1e9f, Far = 1e9f };
+        var buffer = new PlacedBlade[BladePlacement.MaxCandidates];
+        var candidates = new Dictionary<(long, long, long), int>();
+        var sure = new List<(float3 Root, int Tile)>();
+        for (var y = 0; y < BladePlacement.Quads; y++)
+        {
+            for (var x = 0; x < BladePlacement.Quads; x++)
+            {
+                var tile = (y * BladePlacement.Quads) + x;
+                var count = BladePlacement.Place(_field, _ground, everyone, _hash, x, y, camera, buffer);
+                for (var b = 0; b < count; b++)
+                {
+                    candidates[Cell(buffer[b].Position)] = tile;
+                }
+
+                count = BladePlacement.Place(_field, _ground, distances, _hash, x, y, camera, buffer);
+                for (var b = 0; b < count; b++)
+                {
+                    var blade = buffer[b];
+                    var d = blade.Position - camera;
+                    var share = distances.Share(MathF.Sqrt((d.X * d.X) + (d.Y * d.Y) + (d.Z * d.Z))) * blade.Density;
+                    if (share - blade.Roll > 0.002f && blade.Height > 0.02f)
+                    {
+                        sure.Add((blade.Position, tile));
+                    }
+                }
+            }
+        }
+
+        var drawnTiles = new HashSet<int>();
+        var found = new HashSet<(long, long, long)>();
+        var unknown = 0;
+        foreach (var root in gpu)
+        {
+            var cell = Cell(root);
+            if (candidates.TryGetValue(cell, out var tile))
+            {
+                drawnTiles.Add(tile);
+                found.Add(cell);
+            }
+            else
+            {
+                unknown++;
+            }
+        }
+
+        var inDrawn = sure.Where(s => drawnTiles.Contains(s.Tile)).ToArray();
+        return (unknown, inDrawn.Count(s => !found.Contains(Cell(s.Root))), inDrawn.Length);
+    }
+
+    private static (long, long, long) Cell(float3 p) => ((long)MathF.Round(p.X * 200), (long)MathF.Round(p.Y * 200), (long)MathF.Round(p.Z * 200));
 }
