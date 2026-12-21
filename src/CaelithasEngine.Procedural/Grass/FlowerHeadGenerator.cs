@@ -90,11 +90,12 @@ public readonly record struct FlowerHeadRecipe : IRecipe
         new(36, 0.032, Petal(aspect: 6, widestAt: 0.6, new double3(0.70, 0.45, 0.02)), 0.10, new double3(0.60, 0.36, 0.02), 0, Overlap: true),
     ];
 
-    /// <summary>A broadleaf's and a birch's leaf, fallen and dry: brown, at their full age.</summary>
+    /// <summary>A broadleaf's and a birch's leaf, freshly fallen and dry: a beech's tan and a birch's yellow, lighter
+    /// than the litter's shaded brown beneath them, at their full age.</summary>
     public static ImmutableArray<LeafRecipe> DefaultLitter { get; } =
     [
-        Fallen(LeafSpecies.Broadleaf(default)),
-        Fallen(LeafSpecies.Birch(default)),
+        Fallen(LeafSpecies.Broadleaf(default), new double3(0.40, 0.25, 0.11)),
+        Fallen(LeafSpecies.Birch(default), new double3(0.52, 0.42, 0.14)),
     ];
 
     /// <inheritdoc/>
@@ -163,14 +164,15 @@ public readonly record struct FlowerHeadRecipe : IRecipe
         Holes = 0,
     };
 
-    // A leaf fallen and dried: brown on both faces, aged to the full, without holes.
-    private static LeafRecipe Fallen(LeafRecipe leaf) => leaf with
+    // A leaf fallen and dried: colour on its front, a little lighter behind and on its veins, aged to the full, without
+    // holes.
+    private static LeafRecipe Fallen(LeafRecipe leaf, double3 colour) => leaf with
     {
-        Front = new double3(0.19, 0.12, 0.055),
-        Back = new double3(0.22, 0.15, 0.08),
-        Vein = new double3(0.24, 0.17, 0.09),
-        Stalk = new double3(0.16, 0.10, 0.05),
-        Transmittance = new double3(0.10, 0.06, 0.02),
+        Front = colour,
+        Back = colour * 1.1,
+        Vein = colour * 1.15,
+        Stalk = colour * 0.75,
+        Transmittance = colour * 0.5,
         Age = 1,
         Holes = 0,
     };
@@ -229,7 +231,7 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
 
     // This Generator's Version and own Look Revision, which texture graphs that draw its atlas write into their keys.
     internal const int CurrentVersion = 1;
-    internal const int OwnLookRevision = 0;
+    internal const int OwnLookRevision = 1;
 
     // Petals start this share of the head's radius out from its centre, under the disc.
     private const double PetalStart = 0.08;

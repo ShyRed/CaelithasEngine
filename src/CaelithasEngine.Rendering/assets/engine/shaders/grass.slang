@@ -57,7 +57,7 @@ static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
 // fallen leaves. Their colours stand in until the head atlas arrives, and their sizes are the heads' diameters and the
 // leaves' lengths in metres (docs/research/nature-meadow-ground.md).
 static const uint CardKinds = 6;
-static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.48, 0.07, 0.20), float3(0.70, 0.45, 0.03), float3(0.19, 0.12, 0.055), float3(0.21, 0.14, 0.06) };
+static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.48, 0.07, 0.20), float3(0.70, 0.45, 0.03), float3(0.40, 0.25, 0.11), float3(0.52, 0.42, 0.14) };
 static const float CardSizes[6] = { 0.040, 0.024, 0.022, 0.032, 0.070, 0.050 };
 static const float StemWidth = 0.003;
 
@@ -550,7 +550,9 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         card.fade = packPair(headroom, sun, FadeRange);
         card.gust = packPair(gustAt(relativeOf(g, at), false), gustAt(relativeOf(before, at), true), GustRange);
         card.shape = bladeHash(ch, 5u);
-        float3 tint = CardColors[cardKind] * (0.85 + (0.3 * unitOf(bladeHash(ch, 6u))));
+        // Heads vary ±15 %, fallen leaves ±20 %, as fallen leaves do on a floor.
+        float spread = cardKind >= 4u ? 0.4 : 0.3;
+        float3 tint = CardColors[cardKind] * ((1.0 - (0.5 * spread)) + (spread * unitOf(bladeHash(ch, 6u))));
         card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
             | ((bladeHash(ch, 7u) >> 24u) << 24u);
         card.rootShade = 1.0;
