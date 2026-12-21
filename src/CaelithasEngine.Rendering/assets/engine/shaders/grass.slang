@@ -57,7 +57,7 @@ static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
 // fallen leaves. Their colours stand in until the head atlas arrives, and their sizes are the heads' diameters and the
 // leaves' lengths in metres (docs/research/nature-meadow-ground.md).
 static const uint CardKinds = 6;
-static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.48, 0.07, 0.20), float3(0.70, 0.45, 0.03), float3(0.40, 0.25, 0.11), float3(0.52, 0.42, 0.14) };
+static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03), float3(0.40, 0.25, 0.11), float3(0.52, 0.42, 0.14) };
 static const float CardSizes[6] = { 0.040, 0.024, 0.022, 0.032, 0.070, 0.050 };
 static const float StemWidth = 0.003;
 

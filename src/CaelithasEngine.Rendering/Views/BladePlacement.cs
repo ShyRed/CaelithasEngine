@@ -48,10 +48,10 @@ internal readonly record struct CardDistances(float FlowerRho, float LeafRho, fl
     /// <summary>The cards for a Quality: High keeps heads to 40 m and leaves to 20 m.</summary>
     public static CardDistances Of(ScatterQuality quality) => quality switch
     {
-        ScatterQuality.Low => new CardDistances(150, 20, 20, 10),
-        ScatterQuality.Medium => new CardDistances(200, 30, 30, 15),
-        ScatterQuality.Ultra => new CardDistances(300, 50, 50, 25),
-        _ => new CardDistances(250, 40, 40, 20),
+        ScatterQuality.Low => new CardDistances(450, 20, 20, 10),
+        ScatterQuality.Medium => new CardDistances(600, 30, 30, 15),
+        ScatterQuality.Ultra => new CardDistances(900, 50, 50, 25),
+        _ => new CardDistances(750, 40, 40, 20),
     };
 }
 

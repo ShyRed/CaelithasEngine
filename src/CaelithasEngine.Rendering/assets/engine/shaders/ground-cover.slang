@@ -36,10 +36,10 @@ static const float WeightScale = 256.0;
 // The kinds' colours, grass.slang's KindColors: the sward's colour is theirs by the field's weights.
 static const float3 CoverKinds[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
 
-// The flower kinds' colours, grass.slang's CardColors, and their cover from above at a full flowers byte: High's 250
+// The flower kinds' colours, grass.slang's CardColors, and their cover from above at a full flowers byte: High's 750
 // heads per m² (CardDistances) of 15 mm radius. The sward carries a drift's colour past the heads by it.
-static const float3 CoverFlowers[4] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.48, 0.07, 0.20), float3(0.70, 0.45, 0.03) };
-static const float FlowerCover = 250.0 * 3.14159265 * 0.015 * 0.015;
+static const float3 CoverFlowers[4] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03) };
+static const float FlowerCover = 750.0 * 3.14159265 * 0.015 * 0.015;
 
 // Field texel (i, j) of a Node, a thread each: its ground point on the chunk's triangles, as SurfaceGrass places it,
 // into the texel of the map under it, weighted by the Node's arrival.

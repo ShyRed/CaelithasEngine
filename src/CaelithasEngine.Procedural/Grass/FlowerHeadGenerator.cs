@@ -86,7 +86,7 @@ public readonly record struct FlowerHeadRecipe : IRecipe
     [
         new(22, 0.040, Petal(aspect: 5, widestAt: 0.55, new double3(0.78, 0.78, 0.72)), 0.32, new double3(0.62, 0.42, 0.03), 0, Overlap: false),
         new(5, 0.024, Petal(aspect: 1.0, widestAt: 0.6, new double3(0.66, 0.46, 0.02)), 0.22, new double3(0.50, 0.38, 0.04), 0, Overlap: true),
-        new(5, 0.022, Petal(aspect: 1.3, widestAt: 0.75, new double3(0.50, 0.06, 0.20)), 0.12, new double3(0.30, 0.05, 0.10), 0.3, Overlap: false),
+        new(5, 0.022, Petal(aspect: 1.3, widestAt: 0.75, new double3(0.74, 0.18, 0.36)), 0.12, new double3(0.50, 0.12, 0.22), 0.3, Overlap: false),
         new(36, 0.032, Petal(aspect: 6, widestAt: 0.6, new double3(0.70, 0.45, 0.02)), 0.10, new double3(0.60, 0.36, 0.02), 0, Overlap: true),
     ];
 
@@ -231,7 +231,7 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
 
     // This Generator's Version and own Look Revision, which texture graphs that draw its atlas write into their keys.
     internal const int CurrentVersion = 1;
-    internal const int OwnLookRevision = 1;
+    internal const int OwnLookRevision = 2;
 
     // Petals start this share of the head's radius out from its centre, under the disc.
     private const double PetalStart = 0.08;

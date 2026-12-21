@@ -141,7 +141,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public const int ItemCapacity = 1 << 17;
 
     // Cards per View, after the blades' lists: flower heads to 40 m and fallen leaves to 20 m on High (CardDistances).
-    public const int FlowerCapacity = 24_000;
+    public const int FlowerCapacity = 64_000;
     public const int LeafCapacity = 16_000;
 
     // Each View's run of blade records: the near list, the far list, then the flowers and the leaves.
