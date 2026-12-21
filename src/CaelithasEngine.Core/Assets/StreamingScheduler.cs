@@ -121,6 +121,10 @@ public sealed class StreamingScheduler : IDisposable
     private int _freeCount;
     private int _finishedCount;
     private int _running;
+
+    // Runs of requests that may not take the kept threads (IsKept): only these count against the threads the kept ones
+    // leave, so the kept lanes' own runs never make other work wait while a thread is free.
+    private int _runningOther;
     private int _taken;
     private int _active;
     private int _kept;
@@ -193,8 +197,9 @@ public sealed class StreamingScheduler : IDisposable
     }
 
     /// <summary>Keeps <paramref name="threads"/> of the active threads for kept lanes' requests of <paramref name="band"/>
-    /// or higher (<see cref="AddLane"/>): any other request starts only while more threads than that are free, so a long
-    /// run of other work never makes a kept lane's request wait for a thread.</summary>
+    /// or higher (<see cref="AddLane"/>): any other request starts only while other requests run on fewer than the rest,
+    /// so a long run of other work never makes a kept lane's request wait for a thread. Kept lanes may run on every thread,
+    /// and a free thread still takes the best request it may start, so they never hold the rest back.</summary>
     internal void Keep(int threads, int band)
     {
         lock (_lock)
@@ -586,7 +591,9 @@ public sealed class StreamingScheduler : IDisposable
                 RemoveFromHeap(_stopping ? 0 : at);
                 ref var slot = ref _slots[index];
                 slot.State = State.Running;
+                slot.RunsKept = IsKept(index);
                 _running++;
+                _runningOther += slot.RunsKept ? 0 : 1;
                 _bytesInFlight += slot.Bytes;
                 work = slot.Work;
                 action = slot.Action;
@@ -603,7 +610,7 @@ public sealed class StreamingScheduler : IDisposable
                 action();
                 lock (_lock)
                 {
-                    _running--;
+                    Ended(index);
                     FreeSlot(index);
                     Monitor.Pulse(_lock);
                 }
@@ -637,7 +644,7 @@ public sealed class StreamingScheduler : IDisposable
             {
                 if (publish)
                 {
-                    _running--;
+                    Ended(index);
                     _slots[index].State = State.Finished;
                     Append(index);
                     Monitor.Pulse(_lock); // a thread over the active limit may go on
@@ -646,7 +653,7 @@ public sealed class StreamingScheduler : IDisposable
                 return false;
             }
 
-            _running--;
+            Ended(index);
             _bytesInFlight -= _slots[index].Bytes;
             FreeSlot(index);
             Monitor.PulseAll(_lock);
@@ -687,7 +694,16 @@ public sealed class StreamingScheduler : IDisposable
     // Whether a request may take the kept threads: a kept lane's, in the kept band or above.
     private bool IsKept(int index) => _slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept;
 
-    private bool MayStart(int index) => (_slots[index].Band >= _keptBand && _lanes[_slots[index].Lane].Kept) || _running < _active - _kept;
+    // Whether a request may start on a free thread: a kept lane's always; any other while fewer than the threads the kept
+    // ones leave run other work. The kept lanes may use every thread; the kept ones are only ever theirs.
+    private bool MayStart(int index) => IsKept(index) || _runningOther < _active - _kept;
+
+    // A run ended, finished or cancelled: it no longer holds a thread.
+    private void Ended(int index)
+    {
+        _running--;
+        _runningOther -= _slots[index].RunsKept ? 0 : 1;
+    }
 
     private bool Fits(int index)
     {
@@ -887,6 +903,9 @@ public sealed class StreamingScheduler : IDisposable
         public int Next;
         public State State;
         public bool Cancelled;
+
+        // Whether its run counts as a kept lane's, decided when it starts (IsKept), so Keep never moves a run between counts.
+        public bool RunsKept;
     }
 
     // One lane's finished requests, oldest first, linked through their slots; how many of its requests are alive, and

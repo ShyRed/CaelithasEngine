@@ -37,8 +37,10 @@ public sealed record GenerationPoolOptions
     public int? BoostedThreads { get; init; }
 
     /// <summary>Threads kept for the Ground band's own lanes, such as Surface Chunks': any other request, in any band,
-    /// starts a run only while more threads than these are free, so a Surface Chunk never waits for a long Generator run
-    /// to end. Default 0; fewer than <see cref="Threads"/>.</summary>
+    /// starts a run only while other requests hold fewer than the rest, so a Surface Chunk never waits for a long
+    /// Generator run to end. The Ground band's own lanes may use every thread, but never hold the rest back: a free thread
+    /// takes the best request by band and priority, so a game's Ground request ahead of the queued Surface Chunks runs
+    /// next. Default 0; fewer than <see cref="Threads"/>.</summary>
     public int GroundThreads { get; init; }
 
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
