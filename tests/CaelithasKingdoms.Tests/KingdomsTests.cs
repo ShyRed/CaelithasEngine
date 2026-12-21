@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Procedural.Trees;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
@@ -210,7 +211,8 @@ public sealed class KingdomsTests
     }
 
     // The sample's forest (slice 23): the morning starts on a treeless meadow, and 150 m uphill to the west-south-west,
-    // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species. Slow:
+    // where Play walks, the forest stands at over 400 trees a hectare (M3's exit criterion) of all three species, most
+    // of them grown inside a stand; the trees nearest the meadow are grown at an edge and face it (N7c). Slow:
     // generating the world and the Nodes' ground takes about 2 s.
     [Fact]
     [Trait("Category", "Slow")]
@@ -227,12 +229,22 @@ public sealed class KingdomsTests
         var inside = up + (along * (150 / world.Ground.Radius));
         inside /= inside.Length();
 
-        var (forest, species) = Trees(world.Ground, scatter, inside, Radius);
-        var (meadow, _) = Trees(world.Ground, scatter, start, Radius);
+        var stand = Trees(world.Ground, scatter, inside, Radius);
+        var meadow = Trees(world.Ground, scatter, start, Radius);
 
-        Assert.InRange(forest / (Math.PI * Radius * Radius / 10_000), 400, 1_000);
-        Assert.Equal(3, species);
-        Assert.Equal(0, meadow);
+        Assert.InRange(stand.Count / (Math.PI * Radius * Radius / 10_000), 400, 1_000);
+        Assert.Equal(3, stand.Select(t => ForestRecipe.Sample.SpeciesOf(t.Variant)).Distinct().Count());
+        Assert.True(stand.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Interior) >= 0.8 * stand.Count, "Most trees inside the stand are grown inside one.");
+        Assert.Empty(meadow);
+
+        // The ten trees nearest the start, along the walk's line from the meadow uphill, stand at the forest's edge.
+        var walk = start + (along * (110 / world.Ground.Radius));
+        walk /= walk.Length();
+        var startPoint = start * (world.Ground.Radius + world.Ground.Sample(start).Height);
+        var edge = Trees(world.Ground, scatter, walk, 60).OrderBy(t => (t.Point - startPoint).Length()).Take(10).ToList();
+        Assert.Equal(10, edge.Count);
+        Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge) >= 8, "The trees nearest the meadow are grown at an edge.");
+        Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge && Dot(t.Facing, (startPoint - t.Point) / (startPoint - t.Point).Length()) > Math.Cos(Math.PI / 3)) >= 7, "Edge trees face the meadow.");
     }
 
     // The forest's streaming (slice 23): Nodes still building without grass when the player walks up to them get their
@@ -303,17 +315,16 @@ public sealed class KingdomsTests
     // The disc the forest test counts trees in, in metres.
     private const double Radius = 30;
 
-    // The trees within a radius of a direction's ground point, and how many species they are, placed as the game
-    // places them: every Node of the Scatter's level around it, each with its own ground.
-    private static (int Trees, int Species) Trees(TerrainSurface ground, SurfaceScatter scatter, double3 direction, double radius)
+    // The trees within a radius of a direction's ground point, placed as the game places them: every Node of the
+    // Scatter's level around it, each with its own ground. Each with its variant and the way its +X faces, which the
+    // renderer turns towards East · cos(turn) + North · sin(turn).
+    private static List<(double3 Point, int Variant, double3 Facing)> Trees(TerrainSurface ground, SurfaceScatter scatter, double3 direction, double radius)
     {
         var centre = direction * (ground.Radius + ground.Sample(direction).Height);
         var node = CubeSphere.NodeAt(direction, scatter.Level);
         var chunk = new ScatterChunk(scatter);
         var heights = new ScatterGround();
-        var trees = 0;
-        Span<bool> species = stackalloc bool[3];
-        species.Clear();
+        var trees = new List<(double3, int, double3)>();
         for (var dy = -1; dy <= 1; dy++)
         {
             for (var dx = -1; dx <= 1; dx++)
@@ -326,20 +337,25 @@ public sealed class KingdomsTests
 
                 heights.Build(ground, at);
                 scatter.Place(heights, chunk);
+                var up = chunk.Up;
+                var east = chunk.East;
+                var north = new double3((up.Y * east.Z) - (up.Z * east.Y), (up.Z * east.X) - (up.X * east.Z), (up.X * east.Y) - (up.Y * east.X));
                 foreach (var tree in chunk.Layer(ForestRecipe.TreeLayer))
                 {
-                    var offset = chunk.Origin + new double3(tree.Position.X, tree.Position.Y, tree.Position.Z) - centre;
-                    if (offset.Length() <= radius)
+                    var point = chunk.Origin + new double3(tree.Position.X, tree.Position.Y, tree.Position.Z);
+                    if ((point - centre).Length() <= radius)
                     {
-                        trees++;
-                        species[tree.Variant / ForestRecipe.Sample.Individuals] = true;
+                        var angle = tree.Turn * 2 * Math.PI;
+                        trees.Add((point, tree.Variant, (east * Math.Cos(angle)) + (north * Math.Sin(angle))));
                     }
                 }
             }
         }
 
-        return (trees, species.Count(true));
+        return trees;
     }
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
     private static TestHost StartHost(string? settings) => TestHost.Start(builder =>
     {

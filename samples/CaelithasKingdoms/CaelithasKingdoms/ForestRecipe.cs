@@ -21,8 +21,11 @@ namespace CaelithasKingdoms;
 /// <para>
 /// Trees are one layer with three species as variants, so Matérn thinning spaces trunks of every species alike: a 2 m
 /// hard core with about 550 stems a hectare on open ground, the interior density the research recommends over the
-/// exit criterion's 400. Each species has <see cref="Individuals"/> individuals, Seeds 0 upward of the species
-/// Recipes the checked-in Preview contact sheets show (samples/CaelithasKingdoms/preview).
+/// exit criterion's 400. Each tree takes a Light Context from the trees within <see cref="ContextRadius"/>
+/// (<see cref="ScatterLightContext"/>): each species has <see cref="InteriorIndividuals"/> individuals grown inside a
+/// stand and <see cref="EdgeIndividuals"/> grown at an edge, which the Scatter turns to face the gap. An Open tree, rare
+/// at this density, draws an edge individual. Seeds 0 upward of the species Recipes the checked-in Preview contact
+/// sheets show (samples/CaelithasKingdoms/preview).
 /// </para>
 /// </remarks>
 /// <example>
@@ -38,8 +41,21 @@ public sealed record ForestRecipe
     /// <summary>The Scatter's Seed.</summary>
     public Seed Seed { get; init; } = Seed.From(23);
 
-    /// <summary>Individuals of each tree species, and of the shrub and each rock: Seeds 0 to this less one.</summary>
+    /// <summary>Individuals of the shrub and of each rock: Seeds 0 to this less one.</summary>
     public int Individuals { get; init; } = 3;
+
+    /// <summary>Individuals of each tree species grown inside a stand (<see cref="TreeLight.Interior"/>): Seeds 0 upward.</summary>
+    public int InteriorIndividuals { get; init; } = 3;
+
+    /// <summary>Individuals of each tree species grown at an edge (<see cref="TreeLight.Edge"/>): Seeds 0 upward.</summary>
+    public int EdgeIndividuals { get; init; } = 2;
+
+    /// <summary>The radius in metres within which a tree's neighbours give it its Light Context: about four spacings
+    /// at 550 stems a hectare (docs/research/nature-forest-context.md).</summary>
+    public double ContextRadius { get; init; } = 15;
+
+    /// <summary>Tree variants per species: <see cref="InteriorIndividuals"/>, then <see cref="EdgeIndividuals"/>.</summary>
+    public int TreesPerSpecies => InteriorIndividuals + EdgeIndividuals;
 
     /// <summary>The lowest ground trees grow on, in metres above the body's radius: the forest's edge.</summary>
     public double TreeLine { get; init; } = 292;
@@ -50,36 +66,55 @@ public sealed record ForestRecipe
     /// <summary>How far below <see cref="TreeLine"/> shrubs grow, in metres of altitude: the fringe before the forest.</summary>
     public double ShrubFringe { get; init; } = 4;
 
-    /// <summary>The trees' share by species, broadleaf, conifer and birch, in hundredths.</summary>
+    /// <summary>The trees' share by species inside the stand, broadleaf, conifer and birch, in hundredths.</summary>
     public ImmutableArray<int> SpeciesShares { get; init; } = [45, 30, 25];
+
+    /// <summary>
+    /// The trees' share by species at an edge, in hundredths: birch, a light-demanding pioneer, is commoner there, 0.40
+    /// of the stems within 40 m of the edge against 0.25 inside (docs/research/forest-sample.md).
+    /// </summary>
+    public ImmutableArray<int> EdgeShares { get; init; } = [35, 25, 40];
 
     /// <summary>The layers' order in <see cref="Scatter"/>.</summary>
     public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2, GrassLayer = 3;
 
-    /// <summary>The tree species' Recipes, broadleaf, conifer and birch, each species' individuals together.</summary>
+    /// <summary>
+    /// The tree variants' Recipes: broadleaf, conifer and birch, each species' <see cref="TreesPerSpecies"/> together,
+    /// its interior individuals first, then its edge ones.
+    /// </summary>
     public ImmutableArray<TreeRecipe> Trees
     {
         get
         {
-            var trees = ImmutableArray.CreateBuilder<TreeRecipe>(3 * Individuals);
-            for (var i = 0; i < Individuals; i++)
+            var trees = ImmutableArray.CreateBuilder<TreeRecipe>(3 * TreesPerSpecies);
+            for (var species = 0; species < 3; species++)
             {
-                trees.Add(TreeSpecies.Broadleaf(Seed.From((ulong)i)));
-            }
-
-            for (var i = 0; i < Individuals; i++)
-            {
-                trees.Add(TreeSpecies.Conifer(Seed.From((ulong)i)));
-            }
-
-            for (var i = 0; i < Individuals; i++)
-            {
-                trees.Add(TreeSpecies.Birch(Seed.From((ulong)i)));
+                for (var i = 0; i < TreesPerSpecies; i++)
+                {
+                    var seed = Seed.From((ulong)(i < InteriorIndividuals ? i : i - InteriorIndividuals));
+                    var tree = species switch
+                    {
+                        0 => TreeSpecies.Broadleaf(seed),
+                        1 => TreeSpecies.Conifer(seed),
+                        _ => TreeSpecies.Birch(seed),
+                    };
+                    trees.Add(tree with { Light = LightOf(i) });
+                }
             }
 
             return trees.MoveToImmutable();
         }
     }
+
+    /// <summary>The species of a tree variant, the trees' layer's variant index: 0 broadleaf, 1 conifer, 2 birch.</summary>
+    /// <param name="variant">From 0 to three times <see cref="TreesPerSpecies"/>, less one.</param>
+    /// <returns>The species.</returns>
+    public int SpeciesOf(int variant) => variant / TreesPerSpecies;
+
+    /// <summary>The light a tree variant is grown in: interior for a species' first individuals, edge for the rest.</summary>
+    /// <param name="variant">From 0 to three times <see cref="TreesPerSpecies"/>, less one.</param>
+    /// <returns><see cref="TreeLight.Interior"/> or <see cref="TreeLight.Edge"/>.</returns>
+    public TreeLight LightOf(int variant) => variant % TreesPerSpecies < InteriorIndividuals ? TreeLight.Interior : TreeLight.Edge;
 
     /// <summary>The shrub's individuals.</summary>
     public ImmutableArray<BushRecipe> Shrubs => [.. Enumerable.Range(0, Individuals).Select(i => BushSpecies.Shrub(Seed.From((ulong)i)))];
@@ -102,14 +137,18 @@ public sealed record ForestRecipe
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(density);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(density, 1);
-        var species = ImmutableArray.CreateBuilder<int>(3 * Individuals);
-        foreach (var share in SpeciesShares)
+        // Each variant takes its species' share in its own context and none in the other; an Open tree draws an edge one.
+        var interior = ImmutableArray.CreateBuilder<int>(3 * TreesPerSpecies);
+        var edge = ImmutableArray.CreateBuilder<int>(3 * TreesPerSpecies);
+        for (var variant = 0; variant < 3 * TreesPerSpecies; variant++)
         {
-            for (var i = 0; i < Individuals; i++)
-            {
-                species.Add(share);
-            }
+            var inside = LightOf(variant) == TreeLight.Interior;
+            interior.Add(inside ? SpeciesShares[SpeciesOf(variant)] : 0);
+            edge.Add(inside ? 0 : EdgeShares[SpeciesOf(variant)]);
         }
+
+        var interiorWeights = interior.MoveToImmutable();
+        var edgeWeights = edge.MoveToImmutable();
 
         return new ScatterRecipe(Seed, radius,
         [
@@ -119,9 +158,10 @@ public sealed record ForestRecipe
                 MinAltitude = TreeLine,
                 MaxAltitude = TreeTop,
                 MaxSlope = 32,
-                Weights = species.MoveToImmutable(),
+                Weights = interiorWeights,
                 MinScale = 0.85f,
                 MaxScale = 1.25f,
+                Context = new ScatterLightContext(ContextRadius) { Open = edgeWeights, Edge = edgeWeights, Interior = interiorWeights },
             },
             new ScatterLayer("shrubs", 1.5)
             {
