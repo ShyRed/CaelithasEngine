@@ -28,6 +28,13 @@ static const uint ItemCandidates = 16;    // candidates per work item
 static const uint MaxCandidates = 1024;   // BladePlacement.MaxCandidates
 static const float HeightStep = 1.0 / 127.5;
 
+// Clumps: their grid in metres. Kinds (the Grass Field's: meadow, wet, dry, woodland): linear base colour, inside N5a's
+// leaf ranges and lighter for the dry kind, and base width in metres, two to three times the floras' blades
+// (docs/research/nature-grass-blades.md).
+static const float ClumpCell = 0.6;
+static const float3 KindColors[4] = { float3(0.095, 0.180, 0.034), float3(0.070, 0.165, 0.048), float3(0.185, 0.175, 0.068), float3(0.058, 0.125, 0.034) };
+static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
+
 // One resident Node in this View (GrassDraw.NodeRecord), 64 bytes.
 struct GrassNode
 {
@@ -324,16 +331,50 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float share = shareAt(distance) * density;
     bool kept = valid && density > 0.0 && roll < share && height > 0.01;
 
-    // Its look, from more hashes: height and width jitter, facing, lean, curl, twist, colour and phase.
+    // Its clump (Voronoi, Ghost's): the nearest of the 3 x 3 jittered points on a ClumpCell grid in the Node's
+    // ground plane owns its facing, height, lean and a colour offset, so blades gather in tufts that lean together.
+    float3 east = n.east.xyz;
+    float3 north = cross(n.up.xyz, east);
+    float2 plane = float2(dot(root, east), dot(root, north)) / ClumpCell;
+    float2 cell = floor(plane);
+    float best = 1e9;
+    uint clump = 0;
+    for (int cy = -1; cy <= 1; cy++)
+    {
+        for (int cx = -1; cx <= 1; cx++)
+        {
+            int2 c = int2(cell) + int2(cx, cy);
+            uint ch = bladeHash(bladeHash(n.hash ^ 0x5bd1e995u, uint(c.x)), uint(c.y));
+            float2 point = float2(c) + float2(unitOf(ch), unitOf(bladeHash(ch, 9u)));
+            float2 dd = plane - point;
+            float d2 = dot(dd, dd);
+            clump = d2 < best ? ch : clump;
+            best = min(best, d2);
+        }
+    }
+
+    // Its kind, by the Field's weights at the nearest texel.
+    uint weights = n.field[(uint(round(fy)) * FieldSide) + uint(round(fx))].y;
+    h = bladeHash(h, 8u);
+    float pick = unitOf(h) * 255.0;
+    float w0 = float(weights & 0xFFu);
+    float w1 = w0 + float((weights >> 8u) & 0xFFu);
+    float w2 = w1 + float((weights >> 16u) & 0xFFu);
+    uint kind = pick < w0 ? 0u : pick < w1 ? 1u : pick < w2 ? 2u : 3u;
+
+    // Its look: the clump's height, facing and lean, with the blade's own jitter on each; colour by kind, varied by
+    // the clump and the blade.
     h = bladeHash(h, 3u);
-    float jitter = 0.7 + (0.6 * unitOf(h));
+    float clumpHeight = 0.75 + (0.5 * unitOf(bladeHash(clump, 1u)));
+    float jitter = clumpHeight * (0.8 + (0.4 * unitOf(h)));
     h = bladeHash(h, 4u);
-    uint shape = h;
+    uint facing = (bladeHash(clump, 2u) + ((h & 0x7Fu) * 2u) - 128u) & 0x3FFu;
+    uint lean = min(255u, (((bladeHash(clump, 3u) >> 24u) + ((h >> 8u) & 0xFFu)) / 2u));
+    uint shape = facing | (lean << 10u) | (h & 0xFFFC0000u);
     h = bladeHash(h, 5u);
-    float greenness = unitOf(h);
-    float3 color = lerp(float3(0.045, 0.10, 0.020), float3(0.10, 0.15, 0.035), greenness);
-    uint phase = bladeHash(h, 6u) >> 24u;
-    float width = 0.008 * (0.75 + (0.5 * unitOf(bladeHash(h, 7u))));
+    float3 color = KindColors[kind] * (0.85 + (0.3 * unitOf(bladeHash(clump, 4u)))) * (0.9 + (0.2 * unitOf(h)));
+    uint phase = (bladeHash(clump, 5u) >> 24u) + ((bladeHash(h, 6u) >> 28u) & 0xFu);
+    float width = KindWidths[kind] * (0.75 + (0.5 * unitOf(bladeHash(h, 7u))));
 
     // Near while it stands over 40 pixels tall on screen.
     float pixels = (height * jitter) * view->projection.y * float(area.y) * 0.5 / max(distance, 1e-3);
@@ -349,7 +390,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         {
             Blade blade;
             blade.root = root;
-            blade.node = item.node | (((bladeHash(h, 8u) >> 30u) & 3u) << 16u);
+            blade.node = item.node | (kind << 16u);
             blade.size = packPair(height * jitter, width, SizeRange);
             // The sun's visibility, once per blade at 0.6 of its height, off the shadow maps (the maintainer's option A,
             // 2026-12-21): a per-pixel lookup cost about 1 ms on thin blades. Contact shadows stay per pixel.
@@ -361,7 +402,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             blade.gust = packPair(gustAt(r, false), gustAt(relativeOf(before, root), true), GustRange);
             blade.shape = shape;
             blade.color = uint(saturate(color.r * 4.0) * 255.0) | (uint(saturate(color.g * 4.0) * 255.0) << 8u)
-                | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | (phase << 24u);
+                | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | ((phase & 0xFFu) << 24u);
             blade.pad0 = 0;
             blade.pad1 = 0;
             blade.pad2 = 0;
@@ -620,7 +661,10 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
 
     // Darker and greener at the base, lighter and yellower to the tip.
     float t = input.along.x;
-    float3 base = input.color * lerp(float3(0.55, 0.6, 0.5), float3(1.15, 1.1, 0.9), t);
+    float3 base = input.color * lerp(float3(0.75, 0.8, 0.7), float3(1.2, 1.12, 0.85), t);
+
+    // The midrib: a paler line down the blade's middle, where the leaf folds (the Reference Set's close-ups).
+    base *= 1.0 + (0.12 * (1.0 - smoothstep(0.0, 0.18, abs(input.along.y))));
     SurfaceData s;
     s.normal = n;
     s.toEye = normalize(-input.viewPosition);
@@ -629,7 +673,7 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     s.f0 = float3(0.04, 0.04, 0.04);
     s.metallic = 0.0;
     s.perceptualRoughness = filteredPerceptualRoughness(0.55, n);
-    s.occlusion = lerp(0.45, 1.0, t);
+    s.occlusion = lerp(0.7, 1.0, t);
     s.threshold = 1.0;
     s.rim = 1.0;
     s.transmission = foliageColor(base);
