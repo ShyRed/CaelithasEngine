@@ -156,6 +156,10 @@ public readonly record struct GrassFieldRecipe : IRecipe
     /// <summary>The share of Clumps that are flowers outside drifts, from 0 to <see cref="DriftFlowers"/>.</summary>
     public float ScatteredFlowers { get; init; } = 0.01f;
 
+    /// <summary>The flower kind outside drifts' middles (where a drift is under half full), an index into
+    /// <see cref="FlowerKinds"/>; -1 picks it by the kind noise there too.</summary>
+    public int ScatteredKind { get; init; } = -1;
+
     /// <summary>The relative share of each flower kind among the drifts, 0 to <see cref="GrassFieldTexel.FlowerKinds"/>
     /// weights from 0; none for a field with no flowers.</summary>
     public ImmutableArray<float> FlowerKinds { get; init; } = [3, 2, 1];
@@ -201,6 +205,7 @@ public readonly record struct GrassFieldRecipe : IRecipe
         writer.Write(DriftScale);
         writer.Write(DriftFlowers);
         writer.Write(ScatteredFlowers);
+        writer.Write(ScatteredKind);
         var flowers = FlowerKinds.IsDefault ? [] : FlowerKinds;
         writer.Write(flowers.Length);
         foreach (var weight in flowers)

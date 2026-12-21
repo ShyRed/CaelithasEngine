@@ -1,4 +1,5 @@
 using CaelithasEngine.Procedural.Bark;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Trees;
 
@@ -15,6 +16,7 @@ public sealed class TextureGraphBuilder
     private readonly List<GraphNode> _nodes = [];
     private readonly List<ColourStop> _stops = [];
     private readonly List<LeafRecipe> _leaves = [];
+    private readonly List<FlowerHeadRecipe> _flowers = [];
     private readonly List<BarkRecipe> _barks = [];
     private readonly List<TwigRecipe> _twigs = [];
 
@@ -230,6 +232,30 @@ public sealed class TextureGraphBuilder
     }
 
     /// <summary>
+    /// A <see cref="FlowerHeadGenerator"/> atlas's albedo (3 channels) or coverage (1), drawn at the run's size and Seed.
+    /// </summary>
+    /// <param name="heads">The heads and fallen leaves; its Seed and cell size are the run's.</param>
+    /// <param name="channel"><see cref="LeafChannel.Albedo"/> or <see cref="LeafChannel.Coverage"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channel"/> is neither.</exception>
+    public TextureNode FlowerHeads(in FlowerHeadRecipe heads, LeafChannel channel)
+    {
+        if (channel is not (LeafChannel.Albedo or LeafChannel.Coverage))
+        {
+            throw new ArgumentOutOfRangeException(nameof(channel), channel, "A flower head atlas has an Albedo and a Coverage channel.");
+        }
+
+        var shape = heads with { Seed = default, CellSize = 128 };
+        var index = _flowers.IndexOf(shape);
+        if (index < 0)
+        {
+            index = _flowers.Count;
+            _flowers.Add(shape);
+        }
+
+        return Add(new GraphNode(TextureOp.FlowerHead, channel == LeafChannel.Albedo ? 3 : 1, -1, -1, -1, (int)channel, index, 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    /// <summary>
     /// One map of a <see cref="LeafGenerator"/> atlas of <paramref name="leaves"/>, drawn at the graph's size with its
     /// Seed: the same atlas the generator makes for that Recipe at that size and Seed. Every Leaf op of one species and
     /// cell count reads one atlas, drawn once per run.
@@ -330,7 +356,7 @@ public sealed class TextureGraphBuilder
             Grey(alpha, "Alpha");
         }
 
-        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], [.. _barks], [.. _twigs], outputs);
+        return new TextureGraph([.. _nodes], [.. _stops], [.. _leaves], [.. _barks], [.. _twigs], [.. _flowers], outputs);
     }
 
     private static void CheckCells(int cells)

@@ -2,6 +2,7 @@ using System.Buffers;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bark;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Procedural.Trees;
@@ -101,8 +102,10 @@ public sealed class MaterialGeneratorTests
     // A compressed leaf atlas keeps its alpha-tested coverage in every mip down to 16², within 1% of level 0, its
     // level 0 decodes close to the float maps it was encoded from, and it survives the Asset Cache's codec. A leaf-cluster
     // atlas's twigs or sprays cover about 40% of their cells and its dense cell about 60%, as the tree mesher assumes;
-    // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md). Coverage holds within
-    // 1% where N5b's brief asks 5%.
+    // the baked ones, at true leaf size, cover 20 to 35% (docs/research/nature-twig-reference.md); a flower head atlas's six
+    // heads and fallen leaves fill 8 to 30% of its sixteen cells. Coverage holds within
+    // 1% where N5b's brief asks 5%. The 64² coarse rung, generated on its own, holds the same picture: its coverage is
+    // within 3% of the full map's (a flower head atlas's once held only its first cells, at twice the scale).
     [Theory]
     [InlineData("Leaf", 0.2, 0.8)]
     [InlineData("Twig", 0.4, 0.5)]
@@ -111,6 +114,7 @@ public sealed class MaterialGeneratorTests
     [InlineData("broadleaf-twigs", 0.26, 0.5)]
     [InlineData("birch-twigs", 0.2, 0.45)]
     [InlineData("conifer-twigs", 0.3, 0.55)]
+    [InlineData("flower-heads", 0.08, 0.3)]
     public void Leaf_Compressed_KeepsCoverageDownTheMipsAndDecodesCloseToItsMaps(string template, double least, double most)
     {
         var recipe = Atlas(template, Seed.From(3), 256);
@@ -125,6 +129,9 @@ public sealed class MaterialGeneratorTests
         {
             Assert.InRange(Coverage(textures.Albedo, level), top - 0.01, top + 0.01);
         }
+
+        var coarse = new MaterialTextureGenerator().Generate(Atlas(template, Seed.From(3), 64), Context);
+        Assert.InRange(Coverage(coarse.Albedo, 0), top - 0.03, top + 0.03);
 
         var decoded = BlockEncoder.Decode(Ktx2Format.Bc7Srgb, 256, 256, textures.Albedo.Levels[0]);
         var error = 0.0;
@@ -149,10 +156,11 @@ public sealed class MaterialGeneratorTests
     }
 
     // A built-in template by name, a Leaf Generator atlas ("broadleaf-leaves" or "birch-leaves", 2 × 2), the
-    // furrowed Bark Generator tile ("furrowed-bark") or a Twig Generator's baked atlas ("broadleaf-twigs",
-    // "birch-twigs" or "conifer-twigs").
+    // furrowed Bark Generator tile ("furrowed-bark"), a Twig Generator's baked atlas ("broadleaf-twigs",
+    // "birch-twigs" or "conifer-twigs") or the default flower head atlas ("flower-heads").
     private static MaterialRecipe Atlas(string template, Seed seed, int size) =>
         template == "furrowed-bark" ? BarkMaterials.Tile(BarkSpecies.Furrowed(seed) with { Size = size })
+        : template == "flower-heads" ? FlowerHeadMaterials.Atlas(new FlowerHeadRecipe { Seed = seed }, size)
         : template.EndsWith("-twigs", StringComparison.Ordinal) ? TwigMaterials.Atlas(Twigs(template, seed) with { Size = size })
         : template.EndsWith("-leaves", StringComparison.Ordinal) ? LeafMaterials.Atlas(LeafAtlas(template, seed, size))
         : MaterialRecipe.From(Enum.Parse<MaterialTemplate>(template), seed, size);

@@ -1,8 +1,9 @@
 // Grass blades (CaelithasEngine.Rendering.Views.GrassDraw): every Frame, per View, from each Node's Grass Field.
 // Compute first: the tile pass keeps the tiles in view and in reach, each a quad of the Node's Surface Chunk, and lists
 // the candidates whose stratified roll can pass at its nearest point, sixteen to a work item; the blade pass places
-// each candidate and appends the kept ones to a near or a far list; two one-thread fix-ups write the indirect
-// dispatch and the two counted indirect draws. Then the draws: a blade is a cubic Bezier of 15 vertices near or 7 far,
+// each candidate and appends the kept ones to a near or a far list, and the seeds of its flower heads and fallen leaves
+// to two lists of cards; two one-thread fix-ups write the indirect dispatch and the four counted indirect draws, and the
+// card pass finishes the kept cards in whole waves. Then the draws: a blade is a cubic Bezier of 15 vertices near or 7 far,
 // placed from its record in the vertex shader, into the depth pre-pass with its motion and then shaded where its depth
 // is EQUAL. BladePlacement is the CPU twin of the placement. docs/design/foliage.md and
 // docs/research/nature-grass-blades.md give the reasons.
@@ -13,6 +14,7 @@
 #include "wind.slang"
 import shading;
 #include "ambient.slang"
+#include "materials.slang"
 
 extern struct ShadingModel : IShadingModel;
 
@@ -49,6 +51,31 @@ float rootLight(float density, float distance, float4 distances)
 static const float BladeContact = 0.5;
 static const float3 KindColors[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
 static const float KindWidths[4] = { 0.008, 0.010, 0.006, 0.009 };
+
+// Cards: a flower's head on its stem, or a fallen leaf lying flat, each one instance of CardVertices. Kinds 0 to 3 are
+// the Grass Field's flower kinds (daisy, buttercup, campion, dandelion, FlowerHeadRecipe.DefaultHeads), 4 and 5 the
+// fallen leaves. Their colours stand in until the head atlas arrives, and their sizes are the heads' diameters and the
+// leaves' lengths in metres (docs/research/nature-meadow-ground.md).
+static const uint CardKinds = 6;
+static const float3 CardColors[6] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03), float3(0.40, 0.25, 0.11), float3(0.52, 0.42, 0.14) };
+static const float CardSizes[6] = { 0.040, 0.024, 0.022, 0.032, 0.070, 0.050 };
+static const float StemWidth = 0.003;
+// A head's stem thins out over its last metre to StemFar, past which the head floats on the sward alone (the
+// maintainer: "Keep the density, drop the stems beyond 10 m"): a pixel-wide stem far off drew a field of sticks.
+static const float StemFar = 10.0;
+
+// No atlas yet: cards draw their flat colours.
+static const uint AtlasNone = 0xFFFFFFFFu;
+
+// The atlas's cells along a side (FlowerHeadRecipe.SideFor of 6) and their inset against bleeding at low mips.
+static const float AtlasCells = 4.0;
+static const float AtlasInset = 1.0 / 128.0;
+
+// Under this many pixels across, a card draws a flat disc or ellipse: the atlas's cut-out would erode in its mips.
+static const float AtlasPixels = 4.0;
+
+// A head's mean radius in metres, for the flower cover the blades and the ground carry past the heads.
+static const float HeadRadius = 0.015;
 
 // One resident Node in this View (GrassDraw.NodeRecord), 64 bytes.
 struct GrassNode
@@ -96,6 +123,9 @@ struct GrassView
     float4 windAxes;     // xyz: the field's x axis in frame axes; w: cells per metre
     float4 windAxisY;    // xyz: its y axis in frame axes; w: the camera's place on the field's x this Frame, cells
     float4 windCamera;   // x: the camera's place on y this Frame; z, w: on x and y the last Frame, cells
+    float4 cards;        // CardDistances: x flower heads per m² at a full flowers byte, y fallen leaves per m² at full
+                         // litter on bare ground, z the heads' far distance, w the leaves'
+    uint4 atlas;         // x: the flower head atlas's row in the material table, or AtlasNone while it has none
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -105,8 +135,9 @@ struct GrassView
     GroupView* groups;   // this View's, this Frame's; the last Frame's are view->previousGroups
     GrassNode* nodes;
     Item* items;
-    Blade* blades;       // near list from 0, far list from farFirst
-    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6) and the two draws (8 to 17)
+    Blade* blades;       // near list from 0, far list from farFirst, stemmed heads from stemmedFirst, quad cards from quadFirst
+    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6), the two blade draws (8 to 17),
+                         // 18 stemmed heads and their draw (19 to 23), 24 quad cards and theirs (25 to 29)
     GrassView* settings;
     uint nodeCount;
     uint nearCapacity;
@@ -115,10 +146,15 @@ struct GrassView
     uint2 area;          // the View's size in pixels
     uint levels;         // its Hi-Z pyramid's levels
     uint itemCapacity;
+    uint stemmedCapacity;
+    uint stemmedFirst;
+    uint quadCapacity;
+    uint quadFirst;
 };
 
 // The View's Hi-Z pyramid, which the tile pass tests against (cull.slang's).
-[[vk::binding(0, 0)]] Texture2D<float> pyramid;
+// Set 2, as materials.slang's textures take set 0 for the cards (GrassDraw's layout).
+[[vk::binding(0, 2)]] Texture2D<float> pyramid;
 
 // BladePlacement.Hash and Unit.
 uint bladeHash(uint a, uint b)
@@ -392,6 +428,14 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     uint shape = facing | (lean << 10u) | (h & 0xFFFC0000u);
     h = bladeHash(h, 5u);
     float3 color = KindColors[kind] * (0.85 + (0.3 * unitOf(bladeHash(clump, 4u)))) * (0.9 + (0.2 * unitOf(h)));
+
+    // Past the heads' far distance a blade carries the drift's flower cover they no longer draw, flowerCover less the
+    // drawn cover: with heads that keep their area as they thin, that is none while they draw (coverage conserved).
+    // The field's flowers and flower kind at the candidate's corner texel, the word the density's bilinear read fetched.
+    uint flowerWord = a;
+    float flowerCover = settings->cards.x * float((flowerWord >> 16u) & 0xFFu) * (1.0 / 255.0) * 3.14159265 * HeadRadius * HeadRadius;
+    float headsGone = smoothstep(0.85 * settings->cards.z, settings->cards.z, distance);
+    color = lerp(color, CardColors[min((flowerWord >> 24u) & 0xFFu, 3u)], saturate(flowerCover * headsGone));
     uint phase = (bladeHash(clump, 5u) >> 24u) + ((bladeHash(h, 6u) >> 28u) & 0xFu);
     float width = KindWidths[kind] * (0.75 + (0.5 * unitOf(bladeHash(h, 7u))));
 
@@ -430,9 +474,105 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             counts[3] = 1;
         }
     }
+
+    // Cards from the same candidate and roll, in bands below the blade's: a flower where the roll is under the share
+    // times the field's flower density, a fallen leaf where it is under that plus its litter's, so a far card is always
+    // a near one and their share never exceeds the blades'. Each lies at a point of its own on the tile.
+    uint near0 = flowerWord;
+    uint litterWord = weights >> 24u;
+    float4 cards = settings->cards;
+    float flowerDensity = (cards.x / settings->distances.x) * float((near0 >> 16u) & 0xFFu) * (1.0 / 255.0);
+    float leafDensity = (cards.y / settings->distances.x) * float(litterWord) * (1.0 / 255.0) * (1.0 - density);
+    float distanceShare = shareAt(distance);
+    bool flower = valid && distance < cards.z && roll < distanceShare * flowerDensity;
+    bool leaf = !flower && valid && distance < cards.w && roll < distanceShare * (flowerDensity + leafDensity);
+    // Only the card's seed is written here: a card is kept in few threads of a wave, and the wave would wait on its
+    // placement, sunlight and gusts. grassCards finishes the kept cards in whole waves.
+    if (flower || leaf)
+    {
+        uint ch = bladeHash(h, 11u);
+        uint cardKind = flower ? min((near0 >> 24u) & 0xFFu, 3u) : 4u + (bladeHash(ch, 2u) & 1u);
+        float headroom = flower ? (distanceShare * flowerDensity) - roll : (distanceShare * (flowerDensity + leafDensity)) - roll;
+        // A head sits among the sward's tips, its stem 0.8 to 1.15 of the grass's height, so the stems hide in the blades
+        // (the buttercup-heads photograph); a leaf lies on the ground.
+        float stem = flower ? height * (0.8 + (0.35 * unitOf(bladeHash(ch, 3u)))) : 0.0;
+        // A head past StemFar has no stem to draw, so it goes to the quads' list with the leaves, which draws its quad's
+        // six indices only (the maintainer: "Keep the density, drop the stems beyond 10 m").
+        bool stemmed = flower && distance < StemFar;
+        uint cardSlot;
+        InterlockedAdd(counts[stemmed ? 18 : 24], 1u, cardSlot);
+        if (cardSlot < (stemmed ? stemmedCapacity : quadCapacity))
+        {
+            Blade seed;
+            // The tile and the hash in uint fields: as float bits a small tile is a denormal and a hash may be a NaN,
+            // which a driver need not keep.
+            seed.root = float3(headroom, stem, 0.0);
+            seed.node = item.node | (cardKind << 16u);
+            seed.size = 0;
+            seed.fade = 0;
+            seed.gust = 0;
+            seed.shape = ch;
+            seed.color = item.tile;
+            seed.rootShade = 0.0;
+            seed.pad1 = 0;
+            seed.pad2 = 0;
+            blades[(stemmed ? stemmedFirst : quadFirst) + cardSlot] = seed;
+        }
+        else
+        {
+            counts[3] = 1;
+        }
+    }
 }
 
-// The two counted indirect draws, their counts clamped to the lists' capacities.
+// The card pass: one thread per slot of the stemmed and the quad lists, which lie next to each other. Each kept card's
+// seed from the blade pass becomes its card, at a point of its own on the tile.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void grassCards(uint3 id : SV_DispatchThreadID)
+{
+    bool quadList = id.x >= stemmedCapacity;
+    uint slot = quadList ? id.x - stemmedCapacity : id.x;
+    uint count = quadList ? min(counts[24], quadCapacity) : min(counts[18], stemmedCapacity);
+    if (slot < count)
+    {
+        uint at0 = (quadList ? quadFirst : stemmedFirst) + slot;
+        Blade seed = blades[at0];
+        uint node = seed.node & 0xFFFFu;
+        uint cardKind = seed.node >> 16u;
+        uint tile = seed.color;
+        uint ch = seed.shape;
+        float headroom = seed.root.x;
+        float stem = seed.root.y;
+        GrassNode n = nodes[node];
+        GroupView g = groups[n.group & IndexMask];
+        GroupView before = view->previousGroups[n.group & IndexMask];
+        float3 at = onGround(n, tile % Quads, tile / Quads, unitOf(ch), unitOf(bladeHash(ch, 1u)));
+        float sizeHere = CardSizes[cardKind] * (0.8 + (0.4 * unitOf(bladeHash(ch, 4u))));
+        float3 up = n.up.xyz;
+        float3 top = toView(relativeOf(g, at + (up * stem)));
+        float sun = sunLight(view->shadow, top, toView(turn(g, up)));
+        Blade card;
+        card.root = at;
+        card.node = seed.node;
+        card.size = packPair(stem, sizeHere, SizeRange);
+        card.fade = packPair(headroom, sun, FadeRange);
+        card.gust = packPair(gustAt(relativeOf(g, at), false), gustAt(relativeOf(before, at), true), GustRange);
+        card.shape = bladeHash(ch, 5u);
+        // Heads vary ±15 %, fallen leaves ±20 %, as fallen leaves do on a floor.
+        float spread = cardKind >= 4u ? 0.4 : 0.3;
+        float3 tint = CardColors[cardKind] * ((1.0 - (0.5 * spread)) + (spread * unitOf(bladeHash(ch, 6u))));
+        card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
+            | ((bladeHash(ch, 7u) >> 24u) << 24u);
+        card.rootShade = 1.0;
+        card.pad1 = 0;
+        card.pad2 = 0;
+        blades[at0] = card;
+    }
+}
+
+// The four counted indirect draws (near and far blades, stemmed heads, quad cards), their counts clamped to the lists'
+// capacities.
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void grassDraws()
@@ -448,6 +588,17 @@ void grassDraws()
     counts[15] = 39;
     counts[16] = 0;
     counts[17] = farFirst;
+    counts[19] = CardIndices;
+    counts[20] = min(counts[18], stemmedCapacity);
+    counts[21] = CardFirstIndex;
+    counts[22] = 0;
+    counts[23] = stemmedFirst;
+    // A quad card, a far head or a leaf, has no stem: its quad's indices only.
+    counts[25] = CardIndices / 2u;
+    counts[26] = min(counts[24], quadCapacity);
+    counts[27] = CardFirstIndex + (CardIndices / 2u);
+    counts[28] = 0;
+    counts[29] = quadFirst;
 }
 
 
@@ -672,6 +823,227 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     LightSample second;
     // Contact shadows capped for thin occluders: a blade receives BladeContact of the contact shadow its neighbours
     // cast, so the sward keeps some depth without the sunlit view's 27% darkening (the maintainer, 2026-12-21).
+    float contact = lerp(1.0, contactAt(view, input.position), BladeContact);
+    lightsAt(view, input.sun * contact, input.viewPosition, first, second);
+    AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);
+    return stored(lightSurface<ShadingModel>(s, first, second, ambient, view->materials));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The cards: a flower's stem and head, or a fallen leaf, CardVertices each, drawn by GrassDraw's third indirect draw.
+
+// GrassDraw.CardIndices: a stem quad (vertices 0 to 3) and a head quad (4 to 7), two triangles each, after the blades'.
+static const uint CardIndices = 12;
+static const uint CardFirstIndex = 54;
+
+struct CardOut
+{
+    float4 position : SV_Position;
+    float3 viewPosition : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD0;          // the head's or leaf's quad, -1 to 1; y of the stem's vertices is past 2
+    nointerpolation float3 color : COLOR;
+    nointerpolation float sun : TEXCOORD1;
+    nointerpolation uint kind : TEXCOORD2;
+    nointerpolation float pixels : TEXCOORD3;
+};
+
+struct CardPrepassOut
+{
+    float4 position : SV_Position;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD0;
+    nointerpolation uint kind : TEXCOORD1;
+    float3 now : TEXCOORD2;
+    float3 before : TEXCOORD3;
+    nointerpolation float pixels : TEXCOORD4;
+};
+
+struct PlacedCard
+{
+    float4 position;
+    float3 viewPosition;
+    float3 normal;
+    float2 uv;
+    float pixels;        // the head's or leaf's width on screen, pixels
+};
+
+// One vertex of a card, by this Frame's pose or the last's. A head faces up, tipped half towards the camera so it shows
+// from the side, and sways downwind with the gust at its root; it shrinks away over the last 15% of its far distance and
+// its roll's headroom, and widens to at least 1.5 pixels. A leaf lies on the ground, twice as long as it is wide.
+PlacedCard placedCard(Blade card, uint vertex, bool before)
+{
+    GrassNode n = nodes[card.node & 0xFFFFu];
+    GroupView g = before ? view->previousGroups[n.group & IndexMask] : groups[n.group & IndexMask];
+    float4 windNow = before ? view->previousWind : view->wind;
+    uint kind = (card.node >> 16u) & 0xFu;
+    bool leaf = kind >= 4u;
+    float2 size = unpackPair(card.size, SizeRange);
+    float2 gusts = unpackPair(card.gust, GustRange);
+    float headroom = unpackPair(card.fade, FadeRange).x;
+    float3 up = n.up.xyz;
+    float3 east = n.east.xyz;
+    float3 north = cross(up, east);
+
+    float3 r0 = relativeOf(g, card.root);
+    float distance = length(r0);
+    float far = leaf ? settings->cards.w : settings->cards.z;
+    float leave = min(saturate(headroom / 0.05), saturate((far - distance) / (0.15 * far))) * n.up.w;
+    float grow = smoothstep(0.0, 1.0, leave);
+    float pixel = 2.0 * distance / (view->projection.y * float(area.y));
+    // Area-preserving: as the share thins the cards, each grows by 1 / sqrt(share), so their cover holds to their far
+    // distance (critique 1), at least 1.5 pixels.
+    float keep = rsqrt(max(shareAt(distance), 1e-3));
+    float across = max(size.y * min(keep, 12.0), 1.5 * pixel) * grow;
+
+    // The wind in the Node's axes, as the blades take it.
+    float3 windFrame = windNow.xyz;
+    float3 windNode = float3(dot(g.row0.xyz, windFrame), dot(g.row1.xyz, windFrame), dot(g.row2.xyz, windFrame));
+    windNode -= up * dot(windNode, up);
+    float strength = length(windNode);
+    float3 downwind = strength > 1e-5 ? windNode / strength : east;
+    float gust = before ? gusts.y : gusts.x;
+    float stem = size.x * grow;
+    float3 head = card.root + (up * stem) + (downwind * (stem * saturate(strength * (0.15 + (0.35 * gust)))));
+
+    // The head's plane: up, tipped half towards the camera across the ground; a leaf's, the ground turned by its facing.
+    float3 toCamera = -float3(dot(g.row0.xyz, r0), dot(g.row1.xyz, r0), dot(g.row2.xyz, r0));
+    toCamera -= up * dot(toCamera, up);
+    float3 facingCamera = dot(toCamera, toCamera) > 1e-8 ? normalize(toCamera) : north;
+    float turnAngle = float(card.shape & 0x3FFu) * (6.28318530718 / 1024.0);
+    float3 spin = (east * cos(turnAngle)) + (north * sin(turnAngle));
+    float3 normal = leaf ? up : normalize(up + facingCamera);
+    float3 tangent = leaf ? spin : normalize(cross(normal, facingCamera) + (east * 1e-4));
+    float3 bitangent = cross(normal, tangent);
+    float length2 = leaf ? 2.0 : 1.0;
+
+    float2 corner = float2((vertex & 1u) == 0u ? -1.0 : 1.0, (vertex & 2u) == 0u ? -1.0 : 1.0);
+    float3 local;
+    float2 uv;
+    if (vertex < 4u)
+    {
+        // The stem: a thin strip from the root to the head, facing the camera; none under a leaf.
+        float3 stemSide = normalize(cross(up, facingCamera) + (east * 1e-4));
+        float stemFade = 1.0 - smoothstep(StemFar - 1.0, StemFar, distance);
+        // At least half a pixel, which TAA resolves to a faint line: a stem of 3 mm is under a pixel past 2 m.
+        float stemWidth = leaf ? 0.0 : max(StemWidth, 0.5 * pixel) * grow * stemFade;
+        local = lerp(card.root, head, (corner.y + 1.0) * 0.5) + (stemSide * (0.5 * stemWidth * corner.x));
+        uv = float2(0.0, 3.0);
+    }
+    else
+    {
+        local = (leaf ? card.root + (up * 0.005) : head) + (tangent * (0.5 * across * corner.x)) + (bitangent * (0.5 * across * length2 * corner.y));
+        uv = corner;
+    }
+
+    Pose pose = before ? poseBefore(view) : poseNow(view, groups);
+    precise float3 relative = (g.high.xyz + turn(g, local)) + g.low.xyz;
+    float3 viewPosition = toViewOf(pose, relative);
+    PlacedCard p;
+    p.position = jittered(view, clipWith(pose.projection, view->depth, viewPosition));
+    p.viewPosition = viewPosition;
+    p.normal = toViewOf(pose, turn(g, vertex < 4u ? normalize(facingCamera + up * 0.3) : normal));
+    p.uv = uv;
+    p.pixels = across / max(pixel, 1e-6);
+    return p;
+}
+
+// The head atlas's texel for a card's quad point: its kind's cell, inset by AtlasInset against its neighbours' bleed.
+float4 atlasAt(uint kind, float2 uv)
+{
+    MaterialRecord m = ((MaterialRecord*)view->materials)[settings->atlas.x];
+    float2 cell = float2(float(kind % 4u), float(kind / 4u));
+    float2 inside = (((uv * 0.5) + 0.5) * (1.0 - (2.0 * AtlasInset))) + AtlasInset;
+    return sampleSlot(lowSlot(m.baseColorNormal), (cell + inside) / AtlasCells, float4(1.0, 1.0, 1.0, 1.0));
+}
+
+// Whether the atlas draws this card: there is one, and the card is wide enough on screen that its cut-out holds.
+bool usesAtlas(float pixels)
+{
+    return settings->atlas.x != AtlasNone && pixels >= AtlasPixels;
+}
+
+// Whether a quad's point lies on the card: the stem always; the atlas's coverage where it draws, else inside the head's
+// disc or the leaf's ellipse.
+bool onCard(float2 uv, uint kind, float pixels)
+{
+    bool atlas = usesAtlas(pixels);
+    float coverage = atlas ? atlasAt(kind, uv).a : 1.0;
+    return uv.y > 2.0 || (atlas ? coverage > 0.5 : dot(uv, uv) <= 1.0);
+}
+
+[shader("vertex")]
+CardOut cardVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
+{
+    Blade card = bladeAt(instance);
+    PlacedCard p = placedCard(card, vertex, false);
+    CardOut o;
+    o.position = p.position;
+    o.viewPosition = p.viewPosition;
+    o.normal = p.normal;
+    o.uv = p.uv;
+    o.color = float3(float(card.color & 0xFFu), float((card.color >> 8u) & 0xFFu), float((card.color >> 16u) & 0xFFu)) * (1.0 / 255.0);
+    o.sun = unpackPair(card.fade, FadeRange).y;
+    o.kind = (card.node >> 16u) & 0xFu;
+    o.pixels = p.pixels;
+    return o;
+}
+
+[shader("vertex")]
+CardPrepassOut cardPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanceID)
+{
+    Blade card = bladeAt(instance);
+    PlacedCard now = placedCard(card, vertex, false);
+    PlacedCard before = placedCard(card, vertex, true);
+    CardPrepassOut o;
+    o.position = now.position;
+    o.normal = now.normal;
+    o.uv = now.uv;
+    o.kind = (card.node >> 16u) & 0xFu;
+    o.now = now.position.xyw;
+    o.before = before.position.xyw;
+    o.pixels = now.pixels;
+    return o;
+}
+
+[shader("fragment")]
+PrepassOut cardPrepass(CardPrepassOut input, bool front : SV_IsFrontFace)
+{
+    if (!onCard(input.uv, input.kind, input.pixels))
+    {
+        discard;
+    }
+
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), 0.6, Preset | (SurfaceSolid << 2) | SwaysBit, motionOf(input.now, input.before));
+}
+
+[shader("fragment")]
+float4 cardFragment(CardOut input, bool front : SV_IsFrontFace) : SV_Target
+{
+    float3 n = normalize(input.normal) * (front ? 1.0 : -1.0);
+    // The atlas's colour, varied as the card's flat colour is against its kind's; the flat colour while it has none or
+    // the card is too small for it; the stem green.
+    bool stem = input.uv.y > 2.0;
+    float3 flat = CardColors[min(input.kind, CardKinds - 1u)];
+    float3 variation = input.color / max(flat, float3(1e-3, 1e-3, 1e-3));
+    float3 drawn = usesAtlas(input.pixels) ? atlasAt(input.kind, input.uv).rgb * variation : input.color;
+    // The stem in the sward's shade, darker than the blades' lit tips around it.
+    float3 base = stem ? KindColors[0] * 0.6 : drawn;
+    SurfaceData s;
+    s.normal = n;
+    s.toEye = normalize(-input.viewPosition);
+    s.baseColor = base;
+    s.diffuseColor = base;
+    s.f0 = float3(0.04, 0.04, 0.04);
+    s.metallic = 0.0;
+    s.perceptualRoughness = filteredPerceptualRoughness(0.6, n);
+    s.occlusion = 1.0;
+    s.threshold = 1.0;
+    s.rim = 1.0;
+    s.transmission = foliageColor(base * 0.6);
+    s.emitted = float3(0.0);
+    LightSample first;
+    LightSample second;
     float contact = lerp(1.0, contactAt(view, input.position), BladeContact);
     lightsAt(view, input.sun * contact, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, n);

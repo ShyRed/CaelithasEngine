@@ -76,7 +76,7 @@ public sealed record ForestRecipe
     public ImmutableArray<int> EdgeShares { get; init; } = [35, 25, 40];
 
     /// <summary>The layers' order in <see cref="Scatter"/>.</summary>
-    public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2, GrassLayer = 3;
+    public const int TreeLayer = 0, ShrubLayer = 1, RockLayer = 2;
 
     /// <summary>
     /// The tree variants' Recipes: broadleaf, conifer and birch, each species' <see cref="TreesPerSpecies"/> together,
@@ -128,21 +128,30 @@ public sealed record ForestRecipe
 
     /// <summary>
     /// The Grass Field's Recipe: N6a's temperate meadow, bare 0.3 m at trunks with a 0.5 m fade under crowns that stop
-    /// 0.65 of the daylight, less at shrubs, and bare at rocks.
+    /// 0.65 of the daylight, less at shrubs, and bare at rocks; its drifts of daisy, buttercup, campion and dandelion,
+    /// the flower heads' kinds (N6c), buttercups the most (the maintainer: "Do the third batch with yellower drifts and more heads"), and
+    /// buttercups scattered between them at 15 %, as the buttercup-drift photograph shows. Grass
+    /// grows down to no daylight and its woodland kind stands 0.15 m, so the forest floor keeps a sparse, low herb
+    /// layer over the litter, about a fifth of full cover under closed crowns (the maintainer's call, N6c-2).
     /// </summary>
     public GrassFieldRecipe GrassField => new()
     {
         Seed = Seed.Derive("grass-field"),
         Layers = [new(Footprint: 0.3f, Fade: 0.5f, Crown: 4, Opacity: 0.65f), new(0.2f, 0.3f, 1, 0.5f), new(0.6f, 0.4f, 0, 0)],
+        FlowerKinds = [2, 6, 1, 2],
+        ScatteredFlowers = 0.15f,
+        ScatteredKind = 1,
+        LightFloor = 0,
+        Kinds = [GrassFieldRecipe.DefaultKinds[0], GrassFieldRecipe.DefaultKinds[1], GrassFieldRecipe.DefaultKinds[2], GrassFieldRecipe.DefaultKinds[3] with { Height = 0.15f }],
     };
 
-    /// <summary>The ground's Clumps: meadow grass, then flowering grass.</summary>
-    public ImmutableArray<GrassRecipe> Grass => [GrassSpecies.Meadow(Seed.From(0)), GrassSpecies.Flowers(Seed.From(0))];
+    /// <summary>The grass's flower heads and fallen leaves: the default heads, and the forest's broadleaf and birch leaves.</summary>
+    public FlowerHeadRecipe FlowerHeads => new() { Seed = Seed.Derive("flower-heads") };
 
     /// <summary>The Scatter Recipe for a body of <paramref name="radius"/>.</summary>
     /// <param name="radius">The home body's radius in metres.</param>
     /// <param name="density">The share of trees, shrubs and rocks to keep, from 0 to 1: lower for a Quality that draws fewer.</param>
-    /// <returns>Trees, shrubs and rocks on the CPU, then grass and flowers on the GPU.</returns>
+    /// <returns>Trees, shrubs and rocks on the CPU; grass and flowers grow on the GPU from the Grass Field.</returns>
     public ScatterRecipe Scatter(double radius, double density = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(density);
@@ -191,18 +200,6 @@ public sealed record ForestRecipe
                 Weights = [.. Enumerable.Repeat(2, Individuals), .. Enumerable.Repeat(1, Individuals)],
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
-            },
-            // The flower Clumps alone, at their share when the layer held both, a fifth: spaced 0.45 m, not thinned by
-            // Density, since the spacing's thinning keeps more of the rest; (0.2 / 0.45)^2 is about a fifth. The grass
-            // itself is blades from the Grass Field (N6b), until N6c's flowers replace these.
-            new ScatterLayer("grass", 0.45)
-            {
-                MaxSlope = 40,
-                Clearance = 0.8,
-                Weights = [0, 1],
-                MinScale = 0.8f,
-                MaxScale = 1.3f,
-                Gpu = true,
             },
         ]);
     }

@@ -224,6 +224,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly InstancePool _pool;
     private readonly MaterialTable _materials;
 
+    // The material table the Views draw from, which the grass's cards sample too.
+    internal MaterialTable Materials => _materials;
+
     // What Prepare worked out for this Frame: per View its lights and what its ambient reads, and per View and group
     // its camera-relative transform, MeshInstances first.
     private ViewLighting[] _lighting = [];
@@ -410,7 +413,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
-        _content.Grass?.Prepare(meshes.Count, _content.Wind, _windSeconds);
+        if (_content.Grass is { } grass)
+        {
+            var atlas = grass.CardMaterial;
+            grass.Prepare(meshes.Count, _content.Wind, _windSeconds, atlas is null ? -1 : _materials.Use(atlas, _frame));
+        }
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();

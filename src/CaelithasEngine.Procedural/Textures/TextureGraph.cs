@@ -1,5 +1,6 @@
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Bark;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Trees;
 
@@ -265,9 +266,11 @@ public sealed class TextureGraph
     private readonly LeafRecipe[] _leaves;
     private readonly BarkRecipe[] _barks;
     private readonly TwigRecipe[] _twigs;
+    private readonly FlowerHeadRecipe[] _flowers;
 
-    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, BarkRecipe[] barks, TwigRecipe[] twigs, MaterialChannels outputs)
+    internal TextureGraph(GraphNode[] nodes, ColourStop[] stops, LeafRecipe[] leaves, BarkRecipe[] barks, TwigRecipe[] twigs, FlowerHeadRecipe[] flowers, MaterialChannels outputs)
     {
+        _flowers = flowers;
         _nodes = nodes;
         _stops = stops;
         _leaves = leaves;
@@ -312,6 +315,9 @@ public sealed class TextureGraph
 
     // The Leaf Cluster atlases Twig ops bake, without their Seed and size: the run gives both.
     internal ReadOnlySpan<TwigRecipe> Twigs => _twigs;
+
+    // The flower head atlases FlowerHead ops draw, without their Seed and cell size: the run gives both.
+    internal ReadOnlySpan<FlowerHeadRecipe> Flowers => _flowers;
 
     /// <summary>Writes every node, its inputs and parameters, then the outputs, in node order.</summary>
     public void Write(ref RecipeWriter writer)
@@ -390,6 +396,20 @@ public sealed class TextureGraph
                 twig.WriteShape(ref writer);
             }
         }
+
+        // Only a graph that draws flower heads writes them, with their Generator's Version and Look Revisions (its own
+        // and the Leaf Generator's, whose petals it draws), so every other graph keeps its key.
+        if (_flowers.Length > 0)
+        {
+            writer.Write(FlowerHeadGenerator.CurrentVersion);
+            writer.Write(FlowerHeadGenerator.OwnLookRevision);
+            writer.Write(LeafGenerator.CurrentLookRevision);
+            writer.Write(_flowers.Length);
+            foreach (var flower in _flowers)
+            {
+                flower.WriteShape(ref writer);
+            }
+        }
     }
 }
 
@@ -412,6 +432,7 @@ internal enum TextureOp : byte
     Leaf,
     Bark,
     Twig,
+    FlowerHead,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

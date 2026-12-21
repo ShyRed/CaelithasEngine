@@ -100,7 +100,8 @@ struct ViewConstants
     float4 groundCover3;
     float4 groundCoverInfo; // x: 1 while the map holds fields; y: its side in texels; z: the texels it fades out over at
                          // its edge; w: the layer of its images to read
-    float4 groundCoverFade; // x: how far the new anchor's map has faded in, 0 to 1, 1 with no fade; y: the last one's layer
+    float4 groundCoverFade; // x: how far the new anchor's map has faded in, 0 to 1, 1 with no fade; y: the last one's layer;
+                         // z: the blades' far distance; w: the fallen leaves' (GrassDraw.Cards), 0 with no grass
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

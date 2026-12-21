@@ -65,3 +65,20 @@ The meadow meets the Reference Set's targets: at least 80 % cover and 5 to 10 % 
 - the circular bare ground, moved to N6c ([#158](https://github.com/ShyRed/CaelithasEngine/issues/158));
 - grass casting sun shadows ([#247](https://github.com/ShyRed/CaelithasEngine/issues/247));
 - the ground past the blades' 60 m, which is N6c's hand-over.
+
+## N6c-2. Flowers and debris
+
+**Result:** in progress ([grass-blades.md](../design/grass-blades.md), [ground-cover.md](../design/ground-cover.md)).
+- **Grass Cards:** flower heads to 40 m and fallen leaves to 20 m, kept from the blades' candidates and roll, so they add no visits. Past the heads, the blades and the Ground Cover map carry the drift's colour; the terrain's litter gives up the leaves' 0.14.
+- **Head atlas:** `FlowerHeadGenerator`, petals composed from `LeafGenerator`, made at runtime behind the tree meshes.
+- **M3's Clumps** are gone from the sample, with their readiness, measure and Settled plumbing.
+
+**Measured,** the cost prototype, as N6b. Grass parts p95 (`GrassBlades`, `GrassDraw`, `GrassShading`), two rounds, ms; N6c-1's from its own launch:
+
+| Scene | With cards | N6c-1 | Cards |
+| --- | --- | --- | --- |
+| Meadow stop, still | 0.19 + 0.79 + 0.25 = 1.23 | 0.17 + 0.78 + 0.24 = 1.19 | 2,029 |
+| Edge walk | 0.64 + 0.29 + 0.45 = 1.39 | 0.63 + 0.28 + 0.45 = 1.36 | 7,823 |
+
+- **Divergence:** with each card finished in the blade pass, GrassBlades grew 0.39 to 0.65 ms at the Meadow and 0.11 ms on the walk. A card is kept in few threads of a wave, which waited on it; a card pass over the kept cards took it back to +0.02 and +0.01.
+- **No grass** measured 0.3 to 0.6 ms faster than N6c-1's, which probably still drew the Clumps.

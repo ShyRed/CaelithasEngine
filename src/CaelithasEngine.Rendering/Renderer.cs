@@ -367,8 +367,10 @@ public sealed unsafe partial class Renderer : IDisposable
             // The shading draws: every command, the Anime hulls and the terrain's. The depth pre-pass draws them all again.
             // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
             var grass = _content.Grass;
-            var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L);
+            // Cards: a stemmed head's stem and head, 4 triangles; a quad card's 2; their two commands in one draw.
+            var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L) + (grass.StemmedCards * 4L) + (grass.QuadCards * 2L);
             var bladeCommands = grass is { Near: > 0 } or { Far: > 0 } ? 2 : 0;
+            bladeCommands += grass is { CardCount: > 0 } ? 2 : 0;
             var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + bladeTriangles;
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
@@ -378,6 +380,9 @@ public sealed unsafe partial class Renderer : IDisposable
             {
                 ShadowCascadesRedrawn = _views.Sun.FrameFullRedraws,
                 GrassBlades = grass is null ? 0 : grass.Near + grass.Far,
+                GrassCards = grass?.CardCount ?? 0,
+                GroundCoverRecentres = _content.GroundCover?.RedrawsForCentre ?? 0,
+                GroundCoverNodeRedraws = _content.GroundCover?.RedrawsForNodes ?? 0,
                 GrassOverflowed = grass?.Overflowed ?? false,
             };
         }
@@ -1347,7 +1352,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _content.Grass ??= new GrassDraw(
-            Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout);
+            Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout, _views.Materials);
         return _content.Grass.AddLayer(centre);
     }
 
@@ -1677,6 +1682,7 @@ public sealed unsafe partial class Renderer : IDisposable
             {
                 grass.Enabled = _settings.Value.Grass;
                 grass.Distances = BladeDistances.Of(_settings.Value.Scatter);
+                grass.Cards = CardDistances.Of(_settings.Value.Scatter);
             }
 
             _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));

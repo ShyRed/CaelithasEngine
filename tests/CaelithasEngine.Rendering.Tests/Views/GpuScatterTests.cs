@@ -259,7 +259,8 @@ public sealed class GpuScatterTests : IDisposable
     private static readonly GrassFieldRecipe Field = new()
     {
         Seed = Seed.From(9),
-        Layers = [new GrassFieldLayer(Footprint: 0.6f, Fade: 0.4f, Crown: 0, Opacity: 0)],
+        // The rocks stand in for trees too: their crowns' shade lays litter, which the Ground Cover map carries whole.
+        Layers = [new GrassFieldLayer(Footprint: 0.6f, Fade: 0.4f, Crown: 2, Opacity: 0.65f)],
     };
 
     // The blade diagnostic (N6b's plan: a diagnostic, not a gate): every blade the GPU drew on a Node is a candidate of
@@ -384,6 +385,7 @@ public sealed class GpuScatterTests : IDisposable
 
             var compared = 0;
             var differ = 0;
+            var littered = 0;
             for (var y = 0; y < GroundCover.Side; y += 3)
             {
                 for (var x = 0; x < GroundCover.Side; x += 3)
@@ -396,12 +398,18 @@ public sealed class GpuScatterTests : IDisposable
                     }
 
                     compared++;
+                    littered += ground.X > 0.1f ? 1 : 0;
                     differ += Close(Unpack(drawing.Sward[t]), sward) && Close(Unpack(drawing.Ground[t]), ground) ? 0 : 1;
                 }
             }
 
             Assert.True(compared > 5_000, $"Only {compared} map texels hold a field.");
             Assert.True(differ * 100 <= compared, $"{differ} of {compared} map texels differ from the twin's.");
+
+            // The map carries the litter and the drifts' colour (N6c-2's critique: litter not stripped by the fallen
+            // leaves, flowers past their heads), so both must be there to compare.
+            Assert.True(littered * 20 >= compared, $"Only {littered} of {compared} map texels hold litter.");
+            Assert.True(twins.Sum(t => t.Texels.Count(x => x.FlowersByte >= 64)) > 1_000, "The fields hold no flower drifts.");
         }
 
         static float4 Unpack(uint word) => new((word & 0xFF) / 255f, ((word >> 8) & 0xFF) / 255f, ((word >> 16) & 0xFF) / 255f, (word >> 24) / 255f);

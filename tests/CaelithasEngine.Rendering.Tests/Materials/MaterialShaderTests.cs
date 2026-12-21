@@ -96,7 +96,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
         // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
-        // for both entry points; the Ground Cover map's: two addresses and two vectors; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
+        // for both entry points; the Ground Cover map's: two addresses, two vectors and the flower cover, padded; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
         // Impostor's the same; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
         Assert.Equal(80, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
@@ -105,7 +105,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(80, shaders[4].Layout.PushConstantBytes);
         Assert.Equal(32, shaders[5].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
-        Assert.Equal(48, shaders[7].Layout.PushConstantBytes);
+        Assert.Equal(64, shaders[7].Layout.PushConstantBytes);
         Assert.Equal((ShadingPreset.All.Length * 3) + GrassDraw.Shaders.Length, shaders.Count - 8);
         Assert.All(shaders.Skip(8).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
         Assert.All(shaders.Skip(8 + ShadingPreset.All.Length).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));

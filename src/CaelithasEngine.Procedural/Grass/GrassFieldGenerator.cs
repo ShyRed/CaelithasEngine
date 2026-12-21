@@ -25,8 +25,9 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
     public override int Version => 1;
 
     /// <inheritdoc/>
-    /// <remarks>1: litter under and past the crowns, ragged bare rims (#158).</remarks>
-    public override int LookRevision => 1;
+    /// <remarks>1: litter under and past the crowns, ragged bare rims (#158). 2: a Recipe's own kind for the flowers
+    /// outside drifts (N6c-2).</remarks>
+    public override int LookRevision => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is outside its documented range; the message names it.</exception>
@@ -78,7 +79,8 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
             ?? Range(recipe.DriftCover, 0, 1, "DriftCover")
             ?? Range(recipe.DriftScale, 1, 10_000, "DriftScale")
             ?? Range(recipe.DriftFlowers, 0, 1, "DriftFlowers")
-            ?? Range(recipe.ScatteredFlowers, 0, recipe.DriftFlowers, "ScatteredFlowers");
+            ?? Range(recipe.ScatteredFlowers, 0, recipe.DriftFlowers, "ScatteredFlowers")
+            ?? Range(recipe.ScatteredKind, -1, (recipe.FlowerKinds.IsDefault ? 0 : recipe.FlowerKinds.Length) - 1, "ScatteredKind");
         if (problem is not null)
         {
             throw new ArgumentOutOfRangeException(nameof(recipe), problem);

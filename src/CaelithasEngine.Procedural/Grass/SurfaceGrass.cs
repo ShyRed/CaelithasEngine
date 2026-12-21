@@ -625,6 +625,8 @@ public sealed class SurfaceGrass
                     flowerKind++;
                 }
 
+                flowerKind = recipe.ScatteredKind >= 0 && drift < 0.5f ? recipe.ScatteredKind : flowerKind;
+
                 texels[t] = new GrassFieldTexel(Byte(density), (byte)Math.Clamp((int)((height / GrassFieldTexel.HeightStep) + 0.5f), 0, 255), Byte(flowers), (byte)flowerKind, Weights(weights[..kinds.Length], total), Byte(Ramp(0.05f, litterShade, 1 - sun)));
             }
         }

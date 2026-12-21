@@ -1,6 +1,6 @@
 # Grass blades
 
-Status: built (N6b) · How the renderer grows grass blades from each Node's Grass Field ([procedural-content.md](procedural-content.md#grass-field)), every Frame, per View. Research and Reference Set: [nature-grass-blades.md](../research/nature-grass-blades.md). Results: [nature-results-grass.md](../plans/nature-results-grass.md#n6b-blades). The mechanics are in `grass.slang`, `GrassDraw`, its CPU twin `BladePlacement` and `GrassWind`.
+Status: built (N6b; cards N6c-2) · How the renderer grows grass blades, flower heads and fallen leaves from each Node's Grass Field ([procedural-content.md](procedural-content.md#grass-field)), every Frame, per View. Research and Reference Set: [nature-grass-blades.md](../research/nature-grass-blades.md). Results: [nature-results-grass.md](../plans/nature-results-grass.md#n6b-blades). The mechanics are in `grass.slang`, `GrassDraw`, its CPU twin `BladePlacement` and `GrassWind`.
 
 ## Decisions
 
@@ -18,18 +18,23 @@ Status: built (N6b) · How the renderer grows grass blades from each Node's Gras
 | Root darkening (N6c) | A blade's light falls as `root^(1 − t)` from tip to root, `root` 1 to 0.55 by the field's density, easing to 0.8 between `Knee` and `Far` | A dense sward's floor gets about 13% of the light; dark roots far off read as spots (Ghost of Tsushima) |
 | Wind | A periodic value noise of 6 m cells on axes fixed in the camera frame (along and across the wind, chosen again only when it turns or the camera has gone 2 km), scrolled downwind at 1.5 × the wind, its offset integrated in double on the CPU, plus a per-blade sway at 48 cycles a wind period | Gusts belong to the ground and travel over it; neither the clock's wrap nor a change of speed jumps them |
 | Motion | The pre-pass places each vertex again with the last Frame's group transform, clock and gust | Motion vectors from the first Frame; no history is kept |
-| Draws | Two counted indirect draws, clamped to their lists' capacities by a one-thread fix-up, with an overflow flag in `DrawCounts` | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2) |
+| Cards (N6c-2) | Flower heads on stems and fallen leaves, kept from the blades' candidates and roll in bands below theirs: a head where `roll < share × (FlowerRho / Rho0) × flowers`, else a leaf where `roll < share × (that + (LeafRho / Rho0) × litter × (1 − density))`. `CardDistances` High: 750 and 40 per m², heads to 40 m, leaves to 20 m (the maintainer: "Do the third batch with yellower drifts and more heads"; three times the Reference Set's estimate, to the buttercup-drift photograph) | No candidates of their own, so cards add no visits, a far card is always a near one, and their share never exceeds the blades' (the twin checks it) |
+| Card size | Area kept as they thin: × 1/√share, capped at 12, at least 1.5 px | A drift's drawn cover stays level with distance, as the blades' width does |
+| Past the heads | Blades take the kind's colour by the drift's cover from above (`750 × flowers × π × 15 mm²`), from 0.85 of the heads' far distance; the Ground Cover map carries it too | Coverage is conserved: the drift's colour does not fade with the heads (the maintainer: heads to 40 m, then drift colour) |
+| Card pass | The blade pass writes only a kept card's seed; `grassCards` places, lights and blows the kept cards in whole waves | A card is kept in few threads of a wave, which waited on its work: 0.4 to 0.65 ms at the Meadow, back to +0.02 ms (N6c-2's prototype) |
+| Head atlas | `FlowerHeadGenerator` composes each kind's petals from `LeafGenerator` into a 4 × 4 atlas of 128 px cells at runtime (the Cook runs no Generators), ranked behind the tree meshes; under 4 px, or before it is made, a flat disc or ellipse | A cut-out at a few pixels erodes and bleeds in its mips; a flat card reads the same there |
+| Draws | Four counted indirect draws in two calls (near and far blades; heads on stems within 10 m, and quads: heads past it and fallen leaves), clamped to their lists' capacities by a one-thread fix-up, with an overflow flag in `DrawCounts`. One pipeline layout for all: the material table at set 0, the receivers at 1, the Hi-Z pyramid at 2 | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2); the cards sample the bindless material table |
 | Shadow casting | None: blades only receive | #247 stays open: no headroom in the walk |
 | Bending under contacts | `grassInteraction` returns no bend until N6d fills it | N6d's hook |
 
 ## Cost
 
-High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades`, `GrassDraw`, `GrassShading`) 1.15 ms p95 at the Meadow stop and 1.30 on the Edge walk against the 1.56 ms gate (the RTX 5090's 0.30 ms share × 5.2), about +0.1 ms on the Frame against no grass and cheaper than M3's Clumps. The `grass` tripwire row holds the 0.30 ms share. Measured numbers: the results doc.
+High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades`, `GrassDraw`, `GrassShading`) 1.15 ms p95 at the Meadow stop and 1.30 on the Edge walk against the 1.56 ms gate (N6b); with the cards (N6c-2's prototype) 1.23 and 1.39 (the RTX 5090's 0.30 ms share × 5.2), about +0.1 ms on the Frame against no grass and cheaper than M3's Clumps. The `grass` tripwire row holds the 0.30 ms share. Measured numbers: the results doc.
 
 ## Memory
 
-Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled. Per View and frame slot: 208,000 blades of 48 bytes (10 MB) and 131,072 work items.
+Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled. Per View and frame slot: 208,000 blades and 112,000 cards (48,000 heads on stems within 10 m, 64,000 quads: the heads past it and the fallen leaves) of 48 bytes (15.4 MB) and 131,072 work items.
 
 ## Readiness
 
-A Node's grass is Visible once its field reaches the GPU (ground shows where it has not) and grows in over 0.25 s; the forest is Settled once every Node within the blades' far distance has its field there ([progressive-content-kinds.md](progressive-content-kinds.md)).
+A Node's grass is Visible once its field reaches the GPU (ground shows where it has not) and grows in over 0.25 s; the forest is Settled once every Node within the blades' far distance has its field there and the head atlas is made ([progressive-content-kinds.md](progressive-content-kinds.md)).

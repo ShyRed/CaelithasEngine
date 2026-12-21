@@ -457,6 +457,18 @@ static const float3 SwardBase = float3(0.30, 0.33, 0.27);
 static const float3 SwardTip = float3(1.10, 1.15, 0.75);
 static const float SwardTintPower = 0.7;
 static const float3 LitterColour = float3(0.19, 0.12, 0.055);
+
+// The share of the litter's cover the grass's fallen leaves draw near (High's 40 leaves per m² of about 35 cm²).
+static const float DebrisCover = 0.14;
+
+// A forest floor's low herbs over its litter (the maintainer's call, N6c-2: "A sparse green herb layer in this slice"):
+// at most HerbCover of the litter, in the light gaps where the field's shade blades thicken from HerbFrom to HerbFull
+// cover, so they come in clumps with litter between and leave the deepest shade bare; seen from above, the sward's
+// tips in shade.
+static const float HerbCover = 0.6;
+static const float HerbFrom = 0.08;
+static const float HerbFull = 0.25;
+static const float3 HerbTip = float3(0.85, 0.95, 0.55);
 static const float SwardDetailLow = 0.3;
 static const float SwardDetailHigh = 2.5;
 
@@ -742,7 +754,11 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
         float3 kinds = lerp(input.sward.rgb, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
         float cover = lerp(1.0, field.cover, known);
-        float litter = field.litter * known;
+        // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
+        // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
+        float leafFar = view->groundCoverFade.w;
+        float drawnLeaves = leafFar > 0.0 ? DebrisCover * (1.0 - smoothstep(0.85 * leafFar, leafFar, length(input.viewPosition))) : 0.0;
+        float litter = field.litter * known * (1.0 - drawnLeaves);
         float distance = length(input.viewPosition);
         float upward = saturate(dot(normalize(input.normal), -input.viewPosition / max(distance, 1e-3)));
         float gap = exp(-0.5 * SwardLeafArea * cover / max(upward, 0.05));
@@ -754,7 +770,8 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         // The layers' fine detail, their colour over its mean, kept under the sward and the litter, so neither reads as a
         // flat paint; far off the texture's mips filter it to about 1.
         float detail = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
-        float3 ground = lerp(sward, LitterColour, saturate(litter / max(cover + litter, 1e-3))) * detail;
+        float herbs = HerbCover * litter * smoothstep(HerbFrom, HerbFull, cover);
+        float3 ground = ((sward * cover) + (LitterColour * (litter - herbs)) + (kinds * HerbTip * herbs)) / max(cover + litter, 1e-3) * detail;
         float share = swardRule * saturate(cover + litter);
         colour = lerp(colour, ground, share);
         bent = normalize(lerp(bent, n, share));

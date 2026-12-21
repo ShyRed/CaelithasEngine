@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bark;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Trees;
@@ -31,6 +32,7 @@ internal sealed class TextureGraphRunner : IDisposable
     private readonly int _originY;
     private readonly float[]?[] _tiles;
     private readonly LeafBundle?[] _leaves;
+    private readonly FlowerHeadAtlas?[] _flowers;
     private readonly BarkBundle?[] _barks;
     private readonly TwigBundle?[] _twigs;
 
@@ -43,6 +45,7 @@ internal sealed class TextureGraphRunner : IDisposable
         _seed = seed;
         _tiles = new float[]?[graph.NodeCount];
         _leaves = new LeafBundle?[graph.Leaves.Length];
+        _flowers = new FlowerHeadAtlas?[graph.Flowers.Length];
         _barks = new BarkBundle?[graph.Barks.Length];
         _twigs = new TwigBundle?[graph.Twigs.Length];
     }
@@ -157,6 +160,9 @@ internal sealed class TextureGraphRunner : IDisposable
                     break;
                 case TextureOp.Bark:
                     Bark(node, output, context);
+                    break;
+                case TextureOp.FlowerHead:
+                    FlowerHead(node, output, context);
                     break;
                 case TextureOp.Twig:
                     Twig(node, output, context);
@@ -301,6 +307,53 @@ internal sealed class TextureGraphRunner : IDisposable
                     default:
                         output[to] = leaves.Roughness[from * 2];
                         break;
+                }
+            }
+        }
+    }
+
+    // A map of a flower head atlas drawn at this run's size and Seed, once per Recipe, read with the run's origin.
+    private void FlowerHead(in GraphNode node, Span<float> output, in GenContext context)
+    {
+        var recipe = _graph.Flowers[node.I1];
+        var side = FlowerHeadRecipe.SideFor(recipe.Heads.Length + (recipe.Litter.IsDefault ? 0 : recipe.Litter.Length));
+        var atlas = _flowers[node.I1] ??= new FlowerHeadGenerator().Generate(recipe with { Seed = _seed, CellSize = Math.Max(32, _size / side) }, context);
+        // An atlas wider than the map (its cells are at least 32 texels, so a coarse rung's are) is box-filtered down
+        // by whole texels, so every rung holds the whole grid of cells.
+        var width = atlas.Columns * atlas.CellSize;
+        var scale = Math.Max(1, width / _size);
+        var weight = 1f / (scale * scale);
+        var channels = node.Channels;
+        for (var y = 0; y < _size; y++)
+        {
+            var top = WrapIndex(y + _originY) * scale;
+            for (var x = 0; x < _size; x++)
+            {
+                var left = WrapIndex(x + _originX) * scale;
+                float r = 0, g = 0, b = 0, a = 0;
+                for (var dy = 0; dy < scale; dy++)
+                {
+                    var row = Math.Min(top + dy, width - 1) * width;
+                    for (var dx = 0; dx < scale; dx++)
+                    {
+                        var from = (row + Math.Min(left + dx, width - 1)) * 4;
+                        r += atlas.Albedo[from];
+                        g += atlas.Albedo[from + 1];
+                        b += atlas.Albedo[from + 2];
+                        a += atlas.Albedo[from + 3];
+                    }
+                }
+
+                var to = ((y * _size) + x) * channels;
+                if (channels == 3)
+                {
+                    output[to] = r * weight;
+                    output[to + 1] = g * weight;
+                    output[to + 2] = b * weight;
+                }
+                else
+                {
+                    output[to] = a * weight;
                 }
             }
         }

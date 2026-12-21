@@ -46,7 +46,6 @@ internal sealed class Forest : IDisposable
     private ForestStreamer? _streamer;
     private readonly SurfaceGrass _fields;
     private readonly SurfaceScatter _margin;
-    private GpuScatterLayer? _grass;
     private GrassLayer? _blades;
 
     // Nodes whose Grass Field the renderer refused, every field slot taken: the forest is then never Settled.
@@ -106,7 +105,7 @@ internal sealed class Forest : IDisposable
                 return Readiness.Placed;
             }
 
-            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || _bladesRefused > 0 || (_grass is not null && _grass.Drawn < _grass.Nodes)
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || _bladesRefused > 0
                 || !_assets.IsSettled)
             {
                 return Readiness.Visible;
@@ -125,29 +124,24 @@ internal sealed class Forest : IDisposable
     // The CPU layers' instances placed now, and the grass's.
     public long Trees => _layers.Instances;
 
-    public long Clumps => _grass?.Instances ?? 0;
 
     public int Nodes => _layers.Nodes;
 
     // Once a Frame, before the renderer draws, eye a direction from the body's centre: takes the Assets that arrived,
-    // then the Nodes placed and dropped around eye. Nodes start placing once the grass's Clumps exist, which come first.
+    // then the Nodes placed and dropped around eye.
     public void Frame(double3 eye)
     {
         _eye = eye;
         _assets.Update(eye * _ground.Radius);
         if (_streamer is null)
         {
-            if (_assets.Clumps is not { } clumps)
-            {
-                return;
-            }
-
-            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
             _blades = _renderer.AddGrass(_centre);
             _streamer = new ForestStreamer(_ground, _scatter, _quality.Reach, ScatterReach(_ground, _scatter, _quality.Grass), _pool, _fields, _margin);
             _streamer.Start(eye);
         }
 
+        // The cards' head atlas once its coarse rung exists, then its fine maps as they swap in.
+        _blades!.Cards = _assets.Cards;
         _streamer.Look(eye);
         _streamer.Take(NodesPerFrame, _drop, _place);
     }
@@ -156,11 +150,6 @@ internal sealed class Forest : IDisposable
     {
         _streamer?.Dispose();
         _renderer.RemoveScatter(_layers);
-        if (_grass is not null)
-        {
-            _renderer.RemoveScatter(_grass);
-        }
-
         if (_blades is not null)
         {
             _renderer.RemoveGrass(_blades);
@@ -203,7 +192,6 @@ internal sealed class Forest : IDisposable
 
         if (drop.Grass)
         {
-            _grass?.Remove(drop.Node);
             _blades?.Remove(drop.Node);
         }
     }
@@ -223,7 +211,6 @@ internal sealed class Forest : IDisposable
 
         if (item.Grass)
         {
-            _grass?.Place(item.Ground, item.Chunk);
             if (item.Field is not null && _blades is not null && !_blades.Place(item.Ground, item.MarginChunk!, item.Field))
             {
                 _bladesRefused++;
