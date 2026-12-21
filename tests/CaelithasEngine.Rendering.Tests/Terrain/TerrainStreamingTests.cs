@@ -16,6 +16,36 @@ public sealed class TerrainStreamingTests
 {
     private const double Radius = 6_371_000;
 
+    // What a failed streaming test prints: the last Frames' stats and the Generation workers' state, since a Frame count
+    // alone does not say why the pool settled where it did (issue 281).
+    private sealed class FailureTrail(GenerationPool pool) : IDisposable
+    {
+        private const int Kept = 20;
+        private readonly Queue<string> _frames = new();
+        private bool _complete;
+
+        public void Add(string line)
+        {
+            if (_frames.Count == Kept)
+            {
+                _frames.Dequeue();
+            }
+
+            _frames.Enqueue(line);
+        }
+
+        public void Complete() => _complete = true;
+
+        public void Dispose()
+        {
+            if (!_complete)
+            {
+                TestContext.Current.TestOutputHelper?.WriteLine(
+                    $"The last {_frames.Count} Frames:\n{string.Join('\n', _frames)}\nGeneration workers: {pool.Threads} threads, boosted {pool.Boosted}, held {pool.IsHeld}, {pool.Stats}");
+            }
+        }
+    }
+
     [Fact]
     public void Streaming_draws_only_resident_Nodes_integrates_at_most_8_per_Frame_and_settles_on_the_error_target()
     {
@@ -79,6 +109,7 @@ public sealed class TerrainStreamingTests
         var frame = 0;
         var evictions = 0;
         var deepest = int.MaxValue;
+        using var trail = new FailureTrail(pool);
 
         // Two places on opposite sides of the body, visited in turn: each needs most of the pool.
         foreach (var direction in (double3[])[new(0.3, 0.8, 0.5), new(-0.6, -0.1, 0.7), new(0.3, 0.8, 0.5)])
@@ -126,6 +157,7 @@ public sealed class TerrainStreamingTests
                     }
 
                     settled = streamer.Stats is { Requested: 0, Integrated: 0 } && streamer.Stats.PixelError == weigh.PixelError ? settled + 1 : 0;
+                    trail.Add($"Frame {frame} toward {direction}: {streamer.Stats}, pool scale {streamer.Stats.PixelError / options.PixelError:F3}, settled {settled}");
                     if (settled == 3)
                     {
                         // Short of slots, selection sheds its deepest levels, but still refines all the way to the
@@ -150,6 +182,7 @@ public sealed class TerrainStreamingTests
             Assert.True(streamer.IsResident(new NodeId(face, 0, 0, 0), out _));
         }
 
+        trail.Complete();
         TestContext.Current.TestOutputHelper?.WriteLine($"{frame} Frames, {streamer.Stats}, deepest {deepest}");
     }
 
