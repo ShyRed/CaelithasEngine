@@ -225,7 +225,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // its camera-relative transform, MeshInstances first.
     private ViewLighting[] _lighting = [];
     private float4[] _wind = [];
-    private (float3 AxisX, float3 AxisY, double2 Place)[] _grassFields = [];
+    private GustField[] _grassFields = [];
     private double _windSeconds;
     private float4 _windTime;
     private long _windStarted = -1;
@@ -748,6 +748,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _occlusionNormals = pass.Images.Image(_gbufferNormals);
         _occlusionNormalsView = pass.Images.View(_gbufferNormals);
         _occlusionResolved = multisampled;
+        _content.Grass?.BeginViews(pass.Slot, _culledViews);
         for (var v = 0; v < _culledViews; v++)
         {
             RecordView(commands, _content.Views[v], v, target, pass.Slot);
@@ -762,9 +763,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _content.Grass?.CopyCounts(commands, pass.Slot);
     }
 
-    // The grass's gust field for a View: its x axis along the wind, its y square to it across the ground, and the
-    // camera's place on the two in metres, in double (GrassDraw). Up is the frame's from its centre, or +y in a frame
-    // centred at the camera.
+    // The grass's gust field for a View: its x axis along the wind, its y square to it across the ground, both fixed
+    // in the camera frame's axes once chosen, and the camera's place on them in metres, in double (GrassDraw). Fixed
+    // axes make the field a projection of the ground itself, so gusts stay where they are as the camera walks; they
+    // are chosen again only when the wind turns or the camera has gone 2 km, where the curve of a body would tilt them.
     [HotPath]
     private void PrepareGrassField(int v, in CameraView camera)
     {
@@ -779,25 +781,34 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var origin = camera.Origin;
-        var length = Math.Sqrt((origin.X * origin.X) + (origin.Y * origin.Y) + (origin.Z * origin.Z));
-        var up = length > 1 ? origin * (1 / length) : new double3(0, 1, 0);
         var w = _wind[v];
-        var along = new double3(w.X, w.Y, w.Z);
-        along -= up * ((along.X * up.X) + (along.Y * up.Y) + (along.Z * up.Z));
-        var size = Math.Sqrt((along.X * along.X) + (along.Y * along.Y) + (along.Z * along.Z));
-        if (size < 1e-6)
+        var wind = new double3(w.X, w.Y, w.Z);
+        ref var field = ref _grassFields[v];
+        var moved = origin - field.Anchor;
+        var turned = Dot(wind, wind) > 1e-12 && Dot(wind, field.AlongD) < 0.999 * Math.Sqrt(Dot(wind, wind));
+        if (field.Frame != camera.Frame || field.AlongD == default || turned || Dot(moved, moved) > 2_000.0 * 2_000.0)
         {
-            along = Math.Abs(up.X) < 0.9 ? new double3(1, 0, 0) : new double3(0, 0, 1);
-            along -= up * ((along.X * up.X) + (along.Y * up.Y) + (along.Z * up.Z));
-            size = Math.Sqrt((along.X * along.X) + (along.Y * along.Y) + (along.Z * along.Z));
+            var length = Math.Sqrt(Dot(origin, origin));
+            var up = length > 1 ? origin * (1 / length) : new double3(0, 1, 0);
+            var along = wind - (up * Dot(wind, up));
+            if (Dot(along, along) < 1e-12)
+            {
+                along = Math.Abs(up.X) < 0.9 ? new double3(1, 0, 0) : new double3(0, 0, 1);
+                along -= up * Dot(along, up);
+            }
+
+            along *= 1 / Math.Sqrt(Dot(along, along));
+            var across = new double3((up.Y * along.Z) - (up.Z * along.Y), (up.Z * along.X) - (up.X * along.Z), (up.X * along.Y) - (up.Y * along.X));
+            field = field with { Frame = camera.Frame, Anchor = origin, AlongD = along, AcrossD = across };
         }
 
-        along *= 1 / size;
-        var across = new double3((up.Y * along.Z) - (up.Z * along.Y), (up.Z * along.X) - (up.X * along.Z), (up.X * along.Y) - (up.Y * along.X));
-        var place = new double2(
-            (origin.X * along.X) + (origin.Y * along.Y) + (origin.Z * along.Z), (origin.X * across.X) + (origin.Y * across.Y) + (origin.Z * across.Z));
-        _grassFields[v] = (new float3((float)along.X, (float)along.Y, (float)along.Z), new float3((float)across.X, (float)across.Y, (float)across.Z), place);
+        var place = new double2(Dot(origin, field.AlongD), Dot(origin, field.AcrossD));
+        var a = field.AlongD;
+        var c = field.AcrossD;
+        field = field with { AxisX = new float3((float)a.X, (float)a.Y, (float)a.Z), AxisY = new float3((float)c.X, (float)c.Y, (float)c.Z), Place = place };
     }
+
+    private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
 
     // One View's grass inputs this Frame: its constants and groups, frustum, size and pyramid, and its gust field.
     private GrassInputs GrassInputsFor(int slot, int view)
@@ -1496,3 +1507,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Meshes;
     }
 }
+
+// A View's grass gust field (ViewPass.PrepareGrassField): its axes, fixed in a camera frame's axes once chosen, where
+// they were chosen, and the camera's place on them this Frame.
+internal readonly record struct GustField(FrameId Frame, double3 Anchor, double3 AlongD, double3 AcrossD, float3 AxisX, float3 AxisY, double2 Place);

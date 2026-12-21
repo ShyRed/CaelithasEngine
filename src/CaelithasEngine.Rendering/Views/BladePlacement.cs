@@ -116,7 +116,8 @@ internal static class BladePlacement
             var v = Unit(h);
             Texel(field, (x + u) * TileTexels, (y + v) * TileTexels, out var density, out var height);
             var root = OnGround(ground, x, y, u, v);
-            if (density > 0 && roll < distances.Share(Length(root - camera)) * density)
+            // The GPU keeps no blade under 1 cm, which would sink to nothing.
+            if (density > 0 && height > 0.01f && roll < distances.Share(Length(root - camera)) * density)
             {
                 into[count++] = new PlacedBlade(i, u, v, root, density, roll, height);
             }

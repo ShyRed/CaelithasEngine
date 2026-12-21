@@ -52,7 +52,8 @@ public sealed class GrassLayer
     /// <param name="ground">The built ground of the Node and its neighbours, as the Scatter placed on.</param>
     /// <param name="placed">The Node's CPU Scatter: its origin and axes.</param>
     /// <param name="field">The Node's Grass Field, built from <paramref name="ground"/> and <paramref name="placed"/>.</param>
-    /// <returns>Whether the Node was placed: false while every one of the renderer's field slots is taken.</returns>
+    /// <returns>Whether the Node was placed: false while every one of the renderer's field slots is taken, when any
+    /// earlier placement there stays.</returns>
     /// <exception cref="ArgumentException">The field, ground and chunk are of different Nodes.</exception>
     /// <exception cref="InvalidOperationException">The layer was removed.</exception>
     [HotPath]
@@ -71,13 +72,14 @@ public sealed class GrassLayer
             throw new ArgumentException("The ground, the placed chunk and the field must be built for the same Node.", nameof(field));
         }
 
-        Remove(placed.Node);
+        // A new slot first: with none free, the Node keeps the grass it had.
         var slice = _owner.Queue(this, ground, placed, field);
         if (slice is null)
         {
             return false;
         }
 
+        Remove(placed.Node);
         _nodes[placed.Node] = slice;
         return true;
     }
@@ -121,8 +123,9 @@ internal sealed unsafe class GrassDraw : IDisposable
             Floats = ShaderFloats.Precise,
         })];
 
-    // Field slots: the most Nodes with grass at once, each 528 KB of field and 66 KB of ground.
-    public const int Slots = 48;
+    // Field slots: the most Nodes with grass at once, each 528 KB of field and 66 KB of ground. Ultra's grass reach holds
+    // about 33 Nodes; a Node past them is refused (GrassLayer.Place) and the forest is not Settled.
+    public const int Slots = 40;
 
     public const int NearCapacity = 48_000;
     public const int FarCapacity = 160_000;
@@ -159,6 +162,8 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly List<Slice> _uploading = [];
     private readonly List<Slice> _arrived = [];
     private readonly List<NodeId> _probeNodes = [];
+    private readonly bool[] _recorded = new bool[Swapchain.FramesInFlight];
+    private readonly bool[] _copied = new bool[Swapchain.FramesInFlight];
     private readonly List<Slice> _drawn = [];
     private readonly List<GrassLayer> _layers = [];
     private readonly Frame[] _frames = new Frame[Swapchain.FramesInFlight];
@@ -444,6 +449,17 @@ internal sealed unsafe class GrassDraw : IDisposable
         _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
     }
 
+    // In the Views pass before any View records: buffers for every View in this slot, grown only here, never while
+    // the Frame's commands may already name the old ones. The slot's last Frame has finished, so they are free.
+    public void BeginViews(int slot, int views)
+    {
+        var frame = _frames[slot];
+        if (frame.Views < views || frame.Nodes.Handle.IsNull())
+        {
+            Grow(slot, Math.Max(views, 1));
+        }
+    }
+
     // In the Views pass, per View once its foliage pyramid is built: clears its counts, then the tile pass, the
     // dispatch's fix-up, the blade pass and the draws' fix-up, with barriers between and to the draws.
     [HotPath]
@@ -474,8 +490,12 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
-            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.HostBit,
-            VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.HostReadBit);
+            VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
+            VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit);
+        if (view == 0)
+        {
+            _recorded[slot] = true;
+        }
     }
 
     // Inside the pre-pass or the shading scope, after the foliage: the near and the far blades, each one counted
@@ -500,8 +520,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Collect(int slot)
     {
         var frame = _frames[slot];
-        if (frame.Readback.Handle.IsNull())
+        if (frame.Readback.Handle.IsNull() || !_copied[slot])
         {
+            (Near, Far, Overflowed) = (0, 0, false);
             return;
         }
 
@@ -545,18 +566,28 @@ internal sealed unsafe class GrassDraw : IDisposable
     [HotPath]
     public void CopyCounts(VkCommandBuffer commands, int slot)
     {
+        // A Frame whose first View grew no grass leaves nothing to count: Collect then reads zeros.
         var frame = _frames[slot];
-        if (frame.Counts.Handle.IsNull())
+        _copied[slot] = _recorded[slot] && !frame.Counts.Handle.IsNull();
+        _recorded[slot] = false;
+        if (!_copied[slot])
         {
             return;
         }
 
+        // The compute fix-up's counts and the blades the draws read, to the copy; the copy to the host, which reads
+        // them once the Frame's fence says it finished (Collect).
+        GpuArena.Barrier(
+            _device, commands, VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.DrawIndirectBit, VkAccessFlags2.ShaderStorageWriteBit,
+            VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferReadBit);
         var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)) };
         _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Counts.Handle, frame.Readback.Handle, 1, &region);
         if (Probing)
         {
             CopyProbe(commands, slot);
         }
+
+        GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.CopyBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.HostBit, VkAccessFlags2.HostReadBit);
     }
 
     private void CopyProbe(VkCommandBuffer commands, int slot)
@@ -593,10 +624,6 @@ internal sealed unsafe class GrassDraw : IDisposable
     private Frame PrepareFrame(int slot, int view, in GrassInputs inputs)
     {
         var frame = _frames[slot];
-        if (frame.Views <= view || frame.Nodes.Handle.IsNull())
-        {
-            frame = Grow(slot, Math.Max(view + 1, 1));
-        }
 
         // The node table, then this View's settings: the distances, the frustum, the gust field.
         var nodes = new Span<NodeRecord>(frame.Nodes.Mapped, Slots);

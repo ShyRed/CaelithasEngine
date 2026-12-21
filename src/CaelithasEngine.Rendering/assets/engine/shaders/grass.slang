@@ -10,6 +10,7 @@
 #include "instances.slang"
 #include "shadows.slang"
 #include "hiz-test.slang"
+#include "wind.slang"
 import shading;
 #include "ambient.slang"
 
@@ -53,7 +54,7 @@ struct Item
     uint candidates;     // the tile's candidates, N
 };
 
-// One kept blade (GrassDraw.BladeRecord), 48 bytes.
+// One kept blade, 48 bytes (GrassDraw.BladeBytes; the probe reads its root and Node).
 struct Blade
 {
     float3 root;         // in the Node's axes, metres from its origin
@@ -177,7 +178,8 @@ void grassTiles(uint3 id : SV_DispatchThreadID)
     float3 high = max(max(c00, c10), max(c01, c11));
     float nearest = length(max(max(low, -high), float3(0.0)));
     float3 centre = (low + high) * 0.5;
-    float radius = (length(high - low) * 0.5) + 2.0;
+    // Grown by the tallest blade a field holds (2 m) times the clump and blade jitter's most (1.25 x 1.2).
+    float radius = (length(high - low) * 0.5) + 3.0;
     float3 v = toView(centre);
     bool outside = v.z - radius >= -view->projection.z
         || (v.x * settings->planes.x) + (v.z * settings->planes.y) > radius
@@ -187,7 +189,12 @@ void grassTiles(uint3 id : SV_DispatchThreadID)
     bool hidden = !outside && occludedBy(pyramid, view->projection, area, levels, v, radius);
 
     // BladePlacement.Candidates and Visited.
-    float area2 = (0.5 * length(cross(c10 - c00, c11 - c00))) + (0.5 * length(cross(c11 - c00, c01 - c00)));
+    // From the Node-local corners, as the twin counts them: camera-relative ones would round differently as it moves.
+    float3 g00 = groundAt(n, x, y);
+    float3 g10 = groundAt(n, x + 1, y);
+    float3 g01 = groundAt(n, x, y + 1);
+    float3 g11 = groundAt(n, x + 1, y + 1);
+    float area2 = (0.5 * length(cross(g10 - g00, g11 - g00))) + (0.5 * length(cross(g11 - g00, g01 - g00)));
     uint candidates = clamp(uint(round(settings->distances.x * area2)), 1u, MaxCandidates);
     uint visited = min(candidates, uint(ceil((float(candidates) * shareAt(nearest)) + 1e-3)));
     bool keep = valid && !outside && !hidden && visited > 0 && nearest < settings->distances.w;
@@ -519,7 +526,7 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float3 downwind = strength > 1e-5 ? windNode / strength : forward;
     float gust = before ? gusts.y : gusts.x;
     // 48 cycles a wind period, 0.75 Hz: a whole number, so the clock wraps without a jump.
-    float sway = sin(6.28318530718 * frac((48.0 * time / 64.0) + (float(blade.color >> 24u) / 255.0)));
+    float sway = sin(6.28318530718 * frac((48.0 * time / WindPeriod) + (float(blade.color >> 24u) / 255.0)));
     float bend = saturate(strength * (0.25 + (0.45 * gust)) + (0.05 * strength * sway));
 
     // The control points: the root, two shaping points and the tip; the lean and the curl first, then the wind.
@@ -544,7 +551,10 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float t = tip ? 1.0 : alongOf(vertex, near);
     float across = tip ? 0.0 : ((vertex & 1u) == 0u ? -1.0 : 1.0);
     float3 at = bezier(p0, p1, p2, p3, t);
-    float3 tangent = normalize(bezierTangent(p0, p1, p2, p3, max(t, 0.02)));
+    // A blade that has sunk to nothing (its Node arriving, its roll at the edge) has no tangent: up stands in, so no
+    // vertex is NaN.
+    float3 rawTangent = bezierTangent(p0, p1, p2, p3, max(t, 0.02));
+    float3 tangent = dot(rawTangent, rawTangent) > 1e-12 ? normalize(rawTangent) : up;
 
     // The width's profile: parallel-sided to 0.7 of the length, then to a point; the twist turns it about the tangent.
     float profile = t < 0.7 ? 1.0 : (1.0 - t) / 0.3;
@@ -554,7 +564,8 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
 
     // The normal: the face's, bent out across the width (a rounded blade), towards up with distance (specular
     // anti-aliasing from the clump's normal).
-    float3 face = normalize(cross(across3, tangent));
+    float3 crossed = cross(across3, tangent);
+    float3 face = dot(crossed, crossed) > 1e-12 ? normalize(crossed) : forward;
     float3 rounded = normalize(face + (across3 * (0.55 * across)));
     float3 normal = normalize(lerp(rounded, up, saturate(distance / 40.0) * 0.6));
 

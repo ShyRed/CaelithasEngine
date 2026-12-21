@@ -27,6 +27,11 @@ internal static class GrassWind
     // The offset, in cells, after a step at a wind speed in m/s, wrapped to [0, Period).
     public static double Advance(double offset, double speed, double step)
     {
+        if (!double.IsFinite(speed) || !double.IsFinite(step))
+        {
+            return offset;
+        }
+
         var moved = (offset + (speed * Speed * step / Cell)) % Period;
         return moved < 0 ? moved + Period : moved;
     }

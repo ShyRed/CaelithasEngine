@@ -365,7 +365,7 @@ public sealed unsafe partial class Renderer : IDisposable
             // The grass blades: 13 triangles a near blade, 5 a far one, in two counted indirect draws.
             var grass = _content.Grass;
             var bladeTriangles = grass is null ? 0L : (grass.Near * 13L) + (grass.Far * 5L);
-            var bladeCommands = grass is { HasNodes: true } ? 2 : 0;
+            var bladeCommands = grass is { Near: > 0 } or { Far: > 0 } ? 2 : 0;
             var viewTriangles = views.Triangles + views.OutlineTriangles + (nodes * perNode) + bladeTriangles;
             var viewCommands = views.Commands + views.OutlineCommands + (terrain?.LastCommands ?? 0) + bladeCommands;
             return new DrawCounts(
