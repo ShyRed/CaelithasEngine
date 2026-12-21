@@ -42,7 +42,7 @@ A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: 
 
 ### Grass Field
 
-`GrassFieldGenerator` turns a `GrassFieldRecipe` into a `SurfaceGrass`, whose `Build(ground, placed, field)` writes one Node's **Grass Field**: 257 × 257 texels on the Surface Chunk's lattice (4 per quad, about 0.3 m on Earth), 8 bytes each: density, height, flowers, flower kind, three kind weights (the fourth is what they leave of 255) and litter. Litter follows the crowns' shade, full from `LitterShade` (0.5) and none where nothing shades, whatever grows over it: how much shows is the renderer's; the bare ground at a footprint fades back over a ragged rim, its fade ending between 0.3 and 1 of the way across the band by the angle around the instance (#158). It reads only Gameplay Output, so it is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) with a Look Revision and property tests ([research](../research/nature-grass-field.md#design-and-results)). The renderer grows blades from it ([grass-blades.md](grass-blades.md)).
+`GrassFieldGenerator` turns a `GrassFieldRecipe` into a `SurfaceGrass`, whose `Build(ground, placed, field)` writes one Node's **Grass Field**: 257 × 257 texels on the Surface Chunk's lattice (4 per quad, about 0.3 m on Earth), 8 bytes each: density, height, flowers, flower kind, three kind weights (the fourth is what they leave of 255) and litter. Litter follows the crowns' shade, full from `LitterShade` (0.5) and none where nothing shades, whatever grows over it: how much shows is the renderer's; the bare ground at a footprint fades back over a ragged rim, its fade ending 0.3 to 1 of the way across the band by the angle around it (#158). It reads only Gameplay Output, so it is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md) with a Look Revision and property tests ([research](../research/nature-grass-field.md#design-and-results)). The renderer grows blades and Grass Cards from it ([grass-blades.md](grass-blades.md)).
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -51,7 +51,6 @@ A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: 
 | Edges | Edge texels share ground points, crowns, noise points and the hollow's samples with the neighbour; distances are seen from above each instance | Neighbouring fields agree within 2 of 255 (4 for kind weights), except within about 40 m of a cube corner, past which a Node cannot see |
 | Kinds | Up to four, weighed by light and moisture niches | Deussen 1998's wet and dry segregation without a simulation |
 | Flowers | Drifts where a noise passes the rank for `DriftCover` | Ranks measured once at Generate, so cover is the Recipe's share |
-| Flower heads | `FlowerHeadGenerator` composes each kind's petals from `LeafGenerator` (notch, overlap, disc) and the litter's leaves into one atlas; its Look Revision follows the leaves' | Petals are leaves: one shape language, no new Generator of outlines |
 
 ## Detail Levels and Impostors
 The contract every mesh Generator honours:
