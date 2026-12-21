@@ -80,6 +80,7 @@ internal sealed unsafe class GroundCover : IDisposable
     private double3 _anchor;
     private bool _anchored;
     private double3 _centre;
+    private float _flowerRho = 750;
     private double3 _drawnCentre;
     private double3 _east;
     private double3 _north;
@@ -222,7 +223,7 @@ internal sealed unsafe class GroundCover : IDisposable
     // for the first View's camera at point, from the body's centre. A new centre, a Node arriving or leaving, or one
     // growing in by a step asks the cull pass to redraw.
     [HotPath]
-    public void Prepare(double3 point, List<GrassDraw.Slice> slices, GrassLayer layer, TimeProvider time)
+    public void Prepare(double3 point, List<GrassDraw.Slice> slices, GrassLayer layer, TimeProvider time, float flowerRho)
     {
         _time = time;
         var now = time.GetTimestamp();
@@ -253,8 +254,9 @@ internal sealed unsafe class GroundCover : IDisposable
             };
         }
 
-        changed |= count != _count;
+        changed |= count != _count || flowerRho != _flowerRho;
         _count = count;
+        _flowerRho = flowerRho;
         if (changed)
         {
             _version++;
@@ -365,6 +367,7 @@ internal sealed unsafe class GroundCover : IDisposable
             Sums = _sums.Address,
             East = Narrow(_east, Texel),
             North = Narrow(_north, Side),
+            FlowerCover = FlowerCoverOf(_flowerRho),
         };
         var set = _sets[_layer];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
@@ -488,8 +491,10 @@ internal sealed unsafe class GroundCover : IDisposable
     /// <param name="north">Its y axis.</param>
     /// <param name="arrival">How far the Node has grown in, 0 to 1.</param>
     /// <param name="sums">Planes of Side squared, as the shader's.</param>
-    internal static void Twin(ReadOnlySpan<GrassFieldTexel> field, ReadOnlySpan<float3> ground, float3 offset, float3 east, float3 north, float arrival, Span<uint> sums)
+    /// <param name="flowerRho">The Quality's flower heads per square metre at a full flowers byte (CardDistances).</param>
+    internal static void Twin(ReadOnlySpan<GrassFieldTexel> field, ReadOnlySpan<float3> ground, float3 offset, float3 east, float3 north, float arrival, Span<uint> sums, float flowerRho = 750)
     {
+        var flowerCover = FlowerCoverOf(flowerRho);
         const int Plane = Side * Side;
         for (var j = 0; j < FieldSide; j++)
         {
@@ -527,7 +532,7 @@ internal sealed unsafe class GroundCover : IDisposable
                 }
 
                 colour /= 255;
-                var flowers = Math.Clamp(texel.FlowersByte * (FlowerCover / 255), 0, 1);
+                var flowers = Math.Clamp(texel.FlowersByte * (flowerCover / 255), 0, 1);
                 var flowerColour = FlowerColors[Math.Min((int)texel.FlowerKind, 3)];
                 colour = colour + ((flowerColour - colour) * flowers);
                 var litter = texel.LitterByte * (255 - density) / 255;
@@ -583,7 +588,9 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // ground-cover.slang's flower colours (grass.slang's CardColors) and their cover at a full flowers byte.
     private static readonly float3[] FlowerColors = [new(0.76f, 0.74f, 0.62f), new(0.66f, 0.46f, 0.03f), new(0.74f, 0.18f, 0.36f), new(0.70f, 0.45f, 0.03f)];
-    private const float FlowerCover = 750 * MathF.PI * 0.015f * 0.015f;
+    // A drift's cover from above at a full flowers byte, as the blades take past the heads: flowerRho heads per square
+    // metre of grass.slang's HeadRadius (15 mm).
+    private static float FlowerCoverOf(float flowerRho) => flowerRho * MathF.PI * 0.015f * 0.015f;
 
     // grass.slang's KindColors, which ground-cover.slang repeats.
     private static readonly float3[] KindColors = [new(0.105f, 0.185f, 0.033f), new(0.076f, 0.170f, 0.045f), new(0.190f, 0.180f, 0.065f), new(0.064f, 0.132f, 0.033f)];
@@ -743,5 +750,11 @@ internal sealed unsafe class GroundCover : IDisposable
         public ulong Sums;
         public float4 East;
         public float4 North;
+        public float FlowerCover;
+
+        // To the shader's 64 bytes: its block rounds up to 16.
+        private readonly float _pad0;
+        private readonly float _pad1;
+        private readonly float _pad2;
     }
 }

@@ -20,6 +20,8 @@ struct CoverNode
                          // in 255ths, each times the arrival in WeightScale; the weight; the samples
     float4 east;         // the map's x axis in body-fixed axes; w: metres per texel
     float4 north;        // its y axis; w: texels per side
+    float flowerCover;   // a drift's cover from above at a full flowers byte: the Quality's FlowerRho heads per m² of
+                         // grass.slang's HeadRadius, as the blades take past the heads
 };
 
 [[vk::binding(0, 0)]] [format("rgba8")] RWTexture2D<float4> swardOut;
@@ -36,10 +38,9 @@ static const float WeightScale = 256.0;
 // The kinds' colours, grass.slang's KindColors: the sward's colour is theirs by the field's weights.
 static const float3 CoverKinds[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
 
-// The flower kinds' colours, grass.slang's CardColors, and their cover from above at a full flowers byte: High's 750
-// heads per m² (CardDistances) of 15 mm radius. The sward carries a drift's colour past the heads by it.
+// The flower kinds' colours, grass.slang's CardColors; the sward carries a drift's colour past the heads by the push
+// constants' flowerCover.
 static const float3 CoverFlowers[4] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03) };
-static const float FlowerCover = 750.0 * 3.14159265 * 0.015 * 0.015;
 
 // Field texel (i, j) of a Node, a thread each: its ground point on the chunk's triangles, as SurfaceGrass places it,
 // into the texel of the map under it, weighted by the Node's arrival.
@@ -80,7 +81,7 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float w3 = max(255.0 - w0 - w1 - w2, 0.0);
     float litter = float(word.y >> 24u) * (255.0 - density) / 255.0;
     float3 colour = ((CoverKinds[0] * w0) + (CoverKinds[1] * w1) + (CoverKinds[2] * w2) + (CoverKinds[3] * w3)) / 255.0;
-    float flowers = float((word.x >> 16u) & 0xFFu) * (FlowerCover / 255.0);
+    float flowers = float((word.x >> 16u) & 0xFFu) * (flowerCover / 255.0);
     colour = lerp(colour, CoverFlowers[min(word.x >> 24u, 3u)], saturate(flowers));
     float a = node.offset.w;
     if (onMap)

@@ -115,7 +115,7 @@ internal sealed unsafe partial class ViewPass
         var centre = drawn[0].Layer!.Centre;
         var first = new CameraView(views[0].Camera, 1);
         var point = _content.ToCamera(first.Frame, centre.Frame).Apply(first.Origin) - centre.Offset;
-        cover.Prepare(point, drawn, drawn[0].Layer!, _content.Time);
+        cover.Prepare(point, drawn, drawn[0].Layer!, _content.Time, grass?.Cards.FlowerRho ?? CardDistances.Of(ScatterQuality.High).FlowerRho);
         var current = cover.Current;
         var previous = cover.Previous;
         var fade = cover.Fade;
