@@ -45,10 +45,10 @@ public sealed record ForestRecipe
     public int Individuals { get; init; } = 3;
 
     /// <summary>Individuals of each tree species grown inside a stand (<see cref="TreeLight.Interior"/>): Seeds 0 upward.</summary>
-    public int InteriorIndividuals { get; init; } = 3;
+    public int InteriorIndividuals { get; init; } = 2;
 
     /// <summary>Individuals of each tree species grown at an edge (<see cref="TreeLight.Edge"/>): Seeds 0 upward.</summary>
-    public int EdgeIndividuals { get; init; } = 2;
+    public int EdgeIndividuals { get; init; } = 1;
 
     /// <summary>The radius in metres within which a tree's neighbours give it its Light Context: about four spacings
     /// at 550 stems a hectare (docs/research/nature-forest-context.md).</summary>
