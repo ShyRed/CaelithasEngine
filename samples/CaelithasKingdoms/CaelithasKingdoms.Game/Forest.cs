@@ -139,11 +139,7 @@ internal sealed class Forest : IDisposable
                 return;
             }
 
-            // N6b's prototype: M3's Clumps only behind a switch, for the cost gate's comparison.
-            if (Environment.GetEnvironmentVariable("CAELITHAS_CLUMPS") == "1")
-            {
-                _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
-            }
+            _grass = _renderer.AddScatter(_scatter, ForestRecipe.GrassLayer, _centre, clumps);
 
             if (Environment.GetEnvironmentVariable("CAELITHAS_GRASS") != "0")
             {
