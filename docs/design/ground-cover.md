@@ -7,9 +7,9 @@ Status: built (N6c-1) · How the ground under and past the grass blades reads as
 | Decision | Choice | Why |
 | --- | --- | --- |
 | Where the ground learns about the grass | A **Ground Cover map**: every drawn Node's Grass Field splatted from above into 512² texels of 0.5 m around the first View's camera (to 128 m) | Terrain Nodes come at every level and Grass Fields at one; a map needs no Node mapping and follows the canopy map's pattern ([sky-ambient.md](sky-ambient.md)) |
-| Its lattice | On the plane square to the body's radius at an anchor, kept until the camera strays 1 km; the centre moves by whole texels on it | A texel's ground never moves as the camera walks, so the map never resamples |
+| Its lattice | On the plane square to the body's radius at an anchor, kept until the camera strays 1 km; the centre moves on it by whole steps of 8 texels (4 m) | A texel's ground never moves as the camera walks, so the map never resamples; a whole redraw costs about 0.43 ms, which a one-texel step put in over 5% of the Edge walk's Frames (N6c-1's hold) |
 | A new anchor | Drawn into the other of two layers; the receivers crossfade over 0.5 s | A re-anchor would otherwise pop the 0.5 m colour |
-| Redraws | The whole map, when the centre moves a texel (0.5 m walked), a Node arrives or leaves, a new anchor starts, or a Node's arrival passes a quarter | Simpler than writing only the rows that enter; its own pass, `ground cover`, is timed apart and counts in the grass total |
+| Redraws | The whole map, when the centre moves a step (4 m walked), a Node arrives or leaves, a new anchor starts, or a Node's arrival passes a quarter | Simpler than writing only the rows that enter; its own pass, `ground cover`, is timed apart and counts in the grass total |
 | Per texel | Sward map: the kinds' mean colour (as its square root, for 8 bits) and the cover; ground map: the litter that shows (`litter × (1 − density)`), the share of a field's arrival, the height | What the terrain's sward term needs, in two RGBA8 images |
 | Filtering | Five levels, four mips made by blits, sampled with the pixel's own gradients | Grazing views past about 60 m would alias |
 | One layer | The first drawn Node's grass layer feeds the map; another layer's Nodes are left out | Each layer's Node offsets are from its own centre; a game draws one body's grass at a time |

@@ -170,12 +170,12 @@ public sealed class GpuScatterTests : IDisposable
         var last = new ScatterChunk(scatter);
         scatter.PlaceMirror(ground, last);
         var fewest = int.MaxValue;
-        // The walk redraws the Ground Cover map each Frame, which allocates nothing either.
+        // The walk passes a step of the Ground Cover map's centre each Frame, so it redraws, which allocates nothing either.
         Allocations.AssertNone(
             () =>
             {
                 grass.Place(ground, last);
-                walker.Walk(0.6, 0);
+                walker.Walk(GroundCover.Texel * GroundCover.CentreStep, 0);
                 host.Client.RunFrame();
                 fewest = Math.Min(fewest, grass.Drawn);
             },
@@ -319,8 +319,9 @@ public sealed class GpuScatterTests : IDisposable
             return (sward, ground, cover.ProbedFrame);
         }
 
-        var first = Draw(0.6);
-        var second = Draw(1.7);
+        // Each walk passes a step of the map's centre (GroundCover.CentreStep texels), which redraws it.
+        var first = Draw(4.5);
+        var second = Draw(4.5);
         cover.Probing = false;
         Assert.True(Unpack(first.Ground[(GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2)]).Y > 0.9, "The map has no field under the camera.");
 
@@ -332,6 +333,7 @@ public sealed class GpuScatterTests : IDisposable
         var dx = (int)Math.Round(Dot(step, first.Frame.East) / GroundCover.Texel);
         var dy = (int)Math.Round(Dot(step, first.Frame.North) / GroundCover.Texel);
         Assert.True(dx != 0 || dy != 0, "The camera's walk did not move the map.");
+        Assert.True(dx % GroundCover.CentreStep == 0 && dy % GroundCover.CentreStep == 0, $"The map moved by ({dx}, {dy}) texels, not whole steps.");
         var shifted = 0;
         var moved = 0;
         for (var y = 8; y < GroundCover.Side - 8; y += 2)

@@ -18,7 +18,7 @@ namespace CaelithasEngine.Rendering.Views;
 /// </summary>
 /// <remarks>
 /// Owned by the main thread. The map lies on the plane square to the body's radius at an anchor, kept until the camera
-/// strays <see cref="AnchorReach"/> from it, and its centre moves by whole texels on that plane, so a texel's ground
+/// strays <see cref="AnchorReach"/> from it, and its centre moves by whole steps of <see cref="CentreStep"/> texels on that plane, so a texel's ground
 /// never moves while the camera walks. A new anchor draws into the other of two layers, and the receivers crossfade to
 /// it over <see cref="FadeSeconds"/>. ground-cover.slang draws it; <see cref="Twin"/> is its CPU mirror.
 /// </remarks>
@@ -37,6 +37,11 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // The camera may stray this far from the anchor before the map's plane moves with it; tests set it smaller.
     public const double DefaultAnchorReach = 1_000;
+
+    // The map's centre moves in steps of this many texels (4 m): each move redraws the whole map, about 0.43 ms on a
+    // laptop RTX 3070 (115 W), so a step of one texel redrew it every 0.5 m walked (N6c-1's hold). Its 32-texel fade
+    // hides a step's shift of its edge.
+    public const int CentreStep = 8;
 
     // A Node's arrival, which weights its share of the map, in steps: each step redraws the map.
     public const int ArrivalSteps = 4;
@@ -284,10 +289,11 @@ internal sealed unsafe class GroundCover : IDisposable
             _fading = false;
         }
 
-        // The centre on the anchor's plane, in whole texels from it, so a redraw lines up with the last.
+        // The centre on the anchor's plane, in whole steps of whole texels from it, so a redraw lines up with the last.
         var offset = point - _anchor;
-        var x = Math.Round(Dot(offset, _east) / Texel) * Texel;
-        var y = Math.Round(Dot(offset, _north) / Texel) * Texel;
+        const double step = Texel * CentreStep;
+        var x = Math.Round(Dot(offset, _east) / step) * step;
+        var y = Math.Round(Dot(offset, _north) / step) * step;
         _centre = _anchor + (_east * x) + (_north * y);
         _redraw = !Drawn || _version != _drawnVersion || _centre != _drawnCentre;
     }
