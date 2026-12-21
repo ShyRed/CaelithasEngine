@@ -117,15 +117,15 @@ public sealed class GrassLayer
 }
 
 // The grass blades (engine/shaders/grass.slang): each placed Node's Grass Field and ground in a buffer of its own, sent
-// through the Staging Ring; per View and Frame, the tile pass, the blade pass and the two counted indirect draws, into
-// the pre-pass and the shading after the foliage. Each Node is an empty Instance Group, so its transform from each View
-// and the last Frame's come from the Views pass's GroupView tables. Owned by the main thread.
+// through the Staging Ring; per View and Frame, the tile pass, the blade pass, the card pass and the four counted
+// indirect draws, into the pre-pass and the shading after the foliage. Each Node is an empty Instance Group, so its
+// transform from each View and the last Frame's come from the Views pass's GroupView tables. Owned by the main thread.
 internal sealed unsafe class GrassDraw : IDisposable
 {
     // One request per Shading Preset, by its Index, as TerrainDraw's.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
-            "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
+            "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
             "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass", "leafVertex", "leafFragment", "leafPrepassVertex", "leafPrepass")
         {
             Links = [preset.Module],
@@ -177,6 +177,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _dispatch;
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
+    private readonly VkPipeline _cards;
     // Per preset, preset * 2 + prepass.
     // Per Shading Preset: the blades' shading and pre-pass pipelines, then the flowers', then the leaves'.
     private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 6];
@@ -262,6 +263,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             _dispatch = CreateCompute(cache, "grassDispatch\0"u8);
             _blades = CreateCompute(cache, "grassBlades\0"u8);
             _draws = CreateCompute(cache, "grassDraws\0"u8);
+            _cards = CreateCompute(cache, "grassCards\0"u8);
             CreateDrawPipelines(cache);
 
             ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3), .. CardIndices];
@@ -561,6 +563,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         ComputeBarrier(commands);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _draws);
         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cards);
+        table.vkCmdDispatch.Invoke(commands, (FlowerCapacity + LeafCapacity + 63) / 64, 1, 1);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
@@ -982,7 +986,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
         DestroyBuffer(_indices);
         DestroyDrawPipelines();
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_tiles, _dispatch, _blades, _draws])
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_tiles, _dispatch, _blades, _draws, _cards])
         {
             if (!pipeline.IsNull())
             {

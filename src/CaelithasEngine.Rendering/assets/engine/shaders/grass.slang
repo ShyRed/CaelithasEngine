@@ -1,8 +1,9 @@
 // Grass blades (CaelithasEngine.Rendering.Views.GrassDraw): every Frame, per View, from each Node's Grass Field.
 // Compute first: the tile pass keeps the tiles in view and in reach, each a quad of the Node's Surface Chunk, and lists
 // the candidates whose stratified roll can pass at its nearest point, sixteen to a work item; the blade pass places
-// each candidate and appends the kept ones to a near or a far list; two one-thread fix-ups write the indirect
-// dispatch and the two counted indirect draws. Then the draws: a blade is a cubic Bezier of 15 vertices near or 7 far,
+// each candidate and appends the kept ones to a near or a far list, and the seeds of its flower heads and fallen leaves
+// to two lists of cards; two one-thread fix-ups write the indirect dispatch and the four counted indirect draws, and the
+// card pass finishes the kept cards in whole waves. Then the draws: a blade is a cubic Bezier of 15 vertices near or 7 far,
 // placed from its record in the vertex shader, into the depth pre-pass with its motion and then shaded where its depth
 // is EQUAL. BladePlacement is the CPU twin of the placement. docs/design/foliage.md and
 // docs/research/nature-grass-blades.md give the reasons.
@@ -482,43 +483,80 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float distanceShare = shareAt(distance);
     bool flower = valid && distance < cards.z && roll < distanceShare * flowerDensity;
     bool leaf = !flower && valid && distance < cards.w && roll < distanceShare * (flowerDensity + leafDensity);
+    // Only the card's seed is written here: a card is kept in few threads of a wave, and the wave would wait on its
+    // placement, sunlight and gusts. grassCards finishes the kept cards in whole waves.
     if (flower || leaf)
     {
         uint ch = bladeHash(h, 11u);
-        float cu = unitOf(ch);
-        float cv = unitOf(bladeHash(ch, 1u));
-        float3 at = onGround(n, x, y, cu, cv);
         uint cardKind = flower ? min((near0 >> 24u) & 0xFFu, 3u) : 4u + (bladeHash(ch, 2u) & 1u);
         float headroom = flower ? (distanceShare * flowerDensity) - roll : (distanceShare * (flowerDensity + leafDensity)) - roll;
         // A head stands over the sward, its stem 1.1 to 1.5 of the grass's height; a leaf lies on the ground.
         float stem = flower ? height * (1.1 + (0.4 * unitOf(bladeHash(ch, 3u)))) : 0.0;
-        float sizeHere = CardSizes[cardKind] * (0.8 + (0.4 * unitOf(bladeHash(ch, 4u))));
         uint cardSlot;
         InterlockedAdd(counts[flower ? 18 : 24], 1u, cardSlot);
         if (cardSlot < (flower ? flowerCapacity : leafCapacity))
         {
-            float3 up = n.up.xyz;
-            float3 top = toView(relativeOf(g, at + (up * stem)));
-            float sun = sunLight(view->shadow, top, toView(turn(g, up)));
-            Blade card;
-            card.root = at;
-            card.node = item.node | (cardKind << 16u);
-            card.size = packPair(stem, sizeHere, SizeRange);
-            card.fade = packPair(headroom, sun, FadeRange);
-            card.gust = packPair(gustAt(relativeOf(g, at), false), gustAt(relativeOf(before, at), true), GustRange);
-            card.shape = bladeHash(ch, 5u);
-            float3 tint = CardColors[cardKind] * (0.85 + (0.3 * unitOf(bladeHash(ch, 6u))));
-            card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
-                | ((bladeHash(ch, 7u) >> 24u) << 24u);
-            card.rootShade = 1.0;
-            card.pad1 = 0;
-            card.pad2 = 0;
-            blades[(flower ? flowerFirst : leafFirst) + cardSlot] = card;
+            Blade seed;
+            seed.root = float3(asfloat(item.tile), asfloat(ch), headroom);
+            seed.node = item.node | (cardKind << 16u);
+            seed.size = asuint(stem);
+            seed.fade = 0;
+            seed.gust = 0;
+            seed.shape = 0;
+            seed.color = 0;
+            seed.rootShade = 0.0;
+            seed.pad1 = 0;
+            seed.pad2 = 0;
+            blades[(flower ? flowerFirst : leafFirst) + cardSlot] = seed;
         }
         else
         {
             counts[3] = 1;
         }
+    }
+}
+
+// The card pass: one thread per slot of the flower and the leaf lists, which lie next to each other. Each kept card's
+// seed from the blade pass becomes its card, at a point of its own on the tile.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void grassCards(uint3 id : SV_DispatchThreadID)
+{
+    bool leafList = id.x >= flowerCapacity;
+    uint slot = leafList ? id.x - flowerCapacity : id.x;
+    uint count = leafList ? min(counts[24], leafCapacity) : min(counts[18], flowerCapacity);
+    if (slot < count)
+    {
+        uint at0 = (leafList ? leafFirst : flowerFirst) + slot;
+        Blade seed = blades[at0];
+        uint node = seed.node & 0xFFFFu;
+        uint cardKind = seed.node >> 16u;
+        uint tile = asuint(seed.root.x);
+        uint ch = asuint(seed.root.y);
+        float headroom = seed.root.z;
+        float stem = asfloat(seed.size);
+        GrassNode n = nodes[node];
+        GroupView g = groups[n.group & IndexMask];
+        GroupView before = view->previousGroups[n.group & IndexMask];
+        float3 at = onGround(n, tile % Quads, tile / Quads, unitOf(ch), unitOf(bladeHash(ch, 1u)));
+        float sizeHere = CardSizes[cardKind] * (0.8 + (0.4 * unitOf(bladeHash(ch, 4u))));
+        float3 up = n.up.xyz;
+        float3 top = toView(relativeOf(g, at + (up * stem)));
+        float sun = sunLight(view->shadow, top, toView(turn(g, up)));
+        Blade card;
+        card.root = at;
+        card.node = seed.node;
+        card.size = packPair(stem, sizeHere, SizeRange);
+        card.fade = packPair(headroom, sun, FadeRange);
+        card.gust = packPair(gustAt(relativeOf(g, at), false), gustAt(relativeOf(before, at), true), GustRange);
+        card.shape = bladeHash(ch, 5u);
+        float3 tint = CardColors[cardKind] * (0.85 + (0.3 * unitOf(bladeHash(ch, 6u))));
+        card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
+            | ((bladeHash(ch, 7u) >> 24u) << 24u);
+        card.rootShade = 1.0;
+        card.pad1 = 0;
+        card.pad2 = 0;
+        blades[at0] = card;
     }
 }
 
