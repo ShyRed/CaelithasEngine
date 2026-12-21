@@ -102,7 +102,9 @@ public sealed class SunShadowsTests
     [Fact]
     public void The_cascade_pick_is_continuous_across_the_blend_band()
     {
-        var points = Gen.Select(Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-0.3, 3.1], Gen.Double[-1, 1].Array[3], (x, y, exponent, step) => (x, y, Math.Pow(10, exponent), step));
+        // The step is normalised after its z gains 1e-3: not the one vector, [0, 0, -1e-3], that cancels to zero and NaNs.
+        var steps = Gen.Double[-1, 1].Array[3].Where(step => step[0] != 0 || step[1] != 0 || step[2] != -1e-3);
+        var points = Gen.Select(Gen.Double[-1, 1], Gen.Double[-1, 1], Gen.Double[-0.3, 3.1], steps, (x, y, exponent, step) => (x, y, Math.Pow(10, exponent), step));
         Gen.Select(Poses, points).Sample(
             sample =>
             {
