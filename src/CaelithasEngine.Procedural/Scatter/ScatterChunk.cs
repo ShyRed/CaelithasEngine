@@ -216,6 +216,8 @@ internal sealed class ScatterSlots
         SlopeT = new float[Count * layers];
         ClearanceBound = new long[Count * layers * layers];
         ClearanceLimit = new Int128[Count * layers * layers];
+        ContextLimit = new long[Count * layers];
+        ContextReach = new int[Count * layers];
     }
 
     public int Layers { get; }
@@ -242,4 +244,10 @@ internal sealed class ScatterSlots
 
     /// <summary>The same, squared: past 2^63 once a fine layer clears a coarse one by many of its cells.</summary>
     public Int128[] ClearanceLimit { get; }
+
+    /// <summary>Per slot and layer: the Light Context's squared radius in (2^-20 cell)², rounded up; 0 without one.</summary>
+    public long[] ContextLimit { get; }
+
+    /// <summary>Per slot and layer: the Light Context's radius in whole cells, rounded up.</summary>
+    public int[] ContextReach { get; }
 }
