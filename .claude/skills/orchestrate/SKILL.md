@@ -25,6 +25,7 @@ A brief points at the plan section rather than retyping it. It adds only what th
 - **Reference Set:** for a Generator or look slice, the Reference Set step (`docs/research/README.md`) and the reference library. `CLAUDE.local.md` names the library's folder.
 - **GPU class and the slot rule:** the session asks you before any run on the desktop GPU and tells you when it is done.
 - **Approval artefacts** come to you, and you take them to the maintainer.
+- **No turn ends on an unstarted step.** The session either starts the step (long work in the background, so its completion wakes the session) or ends on a question to you. A session that writes "next, I'll do X" and stops sits idle until someone messages it.
 - **The end:** Conventional Commits, push, a pull request with the repo's footer, and a report of its number. You merge.
 - **Privacy wording** (below).
 
@@ -38,6 +39,7 @@ The background states the goal, the decisions so far and how the slice fits, wri
 - **Measure the reviewed head.** No measured run, golden capture or approval sheet before the session's review; a fix forced by measurement gets a delta review and reruns only what it affects. Ask for the smoke run's header before granting a hold.
 - **Measure to the question.** Grant a hold for runs the brief's "Done when" needs, sized by the phase's measuring rule: one run per side for a large difference, two alternating for a normal one, three only for a recorded baseline; walks sized by Frame count; several settings in one launch. Ask a session to trim a plan that repeats start-up for no new information.
 - **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
+- **A "next" is not running.** When a session's report ends on a step it says it will do, check that the step is under way (the session working, or a background job of its running) before you report the slice as moving. If it is idle, message it to start.
 - **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
 - **Blocking decisions land first.** When the maintainer changes what blocks merges, open the minimal pull request yourself within the hour. The full rework follows in its own session.
 - **Vendor quirks get a row.** When a session finds a driver or vendor bug, its PR adds a row to `docs/design/gpu-workarounds.md`, and the brief for any slice touching that code names the row.
