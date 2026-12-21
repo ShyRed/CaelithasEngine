@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Leaves;
+using CaelithasEngine.Procedural.Textures;
 
 namespace CaelithasEngine.Procedural.Grass;
 
@@ -26,6 +27,20 @@ public readonly record struct FlowerHead(int Petals, double Diameter, LeafRecipe
         writer.Write(Petals);
         writer.Write(Diameter);
         Petal.Write(ref writer);
+        WriteRest(ref writer);
+    }
+
+    // Every field but the petal's Seed and size, which an atlas gives: for a texture graph's key.
+    internal void WriteShape(ref RecipeWriter writer)
+    {
+        writer.Write(Petals);
+        writer.Write(Diameter);
+        Petal.WriteShape(ref writer);
+        WriteRest(ref writer);
+    }
+
+    private void WriteRest(ref RecipeWriter writer)
+    {
         writer.Write(Disc);
         writer.Write(DiscColour.X);
         writer.Write(DiscColour.Y);
@@ -87,19 +102,38 @@ public readonly record struct FlowerHeadRecipe : IRecipe
     {
         writer.Write(Seed);
         writer.Write(CellSize);
+        WriteShape(ref writer);
+    }
+
+    // Every field but the Seed and the cell size, which a texture graph's run gives: for its key.
+    internal void WriteShape(ref RecipeWriter writer)
+    {
         var heads = Heads.IsDefault ? [] : Heads;
         writer.Write(heads.Length);
         foreach (var head in heads)
         {
-            head.Write(ref writer);
+            head.WriteShape(ref writer);
         }
 
         var litter = Litter.IsDefault ? [] : Litter;
         writer.Write(litter.Length);
         foreach (var leaf in litter)
         {
-            leaf.Write(ref writer);
+            leaf.WriteShape(ref writer);
         }
+    }
+
+    /// <summary>Cells along each side of the square atlas for this many heads and leaves: the least power of two whose
+    /// square holds them.</summary>
+    public static int SideFor(int cells)
+    {
+        var side = 1;
+        while (side * side < cells)
+        {
+            side *= 2;
+        }
+
+        return side;
     }
 
     // A petal: a smooth blade without teeth, lobes, holes or secondary veins, in one colour on both faces.
@@ -142,6 +176,22 @@ public readonly record struct FlowerHeadRecipe : IRecipe
     };
 }
 
+/// <summary>Flower head atlases as material Recipes, for the grass's flowers and fallen leaves.</summary>
+public static class FlowerHeadMaterials
+{
+    /// <summary>
+    /// The atlas of <paramref name="heads"/> as a <see cref="MaterialRecipe"/> with coverage alpha, <paramref name="size"/>
+    /// texels a side: the heads and leaves the <see cref="FlowerHeadGenerator"/> draws for that Recipe, its cells
+    /// <paramref name="size"/> over <see cref="FlowerHeadRecipe.SideFor"/> texels each.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var material = FlowerHeadMaterials.Atlas(new FlowerHeadRecipe { Seed = Seed.From(5) }, 512);
+    /// </code>
+    /// </example>
+    public static MaterialRecipe Atlas(in FlowerHeadRecipe heads, int size) => new(heads.Seed, MaterialTemplates.FlowerHeads(heads), size);
+}
+
 /// <summary>Where one head or fallen leaf lies in a <see cref="FlowerHeadAtlas"/> and at what scale.</summary>
 /// <param name="Column">Its cell's column.</param>
 /// <param name="Row">Its cell's row.</param>
@@ -151,7 +201,8 @@ public readonly record struct FlowerHeadRecipe : IRecipe
 public readonly record struct FlowerHeadCell(int Column, int Row, double MetresPerTexel, int Petals);
 
 /// <summary>
-/// Flower heads and fallen leaves, one per square cell of <see cref="CellSize"/> texels, heads first, row by row.
+/// Flower heads and fallen leaves, one per square cell of <see cref="CellSize"/> texels, heads first, row by row, in a
+/// square atlas of a power of two of cells a side (<see cref="FlowerHeadRecipe.SideFor"/>); cells past the last are empty.
 /// </summary>
 /// <param name="Columns">Cells along a row.</param>
 /// <param name="Rows">Rows of cells.</param>
@@ -176,8 +227,9 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
     /// <summary>How much wider an overlapping head's petals are drawn than the Leaf Generator outline.</summary>
     public const double OverlapBreadth = 1.5;
 
-    // The head's own revision, beside the Leaf Generator's.
-    private const int OwnLookRevision = 0;
+    // This Generator's Version and own Look Revision, which texture graphs that draw its atlas write into their keys.
+    internal const int CurrentVersion = 1;
+    internal const int OwnLookRevision = 0;
 
     // Petals start this share of the head's radius out from its centre, under the disc.
     private const double PetalStart = 0.08;
@@ -199,7 +251,7 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
     public override string Id => "flower-head";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => CurrentVersion;
 
     /// <inheritdoc/>
     public override int LookRevision => (OwnLookRevision * 1000) + LeafGenerator.CurrentLookRevision;
@@ -212,8 +264,8 @@ public sealed class FlowerHeadGenerator : Generator<FlowerHeadRecipe, FlowerHead
         var heads = recipe.Heads;
         var litter = recipe.Litter.IsDefault ? [] : recipe.Litter;
         var count = heads.Length + litter.Length;
-        var columns = Math.Min(4, count);
-        var rows = (count + columns - 1) / columns;
+        var columns = FlowerHeadRecipe.SideFor(count);
+        var rows = columns;
         var size = recipe.CellSize;
         var width = columns * size;
         var albedo = new float[width * rows * size * 4];

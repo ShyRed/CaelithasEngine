@@ -1,4 +1,5 @@
 using CaelithasEngine.Procedural.Bark;
+using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Leaves;
 using CaelithasEngine.Procedural.Trees;
 
@@ -37,6 +38,17 @@ internal static class MaterialTemplates
         return g.Build(new MaterialChannels(
             g.Leaves(leaves, LeafChannel.Albedo), g.Leaves(leaves, LeafChannel.Normal), height, g.Leaves(leaves, LeafChannel.Roughness),
             g.HeightToAO(height, 0.01, 0.005), g.Constant(0), g.Leaves(leaves, LeafChannel.Coverage)));
+    }
+
+    // A Flower Head Generator atlas as a material: its albedo and coverage, flat, fairly rough and unoccluded; heads
+    // and fallen leaves are a few pixels across where the grass draws them.
+    public static TextureGraph FlowerHeads(in FlowerHeadRecipe heads)
+    {
+        var g = new TextureGraphBuilder();
+        var flat = g.Constant(0.5);
+        return g.Build(new MaterialChannels(
+            g.FlowerHeads(heads, LeafChannel.Albedo), g.HeightToNormal(flat, 0), flat, g.Constant(0.6),
+            g.Constant(1), g.Constant(0), g.FlowerHeads(heads, LeafChannel.Coverage)));
     }
 
     // A Twig Generator's baked Leaf Cluster atlas as a material: its front, coverage, relief, roughness and the occlusion
