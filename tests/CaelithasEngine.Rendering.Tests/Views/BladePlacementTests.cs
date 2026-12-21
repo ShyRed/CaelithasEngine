@@ -23,7 +23,8 @@ public sealed class BladePlacementTests
         (node, x, y, camera, bare, d) =>
         {
             var distances = new BladeDistances(d.Item1, d.Item2, d.Item2 * d.Item3, d.Item2 * d.Item3 * d.Item4);
-            return new Case(node, x, y, new float3(camera[0], 1.6f + MathF.Abs(camera[1]), camera[2]), bare, distances);
+            var cards = new CardDistances(250, 40, distances.Far * 0.66f, distances.Far * 0.33f);
+            return new Case(node, x, y, new float3(camera[0], 1.6f + MathF.Abs(camera[1]), camera[2]), bare, distances, cards);
         });
 
     [Fact]
@@ -33,6 +34,9 @@ public sealed class BladePlacementTests
         var field = new uint2[Side * Side];
         var kept = new PlacedBlade[BladePlacement.MaxCandidates];
         var nearer = new PlacedBlade[BladePlacement.MaxCandidates];
+        var cards = new PlacedCard[BladePlacement.MaxCandidates];
+        var nearerCards = new PlacedCard[BladePlacement.MaxCandidates];
+        var cardsKept = 0;
         Cases.Sample(
             c =>
             {
@@ -76,6 +80,31 @@ public sealed class BladePlacementTests
                     }
                 }
 
+                // Cards come from the candidates the tile pass visits for the blades, so it never drops a tile a card is
+                // kept in; they lie inside it, a flower head of a field kind or a fallen leaf; and a camera halfway nearer
+                // keeps each one, as it keeps the blades.
+                var placed = BladePlacement.PlaceCards(field, ground, c.Distances, c.Cards, c.Node, c.X, c.Y, tileCamera, cards);
+                var placedNearer = BladePlacement.PlaceCards(field, ground, c.Distances, c.Cards, c.Node, c.X, c.Y, closer, nearerCards);
+                cardsKept += placed;
+                for (var k = 0; k < placed; k++)
+                {
+                    var card = cards[k];
+                    Assert.True(card.Candidate < visited, $"Card {card.Candidate} lies past the {visited} visited.");
+                    Assert.InRange(card.U, 0f, 1f);
+                    Assert.InRange(card.V, 0f, 1f);
+                    Assert.InRange(card.Kind, 0, 5);
+                    var found = false;
+                    for (var n = 0; n < placedNearer && !found; n++)
+                    {
+                        found = nearerCards[n].Candidate == card.Candidate;
+                    }
+
+                    if (Distance(card.Root, closer) <= Distance(card.Root, tileCamera))
+                    {
+                        Assert.True(found, $"Card {card.Candidate} vanished as the camera came nearer.");
+                    }
+                }
+
                 // Under full density everywhere and every blade within the full-density radius, the stratified roll
                 // keeps all but at most one of the expected count: candidates × density.
                 Fill(field, c.Node, bare: -1);
@@ -86,6 +115,7 @@ public sealed class BladePlacementTests
             },
             iter: 2_000,
             threads: 1);
+        Assert.True(cardsKept > 100, $"Only {cardsKept} cards kept across the cases.");
     }
 
     private const uint FullByte = 200;
@@ -110,8 +140,8 @@ public sealed class BladePlacementTests
         return ground;
     }
 
-    // Texel words as the GPU reads them: density, height, flowers and flower kind in the first, kind weights in the
-    // second. A share of texels is bare; a negative share makes every texel full.
+    // Texel words as the GPU reads them: density, height, flowers and flower kind in the first, kind weights and litter
+    // in the second. A share of texels is bare; a negative share makes every texel full.
     private static void Fill(uint2[] field, uint seed, float bare)
     {
         for (var t = 0; t < field.Length; t++)
@@ -119,7 +149,10 @@ public sealed class BladePlacementTests
             var h = Mix(seed ^ (uint)t);
             var density = bare < 0 ? FullByte : (h & 0xFFFF) < bare * 65536 ? 0u : 40 + ((h >> 16) % 216);
             var height = 30 + ((h >> 8) % 60);
-            field[t] = new uint2(density | (height << 8), 255u | (0u << 8));
+            var flowers = (h >> 3) % 120;
+            var kind = (h >> 12) % 4;
+            var litter = (h >> 20) % 256;
+            field[t] = new uint2(density | (height << 8) | (flowers << 16) | (kind << 24), 255u | (litter << 24));
         }
     }
 
@@ -150,5 +183,5 @@ public sealed class BladePlacementTests
         return x ^ (x >> 16);
     }
 
-    private readonly record struct Case(uint Node, int X, int Y, float3 Camera, float Bare, BladeDistances Distances);
+    private readonly record struct Case(uint Node, int X, int Y, float3 Camera, float Bare, BladeDistances Distances, CardDistances Cards);
 }

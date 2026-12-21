@@ -16,7 +16,8 @@ public sealed class FlowerHeadTests
     [InlineData(3)]
     public void Generate_AnySeed_ComposesHeadsAndLeaves(int seed)
     {
-        var recipe = new FlowerHeadRecipe { Seed = Seed.From((ulong)seed) };
+        // 64 px cells keep a Seed under a second; the shapes hold at any cell size.
+        var recipe = new FlowerHeadRecipe { Seed = Seed.From((ulong)seed), CellSize = 64 };
         var atlas = new FlowerHeadGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
 
         Assert.Equal(recipe.Heads.Length + recipe.Litter.Length, atlas.Cells.Count);
@@ -50,8 +51,8 @@ public sealed class FlowerHeadTests
             }
             else
             {
-                // Three quarters out, or inside a notch where the petals have one.
-                var runs = Runs(atlas, cell, centre, radius * (0.15 + (0.6 * (1 - head.Notch))));
+                // Near the rim, where strap petals taper apart, or inside a notch where the petals have one.
+                var runs = Runs(atlas, cell, centre, radius * (0.25 + (0.6 * (1 - head.Notch))));
                 Assert.True(runs == head.Petals, $"Head {c} shows {runs} petals below its rim, not {head.Petals}.");
             }
 
@@ -106,10 +107,20 @@ public sealed class FlowerHeadTests
             return 1;
         }
 
+        // Runs of at least three samples: a single texel's speck at a 64 px cell's rim is not a petal.
         var runs = 0;
         for (var s = 0; s < Steps; s++)
         {
-            runs += inside[s] && !inside[(s + Steps - 1) % Steps] ? 1 : 0;
+            if (inside[s] && !inside[(s + Steps - 1) % Steps])
+            {
+                var length = 0;
+                while (length < Steps && inside[(s + length) % Steps])
+                {
+                    length++;
+                }
+
+                runs += length >= 3 ? 1 : 0;
+            }
         }
 
         return runs;

@@ -37,7 +37,8 @@ internal readonly record struct BladeDistances(float Rho0, float Full, float Kne
 /// The grass's cards by Quality: flower heads and fallen leaves grown from the same candidates as the blades, in bands
 /// of the blades' roll below theirs, so their share is the blades' at every distance and never more (grass.slang).
 /// </summary>
-/// <param name="FlowerRho">Flower heads per m² at a full flowers byte: a drift's heart (0.4) holds 0.4 of it.</param>
+/// <param name="FlowerRho">Flower heads per m² at a full flowers byte: a drift's heart (0.4) holds 0.4 of it, 100 on
+/// High, as the Reference Set's drifts show (docs/research/nature-meadow-ground.md).</param>
 /// <param name="LeafRho">Fallen leaves per m² at full litter on bare ground, fewer under grass by its density.</param>
 /// <param name="FlowerFar">Metres past which no head stands: the drifts' colour carries them on (the maintainer:
 /// "Heads to 40 m, then drift colour").</param>
@@ -47,10 +48,10 @@ internal readonly record struct CardDistances(float FlowerRho, float LeafRho, fl
     /// <summary>The cards for a Quality: High keeps heads to 40 m and leaves to 20 m.</summary>
     public static CardDistances Of(ScatterQuality quality) => quality switch
     {
-        ScatterQuality.Low => new CardDistances(60, 20, 20, 10),
-        ScatterQuality.Medium => new CardDistances(100, 30, 30, 15),
-        ScatterQuality.Ultra => new CardDistances(150, 50, 50, 25),
-        _ => new CardDistances(120, 40, 40, 20),
+        ScatterQuality.Low => new CardDistances(150, 20, 20, 10),
+        ScatterQuality.Medium => new CardDistances(200, 30, 30, 15),
+        ScatterQuality.Ultra => new CardDistances(300, 50, 50, 25),
+        _ => new CardDistances(250, 40, 40, 20),
     };
 }
 
@@ -63,6 +64,11 @@ internal readonly record struct CardDistances(float FlowerRho, float LeafRho, fl
 /// <param name="Roll">Its stratified roll, <c>(Candidate + u) / candidates</c>.</param>
 /// <param name="Height">The Grass Field's height under it, metres.</param>
 internal readonly record struct PlacedBlade(int Candidate, float U, float V, float3 Position, float Density, float Roll, float Height);
+
+/// <summary>One card a tile keeps (the CPU twin's output): its candidate, where it lies, its kind (0 to 3 a flower head
+/// of that Grass Field flower kind, 4 and 5 a fallen leaf), its roll, and its candidate's blade root, which its distance
+/// is measured from.</summary>
+internal readonly record struct PlacedCard(int Candidate, float U, float V, float3 Position, int Kind, float Roll, float3 Root);
 
 /// <summary>
 /// The CPU twin of grass.slang's tile and blade passes: which candidates of one tile stand as blades for a camera.
@@ -142,6 +148,64 @@ internal static class BladePlacement
             {
                 into[count++] = new PlacedBlade(i, u, v, root, density, roll, height);
             }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Writes the cards tile <c>(x, y)</c> keeps for a camera into <paramref name="into"/> and returns how many: from the
+    /// blades' own candidates and rolls, in the bands below theirs that the field's flowers and litter give, as
+    /// grass.slang's blade pass decides them.
+    /// </summary>
+    /// <param name="field">The Grass Field, <see cref="FieldSide"/> squared texels as the GPU reads them.</param>
+    /// <param name="ground">The Node's drawn ground points, <c>Quads + 1</c> squared, in its frame.</param>
+    /// <param name="distances">The blades' density by distance.</param>
+    /// <param name="cards">The cards' densities and far distances.</param>
+    /// <param name="node">The Node's hash, which seeds its candidates.</param>
+    /// <param name="x">The tile's quad along the rows.</param>
+    /// <param name="y">The tile's quad along the columns.</param>
+    /// <param name="camera">The camera in the Node's frame.</param>
+    /// <param name="into">At least <see cref="MaxCandidates"/> cards.</param>
+    public static int PlaceCards(
+        ReadOnlySpan<uint2> field, ReadOnlySpan<float3> ground, in BladeDistances distances, in CardDistances cards, uint node, int x, int y, float3 camera,
+        Span<PlacedCard> into)
+    {
+        var candidates = Candidates(ground, distances, x, y);
+        var visited = Visited(ground, distances, x, y, camera, candidates);
+        var tile = Hash(node, (uint)((y * Quads) + x));
+        var count = 0;
+        for (var i = 0; i < visited; i++)
+        {
+            var h = Hash(tile, (uint)i);
+            var roll = (i + Unit(h)) / candidates;
+            h = Hash(h, 1);
+            var u = Unit(h);
+            h = Hash(h, 2);
+            var v = Unit(h);
+            var fx = (x + u) * TileTexels;
+            var fy = (y + v) * TileTexels;
+            Texel(field, fx, fy, out var density, out _);
+            var root = OnGround(ground, x, y, u, v);
+            var distance = Length(root - camera);
+            var nearest = field[((int)MathF.Round(fy, MidpointRounding.AwayFromZero) * FieldSide) + (int)MathF.Round(fx, MidpointRounding.AwayFromZero)];
+            var flowerDensity = cards.FlowerRho / distances.Rho0 * ((nearest.X >> 16) & 0xFF) * (1f / 255);
+            var leafDensity = cards.LeafRho / distances.Rho0 * (nearest.Y >> 24) * (1f / 255) * (1 - density);
+            var share = distances.Share(distance);
+            var flower = distance < cards.FlowerFar && roll < share * flowerDensity;
+            var leaf = !flower && distance < cards.LeafFar && roll < share * (flowerDensity + leafDensity);
+            if (!flower && !leaf)
+            {
+                continue;
+            }
+
+            // The blade's own hashes before the card's: its kind, its look, its colour.
+            h = Hash(Hash(Hash(Hash(h, 8), 3), 4), 5);
+            var ch = Hash(h, 11);
+            var cu = Unit(ch);
+            var cv = Unit(Hash(ch, 1));
+            var kind = flower ? (int)Math.Min((nearest.X >> 24) & 0xFF, 3) : 4 + (int)(Hash(ch, 2) & 1);
+            into[count++] = new PlacedCard(i, cu, cv, OnGround(ground, x, y, cu, cv), kind, roll, root);
         }
 
         return count;
