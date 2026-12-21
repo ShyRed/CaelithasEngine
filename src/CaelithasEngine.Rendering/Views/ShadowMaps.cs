@@ -92,7 +92,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     internal VkImage Image => _image;
 
     // The bindings of set 1: the maps, then ambient.slang's six.
-    public const int ReceiverBindings = 7;
+    public const int ReceiverBindings = 9;
 
     // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.
     public void Use(in ReceiverImages images) => _images = images;
@@ -112,6 +112,8 @@ internal sealed unsafe class ShadowMaps : IDisposable
             infos[4] = new VkDescriptorImageInfo { Sampler = images.CanopySampler, ImageView = images.Canopy, ImageLayout = VkImageLayout.General };
             infos[5] = new VkDescriptorImageInfo { Sampler = images.OcclusionSampler, ImageView = images.Contact, ImageLayout = VkImageLayout.General };
             infos[6] = new VkDescriptorImageInfo { Sampler = images.CanopySampler, ImageView = images.CloudShadow, ImageLayout = VkImageLayout.General };
+            infos[7] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundSward, ImageLayout = VkImageLayout.General };
+            infos[8] = new VkDescriptorImageInfo { Sampler = images.GroundSampler, ImageView = images.GroundMap, ImageLayout = VkImageLayout.General };
             var writes = stackalloc VkWriteDescriptorSet[ReceiverBindings];
             for (var i = 0; i < ReceiverBindings; i++)
             {
@@ -352,7 +354,8 @@ internal sealed unsafe class ShadowMaps : IDisposable
 
 // What the receivers' set names beside the shadow maps (ShadowMaps.Use): the sky radiance image, this Frame's GTAO
 // and its depth, the canopy map, each with its sampler, this Frame's contact shadows, read with GTAO's sampler, and the
-// clouds' shadow map (the canopy map's stand-in without an Atmosphere, never read then), with the canopy's. The
+// clouds' shadow map (the canopy map's stand-in without an Atmosphere, never read then), with the canopy's, and the
+// Ground Cover map's two images with their sampler. The
 // GTAO and contact images are remade on a resize, and their generations tell new views from old ones that the driver
 // gave the same handles; the sky and canopy images live as long as the pass.
 internal readonly struct ReceiverImages(
@@ -366,7 +369,10 @@ internal readonly struct ReceiverImages(
     int occlusionGeneration,
     VkImageView contact,
     int contactGeneration,
-    VkImageView cloudShadow)
+    VkImageView cloudShadow,
+    VkImageView groundSward,
+    VkImageView groundMap,
+    VkSampler groundSampler)
 {
     public VkImageView Sky { get; } = sky;
     public VkSampler SkySampler { get; } = skySampler;
@@ -384,12 +390,19 @@ internal readonly struct ReceiverImages(
 
     public VkImageView CloudShadow { get; } = cloudShadow;
 
+    public VkImageView GroundSward { get; } = groundSward;
+
+    public VkImageView GroundMap { get; } = groundMap;
+
+    public VkSampler GroundSampler { get; } = groundSampler;
+
     // Whether both name the same handles, compared as bits: the handles' own Equals boxes.
     public bool Same(in ReceiverImages other) =>
         OcclusionGeneration == other.OcclusionGeneration && ContactGeneration == other.ContactGeneration && Bits(Contact) == Bits(other.Contact) && Bits(Sky) == Bits(other.Sky) && Bits(SkySampler) == Bits(other.SkySampler)
         && Bits(Occlusion) == Bits(other.Occlusion) && Bits(OcclusionDepth) == Bits(other.OcclusionDepth)
         && Bits(OcclusionSampler) == Bits(other.OcclusionSampler)
-        && Bits(Canopy) == Bits(other.Canopy) && Bits(CanopySampler) == Bits(other.CanopySampler) && Bits(CloudShadow) == Bits(other.CloudShadow);
+        && Bits(Canopy) == Bits(other.Canopy) && Bits(CanopySampler) == Bits(other.CanopySampler) && Bits(CloudShadow) == Bits(other.CloudShadow)
+        && Bits(GroundSward) == Bits(other.GroundSward) && Bits(GroundMap) == Bits(other.GroundMap) && Bits(GroundSampler) == Bits(other.GroundSampler);
 
     public static ulong Bits(VkImageView view) => System.Runtime.CompilerServices.Unsafe.BitCast<VkImageView, ulong>(view);
 

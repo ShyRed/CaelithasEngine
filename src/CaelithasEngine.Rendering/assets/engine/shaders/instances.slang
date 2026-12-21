@@ -94,6 +94,13 @@ struct ViewConstants
     float* cloudSunThrough; // the clouds' transmittance along this View's ray to the sun (the clouds pass's sunMain, which
                          // the glare reads too); 0 without clouds
     uint2 cloudPad;
+    float4 groundCover0; // rows from view axes, camera-relative, into the Ground Cover map (ambient.slang's
+    float4 groundCover1; // groundCoverAt): x and y in texels across it
+    float4 groundCover2; // the same into the last anchor's map while the new one fades in; 0 otherwise
+    float4 groundCover3;
+    float4 groundCoverInfo; // x: 1 while the map holds fields; y: its side in texels; z: the texels it fades out over at
+                         // its edge; w: the layer of its images to read
+    float4 groundCoverFade; // x: how far the new anchor's map has faded in, 0 to 1, 1 with no fade; y: the last one's layer
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

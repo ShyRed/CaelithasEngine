@@ -14,6 +14,7 @@ How a terrain's ground is textured and lit. Split out of [terrain-rendering.md](
 | Coordinates | Per View and terrain, the eye in repeats less whole multiples of 7, in double; per vertex, its eye-relative point in repeats | Shared vertices are bit-identical already, so their coordinates are too; no planet-scale float |
 | Normals | Whiteout per plane (Golus), coordinates sign-corrected so no plane is mirrored | Cheap, and correct on both sides of each axis |
 | Parallax | Dominant plane, first layer only, fading out as that plane's weight falls from 0.9 to 0.6 and as the two layers' weights close within 0.2 | Three loops per pixel cost too much; the fades keep the shift from jumping where the dominant plane or layer changes |
+| Sward | `TerrainMaterial.Sward`: where Flat and Slope lie, the ground takes the sward's colour from the Ground Cover map, or this colour past it ([ground-cover.md](ground-cover.md)) | The ground under and past grass blades reads as grass, and the hand-over does not show |
 | Shading | The View's Shading Preset, as meshes; the stand-in colours too; no Anime rim (`SurfaceData.rim` 0) and no Anime lines (the ground stencil bit, [shading-presets.md](shading-presets.md#outlines)) | Anime and Photoreal both reach the ground; ground is grazing almost everywhere, so a rim would wash it out, and every gentle brow became a line across the screen |
 
 ## Layers and their rules

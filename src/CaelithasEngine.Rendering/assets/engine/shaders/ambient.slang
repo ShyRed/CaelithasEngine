@@ -25,6 +25,12 @@
 // y the mean extinction below it, z the most optical depth.
 [[vk::binding(6, 1)]] Texture2D<float4> cloudShadowMap;
 
+// The Ground Cover map (GroundCover): the grass's fields from above around the first View's camera, two layers, one
+// per anchor, with mips. The sward map holds the square root of the sward's colour and its cover; the ground map the
+// litter that shows through it, the share of a field's full arrival, and the grass's height in 2 m. Linear, clamped.
+[[vk::binding(7, 1)]] Sampler2DArray<float4> groundSwardMap;
+[[vk::binding(8, 1)]] Sampler2DArray<float4> groundCoverMap;
+
 // A GTAO texel's depth, taken at one pixel of its 2 x 2, may differ from this point's by this share of its distance and
 // still be the same surface; past it the texel is another surface, across an edge, and gives no occlusion.
 static const float OcclusionTolerance = 0.06;
@@ -230,6 +236,55 @@ float canopyAt(ViewConstants* view, float3 p)
     float4 crowns = canopyMap.SampleLevel(m.xy / side, 0);
     float under = saturate((crowns.y - m.z) / max(crowns.y - crowns.z, 1.0)) * saturate(edge / info.z);
     return pow(max(crowns.x, 1e-3), under);
+}
+
+// What the Ground Cover map holds under a camera-relative point (groundCoverAt).
+struct GroundCoverSample
+{
+    float3 sward;        // the sward's colour by its kinds, linear
+    float cover;         // the grass's density, 0 to 1
+    float litter;        // the litter that shows through it, 0 to 1
+    float height;        // the grass's height, metres
+    float known;         // how far a field reaches the point, 0 to 1: 0 off the map, past its edge and where no Node's
+                         // field has arrived, where the terrain's own sward stands in
+};
+
+// The Ground Cover map under a camera-relative point p, with p's screen gradients for the mip, crossfading from the
+// last anchor's map while a new one fades in. Selects only, no early return (#250).
+GroundCoverSample groundCoverAt(ViewConstants* view, float3 p, float3 dpdx, float3 dpdy)
+{
+    float4 info = view->groundCoverInfo;
+    float side = max(info.y, 1.0);
+    float2 m = float2(dot(view->groundCover0.xyz, p) + view->groundCover0.w, dot(view->groundCover1.xyz, p) + view->groundCover1.w);
+    float2 gx = float2(dot(view->groundCover0.xyz, dpdx), dot(view->groundCover1.xyz, dpdx)) / side;
+    float2 gy = float2(dot(view->groundCover0.xyz, dpdy), dot(view->groundCover1.xyz, dpdy)) / side;
+    float edge = min(min(m.x, side - m.x), min(m.y, side - m.y));
+    float4 sward = groundSwardMap.SampleGrad(float3(m / side, info.w), gx, gy);
+    float4 ground = groundCoverMap.SampleGrad(float3(m / side, info.w), gx, gy);
+    float weight = saturate(edge / max(info.z, 1.0)) * info.x;
+
+    float4 fade = view->groundCoverFade;
+    if (fade.x < 1.0)
+    {
+        float2 b = float2(dot(view->groundCover2.xyz, p) + view->groundCover2.w, dot(view->groundCover3.xyz, p) + view->groundCover3.w);
+        float2 bx = float2(dot(view->groundCover2.xyz, dpdx), dot(view->groundCover3.xyz, dpdx)) / side;
+        float2 by = float2(dot(view->groundCover2.xyz, dpdy), dot(view->groundCover3.xyz, dpdy)) / side;
+        float beforeEdge = min(min(b.x, side - b.x), min(b.y, side - b.y));
+        float4 swardBefore = groundSwardMap.SampleGrad(float3(b / side, fade.y), bx, by);
+        float4 groundBefore = groundCoverMap.SampleGrad(float3(b / side, fade.y), bx, by);
+        float weightBefore = saturate(beforeEdge / max(info.z, 1.0)) * info.x;
+        sward = lerp(swardBefore, sward, fade.x);
+        ground = lerp(groundBefore, ground, fade.x);
+        weight = lerp(weightBefore, weight, fade.x);
+    }
+
+    GroundCoverSample result;
+    result.sward = sward.rgb * sward.rgb;
+    result.cover = sward.a;
+    result.litter = ground.x;
+    result.height = ground.z * 2.0;
+    result.known = ground.y * weight;
+    return result;
 }
 
 // The ambient at a lit point: its position p, camera-relative in view axes, and its interpolated vertex normal, both

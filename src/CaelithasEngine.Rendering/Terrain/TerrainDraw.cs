@@ -265,6 +265,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
             var layers = default(uint4);
             var textured = draw && Layers(terrain, frame, out layers);
+            var sward = textured && terrain.Material?.Sward is { } colour ? new float4(colour, 1) : default;
 
             _casterSources[t] = default;
             for (var v = 0; v < views.Count; v++)
@@ -275,7 +276,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 _motion[index] = default;
                 if (draw)
                 {
-                    batch = Prepare(terrain, views[v], target, textured, layers, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
+                    batch = Prepare(terrain, views[v], target, textured, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
                 }
             }
 
@@ -624,7 +625,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
     // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]
-    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, int batch, uint firstBit, bool follows, in CameraView last)
+    private Batch Prepare(TerrainInstance terrain, View view, int2 target, bool textured, uint4 layers, float4 sward, int batch, uint firstBit, bool follows, in CameraView last)
     {
         var (_, size) = view.Area.Pixels(target);
         var aspect = size.X / (double)size.Y;
@@ -666,7 +667,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 Bit = firstBit + (uint)node.Slot,
                 Run = (uint)first,
             };
-            _records[_recordCount++] = RecordOf(node, detail, surface, layers, batch % _terrains);
+            _records[_recordCount++] = RecordOf(node, detail, surface, layers, sward, batch % _terrains);
         }
 
         // The first View's batches come first: its whole selection casts the sun's shadows, culled per cascade later.
@@ -683,7 +684,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             {
                 var id = node.Node;
                 _casterBounds[_casterCount] = node.Bounds;
-                var record = RecordOf(node, detail, surface, layers, batch % _terrains);
+                var record = RecordOf(node, detail, surface, layers, sward, batch % _terrains);
                 _casterRecords[_casterCount] = record;
                 _casterPinned[_casterCount] = record with { Morph = record.Morph with { X = float.MaxValue * 0.5f, Y = float.MaxValue } };
                 var nodeKey = ((((long)id.Face << 58) ^ ((long)id.Level << 52) ^ ((long)id.X << 26) ^ id.Y) * 1_000_003) ^ ((long)node.CoarserEdges << 8) ^ (long)node.FinerEdges;
@@ -761,8 +762,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // A Node's record: its morph range at this View's detail, its slot and edges, its terrain's index among the Views'
-    // (its TerrainMotion), and its terrain's layers' material rows.
-    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, int terrain)
+    // (its TerrainMotion), its terrain's layers' material rows, and its sward's colour (w 1, or all 0 for none).
+    private static NodeRecord RecordOf(in TerrainNode node, in DetailView detail, ISurface surface, uint4 layers, float4 sward, int terrain)
     {
         var level = node.Node.Level;
         var range = TerrainMorph.Range(detail, surface, level);
@@ -772,6 +773,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             Morph = new float4(range.X, range.Y, (float)DetailView.Spacing(surface.Radius, level), terrain),
             Info = new uint4((uint)node.Slot, (uint)node.CoarserEdges, (uint)node.FinerEdges, (uint)level),
             Layers = layers,
+            Sward = sward,
         };
     }
 
@@ -1057,6 +1059,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public float4 Morph;
         public uint4 Info;
         public uint4 Layers;
+        public float4 Sward;
     }
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Streaming;
@@ -106,6 +107,17 @@ public sealed record TerrainMaterial
     /// <summary>About how many metres one repeat of the textures covers: 4 by default.</summary>
     public double TileSize { get; init; } = 4;
 
+    /// <summary>
+    /// The colour of a meadow's grass seen from far, linear, each part from 0 to 1, which the ground takes where
+    /// <see cref="Flat"/> and <see cref="Slope"/> lie, so it reads as grass under the blades and past them; null leaves
+    /// the ground its layers' colours.
+    /// </summary>
+    /// <remarks>
+    /// Within about 128 m of the first View's camera, the drawn grass's Grass Fields set the sward's kinds, cover and
+    /// litter instead (<see cref="Renderer.AddGrass"/>); past that, and where no field has arrived, this colour stands in.
+    /// </remarks>
+    public float3? Sward { get; init; }
+
     // Throws if the tile size or a layer is invalid.
     internal void Validate()
     {
@@ -118,6 +130,10 @@ public sealed record TerrainMaterial
         Flat.Validate(nameof(Flat));
         Slope?.Validate(nameof(Slope));
         Steep.Validate(nameof(Steep));
+        if (Sward is { } sward && !(sward.X >= 0 && sward.X <= 1 && sward.Y >= 0 && sward.Y <= 1 && sward.Z >= 0 && sward.Z <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(Sward), sward, "The sward's colour is linear, each part from 0 to 1.");
+        }
     }
 
     // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep. made: the terrain's Materials for layers

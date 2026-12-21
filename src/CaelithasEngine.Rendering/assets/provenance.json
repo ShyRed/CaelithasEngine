@@ -359,6 +359,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/ground-cover.slang",
+      "kind": "shader",
+      "title": "The Ground Cover map: Grass Fields splatted from above, then resolved into the sward's colour, cover and litter",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/taa.slang",
       "kind": "shader",
       "title": "TAA's resolve: variance-clipped history in YCoCg, reprojected by motion",

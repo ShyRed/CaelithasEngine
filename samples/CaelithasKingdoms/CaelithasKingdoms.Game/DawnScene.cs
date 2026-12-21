@@ -196,6 +196,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             Shore = Layer("terrain/brown-mud/brown_mud"),
             Flat = Layer("terrain/aerial-grass-rock/aerial_grass_rock"),
             Steep = Layer("terrain/rock-face/rock_face"),
+
+            // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
+            // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
+            Sward = new float3(0.105f, 0.185f, 0.033f),
         };
 
         // Facing where the moon will rise.

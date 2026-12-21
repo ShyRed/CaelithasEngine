@@ -131,7 +131,11 @@ internal sealed unsafe class GrassDraw : IDisposable
     public const int FarCapacity = 160_000;
     public const int ItemCapacity = 1 << 17;
 
-    private const int FieldBytes = GrassField.Side * GrassField.Side * 8;
+    public const int FieldBytes = GrassField.Side * GrassField.Side * 8;
+
+    // A Node's grass grows in over this long once its field arrives.
+    public const double GrowSeconds = 0.25;
+
     private const int GroundSamples = SurfaceChunk.Samples * SurfaceChunk.Samples;
     private const int GroundBytes = GroundSamples * 16;
     private const int SliceBytes = FieldBytes + GroundBytes;
@@ -284,6 +288,13 @@ internal sealed unsafe class GrassDraw : IDisposable
     // Whether any Node draws: the Views pass then runs its foliage phase for the blades.
     public bool HasNodes => Enabled && _drawn.Count > 0;
 
+    // The Nodes drawing this Frame, which the Ground Cover map splats too.
+    public List<Slice> Drawn => _drawn;
+
+    // How far a drawn Node has grown in, 0 to 1, over GrowSeconds from its arrival: its blades' height and its share of
+    // the Ground Cover map.
+    public static float ArrivalOf(TimeProvider time, Slice slice, long now) => (float)Math.Clamp(time.GetElapsedTime(slice.ArrivedAt, now).TotalSeconds / GrowSeconds, 0, 1);
+
     public GrassLayer AddLayer(UniversePosition centre)
     {
         var layer = new GrassLayer(this, centre);
@@ -327,6 +338,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var node = placed.Node;
         slice.Hash = BladePlacement.Hash(BladePlacement.Hash((uint)((node.Face << 8) | node.Level), (uint)node.X), (uint)node.Y);
         slice.Origin = layer.Centre with { Offset = layer.Centre.Offset + origin };
+        slice.Offset = origin;
         slice.Up = new float3((float)placed.Up.X, (float)placed.Up.Y, (float)placed.Up.Z);
         slice.East = new float3((float)placed.East.X, (float)placed.East.Y, (float)placed.East.Z);
         slice.Uploaded = 0;
@@ -429,7 +441,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         foreach (var slice in _drawn)
         {
             var row = groups.IndexOf(slice.Group!);
-            var arrival = (float)Math.Clamp(_content.Time.GetElapsedTime(slice.ArrivedAt, now).TotalSeconds / 0.25, 0, 1);
+            var arrival = ArrivalOf(_content.Time, slice, now);
             _nodeRecords[_nodeCount++] = new NodeRecord
             {
                 Field = slice.Buffer.Address,
@@ -928,6 +940,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public NodeId Node;
         public uint Hash;
         public UniversePosition Origin;
+        public double3 Offset;
         public float3 Up;
         public float3 East;
         public int Uploaded;
