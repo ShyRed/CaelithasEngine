@@ -131,6 +131,12 @@ internal sealed unsafe class GrassDraw : IDisposable
     public const int FarCapacity = 160_000;
     public const int ItemCapacity = 1 << 17;
 
+    // Cards per View: flower heads to 40 m and fallen leaves to 20 m on High (CardDistances), after the blades' lists.
+    public const int CardCapacity = 40_000;
+
+    // Each View's run of blade records: the near list, the far list, then the cards.
+    private const int BladesPerView = NearCapacity + FarCapacity + CardCapacity;
+
     public const int FieldBytes = GrassField.Side * GrassField.Side * 8;
 
     // A Node's grass grows in over this long once its field arrives.
@@ -156,7 +162,8 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
     // Per preset, preset * 2 + prepass.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 2];
+    // Per Shading Preset: the blades' shading and pre-pass pipelines, then the cards'.
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkSampleCountFlags _samples = VkSampleCountFlags._1Bit;
@@ -236,7 +243,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             _draws = CreateCompute(cache, "grassDraws\0"u8);
             CreateDrawPipelines(cache);
 
-            ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3)];
+            ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3), .. CardIndices];
             _indices = CreateBuffer(indices.Length * sizeof(ushort), host: true, VkBufferUsageFlags.IndexBufferBit);
             MemoryMarshal.AsBytes(indices.AsSpan()).CopyTo(new Span<byte>(_indices.Mapped, indices.Length * sizeof(ushort)));
             GpuDevice.Check(gpu.Allocator.FlushAllocation(_indices.Memory, default, (Brutal.ByteSize)(indices.Length * sizeof(ushort))), "vmaFlushAllocation");
@@ -271,8 +278,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         return [.. indices];
     }
 
+    // A card's indices, after the blades' 54 (grass.slang's CardFirstIndex): its stem's quad, vertices 0 to 3, then its
+    // head's or leaf's, 4 to 7, two triangles each.
+    public static readonly ushort[] CardIndices = [0, 1, 3, 0, 3, 2, 4, 5, 7, 4, 7, 6];
+
     // The density by distance for the Views' Quality (RenderingSettings.Scatter).
     public BladeDistances Distances { get; set; } = BladeDistances.Of(ScatterQuality.High);
+
+    // The cards' densities and far distances for the same Quality.
+    public CardDistances Cards { get; set; } = CardDistances.Of(ScatterQuality.High);
 
     // Whether blades draw (RenderingSettings.Grass).
     public bool Enabled { get; set; } = true;
@@ -284,6 +298,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     public int Far { get; private set; }
 
     public bool Overflowed { get; private set; }
+
+    // Cards this Frame, flowers and fallen leaves together, as Near and Far count blades.
+    public int CardCount { get; private set; }
 
     // Whether any Node draws: the Views pass then runs its foliage phase for the blades.
     public bool HasNodes => Enabled && _drawn.Count > 0;
@@ -525,6 +542,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, default, VkIndexType.UInt16);
         var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
         table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
+
+        // The cards, their own pipeline and one counted draw.
+        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(ShadingPreset.All.Length * 2) + (preset.Index * 2) + (prepass ? 1 : 0)]);
+        var cards = (ulong)(((view * CountWords) + 19) * sizeof(uint));
+        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)cards, 1, 5 * sizeof(uint));
     }
 
     // After the Frame that last used a slot finished: what its counts say, for the walk's tests and the overlay.
@@ -534,7 +556,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         var frame = _frames[slot];
         if (frame.Readback.Handle.IsNull() || !_copied[slot])
         {
-            (Near, Far, Overflowed) = (0, 0, false);
+            (Near, Far, Overflowed, CardCount) = (0, 0, false, 0);
             return;
         }
 
@@ -543,6 +565,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         Near = (int)Math.Min(counts[1], NearCapacity);
         Far = (int)Math.Min(counts[2], FarCapacity);
         Overflowed = counts[3] != 0;
+        CardCount = (int)Math.Min(counts[18], CardCapacity);
         if (Probing && !frame.Probe.Handle.IsNull())
         {
             ReadProbe(frame, counts);
@@ -654,9 +677,11 @@ internal sealed unsafe class GrassDraw : IDisposable
         _cameraPlaces[view] = place;
         var settings = (ViewRecord*)frame.Settings.Mapped + view;
         var d = Distances;
+        var c = Cards;
         *settings = new ViewRecord
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
+            Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
             Planes = inputs.Planes,
             Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
@@ -680,7 +705,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         Groups = inputs.Groups,
         Nodes = frame.Nodes.Address,
         Items = frame.Items.Address + (ulong)((long)view * ItemCapacity * 16),
-        Blades = frame.Blades.Address + (ulong)((long)view * (NearCapacity + FarCapacity) * BladeBytes),
+        Blades = frame.Blades.Address + (ulong)((long)view * BladesPerView * BladeBytes),
         Counts = frame.Counts.Address + (ulong)(view * CountWords * sizeof(uint)),
         Settings = frame.Settings.Address + (ulong)(view * sizeof(ViewRecord)),
         NodeCount = (uint)Math.Min(_nodeCount, Slots),
@@ -690,6 +715,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         Area = inputs.Area,
         Levels = inputs.Levels,
         ItemCapacity = ItemCapacity,
+        CardCapacity = CardCapacity,
+        CardFirst = NearCapacity + FarCapacity,
     };
 
     private Frame Grow(int slot, int views)
@@ -702,7 +729,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             Nodes = CreateBuffer(Slots * sizeof(NodeRecord), host: true, default),
             Settings = CreateBuffer(views * sizeof(ViewRecord), host: true, default),
             Items = CreateBuffer((long)views * ItemCapacity * 16, host: false, default),
-            Blades = CreateBuffer((long)views * (NearCapacity + FarCapacity) * BladeBytes, host: false, default),
+            Blades = CreateBuffer((long)views * BladesPerView * BladeBytes, host: false, default),
             Counts = CreateBuffer(views * CountWords * sizeof(uint), host: false, VkBufferUsageFlags.IndirectBufferBit),
             Readback = CreateBuffer(CountWords * sizeof(uint), host: true, default, random: true),
         };
@@ -735,6 +762,9 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             _pipelines[preset * 2] = CreateDraw(cache, _modules[preset], preset, "bladeVertex\0"u8, "bladeFragment\0"u8, prepass: false);
             _pipelines[(preset * 2) + 1] = CreateDraw(cache, _modules[preset], preset, "bladePrepassVertex\0"u8, "bladePrepass\0"u8, prepass: true);
+            var cards = (ShadingPreset.All.Length * 2) + (preset * 2);
+            _pipelines[cards] = CreateDraw(cache, _modules[preset], preset, "cardVertex\0"u8, "cardFragment\0"u8, prepass: false);
+            _pipelines[cards + 1] = CreateDraw(cache, _modules[preset], preset, "cardPrepassVertex\0"u8, "cardPrepass\0"u8, prepass: true);
         }
     }
 
@@ -998,6 +1028,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 WindAxes;
         public float4 WindAxisY;
         public float4 WindCamera;
+        public float4 Cards;
     }
 
     // grass.slang's push constants.
@@ -1018,6 +1049,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int2 Area;
         public uint Levels;
         public uint ItemCapacity;
+        public uint CardCapacity;
+        public uint CardFirst;
     }
 }
 

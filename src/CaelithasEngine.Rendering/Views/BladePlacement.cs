@@ -33,6 +33,27 @@ internal readonly record struct BladeDistances(float Rho0, float Full, float Kne
         : 0;
 }
 
+/// <summary>
+/// The grass's cards by Quality: flower heads and fallen leaves grown from the same candidates as the blades, in bands
+/// of the blades' roll below theirs, so their share is the blades' at every distance and never more (grass.slang).
+/// </summary>
+/// <param name="FlowerRho">Flower heads per m² at a full flowers byte: a drift's heart (0.4) holds 0.4 of it.</param>
+/// <param name="LeafRho">Fallen leaves per m² at full litter on bare ground, fewer under grass by its density.</param>
+/// <param name="FlowerFar">Metres past which no head stands: the drifts' colour carries them on (the maintainer:
+/// "Heads to 40 m, then drift colour").</param>
+/// <param name="LeafFar">Metres past which no fallen leaf lies; the ground's litter carries them on.</param>
+internal readonly record struct CardDistances(float FlowerRho, float LeafRho, float FlowerFar, float LeafFar)
+{
+    /// <summary>The cards for a Quality: High keeps heads to 40 m and leaves to 20 m.</summary>
+    public static CardDistances Of(ScatterQuality quality) => quality switch
+    {
+        ScatterQuality.Low => new CardDistances(60, 20, 20, 10),
+        ScatterQuality.Medium => new CardDistances(100, 30, 30, 15),
+        ScatterQuality.Ultra => new CardDistances(150, 50, 50, 25),
+        _ => new CardDistances(120, 40, 40, 20),
+    };
+}
+
 /// <summary>One blade a tile keeps (the CPU twin's output): its candidate, where it stands and why it was kept.</summary>
 /// <param name="Candidate">Its candidate index in the tile, which sets its roll.</param>
 /// <param name="U">Across the tile's quad along the field's rows, from 0 to 1.</param>
