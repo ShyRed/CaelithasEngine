@@ -35,8 +35,11 @@ internal sealed unsafe class GroundCover : IDisposable
     // Mips down to 32 texels a side, for grazing views far off.
     public const int Levels = 5;
 
-    // The camera may stray this far from the anchor before the map's plane moves with it.
-    public const double AnchorReach = 1_000;
+    // The camera may stray this far from the anchor before the map's plane moves with it; tests set it smaller.
+    public const double DefaultAnchorReach = 1_000;
+
+    // A Node's arrival, which weights its share of the map, in steps: each step redraws the map.
+    public const int ArrivalSteps = 4;
 
     // A new anchor's map fades in over this long.
     public const double FadeSeconds = 0.5;
@@ -69,7 +72,6 @@ internal sealed unsafe class GroundCover : IDisposable
     private int _count;
     private long _version;
     private long _drawnVersion = -1;
-    private bool _growing;
     private double3 _anchor;
     private bool _anchored;
     private double3 _centre;
@@ -193,6 +195,10 @@ internal sealed unsafe class GroundCover : IDisposable
     // Whether Prepare asked the cull pass to draw it this Frame.
     public bool Pending => _redraw;
 
+    // How far the camera may stray from the anchor before the map's plane moves with it (DefaultAnchorReach); a test sets
+    // it smaller to cross an anchor in a few metres.
+    public double AnchorReach { get; set; } = DefaultAnchorReach;
+
     // What the Views' rows are taken from this Frame: the layer to read and its plane, and while a new anchor fades in,
     // the last anchor's, with how far the new one has come, 0 to 1.
     public MapFrame Current => new(_centre, _east, _north, _up, _layer);
@@ -203,9 +209,9 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // Once a Frame on the main thread, before recording: the fields to splat, from the drawn Nodes, and the map's centre
     // for the first View's camera at point, from the body's centre. A new centre, a Node arriving or leaving, or one
-    // still growing in asks the cull pass to redraw.
+    // growing in by a step asks the cull pass to redraw.
     [HotPath]
-    public void Prepare(double3 point, List<GrassDraw.Slice> slices, TimeProvider time)
+    public void Prepare(double3 point, List<GrassDraw.Slice> slices, GrassLayer layer, TimeProvider time)
     {
         _time = time;
         var now = time.GetTimestamp();
@@ -214,14 +220,19 @@ internal sealed unsafe class GroundCover : IDisposable
             Grow(slices.Count);
         }
 
-        var growing = false;
         var count = 0;
-        var changed = slices.Count != _count;
+        var changed = false;
         foreach (var slice in slices)
         {
-            var arrival = GrassDraw.ArrivalOf(_time, slice, now);
-            growing |= arrival < 1;
-            changed |= _records[count].Field != slice.Buffer.Address;
+            // One body's grass: a slice's offset is from its own layer's centre.
+            if (slice.Layer != layer)
+            {
+                continue;
+            }
+
+            // A Node grows in by quarters (ArrivalSteps), so it redraws the map four times as it arrives, not every Frame.
+            var arrival = MathF.Ceiling(GrassDraw.ArrivalOf(_time, slice, now) * ArrivalSteps) / ArrivalSteps;
+            changed |= _records[count].Field != slice.Buffer.Address || _records[count].Offset.W != arrival;
             _records[count++] = new CoverNode
             {
                 Field = slice.Buffer.Address,
@@ -231,18 +242,20 @@ internal sealed unsafe class GroundCover : IDisposable
             };
         }
 
+        changed |= count != _count;
         _count = count;
-        if (changed || growing || _growing)
+        if (changed)
         {
             _version++;
         }
 
-        _growing = growing;
         var radius = Math.Sqrt(Dot(point, point));
         if (radius <= 0 || count == 0)
         {
+            // Nothing to draw: a later anchor starts afresh instead of fading from fields that are gone.
             _redraw = false;
             Drawn = false;
+            _drawnOnce = false;
             return;
         }
 
@@ -262,6 +275,7 @@ internal sealed unsafe class GroundCover : IDisposable
             _north = Cross(_up, _east);
             _anchor = point;
             _anchored = true;
+            _version++;
         }
 
         if (_fading && Fade >= 1)

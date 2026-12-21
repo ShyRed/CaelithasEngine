@@ -453,7 +453,9 @@ public sealed class SurfaceGrass
             }
 
             // #158: the rim is ragged. Around the instance the fade ends between 0.3 and 1 of the way across its band, by
-            // two low harmonics of the angle on a phase from the instance's own bits, which every Node sees alike; the
+            // two low harmonics of the angle on a phase from the instance's own bits, which every Node sees alike. The pad
+            // bounds the band, not the warped ramp: where the fade is the pad alone, as the sample's trees' is, a ramp
+            // kept to the pad would be a disc again; neighbouring Nodes still agree on it (the shared-edge test). The
             // ground inside the footprint stays bare and past the band stays whole.
             var (rx, ry, rz) = Reference(ux, uy, uz, pole, first);
             var sx = (uy * rz) - (uz * ry);

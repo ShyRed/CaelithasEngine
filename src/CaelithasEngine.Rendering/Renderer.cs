@@ -164,6 +164,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private ViewPass? _views;
     private GraphPass? _viewsPass;
     private GraphPass? _cullPass;
+    private GraphPass? _groundCoverPass;
     private GraphPass? _shadowsPass;
     private readonly ReadOnlyCollection<View> _viewList;
     private RenderPlan _plan = null!;
@@ -1790,7 +1791,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1798,7 +1799,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cloudsPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cloudsPass = _groundCoverPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -1817,6 +1818,9 @@ public sealed unsafe partial class Renderer : IDisposable
             // The clouds' images live outside the graph (AtmospherePass.Clouds.cs): their pass carries its own barriers.
             _cloudsPass = Graph.AddPass("clouds", RenderPhase.Scene, AtmospherePass.RecordClouds, sky).KeepAlive();
         }
+
+        // The Ground Cover map's images live outside the graph and carry their own barriers, as the cull's buffers do.
+        _groundCoverPass = Graph.AddPass("ground cover", RenderPhase.Scene, ViewPass.RecordGroundCover, _views).KeepAlive();
 
         // The cull tracks no image: its buffers carry their own barriers.
         _cullPass = Graph.AddPass("cull", RenderPhase.Scene, ViewPass.RecordCull, _views).KeepAlive();

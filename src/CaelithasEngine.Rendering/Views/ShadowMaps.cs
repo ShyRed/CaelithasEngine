@@ -91,7 +91,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // For tests that read a map back: the image, in SHADER_READ_ONLY between Frames.
     internal VkImage Image => _image;
 
-    // The bindings of set 1: the maps, then ambient.slang's six.
+    // The bindings of set 1: the maps, then ambient.slang's eight.
     public const int ReceiverBindings = 9;
 
     // What the receivers' set names beside the maps this Frame, all in GENERAL. Set before the slot records.
@@ -138,7 +138,7 @@ internal sealed unsafe class ShadowMaps : IDisposable
     // A layer's view, to draw a cascade into.
     public VkImageView Layer(int layer) => _layers[layer];
 
-    // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: seven combined
+    // The receivers' set layout, for any pipeline layout that samples the maps or the ambient's images: nine combined
     // image samplers, read by fragment shaders and by the grass's blade pass, which takes each blade's sun visibility.
     public static VkDescriptorSetLayout CreateSetLayout(Device device)
     {

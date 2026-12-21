@@ -114,7 +114,7 @@ internal sealed unsafe partial class ViewPass
         var centre = drawn[0].Layer!.Centre;
         var first = new CameraView(views[0].Camera, 1);
         var point = _content.ToCamera(first.Frame, centre.Frame).Apply(first.Origin) - centre.Offset;
-        cover.Prepare(point, drawn, _content.Time);
+        cover.Prepare(point, drawn, drawn[0].Layer!, _content.Time);
         var current = cover.Current;
         var previous = cover.Previous;
         var fade = cover.Fade;
@@ -150,7 +150,8 @@ internal sealed unsafe partial class ViewPass
     }
 
     // In the cull pass, before any receiver reads set 1: GTAO's images for this target, every image the set names out of
-    // UNDEFINED, the canopy and Ground Cover maps redrawn if they moved, and the set's images for this Frame.
+    // UNDEFINED, the canopy map redrawn if it moved, and the set's images for this Frame. The Ground Cover map draws in
+    // its own pass before this one, so its cost is timed apart.
     [HotPath]
     private void RecordAmbientParts(VkCommandBuffer commands, int slot, int2 target)
     {
@@ -163,7 +164,6 @@ internal sealed unsafe partial class ViewPass
         var canopy = _content.Canopy!;
         canopy.Record(commands, slot);
         var cover = _content.GroundCover!;
-        cover.Record(commands, slot);
         _shadowMaps.Use(new ReceiverImages(
             sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation,
             _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler));

@@ -324,6 +324,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     public static void RecordCull(in PassContext pass) => ((ViewPass)pass.State!).RecordCullInto(pass);
 
+    // The Ground Cover map's pass, before the cull: its first barrier, then a redraw if Prepare asked for one. Its own pass
+    // so the GPU timings name its cost ("ground cover").
+    public static void RecordGroundCover(in PassContext pass) => ((ViewPass)pass.State!)._content.GroundCover?.Record(pass.Commands, pass.Slot);
+
     // Before the Frame acquires its image: every View's camera and light, every MeshInstance's record if it changed,
     // every drawn mesh's materials in the material table, and every group's transform relative to each camera, in
     // double. A missing or unknown frame, a disposed mesh or a camera in a Sector throws here.

@@ -153,11 +153,13 @@ public sealed class GpuScatterTests : IDisposable
         host.Time.Advance(TimeSpan.FromSeconds(0.5));
         host.Client.RunFrame();
         CompareBlades(host, renderer, walker.Camera, centre, twins);
-        CompareCover(host, renderer, walker, covers);
         var path = Shoot(host, folder, "scatter-grass");
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Shoot(host, folder, "scatter-grass-anime");
         view.ShadingPreset = ShadingPreset.Photoreal;
+
+        // After the goldens, which it would move: the Ground Cover map against its twin, across a move and an anchor.
+        CompareCover(host, renderer, walker, covers);
         var driver = Goldens.RendererOf(renderer.Timings.Report().Driver);
         Assert.Multiple(
             () => Goldens.AssertMatches(path, driver, "scatter-grass"),
@@ -168,10 +170,12 @@ public sealed class GpuScatterTests : IDisposable
         var last = new ScatterChunk(scatter);
         scatter.PlaceMirror(ground, last);
         var fewest = int.MaxValue;
+        // The walk redraws the Ground Cover map each Frame, which allocates nothing either.
         Allocations.AssertNone(
             () =>
             {
                 grass.Place(ground, last);
+                walker.Walk(0.6, 0);
                 host.Client.RunFrame();
                 fewest = Math.Min(fewest, grass.Drawn);
             },
@@ -295,8 +299,9 @@ public sealed class GpuScatterTests : IDisposable
 
     // The Ground Cover map against its CPU twin (GroundCover.Twin): each drawn texel the GPU resolved holds what the twin
     // resolves from the same fields, and a whole-texel move of the camera shifts the map by whole texels and changes no
-    // texel's ground, so the second drawing is the first moved. Float rounding may move a ground point across a texel's
-    // edge: a hundredth of the texels may differ.
+    // texel's ground, so the second drawing is the first moved. A walk past the anchor's reach draws the next anchor's
+    // plane into the other layer, which fades in from the last over GroundCover.FadeSeconds on the fake clock, and holds
+    // the twin's too. Float rounding may move a ground point across a texel's edge: a hundredth of the texels may differ.
     private static void CompareCover(TestHost host, Renderer renderer, GroundCamera walker, List<CoverTwin> twins)
     {
         var cover = renderer.GroundCover!;
@@ -319,35 +324,7 @@ public sealed class GpuScatterTests : IDisposable
         cover.Probing = false;
         Assert.True(Unpack(first.Ground[(GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2)]).Y > 0.9, "The map has no field under the camera.");
 
-        // The twin, from the first drawing's plane.
-        var sums = new uint[GroundCover.Planes * GroundCover.Side * GroundCover.Side];
-        var east = Narrow(first.Frame.East);
-        var north = Narrow(first.Frame.North);
-        foreach (var twin in twins)
-        {
-            GroundCover.Twin(twin.Texels, twin.Points, Narrow(twin.Origin - first.Frame.Centre), east, north, 1, sums);
-        }
-
-        var compared = 0;
-        var differ = 0;
-        for (var y = 0; y < GroundCover.Side; y += 3)
-        {
-            for (var x = 0; x < GroundCover.Side; x += 3)
-            {
-                var t = (y * GroundCover.Side) + x;
-                var (sward, ground) = GroundCover.TwinResolve(sums, x, y);
-                if (ground.Y < 0.5)
-                {
-                    continue;
-                }
-
-                compared++;
-                differ += Close(Unpack(first.Sward[t]), sward) && Close(Unpack(first.Ground[t]), ground) ? 0 : 1;
-            }
-        }
-
-        Assert.True(compared > 5_000, $"Only {compared} map texels hold a field.");
-        Assert.True(differ * 100 <= compared, $"{differ} of {compared} map texels differ from the twin's.");
+        Twin(first);
 
         // The second drawing is the first, moved by whole texels on the same plane.
         Assert.Equal(first.Frame.East, second.Frame.East);
@@ -375,6 +352,53 @@ public sealed class GpuScatterTests : IDisposable
 
         Assert.True(shifted > 5_000, $"Only {shifted} texels compared across the move.");
         Assert.True(moved * 100 <= shifted, $"{moved} of {shifted} texels changed their ground across a whole-texel move.");
+
+        // A new anchor: the other layer, the last anchor's plane kept for the fade, which ends on the fake clock.
+        cover.Probing = true;
+        cover.AnchorReach = 1;
+        var third = Draw(1.7);
+        cover.AnchorReach = GroundCover.DefaultAnchorReach;
+        cover.Probing = false;
+        Assert.NotEqual(second.Frame.Layer, third.Frame.Layer);
+        Assert.Equal(second.Frame.Centre, cover.Previous.Centre);
+        Assert.True(cover.Fade < 1, $"The new anchor's map has faded in at once ({cover.Fade}).");
+        host.Time.Advance(TimeSpan.FromSeconds(GroundCover.FadeSeconds + 0.1));
+        host.Client.RunFrame();
+        Assert.Equal(1f, cover.Fade);
+        Twin(third);
+
+        // The twin, from a drawing's plane, against that drawing.
+        void Twin((uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) drawing)
+        {
+            var sums = new uint[GroundCover.Planes * GroundCover.Side * GroundCover.Side];
+            var east = Narrow(drawing.Frame.East);
+            var north = Narrow(drawing.Frame.North);
+            foreach (var twin in twins)
+            {
+                GroundCover.Twin(twin.Texels, twin.Points, Narrow(twin.Origin - drawing.Frame.Centre), east, north, 1, sums);
+            }
+
+            var compared = 0;
+            var differ = 0;
+            for (var y = 0; y < GroundCover.Side; y += 3)
+            {
+                for (var x = 0; x < GroundCover.Side; x += 3)
+                {
+                    var t = (y * GroundCover.Side) + x;
+                    var (sward, ground) = GroundCover.TwinResolve(sums, x, y);
+                    if (ground.Y < 0.5)
+                    {
+                        continue;
+                    }
+
+                    compared++;
+                    differ += Close(Unpack(drawing.Sward[t]), sward) && Close(Unpack(drawing.Ground[t]), ground) ? 0 : 1;
+                }
+            }
+
+            Assert.True(compared > 5_000, $"Only {compared} map texels hold a field.");
+            Assert.True(differ * 100 <= compared, $"{differ} of {compared} map texels differ from the twin's.");
+        }
 
         static float4 Unpack(uint word) => new((word & 0xFF) / 255f, ((word >> 8) & 0xFF) / 255f, ((word >> 16) & 0xFF) / 255f, (word >> 24) / 255f);
         static bool Close(float4 a, float4 b) =>

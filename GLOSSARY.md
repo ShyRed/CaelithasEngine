@@ -290,7 +290,7 @@ Per Surface Chunk, where grass grows and how: density, height, the weights of up
 _Avoid_: grass map, density map (alone), splat map, grass mask
 
 **Ground Cover map**:
-The renderer's view from above of the drawn Grass Fields around the first View's camera: the sward's colour, its cover and the litter that shows, on a plane kept still between anchors. The terrain reads it, so the ground under and past the blades is grass-coloured and the hand-over from blades to ground does not show; past it the terrain's own sward colour stands in. Visual Output, rebuilt from the fields.
+The renderer's view from above of the drawn Grass Fields around the first View's camera: the sward's colour, its cover and the litter that shows, on a plane kept still between anchors. The terrain reads it, so the ground under and past the blades is grass-coloured and the hand-over from blades to ground does not show; past it the terrain's own sward colour stands in. Visual Output, rebuilt from the fields. Not the `GroundCover` grass Recipe, a Clump of low leaves.
 _Avoid_: grass map, cover texture, terrain tint (alone)
 
 **Wind Word**:
