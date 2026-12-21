@@ -41,6 +41,7 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 ### N8a. Macro colour and the far field
 
 - **Goal:** a macro colour per Surface Chunk from the Grass Field and the Canopy map, blended in past the grass and Impostor ranges, with low-frequency tint and roughness. A distant canopy shell past 1 to 2 km only if the Impostors' cost at range calls for it.
+- **From N6c:** past the Ground Cover map's 128 m the sward is `TerrainMaterial.Sward`, varied only by the layers' macro tint, so a far slope reads as one even, pale green. Large-scale variation of kind and brightness, features 100 to 300 m across, comes here (the maintainer, 2026-12-21).
 - **Scope:** `Terrain/TerrainMaterial.cs`, `terrain.slang`, `Procedural/Terrain`. Docs: `terrain-materials.md`, `terrain-rendering.md`.
 - **Research first:** Frostbite's and Far Cry 5's terrain colour at range; Horizon's distant vegetation ([visual-foundation-look.md](../research/visual-foundation-look.md)).
 - **Done when:** the Meadow stop's horizon reads as continuous meadow and forest; the Impostors' cost at range and the shell decision are recorded.
