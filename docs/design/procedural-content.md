@@ -51,6 +51,7 @@ A `ScatterLayer` with `Gpu` set is visual only and comes after every CPU layer: 
 | Edges | Edge texels share ground points, crowns, noise points and the hollow's samples with the neighbour; distances are seen from above each instance | Neighbouring fields agree within 2 of 255 (4 for kind weights), except within about 40 m of a cube corner, past which a Node cannot see |
 | Kinds | Up to four, weighed by light and moisture niches | Deussen 1998's wet and dry segregation without a simulation |
 | Flowers | Drifts where a noise passes the rank for `DriftCover` | Ranks measured once at Generate, so cover is the Recipe's share |
+| Flower heads | `FlowerHeadGenerator` composes each kind's petals from `LeafGenerator` (notch, overlap, disc) and the litter's leaves into one atlas; its Look Revision follows the leaves' | Petals are leaves: one shape language, no new Generator of outlines |
 
 ## Detail Levels and Impostors
 The contract every mesh Generator honours:

@@ -282,8 +282,12 @@ A twig of several leaves, or a spray of needles, drawn as one cell of a leaf atl
 _Avoid_: cluster (alone: that is a Meshlet or an Instance Group), leaf clump (a Clump is grass), foliage cluster
 
 **Clump**:
-What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump.
+What one grass Generator run makes and one GPU Scatter instance draws: a few blades, and any flower stems with their heads, rooted in one small disc. Density comes from how many Clumps Scatter places, not from blades per Clump. The sample draws none since N6c-2: its grass is blades and Grass Cards.
 _Avoid_: tuft, patch, grass instance (alone)
+
+**Grass Card**:
+A flower head on its stem, or a fallen leaf, that the grass's blade pass keeps from a blade's candidate and roll, in a band below the blade's, and draws as one camera-facing quad from the head atlas. Cards have no candidates of their own, so they never outnumber the blades. `FlowerHeadGenerator` makes the atlas.
+_Avoid_: grass item, debris item, flower billboard
 
 **Grass Field**:
 Per Surface Chunk, where grass grows and how: density, height, the weights of up to four kinds of grass, flower drifts and the crowns' litter, in texels on the chunk's lattice. It is built from Gameplay Output alone (the ground, and the CPU Scatter's trunks, rocks and crowns), never from a View, and it is Visual Output: nothing in the simulation reads it. `SurfaceGrass.Build` writes it.
