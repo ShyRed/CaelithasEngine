@@ -109,30 +109,33 @@
       "generator": "grass-field",
       "generatorVersion": 1,
       "recipe": "grass-field/forest.json",
-      "recipeKey": "a3ec1d3d2e7296c3369bbd6f7501de03",
-      "hash": "4264b44af6b86e9eadc5b44f7bfbca12",
+      "recipeKey": "0bd2627a754cdc88828de9503de45470",
+      "hash": "3d01b052b2481c3cc57d8945b0b561d2",
       "seeds": "0..7",
-      "sheet": "4x2"
+      "sheet": "4x2",
+      "lookRevision": 1
     },
     {
       "out": "grass-field/meadow.png",
       "generator": "grass-field",
       "generatorVersion": 1,
       "recipe": "grass-field/meadow.json",
-      "recipeKey": "6332e207f0ca2915d8ed612157de8370",
-      "hash": "eacb447bef58787310300f70648d17f4",
+      "recipeKey": "cb0c9d40abf4635e6cfb351e1f3b0903",
+      "hash": "87a8ea6bf3dd3569b89b5c8619e30a78",
       "seeds": "0..7",
-      "sheet": "4x2"
+      "sheet": "4x2",
+      "lookRevision": 1
     },
     {
       "out": "grass-field/parkland.png",
       "generator": "grass-field",
       "generatorVersion": 1,
       "recipe": "grass-field/parkland.json",
-      "recipeKey": "3bc31c2abdff5f64b3172ececf223675",
-      "hash": "4b142cc8e03fc1cd4d1c618aa873f86d",
+      "recipeKey": "93fd636de6c1152f07017af187c7bc06",
+      "hash": "b70ea0af3ccfa2d17a25b3524da524c2",
       "seeds": "0..7",
-      "sheet": "4x2"
+      "sheet": "4x2",
+      "lookRevision": 1
     },
     {
       "out": "leaves/birch.png",
