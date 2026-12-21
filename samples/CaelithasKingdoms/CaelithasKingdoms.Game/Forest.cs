@@ -48,6 +48,9 @@ internal sealed class Forest : IDisposable
     private readonly SurfaceScatter _margin;
     private GpuScatterLayer? _grass;
     private GrassLayer? _blades;
+
+    // Nodes whose Grass Field the renderer refused, every field slot taken: the forest is then never Settled.
+    private int _bladesRefused;
     private double3 _eye;
 
     // verticalFieldOfView: the camera's, in radians, which sets how far trees draw as meshes (MeshReach).
@@ -103,7 +106,7 @@ internal sealed class Forest : IDisposable
                 return Readiness.Placed;
             }
 
-            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || (_grass is not null && _grass.Drawn < _grass.Nodes)
+            if (!_streamer.IsSettled || _layers.Drawn < _layers.Nodes || !_layers.Showing || (_blades is not null && _blades.Drawn < _blades.Nodes) || _bladesRefused > 0 || (_grass is not null && _grass.Drawn < _grass.Nodes)
                 || !_assets.IsSettled)
             {
                 return Readiness.Visible;
@@ -221,9 +224,9 @@ internal sealed class Forest : IDisposable
         if (item.Grass)
         {
             _grass?.Place(item.Ground, item.Chunk);
-            if (item.Field is not null)
+            if (item.Field is not null && _blades is not null && !_blades.Place(item.Ground, item.MarginChunk!, item.Field))
             {
-                _blades?.Place(item.Ground, item.MarginChunk!, item.Field);
+                _bladesRefused++;
             }
         }
     }
