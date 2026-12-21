@@ -114,6 +114,11 @@ public readonly record struct GrassFieldRecipe : IRecipe
     /// <summary>The metres over which a crown's shade fades out at its rim, centred on the rim, from 0.</summary>
     public float CrownSoftness { get; init; } = 1.5f;
 
+    /// <summary>The crowns' shade, one less the share of daylight they leave, at which their fallen leaves cover the
+    /// ground, from 0.1 to 1. Litter starts at a shade of 0.05 and lies wherever crowns shade, under the grass or not:
+    /// how much of it shows is the renderer's, by the grass's density.</summary>
+    public float LitterShade { get; init; } = 0.5f;
+
     /// <summary>The share of daylight below which no grass grows, from 0: about the light compensation point.</summary>
     public float LightFloor { get; init; } = 0.03f;
 
@@ -183,6 +188,7 @@ public readonly record struct GrassFieldRecipe : IRecipe
         }
 
         writer.Write(CrownSoftness);
+        writer.Write(LitterShade);
         writer.Write(LightFloor);
         writer.Write(LightFull);
         writer.Write(LightExponent);

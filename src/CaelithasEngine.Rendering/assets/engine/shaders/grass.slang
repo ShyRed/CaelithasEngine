@@ -31,6 +31,20 @@ static const float HeightStep = 1.0 / 127.5;
 // (docs/research/nature-grass-blades.md).
 static const float ClumpCell = 0.6;
 
+// Root darkening: the light at a blade's root in a full sward, about exp(-0.5 LAI) with scattered light added
+// (docs/research/nature-meadow-ground.md); past the knee it eases back to N6b's flat 0.8 by the far distance, so far
+// roots do not read as dark spots (Ghost of Tsushima's lesson).
+static const float RootFull = 0.55;
+static const float RootFar = 0.8;
+
+// The light at the root of a blade standing in a sward of this density (0 to 1) at this distance from the eye, with
+// the View's distances (Rho0, Full, Knee, Far).
+float rootLight(float density, float distance, float4 distances)
+{
+    float near = lerp(1.0, RootFull, saturate(density));
+    return lerp(near, RootFar, smoothstep(distances.z, distances.w, distance));
+}
+
 // The share of the contact shadow a blade receives (see bladeFragment).
 static const float BladeContact = 0.5;
 static const float3 KindColors[4] = { float3(0.105, 0.185, 0.033), float3(0.076, 0.170, 0.045), float3(0.190, 0.180, 0.065), float3(0.064, 0.132, 0.033) };
@@ -67,7 +81,7 @@ struct Blade
     uint gust;           // the travelling gust at its root this Frame, low half; the last Frame's, high half
     uint shape;          // facing in bits 0 to 9 (1024ths of a turn), lean 10 to 17, curl 18 to 24, twist 25 to 31
     uint color;          // linear RGB 8 bits each, then its phase in the top 8 bits
-    uint pad0;
+    float rootShade;     // the light its root gets, 0 to 1, by the sward's density around it (bladeFragment)
     uint pad1;
     uint pad2;
 };
@@ -406,7 +420,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             blade.shape = shape;
             blade.color = uint(saturate(color.r * 4.0) * 255.0) | (uint(saturate(color.g * 4.0) * 255.0) << 8u)
                 | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | ((phase & 0xFFu) << 24u);
-            blade.pad0 = 0;
+            blade.rootShade = rootLight(density, distance, settings->distances);
             blade.pad1 = 0;
             blade.pad2 = 0;
             blades[(near ? 0u : farFirst) + slot] = blade;
@@ -448,6 +462,7 @@ struct BladeOut
     float3 color : COLOR;
     float2 along : TEXCOORD1;     // x: 0 at the root to 1 at the tip; y: -1 to 1 across
     nointerpolation float sun : TEXCOORD2; // the blade's sun visibility from the blade pass
+    nointerpolation float rootShade : TEXCOORD3; // the light its root gets (Blade.rootShade)
 };
 
 struct BladePrepassOut
@@ -600,6 +615,7 @@ BladeOut bladeVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanc
     o.normal = p.normal;
     o.color = float3(float(blade.color & 0xFFu), float((blade.color >> 8u) & 0xFFu), float((blade.color >> 16u) & 0xFFu)) * (1.0 / (255.0 * 4.0));
     o.sun = unpackPair(blade.fade, FadeRange).y;
+    o.rootShade = blade.rootShade;
     o.along = float2(vertex == last ? 1.0 : alongOf(vertex, near), vertex == last ? 0.0 : ((vertex & 1u) == 0u ? -1.0 : 1.0));
     return o;
 }
@@ -644,7 +660,8 @@ float4 bladeFragment(BladeOut input, bool front : SV_IsFrontFace) : SV_Target
     s.f0 = float3(0.04, 0.04, 0.04);
     s.metallic = 0.0;
     s.perceptualRoughness = filteredPerceptualRoughness(0.55, n);
-    s.occlusion = lerp(0.8, 1.0, t);
+    // Root darkening: the light falls as the leaf area above grows, root^(1 - t) from the root to the tip.
+    s.occlusion = pow(max(input.rootShade, 1e-3), 1.0 - t);
     s.threshold = 1.0;
     s.rim = 1.0;
     // Lit through from behind, a blade glows yellow-green (the Reference Set's backlit blades): more than its own

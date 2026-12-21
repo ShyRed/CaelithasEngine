@@ -26,7 +26,8 @@ public sealed class GrassFieldTests
     public static TheoryData<string> Patches => ["interior", "edge", "corner", "small"];
 
     // Across Seeds: shade only ever lowers the density, and to under half within 0.6 of a tree's crown radius; open
-    // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights sum to 1.
+    // ground keeps all of it; no grass and no flower stands within a footprint, as a bilinear read sees it; kind weights
+    // sum to 1; litter lies thick deep under the trees' crowns, and none where no crown shades.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -50,6 +51,8 @@ public sealed class GrassFieldTests
         double under = 0, underOpen = 0;
         var underCount = 0;
         var bareCount = 0;
+        double litterUnder = 0;
+        var litterFree = 0;
         for (var t = 0; t < points.Length; t++)
         {
             var a = shaded.Texels[t];
@@ -73,15 +76,19 @@ public sealed class GrassFieldTests
                 deep |= layer == 0 && d < 0.6 * shape.Crown * scale;
             }
 
+
             if (!shadedHere)
             {
                 Assert.Equal(b.DensityByte, a.DensityByte);
+                Assert.True(a.LitterByte == 0, $"No crown shades texel {t}, but it has litter {a.LitterByte}.");
+                litterFree++;
             }
 
             if (deep)
             {
                 under += a.DensityByte;
                 underOpen += b.DensityByte;
+                litterUnder += a.Litter;
                 underCount++;
             }
         }
@@ -89,10 +96,73 @@ public sealed class GrassFieldTests
         Assert.True(bareCount > 100, $"Only {bareCount} texels lie in footprints.");
         Assert.True(underCount > 1_000 && underOpen > 0, $"Only {underCount} texels lie deep under crowns.");
         Assert.True(under < 0.5 * underOpen, $"Under crowns the density is {under / underOpen:P0} of the open's; expected under 50 %.");
+        Assert.True(litterUnder > 0.8 * underCount, $"Deep under crowns the litter averages {litterUnder / underCount:0.00}; expected over 0.8.");
+        Assert.True(litterFree > 0, "Crowns shade every texel.");
+    }
+
+    // #158: the bare ground around a trunk is ragged, not a disc. Around a trunk with no other instance near, texels at
+    // about the same distance from it (one 10 cm ring) keep shares of their grass a third of the full cover apart or
+    // more; a disc keeps them within about 0.15. Only the band between the footprint and its fade changes.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Build_AnySeed_RaggedBareRims(int seed)
+    {
+        var scatter = Scatter(seed, out var grass);
+        var unbared = new GrassFieldGenerator().Generate(Field(seed) with { Layers = [.. Field(seed).Layers.Select(l => l with { Footprint = 0 })] }, Context);
+        var ground = new ScatterGround();
+        ground.Build(Ground, Centre("interior"));
+        var placed = new ScatterChunk(scatter);
+        scatter.Place(ground, placed);
+        var bared = new GrassField();
+        var open = new GrassField();
+        grass.Build(ground, placed, bared);
+        unbared.Build(ground, placed, open);
+
+        var layers = grass.Recipe.Layers;
+        var instances = Instances(placed);
+        var points = TexelPoints(ground);
+        var lone = 0;
+        var ragged = 0;
+        foreach (var (layer, position, scale) in instances)
+        {
+            var reach = (layers[layer].Footprint + layers[layer].Fade) * scale;
+            if (layer != 0 || instances.Any(o => o.Position != position && Horizontal(position, o.Position) < reach + ((layers[o.Layer].Footprint + layers[o.Layer].Fade) * o.Scale) + 1))
+            {
+                continue;
+            }
+
+            // The share each texel keeps, binned by its distance in 10 cm rings, about eight texels each in the band.
+            var rings = new Dictionary<int, (double Low, double High, int Count)>();
+            for (var t = 0; t < points.Length; t++)
+            {
+                var d = Horizontal(points[t], position);
+                if (d > reach + 1 || open.Texels[t].DensityByte < 64)
+                {
+                    continue;
+                }
+
+                var share = bared.Texels[t].DensityByte / (double)open.Texels[t].DensityByte;
+                var ring = (int)(d / 0.1);
+                var (low, high, count) = rings.GetValueOrDefault(ring, (1.0, 0.0, 0));
+                rings[ring] = (Math.Min(low, share), Math.Max(high, share), count + 1);
+            }
+
+            if (rings.Values.Count(r => r.Count >= 6) < 4)
+            {
+                continue;
+            }
+
+            lone++;
+            ragged += rings.Values.Any(r => r.Count >= 6 && r.High - r.Low >= 1 / 3.0) ? 1 : 0;
+        }
+
+        Assert.True(lone >= 3, $"Only {lone} lone trunks lie in the Node.");
+        Assert.True(ragged >= 0.8 * lone, $"{ragged} of {lone} lone trunks have a ragged rim; expected at least 80 %.");
     }
 
     // Two Nodes' fields hold the same texels where they meet, except within 40 m of a cube corner, past which no Node
-    // sees all its neighbours' trees.
+    // sees all its neighbours' trees; footprints, and their ragged rims, cross the edges.
     [Theory]
     [MemberData(nameof(Patches))]
     public void Build_NeighbouringNodes_AgreeOnSharedEdges(string patch)
@@ -104,6 +174,7 @@ public sealed class GrassFieldTests
         var field = new GrassField();
         var edges = new Dictionary<(long, long, long), (NodeId Node, GrassFieldTexel Texel)>();
         var compared = 0;
+        var bare = 0;
         var around = new ScatterGround();
         around.Build(body, Centre(patch));
         foreach (var node in Patch(patch))
@@ -142,6 +213,8 @@ public sealed class GrassFieldTests
                     Assert.True(Math.Abs(texel.DensityByte - o.DensityByte) <= 2, $"Density {texel.DensityByte} against {o.DensityByte} {where}.");
                     Assert.True(Math.Abs(texel.HeightByte - o.HeightByte) <= 2, $"Height {texel.HeightByte} against {o.HeightByte} {where}.");
                     Assert.True(Math.Abs(texel.FlowersByte - o.FlowersByte) <= 2, $"Flowers {texel.FlowersByte} against {o.FlowersByte} {where}.");
+                    Assert.True(Math.Abs(texel.LitterByte - o.LitterByte) <= 2, $"Litter {texel.LitterByte} against {o.LitterByte} {where}.");
+                    bare += texel.DensityByte == 0 && o.DensityByte == 0 ? 1 : 0;
                     // The largest weight takes the bytes' rounding, up to 2, and two near-equal kinds may trade it.
                     for (var kind = 0; kind < GrassFieldTexel.Kinds; kind++)
                     {
@@ -152,6 +225,7 @@ public sealed class GrassFieldTests
         }
 
         Assert.True(compared > 300, $"Only {compared} edge texels were shared.");
+        Assert.True(bare > 0, "No footprint, and so no ragged rim, crosses a shared edge.");
     }
 
     // Built for every Node a camera passes, on a Generation thread.

@@ -1,0 +1,33 @@
+# Ground cover
+
+Status: built (N6c-1) · How the ground under and past the grass blades reads as grass, so the hand-over from blades to ground does not show. Research and Reference Set: [nature-meadow-ground.md](../research/nature-meadow-ground.md). The mechanics are in `GroundCover` (its CPU twin `GroundCover.Twin`), `ground-cover.slang`, `ambient.slang`'s `groundCoverAt` and `terrain.slang`'s sward term. The blades: [grass-blades.md](grass-blades.md). The field: [procedural-content.md](procedural-content.md#grass-field).
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Where the ground learns about the grass | A **Ground Cover map**: every drawn Node's Grass Field splatted from above into 512² texels of 0.5 m around the first View's camera (to 128 m) | Terrain Nodes come at every level and Grass Fields at one; a map needs no Node mapping and follows the canopy map's pattern ([sky-ambient.md](sky-ambient.md)) |
+| Its lattice | On the plane square to the body's radius at an anchor, kept until the camera strays 1 km; the centre moves on it by whole steps of 8 texels (4 m) | A texel's ground never moves as the camera walks, so the map never resamples; a whole redraw costs about 0.43 ms, which a one-texel step put in over 5% of the Edge walk's Frames (N6c-1's hold) |
+| A new anchor | Drawn into the other of two layers; the receivers crossfade over 0.5 s | A re-anchor would otherwise pop the 0.5 m colour |
+| Redraws | The whole map, when the centre moves a step (4 m walked), a Node arrives or leaves, a new anchor starts, or a Node's arrival passes a quarter | Simpler than writing only the rows that enter; its own pass, `ground cover`, is timed apart and counts in the grass total |
+| Per texel | Sward map: the kinds' mean colour (as its square root, for 8 bits) and the cover; ground map: the litter that shows (`litter × (1 − density)`), the share of a field's arrival, the height | What the terrain's sward term needs, in two RGBA8 images |
+| Filtering | Five levels, four mips made by blits, sampled with the pixel's own gradients | Grazing views past about 60 m would alias |
+| One layer | The first drawn Node's grass layer feeds the map; another layer's Nodes are left out | Each layer's Node offsets are from its own centre; a game draws one body's grass at a time |
+| Arrival | Each Node's samples weighted by its blades' arrival (`GrassDraw.ArrivalOf`) | The ground fades in with the blades |
+| Past the map | Its outer 32 texels fade out into `TerrainMaterial.Sward` | A colour to the horizon, and where no field has arrived |
+| The sward term | Where Flat and Slope lie: the base colour (0.30 of the kinds') under drawn blades, turning to what a sward shows between 0.6 and 0.85 of the blades' far distance, before they shrink; there, the tips (1.10, 1.15, 0.75 of the kinds') mixed with the base by the gap fraction `exp(−0.5 · 4 · cover / cos θ)`; litter brown where litter shows; the layers' soil where the field is bare | Gaps between drawn blades are a sward's shaded floor, not soil; a real sward from far shows its tips (nature-meadow-ground.md, sections 3 and 5) |
+| Far variation | The sward takes the layers' macro tint to the power 0.7 | A far slope past the map is not one flat colour; no repeat shows at 1:1 (N6c-1, batch 2) |
+| Fine detail | The sward and the litter keep the layers' colour over its mean, clamped to 0.3 to 2.5 | Neither reads as flat paint under the crowns; far off the mips filter it to about 1 (N6c-1, batch 3) |
+| Litter | Dry beech leaves in shade (0.19, 0.12, 0.055), where the field's litter shows through its cover | Litter falls tenfold over 10 to 15 m from an edge; the field follows the crowns' shade |
+| Trunk rings | None of their own: the roots' meshes and the litter under the crowns stand in | Litter already covers the floor under every crown, so a ring is not seen apart from it at the stops; a field channel for it would cost a byte the texel does not have |
+| Opt-in | `TerrainMaterial.Sward`, null by default | Terrain without grass, and the `terrain-*` fixtures, keep their output |
+| Root darkening | On the blades, by density (grass-blades.md) | The blades' roots and the ground beneath meet at the same shade |
+
+## Cost
+
+To be measured (N6c-1's hold): the map's writes and the terrain's extra fetch count in the grass total against the 1.56 ms gate. Memory: 2.8 MB for both images with their mips and layers, 8 MB of splat sums.
+
+## Not yet
+
+- Flowers' colour in the map, and debris items whose share the ground's litter gives up near the eye (N6c-2).
+- The map per View; one follows the first View's camera.

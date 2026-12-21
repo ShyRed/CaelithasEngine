@@ -49,6 +49,9 @@ internal sealed class ViewContent
     // The forest canopy map, likewise: Renderer.AddCanopy's layer places its crowns.
     public Canopy? Canopy;
 
+    // The Ground Cover map, likewise: the grass's drawn Nodes fill it.
+    public GroundCover? GroundCover;
+
     // How the clouds draw, from the settings each Frame.
     public CloudQuality Clouds = CloudQuality.High;
 
@@ -321,6 +324,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     public static void RecordCull(in PassContext pass) => ((ViewPass)pass.State!).RecordCullInto(pass);
 
+    // The Ground Cover map's pass, before the cull: its first barrier, then a redraw if Prepare asked for one. Its own pass
+    // so the GPU timings name its cost ("ground cover").
+    public static void RecordGroundCover(in PassContext pass) => ((ViewPass)pass.State!)._content.GroundCover?.Record(pass.Commands, pass.Slot);
+
     // Before the Frame acquires its image: every View's camera and light, every MeshInstance's record if it changed,
     // every drawn mesh's materials in the material table, and every group's transform relative to each camera, in
     // double. A missing or unknown frame, a disposed mesh or a camera in a Sector throws here.
@@ -411,6 +418,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
         PrepareCanopy();
+        PrepareGroundCover();
         _baker!.Frame = _frame;
         _baker.Update();
     }
@@ -1441,6 +1449,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Jitter;
         public float4 ContactArea;
         public AtmospherePass.CloudShadowRows Clouds;
+        public float4 GroundCover0;
+        public float4 GroundCover1;
+        public float4 GroundCover2;
+        public float4 GroundCover3;
+        public float4 GroundCoverInfo;
+        public float4 GroundCoverFade;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1459,6 +1473,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 Canopy1;
         public float4 Canopy2;
         public float4 CanopyInfo;
+        public float4 GroundCover0;
+        public float4 GroundCover1;
+        public float4 GroundCover2;
+        public float4 GroundCover3;
+        public float4 GroundCoverInfo;
+        public float4 GroundCoverFade;
     }
 
     // sky-light.slang's AmbientLight, 176 bytes: the Atmosphere's sky-ambient pass writes it on the GPU, or the cull

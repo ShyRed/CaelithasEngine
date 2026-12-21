@@ -712,6 +712,12 @@ internal sealed unsafe partial class ViewPass
                 Canopy1 = lighting.Canopy1,
                 Canopy2 = lighting.Canopy2,
                 CanopyInfo = lighting.CanopyInfo,
+                GroundCover0 = lighting.GroundCover0,
+                GroundCover1 = lighting.GroundCover1,
+                GroundCover2 = lighting.GroundCover2,
+                GroundCover3 = lighting.GroundCover3,
+                GroundCoverInfo = lighting.GroundCoverInfo,
+                GroundCoverFade = lighting.GroundCoverFade,
                 ContactArea = WriteContactArea(v, camera, offset, size),
                 Clouds = atmosphere?.CloudShadow(v) ?? default,
             };

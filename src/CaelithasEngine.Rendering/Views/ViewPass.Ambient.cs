@@ -88,6 +88,59 @@ internal sealed unsafe partial class ViewPass
         }
     }
 
+    // In Prepare: the Ground Cover map's centre from the first View's camera and the grass's drawn Nodes, and every
+    // View's rows into it, and into the last anchor's while a new one fades in.
+    [HotPath]
+    private void PrepareGroundCover()
+    {
+        var cover = _content.GroundCover;
+        var grass = _content.Grass;
+        var views = _content.Views;
+        var drawn = grass is { HasNodes: true } ? grass.Drawn : null;
+        // The blades' far distance, where the ground takes over from them; 0 while none draw.
+        var far = grass is { HasNodes: true } ? grass.Distances.Far : 0;
+        var none = new float4(1, 0, far, 0);
+        if (cover is null || drawn is null || views.Count == 0)
+        {
+            for (var v = 0; v < views.Count; v++)
+            {
+                _lighting[v].GroundCoverInfo = default;
+                _lighting[v].GroundCoverFade = none;
+            }
+
+            return;
+        }
+
+        var centre = drawn[0].Layer!.Centre;
+        var first = new CameraView(views[0].Camera, 1);
+        var point = _content.ToCamera(first.Frame, centre.Frame).Apply(first.Origin) - centre.Offset;
+        cover.Prepare(point, drawn, drawn[0].Layer!, _content.Time);
+        var current = cover.Current;
+        var previous = cover.Previous;
+        var fade = cover.Fade;
+        for (var v = 0; v < views.Count; v++)
+        {
+            ref var lighting = ref _lighting[v];
+            if (!cover.Drawn && !cover.Pending)
+            {
+                lighting.GroundCoverInfo = default;
+                lighting.GroundCoverFade = none;
+                continue;
+            }
+
+            var camera = new CameraView(views[v].Camera, 1);
+            var toCamera = _content.ToCamera(centre.Frame, camera.Frame);
+            var from = camera.Origin - toCamera.Apply(centre.Offset + current.Centre);
+            lighting.GroundCover0 = Row(camera, toCamera.ApplyDirection(current.East), from, 1 / GroundCover.Texel, GroundCover.Side * 0.5);
+            lighting.GroundCover1 = Row(camera, toCamera.ApplyDirection(current.North), from, 1 / GroundCover.Texel, GroundCover.Side * 0.5);
+            var before = camera.Origin - toCamera.Apply(centre.Offset + previous.Centre);
+            lighting.GroundCover2 = fade < 1 ? Row(camera, toCamera.ApplyDirection(previous.East), before, 1 / GroundCover.Texel, GroundCover.Side * 0.5) : default;
+            lighting.GroundCover3 = fade < 1 ? Row(camera, toCamera.ApplyDirection(previous.North), before, 1 / GroundCover.Texel, GroundCover.Side * 0.5) : default;
+            lighting.GroundCoverInfo = new float4(1, GroundCover.Side, GroundCover.EdgeTexels, current.Layer);
+            lighting.GroundCoverFade = new float4(fade, previous.Layer, far, 0);
+        }
+    }
+
     // One of the canopy map's rows: axis turned into view axes and scaled, its offset at the camera.
     private static float4 Row(in CameraView camera, double3 axis, double3 from, double scale, double add)
     {
@@ -97,7 +150,8 @@ internal sealed unsafe partial class ViewPass
     }
 
     // In the cull pass, before any receiver reads set 1: GTAO's images for this target, every image the set names out of
-    // UNDEFINED, the canopy map redrawn if it moved, and the set's images for this Frame.
+    // UNDEFINED, the canopy map redrawn if it moved, and the set's images for this Frame. The Ground Cover map draws in
+    // its own pass before this one, so its cost is timed apart.
     [HotPath]
     private void RecordAmbientParts(VkCommandBuffer commands, int slot, int2 target)
     {
@@ -109,9 +163,10 @@ internal sealed unsafe partial class ViewPass
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;
         canopy.Record(commands, slot);
+        var cover = _content.GroundCover!;
         _shadowMaps.Use(new ReceiverImages(
             sky.Sampled, sky.Sampler, _occlusion.Result, _occlusion.Depth, _occlusion.Sampler, canopy.Map, canopy.Sampler, _occlusion.Generation,
-            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map));
+            _contact.Result, _contact.Generation, _content.Atmosphere?.CloudShadowView ?? canopy.Map, cover.Sward, cover.Ground, cover.Sampler));
     }
 
     // In WriteRing, for View v over this area: the half-resolution texels its GTAO writes this Frame, which its shading

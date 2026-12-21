@@ -147,7 +147,7 @@ public sealed class TerrainRenderingTests : IDisposable
 
     // Slice 5's soil, grass, moss and rock as ground layers, triplanar in body-fixed axes, seen from 8 m above the point
     // where three cube faces meet: the face edges, where the grid's directions turn, show no seam, in either Shading
-    // Preset, and a steady Frame with the textured ground allocates nothing.
+    // Preset, and a steady Frame with the textured ground allocates nothing, with a sward over it too (N6c).
     [Theory]
     [InlineData("Photoreal", "terrain-corner")]
     [InlineData("Anime", "terrain-corner-anime")]
@@ -204,6 +204,9 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(shot.IsWritten, shot.Failure);
         TestContext.Current.TestOutputHelper?.WriteLine($"Ground {surface.Sample(corner).Height:F1} m above the radius; {terrain.Stats}");
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), golden);
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        terrain.Material = terrain.Material with { Sward = new float3(0.105f, 0.185f, 0.033f) };
+        host.Client.RunFrame();
         Allocations.AssertNone(host.Client.RunFrame, runs: 10);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }

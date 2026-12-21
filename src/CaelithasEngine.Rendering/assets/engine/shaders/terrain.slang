@@ -27,6 +27,7 @@ struct NodeRecord
                          // among the View's, a whole number, which names its TerrainMotion
     uint4 info;          // x: Tile Pool slot; y: edges facing a coarser Node; z: edges facing finer Nodes; w: level
     uint4 layers;        // the TerrainMaterial's layers' material rows: Shore, Flat, Slope, Steep
+    float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 1 with one, all 0 without
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus
@@ -81,6 +82,7 @@ struct TerrainOut
     float height : HEIGHT;            // metres above the body's radius
     float slope : SLOPE;              // cosine between the ground normal and the way up
     nointerpolation uint4 layers : LAYERS;
+    nointerpolation float4 sward : SWARD;
 };
 
 float4 clipOf(float3 p)
@@ -267,6 +269,7 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
     output.layers = node.layers;
+    output.sward = node.sward;
     return output;
 }
 
@@ -445,6 +448,18 @@ static const float MacroStrength = 0.6;
 // comes off each and the rest is renormalised, so most ground samples one or two planes and a plane fades out to 0.
 static const float PlaneTighten = 0.3;
 static const float PlaneSkip = 0.05;
+// The sward under and past the blades (texturedFragment): a meadow's leaf area at full cover, for the gap fraction
+// exp(-0.5 LAI / cos), and the colours of its base and tips against the kinds' colour, as grass.slang's blades shade
+// them; how much of the layers' macro tint it takes; fallen leaves' colour, dry beech leaves in shade; the range of the
+// layers' fine detail it keeps (docs/research/nature-meadow-ground.md).
+static const float SwardLeafArea = 4.0;
+static const float3 SwardBase = float3(0.30, 0.33, 0.27);
+static const float3 SwardTip = float3(1.10, 1.15, 0.75);
+static const float SwardTintPower = 0.7;
+static const float3 LitterColour = float3(0.19, 0.12, 0.055);
+static const float SwardDetailLow = 0.3;
+static const float SwardDetailHigh = 2.5;
+
 // The two layers with the largest rule weights blend by height (Mishkinis 2013). Both weights less the third largest,
 // renormalised, so the second and third swap at weight 0. Each scores its weight plus its height times
 // HeightBlendInfluence and shows where its score is within HeightBlendDepth of the best. With the two weights summing
@@ -486,6 +501,8 @@ struct LayerSum
     float roughness;
     float occlusion;
     float height;
+    float3 tint;         // the macro tint alone, which the sward's colour takes too
+    float3 mean;         // the colour without its fine detail: the texture's mean, tinted, which the sward's detail is over
 };
 
 // One layer on one plane: colour (with its macro tint), the normal map whiteout-blended with the ground's normal in
@@ -528,6 +545,8 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     sum.roughness += m.roughness * mr.g * weight;
     sum.occlusion += (1.0 + (m.occlusion * (occlusionTexel - 1.0))) * weight;
     sum.height += height * weight;
+    sum.tint += tint * weight;
+    sum.mean += m.baseColor.rgb * mean * tint * weight;
 }
 
 void add(inout LayerSum sum, LayerSum part, float weight)
@@ -537,6 +556,8 @@ void add(inout LayerSum sum, LayerSum part, float weight)
     sum.roughness += part.roughness * weight;
     sum.occlusion += part.occlusion * weight;
     sum.height += part.height * weight;
+    sum.tint += part.tint * weight;
+    sum.mean += part.mean * weight;
 }
 
 LayerSum emptySum()
@@ -547,6 +568,8 @@ LayerSum emptySum()
     sum.roughness = 0.0;
     sum.occlusion = 0.0;
     sum.height = 0.0;
+    sum.tint = float3(0.0, 0.0, 0.0);
+    sum.mean = float3(0.0, 0.0, 0.0);
     return sum;
 }
 
@@ -705,6 +728,38 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 bent = normalize((a.normal * blendA) + (b.normal * blendB));
     float roughness = (a.roughness * blendA) + (b.roughness * blendB);
     float occlusion = (a.occlusion * blendA) + (b.occlusion * blendB);
+    float3 tint = (a.tint * blendA) + (b.tint * blendB);
+    float3 meanColour = (a.mean * blendA) + (b.mean * blendB);
+
+    // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
+    // blades nor the ground past them show the layers' soil. Near the eye, where blades stand, the ground is the sward's
+    // shaded base; past the blades it is what a real sward shows at this view angle, its tips more than its base by the
+    // gap fraction. Bare ground keeps the layers, litter tints it, and both thin as the field's cover grows.
+    {
+        float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
+        GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
+        float known = field.known;
+        // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
+        float3 kinds = lerp(input.sward.rgb, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
+        float cover = lerp(1.0, field.cover, known);
+        float litter = field.litter * known;
+        float distance = length(input.viewPosition);
+        float upward = saturate(dot(normalize(input.normal), -input.viewPosition / max(distance, 1e-3)));
+        float gap = exp(-0.5 * SwardLeafArea * cover / max(upward, 0.05));
+        float3 base = kinds * SwardBase;
+        float3 seen = lerp(kinds * SwardTip, base, gap);
+        float4 fade = view->groundCoverFade;
+        float bladesGone = fade.z > 0.0 ? max(smoothstep(fade.z * 0.6, fade.z * 0.85, distance), 1.0 - known) : 1.0;
+        float3 sward = lerp(base, seen, bladesGone);
+        // The layers' fine detail, their colour over its mean, kept under the sward and the litter, so neither reads as a
+        // flat paint; far off the texture's mips filter it to about 1.
+        float detail = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
+        float3 ground = lerp(sward, LitterColour, saturate(litter / max(cover + litter, 1e-3))) * detail;
+        float share = swardRule * saturate(cover + litter);
+        colour = lerp(colour, ground, share);
+        bent = normalize(lerp(bent, n, share));
+        roughness = lerp(roughness, 1.0, share);
+    }
 
     float3 snow = float3(0.80, 0.82, 0.86);
     float3 seabed = float3(0.10, 0.11, 0.10);

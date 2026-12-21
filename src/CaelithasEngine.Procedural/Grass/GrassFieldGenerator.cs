@@ -25,7 +25,8 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 0;
+    /// <remarks>1: litter under and past the crowns, ragged bare rims (#158).</remarks>
+    public override int LookRevision => 1;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A Recipe field is outside its documented range; the message names it.</exception>
@@ -65,6 +66,7 @@ public sealed class GrassFieldGenerator : Generator<GrassFieldRecipe, SurfaceGra
         }
 
         var problem = Range(recipe.CrownSoftness, 0, 16, "CrownSoftness")
+            ?? Range(recipe.LitterShade, 0.1f, 1, "LitterShade")
             ?? Range(recipe.LightFloor, 0, 0.9f, "LightFloor")
             ?? Range(recipe.LightFull, recipe.LightFloor + 0.01f, 1, "LightFull")
             ?? Range(recipe.LightExponent, 0.1f, 4, "LightExponent")

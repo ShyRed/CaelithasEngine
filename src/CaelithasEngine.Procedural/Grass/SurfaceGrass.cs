@@ -425,6 +425,10 @@ public sealed class SurfaceGrass
         var z = output.Z;
         var light = output.Light;
         var bare = output.Bare;
+
+        // The body's polar axis in the Node's axes: the rims' angles are taken from it, the same in every Node.
+        var pole = new float3((float)frame.East.Z, (float)frame.North.Z, (float)frame.Up.Z);
+        var first = new float3((float)frame.East.X, (float)frame.North.X, (float)frame.Up.X);
         foreach (ref readonly var instance in instances)
         {
             var p = instance.Position;
@@ -448,6 +452,21 @@ public sealed class SurfaceGrass
                 continue;
             }
 
+            // #158: the rim is ragged. Around the instance the fade ends between 0.3 and 1 of the way across its band, by
+            // two low harmonics of the angle on a phase from the instance's own bits, which every Node sees alike. The pad
+            // bounds the band, not the warped ramp: where the fade is the pad alone, as the sample's trees' is, a ramp
+            // kept to the pad would be a disc again; neighbouring Nodes still agree on it (the shared-edge test). The
+            // ground inside the footprint stays bare and past the band stays whole.
+            var (rx, ry, rz) = Reference(ux, uy, uz, pole, first);
+            var sx = (uy * rz) - (uz * ry);
+            var sy = (uz * rx) - (ux * rz);
+            var sz = (ux * ry) - (uy * rx);
+            var phase = Mix(instance.Packed);
+            var phase2 = (phase & 0xFFFF) * (MathF.Tau / 65536);
+            var phase3 = (phase >> 16) * (MathF.Tau / 65536);
+            var (sin2, cos2) = MathF.SinCos(phase2);
+            var (sin3, cos3) = MathF.SinCos(phase3);
+
             var reachSquared = reach * reach;
             for (var j = j0; j <= j1; j++)
             {
@@ -470,9 +489,25 @@ public sealed class SurfaceGrass
                         light[t] *= 1 - (layer.Opacity * (1 - Ramp(crown - soft, crown + soft, d)));
                     }
 
-                    if (footprint > 0)
+                    if (footprint > 0 && d < footprint + fade)
                     {
-                        bare[t] = MathF.Min(bare[t], d < footprint ? 0 : Ramp(footprint, footprint + fade, d));
+                        var band = 1f;
+                        if (d >= footprint && d > 0)
+                        {
+                            var hx = dx - (along * ux);
+                            var hy = dy - (along * uy);
+                            var hz = dz - (along * uz);
+                            var c = ((hx * rx) + (hy * ry) + (hz * rz)) / d;
+                            var s = ((hx * sx) + (hy * sy) + (hz * sz)) / d;
+                            var c2 = (c * c) - (s * s);
+                            var s2 = 2 * c * s;
+                            var c3 = c * ((4 * c * c) - 3);
+                            var s3 = s * (3 - (4 * s * s));
+                            var wave = (0.6f * ((c2 * cos2) + (s2 * sin2))) + (0.4f * ((c3 * cos3) + (s3 * sin3)));
+                            band = 0.65f + (0.35f * Math.Clamp(wave, -1, 1));
+                        }
+
+                        bare[t] = MathF.Min(bare[t], d < footprint ? 0 : Ramp(footprint, footprint + (fade * band), d));
                     }
                 }
             }
@@ -529,6 +564,7 @@ public sealed class SurfaceGrass
         var light = output.Light;
         var bare = output.Bare;
         var texels = output.Output;
+        var litterShade = recipe.LitterShade;
         const int Plane = NoiseSide * NoiseSide;
         const float Quarter = 1f / GrassField.TexelsPerQuad;
         const int PerNoise = GrassField.TexelsPerQuad * NoiseStep;
@@ -589,7 +625,7 @@ public sealed class SurfaceGrass
                     flowerKind++;
                 }
 
-                texels[t] = new GrassFieldTexel(Byte(density), (byte)Math.Clamp((int)((height / GrassFieldTexel.HeightStep) + 0.5f), 0, 255), Byte(flowers), (byte)flowerKind, Weights(weights[..kinds.Length], total));
+                texels[t] = new GrassFieldTexel(Byte(density), (byte)Math.Clamp((int)((height / GrassFieldTexel.HeightStep) + 0.5f), 0, 255), Byte(flowers), (byte)flowerKind, Weights(weights[..kinds.Length], total), Byte(Ramp(0.05f, litterShade, 1 - sun)));
             }
         }
     }
@@ -696,6 +732,38 @@ public sealed class SurfaceGrass
 
     /// <summary>A Node's tangent frame: its origin, and east, north and up there.</summary>
     private readonly record struct Frame(double3 Origin, double3 East, double3 North, double3 Up);
+
+    // A unit axis square to the instance's up: the polar axis laid onto its ground, or within about 8 degrees of a
+    // pole, where that grows short, the body's first axis laid onto it.
+    private static (float X, float Y, float Z) Reference(float ux, float uy, float uz, float3 pole, float3 first)
+    {
+        var axis = Flat(ux, uy, uz, pole);
+        var length = MathF.Sqrt((axis.X * axis.X) + (axis.Y * axis.Y) + (axis.Z * axis.Z));
+        if (!(length > 0.14f))
+        {
+            axis = Flat(ux, uy, uz, first);
+            length = MathF.Sqrt((axis.X * axis.X) + (axis.Y * axis.Y) + (axis.Z * axis.Z));
+        }
+
+        return (axis.X / length, axis.Y / length, axis.Z / length);
+    }
+
+    private static float3 Flat(float ux, float uy, float uz, float3 axis)
+    {
+        var along = (axis.X * ux) + (axis.Y * uy) + (axis.Z * uz);
+        return new float3(axis.X - (along * ux), axis.Y - (along * uy), axis.Z - (along * uz));
+    }
+
+    // A well-mixed hash of an instance's packed variant, turn and scale.
+    private static uint Mix(uint value)
+    {
+        var h = value * 0x9E37_79B1u;
+        h ^= h >> 15;
+        h *= 0x2C1B_3C6Du;
+        h ^= h >> 12;
+        h *= 0x297A_2D39u;
+        return h ^ (h >> 15);
+    }
 
     private static bool Same(double3 a, double3 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z;
 

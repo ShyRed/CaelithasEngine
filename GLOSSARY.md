@@ -286,8 +286,12 @@ What one grass Generator run makes and one GPU Scatter instance draws: a few bla
 _Avoid_: tuft, patch, grass instance (alone)
 
 **Grass Field**:
-Per Surface Chunk, where grass grows and how: density, height, the weights of up to four kinds of grass, and flower drifts, in texels on the chunk's lattice. It is built from Gameplay Output alone (the ground, and the CPU Scatter's trunks, rocks and crowns), never from a View, and it is Visual Output: nothing in the simulation reads it. `SurfaceGrass.Build` writes it.
+Per Surface Chunk, where grass grows and how: density, height, the weights of up to four kinds of grass, flower drifts and the crowns' litter, in texels on the chunk's lattice. It is built from Gameplay Output alone (the ground, and the CPU Scatter's trunks, rocks and crowns), never from a View, and it is Visual Output: nothing in the simulation reads it. `SurfaceGrass.Build` writes it.
 _Avoid_: grass map, density map (alone), splat map, grass mask
+
+**Ground Cover map**:
+The renderer's view from above of the drawn Grass Fields around the first View's camera: the sward's colour, its cover and the litter that shows, on a plane kept still between anchors. The terrain reads it, so the ground under and past the blades is grass-coloured and the hand-over from blades to ground does not show; past it the terrain's own sward colour stands in. Visual Output, rebuilt from the fields. Not the `GroundCover` grass Recipe, a Clump of low leaves.
+_Avoid_: grass map, cover texture, terrain tint (alone)
 
 **Wind Word**:
 Four unorm8 bytes of wind data per vertex of a tree, bush or grass Clump, in vertex colour: branch lever (0 on the trunk and its Surface Roots, 1 at the tips), phase, flutter (0 on bark, 1 at a leaf's tip) and size. The renderer's wind shader reads only these and the tree's stiffness.
