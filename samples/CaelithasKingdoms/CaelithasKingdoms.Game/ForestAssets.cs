@@ -35,6 +35,9 @@ internal sealed class ForestAssets : IDisposable
     // view ones included (their priorities reach about -3).
     private const float ClumpPriority = -0.05f, NearPriority = -0.1f, FarPriority = -4f;
 
+    // Texels along a side of the grass's flower head atlas: 4 × 4 cells of 128.
+    private const int CardAtlasSize = 512;
+
     // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
     // small pool (_fineRuns).
     private const int FineRuns = 3;
@@ -61,13 +64,12 @@ internal sealed class ForestAssets : IDisposable
     private readonly GeneratorRequests<TreeRecipe, TreeBundle> _treeRequests;
     private readonly GeneratorRequests<BushRecipe, TreeBundle> _shrubRequests;
     private readonly GeneratorRequests<RockRecipe, MeshBundle> _rockRequests;
-    private readonly GeneratorRequests<GrassRecipe, MeshBundle> _grassRequests;
     private readonly List<Maps> _maps = [];
     private readonly Dictionary<UInt128, (Maps Maps, bool Fine)> _mapKeys = [];
     private readonly Dictionary<(UInt128 Key, Role Role), Slot> _materials = [];
     private readonly List<Slot> _slots = [];
     private readonly Variant[] _variants;
-    private readonly Variant[] _clumps;
+    private readonly Slot _cards;
     private readonly Dictionary<UInt128, Variant> _meshKeys = [];
     private readonly List<Mesh> _made = [];
     private readonly float[] _wanted;
@@ -108,17 +110,10 @@ internal sealed class ForestAssets : IDisposable
         _treeRequests = _scheduler.Add(new TreeGenerator(), new Sink<TreeRecipe, TreeBundle>((key, tree) => _meshKeys[key].Output = tree));
         _shrubRequests = _scheduler.Add(new BushGenerator(), new Sink<BushRecipe, TreeBundle>((key, shrub) => _meshKeys[key].Output = shrub));
         _rockRequests = _scheduler.Add(new RockGenerator(), new Sink<RockRecipe, MeshBundle>((key, rock) => _meshKeys[key].Output = rock));
-        _grassRequests = _scheduler.Add(new GrassGenerator(), new Sink<GrassRecipe, MeshBundle>((key, clump) => _meshKeys[key].Output = clump));
 
-        // The Clumps first, then the CPU layers' variants layer by layer: trees, shrubs, rocks.
-        var grass = recipe.Grass;
-        _clumps = new Variant[grass.Length];
-        for (var i = 0; i < grass.Length; i++)
-        {
-            var clump = new Variant(-1, Material(grass[i].BladeMaterial, Role.Blade), Material(grass[i].HeadMaterial, Role.Blade));
-            _clumps[i] = clump;
-            Ask(_grassRequests, grass[i], clump, ClumpPriority);
-        }
+        // The grass's flower heads and fallen leaves first, with the Clumps' near priority, then the CPU layers'
+        // variants layer by layer: trees, shrubs, rocks.
+        _cards = Material(FlowerHeadMaterials.Atlas(recipe.FlowerHeads, CardAtlasSize), Role.Blade);
 
         var variants = new List<Variant>();
         var trees = recipe.Trees;
@@ -188,7 +183,7 @@ internal sealed class ForestAssets : IDisposable
     // When generating started, as a TimeProvider timestamp.
     public long Started { get; }
 
-    // How long until every variant and Clump had its own mesh, once they have.
+    // How long until every variant had its own mesh, once they have.
     public TimeSpan? MeshTime { get; private set; }
 
     // How far a tree draws as a mesh before its Impostor takes over (cull.slang's pick), in metres, the largest over the
@@ -222,13 +217,14 @@ internal sealed class ForestAssets : IDisposable
         return reach;
     }
 
-    // The grass layer's Clumps, meadow then flowering, once both exist; null until then.
-    public Mesh[]? Clumps { get; private set; }
+    // The grass's flower head and fallen leaf atlas as a cut-out material, its coarse rung then its fine maps; null until
+    // the first arrives, while the grass draws its cards in flat colours.
+    public Material? Cards => _cards.Current;
 
     // Each CPU layer's crown at scale 1: the trees' mean from their Recipes, none for shrubs and rocks.
     public CanopyShape[] Canopy { get; }
 
-    // Whether every variant and Clump has its own mesh, every material its fine maps with each texture whole, and every
+    // Whether every variant has its own mesh, every material its fine maps with each texture whole, and every
     // Impostor is settled: the Assets' part of the forest's Settled.
     public bool IsSettled
     {
@@ -402,25 +398,10 @@ internal sealed class ForestAssets : IDisposable
         }
     }
 
-    // Makes the first variant whose output and materials have arrived, Clumps first: one a call, so no Frame uploads
-    // them all. Once the last one is made, MeshTime records when.
+    // Makes the first variant whose output and materials have arrived: one a call, so no Frame uploads them all. Once the
+    // last one is made, MeshTime records when.
     private void Build()
     {
-        if (Clumps is null && _clumps[0].Ready && _clumps[1].Ready)
-        {
-            var clumps = new Mesh[_clumps.Length];
-            for (var i = 0; i < clumps.Length; i++)
-            {
-                var clump = _clumps[i];
-                clump.Mesh = Made(_renderer.CreateMesh((MeshBundle)clump.Output!, [clump.Materials[0]!.Current!, clump.Materials[1]!.Current!], VertexKind.Foliage));
-                clumps[i] = clump.Mesh;
-            }
-
-            Clumps = clumps;
-            _built += clumps.Length;
-            return;
-        }
-
         foreach (var variant in _variants)
         {
             if (variant.Mesh is not null || !variant.Ready)
@@ -441,7 +422,7 @@ internal sealed class ForestAssets : IDisposable
             break;
         }
 
-        if (_built == _variants.Length + _clumps.Length)
+        if (_built == _variants.Length)
         {
             MeshTime = _time.GetElapsedTime(Started);
         }
@@ -457,11 +438,6 @@ internal sealed class ForestAssets : IDisposable
         foreach (var variant in _variants)
         {
             Swap(variant, slot);
-        }
-
-        foreach (var clump in _clumps)
-        {
-            Swap(clump, slot);
         }
     }
 
@@ -686,7 +662,7 @@ internal sealed class ForestAssets : IDisposable
         }
     }
 
-    // One mesh to make: a CPU layer's variant (its index) or a Clump (-1), its materials, its request and its output.
+    // One mesh to make: a CPU layer's variant (its index), its materials, its request and its output.
     private sealed class Variant(int index, Slot? first, Slot? second)
     {
         public int Index { get; } = index;

@@ -68,6 +68,7 @@ internal sealed class MeasureStep : IScriptedStep
     private readonly double[] _triangles = new double[Capacity];
     private readonly double[] _shadowTriangles = new double[Capacity];
     private readonly double[] _terrainTriangles = new double[Capacity];
+    private long _grassCards;
     private readonly double[] _shadowCommands = new double[Capacity];
     private readonly double[] _shadowRedrawn = new double[Capacity];
     private readonly double[] _commands = new double[Capacity];
@@ -159,7 +160,7 @@ internal sealed class MeasureStep : IScriptedStep
         (_started, _last, _frames, _slow, _worst) = (0, 0, 0, 0, 0);
         (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
         (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt, _visibleReach) = (-1, -1, -1, -1, -1);
-        (GpuP50, GpuP95, Seconds) = (0, 0, 0);
+        (GpuP50, GpuP95, Seconds, _grassCards) = (0, 0, 0, 0);
         Array.Clear(_passSeen);
     }
 
@@ -234,6 +235,7 @@ internal sealed class MeasureStep : IScriptedStep
             _shadowRedrawn[f] = counts.ShadowCascadesRedrawn;
             _commands[f] = counts.Commands;
             _instances[f] = counts.ViewInstances;
+            _grassCards = Math.Max(_grassCards, counts.GrassCards);
         }
 
         if (interval > SlowFrameMs)
@@ -401,7 +403,8 @@ internal sealed class MeasureStep : IScriptedStep
         {
             json.WriteNumber("forestNodes"u8, forest.Nodes);
             json.WriteNumber("forestInstances"u8, forest.Trees);
-            json.WriteNumber("grassClumps"u8, forest.Clumps);
+            // The most flower heads and fallen leaves the first View drew in a Frame of the window.
+            json.WriteNumber("grassCards"u8, _grassCards);
             // Every variant's own mesh made, at a rung: no longer every Asset, which the forest no longer waits for.
             if (forest.AssetTime is { } assets)
             {
