@@ -206,10 +206,11 @@ public sealed record ForestRecipe
                 Weights = [.. Enumerable.Repeat(2, Individuals), .. Enumerable.Repeat(1, Individuals)],
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
-                // The radius a rock stands on: a boulder's flanks curve clear of the ground, a slab's base is nearly as
-                // wide as the slab. A test holds both against the meshes.
+                // The radius a rock stands on: a boulder's flanks curve clear of the ground. A slab's base is nearly as wide
+                // as the slab, about 0.52 m, but an upright slab sunk by that is all but buried at 25 degrees, so it takes
+                // less and a corner may stand a few centimetres clear past 20 (#315). A test holds both against the meshes.
                 Sink = 0.08,
-                Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.52, Individuals)],
+                Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.3, Individuals)],
             },
         ]);
     }

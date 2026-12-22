@@ -74,6 +74,7 @@ So biplanar mapping can only help on the last column.
 | Boulder, 1.0 × 0.75 m | 0.34 m shows | 0.19 m shows | 0.09 m shows |
 
 - [A] Flat rocks float and round ones hardly do, since a round rock's underside curves away from its widest part. The footprint is therefore the base's radius, set per variant.
+- Stills of the sample (2026-12-22): sunk by their whole base, 0.52 m, upright slabs were all but buried at 25° and showed little at 15°. At 0.30 m they stay visible, in the ground up to 20°, with a corner at most 5 cm clear at 27° at scale 1, the steepest a rock stands on within 5 km of the start (the maintainer's choice of depth). Lying along the slope is the real answer ([#315](https://github.com/ShyRed/CaelithasEngine/issues/315)).
 - [calc] A slab's corner reaches further than its half-length, and turns are random. Measured on the sample's three slab meshes, with the 0.08 m constant, the radius that keeps the underside in the ground at every turn is 0.42 to 0.44 m at 30°, 0.49 to 0.51 m at 35°, 0.58 to 0.59 m at 45° and 0.68 m at 60°. A radius that holds at 45° leaves almost nothing showing at 30°. Slabs on steep ground need a tilt, not a deeper sink.
 - [calc] The boulders' undersides need no radius up to 35°, and up to 0.10 m at 45°. Theirs, 0.30 m, is for the flank that would overhang.
 - [calc] The slope comes from the ground triangle itself. The Scatter's slope mask treats the lattice's axes as square, and near a cube corner, where they meet at 120°, that understates the tangent by up to 1.41.
