@@ -893,6 +893,12 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, patches * swardRule);
         tint = (a.tint * blendA) + (b.tint * blendB);
         meanColour = (a.mean * blendA) + (b.mean * blendB);
+
+        // The fine detail fades to its mean as a pixel's length along the view nears the texture's repeat. The filter
+        // averages along the view only, so what is left there is the mean of each of the texture's columns, and the same
+        // columns come back every repeat: rays towards the horizon. The macro tint stays.
+        float along = eyeDistance * (view->projection.w / view->projection.y) * eyeRest.w / max(facing, 0.02);
+        colour = lerp(meanColour, colour, farShown(along));
     }
 
     float4 farOrigin = far ? look->origin : float4(0.0, 0.0, 0.0, 0.0);

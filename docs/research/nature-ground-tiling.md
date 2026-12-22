@@ -59,6 +59,7 @@ So biplanar mapping can only help on the last column.
 
 - [V, our stills] At the Meadow stop, between the last blades and about 128 m, rays converge on the horizon about 45 pixels apart at 1920 wide.
 - [calc] With a focal length of 848 pixels, 4 m at 75 m spans 45 pixels: one repeat of the ground texture.
+- Confirmed by captures of the sample (2026-12-22): with the 4 m detail at its mean the rays at the Meadow and the fine stripes on the sunlit slope are gone, and with the 28 m macro tint off instead they stay. The macro tint leaves faint broad streaks on the slope.
 - [A] Along a texture axis the filter averages each column of the texture over its length. The column means differ, and the same ones return every repeat. Nearer than a pixel's length of one tile, random offsets leave no column to follow; farther off, only fading the detail does (section 2).
 
 ## 5. Rocks and shrubs on slopes
