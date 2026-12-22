@@ -1,7 +1,8 @@
 // The Interaction Field (CaelithasEngine.Rendering.Views.InteractionField): how far the grass around the first View's
 // camera is pressed down, and which way it lies, a texel each, from the Grass Contacts of each Frame. One pass a Frame
-// while anything is pressed, over the rectangle of the map where grass may be down: every texel takes the last field's press, risen by the Frame's time, then the strongest
-// contact that reaches it. grass.slang reads the result, and the last Frame's for its motion.
+// while anything is pressed, over the rectangle of the map where grass may be down: every texel takes the last field's
+// press, risen by the Frame's time, then the strongest contact that reaches it. grass.slang reads the result, and the
+// last Frame's for its motion.
 // docs/design/grass-interaction.md gives the reasons.
 
 // One contact on the map (InteractionField.ContactRecord), 48 bytes, lengths in texels.

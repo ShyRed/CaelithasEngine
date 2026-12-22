@@ -162,6 +162,14 @@
       "notes": "After the published descriptions of Ghost of Tsushima's grass (Wohllaib, GDC 2021) and Jahrmann and Wimmer 2017's length correction; PCG hash after Jarzynski and Olano 2020; written from the descriptions, no code copied."
     },
     {
+      "path": "engine/shaders/grass-interaction.slang",
+      "kind": "shader",
+      "title": "The Interaction Field: how grass around the camera is pressed by Grass Contacts and rises again",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/scatter.slang",
       "kind": "shader",
       "title": "GPU Scatter: Matern II thinning per Node, appending into the instance pool",
