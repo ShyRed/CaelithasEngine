@@ -379,6 +379,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             return null;
         }
 
+        slice.Generation++;
         MemoryMarshal.AsBytes(field.Texels).CopyTo(slice.Staged.AsSpan(0, FieldBytes));
         ground.TryGetChunk(0, 0, out var chunk);
         var points = chunk!.Points;
@@ -1081,6 +1082,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     {
         public readonly Buffer Buffer = buffer;
         public readonly byte[] Staged = staged;
+
+        // Counts each Node staged into the slot, so what its staged ground holds is told apart from before (GroundCover).
+        public long Generation;
         public GrassLayer? Layer;
         public NodeId Node;
         public uint Hash;

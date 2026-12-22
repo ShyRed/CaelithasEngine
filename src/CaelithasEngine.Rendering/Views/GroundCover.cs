@@ -260,7 +260,8 @@ internal sealed unsafe class GroundCover : IDisposable
             // A Node grows in by quarters (ArrivalSteps), so it redraws the map four times as it arrives, not every Frame.
             var arrival = MathF.Ceiling(GrassDraw.ArrivalOf(_time, slice, now) * ArrivalSteps) / ArrivalSteps;
             ref var record = ref _records[count++];
-            var same = record.Field == slice.Buffer.Address && record.Origin == slice.Offset;
+            // The same slot, Node and staged ground as last Frame: a slot staged again, even for the same Node, is not.
+            var same = record.Field == slice.Buffer.Address && record.Origin == slice.Offset && record.Generation == slice.Generation;
             changed |= !same || record.Offset.W != arrival;
             record = new CoverNode
             {
@@ -269,6 +270,7 @@ internal sealed unsafe class GroundCover : IDisposable
                 Offset = new float4(0, 0, 0, arrival),
                 Origin = slice.Offset,
                 Staged = slice.Staged,
+                Generation = slice.Generation,
                 Footprint = same ? record.Footprint : default,
                 FootprintFor = same ? record.FootprintFor : -1,
             };
@@ -918,6 +920,7 @@ internal sealed unsafe class GroundCover : IDisposable
         public float4 Offset;
         public double3 Origin;
         public byte[] Staged;
+        public long Generation;
         public int4 Footprint;
         public long FootprintFor;
     }
