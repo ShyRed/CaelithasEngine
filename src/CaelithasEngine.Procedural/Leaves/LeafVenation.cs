@@ -554,7 +554,10 @@ internal sealed class LeafVenation
 
                 var hood = hoods[s];
                 fresh.Clear();
-                grid.Within(sx, sy, first, hood.ReachSquared(influence), fresh);
+
+                // A node at exactly the influence is not near enough to be the nearest but may be a neighbour later, so a
+                // source without a nearest node keeps nothing and looks at every node again.
+                grid.Within(sx, sy, nearest[s] < 0 ? 0 : first, hood.ReachSquared(influence), fresh);
                 if (fresh.Count > 0)
                 {
                     hood.Merge(fresh, merged, influence, ref nearest[s], ref nearestD[s]);

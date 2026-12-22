@@ -420,10 +420,11 @@ internal sealed class TwigBake
         var (left, right) = (Math.Min(a.X, Math.Min(b.X, c.X)) - 0.5, Math.Max(a.X, Math.Max(b.X, c.X)) - 0.5);
         var (top, bottom) = (Math.Min(a.Y, Math.Min(b.Y, c.Y)) - 0.5, Math.Max(a.Y, Math.Max(b.Y, c.Y)) - 0.5);
         int x0, x1, y0, y1;
-        if (area > 1e-6 && right - left < 64 && bottom - top < 64)
+        if (area > 1e-5 && right - left < 64 && bottom - top < 64)
         {
-            // Only the samples inside the triangle's box: most needles at 64² hold none. A thousandth of a sample is far
-            // more than the edge tests' rounding on a triangle this size, so none past it could pass them.
+            // Only the samples inside the triangle's box: most needles at 64² hold none. None past it could pass the edge
+            // tests: a thousandth of a sample outside, one of them is at most -0.001 / (2 * 64) of the area, so -8e-11,
+            // and their rounding on a triangle this size is under 3e-12.
             (x0, x1) = ((int)Math.Ceiling(left - 0.001), (int)Math.Floor(right + 0.001));
             (y0, y1) = ((int)Math.Ceiling(top - 0.001), (int)Math.Floor(bottom + 0.001));
         }
