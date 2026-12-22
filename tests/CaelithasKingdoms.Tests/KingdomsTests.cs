@@ -89,6 +89,7 @@ public sealed class KingdomsTests
     [InlineData("high:Quality=Hihg")]
     [InlineData("a b:Quality=High")]
     [InlineData("high:Length=0")]
+    [InlineData("still:Feet=no")]
     [InlineData("high:Quality")]
     public void A_measuring_segment_the_settings_file_would_not_take_fails_when_read(string value) =>
         Assert.Throws<ArgumentException>(() => MeasureSegment.Parse(value));

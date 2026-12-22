@@ -52,6 +52,10 @@ internal sealed class ViewContent
     // The Ground Cover map, likewise: the grass's drawn Nodes fill it.
     public GroundCover? GroundCover;
 
+    // Where the grass is pressed down, once a grass layer was added, and the contacts that press it this Frame.
+    public InteractionField? Interaction;
+    public readonly GrassContacts Contacts = new();
+
     // How the clouds draw, from the settings each Frame.
     public CloudQuality Clouds = CloudQuality.High;
 
@@ -413,6 +417,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
+        PrepareInteraction();
         if (_content.Grass is { } grass)
         {
             var atlas = grass.CardMaterial;
@@ -836,7 +841,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         var field = _grassFields[view];
         return new GrassInputs(
             ViewAddress(slot, view), _rings[slot].Address + (ulong)_ringLayout.Groups + (ulong)(view * _preparedGroups * sizeof(GroupView)), _cullViews[view].Planes, area,
-            (uint)HiZ.Levels(area), field.AxisX, field.AxisY, field.Place, field.Chosen);
+            (uint)HiZ.Levels(area), field.AxisX, field.AxisY, field.Place, field.Chosen, _follows[view]);
     }
 
     // One View. The pre-pass: its early instances and terrain Nodes, then, while there are either, the pyramid, the late

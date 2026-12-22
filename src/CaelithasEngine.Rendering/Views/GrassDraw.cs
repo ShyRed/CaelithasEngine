@@ -127,7 +127,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     // One request per Shading Preset, by its Index, as TerrainDraw's.
     public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
         new ShaderRequest(
-            "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
+            "engine/shaders/grass.slang", "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "grassPress", "bladeVertex", "bladeFragment", "bladePrepassVertex", "bladePrepass",
             "cardVertex", "cardFragment", "cardPrepassVertex", "cardPrepass")
         {
             Links = [preset.Module],
@@ -154,7 +154,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private const int GroundBytes = GroundSamples * 16;
     private const int SliceBytes = FieldBytes + GroundBytes;
     private const int BladeBytes = GrassLists.BladeBytes;
-    private const int CountWords = 32;
+    private const int CountWords = 33;
     private const int TilesPerNode = SurfaceChunk.Quads * SurfaceChunk.Quads;
     private const VkShaderStageFlags DrawStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
     private const VkShaderStageFlags AllStages = DrawStages | VkShaderStageFlags.ComputeBit;
@@ -173,6 +173,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly VkPipeline _blades;
     private readonly VkPipeline _draws;
     private readonly VkPipeline _cards;
+    private readonly VkPipeline _press;
     // Per Shading Preset (preset * 2 + prepass): the blades' shading and pre-pass pipelines, then the cards', which
     // draw both card lists.
     private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
@@ -263,6 +264,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             _blades = CreateCompute(cache, "grassBlades\0"u8);
             _draws = CreateCompute(cache, "grassDraws\0"u8);
             _cards = CreateCompute(cache, "grassCards\0"u8);
+            _press = CreateCompute(cache, "grassPress\0"u8);
             CreateDrawPipelines(cache);
 
             ushort[] indices = [.. BladeIndices(7), .. BladeIndices(3), .. CardIndices];
@@ -385,12 +387,14 @@ internal sealed unsafe class GrassDraw : IDisposable
         var points = chunk!.Points;
         var origin = placed.Origin;
         var target = MemoryMarshal.Cast<byte, float4>(slice.Staged.AsSpan(FieldBytes, GroundBytes));
+        var farthest = 0.0;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
                 var p = points[SurfaceChunk.IndexOf(i, j)] - origin;
                 target[(j * SurfaceChunk.Samples) + i] = new float4((float)p.X, (float)p.Y, (float)p.Z, 0);
+                farthest = Math.Max(farthest, (p.X * p.X) + (p.Y * p.Y) + (p.Z * p.Z));
             }
         }
 
@@ -400,6 +404,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         slice.Hash = BladePlacement.Hash(BladePlacement.Hash((uint)((node.Face << 8) | node.Level), (uint)node.X), (uint)node.Y);
         slice.Origin = layer.Centre with { Offset = layer.Centre.Offset + origin };
         slice.Offset = origin;
+        slice.Reach = Math.Sqrt(farthest);
         slice.Up = new float3((float)placed.Up.X, (float)placed.Up.Y, (float)placed.Up.Z);
         slice.East = new float3((float)placed.East.X, (float)placed.East.Y, (float)placed.East.Z);
         slice.Uploaded = 0;
@@ -510,8 +515,9 @@ internal sealed unsafe class GrassDraw : IDisposable
                 Ground = slice.Buffer.Address + FieldBytes,
                 Hash = slice.Hash,
                 Group = (uint)(meshCount + row),
+                Place = _content.Interaction?.PlaceOf(slice.Layer, slice.Offset) ?? default,
                 Up = new float4(slice.Up, arrival),
-                East = new float4(slice.East, 0),
+                East = new float4(slice.East, (float)slice.Reach),
             };
         }
 
@@ -608,6 +614,17 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cards);
         table.vkCmdDispatch.Invoke(commands, (_lists.Sizes.Stemmed + _lists.Sizes.Quads + 63) / 64, 1, 1);
+        if (_content.Interaction is { Current.Now: not 0 })
+        {
+            // Bends what the contacts press, over the kept blades and cards; while nothing is pressed they are as they grew.
+            GpuArena.Barrier(
+                _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+                VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.ComputeShaderBit,
+                VkAccessFlags2.IndirectCommandReadBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _press);
+            table.vkCmdDispatchIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 30) * sizeof(uint)));
+        }
+
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
@@ -788,21 +805,45 @@ internal sealed unsafe class GrassDraw : IDisposable
         var settings = (ViewRecord*)frame.Settings.Mapped + view;
         var d = Distances;
         var c = Cards;
+        var lay = _content.Interaction?.Current ?? default;
         *settings = new ViewRecord
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
             Atlas = new uint4(_atlasRow, 0, 0, 0),
+            LayEast = lay.East,
+            LayNorth = lay.North,
+            LayShift = inputs.Follows ? lay.Shift : new int4(lay.Shift.X, lay.Shift.Y, 0, 0),
+            LayLive = lay.Live,
+            LayLiveBefore = inputs.Follows ? lay.LiveBefore : lay.Live,
+            LayNow = lay.Now,
+            LayBefore = inputs.Follows ? lay.Before : lay.Now,
             Planes = inputs.Planes,
             Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
         };
+        if (lay.Now != 0)
+        {
+            // The Nodes whose grass may be down now or was in the last Frame, on that one's own map: the press pass skips
+            // the rest. East.W brings the reach of its ground here, and takes the answer.
+            for (var i = 0; i < Math.Min(_nodeCount, Slots); i++)
+            {
+                var at = _nodeRecords[i].Place;
+                var reach = (float)(_nodeRecords[i].East.W / InteractionLattice.Texel) + 1;
+                var pressed = Touches(lay.Live, at.X, at.Y, reach) || Touches(lay.LiveBefore, at.X + lay.Shift.Z, at.Y + lay.Shift.W, reach);
+                nodes[i].East.W = pressed ? 1 : 0;
+            }
+        }
+
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
         return frame;
     }
+
+    private static bool Touches(int4 area, float x, float y, float reach) =>
+        x + reach > area.X && x - reach < area.Z && y + reach > area.Y && y - reach < area.W;
 
     private static double Wrap(double cells)
     {
@@ -1051,7 +1092,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
         DestroyBuffer(_indices);
         DestroyDrawPipelines();
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_tiles, _dispatch, _blades, _draws, _cards])
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_tiles, _dispatch, _blades, _draws, _cards, _press])
         {
             if (!pipeline.IsNull())
             {
@@ -1101,6 +1142,9 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint Hash;
         public UniversePosition Origin;
         public double3 Offset;
+
+        // How far its ground goes from its origin, metres.
+        public double Reach;
         public float3 Up;
         public float3 East;
         public int Uploaded;
@@ -1152,12 +1196,12 @@ internal sealed unsafe class GrassDraw : IDisposable
         public ulong Ground;
         public uint Hash;
         public uint Group;
-        public uint2 Pad;
+        public float2 Place;
         public float4 Up;
         public float4 East;
     }
 
-    // grass.slang's GrassView, 96 bytes.
+    // grass.slang's GrassView, 224 bytes.
     [StructLayout(LayoutKind.Sequential)]
     private struct ViewRecord
     {
@@ -1169,6 +1213,13 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 WindCamera;
         public float4 Cards;
         public uint4 Atlas;
+        public float4 LayEast;
+        public float4 LayNorth;
+        public int4 LayShift;
+        public int4 LayLive;
+        public int4 LayLiveBefore;
+        public ulong LayNow;
+        public ulong LayBefore;
     }
 
     // grass.slang's push constants.
@@ -1201,6 +1252,7 @@ internal readonly record struct BladeProbe(NodeId Node, float3 Root, bool Near);
 
 // What the Views pass hands the grass for one View: its constants and group transforms, its frustum, pyramid and size,
 // and the gust field's axes and the camera's place on them.
+// Follows: whether the View continues its last Frame; else its grass was pressed then as it is now.
 // AxesChosen: the gust field's axes were chosen again this Frame, so the last Frame's place, on the old ones, is dropped.
 internal readonly record struct GrassInputs(
-    ulong View, ulong Groups, float4 Planes, int2 Area, uint Levels, float3 WindAxisX, float3 WindAxisY, double2 CameraPlace, bool AxesChosen);
+    ulong View, ulong Groups, float4 Planes, int2 Area, uint Levels, float3 WindAxisX, float3 WindAxisY, double2 CameraPlace, bool AxesChosen, bool Follows);

@@ -35,7 +35,7 @@ Most of a measured run is start-up: launching, loading or generating Assets and 
 
 | Step | Sets, for the next `--measure` |
 | --- | --- |
-| `--measure-segment <name>:<Key>=<Value>,…` | One segment: its name, used in its file names, and its settings by the settings file's own names. `KingdomsGraphics` first (Quality, Shading, Density, TemporalAa, RenderScale, Sharpness), then `RenderingSettings` (Upscaler, Shadows, AmbientOcclusion and the rest). `Rendering.<Key>` names the renderer's where both have one. A segment presents uncapped unless it names `VSync`, so `VSync=true` measures it capped on purpose. `Length=3000f` gives the segment its own length. Names are unique. |
+| `--measure-segment <name>:<Key>=<Value>,…` | One segment: its name, used in its file names, and its settings by the settings file's own names. `KingdomsGraphics` first (Quality, Shading, Density, TemporalAa, RenderScale, Sharpness), then `RenderingSettings` (Upscaler, Shadows, AmbientOcclusion and the rest). `Rendering.<Key>` names the renderer's where both have one. `Feet=false` walks without pressing the grass ([grass-interaction.md](grass-interaction.md)); settle over 20 s with it, so an earlier run's trail has risen. A segment presents uncapped unless it names `VSync`, so `VSync=true` measures it capped on purpose. `Length=3000f` gives the segment its own length. Names are unique. |
 | `--measure-repeat <n>` | Rounds: every segment runs `n` times, round-robin, so two segments give A, B, A, B. |
 | `--measure-warm-up <length>` | One run of the first segment before the first round, above zero, measured and discarded. |
 | `--measure-settle <seconds>` | The least settle before each run, 1 s by default. |

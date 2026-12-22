@@ -84,9 +84,9 @@ struct GrassNode
     float4* ground;      // its drawn ground points, Samples squared, in its axes
     uint hash;           // seeds its candidates (BladePlacement.Hash)
     uint group;          // its row in the View's GroupView table, this Frame's and the last's
-    uint2 pad;
+    float2 place;        // its origin on the Interaction Field's map, texels from its corner (InteractionField.PlaceOf)
     float4 up;           // xyz: the Node's up in its own axes; w: its arrival, 0 to 1, which grows its blades in
-    float4 east;         // xyz: the axis a facing of 0 points along; w: unused
+    float4 east;         // xyz: the axis a facing of 0 points along; w: 1 where grass of the Node may be pressed, else 0
 };
 
 // One work item of the tile pass: up to ItemCandidates candidates of one tile.
@@ -109,8 +109,11 @@ struct Blade
     uint shape;          // facing in bits 0 to 9 (1024ths of a turn), lean 10 to 17, curl 18 to 24, twist 25 to 31
     uint color;          // linear RGB 8 bits each, then its phase in the top 8 bits
     float rootShade;     // the light its root gets, 0 to 1, by the sward's density around it (bladeFragment)
-    uint pad1;
-    uint pad2;
+    uint press;          // how far contacts press it down this Frame, 0 to 1, low half; the last Frame's, high half
+    uint lay;            // while press is 0, where it stands: its tile, and Folded where the tile's other triangle holds it.
+                         // Else the way it is pressed (grassPress), this Frame's in the low half and the last's in the
+                         // high: bits 0 to 8 its direction (512ths of a turn from the Node's east), 9 to 15 how it climbs
+                         // with the ground
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -126,6 +129,15 @@ struct GrassView
     float4 cards;        // CardDistances: x flower heads per m² at a full flowers byte, y fallen leaves per m² at full
                          // litter on bare ground, z the heads' far distance, w the leaves'
     uint4 atlas;         // x: the flower head atlas's row in the material table, or AtlasNone while it has none
+    float4 layEast;      // the Interaction Field's x axis in body-fixed axes; w: its texels a metre
+    float4 layNorth;     // its y axis
+    int4 layShift;       // xy: a texel's place in its buffers less its place on the map; zw: the texels the map's centre
+                         // moved since the last field
+    int4 layLive;        // the rectangle of the map this Frame's field was written in: xy its first texel, zw past its last;
+                         // all grass outside stands
+    int4 layLiveBefore;  // the last field's, on its own map
+    uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang), or null while no grass is pressed
+    uint2* layBefore;    // the last Frame's, or null
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -138,7 +150,8 @@ struct GrassView
     Blade* blades;       // near list from 0, far list from farFirst, stemmed heads from stemmedFirst, quad cards from quadFirst
     uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6), 7 the commands of each draw call
                          // (2, GrassDraw.DrawPair), the two blade draws (8 to 17),
-                         // 18 stemmed heads and their draw (19 to 23), 24 quad cards and theirs (25 to 29)
+                         // 18 stemmed heads and their draw (19 to 23), 24 quad cards and theirs (25 to 29), then the press pass's
+                         // dispatch (30 to 32)
     GrassView* settings;
     uint nodeCount;
     uint nearCapacity;
@@ -340,6 +353,129 @@ float gustAt(float3 r, bool before)
     return gustNoise(p + camera - offset);
 }
 
+// The Interaction Field: InteractionLattice.Side, and the texels over which it fades out at its edge.
+static const int LaySide = 512;
+static const float LayEdge = 32.0;
+
+// How untidily trampled grass lies along the way it was pressed: the most a blade's own seed turns it aside, radians, though most turn far less; the share of the press
+// it may escape; and how long it stays down while the field rises, so that some rise before the rest and some after.
+static const float LayTurn = 0.45;
+static const float PressEscape = 0.3;
+static const float2 PressStay = float2(1.2, 2.6);
+static const float LayClimb = 1.5;
+
+// Blade.lay's flag for a root in its tile's second triangle, v over u (onGround).
+static const uint Folded = 0x80000000u;
+
+// The field at a place on the map, bilinear: xy, the lay times the press; z, the press.
+float3 fieldAt(uint2* field, float2 place, int2 shift, int4 live)
+{
+    float2 inside = min(place, float(LaySide) - place);
+    float edge = saturate(min(inside.x, inside.y) / LayEdge);
+    float3 sum = float3(0.0, 0.0, 0.0);
+    if (edge > 0.0 && all(place >= float2(live.xy) + 0.5) && all(place <= float2(live.zw) - 0.5))
+    {
+        float2 q = place - 0.5;
+        float2 low = floor(q);
+        float2 f = q - low;
+        int2 at = int2(low) + shift;
+        for (int k = 0; k < 4; k++)
+        {
+            int2 o = int2(k & 1, k >> 1);
+            int2 t = (at + o) & (LaySide - 1);
+            uint2 word = field[(uint(t.y) * uint(LaySide)) + uint(t.x)];
+            float2 share = lerp(1.0 - f, f, float2(o));
+            float press = asfloat(word.y) * (share.x * share.y);
+            float2 lay = float2(float(int(word.x << 16u) >> 16), float(int(word.x) >> 16)) * (1.0 / 32767.0);
+            sum += float3(lay * press, press);
+        }
+    }
+
+    return sum * edge;
+}
+
+// The lay of a blade or stem as Blade.lay packs it: the field's, turned by aside (its cosine and sine), along the
+// ground's triangle. Its facing only stands in where the field has no way: blades of a clump share theirs, so whole clumps
+// would lie aside together and part from the next.
+uint packLay(float3 field, float2 facing, float2 aside, float2 east2, float2 north2, float2 climb)
+{
+    float2 lay = field.xy / max(field.z, 1e-6);
+    float2 own = float2(dot(lay, east2), dot(lay, north2));
+    float size = length(own);
+    own = size > 1e-3 ? own / size : facing;
+    own = float2((own.x * aside.x) - (own.y * aside.y), (own.x * aside.y) + (own.y * aside.x));
+    uint angle = uint(int(round(atan2(own.y, own.x) * (512.0 / 6.28318530718)))) & 0x1FFu;
+    float slope = clamp(dot(own, climb), -LayClimb, LayClimb);
+    return angle | (uint(round(((slope / LayClimb) * 63.0) + 63.0)) << 9u);
+}
+
+// What contacts do to a blade or stem at a root, for Blade.press and Blade.lay: ground, its lay as it stands, where
+// none pressed.
+uint2 pressedAt(GrassNode n, uint ground, float3 root, uint shape)
+{
+    float2 place = n.place + (float2(dot(root, settings->layEast.xyz), dot(root, settings->layNorth.xyz)) * settings->layEast.w);
+    float3 now = fieldAt(settings->layNow, place, settings->layShift.xy, settings->layLive);
+    float3 before = float3(0.0, 0.0, 0.0);
+    if (uint64_t(settings->layBefore) != 0)
+    {
+        // The last map's centre: a texel's place in the buffers is the same, only its place on the map moved.
+        before = fieldAt(settings->layBefore, place + float2(settings->layShift.zw), settings->layShift.xy - settings->layShift.zw, settings->layLiveBefore);
+    }
+
+    uint2 pressed = uint2(0u, ground);
+    if (max(now.z, before.z) > 0.0)
+    {
+        // The field's axes on the Node's own, and how the ground's triangle here climbs along them.
+        float3 up = n.up.xyz;
+        float3 east = n.east.xyz;
+        float3 north = cross(up, east);
+        float2 east2 = float2(dot(settings->layEast.xyz, east), dot(settings->layNorth.xyz, east));
+        float2 north2 = float2(dot(settings->layEast.xyz, north), dot(settings->layNorth.xyz, north));
+        uint tile = ground & ~Folded;
+        uint x = tile % Quads;
+        uint y = tile / Quads;
+        float3 p00 = groundAt(n, x, y);
+        float3 p11 = groundAt(n, x + 1, y + 1);
+        float3 normal = cross(p11 - p00, ((ground & Folded) == 0u ? groundAt(n, x + 1, y) : groundAt(n, x, y + 1)) - p00);
+        float vertical = dot(normal, up);
+        float2 climb = abs(vertical) > 1e-9 ? float2(dot(normal, east), dot(normal, north)) / -vertical : float2(0.0, 0.0);
+        // Its own way of lying, from its shape's bits, the same in both Frames.
+        uint seed = bladeHash(shape, 12u);
+        float turned = (unitOf(seed) + unitOf(bladeHash(seed, 1u)) - 1.0) * LayTurn;
+        float2 aside = float2(cos(turned), sin(turned));
+        float stay = lerp(PressStay.x, PressStay.y, unitOf(bladeHash(seed, 2u)));
+        float share = 1.0 - (PressEscape * unitOf(bladeHash(seed, 3u)));
+        float2 facing = facingOf(shape);
+        uint layNow = packLay(now, facing, aside, east2, north2, climb);
+        uint layBefore = before.z > 0.0 ? packLay(before, facing, aside, east2, north2, climb) : layNow;
+        float2 own = (1.0 - pow(1.0 - saturate(float2(now.z, before.z)), float2(stay))) * share;
+        pressed = uint2(packPair(own.x, own.y, FadeRange), layNow | (layBefore << 16u));
+    }
+
+    return pressed;
+}
+
+float2 facingOf(uint shape)
+{
+    float angle = float(shape & 0x3FFu) * (6.28318530718 / 1024.0);
+    return float2(cos(angle), sin(angle));
+}
+
+// Half of Blade.press, and of Blade.lay as a direction along the ground in the Node's axes.
+float pressOf(Blade blade, bool before)
+{
+    float2 pair = unpackPair(blade.press, FadeRange);
+    return before ? pair.y : pair.x;
+}
+
+float3 layOf(Blade blade, bool before, float3 up, float3 east, float3 north)
+{
+    uint bits = before ? blade.lay >> 16u : blade.lay & 0xFFFFu;
+    float angle = float(bits & 0x1FFu) * (6.28318530718 / 512.0);
+    float slope = ((float(bits >> 9u) - 63.0) / 63.0) * LayClimb;
+    return normalize((east * cos(angle)) + (north * sin(angle)) + (up * slope));
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
@@ -466,8 +602,8 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             blade.color = uint(saturate(color.r * 4.0) * 255.0) | (uint(saturate(color.g * 4.0) * 255.0) << 8u)
                 | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | ((phase & 0xFFu) << 24u);
             blade.rootShade = rootLight(density, distance, settings->distances);
-            blade.pad1 = 0;
-            blade.pad2 = 0;
+            blade.press = 0;
+            blade.lay = item.tile | (u >= v ? 0u : Folded);
             blades[(near ? 0u : farFirst) + slot] = blade;
         }
         else
@@ -515,8 +651,8 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             seed.shape = ch;
             seed.color = item.tile;
             seed.rootShade = 0.0;
-            seed.pad1 = 0;
-            seed.pad2 = 0;
+            seed.press = 0;
+            seed.lay = 0;
             blades[(stemmed ? stemmedFirst : quadFirst) + cardSlot] = seed;
         }
         else
@@ -566,9 +702,57 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
             | ((bladeHash(ch, 7u) >> 24u) << 24u);
         card.rootShade = 1.0;
-        card.pad1 = 0;
-        card.pad2 = 0;
+        card.press = 0;
+        card.lay = tile | (unitOf(ch) >= unitOf(bladeHash(ch, 1u)) ? 0u : Folded);
         blades[at0] = card;
+    }
+}
+
+// The press pass, only while an Interaction Field is live: one thread per kept blade and card, over the four lists in
+// turn (grassDraws' dispatch). A pass of its own, as the blade pass keeps few of a wave's candidates: the field's reads
+// in its kept branch would make whole waves wait, and with no field live the blade pass costs what it did without one.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void grassPress(uint3 id : SV_DispatchThreadID)
+{
+    uint slot = id.x;
+    uint near = counts[9];
+    uint far = counts[14];
+    uint stemmed = counts[20];
+    uint quads = counts[26];
+    uint at;
+    bool listed = true;
+    if (slot < near)
+    {
+        at = slot;
+    }
+    else if (slot < near + far)
+    {
+        at = farFirst + (slot - near);
+    }
+    else if (slot < near + far + stemmed)
+    {
+        at = stemmedFirst + (slot - near - far);
+    }
+    else
+    {
+        at = quadFirst + (slot - near - far - stemmed);
+        listed = slot < near + far + stemmed + quads;
+    }
+
+    if (listed)
+    {
+        // A fallen leaf, a card's kind of 4 or 5, lies already; and a Node clear of all that is pressed has nothing to read.
+        uint node = blades[at].node;
+        if ((node >> 16u) < 4u && nodes[node & 0xFFFFu].east.w != 0.0)
+        {
+            uint2 pressed = pressedAt(nodes[node & 0xFFFFu], blades[at].lay, blades[at].root, blades[at].shape);
+            if (pressed.x != 0u)
+            {
+                blades[at].press = pressed.x;
+                blades[at].lay = pressed.y;
+            }
+        }
     }
 }
 
@@ -601,6 +785,11 @@ void grassDraws()
     counts[27] = CardFirstIndex + (CardIndices / 2u);
     counts[28] = 0;
     counts[29] = quadFirst;
+
+    // The press pass's dispatch, over every kept blade and card.
+    counts[30] = (counts[9] + counts[14] + counts[20] + counts[26] + 63u) / 64u;
+    counts[31] = 1;
+    counts[32] = 1;
 }
 
 
@@ -700,6 +889,17 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float sway = sin(6.28318530718 * frac((48.0 * time / WindPeriod) + (float(blade.color >> 24u) / 255.0)));
     float bend = saturate(strength * (0.25 + (0.45 * gust)) + (0.05 * strength * sway));
 
+    // Pressed grass lies under the wind, and its width spans across the way it lies.
+    float press = pressOf(blade, before);
+    float3 lay = float3(0.0, 0.0, 0.0);
+    if (press > 0.0)
+    {
+        lay = layOf(blade, before, up, east, north);
+        bend *= 1.0 - press;
+        float3 across = cross(up, lay);
+        side = normalize(lerp(side, across * (dot(side, across) < 0.0 ? -1.0 : 1.0), press));
+    }
+
     // The control points: the root, two shaping points and the tip; the lean and the curl first, then the wind.
     float3 p0 = blade.root;
     float3 p1 = p0 + (up * (height * 0.35));
@@ -708,6 +908,15 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float3 push = downwind * (height * bend);
     p2 += push * 0.4;
     p3 += push - (up * (height * 0.35 * bend * bend));
+    if (press > 0.0)
+    {
+        // Turned from there towards lying along the ground, the tip first and the base last, a little above it so that
+        // the mat has some depth.
+        float lift = height * (0.04 + (0.10 * curl));
+        p1 = lerp(p1, p0 + (lay * (height * 0.3)) + (up * (lift * 0.6)), press * press);
+        p2 = lerp(p2, p0 + (lay * (height * 0.65)) + (up * lift), press);
+        p3 = lerp(p3, p0 + (lay * height) + (up * (lift * 0.7)), press * (2.0 - press));
+    }
 
     // Keep the length: the cubic's arc estimate (Gravesen: the mean of chord and control polygon) is its height.
     float chord = length(p3 - p0);
@@ -907,6 +1116,16 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     float gust = before ? gusts.y : gusts.x;
     float stem = size.x * grow;
     float3 head = card.root + (up * stem) + (downwind * (stem * saturate(strength * (0.15 + (0.35 * gust)))));
+    float press = pressOf(card, before);
+    if (press > 0.0 && stem > 0.0)
+    {
+        // A pressed head goes down with the blades around it, on its stem at its length.
+        float3 lay = layOf(card, before, up, east, north);
+        float3 standing = head - card.root;
+        float3 lain = (lay * stem) + (up * max(stem * 0.12, 0.35 * size.y));
+        float3 turned = lerp(standing, lain, press * (2.0 - press));
+        head = card.root + (turned * (length(standing) / max(length(turned), 1e-5)));
+    }
 
     // The head's plane: up, tipped half towards the camera across the ground; a leaf's, the ground turned by its facing.
     float3 toCamera = -float3(dot(g.row0.xyz, r0), dot(g.row1.xyz, r0), dot(g.row2.xyz, r0));

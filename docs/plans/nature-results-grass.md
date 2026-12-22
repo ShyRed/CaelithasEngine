@@ -82,3 +82,18 @@ The meadow meets the Reference Set's targets: at least 80 % cover and 5 to 10 % 
 
 - **Divergence:** with each card finished in the blade pass, GrassBlades grew 0.39 to 0.65 ms at the Meadow and 0.11 ms on the walk. A card is kept in few threads of a wave, which waited on it; a card pass over the kept cards took it back to +0.02 and +0.01.
 - **No grass** measured 0.3 to 0.6 ms faster than N6c-1's, which probably still drew the Clumps.
+
+## N6d. Grass that bends and is trampled
+
+**Result:** in progress ([grass-interaction.md](../design/grass-interaction.md); research and Reference Set [nature-grass-trample.md](../research/nature-grass-trample.md)).
+- **Interaction Field:** 64 m around the camera, written each Frame from the Grass Contacts the game adds, only where grass is still down. The sample's walking camera adds one until M4.
+- **Grass:** blades, Grass Cards and flower heads lie its way and stand again after 20 s. With nothing pressed no pass runs.
+
+**Measured** while it was built, with an 8 s recovery and before the untidy lay, as N6b. Grass parts p95 on the Edge walk, two rounds, ms:
+
+| main | No contact | One walker |
+| --- | --- | --- |
+| 1.461, 1.049 | 1.056, 1.059 | 1.109, 1.108 |
+
+- **Main's first round** is the blade pass's slow mode ([#305](https://github.com/ShyRed/CaelithasEngine/issues/305)), which comes and goes between launches. No run with a contact hit it.
+- **A press pass of its own:** reading the field in the blade pass put the walk at 1.582 and 1.586, over the 1.56 gate, in a launch where no contact measured 1.568 and 1.575.

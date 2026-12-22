@@ -100,6 +100,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _contactShader = null!;
     private readonly CompiledShader _canopyShader = null!;
     private readonly CompiledShader _groundCoverShader = null!;
+    private readonly CompiledShader _interactionShader = null!;
     private readonly CompiledShader _cullShader = null!;
     private readonly CompiledShader _compactShader = null!;
     private readonly CompiledShader _hizShader = null!;
@@ -165,6 +166,7 @@ public sealed unsafe partial class Renderer : IDisposable
     private GraphPass? _viewsPass;
     private GraphPass? _cullPass;
     private GraphPass? _groundCoverPass;
+    private GraphPass? _interactionPass;
     private GraphPass? _shadowsPass;
     private readonly ReadOnlyCollection<View> _viewList;
     private RenderPlan _plan = null!;
@@ -188,7 +190,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. GrassDraw.Shaders]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -214,10 +216,11 @@ public sealed unsafe partial class Renderer : IDisposable
         _cloudsShader = shaders[22];
         _cloudsNoiseShader = shaders[23];
         _groundCoverShader = shaders[24];
-        _meshShaders = [.. shaders.Skip(25).Take(ViewPass.Shaders.Length)];
-        _impostorShaders = [.. shaders.Skip(25 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
-        _terrainShaders = [.. shaders.Skip(25 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
-        _grassShaders = [.. shaders.Skip(25 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length)];
+        _interactionShader = shaders[25];
+        _meshShaders = [.. shaders.Skip(26).Take(ViewPass.Shaders.Length)];
+        _impostorShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
+        _terrainShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
+        _grassShaders = [.. shaders.Skip(26 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length)];
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -399,6 +402,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
     internal GroundCover? GroundCover => _content.GroundCover;
 
+    internal InteractionField? Interaction => _content.Interaction;
+
     /// <summary>The window the renderer opened at start.</summary>
     public IWindow MainWindow { get; }
 
@@ -473,6 +478,9 @@ public sealed unsafe partial class Renderer : IDisposable
         get => _content.Wind;
         set => _content.Wind = value;
     }
+
+    /// <summary>What presses on the grass this Frame: a game adds every foot, body and wheel on the ground, each Frame.</summary>
+    public GrassContacts GrassContacts => _content.Contacts;
 
     /// <summary>The Views drawn each Frame, in the order they were added.</summary>
     public IReadOnlyList<View> Views => _viewList;
@@ -1353,6 +1361,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         _content.Grass ??= new GrassDraw(
             Gpu, _grassShaders, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _views.CullSetLayout, _views.Materials);
+        _content.Interaction ??= new InteractionField(Gpu, _interactionShader, _pipelineCache.Handle);
         return _content.Grass.AddLayer(centre);
     }
 
@@ -1616,6 +1625,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _content.Terrain?.Dispose();
         _content.Scatter?.Dispose();
         _content.Grass?.Dispose();
+        _content.Interaction?.Dispose();
         _content.Canopy?.Dispose();
         _content.GroundCover?.Dispose();
         _content.SkyRadiance?.Dispose();
@@ -1698,6 +1708,9 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
         }
+
+        // Taken, or no View was there to take them: none presses in a later Frame.
+        _content.Contacts.Clear();
 
         var post = _postEffects;
         var settings = _settings.Value;
@@ -1797,7 +1810,7 @@ public sealed unsafe partial class Renderer : IDisposable
             return;
         }
 
-        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
+        foreach (var pass in (ReadOnlySpan<GraphPass?>)[_atmospherePass, _cloudsPass, _groundCoverPass, _interactionPass, _cullPass, _shadowsPass, _viewsPass, _skyPass, _skyObjectsPass, _glarePass, _bloomPass])
         {
             if (pass is not null)
             {
@@ -1805,7 +1818,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _atmospherePass = _cloudsPass = _groundCoverPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
+        _atmospherePass = _cloudsPass = _groundCoverPass = _interactionPass = _cullPass = _shadowsPass = _viewsPass = _skyPass = _skyObjectsPass = _glarePass = _bloomPass = null;
         _content.Atmosphere = null;
         _atmosphere?.Unbind();
         if (_content.Views.Count == 0)
@@ -1827,6 +1840,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
         // The Ground Cover map's images live outside the graph and carry their own barriers, as the cull's buffers do.
         _groundCoverPass = Graph.AddPass("ground cover", RenderPhase.Scene, ViewPass.RecordGroundCover, _views).KeepAlive();
+
+        // The grass's Interaction Field, whose buffers carry their own barriers too.
+        _interactionPass = Graph.AddPass("grass interaction", RenderPhase.Scene, ViewPass.RecordInteraction, _views).KeepAlive();
 
         // The cull tracks no image: its buffers carry their own barriers.
         _cullPass = Graph.AddPass("cull", RenderPhase.Scene, ViewPass.RecordCull, _views).KeepAlive();

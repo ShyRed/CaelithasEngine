@@ -71,7 +71,7 @@ public sealed unsafe class ViewTests : IDisposable
         Goldens.AssertMatches(shots[0], Goldens.RendererOf(renderer.Timings.Report().Driver), "views-depth");
         Goldens.AssertAlike(shots[1], shots[0], "6,400 km against 1 m");
         Goldens.AssertAlike(shots[2], shots[0], "1 AU against 1 m");
-        Assert.Equal(["scene clear", "ground cover", "cull", "shadows", "views", "scene copy", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+        Assert.Equal(["scene clear", "ground cover", "grass interaction", "cull", "shadows", "views", "scene copy", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
 
         Allocations.AssertNone(host.Client.RunFrame, runs: 20);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
