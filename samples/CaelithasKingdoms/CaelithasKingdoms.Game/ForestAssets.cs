@@ -19,7 +19,8 @@ namespace CaelithasKingdoms.Game;
 // Generator of the ForestRecipe runs on the host's Generation pool, read from the Asset Cache when an earlier run stored
 // it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
 // Ground band beside the Surface Chunks and the nearest Nodes, each by its nearest instance's distance over the near
-// forest's reach, and no later than NearPriority while its mesh is still to be made. The fine maps run in the Placement
+// forest's reach, and no later than NearPriority while its mesh is still to be made, at most CoarseRuns rungs at once
+// so the terrain keeps the other threads. The fine maps run in the Placement
 // band beside the other Nodes' builds, at most FineRuns at once, nearest first by that distance alone, so neither waits
 // for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
 // in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
@@ -45,6 +46,11 @@ internal sealed class ForestAssets : IDisposable
 
     // Texels along a side of the grass's flower head atlas: 4 × 4 cells of 128.
     private const int CardAtlasSize = 512;
+
+    // Coarse rungs asked for at once at most: a tree's bark and leaves rungs take 0.1 to 1 s of a thread warm and up to
+    // 4 s cold (#293), and on one scale with the terrain they rank ahead of most of it, so more of them at once delay the
+    // terrain's completion, which the near trees stand on (_coarseRuns).
+    private const int CoarseRuns = 2;
 
     // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
     // small pool (_fineRuns).
@@ -157,10 +163,7 @@ internal sealed class ForestAssets : IDisposable
 
         _variants = [.. variants];
         _wanted = new float[_variants.Length];
-        foreach (var maps in _maps)
-        {
-            _materialRequests.RequestLadder([maps.Coarse], maps.CoarsePriority, out maps.Request);
-        }
+        AskCoarse();
 
         // The canopy's shape from the tree Recipes, so it never waits for a mesh: their crowns' mean radius and height.
         var crown = Vector2.Zero;
@@ -264,6 +267,7 @@ internal sealed class ForestAssets : IDisposable
             Prioritise(eye);
         }
 
+        AskCoarse();
         AskFine();
 
         foreach (var slot in _slots)
@@ -330,7 +334,56 @@ internal sealed class ForestAssets : IDisposable
 
         foreach (var maps in _maps)
         {
-            _materialRequests.SetPriority(maps.Request, maps.CoarsePriority);
+            if (maps.CoarseAsked && !maps.CoarseLanded)
+            {
+                _materialRequests.SetPriority(maps.Request, maps.CoarsePriority);
+            }
+        }
+    }
+
+    // Asks for the nearest coarse rungs not asked for yet, while fewer than CoarseRuns are on their way. One read from the
+    // Asset Cache counts too, for a Frame or two.
+    private void AskCoarse()
+    {
+        var running = 0;
+        foreach (var maps in _maps)
+        {
+            // A rung whose Generator failed is given up, so it never holds a place: its meshes never draw, as the
+            // Recipe is broken.
+            if (maps.CoarseAsked && !maps.CoarseLanded && _materialRequests.HasFailed(maps.CoarseKey))
+            {
+                maps.CoarseLanded = true;
+                _materialRequests.Withdraw(maps.Request);
+            }
+
+            running += maps.CoarseAsked && !maps.CoarseLanded ? 1 : 0;
+        }
+
+        while (running < CoarseRuns)
+        {
+            Maps? next = null;
+            foreach (var maps in _maps)
+            {
+                if (!maps.CoarseAsked && (next is null || maps.CoarsePriority > next.CoarsePriority))
+                {
+                    next = maps;
+                }
+            }
+
+            if (next is null)
+            {
+                return;
+            }
+
+            next.CoarseAsked = true;
+            if (_materialRequests.RequestLadder([next.Coarse], next.CoarsePriority, out next.Request))
+            {
+                running++;
+            }
+            else
+            {
+                next.CoarseLanded = true;
+            }
         }
     }
 
@@ -440,6 +493,7 @@ internal sealed class ForestAssets : IDisposable
     {
         var (entry, fine) = _mapKeys[key];
         entry.FineLanded |= fine;
+        entry.CoarseLanded |= key == entry.CoarseKey;
         foreach (var slot in _slots)
         {
             if (slot.Maps != entry)
@@ -504,9 +558,11 @@ internal sealed class ForestAssets : IDisposable
             maps.Priority = maps.CoarsePriority = maps.Cards ? CardPriority : NearPriority;
             _maps.Add(maps);
             _mapKeys[key] = (maps, true);
+            maps.CoarseKey = key;
             if (fine is not null)
             {
-                _mapKeys[_materialRequests.Generator.Key(maps.Coarse)] = (maps, false);
+                maps.CoarseKey = _materialRequests.Generator.Key(maps.Coarse);
+                _mapKeys[maps.CoarseKey] = (maps, false);
             }
         }
 
@@ -574,7 +630,14 @@ internal sealed class ForestAssets : IDisposable
 
         public float CoarsePriority;
 
+        // The coarse rung's key, its request, whether it was asked for (AskCoarse) and whether it arrived or failed.
+        public UInt128 CoarseKey;
+
         public LadderRequest Request;
+
+        public bool CoarseAsked;
+
+        public bool CoarseLanded;
 
         public GenerationRequest FineRequest;
 
