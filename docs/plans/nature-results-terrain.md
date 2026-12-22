@@ -1,0 +1,50 @@
+# Nature foundation results: terrain
+
+What the nature foundation's terrain look sessions built and measured: [N8](nature-foundation-sessions-world.md#n8-terrain-look-and-far-field) and its slices. The plan is [nature-foundation.md](nature-foundation.md).
+
+## N8a. Macro colour and the far field
+
+**Built** ([terrain-materials.md](../design/terrain-materials.md#the-far-field), research and Reference Set [nature-far-field.md](../research/nature-far-field.md)):
+
+- `TerrainFarField`: past the Ground Cover map the meadow varies in patches of kind and brightness, and past the drawn trees the ground carries the forest's colour and standing crowns. Both are worked out per pixel from body-fixed noise.
+- `TerrainForest` holds the sample's tree masks, so the far forest grows where the Scatter's trees do.
+- The Meadow stop's horizon stays sea floor: "Leave the sea floor until water exists" (the maintainer, 2026-12-22).
+
+**Measured** on a laptop RTX 3070 (115 W): High at 67% to 1920 × 1080, Photoreal, TAA, SDR, uncapped, 20 s windows, `main` (94e0880) and the final shader (87a0fb56) in alternating launches. `SolidShading`, p50 / p95 in ms, against a bar of +0.08 ms for each:
+
+| | `main` | N8a | Difference | Bar |
+| --- | --- | --- | --- | --- |
+| Meadow, sunlit, 300° | 1.786 / 1.863, 1.782 / 1.860 | 1.865 / 1.952, 1.861 / 1.952, 1.865 / 1.957 | +0.08 / +0.09 | p50 met, **p95 missed by 0.01** |
+| Edge walk | 0.497 / 0.659, 0.507 / 0.678, 0.505 / 0.678 | 0.524 / 0.701, 0.525 / 0.703, 0.526 / 0.707 | +0.02 / +0.03 | met |
+
+- **One launch is left out:** `main`'s first at 300°, 2.253 / 2.307. Launches fall into two timing states, in which passes N8a does not touch shift too. The rule, fixed before the split below was read: `clouds` and `EarlyDraw` both at or above 0.55 ms p50, or both below, and only launches in the same state are compared. That launch had 0.42 and 0.41, the others 0.72 to 0.78 and 0.68. On the Edge walk `EarlyDraw` is always near 0.4, so its launches fit neither state and all six are compared.
+- **GPU Frame** at 300°: 6.56 to 6.62 ms p50 against `main`'s 6.54, inside the World's 11.5 ms share.
+- **On against off is not enough.** An earlier shader measured +0.06 ms at 300° with the far field switched on against off in one launch, and +0.23 ms against `main`: the code slowed the shader with the far field off too.
+
+Where those +0.23 ms came from, 300°, p50, one timing state:
+
+| Shader | Launches | Over `main` |
+| --- | --- | --- |
+| Before the fix | 4 | +0.23 |
+| Without the far field's vertex output | 3 | +0.10 |
+| Without its noise | 3 | +0.04 |
+| Without both | 3 | +0.02 |
+
+10.2% of that picture is far meadow and 3.4% far forest. The fix: one vertex output fewer, the far field's values read only where used, crowns that stop early, and a pipeline without the code for ground that has no far field.
+
+**Meadow facing 73° and 180°** were measured only on against off: +0.03 / +0.03 at 73° with the first shader, +0.01 / +0.01 at 180° with the second.
+
+**The trees' cost at range, and no canopy shell.** Trees drawn to 2 km against 1 km in one launch, two rounds each, GPU Frame p50:
+
+| | 2 km | 1 km | Difference |
+| --- | --- | --- | --- |
+| Meadow, 330° | 7.37 ms | 6.12 ms | +1.25 ms |
+| Edge walk | 9.05 ms | 8.00 ms | +1.05 ms |
+
+78% of the placed instances stand past 1 km (413,541 against 90,970). No canopy shell in N8a (the orchestrator, 2026-12-22): the Frame has the room, and N11 weighs a shell or a shorter reach ([#304](https://github.com/ShyRed/CaelithasEngine/issues/304)).
+
+**Start-up,** terrain complete: warm 2.35 s median of 3 against `main`'s 2.11, inside the 2.5 s bar, but probably 0.1 to 0.2 s slower, cause not looked for ([#306](https://github.com/ShyRed/CaelithasEngine/issues/306)). Cold, one run a side before the last shader change: 2.71 s against 3.09, inside 15 s.
+
+**Wall time** of the measured holds: 9 minutes for the first on/off runs, 5 for the second, 9 for the first `main` comparison, 13 for the split, 16 for the final comparison with its stills and tests.
+
+**Left:** Anime's outlines swallow distant rocks, on `main` too ([#303](https://github.com/ShyRed/CaelithasEngine/issues/303)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
