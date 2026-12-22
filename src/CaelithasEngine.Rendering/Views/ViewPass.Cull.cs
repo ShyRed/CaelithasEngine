@@ -725,6 +725,7 @@ internal sealed unsafe partial class ViewPass
             WritePrevious(
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
                 ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
+            constants.TerrainLooks = ring.Address + (ulong)(layout.TerrainLooks + (v * layout.TerrainsPerView * (long)sizeof(TerrainLook)));
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
@@ -745,6 +746,8 @@ internal sealed unsafe partial class ViewPass
         {
             var motion = _content.Terrain!.Motion;
             motion.CopyTo(new Span<TerrainMotion>(ring.Mapped + layout.TerrainMotion, motion.Length));
+            var looks = _content.Terrain.Looks;
+            looks.CopyTo(new Span<TerrainLook>(ring.Mapped + layout.TerrainLooks, looks.Length));
         }
 
         RecordedViews();
@@ -1060,7 +1063,7 @@ internal sealed unsafe partial class ViewPass
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's and cascade's
     // constants, their group transforms, the Views' group transforms in the last Frame, the Views' terrains' last
-    // Frames, the mesh table, the slices, the commands with no instances, each command's material and bucket, and each
+    // Frames and far fields, the mesh table, the slices, the commands with no instances, each command's material and bucket, and each
     // bucket's first entry in the compact lists.
     private readonly struct RingLayout
     {
@@ -1071,7 +1074,8 @@ internal sealed unsafe partial class ViewPass
             PreviousGroups = Groups + Align16(views * (long)groups * sizeof(GroupView));
             TerrainMotion = PreviousGroups + Align16(cameras * (long)groups * sizeof(GroupView));
             TerrainsPerView = terrains;
-            Rows = TerrainMotion + Align16(cameras * (long)terrains * sizeof(TerrainMotion));
+            TerrainLooks = TerrainMotion + Align16(cameras * (long)terrains * sizeof(TerrainMotion));
+            Rows = TerrainLooks + Align16(cameras * (long)terrains * sizeof(TerrainLook));
             Slices = Rows + Align16(rows * (long)sizeof(MeshRow));
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
@@ -1093,7 +1097,9 @@ internal sealed unsafe partial class ViewPass
 
         public long TerrainMotion { get; }
 
-        // The terrains each View's constants name a TerrainMotion for.
+        public long TerrainLooks { get; }
+
+        // The terrains each View's constants name a TerrainMotion and a TerrainLook for.
         public int TerrainsPerView { get; }
 
         public long Rows { get; }

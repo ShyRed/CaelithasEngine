@@ -90,6 +90,16 @@ public sealed class TerrainMorphTests
                     var error = Math.Abs(difference - (TerrainDraw.MacroRepeats * Math.Round(difference / TerrainDraw.MacroRepeats)));
                     Assert.True(error <= texel, $"Level {level}: {point}, seen from {eye}, has coordinate {axis} {drawn[axis]} against {exact[axis]}, off by {error} repeats, a texel being {texel}.");
                 }
+
+                // The far field's noise (TerrainLook) is the same at the point whichever period of it the eye lies in.
+                const double cellsPerMetre = 1.0 / 220;
+                var origin = TerrainLook.OriginOf(eye, cellsPerMetre);
+                var seen = origin + (relative * (float)cellsPerMetre);
+                var next = TerrainLook.OriginOf(point, cellsPerMetre) + new float3(TerrainLook.Period, 0, -TerrainLook.Period);
+                var fieldStep = 16 * (Math.ScaleB(1, -12) + (Length(point - eye) * cellsPerMetre * Math.ScaleB(1, -21)));
+                var key = new uint4(1, 2, 3, 0);
+                var (field, reference) = (TerrainLook.FieldAt(key, seen), TerrainLook.FieldAt(key, next));
+                Assert.True(Math.Abs(field - reference) <= fieldStep, $"Level {level}: the far field at {point}, seen from {eye}, is {field} against {reference}.");
             });
     }
 

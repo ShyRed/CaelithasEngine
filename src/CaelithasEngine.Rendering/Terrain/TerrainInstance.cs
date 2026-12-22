@@ -53,7 +53,7 @@ public sealed class TerrainInstance
     public bool Wireframe { get; set; }
 
     /// <summary>Ground textures to draw it with; null keeps the stand-in colours by height and slope.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The material's tile size is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The material's tile size, sward or far field is out of range.</exception>
     /// <exception cref="InvalidOperationException">A layer's texture handle is default, or its material's texture scale is not whole numbers.</exception>
     public TerrainMaterial? Material
     {

@@ -1463,6 +1463,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 GroundCoverInfo;
         public float4 GroundCoverFade;
         public float4 GroundCoverShift;
+        public ulong TerrainLooks;
+        private readonly ulong _pad;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
