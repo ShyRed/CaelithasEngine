@@ -1,8 +1,9 @@
 // The Ground Cover map (CaelithasEngine.Rendering.Views.GroundCover): every drawn Node's Grass Field, splatted from
 // above into a square around the first View's camera on a plane kept still between anchors, then resolved into what
 // terrain.slang reads: the sward's colour, its cover, the litter that shows through it and whether a field reached
-// the texel at all. Redrawn only when the map moves a texel, a Node arrives or leaves, or one is still growing in.
-// GroundCover.Twin is its CPU mirror; docs/design/ground-cover.md gives the reasons.
+// the texel at all. Addressed toroidally: a texel's place in the images is its place on the anchor's lattice modulo the
+// side, so when the centre moves only the band that enters is cleared, splatted and resolved; a Node arriving or leaving
+// redraws it whole. GroundCover.Twin is its CPU mirror; docs/design/ground-cover.md gives the reasons.
 
 // One drawn Node for this map: its field and ground on the GPU (GrassDraw's slice), and how far its origin lies from
 // the map's centre.
@@ -10,7 +11,7 @@ struct CoverNode
 {
     uint2* field;        // its Grass Field: FieldSide squared texels, two words each (GrassFieldTexel)
     float4* ground;      // its ground points, Samples squared, from its origin in body-fixed axes
-    float4 offset;       // xyz: the Node's origin less the map's centre, body-fixed axes; w: its arrival, 0 to 1
+    float4 offset;       // xyz: the Node's origin less the map's anchor, body-fixed axes; w: its arrival, 0 to 1
 };
 
 [[vk::push_constant]] cbuffer GroundCoverPush
@@ -20,6 +21,10 @@ struct CoverNode
                          // in 255ths, each times the arrival in WeightScale; the weight; the samples
     float4 east;         // the map's x axis in body-fixed axes; w: metres per texel
     float4 north;        // its y axis; w: texels per side
+    int4 bandA;          // the texels to draw, on the map from its corner: x0, y0, x1, y1, ends excluded; two rectangles
+    int4 bandB;          // that never overlap, the whole map in bandA for a whole redraw
+    int4 shift;          // xy: the centre's texels from the anchor's, which take a texel on the map to its place in the
+                         // images (Physical)
     float flowerCover;   // a drift's cover from above at a full flowers byte: the Quality's FlowerRho heads per m² of
                          // grass.slang's HeadRadius, as the blades take past the heads
 };
@@ -41,6 +46,19 @@ static const float3 CoverKinds[4] = { float3(0.105, 0.185, 0.033), float3(0.076,
 // The flower kinds' colours, grass.slang's CardColors; the sward carries a drift's colour past the heads by the push
 // constants' flowerCover.
 static const float3 CoverFlowers[4] = { float3(0.76, 0.74, 0.62), float3(0.66, 0.46, 0.03), float3(0.74, 0.18, 0.36), float3(0.70, 0.45, 0.03) };
+
+bool inBand(int2 at, int4 band)
+{
+    return all(at >= band.xy) && all(at < band.zw);
+}
+
+// A texel on the map, from its corner, to its index in the images and the sums: its place on the anchor's lattice
+// modulo the side.
+uint physical(int2 at, int side)
+{
+    int2 p = ((at + shift.xy) % side + side) % side;
+    return (uint(p.y) * uint(side)) + uint(p.x);
+}
 
 // Field texel (i, j) of a Node, a thread each: its ground point on the chunk's triangles, as SurfaceGrass places it,
 // into the texel of the map under it, weighted by the Node's arrival.
@@ -66,10 +84,11 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float3 q = p + node.offset.xyz;
     float texel = east.w;
     float side = north.w;
+    // Its texel on the lattice of a map centred on the anchor, which never moves while the camera walks, then on this map.
     float2 m = (float2(dot(q, east.xyz), dot(q, north.xyz)) / texel) + (side * 0.5);
-    int2 at = int2(floor(m));
-    bool onMap = inside && all(at >= int2(0, 0)) && all(at < int2(int(side), int(side)));
-    uint t = onMap ? (uint(at.y) * uint(side)) + uint(at.x) : 0u;
+    int2 at = int2(floor(m)) - shift.xy;
+    bool onMap = inside && all(at >= int2(0, 0)) && all(at < int2(int(side), int(side))) && (inBand(at, bandA) || inBand(at, bandB));
+    uint t = onMap ? physical(at, int(side)) : 0u;
     uint plane = uint(side) * uint(side);
 
     uint2 word = node.field[(j * FieldSide) + i];
@@ -97,15 +116,42 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     }
 }
 
-// Each map texel: the mean of what fell in it, or of its 3 x 3 neighbours where the lattice left it empty. The colour
-// is stored as its square root, for precision in 8 bits; known is the share of the samples' full arrival.
+// The sums of bandA's texels back to 0, before a band's splat; a whole redraw fills the buffer instead.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void groundCoverClear(uint3 id : SV_DispatchThreadID)
+{
+    int side = int(north.w);
+    int2 at = bandA.xy + int2(id.xy);
+    if (!inBand(at, bandA))
+    {
+        return;
+    }
+
+    uint plane = uint(side) * uint(side);
+    uint t = physical(at, side);
+    for (uint c = 0; c < Planes; c++)
+    {
+        sums[(c * plane) + t] = 0u;
+    }
+}
+
+// Each map texel of bandA: the mean of what fell in it, or of its 3 x 3 neighbours on the map where the lattice left it
+// empty. The colour is stored as its square root, for precision in 8 bits; known is the share of the samples' full
+// arrival.
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void groundCoverResolve(uint3 id : SV_DispatchThreadID)
 {
     uint side = uint(north.w);
+    int2 at = bandA.xy + int2(id.xy);
+    if (!inBand(at, bandA))
+    {
+        return;
+    }
+
     uint plane = side * side;
-    uint t = (id.y * side) + id.x;
+    uint t = physical(at, int(side));
     float4 sum0 = float4(float(sums[t]), float(sums[plane + t]), float(sums[(2u * plane) + t]), float(sums[(3u * plane) + t]));
     float4 sum1 = float4(float(sums[(4u * plane) + t]), float(sums[(5u * plane) + t]), float(sums[(6u * plane) + t]), float(sums[(7u * plane) + t]));
     bool empty = sum1.w < 0.5;
@@ -115,8 +161,8 @@ void groundCoverResolve(uint3 id : SV_DispatchThreadID)
     {
         for (int dx = -1; dx <= 1; dx++)
         {
-            int2 n = clamp(int2(id.xy) + int2(dx, dy), int2(0, 0), int2(int(side) - 1, int(side) - 1));
-            uint u = (uint(n.y) * side) + uint(n.x);
+            int2 n = clamp(at + int2(dx, dy), int2(0, 0), int2(int(side) - 1, int(side) - 1));
+            uint u = physical(n, int(side));
             around0 += float4(float(sums[u]), float(sums[plane + u]), float(sums[(2u * plane) + u]), float(sums[(3u * plane) + u]));
             around1 += float4(float(sums[(4u * plane) + u]), float(sums[(5u * plane) + u]), float(sums[(6u * plane) + u]), float(sums[(7u * plane) + u]));
         }
@@ -131,6 +177,7 @@ void groundCoverResolve(uint3 id : SV_DispatchThreadID)
     float litter = s1.x * (inverse / (WeightScale * 255.0));
     float height = s1.y * (inverse / (WeightScale * 255.0));
     float known = s1.w > 0.5 ? saturate(weight / s1.w) : 0.0;
-    swardOut[id.xy] = float4(sqrt(saturate(colour)), saturate(cover));
-    groundOut[id.xy] = float4(saturate(litter), known, saturate(height), 0.0);
+    uint2 texel = uint2(t % side, t / side);
+    swardOut[texel] = float4(sqrt(saturate(colour)), saturate(cover));
+    groundOut[texel] = float4(saturate(litter), known, saturate(height), 0.0);
 }

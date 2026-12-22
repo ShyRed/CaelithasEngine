@@ -27,7 +27,8 @@
 
 // The Ground Cover map (GroundCover): the grass's fields from above around the first View's camera, two layers, one
 // per anchor, with mips. The sward map holds the square root of the sward's colour and its cover; the ground map the
-// litter that shows through it, the share of a field's full arrival, and the grass's height in 2 m. Linear, clamped.
+// litter that shows through it, the share of a field's full arrival, and the grass's height in 2 m. Linear; the images
+// hold the map toroidally and wrap, so groundCoverAt clamps to the map's edge itself.
 [[vk::binding(7, 1)]] Sampler2DArray<float4> groundSwardMap;
 [[vk::binding(8, 1)]] Sampler2DArray<float4> groundCoverMap;
 
@@ -259,8 +260,10 @@ GroundCoverSample groundCoverAt(ViewConstants* view, float3 p, float3 dpdx, floa
     float2 gx = float2(dot(view->groundCover0.xyz, dpdx), dot(view->groundCover1.xyz, dpdx)) / side;
     float2 gy = float2(dot(view->groundCover0.xyz, dpdy), dot(view->groundCover1.xyz, dpdy)) / side;
     float edge = min(min(m.x, side - m.x), min(m.y, side - m.y));
-    float4 sward = groundSwardMap.SampleGrad(float3(m / side, info.w), gx, gy);
-    float4 ground = groundCoverMap.SampleGrad(float3(m / side, info.w), gx, gy);
+    float4 shift = view->groundCoverShift;
+    float2 at = (clamp(m, 0.5, side - 0.5) + shift.xy) / side;
+    float4 sward = groundSwardMap.SampleGrad(float3(at, info.w), gx, gy);
+    float4 ground = groundCoverMap.SampleGrad(float3(at, info.w), gx, gy);
     float weight = saturate(edge / max(info.z, 1.0)) * info.x;
 
     float4 fade = view->groundCoverFade;
@@ -270,8 +273,9 @@ GroundCoverSample groundCoverAt(ViewConstants* view, float3 p, float3 dpdx, floa
         float2 bx = float2(dot(view->groundCover2.xyz, dpdx), dot(view->groundCover3.xyz, dpdx)) / side;
         float2 by = float2(dot(view->groundCover2.xyz, dpdy), dot(view->groundCover3.xyz, dpdy)) / side;
         float beforeEdge = min(min(b.x, side - b.x), min(b.y, side - b.y));
-        float4 swardBefore = groundSwardMap.SampleGrad(float3(b / side, fade.y), bx, by);
-        float4 groundBefore = groundCoverMap.SampleGrad(float3(b / side, fade.y), bx, by);
+        float2 atBefore = (clamp(b, 0.5, side - 0.5) + shift.zw) / side;
+        float4 swardBefore = groundSwardMap.SampleGrad(float3(atBefore, fade.y), bx, by);
+        float4 groundBefore = groundCoverMap.SampleGrad(float3(atBefore, fade.y), bx, by);
         float weightBefore = saturate(beforeEdge / max(info.z, 1.0)) * info.x;
         sward = lerp(swardBefore, sward, fade.x);
         ground = lerp(groundBefore, ground, fade.x);

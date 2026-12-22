@@ -139,6 +139,7 @@ internal sealed unsafe partial class ViewPass
             lighting.GroundCover3 = fade < 1 ? Row(camera, toCamera.ApplyDirection(previous.North), before, 1 / GroundCover.Texel, GroundCover.Side * 0.5) : default;
             lighting.GroundCoverInfo = new float4(1, GroundCover.Side, GroundCover.EdgeTexels, current.Layer);
             lighting.GroundCoverFade = new float4(fade, previous.Layer, far, leafFar);
+            lighting.GroundCoverShift = new float4(current.Shift.X, current.Shift.Y, previous.Shift.X, previous.Shift.Y);
         }
     }
 

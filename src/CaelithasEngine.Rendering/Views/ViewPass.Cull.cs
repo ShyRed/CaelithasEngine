@@ -718,6 +718,7 @@ internal sealed unsafe partial class ViewPass
                 GroundCover3 = lighting.GroundCover3,
                 GroundCoverInfo = lighting.GroundCoverInfo,
                 GroundCoverFade = lighting.GroundCoverFade,
+                GroundCoverShift = lighting.GroundCoverShift,
                 ContactArea = WriteContactArea(v, camera, offset, size),
                 Clouds = atmosphere?.CloudShadow(v) ?? default,
             };
