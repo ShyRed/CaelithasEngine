@@ -83,6 +83,7 @@ On the laptop, a relative before and after, cold and warm, with `--measure 0:` f
 | First tree drawn, cold / warm | 10.3 s / about 1.0 s (Assets made) | ≤ 1 s / ≤ 0.5 s |
 | Visible, cold | not recorded | ≤ 3 s |
 | Settled, cold / warm | 41.3 s / 14.1 s | no worse |
+| Terrain complete, cold / warm | 3.35 s / 1.75 s (PC1) | ≤ 15 s / ≤ 2.5 s: risk 12's warm bar was 2 s until the maintainer let the near forest run ahead of far terrain, which draws the first trees about a second sooner (2026-12-22) |
 | Frames below 60 fps from Play to Settled | 352 cold on the RTX 5090 (M3) | 0 caused by Generation work: integration and uploads within their budgets |
 | Catch-up Ticks during start-up | not recorded | 0 |
 
