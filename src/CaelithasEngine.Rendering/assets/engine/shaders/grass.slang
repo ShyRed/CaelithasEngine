@@ -136,7 +136,8 @@ struct GrassView
     GrassNode* nodes;
     Item* items;
     Blade* blades;       // near list from 0, far list from farFirst, stemmed heads from stemmedFirst, quad cards from quadFirst
-    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6), the two blade draws (8 to 17),
+    uint* counts;        // 0 items, 1 near, 2 far, 3 overflow, then the dispatch (4 to 6), 7 the commands of each draw call
+                         // (2, GrassDraw.DrawPair), the two blade draws (8 to 17),
                          // 18 stemmed heads and their draw (19 to 23), 24 quad cards and theirs (25 to 29)
     GrassView* settings;
     uint nodeCount;
@@ -578,6 +579,7 @@ void grassCards(uint3 id : SV_DispatchThreadID)
 void grassDraws()
 {
     // VkDrawIndexedIndirectCommand: indexCount, instanceCount, firstIndex, vertexOffset, firstInstance.
+    counts[7] = 2;
     counts[8] = 39;
     counts[9] = min(counts[1], nearCapacity);
     counts[10] = 0;
