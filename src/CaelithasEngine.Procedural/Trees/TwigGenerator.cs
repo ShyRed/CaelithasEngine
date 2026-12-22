@@ -19,7 +19,7 @@ namespace CaelithasEngine.Procedural.Trees;
 /// </para>
 /// <para>
 /// All of it is Visual Output (ADR 0029): nothing in the simulation reads a twig. It still uses only exact arithmetic,
-/// so Preview's checked-in previews match on every OS. A 1024² atlas takes 1.3 to 1.7 s on one core, its leaves' own atlas
+/// so Preview's checked-in previews match on every OS. A 1024² atlas takes 1.3 to 2.3 s on one laptop core, its leaves' own atlas
 /// included (<c>Twig.*</c> in the Bench).
 /// </para>
 /// </remarks>
