@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -61,7 +63,6 @@ internal sealed class LeafRaster
 
     private readonly LeafRecipe _recipe;
     private readonly LeafOutline _outline;
-    private readonly LeafVenation _veins;
     private readonly double _bend;
     private readonly double _scale;
     private readonly double _u0;
@@ -74,15 +75,8 @@ internal sealed class LeafRaster
     private readonly NoiseKey _mottle;
     private readonly NoiseKey _patches;
 
-    // Segments: endpoints, radii at each end, order (0 to 3), in a grid over the leaf's frame.
-    private readonly List<double> _ax = [], _ay = [], _bx = [], _by = [], _ra = [], _rb = [];
-    private readonly List<int> _so = [];
-    private readonly int[] _cellHead;
-    private readonly List<int> _cellNext = [], _cellItem = [];
-    private readonly double _gridLeft, _gridBottom, _gridCell;
-    private readonly int _gridColumns, _gridRows;
-    private readonly int[] _edgeHead;
-    private readonly List<int> _edgeNext = [], _edgeItem = [];
+    // The vein segments, every one of which Draw takes to the texels it reaches.
+    private readonly List<Segment> _segments = [];
 
     // The distance to the midrib or a secondary, coarsely sampled for the blade's bulges.
     private readonly double[] _major;
@@ -95,7 +89,6 @@ internal sealed class LeafRaster
     {
         _recipe = recipe;
         _outline = outline;
-        _veins = veins;
         _bend = 0.6 * outline.HalfWidth * LeafOutline.Signed(seed.At(20)) * 0.25;
         _hue = new double3(
             1 + (recipe.Variation * LeafOutline.Signed(seed.At(21))),
@@ -164,22 +157,13 @@ internal sealed class LeafRaster
         _vTip = (row * side) + gutter + ((usable - (height * _scale)) / 2);
         _texel = 1.0 / (size * _scale);
 
-        // The vein segments, gridded with a reach that covers their width, a texel and the areoles' shading.
-        var reach = LeafVenation.Midrib + (2 * _texel) + (0.6 * recipe.VeinletSpacing);
-        _gridCell = Math.Max(0.01, reach);
-        _gridLeft = xMin - reach;
-        _gridBottom = -outline.Petiole - reach;
-        _gridColumns = (int)Math.Ceiling((xMax - xMin + (2 * reach)) / _gridCell) + 1;
-        _gridRows = (int)Math.Ceiling((height + (2 * reach)) / _gridCell) + 1;
-        _cellHead = new int[_gridColumns * _gridRows];
-        Array.Fill(_cellHead, -1);
         for (var i = 0; i < veins.Count; i++)
         {
             var p = veins.Parent(i);
             if (p >= 0)
             {
                 // At a junction the child's own radius runs to its parent, so a secondary does not swell to the midrib's.
-                AddSegment(p, i, veins.Order(p) == veins.Order(i) ? veins.Radius(p) : veins.Radius(i), veins.Radius(i), veins.Order(i), reach);
+                AddSegment(veins, p, i, veins.Order(p) == veins.Order(i) ? veins.Radius(p) : veins.Radius(i), veins.Radius(i), veins.Order(i));
             }
         }
 
@@ -188,30 +172,7 @@ internal sealed class LeafRaster
         {
             var (a0, b0) = (joins[j], joins[j + 1]);
             var r = Math.Min(veins.Radius(a0), veins.Radius(b0));
-            AddSegment(a0, b0, r, r, Math.Max(veins.Order(a0), veins.Order(b0)), reach);
-        }
-
-        // The outline's segments, in the same grid, each in the cells within two texels of it.
-        _edgeHead = new int[_gridColumns * _gridRows];
-        Array.Fill(_edgeHead, -1);
-        var contour = outline.Contour;
-        for (var k = 0; k < contour.Length; k++)
-        {
-            var (from, to) = (contour[k], contour[(k + 1) % contour.Length]);
-            var margin = 2 * _texel;
-            var c0 = Math.Clamp((int)Math.Floor((Math.Min(from.X, to.X) - margin - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-            var c1 = Math.Clamp((int)Math.Floor((Math.Max(from.X, to.X) + margin - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-            var r0 = Math.Clamp((int)Math.Floor((Math.Min(from.Y, to.Y) - margin - _gridBottom) / _gridCell), 0, _gridRows - 1);
-            var r1 = Math.Clamp((int)Math.Floor((Math.Max(from.Y, to.Y) + margin - _gridBottom) / _gridCell), 0, _gridRows - 1);
-            for (var r = r0; r <= r1; r++)
-            {
-                for (var c = c0; c <= c1; c++)
-                {
-                    _edgeItem.Add(k);
-                    _edgeNext.Add(_edgeHead[(r * _gridColumns) + c]);
-                    _edgeHead[(r * _gridColumns) + c] = _edgeItem.Count - 1;
-                }
-            }
+            AddSegment(veins, a0, b0, r, r, Math.Max(veins.Order(a0), veins.Order(b0)));
         }
 
         // The bulges between secondaries peak half a spacing from them.
@@ -220,12 +181,12 @@ internal sealed class LeafRaster
         _majorColumns = (int)Math.Ceiling((xMax - xMin + 0.02) / _majorCell) + 1;
         _majorRows = (int)Math.Ceiling((1.02 + 0.02) / _majorCell) + 1;
         _major = new double[_majorColumns * _majorRows];
-        var majors = new List<int>();
-        for (var i = 0; i < _so.Count; i++)
+        var majors = new List<Segment>();
+        foreach (var segment in _segments)
         {
-            if (_so[i] <= 1)
+            if (segment.Order <= 1)
             {
-                majors.Add(i);
+                majors.Add(segment);
             }
         }
 
@@ -235,12 +196,12 @@ internal sealed class LeafRaster
             {
                 var (x, y) = (xMin - 0.01 + (c * _majorCell), -0.01 + (r * _majorCell));
                 var nearest = double.MaxValue;
-                foreach (var s in majors)
+                foreach (ref readonly var segment in CollectionsMarshal.AsSpan(majors))
                 {
-                    nearest = Math.Min(nearest, SegmentDistance(s, x, y, out _));
+                    nearest = Math.Min(nearest, segment.SquaredDistance(x, y, out _));
                 }
 
-                _major[(r * _majorColumns) + c] = nearest;
+                _major[(r * _majorColumns) + c] = Math.Sqrt(nearest);
             }
         }
 
@@ -261,35 +222,54 @@ internal sealed class LeafRaster
         var (x0, y0) = (cell % cells * side, cell / cells * side);
         var relief = new double[side * side];
         var reliefMax = (_recipe.Undulation * _outline.HalfWidth) + ((_recipe.VeinRelief + 1) * LeafVenation.Midrib) + 1e-9;
-        Span<double> mask = stackalloc double[4];
-        Span<double> ridge = stackalloc double[4];
+        var contour = _outline.Contour;
+        var edges = EdgeRows(contour, size, side, y0);
+        var veins = VeinRows(size, side, y0);
+        var row = new Texel[side];
         var crossings = new List<double>();
         for (var j = 0; j < side; j++)
         {
             context.ThrowIfCancelled();
             var rowY = 1 - ((((y0 + j + 0.5) / size) - _vTip) / _scale);
-            Crossings(rowY, crossings);
+            row.AsSpan().Fill(new Texel(2 * _texel));
+            Outline(row, contour, edges.Advance(j), rowY, x0, size, crossings);
+            var (first, last) = (side, -1);
             for (var i = 0; i < side; i++)
             {
-                var u = (x0 + i + 0.5) / size;
-                var y = rowY;
-                var x = ((u - _u0) / _scale) - Bend(y);
-                var edge = Inside(x, y, crossings);
-                var marginDistance = MarginDistance(x, y);
-                var hole = Hole(x, y);
-                var coverage = Math.Clamp(0.5 + (Math.Min(edge, hole) / _texel), 0, 1);
-                if (coverage <= 0)
+                ref var at = ref row[i];
+                at.X = ((((x0 + i + 0.5) / size) - _u0) / _scale) - Bend(rowY);
+                at.Hole = Hole(at.X, rowY);
+
+                // Signed: inside where the outline crosses the row an odd number of times to the left.
+                var inside = false;
+                foreach (var c in crossings)
+                {
+                    inside ^= c < at.X;
+                }
+
+                at.Coverage = Math.Clamp(0.5 + (Math.Min(inside ? at.Edge : -at.Edge, at.Hole) / _texel), 0, 1);
+                if (at.Coverage > 0)
+                {
+                    (first, last) = (Math.Min(first, i), i);
+                }
+            }
+
+            Veins(row, first, last, veins.Advance(j), rowY, x0, size);
+            for (var i = first; i <= last; i++)
+            {
+                ref readonly var at = ref row[i];
+                if (at.Coverage <= 0)
                 {
                     continue;
                 }
 
+                var (x, y) = (at.X, rowY);
                 var texel = ((y0 + j) * size) + x0 + i;
-                mask.Clear();
-                ridge.Clear();
-                var gap = Veins(x, y, mask, ridge);
+                ReadOnlySpan<double> mask = at.Mask;
+                ReadOnlySpan<double> ridge = at.Ridge;
                 var stalk = y < 0;
                 var t = Math.Clamp(y, 0, 1);
-                Shade(texel, maps, x, y, t, stalk, marginDistance, hole, gap, mask, ridge, coverage);
+                Shade(texel, maps, x, y, t, stalk, MarginDistance(x, y), at.Hole, Math.Max(0, at.Gap), mask, ridge, at.Coverage);
 
                 // The upper face's relief, in blade lengths: bulges between the secondaries, veins sunk in, the
                 // petiole round.
@@ -339,48 +319,71 @@ internal sealed class LeafRaster
     // The midrib's sideways bow: a gentle curve, zero at both ends.
     private double Bend(double y) => _bend * 4 * Math.Clamp(y, 0, 1) * (1 - Math.Clamp(y, 0, 1));
 
-    // Signed distance in blade lengths to the outline, positive inside, exact within two texels and clamped beyond:
-    // inside by the row's crossings, distance from the outline's segments near the point.
-    private double Inside(double x, double y, List<double> crossings)
+    // The outline's segments by the first and last row they matter to: coverage is a ramp half a texel to either side of
+    // the outline, so a texel farther off is all in or all out, whatever the exact distance.
+    private RowSpans EdgeRows(double2[] contour, int size, int side, int y0)
     {
-        var inside = false;
-        foreach (var c in crossings)
+        var rows = new RowSpans(side, contour.Length);
+        for (var k = 0; k < contour.Length; k++)
         {
-            inside ^= c < x;
+            var (a, b) = (contour[k], contour[(k + 1) % contour.Length]);
+            rows.Add(k, FirstAt(RowAt(Math.Max(a.Y, b.Y) + EdgeReach, size, y0)), LastAt(RowAt(Math.Min(a.Y, b.Y) - EdgeReach, size, y0)));
         }
 
-        var reach = 2 * _texel;
-        var nearest = reach;
-        var column = Math.Clamp((int)Math.Floor((x - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-        var row = Math.Clamp((int)Math.Floor((y - _gridBottom) / _gridCell), 0, _gridRows - 1);
-        var contour = _outline.Contour;
-        for (var e = _edgeHead[(row * _gridColumns) + column]; e >= 0; e = _edgeNext[e])
-        {
-            var k = _edgeItem[e];
-            var a = contour[k];
-            var b = contour[(k + 1) % contour.Length];
-            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
-            var length = (dx * dx) + (dy * dy);
-            var along = length > 0 ? Math.Clamp((((x - a.X) * dx) + ((y - a.Y) * dy)) / length, 0, 1) : 0;
-            var (px, py) = (a.X + (dx * along) - x, a.Y + (dy * along) - y);
-            nearest = Math.Min(nearest, Math.Sqrt((px * px) + (py * py)));
-        }
-
-        return inside ? nearest : -nearest;
+        return rows;
     }
 
-    // Where the outline crosses the row at y, as x positions.
-    private void Crossings(double y, List<double> crossings)
+    // The veins' segments by the first and last row within their reach.
+    private RowSpans VeinRows(int size, int side, int y0)
+    {
+        var rows = new RowSpans(side, _segments.Count);
+        for (var s = 0; s < _segments.Count; s++)
+        {
+            var v = _segments[s];
+            rows.Add(s, FirstAt(RowAt(Math.Max(v.Ay, v.By) + v.Reach, size, y0)), LastAt(RowAt(Math.Min(v.Ay, v.By) - v.Reach, size, y0)));
+        }
+
+        return rows;
+    }
+
+    // Half a texel, and a little for rounding.
+    private double EdgeReach => 0.500001 * _texel;
+
+    // Where y in the leaf's frame lies among the cell's rows, a whole number at a row of texels' centres. The reaches'
+    // allowance for rounding is worth hundreds of thousands of times this sum's own error.
+    private double RowAt(double y, int size, int y0) => ((_vTip + ((1 - y) * _scale)) * size) - y0 - 0.5;
+
+    // Where x lies among the cell's columns, at a row's bend.
+    private double ColumnAt(double x, double bend, int size, int x0) => ((_u0 + ((x + bend) * _scale)) * size) - x0 - 0.5;
+
+    private static int FirstAt(double position) => (int)Math.Ceiling(position);
+
+    private static int LastAt(double position) => (int)Math.Floor(position);
+
+    // The distance from a row's texels to the outline, exact within half a texel of it, and where it crosses the row.
+    private void Outline(Texel[] row, double2[] contour, ReadOnlySpan<int> near, double y, int x0, int size, List<double> crossings)
     {
         crossings.Clear();
-        var contour = _outline.Contour;
-        for (var k = 0; k < contour.Length; k++)
+        var bend = Bend(y);
+        foreach (var k in near)
         {
             var a = contour[k];
             var b = contour[(k + 1) % contour.Length];
             if ((a.Y <= y) != (b.Y <= y))
             {
                 crossings.Add(a.X + ((y - a.Y) / (b.Y - a.Y) * (b.X - a.X)));
+            }
+
+            var from = Math.Max(0, FirstAt(ColumnAt(Math.Min(a.X, b.X) - EdgeReach, bend, size, x0)));
+            var to = Math.Min(row.Length - 1, LastAt(ColumnAt(Math.Max(a.X, b.X) + EdgeReach, bend, size, x0)));
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var length = (dx * dx) + (dy * dy);
+            for (var i = from; i <= to; i++)
+            {
+                var x = ((((x0 + i + 0.5) / size) - _u0) / _scale) - bend;
+                var along = length > 0 ? Math.Clamp((((x - a.X) * dx) + ((y - a.Y) * dy)) / length, 0, 1) : 0;
+                var (px, py) = (a.X + (dx * along) - x, a.Y + (dy * along) - y);
+                row[i].Edge = Math.Min(row[i].Edge, Math.Sqrt((px * px) + (py * py)));
             }
         }
     }
@@ -411,40 +414,43 @@ internal sealed class LeafRaster
         return nearest;
     }
 
-    // Each order's line coverage and cross-section, and the distance to the nearest vein's edge.
-    private double Veins(double x, double y, Span<double> mask, Span<double> ridge)
+    // Each order's line coverage and cross-section, and the distance to the nearest vein's edge, for the row's texels from
+    // `first` to `last`. All are minima and maxima, so the segments' order does not matter.
+    private void Veins(Texel[] row, int first, int last, ReadOnlySpan<int> near, double y, int x0, int size)
     {
-        var gap = double.MaxValue;
-        var c = Math.Clamp((int)Math.Floor((x - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-        var r = Math.Clamp((int)Math.Floor((y - _gridBottom) / _gridCell), 0, _gridRows - 1);
-        for (var e = _cellHead[(r * _gridColumns) + c]; e >= 0; e = _cellNext[e])
+        var bend = Bend(y);
+        var segments = CollectionsMarshal.AsSpan(_segments);
+        foreach (var s in near)
         {
-            var s = _cellItem[e];
-            var d = SegmentDistance(s, x, y, out var along);
-            var radius = _ra[s] + ((_rb[s] - _ra[s]) * along);
-            gap = Math.Min(gap, d - radius);
-            var o = _so[s];
-            double cover;
-            var width = 2 * radius;
-            if (width >= _texel)
+            ref readonly var v = ref segments[s];
+            var from = Math.Max(first, FirstAt(ColumnAt(Math.Min(v.Ax, v.Bx) - v.Reach, bend, size, x0)));
+            var to = Math.Min(last, LastAt(ColumnAt(Math.Max(v.Ax, v.Bx) + v.Reach, bend, size, x0)));
+            for (var i = from; i <= to; i++)
             {
-                cover = Math.Clamp(0.5 + ((radius - d) / _texel), 0, 1);
-            }
-            else
-            {
-                cover = width / _texel * Math.Clamp(1.5 - (d / _texel * 2), 0, 1);
-            }
+                ref var at = ref row[i];
+                var d = Math.Sqrt(v.SquaredDistance(at.X, y, out var along));
+                var radius = v.Ra + ((v.Rb - v.Ra) * along);
+                at.Gap = Math.Min(at.Gap, d - radius);
+                double cover;
+                var width = 2 * radius;
+                if (width >= _texel)
+                {
+                    cover = Math.Clamp(0.5 + ((radius - d) / _texel), 0, 1);
+                }
+                else
+                {
+                    cover = width / _texel * Math.Clamp(1.5 - (d / _texel * 2), 0, 1);
+                }
 
-            mask[o] = Math.Max(mask[o], cover);
-            var reach = Math.Max(radius, 0.75 * _texel);
-            var q = 1 - ((d * d) / (reach * reach));
-            if (q > 0)
-            {
-                ridge[o] = Math.Max(ridge[o], Math.Sqrt(q) * Math.Min(1, width / _texel));
+                at.Mask[v.Order] = Math.Max(at.Mask[v.Order], cover);
+                var reach = Math.Max(radius, 0.75 * _texel);
+                var q = 1 - ((d * d) / (reach * reach));
+                if (q > 0)
+                {
+                    at.Ridge[v.Order] = Math.Max(at.Ridge[v.Order], Math.Sqrt(q) * Math.Min(1, width / _texel));
+                }
             }
         }
-
-        return Math.Max(0, gap);
     }
 
     private void Shade(int texel, LeafMaps maps, double x, double y, double t, bool stalk, double margin, double hole, double gap, ReadOnlySpan<double> mask, ReadOnlySpan<double> ridge, double coverage)
@@ -555,38 +561,14 @@ internal sealed class LeafRaster
         return ((a + ((b - a) * u)) * (1 - v)) + ((d + ((e - d) * u)) * v);
     }
 
-    private void AddSegment(int from, int to, double radiusFrom, double radiusTo, byte order, double reach)
+    // A segment reaches the texels it can change: those its line or its ridge covers, up to three quarters of a texel or
+    // half a texel past its edge, and those whose gap to it is under half a veinlet spacing, past which an areole is no
+    // darker. A little more allows for rounding.
+    private void AddSegment(LeafVenation veins, int from, int to, double radiusFrom, double radiusTo, byte order)
     {
-        var s = _ax.Count;
-        _ax.Add(_veins.X(from));
-        _ay.Add(_veins.Y(from));
-        _bx.Add(_veins.X(to));
-        _by.Add(_veins.Y(to));
-        _ra.Add(radiusFrom);
-        _rb.Add(radiusTo);
-        _so.Add(Math.Clamp(order - 1, 0, 3));
-        var c0 = Math.Clamp((int)Math.Floor((Math.Min(_ax[s], _bx[s]) - reach - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-        var c1 = Math.Clamp((int)Math.Floor((Math.Max(_ax[s], _bx[s]) + reach - _gridLeft) / _gridCell), 0, _gridColumns - 1);
-        var r0 = Math.Clamp((int)Math.Floor((Math.Min(_ay[s], _by[s]) - reach - _gridBottom) / _gridCell), 0, _gridRows - 1);
-        var r1 = Math.Clamp((int)Math.Floor((Math.Max(_ay[s], _by[s]) + reach - _gridBottom) / _gridCell), 0, _gridRows - 1);
-        for (var r = r0; r <= r1; r++)
-        {
-            for (var c = c0; c <= c1; c++)
-            {
-                _cellItem.Add(s);
-                _cellNext.Add(_cellHead[(r * _gridColumns) + c]);
-                _cellHead[(r * _gridColumns) + c] = _cellItem.Count - 1;
-            }
-        }
-    }
-
-    private double SegmentDistance(int s, double x, double y, out double along)
-    {
-        var (dx, dy) = (_bx[s] - _ax[s], _by[s] - _ay[s]);
-        var length = (dx * dx) + (dy * dy);
-        along = length > 0 ? Math.Clamp((((x - _ax[s]) * dx) + ((y - _ay[s]) * dy)) / length, 0, 1) : 0;
-        var (px, py) = (_ax[s] + (dx * along) - x, _ay[s] + (dy * along) - y);
-        return Math.Sqrt((px * px) + (py * py));
+        var reach = Math.Max(0.75 * _texel, Math.Max(radiusFrom, radiusTo) + (0.5 * Math.Max(_texel, _recipe.VeinletSpacing)));
+        _segments.Add(new Segment(
+            veins.X(from), veins.Y(from), veins.X(to), veins.Y(to), radiusFrom, radiusTo, 1.000001 * reach, Math.Clamp(order - 1, 0, 3)));
     }
 
     private static double3 Ratio(double3 a, double3 b) => new(a.X / Math.Max(b.X, 1e-6), a.Y / Math.Max(b.Y, 1e-6), a.Z / Math.Max(b.Z, 1e-6));
@@ -602,4 +584,88 @@ internal sealed class LeafRaster
     }
 
     private static float Unit(double value) => (float)Math.Clamp(value, 0, 1);
+
+    /// <summary>A stretch of vein: its ends, its radius at each, how far from it a texel can change, and its order, 0 to 3.</summary>
+    private readonly record struct Segment(double Ax, double Ay, double Bx, double By, double Ra, double Rb, double Reach, int Order)
+    {
+        public double SquaredDistance(double x, double y, out double along)
+        {
+            var (dx, dy) = (Bx - Ax, By - Ay);
+            var length = (dx * dx) + (dy * dy);
+            along = length > 0 ? Math.Clamp((((x - Ax) * dx) + ((y - Ay) * dy)) / length, 0, 1) : 0;
+            var (px, py) = (Ax + (dx * along) - x, Ay + (dy * along) - y);
+            return (px * px) + (py * py);
+        }
+    }
+
+    /// <summary>What a row gathers for one texel before it is shaded.</summary>
+    private struct Texel(double edge)
+    {
+        public double X;
+        public double Edge = edge;
+        public double Hole;
+        public double Coverage;
+        public double Gap = double.MaxValue;
+        public Orders Mask;
+        public Orders Ridge;
+    }
+
+    /// <summary>A value for each vein order.</summary>
+    [InlineArray(4)]
+    private struct Orders
+    {
+        private double _first;
+    }
+
+    /// <summary>Segments by the rows they reach: <see cref="Advance"/> gives each row's, from row 0 down.</summary>
+    private sealed class RowSpans
+    {
+        private readonly int[] _head;
+        private readonly int[] _next;
+        private readonly int[] _last;
+        private readonly int[] _active;
+        private int _count;
+
+        public RowSpans(int rows, int segments)
+        {
+            _head = new int[rows];
+            Array.Fill(_head, -1);
+            _next = new int[segments];
+            _last = new int[segments];
+            _active = new int[segments];
+        }
+
+        public void Add(int segment, int first, int last)
+        {
+            if (last < 0 || first >= _head.Length || last < first)
+            {
+                return;
+            }
+
+            first = Math.Max(first, 0);
+            _last[segment] = last;
+            _next[segment] = _head[first];
+            _head[first] = segment;
+        }
+
+        public ReadOnlySpan<int> Advance(int row)
+        {
+            var kept = 0;
+            for (var i = 0; i < _count; i++)
+            {
+                if (_last[_active[i]] >= row)
+                {
+                    _active[kept++] = _active[i];
+                }
+            }
+
+            for (var s = _head[row]; s >= 0; s = _next[s])
+            {
+                _active[kept++] = s;
+            }
+
+            _count = kept;
+            return _active.AsSpan(0, kept);
+        }
+    }
 }
