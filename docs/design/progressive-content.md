@@ -87,7 +87,9 @@ On the laptop, a relative before and after, cold and warm, with `--measure 0:` f
 | Frames below 60 fps from Play to Settled | 352 cold on the RTX 5090 (M3) | 0 caused by Generation work: integration and uploads within their budgets |
 | Catch-up Ticks during start-up | not recorded | 0 |
 
-The bars are proposals [A]. The first slice records the missing numbers before it changes anything. The Bench adds `Material.*` at Size 64 to check the 1/256 estimate, since the twig bake's raster may not scale with texels.
+**The bars count on the NativeAOT build** (maintainer, 2026-12-22): players get it, and it has no JIT warm-up. A JIT run is a development figure, good for a before and after of one change but not for meeting a bar. Cold, the NativeAOT build meets those for first trees, Visible and terrain ([results](../plans/nature-results-startup.md#the-cold-start-in-the-nativeaot-build)); warm is not measured yet ([#322](https://github.com/ShyRed/CaelithasEngine/issues/322)).
+
+The bars began as proposals [A]. The first slice records the missing numbers before it changes anything. The Bench adds `Material.*` at Size 64 to check the 1/256 estimate, since the twig bake's raster may not scale with texels.
 
 ## Not in scope
 
