@@ -72,7 +72,7 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 
 ## Cheaper needles and vein distances
 
-**Result:** Built ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300), [#301](https://github.com/ShyRed/CaelithasEngine/issues/301)). The conifer's 64² rung takes half as long, and a 1024² leaf atlas about half as long for the broadleaf and the birch. No output byte moves.
+**Result:** Built ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300), [#301](https://github.com/ShyRed/CaelithasEngine/issues/301)). The conifer's 64² rung takes half as long, and a 1024² leaf atlas about half as long for the broadleaf and the birch. No output byte moves. Cold start-up did not get better: the first trees draw at the same time, and Visible and complete terrain come about 0.3 s later.
 
 - **Needles:** they don't droop, so they skip the bend's sines and cosines and share one set of normals. When leaves drop and a cell is drawn again, a triangle that touched no sample the first time is skipped. The cells share one vertex list.
 - **Vein distances:** the coarse table behind the blade's bulges tested every midrib and secondary segment at each point. Now each tile of 8 × 8 points first picks the segments that can be nearest anywhere in it: 229 ms became 30 ms for the broadleaf's sixteen leaves.
@@ -89,3 +89,16 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 | `Twig.BroadleafCompressed64`, `BirchCompressed64` | 220, 131 ms | 220, 131 ms | unchanged |
 | `Leaf.Broadleaf`, `Birch` (1024²) | 465, 484 ms | 271, 239 ms | 1.7 and 2.0 times |
 | `Twig.Broadleaf`, `Birch`, `Conifer` (1024²) | 1.37, 1.38, 2.37 s | 1.12, 1.05, 2.10 s | |
+
+**Start-up,** by the method above, cold only, 4 launches a side; medians with their ranges:
+
+| | Before | After | Bar |
+| --- | --- | --- | --- |
+| First trees drawn | 1.13 s (1.08–1.15) | 1.13 s (1.09–1.79) | ≤ 1 s: missed |
+| Visible (near) | 2.86 s (2.79–2.94) | 3.12 s (3.07–3.35) | ≤ 3 s: met before, missed after |
+| Settled | 41.9 s (41.7–42.8) | 42.6 s (42.0–42.9) | within the runs' spread |
+| Terrain complete | 2.52 s (2.47–2.57) | 2.83 s (2.72–3.03) | ≤ 15 s: met |
+
+- **Visible and complete terrain are later in every run after the change** than in any before it. Visible still lands with Placed. The terrain slowed the same way in the slice above.
+- **The cause was not measured.** A likely one: the conifer's rung ends sooner, so work queued behind it takes the shared threads earlier, while the near Nodes and Surface Chunks still need them.
+- **Another day, another level:** "before" is the slice above's "after" code, which measured 3.20 s for Visible then. Compare only runs of one set.
