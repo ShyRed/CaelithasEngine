@@ -19,12 +19,14 @@ namespace CaelithasEngine.Rendering.Views;
 /// <remarks>
 /// Owned by the main thread. The map lies on the plane square to the body's radius at an anchor, kept until the camera
 /// strays <see cref="AnchorReach"/> from it, and its centre moves by whole steps of <see cref="CentreStep"/> texels on that plane, so a texel's ground
-/// never moves while the camera walks. A new anchor draws into the other of two layers, and the receivers crossfade to
-/// it over <see cref="FadeSeconds"/>. ground-cover.slang draws it; <see cref="Twin"/> is its CPU mirror.
+/// never moves while the camera walks. Its images hold it toroidally: a texel lies at its place on the anchor's lattice
+/// modulo <see cref="Side"/>, so a move of the centre redraws only the band that enters (<see cref="BandsOf"/>). A new
+/// anchor draws into the other of two layers, and the receivers crossfade to it over <see cref="FadeSeconds"/>.
+/// ground-cover.slang draws it; <see cref="Twin"/> is its CPU mirror.
 /// </remarks>
 internal sealed unsafe class GroundCover : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/ground-cover.slang", "groundCoverSplat", "groundCoverResolve");
+    public static readonly ShaderRequest Shader = new("engine/shaders/ground-cover.slang", "groundCoverSplat", "groundCoverResolve", "groundCoverClear");
 
     public const int Side = 512;
     public const double Texel = 0.5;
@@ -38,9 +40,9 @@ internal sealed unsafe class GroundCover : IDisposable
     // The camera may stray this far from the anchor before the map's plane moves with it; tests set it smaller.
     public const double DefaultAnchorReach = 1_000;
 
-    // The map's centre moves in steps of this many texels (4 m): each move redraws the whole map, about 0.43 ms on a
-    // laptop RTX 3070 (115 W), so a step of one texel redrew it every 0.5 m walked (N6c-1's hold). Its 32-texel fade
-    // hides a step's shift of its edge.
+    // The map's centre moves in steps of this many texels (4 m), redrawing the band that enters; a whole redraw cost
+    // about 0.43 ms on a laptop RTX 3070 (115 W), so a step of one texel redrew it every 0.5 m walked (N6c-1's hold).
+    // Its 32-texel fade hides a step's shift of its edge.
     public const int CentreStep = 8;
 
     // A Node's arrival, which weights its share of the map, in steps: each step redraws the map.
@@ -66,6 +68,7 @@ internal sealed unsafe class GroundCover : IDisposable
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[2];
     private readonly VkPipeline _splat;
     private readonly VkPipeline _resolve;
+    private readonly VkPipeline _clear;
     private readonly VkImage _sward;
     private readonly VmaAllocation _swardMemory;
     private readonly VkImage _ground;
@@ -82,6 +85,10 @@ internal sealed unsafe class GroundCover : IDisposable
     private double3 _centre;
     private float _flowerRho = 750;
     private double3 _drawnCentre;
+    private int2 _shift;
+    private long _anchors;
+    private int2 _drawnShift;
+    private bool _whole;
     private double3 _east;
     private double3 _north;
     private double3 _up;
@@ -175,8 +182,9 @@ internal sealed unsafe class GroundCover : IDisposable
             MinFilter = VkFilter.Linear,
             MipmapMode = VkSamplerMipmapMode.Linear,
             MaxLod = Levels - 1,
-            AddressModeU = VkSamplerAddressMode.ClampToEdge,
-            AddressModeV = VkSamplerAddressMode.ClampToEdge,
+            // The map wraps in its images; the receivers clamp to its edge themselves (ambient.slang's groundCoverAt).
+            AddressModeU = VkSamplerAddressMode.Repeat,
+            AddressModeV = VkSamplerAddressMode.Repeat,
             AddressModeW = VkSamplerAddressMode.ClampToEdge,
         };
         VkSampler sampler;
@@ -186,6 +194,7 @@ internal sealed unsafe class GroundCover : IDisposable
         _sums = CreateBuffer(Planes * Side * Side * sizeof(uint), host: false);
         _splat = CreatePipeline(cache, "groundCoverSplat\0"u8);
         _resolve = CreatePipeline(cache, "groundCoverResolve\0"u8);
+        _clear = CreatePipeline(cache, "groundCoverClear\0"u8);
     }
 
     // The two maps the receivers' set names, all their mips and both layers, in GENERAL, and their sampler.
@@ -202,10 +211,16 @@ internal sealed unsafe class GroundCover : IDisposable
     public bool Pending => _redraw;
 
     // The redraws since the map was made, for its centre's moving and for its Nodes' arriving, growing in or leaving;
-    // one for both counts in each.
+    // one for both counts in each. A redraw for the centre alone draws only the band that enters.
     public long RedrawsForCentre { get; private set; }
 
     public long RedrawsForNodes { get; private set; }
+
+    // The redraws of the whole map, for its Nodes, a new anchor or a jump past half its side.
+    public long WholeRedraws { get; private set; }
+
+    // The Nodes splatted over all redraws: a band's splats only those whose footprint meets it.
+    public long SplattedNodes { get; private set; }
 
     // How far the camera may stray from the anchor before the map's plane moves with it (DefaultAnchorReach); a test sets
     // it smaller to cross an anchor in a few metres.
@@ -213,7 +228,7 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // What the Views' rows are taken from this Frame: the layer to read and its plane, and while a new anchor fades in,
     // the last anchor's, with how far the new one has come, 0 to 1.
-    public MapFrame Current => new(_centre, _east, _north, _up, _layer);
+    public MapFrame Current => new(_centre, _east, _north, _up, _layer, _anchor, _shift);
 
     public MapFrame Previous => _previous;
 
@@ -244,13 +259,20 @@ internal sealed unsafe class GroundCover : IDisposable
 
             // A Node grows in by quarters (ArrivalSteps), so it redraws the map four times as it arrives, not every Frame.
             var arrival = MathF.Ceiling(GrassDraw.ArrivalOf(_time, slice, now) * ArrivalSteps) / ArrivalSteps;
-            changed |= _records[count].Field != slice.Buffer.Address || _records[count].Offset.W != arrival;
-            _records[count++] = new CoverNode
+            ref var record = ref _records[count++];
+            // The same slot, Node and staged ground as last Frame: a slot staged again, even for the same Node, is not.
+            var same = record.Field == slice.Buffer.Address && record.Origin == slice.Offset && record.Generation == slice.Generation;
+            changed |= !same || record.Offset.W != arrival;
+            record = new CoverNode
             {
                 Field = slice.Buffer.Address,
                 Ground = slice.Buffer.Address + GrassDraw.FieldBytes,
                 Offset = new float4(0, 0, 0, arrival),
                 Origin = slice.Offset,
+                Staged = slice.Staged,
+                Generation = slice.Generation,
+                Footprint = same ? record.Footprint : default,
+                FootprintFor = same ? record.FootprintFor : -1,
             };
         }
 
@@ -289,6 +311,7 @@ internal sealed unsafe class GroundCover : IDisposable
             _north = Cross(_up, _east);
             _anchor = point;
             _anchored = true;
+            _anchors++;
             _version++;
         }
 
@@ -300,11 +323,50 @@ internal sealed unsafe class GroundCover : IDisposable
         // The centre on the anchor's plane, in whole steps of whole texels from it, so a redraw lines up with the last.
         var offset = point - _anchor;
         const double step = Texel * CentreStep;
-        var x = Math.Round(Dot(offset, _east) / step) * step;
-        var y = Math.Round(Dot(offset, _north) / step) * step;
+        var sx = (int)Math.Round(Dot(offset, _east) / step);
+        var sy = (int)Math.Round(Dot(offset, _north) / step);
+        var x = sx * step;
+        var y = sy * step;
         _centre = _anchor + (_east * x) + (_north * y);
-        _redraw = !Drawn || _version != _drawnVersion || _centre != _drawnCentre;
+        _shift = new int2(sx * CentreStep, sy * CentreStep);
+        _redraw = _whole || !Drawn || _version != _drawnVersion || _centre != _drawnCentre;
     }
+
+    // For tests: the next redraw draws the whole map, though the centre alone moved or nothing did.
+    internal void RedrawWhole() => _whole = true;
+
+    /// <summary>
+    /// What a move of the map's centre by <paramref name="move"/> texels redraws, on the map from its corner: the texels
+    /// that enter, as two rectangles that never overlap (x0, y0, x1, y1, ends excluded), and those to resolve again, as
+    /// four: the band with the ring inside it, whose neighbours changed, and the edges the map left, whose neighbours
+    /// it now clamps. Empty rectangles have x1 ≤ x0 or y1 ≤ y0.
+    /// </summary>
+    internal static (int4 A, int4 B, Resolves Resolve) BandsOf(int2 move)
+    {
+        var (enterX, edgeX, keepX) = Axis(move.X);
+        var (enterY, edgeY, keepY) = Axis(move.Y);
+        var restX = move.X > 0 ? new int2(0, Side - move.X) : new int2(-move.X, Side);
+        var a = new int4(enterX.X, 0, enterX.Y, move.X == 0 ? 0 : Side);
+        var b = new int4(restX.X, enterY.X, restX.Y, enterY.Y);
+        var resolve = new Resolves(
+            new int4(edgeX.X, 0, edgeX.Y, move.X == 0 ? 0 : Side),
+            new int4(edgeX.Z, 0, edgeX.W, move.X == 0 ? 0 : Side),
+            new int4(keepX.X, edgeY.X, keepX.Y, edgeY.Y),
+            new int4(keepX.X, edgeY.Z, keepX.Y, edgeY.W));
+        return (a, b, resolve);
+
+        // Along one axis, for a move of d texels: the texels that enter; the two runs to resolve again, the entering
+        // band with the texel inside it and the edge left behind; and what lies between them.
+        static (int2 Enter, int4 Edges, int2 Keep) Axis(int d) => d switch
+        {
+            > 0 => (new int2(Side - d, Side), new int4(Side - d - 1, Side, 0, 1), new int2(1, Side - d - 1)),
+            < 0 => (new int2(0, -d), new int4(0, 1 - d, Side - 1, Side), new int2(1 - d, Side - 1)),
+            _ => (default, default, new int2(0, Side)),
+        };
+    }
+
+    // The four rectangles a band's redraw resolves again (BandsOf).
+    internal readonly record struct Resolves(int4 First, int4 Second, int4 Third, int4 Fourth);
 
     // In its own pass, ground cover, before the cull: the maps' first barrier, then a redraw if Prepare asked for one.
     [HotPath]
@@ -339,12 +401,35 @@ internal sealed unsafe class GroundCover : IDisposable
             ring = CreateBuffer(Math.Max(_count, 64) * 2 * sizeof(NodeRecord), host: true);
         }
 
+        // The whole map for new Nodes, a new anchor or a jump past half its side; else the band that enters, splatted
+        // from the Nodes whose footprint meets it.
+        var move = _shift - _drawnShift;
+        var whole = _whole || !Drawn || _version != _drawnVersion || Math.Abs(move.X) > Side / 2 || Math.Abs(move.Y) > Side / 2;
+        var all = new int4(0, 0, Side, Side);
+        var (bandA, bandB, resolves) = whole ? (all, default, new Resolves(all, default, default, default)) : BandsOf(move);
         var records = (NodeRecord*)ring.Mapped;
+        var splatted = 0;
         for (var i = 0; i < _count; i++)
         {
-            ref readonly var node = ref _records[i];
-            var offset = node.Origin - _centre;
-            records[i] = new NodeRecord
+            ref var node = ref _records[i];
+            if (!whole)
+            {
+                if (node.FootprintFor != _anchors)
+                {
+                    node.Footprint = FootprintOf(node.Staged, node.Origin);
+                    node.FootprintFor = _anchors;
+                }
+
+                var f = node.Footprint;
+                var on = new int4(f.X - _shift.X, f.Y - _shift.Y, f.Z - _shift.X, f.W - _shift.Y);
+                if (!Meets(on, bandA) && !Meets(on, bandB))
+                {
+                    continue;
+                }
+            }
+
+            var offset = node.Origin - _anchor;
+            records[splatted++] = new NodeRecord
             {
                 Field = node.Field,
                 Ground = node.Ground,
@@ -352,14 +437,8 @@ internal sealed unsafe class GroundCover : IDisposable
             };
         }
 
+        SplattedNodes += splatted;
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)Math.Max(bytes, 1)), "vmaFlushAllocation");
-
-        // The last Frame's receivers may still read the layer; the sums start at 0.
-        Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit,
-            VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit);
-        table.vkCmdFillBuffer.Invoke(commands, _sums.Handle, default, (Brutal.ByteSize64)(Planes * Side * Side * sizeof(uint)), 0);
-        Barrier(commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit,
-            VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
 
         var push = new Push
         {
@@ -367,17 +446,50 @@ internal sealed unsafe class GroundCover : IDisposable
             Sums = _sums.Address,
             East = Narrow(_east, Texel),
             North = Narrow(_north, Side),
+            BandA = bandA,
+            BandB = bandB,
+            Shift = new int4(_shift.X, _shift.Y, 0, 0),
             FlowerCover = FlowerCoverOf(_flowerRho),
         };
         var set = _sets[_layer];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+
+        // The last redraw's passes, blits and probe copy, and the last Frame's receivers, may still read or write the
+        // layer and the sums; they start at 0.
+        const VkPipelineStageFlags2 before = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.BlitBit | VkPipelineStageFlags2.CopyBit;
+        const VkAccessFlags2 written = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.TransferWriteBit;
+        if (whole)
+        {
+            Barrier(commands, before, written, VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.ComputeShaderBit,
+                VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            table.vkCmdFillBuffer.Invoke(commands, _sums.Handle, default, (Brutal.ByteSize64)(Planes * Side * Side * sizeof(uint)), 0);
+            Barrier(commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit,
+                VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+        }
+        else
+        {
+            Barrier(commands, before, written, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _clear);
+            DispatchOver(commands, ref push, bandA);
+            DispatchOver(commands, ref push, bandB);
+            push.BandA = bandA;
+            Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
+                VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+        }
+
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _splat);
-        table.vkCmdDispatch.Invoke(commands, (FieldSide + 63) / 64, FieldSide, _count);
+        if (splatted > 0)
+        {
+            table.vkCmdDispatch.Invoke(commands, (FieldSide + 63) / 64, FieldSide, splatted);
+        }
         Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _resolve);
-        table.vkCmdDispatch.Invoke(commands, Side / 8, Side / 8, 1);
+        DispatchOver(commands, ref push, resolves.First);
+        DispatchOver(commands, ref push, resolves.Second);
+        DispatchOver(commands, ref push, resolves.Third);
+        DispatchOver(commands, ref push, resolves.Fourth);
         Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.BlitBit, VkAccessFlags2.TransferReadBit | VkAccessFlags2.TransferWriteBit);
         Mips(commands, _sward);
@@ -391,11 +503,61 @@ internal sealed unsafe class GroundCover : IDisposable
 
         RedrawsForCentre += _centre != _drawnCentre ? 1 : 0;
         RedrawsForNodes += !Drawn || _version != _drawnVersion ? 1 : 0;
+        WholeRedraws += whole ? 1 : 0;
         _drawnVersion = _version;
         _drawnCentre = _centre;
+        _drawnShift = _shift;
+        _whole = false;
         Drawn = true;
         _drawnOnce = true;
         _redraw = false;
+    }
+
+    // A Node's footprint on the anchor's lattice, in texels from the corner of a map centred on the anchor (x0, y0, x1,
+    // y1, ends excluded): the box of its ground points as the splat places them, a texel wider each side for rounding.
+    // Each field texel lies on a triangle of these points, so inside it. Once a Node and anchor, not each Frame.
+    private int4 FootprintOf(byte[] staged, double3 origin)
+    {
+        var ground = MemoryMarshal.Cast<byte, float4>(staged.AsSpan(GrassDraw.FieldBytes, SurfaceChunk.Samples * SurfaceChunk.Samples * 16));
+        var offset = origin - _anchor;
+        var o = new float3((float)offset.X, (float)offset.Y, (float)offset.Z);
+        var east = new float3((float)_east.X, (float)_east.Y, (float)_east.Z);
+        var north = new float3((float)_north.X, (float)_north.Y, (float)_north.Z);
+        var (x0, y0, x1, y1) = (float.MaxValue, float.MaxValue, float.MinValue, float.MinValue);
+        foreach (var g in ground)
+        {
+            var q = new float3(g.X, g.Y, g.Z) + o;
+            var mx = ((q.X * east.X) + (q.Y * east.Y) + (q.Z * east.Z)) / (float)Texel;
+            var my = ((q.X * north.X) + (q.Y * north.Y) + (q.Z * north.Z)) / (float)Texel;
+            (x0, x1) = (MathF.Min(x0, mx), MathF.Max(x1, mx));
+            (y0, y1) = (MathF.Min(y0, my), MathF.Max(y1, my));
+        }
+
+        const int half = Side / 2;
+        return new int4((int)MathF.Floor(x0) + half - 1, (int)MathF.Floor(y0) + half - 1, (int)MathF.Floor(x1) + half + 2, (int)MathF.Floor(y1) + half + 2);
+    }
+
+    // Whether a footprint meets a band; an empty band meets nothing.
+    private static bool Meets(int4 a, int4 b) => b.X < b.Z && b.Y < b.W && a.X < b.Z && b.X < a.Z && a.Y < b.W && b.Y < a.W;
+
+    // One dispatch of the bound pipeline over a rectangle of the map, none for an empty one; it leaves the rectangle in
+    // the push constants' bandA.
+    private void DispatchOver(VkCommandBuffer commands, ref Push push, int4 band)
+    {
+        var size = new int2(band.Z - band.X, band.W - band.Y);
+        if (size.X <= 0 || size.Y <= 0)
+        {
+            return;
+        }
+
+        push.BandA = band;
+        ref var table = ref _device.PInvoke;
+        fixed (Push* constants = &push)
+        {
+            table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
+        }
+
+        table.vkCmdDispatch.Invoke(commands, (size.X + 7) / 8, (size.Y + 7) / 8, 1);
     }
 
     // For tests: each redraw copies the drawn layer's top mip of both maps to the host, with the plane it was drawn on.
@@ -404,8 +566,8 @@ internal sealed unsafe class GroundCover : IDisposable
 
     internal MapFrame ProbedFrame { get; private set; }
 
-    // The probed maps' texels once the GPU has finished the Frame that drew them, RGBA8 each, row by row: the sward map's,
-    // then the ground map's.
+    // The probed maps' texels once the GPU has finished the Frame that drew them, RGBA8 each, row by row from the map's
+    // corner (not the images' toroidal order): the sward map's, then the ground map's.
     internal (uint[] Sward, uint[] Ground) ReadProbe()
     {
         var sward = new uint[Side * Side];
@@ -416,8 +578,18 @@ internal sealed unsafe class GroundCover : IDisposable
         }
 
         GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_probe.Memory, default, (Brutal.ByteSize)_probe.Bytes), "vmaInvalidateAllocation");
-        new ReadOnlySpan<uint>(_probe.Mapped, Side * Side).CopyTo(sward);
-        new ReadOnlySpan<uint>(_probe.Mapped + (Side * Side * sizeof(uint)), Side * Side).CopyTo(ground);
+        var images = new ReadOnlySpan<uint>(_probe.Mapped, 2 * Side * Side);
+        var shift = ProbedFrame.Shift;
+        for (var y = 0; y < Side; y++)
+        {
+            for (var x = 0; x < Side; x++)
+            {
+                var t = PhysicalOf(new int2(x, y), shift);
+                sward[(y * Side) + x] = images[t];
+                ground[(y * Side) + x] = images[(Side * Side) + t];
+            }
+        }
+
         return (sward, ground);
     }
 
@@ -474,6 +646,7 @@ internal sealed unsafe class GroundCover : IDisposable
         table.vkDestroySampler.Invoke(handle, Sampler, null);
         table.vkDestroyPipeline.Invoke(handle, _splat, null);
         table.vkDestroyPipeline.Invoke(handle, _resolve, null);
+        table.vkDestroyPipeline.Invoke(handle, _clear, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
@@ -486,13 +659,15 @@ internal sealed unsafe class GroundCover : IDisposable
     /// </summary>
     /// <param name="field">The Node's texels.</param>
     /// <param name="ground">Its ground points, <see cref="SurfaceChunk.Samples"/> squared, from its origin.</param>
-    /// <param name="offset">Its origin less the map's centre.</param>
+    /// <param name="offset">Its origin less the map's anchor.</param>
     /// <param name="east">The map's x axis.</param>
     /// <param name="north">Its y axis.</param>
     /// <param name="arrival">How far the Node has grown in, 0 to 1.</param>
     /// <param name="sums">Planes of Side squared, as the shader's.</param>
     /// <param name="flowerRho">The Quality's flower heads per square metre at a full flowers byte (CardDistances).</param>
-    internal static void Twin(ReadOnlySpan<GrassFieldTexel> field, ReadOnlySpan<float3> ground, float3 offset, float3 east, float3 north, float arrival, Span<uint> sums, float flowerRho = 750)
+    /// <param name="shift">The map's centre in texels from the anchor (<see cref="MapFrame.Shift"/>): the sums are
+    /// toroidal, as the shader's.</param>
+    internal static void Twin(ReadOnlySpan<GrassFieldTexel> field, ReadOnlySpan<float3> ground, float3 offset, float3 east, float3 north, float arrival, Span<uint> sums, float flowerRho = 750, int2 shift = default)
     {
         var flowerCover = FlowerCoverOf(flowerRho);
         const int Plane = Side * Side;
@@ -514,14 +689,14 @@ internal sealed unsafe class GroundCover : IDisposable
                 var q = p + offset;
                 var mx = (((q.X * east.X) + (q.Y * east.Y) + (q.Z * east.Z)) / (float)Texel) + (Side * 0.5f);
                 var my = (((q.X * north.X) + (q.Y * north.Y) + (q.Z * north.Z)) / (float)Texel) + (Side * 0.5f);
-                var ax = (int)MathF.Floor(mx);
-                var ay = (int)MathF.Floor(my);
+                var ax = (int)MathF.Floor(mx) - shift.X;
+                var ay = (int)MathF.Floor(my) - shift.Y;
                 if (ax < 0 || ay < 0 || ax >= Side || ay >= Side)
                 {
                     continue;
                 }
 
-                var t = (ay * Side) + ax;
+                var t = PhysicalOf(new int2(ax, ay), shift);
                 var texel = field[(j * FieldSide) + i];
                 var weights = texel.Weights;
                 var density = (float)texel.DensityByte;
@@ -548,14 +723,17 @@ internal sealed unsafe class GroundCover : IDisposable
         }
     }
 
-    /// <summary>ground-cover.slang's resolve of one texel on the CPU: the sward map's and the ground map's texel.</summary>
-    internal static (float4 Sward, float4 Ground) TwinResolve(ReadOnlySpan<uint> sums, int x, int y)
+    /// <summary>
+    /// ground-cover.slang's resolve of texel (x, y) on the map, from its corner, on the CPU: the sward map's and the
+    /// ground map's texel, from the twin's toroidal sums for a centre <paramref name="shift"/> texels from the anchor.
+    /// </summary>
+    internal static (float4 Sward, float4 Ground) TwinResolve(ReadOnlySpan<uint> sums, int x, int y, int2 shift = default)
     {
         const int Plane = Side * Side;
         Span<double> own = stackalloc double[Planes];
         Span<double> around = stackalloc double[Planes];
         around.Clear();
-        var t = (y * Side) + x;
+        var t = PhysicalOf(new int2(x, y), shift);
         for (var c = 0; c < Planes; c++)
         {
             own[c] = sums[(c * Plane) + t];
@@ -565,7 +743,7 @@ internal sealed unsafe class GroundCover : IDisposable
         {
             for (var dx = -1; dx <= 1; dx++)
             {
-                var u = (Math.Clamp(y + dy, 0, Side - 1) * Side) + Math.Clamp(x + dx, 0, Side - 1);
+                var u = PhysicalOf(new int2(Math.Clamp(x + dx, 0, Side - 1), Math.Clamp(y + dy, 0, Side - 1)), shift);
                 for (var c = 0; c < Planes; c++)
                 {
                     around[c] += sums[(c * Plane) + u];
@@ -584,6 +762,15 @@ internal sealed unsafe class GroundCover : IDisposable
         return (
             new float4((float)Math.Sqrt(Math.Clamp(colour.X, 0, 1)), (float)Math.Sqrt(Math.Clamp(colour.Y, 0, 1)), (float)Math.Sqrt(Math.Clamp(colour.Z, 0, 1)), (float)Math.Clamp(cover, 0, 1)),
             new float4((float)Math.Clamp(litter, 0, 1), (float)known, (float)Math.Clamp(height, 0, 1), 0));
+    }
+
+    // ground-cover.slang's physical: a texel on the map, from its corner, to its index in the images, its place on the
+    // anchor's lattice modulo the side.
+    internal static int PhysicalOf(int2 at, int2 shift)
+    {
+        var x = (((at.X + shift.X) % Side) + Side) % Side;
+        var y = (((at.Y + shift.Y) % Side) + Side) % Side;
+        return (y * Side) + x;
     }
 
     // ground-cover.slang's flower colours (grass.slang's CardColors) and their cover at a full flowers byte.
@@ -712,8 +899,9 @@ internal sealed unsafe class GroundCover : IDisposable
         }
     }
 
-    // A map's plane and the layer it was drawn into.
-    internal readonly record struct MapFrame(double3 Centre, double3 East, double3 North, double3 Up, int Layer);
+    // A map's plane and the layer it was drawn into, with its anchor and its centre's texels from the anchor's, which
+    // place its texels in the images (Shift + texel, modulo Side).
+    internal readonly record struct MapFrame(double3 Centre, double3 East, double3 North, double3 Up, int Layer, double3 Anchor, int2 Shift);
 
     private readonly struct Buffer(VkBuffer handle, VmaAllocation memory, byte* mapped, ulong address, int bytes)
     {
@@ -724,13 +912,17 @@ internal sealed unsafe class GroundCover : IDisposable
         public readonly int Bytes = bytes;
     }
 
-    // A drawn Node, as Prepare found it.
+    // A drawn Node, as Prepare found it, with its staged ground and its footprint on the anchor's lattice, once found.
     private struct CoverNode
     {
         public ulong Field;
         public ulong Ground;
         public float4 Offset;
         public double3 Origin;
+        public byte[] Staged;
+        public long Generation;
+        public int4 Footprint;
+        public long FootprintFor;
     }
 
     // ground-cover.slang's CoverNode.
@@ -750,9 +942,12 @@ internal sealed unsafe class GroundCover : IDisposable
         public ulong Sums;
         public float4 East;
         public float4 North;
+        public int4 BandA;
+        public int4 BandB;
+        public int4 Shift;
         public float FlowerCover;
 
-        // To the shader's 64 bytes: its block rounds up to 16.
+        // To the shader's 112 bytes: its block rounds up to 16.
         private readonly float _pad0;
         private readonly float _pad1;
         private readonly float _pad2;

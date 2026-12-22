@@ -1462,6 +1462,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 GroundCover3;
         public float4 GroundCoverInfo;
         public float4 GroundCoverFade;
+        public float4 GroundCoverShift;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1486,6 +1487,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 GroundCover3;
         public float4 GroundCoverInfo;
         public float4 GroundCoverFade;
+        public float4 GroundCoverShift;
     }
 
     // sky-light.slang's AmbientLight, 176 bytes: the Atmosphere's sky-ambient pass writes it on the GPU, or the cull
