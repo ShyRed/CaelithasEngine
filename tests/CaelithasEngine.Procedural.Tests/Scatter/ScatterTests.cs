@@ -105,9 +105,9 @@ public sealed class ScatterTests
     [MemberData(nameof(Patches))]
     public void Place_SunkLayer_KeepsEachBaseInTheGroundAndNoDeeperThanItsSlopeAsks(string patch)
     {
-        const double Sink = 0.08;
+        const double Sink = 0.08, Limit = 14;
         double[] footprints = [0.3, 0.5];
-        var rocks = new ScatterLayer("rocks", 1.2) { MaxSlope = 35, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = Sink, Footprints = [.. footprints] };
+        var rocks = new ScatterLayer("rocks", 1.2) { MaxSlope = Limit, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = Sink, Footprints = [.. footprints] };
         var scatter = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [rocks]), new GenContext(new GenScratch(0)));
         var ground = new ScatterGround();
         var chunk = new ScatterChunk(scatter);
@@ -122,7 +122,7 @@ public sealed class ScatterTests
                 var up = point / Length(point);
                 var radius = footprints[instance.Variant];
                 var depth = Above(point) / -instance.Scale;
-                Assert.True(depth <= Sink + (radius * Math.Tan(35 * Math.PI / 180)) + 0.02, $"{depth} m deep at scale 1, on {node}");
+                Assert.True(depth <= Sink + (radius * Math.Tan(Limit * Math.PI / 180)) + 0.02, $"{depth} m deep at scale 1, on {node}");
                 steepest = Math.Max(steepest, (depth - Sink) / radius);
 
                 var east = chunk.East - (up * Dot(chunk.East, up));

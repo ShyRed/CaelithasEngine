@@ -57,7 +57,8 @@ public sealed record ScatterLayer(string Name, double Spacing)
     /// </summary>
     /// <remarks>The base's radius, not the widest one: a round rock's flanks curve clear of the ground, and its widest
     /// radius would bury it. Needs a <see cref="MaxSlope"/> of at most
-    /// <see cref="ScatterGenerator.MaxFootprintSlope"/>, which then holds exactly for each instance's own triangle.
+    /// <see cref="ScatterGenerator.MaxFootprintSlope"/>, which then holds exactly for each instance's own triangle;
+    /// later layers keep their <see cref="Clearance"/> of one left out for it too.
     /// CPU layers without a <see cref="Context"/> only.</remarks>
     public ImmutableArray<double> Footprints { get; init; } = [];
 

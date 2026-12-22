@@ -869,7 +869,7 @@ public sealed class SurfaceScatter
     /// rolled turn. The slope is the triangle's own, against the way up at the point: the mask's
     /// (<see cref="LayerPlan.Grows"/>) takes the lattice's axes as square, so near a cube corner, where they meet at 120°,
     /// it reads up to 1.41 times too shallow. A layer with footprints leaves out what is steeper than its limit; it was
-    /// thinned with the rest, so no neighbour moves.
+    /// thinned with the rest, so no neighbour moves, and later layers still keep their clearance of its place.
     /// </remarks>
     /// <returns>Whether the ground is within the layer's slope.</returns>
     private static bool TryInstance(LayerPlan plan, ulong key, double3 ground, double3 s, double3 t, double3 origin, LightContext light, int turn, out ScatterInstance instance)

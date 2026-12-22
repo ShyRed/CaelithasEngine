@@ -284,6 +284,14 @@ public sealed class KingdomsTests
 
             Assert.True(clear <= 0, $"Rock {variant}'s underside stands {clear:0.000} m above a {layer.MaxSlope} degree slope at scale 1.");
         }
+
+        // A shrub's stems rise from one root at its point, so the root's rim is all it stands on.
+        var shrubs = recipe.Scatter(6_371_000).Layers[ForestRecipe.ShrubLayer];
+        for (var variant = 0; variant < recipe.Shrubs.Length; variant++)
+        {
+            var root = new BushGenerator().Generate(recipe.Shrubs[variant], context).Skeleton.Nodes[0];
+            Assert.True(root.Position.Length() + root.Radius <= shrubs.Footprints[variant], $"Shrub {variant}'s root is {root.Radius:0.000} m wide, past its footprint.");
+        }
     }
 
     // The forest's streaming (slice 23): Nodes still building without grass when the player walks up to them get their
