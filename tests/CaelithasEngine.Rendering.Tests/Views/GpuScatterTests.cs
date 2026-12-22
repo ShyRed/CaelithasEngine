@@ -185,6 +185,19 @@ public sealed class GpuScatterTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         Assert.True(renderer.RemoveScatter(grass));
         Assert.Equal(0, grass.Drawn);
+
+        // The blades draw without foliage before them too (#311): most of the picture is theirs.
+        var sward = PngImage.Read(Shoot(host, folder, "blades-alone"));
+        Assert.True(renderer.RemoveGrass(blades));
+        var bare = PngImage.Read(Shoot(host, folder, "bare"));
+        var covered = 0;
+        for (var i = 0; i < bare.Samples.Length; i += bare.Channels)
+        {
+            covered += sward.Samples.AsSpan(i, bare.Channels).SequenceEqual(bare.Samples.AsSpan(i, bare.Channels)) ? 0 : 1;
+        }
+
+        Assert.True(covered > 320 * 240 / 2, $"Without foliage, the blades cover {covered} pixels.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
     // The CPU layers' Stand-ins (ADR 0031): a placed Node, which fades in over its first quarter second on the GPU, draws
