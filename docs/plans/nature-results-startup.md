@@ -72,7 +72,7 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 
 ## Cheaper needles and vein distances
 
-**Result:** Built ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300), [#301](https://github.com/ShyRed/CaelithasEngine/issues/301)). The conifer's 64² rung takes half as long, and a 1024² leaf atlas about half as long for the broadleaf and the birch. No output byte moves. Cold start-up did not get better: the first trees draw at the same time, and Visible and complete terrain come about 0.3 s later.
+**Result:** Built ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300), [#301](https://github.com/ShyRed/CaelithasEngine/issues/301)). The conifer's 64² rung takes half as long, and a 1024² leaf atlas about half as long for the broadleaf and the birch. No output byte moves. Cold start-up did not get better: the first trees draw at the same time, and Visible and complete terrain measured about 0.3 s later, unexplained.
 
 - **Needles:** they don't droop, so they skip the bend's sines and cosines and share one set of normals. When leaves drop and a cell is drawn again, a triangle that touched no sample the first time is skipped. The cells share one vertex list.
 - **Vein distances:** the coarse table behind the blade's bulges tested every midrib and secondary segment at each point. Now each tile of 8 × 8 points first picks the segments that can be nearest anywhere in it: 229 ms became 30 ms for the broadleaf's sixteen leaves.
@@ -99,6 +99,8 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 | Settled | 41.9 s (41.7–42.8) | 42.6 s (42.0–42.9) | within the runs' spread |
 | Terrain complete | 2.52 s (2.47–2.57) | 2.83 s (2.72–3.03) | ≤ 15 s: met |
 
-- **Visible and complete terrain are later in every run after the change** than in any before it. Visible still lands with Placed. The terrain slowed the same way in the slice above.
-- **The cause was not measured.** A likely one: the conifer's rung ends sooner, so work queued behind it takes the shared threads earlier, while the near Nodes and Surface Chunks still need them.
+- **In this set, Visible and complete terrain were later in every run after the change** than in any before it, with "before" always first in each pair. Visible still lands with Placed. The terrain slowed the same way in the slice above.
+- **With the order swapped, the sides did not separate.** Four more cold launches, every Generation job traced: 2.37 s (before), 3.01 and 2.90 s (after), then 2.95 s (before) to complete terrain.
+- **Scheduling is ruled out.** Every launch ran the same jobs on ten busy threads, with never more than two coarse rungs at once, and the fine maps started only as the last Surface Chunks finished. What differed was the time per Surface Chunk: 13.8 ms on average in the fast launch, 18.0 to 18.5 ms in the others.
+- **The slip is unexplained.** That time falls in steps, about 22, 15 and, in the fast launch only, 9 ms. Tiered JIT compilation swapping in faster code at different moments is a likely cause, not proven. A NativeAOT build has no such steps, but was not measured.
 - **Another day, another level:** "before" is the slice above's "after" code, which measured 3.20 s for Visible then. Compare only runs of one set.
