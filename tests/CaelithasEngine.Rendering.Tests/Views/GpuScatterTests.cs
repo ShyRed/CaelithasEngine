@@ -332,8 +332,10 @@ public sealed class GpuScatterTests : IDisposable
 
         // Each walk passes a step of the map's centre (GroundCover.CentreStep texels, 4 m), which redraws it: 6 m projects
         // to at least 4.2 m on its east or north axis, whatever the heading.
+        var splatted = cover.SplattedNodes;
         var first = Draw(6);
         var second = Draw(6);
+        Assert.True(cover.SplattedNodes - splatted < 2 * twins.Count, "The bands splatted every Node, though their footprints miss the band.");
         AsWhole(second);
 
         // A band enters at the map's edge, past these fields: 100 m away from them, then back, so the wide band that

@@ -86,6 +86,7 @@ internal sealed unsafe class GroundCover : IDisposable
     private float _flowerRho = 750;
     private double3 _drawnCentre;
     private int2 _shift;
+    private long _anchors;
     private int2 _drawnShift;
     private bool _whole;
     private double3 _east;
@@ -218,6 +219,9 @@ internal sealed unsafe class GroundCover : IDisposable
     // The redraws of the whole map, for its Nodes, a new anchor or a jump past half its side.
     public long WholeRedraws { get; private set; }
 
+    // The Nodes splatted over all redraws: a band's splats only those whose footprint meets it.
+    public long SplattedNodes { get; private set; }
+
     // How far the camera may stray from the anchor before the map's plane moves with it (DefaultAnchorReach); a test sets
     // it smaller to cross an anchor in a few metres.
     public double AnchorReach { get; set; } = DefaultAnchorReach;
@@ -255,13 +259,18 @@ internal sealed unsafe class GroundCover : IDisposable
 
             // A Node grows in by quarters (ArrivalSteps), so it redraws the map four times as it arrives, not every Frame.
             var arrival = MathF.Ceiling(GrassDraw.ArrivalOf(_time, slice, now) * ArrivalSteps) / ArrivalSteps;
-            changed |= _records[count].Field != slice.Buffer.Address || _records[count].Offset.W != arrival;
-            _records[count++] = new CoverNode
+            ref var record = ref _records[count++];
+            var same = record.Field == slice.Buffer.Address && record.Origin == slice.Offset;
+            changed |= !same || record.Offset.W != arrival;
+            record = new CoverNode
             {
                 Field = slice.Buffer.Address,
                 Ground = slice.Buffer.Address + GrassDraw.FieldBytes,
                 Offset = new float4(0, 0, 0, arrival),
                 Origin = slice.Offset,
+                Staged = slice.Staged,
+                Footprint = same ? record.Footprint : default,
+                FootprintFor = same ? record.FootprintFor : -1,
             };
         }
 
@@ -300,6 +309,7 @@ internal sealed unsafe class GroundCover : IDisposable
             _north = Cross(_up, _east);
             _anchor = point;
             _anchored = true;
+            _anchors++;
             _version++;
         }
 
@@ -389,15 +399,35 @@ internal sealed unsafe class GroundCover : IDisposable
             ring = CreateBuffer(Math.Max(_count, 64) * 2 * sizeof(NodeRecord), host: true);
         }
 
-        // The whole map for new Nodes, a new anchor or a jump past half its side; else the band that enters.
+        // The whole map for new Nodes, a new anchor or a jump past half its side; else the band that enters, splatted
+        // from the Nodes whose footprint meets it.
         var move = _shift - _drawnShift;
         var whole = _whole || !Drawn || _version != _drawnVersion || Math.Abs(move.X) > Side / 2 || Math.Abs(move.Y) > Side / 2;
+        var all = new int4(0, 0, Side, Side);
+        var (bandA, bandB, resolves) = whole ? (all, default, new Resolves(all, default, default, default)) : BandsOf(move);
         var records = (NodeRecord*)ring.Mapped;
+        var splatted = 0;
         for (var i = 0; i < _count; i++)
         {
-            ref readonly var node = ref _records[i];
+            ref var node = ref _records[i];
+            if (!whole)
+            {
+                if (node.FootprintFor != _anchors)
+                {
+                    node.Footprint = FootprintOf(node.Staged, node.Origin);
+                    node.FootprintFor = _anchors;
+                }
+
+                var f = node.Footprint;
+                var on = new int4(f.X - _shift.X, f.Y - _shift.Y, f.Z - _shift.X, f.W - _shift.Y);
+                if (!Meets(on, bandA) && !Meets(on, bandB))
+                {
+                    continue;
+                }
+            }
+
             var offset = node.Origin - _anchor;
-            records[i] = new NodeRecord
+            records[splatted++] = new NodeRecord
             {
                 Field = node.Field,
                 Ground = node.Ground,
@@ -405,10 +435,9 @@ internal sealed unsafe class GroundCover : IDisposable
             };
         }
 
+        SplattedNodes += splatted;
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(ring.Memory, default, (Brutal.ByteSize)Math.Max(bytes, 1)), "vmaFlushAllocation");
 
-        var all = new int4(0, 0, Side, Side);
-        var (bandA, bandB, resolves) = whole ? (all, default, new Resolves(all, default, default, default)) : BandsOf(move);
         var push = new Push
         {
             Nodes = ring.Address,
@@ -448,7 +477,10 @@ internal sealed unsafe class GroundCover : IDisposable
 
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _splat);
-        table.vkCmdDispatch.Invoke(commands, (FieldSide + 63) / 64, FieldSide, _count);
+        if (splatted > 0)
+        {
+            table.vkCmdDispatch.Invoke(commands, (FieldSide + 63) / 64, FieldSide, splatted);
+        }
         Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _resolve);
@@ -478,6 +510,33 @@ internal sealed unsafe class GroundCover : IDisposable
         _drawnOnce = true;
         _redraw = false;
     }
+
+    // A Node's footprint on the anchor's lattice, in texels from the corner of a map centred on the anchor (x0, y0, x1,
+    // y1, ends excluded): the box of its ground points as the splat places them, a texel wider each side for rounding.
+    // Each field texel lies on a triangle of these points, so inside it. Once a Node and anchor, not each Frame.
+    private int4 FootprintOf(byte[] staged, double3 origin)
+    {
+        var ground = MemoryMarshal.Cast<byte, float4>(staged.AsSpan(GrassDraw.FieldBytes, SurfaceChunk.Samples * SurfaceChunk.Samples * 16));
+        var offset = origin - _anchor;
+        var o = new float3((float)offset.X, (float)offset.Y, (float)offset.Z);
+        var east = new float3((float)_east.X, (float)_east.Y, (float)_east.Z);
+        var north = new float3((float)_north.X, (float)_north.Y, (float)_north.Z);
+        var (x0, y0, x1, y1) = (float.MaxValue, float.MaxValue, float.MinValue, float.MinValue);
+        foreach (var g in ground)
+        {
+            var q = new float3(g.X, g.Y, g.Z) + o;
+            var mx = ((q.X * east.X) + (q.Y * east.Y) + (q.Z * east.Z)) / (float)Texel;
+            var my = ((q.X * north.X) + (q.Y * north.Y) + (q.Z * north.Z)) / (float)Texel;
+            (x0, x1) = (MathF.Min(x0, mx), MathF.Max(x1, mx));
+            (y0, y1) = (MathF.Min(y0, my), MathF.Max(y1, my));
+        }
+
+        const int half = Side / 2;
+        return new int4((int)MathF.Floor(x0) + half - 1, (int)MathF.Floor(y0) + half - 1, (int)MathF.Floor(x1) + half + 2, (int)MathF.Floor(y1) + half + 2);
+    }
+
+    // Whether a footprint meets a band; an empty band meets nothing.
+    private static bool Meets(int4 a, int4 b) => b.X < b.Z && b.Y < b.W && a.X < b.Z && b.X < a.Z && a.Y < b.W && b.Y < a.W;
 
     // One dispatch of the bound pipeline over a rectangle of the map, none for an empty one; it leaves the rectangle in
     // the push constants' bandA.
@@ -851,13 +910,16 @@ internal sealed unsafe class GroundCover : IDisposable
         public readonly int Bytes = bytes;
     }
 
-    // A drawn Node, as Prepare found it.
+    // A drawn Node, as Prepare found it, with its staged ground and its footprint on the anchor's lattice, once found.
     private struct CoverNode
     {
         public ulong Field;
         public ulong Ground;
         public float4 Offset;
         public double3 Origin;
+        public byte[] Staged;
+        public int4 Footprint;
+        public long FootprintFor;
     }
 
     // ground-cover.slang's CoverNode.
