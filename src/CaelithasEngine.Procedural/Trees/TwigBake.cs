@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
@@ -69,6 +70,9 @@ internal sealed class TwigBake
     private readonly float[] _clear;
     private readonly byte[] _layers;
 
+    // The strips' vertices, one cell's at a time.
+    private readonly List<Vertex> _vertices = [];
+
     // The cell's texels, for occlusion.
     private readonly double[] _texelDepth;
     private readonly bool[] _filled;
@@ -138,10 +142,17 @@ internal sealed class TwigBake
             capacity += 3 * ((leaf.Needle ? NeedleRows : LeafRows) + 1);
         }
 
-        var vertices = new List<Vertex>(capacity);
+        var vertices = _vertices;
+        vertices.Clear();
+        if (vertices.Capacity < capacity)
+        {
+            // Exactly: a dense cell's are tens of MB, which EnsureCapacity could double.
+            vertices.Capacity = capacity;
+        }
+
         for (var i = 0; i < leaves.Count; i++)
         {
-            strips[i] = Lay(leaves[i], vertices);
+            strips[i] = leaves[i].Needle ? LayNeedle(leaves[i], vertices) : Lay(leaves[i], vertices);
         }
 
         // Fit: shrink about the base until the twig is inside the cell's gutter, and lift it if anything hangs below.
@@ -190,15 +201,20 @@ internal sealed class TwigBake
         // Draw; drop the leaves that hardly show and draw again.
         var drawn = new int[leaves.Count];
         var visible = new int[leaves.Count];
-        var dropped = new bool[leaves.Count];
-        Draw(placed, strips, shoots, dropped, drawn, context);
+        var shown = new uint[leaves.Count];
+        for (var i = 0; i < leaves.Count; i++)
+        {
+            shown[i] = strips[i].Drawn ? uint.MaxValue >> (32 - (4 * strips[i].Rows)) : 0;
+        }
+
+        Draw(placed, strips, shoots, shown, drawn, context);
         Count(visible);
         var drops = 0;
         for (var i = 0; i < leaves.Count; i++)
         {
             if (strips[i].Drawn && drawn[i] > 0 && visible[i] < _recipe.DropBelow * drawn[i])
             {
-                dropped[i] = true;
+                shown[i] = 0;
                 drops++;
             }
         }
@@ -206,7 +222,7 @@ internal sealed class TwigBake
         if (drops > 0)
         {
             Array.Clear(drawn);
-            Draw(placed, strips, shoots, dropped, drawn, context);
+            Draw(placed, strips, shoots, shown, drawn, context);
         }
 
         context.ThrowIfCancelled();
@@ -221,43 +237,23 @@ internal sealed class TwigBake
     }
 
     // A leaf's strip, rows along its midrib and three columns: its left edge, its midrib and its right edge, over the
-    // box of its outline in the leaf atlas. A leaf bends down towards its tip and folds along its midrib; a needle turns
-    // about its own axis to face the front.
+    // box of its outline in the leaf atlas. A leaf bends down towards its tip and folds along its midrib.
     private Strip Lay(in TwigLeaf leaf, List<Vertex> vertices)
     {
         var cell = _cells[leaf.Cell];
         var metres = cell.MetresPerUnit * leaf.Scale;
         var forward = leaf.Forward;
-        TwigVec across, up;
-        if (leaf.Needle)
-        {
-            var sideways = TwigVec.Cross(forward, TwigVec.Front);
-            if (sideways.Length < 0.2)
-            {
-                // Pointing at the front or away: too short in the picture to draw.
-                return new Strip(vertices.Count, 0, false, default, default);
-            }
-
-            across = sideways.Unit(new TwigVec(1, 0, 0));
-            up = TwigVec.Cross(across, forward);
-        }
-        else
-        {
-            up = leaf.Up;
-            across = TwigVec.Cross(forward, up);
-        }
-
-        var rows = leaf.Needle ? NeedleRows : LeafRows;
+        var up = leaf.Up;
+        var across = TwigVec.Cross(forward, up);
         var start = vertices.Count;
         var length = Math.Max((cell.BaseV - cell.Top) * metres, 1e-9);
-        var halfWidth = Math.Max(Math.Max(cell.BaseU - cell.Left, cell.Right - cell.BaseU) * metres, 1e-9);
         var position = leaf.Base;
         var b = 0.0;
         TwigVec point0;
         Span<double> columns = [cell.Left, cell.BaseU, cell.Right];
-        for (var k = 0; k <= rows; k++)
+        for (var k = 0; k <= LeafRows; k++)
         {
-            var v = cell.Bottom + ((cell.Top - cell.Bottom) * k / rows);
+            var v = cell.Bottom + ((cell.Top - cell.Bottom) * k / LeafRows);
             var along = (cell.BaseV - v) * metres;
             TwigVec normal;
             if (along <= 0)
@@ -281,23 +277,59 @@ internal sealed class TwigBake
             foreach (var u in columns)
             {
                 var a = (u - cell.BaseU) * metres;
-                TwigVec point, n;
-                if (leaf.Needle)
-                {
-                    point = point0 + (across * a);
-                    n = (normal + (across * (0.9 * a / halfWidth))).Unit(normal);
-                }
-                else
-                {
-                    point = point0 + (across * (a * _cosFold)) + (normal * (Math.Abs(a) * _sinFold));
-                    n = a < 0 ? (normal * _cosFold) + (across * _sinFold) : a > 0 ? (normal * _cosFold) - (across * _sinFold) : normal;
-                }
-
+                var point = point0 + (across * (a * _cosFold)) + (normal * (Math.Abs(a) * _sinFold));
+                var n = a < 0 ? (normal * _cosFold) + (across * _sinFold) : a > 0 ? (normal * _cosFold) - (across * _sinFold) : normal;
                 vertices.Add(new Vertex(point.X, point.Y, point.Z, u, v, n.X, n.Y, n.Z));
             }
         }
 
-        return new Strip(start, rows, true, across, forward);
+        return new Strip(start, LeafRows, true, across, forward);
+    }
+
+    // A needle's strip: rows and columns as a leaf's, but turned about its own axis to face the front and straight, so
+    // every row has the same three normals.
+    private Strip LayNeedle(in TwigLeaf leaf, List<Vertex> vertices)
+    {
+        var forward = leaf.Forward;
+        var start = vertices.Count;
+        var sideways = TwigVec.Cross(forward, TwigVec.Front);
+        if (sideways.Length < 0.2)
+        {
+            // Pointing at the front or away: too short in the picture to draw.
+            return new Strip(start, 0, false, default, default);
+        }
+
+        var cell = _cells[leaf.Cell];
+        var metres = cell.MetresPerUnit * leaf.Scale;
+        var across = sideways.Unit(new TwigVec(1, 0, 0));
+        var up = TwigVec.Cross(across, forward);
+        var halfWidth = Math.Max(Math.Max(cell.BaseU - cell.Left, cell.Right - cell.BaseU) * metres, 1e-9);
+        var (left, right) = ((cell.Left - cell.BaseU) * metres, (cell.Right - cell.BaseU) * metres);
+        var (toLeft, toRight) = (across * left, across * right);
+        var normalLeft = (up + (across * (0.9 * left / halfWidth))).Unit(up);
+        var normal = up.Unit(up);
+        var normalRight = (up + (across * (0.9 * right / halfWidth))).Unit(up);
+        var position = leaf.Base;
+        var from = 0.0;
+        for (var k = 0; k <= NeedleRows; k++)
+        {
+            var v = cell.Bottom + ((cell.Top - cell.Bottom) * k / NeedleRows);
+            var along = (cell.BaseV - v) * metres;
+            var middle = leaf.Base + (forward * along);
+            if (along > 0)
+            {
+                // From row to row, as a leaf's.
+                position += forward * (along - from);
+                (middle, from) = (position, along);
+            }
+
+            var (a, b) = (middle + toLeft, middle + toRight);
+            vertices.Add(new Vertex(a.X, a.Y, a.Z, cell.Left, v, normalLeft.X, normalLeft.Y, normalLeft.Z));
+            vertices.Add(new Vertex(middle.X, middle.Y, middle.Z, cell.BaseU, v, normal.X, normal.Y, normal.Z));
+            vertices.Add(new Vertex(b.X, b.Y, b.Z, cell.Right, v, normalRight.X, normalRight.Y, normalRight.Z));
+        }
+
+        return new Strip(start, NeedleRows, true, across, forward);
     }
 
     // The blade's bend at a distance along it: none at the base, the leaf's droop at its tip, growing as the square.
@@ -315,8 +347,9 @@ internal sealed class TwigBake
         Array.Clear(_layers);
     }
 
-    // Every shoot, then every leaf not dropped, into the samples.
-    private void Draw(ReadOnlySpan<Vertex> placed, Strip[] strips, Stem[] shoots, bool[] dropped, int[] drawn, in GenContext context)
+    // Every shoot, then every leaf, into the samples. A leaf's bits in `shown` are its triangles still to draw, and each
+    // that touches no sample is cleared, so drawing again skips it.
+    private void Draw(ReadOnlySpan<Vertex> placed, Strip[] strips, Stem[] shoots, uint[] shown, int[] drawn, in GenContext context)
     {
         Clear();
         for (var i = 0; i < shoots.Length; i++)
@@ -331,20 +364,19 @@ internal sealed class TwigBake
                 context.ThrowIfCancelled();
             }
 
-            var strip = strips[i];
-            if (!strip.Drawn || dropped[i])
+            // Row by row, left half then right, two triangles each.
+            for (var left = shown[i]; left != 0; left &= left - 1)
             {
-                continue;
-            }
-
-            for (var k = 0; k < strip.Rows; k++)
-            {
-                for (var j = 0; j < 2; j++)
+                var t = BitOperations.TrailingZeroCount(left);
+                var a = strips[i].Start + ((t >> 2) * 3) + ((t >> 1) & 1);
+                var (b, c, d) = (a + 1, a + 3, a + 4);
+                var touched = false;
+                drawn[i] += (t & 1) == 0
+                    ? Triangle(placed[a], placed[b], placed[d], i, ref touched)
+                    : Triangle(placed[a], placed[d], placed[c], i, ref touched);
+                if (!touched)
                 {
-                    var a = strip.Start + (k * 3) + j;
-                    var (b, c, d) = (a + 1, a + 3, a + 4);
-                    drawn[i] += Triangle(placed[a], placed[b], placed[d], i);
-                    drawn[i] += Triangle(placed[a], placed[d], placed[c], i);
+                    shown[i] &= ~(1u << t);
                 }
             }
         }
@@ -405,8 +437,8 @@ internal sealed class TwigBake
     }
 
     // One triangle of a leaf's strip: each sample inside it, alpha-tested against the leaf's coverage. Returns the
-    // samples it covered with at least half coverage.
-    private int Triangle(in Vertex a, in Vertex b0, in Vertex c0, int leaf)
+    // samples it covered with at least half coverage, and sets touched if it changed any.
+    private int Triangle(in Vertex a, in Vertex b0, in Vertex c0, int leaf, ref bool touched)
     {
         var area = Edge(a.X, a.Y, b0.X, b0.Y, c0.X, c0.Y);
         if (Math.Abs(area) < 1e-12)
@@ -415,7 +447,8 @@ internal sealed class TwigBake
         }
 
         // One winding, so a shared edge runs opposite ways in its two triangles and the tie rule draws it once.
-        var (b, c) = area > 0 ? (b0, c0) : (c0, b0);
+        ref readonly var b = ref area > 0 ? ref b0 : ref c0;
+        ref readonly var c = ref area > 0 ? ref c0 : ref b0;
         area = Math.Abs(area);
         var (left, right) = (Math.Min(a.X, Math.Min(b.X, c.X)) - 0.5, Math.Max(a.X, Math.Max(b.X, c.X)) - 0.5);
         var (top, bottom) = (Math.Min(a.Y, Math.Min(b.Y, c.Y)) - 0.5, Math.Max(a.Y, Math.Max(b.Y, c.Y)) - 0.5);
@@ -446,9 +479,19 @@ internal sealed class TwigBake
             {
                 var px = x + 0.5;
                 var w0 = Edge(b.X, b.Y, c.X, c.Y, px, py);
+                if (!Inside(w0, c.X - b.X, c.Y - b.Y))
+                {
+                    continue;
+                }
+
                 var w1 = Edge(c.X, c.Y, a.X, a.Y, px, py);
+                if (!Inside(w1, a.X - c.X, a.Y - c.Y))
+                {
+                    continue;
+                }
+
                 var w2 = Edge(a.X, a.Y, b.X, b.Y, px, py);
-                if (!Inside(w0, c.X - b.X, c.Y - b.Y) || !Inside(w1, a.X - c.X, a.Y - c.Y) || !Inside(w2, b.X - a.X, b.Y - a.Y))
+                if (!Inside(w2, b.X - a.X, b.Y - a.Y))
                 {
                     continue;
                 }
@@ -464,6 +507,7 @@ internal sealed class TwigBake
 
                 var i = (y * _n) + x;
                 _clear[i] *= (float)(1 - alpha);
+                touched = true;
                 if (alpha < 0.5)
                 {
                     continue;

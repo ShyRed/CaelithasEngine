@@ -180,32 +180,8 @@ internal sealed class LeafRaster
         _majorCell = Math.Max(0.004, 2 * _texel);
         _majorColumns = (int)Math.Ceiling((xMax - xMin + 0.02) / _majorCell) + 1;
         _majorRows = (int)Math.Ceiling((1.02 + 0.02) / _majorCell) + 1;
-        _major = new double[_majorColumns * _majorRows];
-        var majors = new List<Segment>();
-        foreach (var segment in _segments)
-        {
-            if (segment.Order <= 1)
-            {
-                majors.Add(segment);
-            }
-        }
-
-        for (var r = 0; r < _majorRows; r++)
-        {
-            for (var c = 0; c < _majorColumns; c++)
-            {
-                var (x, y) = (xMin - 0.01 + (c * _majorCell), -0.01 + (r * _majorCell));
-                var nearest = double.MaxValue;
-                foreach (ref readonly var segment in CollectionsMarshal.AsSpan(majors))
-                {
-                    nearest = Math.Min(nearest, segment.SquaredDistance(x, y, out _));
-                }
-
-                _major[(r * _majorColumns) + c] = Math.Sqrt(nearest);
-            }
-        }
-
         _majorLeft = xMin - 0.01;
+        _major = Distances(_segments.FindAll(static segment => segment.Order <= 1));
     }
 
     /// <summary>The atlas position of a point in the leaf's frame.</summary>
@@ -315,6 +291,62 @@ internal sealed class LeafRaster
             }
         }
     }
+
+    // The distance from each point of the coarse grid to the nearest of these segments, tile by tile. No point of a tile
+    // is farther than `reach` from its middle, so a segment nearest to one of them is at most twice that farther from the
+    // middle than the middle's own nearest: only those are tested. The allowance for rounding is over 1e-5 of the blade's
+    // length, a distance's own error about 1e-15.
+    private double[] Distances(List<Segment> segments)
+    {
+        const int Tile = 8;
+        var distances = new double[_majorColumns * _majorRows];
+        var fromMiddle = new double[segments.Count];
+        var near = new List<Segment>(segments.Count);
+        var reach = 0.5 * (Tile - 1) * Math.Sqrt(2) * _majorCell;
+        for (var top = 0; top < _majorRows; top += Tile)
+        {
+            for (var left = 0; left < _majorColumns; left += Tile)
+            {
+                var middle = PointAt(left + (0.5 * (Tile - 1)), top + (0.5 * (Tile - 1)));
+                var nearest = double.MaxValue;
+                for (var s = 0; s < fromMiddle.Length; s++)
+                {
+                    fromMiddle[s] = segments[s].SquaredDistance(middle.X, middle.Y, out _);
+                    nearest = Math.Min(nearest, fromMiddle[s]);
+                }
+
+                var limit = Math.Sqrt(nearest) + (2.001 * reach);
+                near.Clear();
+                for (var s = 0; s < fromMiddle.Length; s++)
+                {
+                    if (fromMiddle[s] <= limit * limit)
+                    {
+                        near.Add(segments[s]);
+                    }
+                }
+
+                for (var r = top; r < Math.Min(top + Tile, _majorRows); r++)
+                {
+                    for (var c = left; c < Math.Min(left + Tile, _majorColumns); c++)
+                    {
+                        var (x, y) = PointAt(c, r);
+                        nearest = double.MaxValue;
+                        foreach (ref readonly var segment in CollectionsMarshal.AsSpan(near))
+                        {
+                            nearest = Math.Min(nearest, segment.SquaredDistance(x, y, out _));
+                        }
+
+                        distances[(r * _majorColumns) + c] = Math.Sqrt(nearest);
+                    }
+                }
+            }
+        }
+
+        return distances;
+    }
+
+    // A point of the coarse grid in the leaf's frame.
+    private (double X, double Y) PointAt(double column, double row) => (_majorLeft + (column * _majorCell), -0.01 + (row * _majorCell));
 
     // The midrib's sideways bow: a gentle curve, zero at both ends.
     private double Bend(double y) => _bend * 4 * Math.Clamp(y, 0, 1) * (1 - Math.Clamp(y, 0, 1));

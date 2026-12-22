@@ -50,9 +50,9 @@ The first run in a process took at most about a fifth longer, so JIT was not the
 | --- | --- | --- | --- |
 | `Twig.BroadleafCompressed64` | 710 ms | 219 ms | 3.2 times faster |
 | `Twig.BirchCompressed64` | 485 ms | 131 ms | 3.7 times |
-| `Twig.ConiferCompressed64` | 447 ms | 246 ms | 1.8 times: the rest is drawing needles ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300)) |
+| `Twig.ConiferCompressed64` | 447 ms | 246 ms | 1.8 times: the rest is drawing needles ([below](#cheaper-needles-and-vein-distances)) |
 | `Twig.Broadleaf`, `Birch`, `Conifer` (1024²) | 2.51, 2.22, 3.00 s | 1.30, 1.29, 2.32 s | |
-| `Leaf.Broadleaf`, `Birch` (1024²) | 1.11, 0.99 s | 0.46, 0.48 s | [#301](https://github.com/ShyRed/CaelithasEngine/issues/301) holds the next gain |
+| `Leaf.Broadleaf`, `Birch` (1024²) | 1.11, 0.99 s | 0.46, 0.48 s | [below](#cheaper-needles-and-vein-distances) for the next gain |
 
 The `Twig.*Compressed64` cases are new: they run the species' own rungs, which the stock templates' `Material.*Compressed64` cases missed.
 
@@ -69,3 +69,39 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 - **Cold terrain completes about 0.5 s later,** well inside its bar. Why was not measured.
 - **Warm is unchanged** within its spread, as the Asset Cache already holds the rungs.
 - The first warm set overlapped another job on the machine and was discarded; the table shows its repeat.
+
+## Cheaper needles and vein distances
+
+**Result:** Built ([#300](https://github.com/ShyRed/CaelithasEngine/issues/300), [#301](https://github.com/ShyRed/CaelithasEngine/issues/301)). The conifer's 64² rung takes half as long, and a 1024² leaf atlas about half as long for the broadleaf and the birch. No output byte moves. Cold start-up did not get better: the first trees draw at the same time, and Visible and complete terrain measured about 0.3 s later, unexplained.
+
+- **Needles:** they don't droop, so they skip the bend's sines and cosines and share one set of normals. When leaves drop and a cell is drawn again, a triangle that touched no sample the first time is skipped. The cells share one vertex list.
+- **Vein distances:** the coarse table behind the blade's bulges tested every midrib and secondary segment at each point. Now each tile of 8 × 8 points first picks the segments that can be nearest anywhere in it: 229 ms became 30 ms for the broadleaf's sixteen leaves.
+- **Tried and dropped:** skipping a whole needle when no sample lies inside it. Most needles hold one even at 64², so the test cost more than it saved.
+- **What is left of the conifer's rung** is mostly the first drawing, about a third of the bake. Making it cheaper needs a rasteriser of its own for needles.
+
+**Exactness:** as above, for the same 688 cases and 206 more: conifer twigs at 64² to 2048², 160 random twig Recipes, and edge cases of both. All match with AVX2 off and with all hardware intrinsics off too.
+
+**Bench,** by the method above:
+
+| | Before | After | |
+| --- | --- | --- | --- |
+| `Twig.ConiferCompressed64` | 251 ms | 124 ms | 2.0 times faster |
+| `Twig.BroadleafCompressed64`, `BirchCompressed64` | 220, 131 ms | 220, 131 ms | unchanged |
+| `Leaf.Broadleaf`, `Birch` (1024²) | 465, 484 ms | 271, 239 ms | 1.7 and 2.0 times |
+| `Twig.Broadleaf`, `Birch`, `Conifer` (1024²) | 1.37, 1.38, 2.37 s | 1.12, 1.05, 2.10 s | |
+
+**Start-up,** by the method above, cold only, 4 launches a side; medians with their ranges:
+
+| | Before | After | Bar |
+| --- | --- | --- | --- |
+| First trees drawn | 1.13 s (1.08–1.15) | 1.13 s (1.09–1.79) | ≤ 1 s: missed |
+| Visible (near) | 2.86 s (2.79–2.94) | 3.12 s (3.07–3.35) | ≤ 3 s: met before, missed after |
+| Settled | 41.9 s (41.7–42.8) | 42.6 s (42.0–42.9) | within the runs' spread |
+| Terrain complete | 2.52 s (2.47–2.57) | 2.83 s (2.72–3.03) | ≤ 15 s: met |
+
+- **In this set, Visible and complete terrain were later in every run after the change** than in any before it, with "before" always first in each pair. Visible still lands with Placed. The terrain slowed the same way in the slice above.
+- **With the order swapped, the sides did not separate.** Four more cold launches, every Generation job traced: 2.37 s (before), 3.01 and 2.90 s (after), then 2.95 s (before) to complete terrain.
+- **Scheduling is ruled out.** Every launch ran the same jobs on ten busy threads, with never more than two coarse rungs at once, and the fine maps started only as the last Surface Chunks finished. What differed was the time per Surface Chunk: 13.8 ms on average in the fast launch, 18.0 to 18.5 ms in the others.
+- **The slip is unexplained.** That time falls in steps, about 22, 15 and, in the fast launch only, 9 ms. Tiered JIT compilation swapping in faster code at different moments is a likely cause, not proven. A NativeAOT build has no JIT, but was not measured ([#310](https://github.com/ShyRed/CaelithasEngine/issues/310)).
+- **The maintainer accepted the possible 0.3 s cold slip** on 2026-12-22.
+- **Another day, another level:** "before" is the slice above's "after" code, which measured 3.20 s for Visible then. Compare only runs of one set.
