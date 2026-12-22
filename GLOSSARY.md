@@ -289,9 +289,17 @@ _Avoid_: tuft, patch, grass instance (alone)
 A flower head on its stem, or a fallen leaf, that the grass's blade pass keeps from a blade's candidate and roll, in a band below the blade's, and draws as one camera-facing quad from the head atlas. Cards have no candidates of their own, so they never outnumber the blades. `FlowerHeadGenerator` makes the atlas.
 _Avoid_: grass item, debris item, flower billboard
 
+**Grass Contact**:
+One thing that presses on the grass in one Frame, such as a foot or a wheel: where it meets the ground, how it moves, its radius and its weight. The game adds each one again every Frame while it touches the ground (`Renderer.GrassContacts`).
+_Avoid_: grass collider, interactor, trampler
+
 **Grass Field**:
 Per Surface Chunk, where grass grows and how: density, height, the weights of up to four kinds of grass, flower drifts and the crowns' litter, in texels on the chunk's lattice. It is built from Gameplay Output alone (the ground, and the CPU Scatter's trunks, rocks and crowns), never from a View, and it is Visual Output: nothing in the simulation reads it. `SurfaceGrass.Build` writes it.
 _Avoid_: grass map, density map (alone), splat map, grass mask
+
+**Interaction Field**:
+How far the grass around the first View's camera is pressed down (its **press**) and which way it lies (its **lay**), written from the Frame's Grass Contacts and rising again over seconds. Blades and flower heads read it. It is Visual Output: gameplay never reads it.
+_Avoid_: trample map, bend map, displacement texture, grass collision
 
 **Ground Cover map**:
 The renderer's view from above of the drawn Grass Fields around the first View's camera: the sward's colour, its cover and the litter that shows, on a plane kept still between anchors. The terrain reads it, so the ground under and past the blades is grass-coloured and the hand-over from blades to ground does not show; past it the terrain's own sward colour stands in. Visual Output, rebuilt from the fields. Not the `GroundCover` grass Recipe, a Clump of low leaves.

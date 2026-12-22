@@ -37,7 +37,7 @@ internal sealed record Tripwire(string Name, bool Tail, double HighMs, string[] 
         new("GPU Frame", true, 2.3, [], []),
         new("early draw", true, 0.20, ["cull"], [ViewPart.EarlyDraw, ViewPart.Pyramid, ViewPart.LateCull, ViewPart.LateDraw]),
         new("foliage", true, 0.70, [], [ViewPart.FoliagePyramid, ViewPart.FoliageCull, ViewPart.FoliageDraw, ViewPart.FoliageShading]),
-        new("grass", true, 0.30, [], [ViewPart.GrassBlades, ViewPart.GrassDraw, ViewPart.GrassShading]),
+        new("grass", true, 0.30, ["grass interaction"], [ViewPart.GrassBlades, ViewPart.GrassDraw, ViewPart.GrassShading]),
         new("solid shading", true, 0.20, [], [ViewPart.SolidShading, ViewPart.Finish]),
         new("shadows", true, 0.45, ["shadows"], []),
         new("GTAO", false, 0.03, [], [ViewPart.Occlusion]),

@@ -58,6 +58,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double MaxPitch = 85 * Degree;
     private const double GroundEase = 0.12;
     private const double EyeHeight = 1.7;
+    private const float FeetRadius = 0.45f;
     private const double FieldOfView = 65 * Degree;
     private const double StartPitch = 8 * Degree;
     private const long Minute = 60_000_000;
@@ -123,6 +124,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether a Scripted Run holds the player still, whatever the Actions say: a measurement settles at its Walk Mark.
     public bool IsWalkHeld { get; set; }
+
+    // Whether the player's feet press the grass: a measurement's segment compares the walk without (Feet=false).
+    public bool PressesGrass { get; set; } = true;
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident
     // and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
@@ -344,6 +348,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateSky();
         AddModel();
+        if (PressesGrass)
+        {
+            PressGrass(playing && !IsWalkHeld);
+        }
+
         _forest?.Frame(_walker!.Direction);
     }
 
@@ -561,6 +570,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // The eye follows the ground's height with a time constant, never below half a metre over it.
         _ground += (walker.GroundHeight - _ground) * (1 - Math.Exp(-seconds / GroundEase));
         walker.EyeHeight = Math.Max(0.5, EyeHeight + _ground - walker.GroundHeight);
+    }
+
+    // The player's feet on the grass as one Grass Contact, until M4's characters press with their own: still while the
+    // walk is.
+    private void PressGrass(bool walks)
+    {
+        var walker = _walker!;
+        var feet = walker.Direction * (walker.Surface.Radius + walker.GroundHeight);
+        var velocity = walks ? (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X) : default;
+        _game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(_body, feet), velocity, FeetRadius));
     }
 
     // The frames to Universe Time now; the sun's light and the moon from the home's sky; the stars once queried.

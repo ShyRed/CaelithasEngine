@@ -25,7 +25,7 @@ Status: built (N6b; cards N6c-2) · How the renderer grows grass blades, flower 
 | Head atlas | `FlowerHeadGenerator` composes each kind's petals from `LeafGenerator` into a 4 × 4 atlas of 128 px cells at runtime (the Cook runs no Generators), ranked behind the tree meshes; under 4 px, or before it is made, a flat disc or ellipse | A cut-out at a few pixels erodes and bleeds in its mips; a flat card reads the same there |
 | Draws | Four counted indirect draws in two calls (near and far blades; heads on stems within 10 m, and quads: heads past it and fallen leaves), clamped to their lists' capacities (`GrassLists`) by a one-thread fix-up, with an overflow flag in `DrawCounts`. One pipeline layout for all: the material table at set 0, the receivers at 1, the Hi-Z pyramid at 2 | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2); the cards sample the bindless material table |
 | Shadow casting | None: blades only receive | #247 stays open: no headroom in the walk |
-| Bending under contacts | `grassInteraction` returns no bend until N6d fills it | N6d's hook |
+| Bending under contacts (N6d) | Blades and flower heads read the Interaction Field at their root and lie its way ([grass-interaction.md](grass-interaction.md)) | One field for both, and nothing read while no grass is pressed |
 
 ## Cost
 

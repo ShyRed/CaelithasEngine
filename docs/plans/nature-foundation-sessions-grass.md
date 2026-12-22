@@ -1,6 +1,6 @@
 # Nature foundation sessions: grass
 
-Status: **accepted**, N6a and N6b done ([results](nature-results-grass.md)) · Session briefs N6a to N6d of the [nature foundation](nature-foundation.md): the meadow. What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, N6a, N6b and N6d done ([results](nature-results-grass.md)) · Session briefs N6a to N6d of the [nature foundation](nature-foundation.md): the meadow. What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
 
 ## N6. Grass system
 
@@ -38,7 +38,7 @@ All grass is Visual Output under [ADR 0029](../adr/0029-exact-determinism-covers
 
 ### N6d. Grass that bends and is trampled
 
-- **Goal:** blades bend away from and are pushed down under characters and Vehicles, and recover over seconds. An interaction field, a GPU texture around the camera that scrolls with it (texel-snapped), holds bend direction and flattening. Each Frame writes it from a list of contacts (position, radius, velocity, weight) taken from replicated state, so every client bends grass from the same inputs; the shapes need not match between machines. The previous field feeds the blades' motion vectors.
+- **Goal:** blades bend away from and are pushed down under characters and Vehicles, and recover over seconds. An interaction field around the camera that scrolls with it (texel-snapped) holds bend direction and flattening: two GPU buffers read by address, not the texture first planned, as they need no descriptors or format features and a half float would stick or drift at a Frame's small rise. Each Frame writes it from a list of contacts (position, radius, velocity, weight) taken from replicated state, so every client bends grass from the same inputs; the shapes need not match between machines. The previous field feeds the blades' motion vectors.
 - **The hook for M4:** a public, allocation-free contact list on the renderer that gameplay code fills each Frame. M4's characters, Mounts and Vehicles write into it; until then the sample's walking camera writes one contact, so the walk shows it.
 - **Scope:** `Rendering` (a new interaction pass and field, `grass.slang`), the sample. Docs: `foliage.md`, `procedural-content.md`, `GLOSSARY.md` for the field's name.
 - **Research first:** Ghost of Tsushima's and Horizon's grass interaction; trample recovery and how far around the camera the field must reach; how Unreal and Unity games feed it.

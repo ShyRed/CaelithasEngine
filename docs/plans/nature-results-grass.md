@@ -82,3 +82,22 @@ The meadow meets the Reference Set's targets: at least 80 % cover and 5 to 10 % 
 
 - **Divergence:** with each card finished in the blade pass, GrassBlades grew 0.39 to 0.65 ms at the Meadow and 0.11 ms on the walk. A card is kept in few threads of a wave, which waited on it; a card pass over the kept cards took it back to +0.02 and +0.01.
 - **No grass** measured 0.3 to 0.6 ms faster than N6c-1's, which probably still drew the Clumps.
+
+## N6d. Grass that bends and is trampled
+
+**Result:** built; the maintainer chose the look on 2026-12-22 ("B") ([grass-interaction.md](../design/grass-interaction.md); research and Reference Set [nature-grass-trample.md](../research/nature-grass-trample.md)).
+- **Interaction Field:** 64 m around the camera, written each Frame from the Grass Contacts the game adds, only where grass is still down. The sample's walking camera adds one until M4.
+- **Grass:** blades, Grass Cards and flower heads lie its way and stand again after 20 s. With nothing pressed no pass runs.
+
+**Measured** as N6b, the default wind, 22 s of settling, one launch a run, two rounds, `main` at 1ee821c. Grass parts with the field, p95 of their per-Frame sum, ms, against the gate of 1.56:
+
+| | `main` | N6d | Difference |
+| --- | --- | --- | --- |
+| Edge walk | 1.450, 1.465 | 1.508, 1.505 | +0.06, +0.04 |
+| Running in circles of 9.5 m, once round in 20 s | 1.386, 1.371 | 1.442, 1.428 | +0.06, +0.06 |
+
+- **Both sides are in the slow mode of [#305](https://github.com/ShyRed/CaelithasEngine/issues/305)** in every one of these launches, so this is the dear case. Without it, an earlier build measured 1.109 and 1.108 on the walk against 1.049.
+- **Meadow stop, feet off and on in one launch:** 1.319, 1.326 and 1.335, 1.452.
+- **The circles** keep the grass down on the whole loop. A player on foot can't fill the 64 m; a fast Vehicle could press more, which is not measured.
+- **Skipping Nodes no trail reaches** measured 1.521 and 1.508 on the walk, so it saved nothing and was dropped. The walk's rows are without it, the other rows with it.
+- **A press pass of its own:** reading the field in the blade pass put the walk at 1.582 and 1.586, over the 1.56 gate, in a launch where no contact measured 1.568 and 1.575.

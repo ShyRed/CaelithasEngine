@@ -194,6 +194,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
         // On through the settle as well, so the window does not open on a change of the GPU's timestamps.
         renderer.Timings.MeasureViewParts = true;
 
+        _scene.PressesGrass = run.Segment.Feet;
         _scene.ReturnTo(_mark);
         _scene.IsWalkHeld = true;
         _scene.IsHeld = true;
@@ -246,6 +247,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     public void RestoreIfSwitched(bool apply = true)
     {
         _sensors.Stop();
+        _scene.PressesGrass = true;
         _scene.IsWalkHeld = false;
         _scene.IsHeld = false;
         if (!_switched)
@@ -376,8 +378,9 @@ internal readonly record struct MeasureLength(double Seconds, int Frames)
     }
 }
 
-// One segment: a name for its files, the settings it sets over the player's, and its own length, if any.
-internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length)
+// One segment: a name for its files, the settings it sets over the player's, its own length, if any, and whether the
+// player's feet press the grass.
+internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[] Settings, MeasureLength? Length, bool Feet = true)
 {
     private static readonly System.Buffers.SearchValues<char> NameCharacters =
         System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_");
@@ -385,7 +388,8 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
     // Whether it sets VSync itself, as VSync=true measures capped; otherwise it presents uncapped.
     public bool NamesVSync => Array.Exists(Settings, static setting => setting.Key is "VSync" or "Rendering.VSync");
 
-    // --measure-segment's value: name:Key=Value,Key=Value, with Length=3000f for its own length. A key is a
+    // --measure-segment's value: name:Key=Value,Key=Value, with Length=3000f for its own length and Feet=false for a walk
+    // that leaves the grass standing (settle past InteractionField.RiseSeconds after one that did not). A key is a
     // KingdomsGraphics setting (Quality, Shading, Density, TemporalAa, RenderScale, Sharpness), else a RenderingSettings
     // one (Upscaler, Shadows, AmbientOcclusion, …); Rendering.Key names the renderer's where both have it.
     public static MeasureSegment Parse(string value)
@@ -400,6 +404,7 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
 
         var settings = new List<KeyValuePair<string, string>>();
         MeasureLength? length = null;
+        var feet = true;
         foreach (var pair in colon < 0 ? Array.Empty<string>() : value[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var equals = pair.IndexOf('=', StringComparison.Ordinal);
@@ -417,13 +422,19 @@ internal sealed record MeasureSegment(string Name, KeyValuePair<string, string>[
                     throw new ArgumentException("--measure-segment's Length is above zero: start-up is measured once, by --measure 0.", nameof(value));
                 }
             }
+            else if (key == "Feet")
+            {
+                feet = bool.TryParse(text, out var presses)
+                    ? presses
+                    : throw new ArgumentException($"--measure-segment's Feet is true or false, not '{text}'.", nameof(value));
+            }
             else
             {
                 settings.Add(new(key, text));
             }
         }
 
-        var segment = new MeasureSegment(name, [.. settings], length);
+        var segment = new MeasureSegment(name, [.. settings], length, feet);
 
         // Every key and value checked now, over the defaults, so a typo fails the build of the run, not its end.
         SegmentSettings.Over(new KingdomsGraphics(), new RenderingSettings(), segment.Settings);
@@ -520,6 +531,7 @@ internal sealed class SegmentRun(MeasureSegment segment, int round, MeasureLengt
         }
 
         json.WriteEndObject();
+        json.WriteBoolean("feet"u8, segment.Feet);
         json.WriteNumber("settleSeconds"u8, _settleSeconds);
         json.WriteNumber("settleFrames"u8, _settleFrames);
         json.WriteBoolean("exposureStill"u8, _exposureStill);

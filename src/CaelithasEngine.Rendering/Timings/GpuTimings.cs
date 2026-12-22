@@ -420,7 +420,7 @@ public enum ViewPart
     /// <summary>The foliage phase's cull: trees' leaves, shrubs and the GPU Scatter's grass.</summary>
     FoliageCull,
 
-    /// <summary>The grass blades' tile, blade and card passes and their fix-ups (Renderer.AddGrass).</summary>
+    /// <summary>The grass blades' tile, blade, card and press passes and their fix-ups (Renderer.AddGrass).</summary>
     GrassBlades,
 
     /// <summary>The foliage phase's depth pre-pass draws, where its cut-outs discard.</summary>
