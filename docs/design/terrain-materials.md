@@ -42,7 +42,7 @@ Only on the plane with the largest weight, with the first layer's height map, in
 
 ## The fine detail's fade
 
-The layers' colour fades to its mean where a rendered pixel's length along the view reaches a quarter to 0.6 of the texture's repeat: about 31 to 48 m away on level ground from standing height, farther on ground that faces the eye. Anisotropic filtering averages along the view only, which leaves each column of the texture its own mean, and the same columns return every 4 m: rays towards the horizon. Captures with the detail and the macro tint each switched off showed that the detail draws them. The macro tint stays, so the middle distance is not flat, and the normals, roughness and occlusion do not fade. The fade holds with and without a far field.
+The layers' colour fades to its mean where a rendered pixel's length along the view reaches a quarter to 0.6 of the texture's repeat: about 31 to 48 m away on level ground from standing height at 1080p and a 67% Render Scale, farther at more pixels and on ground that faces the eye. Anisotropic filtering averages along the view only, which leaves each column of the texture its own mean, and the same columns return every 4 m: rays towards the horizon. Captures with the detail and the macro tint each switched off showed that the detail draws them. The macro tint stays, so the middle distance is not flat, and the normals, roughness and occlusion do not fade. The fade holds with and without a far field.
 
 Noise swells in the detail's place were built and dropped (the maintainer, 2026-12-22): they drew broad streaks of their own on the sunlit slope. Hex tiling was not built, since no repeat was seen near the eye.
 

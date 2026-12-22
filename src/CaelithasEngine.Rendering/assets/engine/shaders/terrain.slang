@@ -599,6 +599,15 @@ float meanOcclusion(MaterialRecord m)
     return 1.0 + (m.occlusion * (sampleSlotLevel(highSlot(m.metallicRoughnessOcclusion), float2(0.5, 0.5), 16.0, 1.0).r - 1.0));
 }
 
+// A layer's colour, faded to its mean as a pixel's length along the view nears its texture's repeat. The filter averages
+// along the view only, so what is left there is the mean of each of the texture's columns, and the same columns come
+// back every repeat: rays towards the horizon. The macro tint stays. along: that length, in repeats of the TileSize.
+float3 fadedColour(LayerSum sum, MaterialRecord m, float along)
+{
+    float2 scale = unpackHalf2(m.textureScale);
+    return lerp(sum.mean, sum.colour, farShown(along * max(scale.x, scale.y)));
+}
+
 void add(inout LayerSum sum, LayerSum part, float weight)
 {
     sum.colour += part.colour * weight;
@@ -887,18 +896,13 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         blendA /= blendTotal;
         blendB /= blendTotal;
 
-        colour = (a.colour * blendA) + (b.colour * blendB);
+        float along = eyeDistance * (view->projection.w / view->projection.y) * eyeRest.w / max(facing, 0.02);
+        colour = (fadedColour(a, firstLayer, along) * blendA) + (fadedColour(b, secondLayer, along) * blendB);
         bent = normalize((a.normal * blendA) + (b.normal * blendB));
         roughness = (a.roughness * blendA) + (b.roughness * blendB);
         occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, patches * swardRule);
         tint = (a.tint * blendA) + (b.tint * blendB);
         meanColour = (a.mean * blendA) + (b.mean * blendB);
-
-        // The fine detail fades to its mean as a pixel's length along the view nears the texture's repeat. The filter
-        // averages along the view only, so what is left there is the mean of each of the texture's columns, and the same
-        // columns come back every repeat: rays towards the horizon. The macro tint stays.
-        float along = eyeDistance * (view->projection.w / view->projection.y) * eyeRest.w / max(facing, 0.02);
-        colour = lerp(meanColour, colour, farShown(along));
     }
 
     float4 farOrigin = far ? look->origin : float4(0.0, 0.0, 0.0, 0.0);

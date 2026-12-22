@@ -35,7 +35,9 @@ Tags: [V] read at the cited source this session, [S] a secondary source, [M] mem
 
 [A] The two-fetch variant is the cheapest, but its copies blend along the noise's contours, so a wide area shows one copy with its repeat intact.
 
-## 2. What we take
+## 2. The hex tiling we designed, and did not build
+
+Fading the detail to its mean, the last point below, removed the stripes by itself (section 4), and no repeat was seen near the eye, so the rest was not built.
 
 - [A] **Hex tiling on the source textures,** with Burley's power of 4 and the variance-preserving scale about the mean. The shader reads each texture's mean already, and the ground's use of it, a sward's brightness, is close to Gaussian after filtering. No table, so nothing new to cook or stream.
 - [calc] **Samples of small weight are skipped.** Taking 0.05 off each weight and renormalising leaves on average 1.62 samples a texture at a power of 4, 1.41 at 6 and 1.31 at 8, against 3.
