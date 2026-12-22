@@ -40,14 +40,14 @@ Per-Node terrain error is not here: it waits for N4's numbers, as a measured fol
 
 ### N8a. Macro colour and the far field
 
-- **Goal:** a macro colour per Surface Chunk from the Grass Field and the Canopy map, blended in past the grass and Impostor ranges, with low-frequency tint and roughness. A distant canopy shell past 1 to 2 km only if the Impostors' cost at range calls for it.
+- **Goal:** a macro colour, worked out per pixel from body-fixed noise and the trees' own height and slope limits, blended in past the grass and Impostor ranges, with low-frequency tint and roughness. Not per Surface Chunk, as first planned: far Chunks' vertices lie 20 to 170 m apart, too coarse for the patches ([terrain-materials.md](../design/terrain-materials.md#the-far-field)). A distant canopy shell past 1 to 2 km only if the Impostors' cost at range calls for it.
 - **From N6c:** past the Ground Cover map's 128 m the sward is `TerrainMaterial.Sward`, varied only by the layers' macro tint, so a far slope reads as one even, pale green. Large-scale variation of kind and brightness, features 100 to 300 m across, comes here (the maintainer, 2026-12-21).
 - **Scope:** `Terrain/TerrainMaterial.cs`, `terrain.slang`, `Procedural/Terrain`. Docs: `terrain-materials.md`, `terrain-rendering.md`.
 - **Research first:** Frostbite's and Far Cry 5's terrain colour at range; Horizon's distant vegetation ([visual-foundation-look.md](../research/visual-foundation-look.md)).
-- **Done when:** the Meadow stop's horizon reads as continuous meadow and forest; the Impostors' cost at range and the shell decision are recorded.
+- **Done when:** the land to the horizon reads as continuous meadow and forest at the drift view (180°), the sunlit view and a landward pan (about 165 to 345°); at the Meadow stop only the green hill and the far coast are judged, as its horizon is sea floor: "Leave the sea floor until water exists" (the maintainer, 2026-12-22). The Impostors' cost at range and the shell decision are recorded.
 - **Tests:** a property that macro colour is continuous across Surface Chunk edges.
 - **Goldens:** `terrain-*`.
-- **Approval:** Meadow sheet and a capture panning to the horizon.
+- **Approval:** Meadow sheet and a capture panning over the landward horizon.
 - **Depends on:** N6c, N4a · **GPU:** M · **Effort:** 4 days.
 
 ### N8b. Ground texturing and slope-aware sinks

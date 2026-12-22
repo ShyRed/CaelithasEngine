@@ -48,9 +48,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly VkPipeline _caster;
     private readonly VkDescriptorSetLayout _shadowSetLayout;
 
-    // Per preset, preset * 4 + prepass * 2 + textured: the shading draws of the stand-in colours and the textured ground,
-    // then their depth pre-pass.
-    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * 4];
+    // Per preset, preset * PresetPipelines + prepass * 2 + textured: the shading draws of the stand-in colours and the
+    // textured ground, then their depth pre-pass; last, the shading of a textured ground with a far field.
+    private const int PresetPipelines = 5;
+    private readonly VkPipeline[] _pipelines = new VkPipeline[ShadingPreset.All.Length * PresetPipelines];
     private readonly VkFormat _sceneFormat;
     private readonly VkFormat _depthFormat;
     private VkPipeline _wire;
@@ -63,6 +64,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _records = new NodeRecord[256];
     private Batch[] _batches = new Batch[8];
     private TerrainMotion[] _motion = new TerrainMotion[8];
+    private TerrainLook[] _looks = new TerrainLook[8];
     private long _frame;
     private int _recordCount;
 
@@ -274,6 +276,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 ref var batch = ref _batches[index];
                 batch = default;
                 _motion[index] = default;
+                _looks[index] = default;
                 if (draw)
                 {
                     batch = Prepare(terrain, views[v], target, textured, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
@@ -356,7 +359,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 continue;
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 4) + (prepass ? 2 : 0) + (batch.Textured ? 1 : 0)]);
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[PipelineOf(preset, batch, prepass)]);
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -698,6 +701,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         return new Batch(
             new DrawConstants
@@ -715,6 +719,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _recordCount - first,
             terrain.Wireframe,
             textured,
+            textured && terrain.Material?.FarField is not null,
             camera.Projection,
             size,
             HiZ.Levels(size),
@@ -724,6 +729,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Every terrain's last Frame in every View, View by View, which the Views' constants name (terrain.slang's
     // TerrainMotion); a terrain not drawn in a View has none.
     internal ReadOnlySpan<TerrainMotion> Motion => _motion.AsSpan(0, _batchCount);
+
+    // Every terrain's far field in every View, in Motion's order (terrain.slang's TerrainLook).
+    internal ReadOnlySpan<TerrainLook> Looks => _looks.AsSpan(0, _batchCount);
 
     // The terrains Prepare drew for, which every View has a TerrainMotion each of.
     internal int TerrainCount => _terrains;
@@ -827,6 +835,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         _batches = new Batch[batches * 2];
         _motion = new TerrainMotion[batches * 2];
+        _looks = new TerrainLook[batches * 2];
     }
 
     private void GrowSources(int terrains)
@@ -910,14 +919,26 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         CreateDrawPipelines(cache);
     }
 
+    private static int PipelineOf(ShadingPreset preset, in Batch batch, bool prepass)
+    {
+        var first = preset.Index * PresetPipelines;
+        if (prepass)
+        {
+            return first + (batch.Textured ? 3 : 2);
+        }
+
+        return first + (batch.FarField ? 4 : batch.Textured ? 1 : 0);
+    }
+
     private void CreateDrawPipelines(VkPipelineCache cache)
     {
         for (var preset = 0; preset < _modules.Length; preset++)
         {
-            _pipelines[preset * 4] = CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading);
-            _pipelines[(preset * 4) + 1] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading);
-            _pipelines[(preset * 4) + 2] = CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass);
-            _pipelines[(preset * 4) + 3] = CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass);
+            _pipelines[preset * PresetPipelines] = CreatePipeline(cache, _modules[preset], preset, "standInVertex\0"u8, "terrainFragment\0"u8, TerrainPipeline.Shading);
+            _pipelines[(preset * PresetPipelines) + 1] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading);
+            _pipelines[(preset * PresetPipelines) + 2] = CreatePipeline(cache, _modules[preset], preset, "standInPrepassVertex\0"u8, "standInPrepass\0"u8, TerrainPipeline.Prepass);
+            _pipelines[(preset * PresetPipelines) + 3] = CreatePipeline(cache, _modules[preset], preset, "prepassVertex\0"u8, "texturedPrepass\0"u8, TerrainPipeline.Prepass);
+            _pipelines[(preset * PresetPipelines) + 4] = CreatePipeline(cache, _modules[preset], preset, "terrainVertex\0"u8, "texturedFragment\0"u8, TerrainPipeline.Shading, farField: true);
         }
 
         if ((_gpu.EnabledFeatures & DeviceFeatures.FillModeNonSolid) != 0)
@@ -945,7 +966,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -953,9 +974,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            var presetValue = (uint)preset;
-            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
+            // terrain.slang's Preset and HasFarField.
+            var values = stackalloc uint[2];
+            values[0] = (uint)preset;
+            values[1] = farField ? 1u : 0u;
+            var entries = stackalloc VkSpecializationMapEntry[2];
+            entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 2, MapEntries = entries, DataSize = (Brutal.ByteSize64)(2 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
@@ -1082,10 +1108,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // first View's camera frame, then less offset, the body's centre.
     private readonly record struct CasterSource(int First, int Count, FrameTransform ToBody, double3 Offset);
 
-    // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. Projection, Area and Levels: the
-    // View's, for the late cull's Hi-Z test.
+    // Textured: whether it draws its TerrainMaterial rather than the stand-in colours. FarField: whether that material has
+    // a far field, so its shading takes the pipeline with that code. Projection, Area and Levels: the View's, for the late
+    // cull's Hi-Z test.
     private readonly record struct Batch(
-        DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain);
+        DrawConstants Constants, int First, int Count, bool Wireframe, bool Textured, bool FarField, float4 Projection, int2 Area, int Levels, TerrainInstance? Terrain);
 
     private readonly struct Ring(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address, long bytes)
     {

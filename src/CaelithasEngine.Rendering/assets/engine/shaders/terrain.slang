@@ -11,6 +11,7 @@
 #include "shadows.slang"
 #include "materials.slang"
 #include "parallax.slang"
+#include "noise.slang"
 import shading;
 #include "ambient.slang"
 
@@ -18,6 +19,9 @@ extern struct ShadingModel : IShadingModel;
 
 // The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
 [[vk::constant_id(0)]] const uint Preset = 0;
+
+// 1 for the shading of a textured ground with a far field (TerrainMaterial.FarField); 0 leaves its code out.
+[[vk::constant_id(1)]] const uint HasFarField = 0;
 
 // One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
@@ -67,6 +71,21 @@ struct TerrainMotion
     float4 row2;
 };
 
+// One terrain's far field in one View (TerrainLook), all 0 for none: past the Ground Cover map the sward
+// varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
+// ground they grow on. TerrainLook's static members are the CPU mirror.
+struct TerrainLook
+{
+    float4 origin;       // xyz: the eye in cells of the noise, less whole periods; w: cells per metre
+    float4 tint;         // rgb: ln(dry / wet) / 2; w: ln(1 + brightness)
+    float4 patches;      // x: where the patches start, metres from the eye; y: where they are full; w: 1 with a far field
+    float4 forest;       // rgb: its crowns' colour; w: 1 with a forest
+    float4 forestRange;  // x, y: the heights it grows between; z: its steepest slope's cosine; w: the trees' reach
+    uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
+    uint4 lightKey;
+    uint4 forestKey;
+};
+
 static const uint Samples = 65;      // SurfaceChunk.Samples
 static const uint Stride = 67;       // SurfaceChunk.Stride: the tile's row length, border included
 static const uint Quads = 64;
@@ -76,13 +95,15 @@ struct TerrainOut
 {
     float4 position : SV_Position;
     float3 viewPosition : POSITION;   // view axes, from the eye
-    float3 normal : NORMAL;           // view axes
     float3 relative : TEXCOORD0;      // the point from the eye in body axes, metres: the textures' position and ray
-    float3 bodyNormal : TEXCOORD1;    // body axes: the triplanar weights
+    float3 bodyNormal : TEXCOORD1;    // body axes: the triplanar weights; turned, the view-space normal
     float height : HEIGHT;            // metres above the body's radius
     float slope : SLOPE;              // cosine between the ground normal and the way up
     nointerpolation uint4 layers : LAYERS;
     nointerpolation float4 sward : SWARD;
+    float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
+                                      // 0 without HasFarField
+    nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
 };
 
 float4 clipOf(float3 p)
@@ -263,13 +284,24 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     }
 
     output.viewPosition = viewPosition;
-    output.normal = toView(turned(normal));
     output.relative = p;
     output.bodyNormal = normal;
     output.height = length(body) - model0.w;
     output.slope = dot(normal, up);
     output.layers = node.layers;
     output.sward = node.sward;
+    // The heights and slopes of the two even vertices the point morphs between: the point's own would step where a finer
+    // Node meets a coarser one, and pop where a Node merges.
+    output.farGround = float2(0.0, 0.0);
+    if (HasFarField != 0u)
+    {
+        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
+        float middleSlope = dot(decodeNormal(a.normal) + decodeNormal(b.normal), up) * 0.5;
+        float2 ground = float2(output.height, dot(decodeNormal(own.normal), up));
+        output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
+    }
+
+    output.terrain = uint(node.morph.w);
     return output;
 }
 
@@ -297,7 +329,7 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     StandInOut o;
     o.position = p.position;
     o.viewPosition = p.viewPosition;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
     return o;
@@ -336,7 +368,7 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     TerrainOut p = placedTerrain(vertex, instance);
     GroundOut o;
     o.position = p.position;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
     o.layers = p.layers;
@@ -359,7 +391,7 @@ PlainOut standInPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_Inst
     TerrainOut p = placedTerrain(vertex, instance);
     PlainOut o;
     o.position = p.position;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.now = p.position.xyw;
     o.before = terrainBefore(vertex, instance, p.position);
     return o;
@@ -561,6 +593,12 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     sum.mean += m.baseColor.rgb * mean * tint * weight;
 }
 
+// A layer's occlusion averaged over its texture, its last mip.
+float meanOcclusion(MaterialRecord m)
+{
+    return 1.0 + (m.occlusion * (sampleSlotLevel(highSlot(m.metallicRoughnessOcclusion), float2(0.5, 0.5), 16.0, 1.0).r - 1.0));
+}
+
 void add(inout LayerSum sum, LayerSum part, float weight)
 {
     sum.colour += part.colour * weight;
@@ -611,6 +649,82 @@ float4 rulesOf(float height, float slope)
     return float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
 }
 
+// The far field's noise repeats after FarPeriod cells (TerrainLook.Period), a power of two so the wrap is a mask; an
+// octave of m cells a cell repeats after m times as many, and only a whole m keeps it continuous where the origin wraps.
+static const uint FarPeriod = 1024u;
+static const float FarContrast = 3.2;
+// The forest's fields: stands a quarter of a patch across, and crowns in groups a tenth of one, standing CrownHeight
+// metres: how much each changes ln(colour), and the crowns' mean level, which they fade to. The mean holds from the
+// ground up to about 20 degrees above it; from straight overhead it is 0.34, so the far forest is a tenth darker there.
+static const uint StandCells = 4u;
+static const uint CrownCells = 10u;
+static const float StandStrength = 0.12;
+static const float CrownStrength = 1.0;
+static const float CrownHeight = 22.0;
+static const float CrownMean = 0.44;
+static const uint CrownLayers = 4u;
+// How far the far forest's normal leans from the ground's to the eye: the crowns seen stand, so they face the eye.
+static const float CrownLean = 0.65;
+// The tree line's and the slope limit's soft edges: metres of height and of cosine.
+static const float TreeLineBand = 3.0;
+static const float TreeSlopeBand = 0.03;
+
+TerrainLook* lookOf(uint terrain)
+{
+    return (TerrainLook*)view->terrainLooks + terrain;
+}
+
+// How much of a noise shows whose cells a pixel covers this share of: all to a quarter, none past 0.6. The pixel is a
+// rendered one, not the output's: noise finer than the rendered grid would shimmer under TAA.
+float farShown(float footprint)
+{
+    return 1.0 - smoothstep(0.25, 0.6, footprint);
+}
+
+// One octave at p, in the coarsest octave's cells: cells of them a cell, faded out by the pixel's footprint there.
+float farOctave(uint3 key, float3 p, uint cells, float footprint)
+{
+    float shown = farShown(footprint * float(cells));
+    float value = 0.0;
+    if (shown > 0.0)
+    {
+        float3 gradient;
+        uint period = FarPeriod * cells;
+        value = gradientNoisePeriodic(key, p * float(cells), uint3(period, period, period), gradient) * shown;
+    }
+
+    return value;
+}
+
+// Two octaves of a field, from -1 to 1 (TerrainLook.FieldAt).
+float farField(uint3 key, float3 p, float footprint)
+{
+    float sum = (farOctave(key, p, 1u, footprint) + (0.5 * farOctave(key.yzx, p, 2u, footprint))) * FarContrast;
+    return sum / sqrt(1.0 + (sum * sum));
+}
+
+// How high up its crowns the far forest is met by the eye's ray through the ground at p, 0 the floor and 1 the tops: the
+// highest of a few layers whose crowns the ray passes through. A layer's crowns are where one noise, fixed to the ground,
+// passes a threshold that rises with height, so they thin out towards their tops; climb moves p along the ray by a metre
+// of height above the ground. Noise on the ground alone would lie flat, and a grazing eye would see it squashed into
+// ripples.
+float crownsAt(uint3 key, float3 p, float3 climb)
+{
+    float level = 0.0;
+    uint period = FarPeriod * CrownCells;
+    // From the tops down, until no lower layer can stand higher.
+    for (uint i = CrownLayers; i >= 1u && level * float(CrownLayers) < float(i); i--)
+    {
+        float height = float(i) / float(CrownLayers);
+        float3 gradient;
+        float n = gradientNoisePeriodic(key, (p + (climb * (height * CrownHeight))) * float(CrownCells), uint3(period, period, period), gradient);
+        float edge = (0.6 * height) - 0.25;
+        level = max(level, height * smoothstep(edge - 0.2, edge + 0.2, n));
+    }
+
+    return level;
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
@@ -618,6 +732,8 @@ float4 rulesOf(float height, float slope)
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float3 n = normalize(input.bodyNormal);
+    // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
+    float3 viewNormal = toView(turned(input.bodyNormal));
     float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
     // Scaled by the Render Scale's mip bias, as mesh.slang's coordsOf.
     float3 tdx = ddx(t) * view->windTime.w;
@@ -660,99 +776,150 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     MaterialRecord firstLayer = materialAt(rowOf(input.layers, first));
     MaterialRecord secondLayer = materialAt(rowOf(input.layers, second));
 
-    // Parallax on the dominant plane, by the first layer's height map, in that layer's repeats.
-    float s = side[dominant];
-    float2 shift = float2(0.0, 0.0);
+    // The far field (TerrainMaterial.FarField). A pixel's footprint comes from the distance and the ground's lean to the
+    // eye, not from screen derivatives, which are constant over a triangle and would show the far grid's facets.
+    // Its row is read where each value is used, not held through the layers' sampling.
+    TerrainLook* look = lookOf(input.terrain);
+    bool far = HasFarField != 0u;
+    float eyeDistance = length(input.viewPosition);
+    float facing = saturate(dot(normalize(viewNormal), -input.viewPosition / max(eyeDistance, 1e-3)));
+    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
+    float patches = !far ? 0.0 : smoothstep(look->patches.x, max(look->patches.y, look->patches.x + 1.0), eyeDistance) * look->patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
+    // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
+    // already holds most of, but not over the sea floor.
+    float forest = !far || look->forest.w <= 0.0 ? 0.0 : smoothstep(0.75 * look->forestRange.w, 0.95 * look->forestRange.w, eyeDistance)
+        * smoothstep(look->forestRange.x - TreeLineBand, look->forestRange.x + TreeLineBand, input.farGround.x)
+        * (1.0 - smoothstep(look->forestRange.y - (10.0 * TreeLineBand), look->forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
+        * smoothstep(look->forestRange.z - TreeSlopeBand, look->forestRange.z + TreeSlopeBand, input.farGround.y)
+        * smoothstep(-30.0, 0.0, input.height);
+
+    // Where the far field covers the ground whole and no Ground Cover map reaches (another View's may), nothing of the
+    // layers shows but their mean occlusion, to which theirs fades with the patches: their textures are not sampled,
+    // which costs more than the far field's noise.
+    GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
+    float3 colour = input.sward.rgb;
+    float3 bent = n;
+    float roughness = 1.0;
+    float occlusion = 1.0;
+    float3 tint = float3(1.0, 1.0, 1.0);
+    float3 meanColour = float3(1.0, 1.0, 1.0);
+    if (patches > 0.0 && forest < 1.0)
     {
-        uint slot = highSlot(firstLayer.emissiveHeight);
-        float depth = heightScale(firstLayer);
-        bool off = slot == NoTexture || depth <= 0.0;
-        uint safe = off ? 0u : slot;
-        float2 scale = unpackHalf2(firstLayer.textureScale);
-        float2 uv = planeOf(t, dominant, s) * scale;
-        float2 dx = planeOf(tdx, dominant, s) * scale;
-        float2 dy = planeOf(tdy, dominant, s) * scale;
-        uint width;
-        uint height;
-        textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
-        float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
-        fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
-        fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
-        float3 e = planeVector(normalize(-input.relative), dominant, s);
-        float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
-        float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
-        shift = (shifted - uv) / scale;
+        occlusion = (meanOcclusion(firstLayer) * firstWeight) + (meanOcclusion(secondLayer) * secondWeight);
     }
 
-    // Each plane's samples apart, then the planes blend by height as the layers do, the two layers' heights mixed by
-    // their weights so the score does not change where the layers swap. The height term scales with the plane's weight,
-    // so a plane fading to 0 cannot win by height. Where two or three planes share the ground, as near the cube's
-    // corners, it shows patches of each projection, not all three stretched over each other.
-    // The second layer's share of the planes' height, ramped in from LayerSkip, where it starts being sampled.
-    float secondMix = secondWeight * saturate((secondWeight / LayerSkip) - 1.0);
-    LayerSum planeA[3];
-    LayerSum planeB[3];
-    float3 scores = float3(-1.0, -1.0, -1.0);
-    for (uint p = 0; p < 3; p++)
+    bool covered = forest >= 1.0 || (patches >= 1.0 && swardRule >= 0.999 && field.known <= 0.0);
+    if (!covered)
     {
-        planeA[p] = emptySum();
-        planeB[p] = emptySum();
-        float weight = planes[p];
-        if (weight <= 0.0)
+        // Parallax on the dominant plane, by the first layer's height map, in that layer's repeats.
+        float s = side[dominant];
+        float2 shift = float2(0.0, 0.0);
         {
-            continue;
+            uint slot = highSlot(firstLayer.emissiveHeight);
+            float depth = heightScale(firstLayer);
+            bool off = slot == NoTexture || depth <= 0.0;
+            uint safe = off ? 0u : slot;
+            float2 scale = unpackHalf2(firstLayer.textureScale);
+            float2 uv = planeOf(t, dominant, s) * scale;
+            float2 dx = planeOf(tdx, dominant, s) * scale;
+            float2 dy = planeOf(tdy, dominant, s) * scale;
+            uint width;
+            uint height;
+            textures[NonUniformResourceIndex(safe)].GetDimensions(width, height);
+            float fade = off ? 0.0 : parallaxFade(float2(float(width), float(height)), dx, dy, length(input.viewPosition));
+            fade *= saturate((planes[dominant] - PlaneParallaxNone) / (PlaneParallaxFull - PlaneParallaxNone));
+            fade *= saturate((firstWeight - secondWeight) / LayerParallaxGap);
+            float3 e = planeVector(normalize(-input.relative), dominant, s);
+            float2 move = (float2(-e.x, e.y) / max(e.z, ParallaxMinNoV)) * (depth * fade);
+            float2 shifted = parallaxShifted(safe, uv, dx, dy, move, fade > 0.0 ? parallaxSteps(e.z, view->windTime.z) : 0.0);
+            shift = (shifted - uv) / scale;
         }
 
-        float2 uv = planeOf(t, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
-        float2 dx = planeOf(tdx, p, side[p]);
-        float2 dy = planeOf(tdy, p, side[p]);
-        accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, 1.0);
-        if (secondWeight >= LayerSkip)
+        // Each plane's samples apart, then the planes blend by height as the layers do, the two layers' heights mixed by
+        // their weights so the score does not change where the layers swap. The height term scales with the plane's weight,
+        // so a plane fading to 0 cannot win by height. Where two or three planes share the ground, as near the cube's
+        // corners, it shows patches of each projection, not all three stretched over each other.
+        // The second layer's share of the planes' height, ramped in from LayerSkip, where it starts being sampled.
+        float secondMix = secondWeight * saturate((secondWeight / LayerSkip) - 1.0);
+        LayerSum planeA[3];
+        LayerSum planeB[3];
+        float3 scores = float3(-1.0, -1.0, -1.0);
+        for (uint p = 0; p < 3; p++)
         {
-            accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
+            planeA[p] = emptySum();
+            planeB[p] = emptySum();
+            float weight = planes[p];
+            if (weight <= 0.0)
+            {
+                continue;
+            }
+
+            float2 uv = planeOf(t, p, side[p]) + (p == dominant ? shift : float2(0.0, 0.0));
+            float2 dx = planeOf(tdx, p, side[p]);
+            float2 dy = planeOf(tdy, p, side[p]);
+            accumulate(planeA[p], firstLayer, uv, dx, dy, p, side[p], n, 1.0);
+            if (secondWeight >= LayerSkip)
+            {
+                accumulate(planeB[p], secondLayer, uv, dx, dy, p, side[p], n, 1.0);
+            }
+
+            float height = lerp(planeA[p].height, planeB[p].height, secondMix);
+            scores[p] = weight * (1.0 + (height * HeightBlendInfluence));
         }
 
-        float height = lerp(planeA[p].height, planeB[p].height, secondMix);
-        scores[p] = weight * (1.0 + (height * HeightBlendInfluence));
+        float bestPlane = max(scores.x, max(scores.y, scores.z));
+        float3 planeBlend = max(scores - bestPlane + HeightBlendDepth, 0.0);
+        planeBlend /= planeBlend.x + planeBlend.y + planeBlend.z;
+        LayerSum a = emptySum();
+        LayerSum b = emptySum();
+        for (uint p = 0; p < 3; p++)
+        {
+            add(a, planeA[p], planeBlend[p]);
+            add(b, planeB[p], planeBlend[p]);
+        }
+
+        float scoreA = firstWeight + (a.height * HeightBlendInfluence);
+        float scoreB = secondWeight >= LayerSkip ? secondWeight + (b.height * HeightBlendInfluence) : -1.0;
+        float best = max(scoreA, scoreB);
+        float blendA = max(scoreA - best + HeightBlendDepth, 0.0);
+        float blendB = max(scoreB - best + HeightBlendDepth, 0.0);
+        float blendTotal = blendA + blendB;
+        blendA /= blendTotal;
+        blendB /= blendTotal;
+
+        colour = (a.colour * blendA) + (b.colour * blendB);
+        bent = normalize((a.normal * blendA) + (b.normal * blendB));
+        roughness = (a.roughness * blendA) + (b.roughness * blendB);
+        occlusion = lerp((a.occlusion * blendA) + (b.occlusion * blendB), occlusion, patches * swardRule);
+        tint = (a.tint * blendA) + (b.tint * blendB);
+        meanColour = (a.mean * blendA) + (b.mean * blendB);
     }
 
-    float bestPlane = max(scores.x, max(scores.y, scores.z));
-    float3 planeBlend = max(scores - bestPlane + HeightBlendDepth, 0.0);
-    planeBlend /= planeBlend.x + planeBlend.y + planeBlend.z;
-    LayerSum a = emptySum();
-    LayerSum b = emptySum();
-    for (uint p = 0; p < 3; p++)
+    float4 farOrigin = far ? look->origin : float4(0.0, 0.0, 0.0, 0.0);
+    float3 farPoint = farOrigin.xyz + (input.relative * farOrigin.w);
+    float farPixel = eyeDistance * (view->projection.w / view->projection.y) * farOrigin.w;
+    float3 farTint = float3(1.0, 1.0, 1.0);
+    float farRoughness = 1.0;
+    if (patches > 0.0 && forest < 1.0)
     {
-        add(a, planeA[p], planeBlend[p]);
-        add(b, planeB[p], planeBlend[p]);
+        float footprint = farPixel / max(facing, 0.02);
+        float kind = farField(look->kindKey.xyz, farPoint, footprint) * patches;
+        float light = farField(look->lightKey.xyz, farPoint, footprint) * patches;
+        farTint = exp((look->tint.rgb * kind) + (look->tint.w * light));
+        // Wet grass has a little sheen.
+        farRoughness = 1.0 - (0.15 * saturate(-kind));
     }
-
-    float scoreA = firstWeight + (a.height * HeightBlendInfluence);
-    float scoreB = secondWeight >= LayerSkip ? secondWeight + (b.height * HeightBlendInfluence) : -1.0;
-    float best = max(scoreA, scoreB);
-    float blendA = max(scoreA - best + HeightBlendDepth, 0.0);
-    float blendB = max(scoreB - best + HeightBlendDepth, 0.0);
-    float blendTotal = blendA + blendB;
-    blendA /= blendTotal;
-    blendB /= blendTotal;
-
-    float3 colour = (a.colour * blendA) + (b.colour * blendB);
-    float3 bent = normalize((a.normal * blendA) + (b.normal * blendB));
-    float roughness = (a.roughness * blendA) + (b.roughness * blendB);
-    float occlusion = (a.occlusion * blendA) + (b.occlusion * blendB);
-    float3 tint = (a.tint * blendA) + (b.tint * blendB);
-    float3 meanColour = (a.mean * blendA) + (b.mean * blendB);
 
     // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
     // blades nor the ground past them show the layers' soil. Near the eye, where blades stand, the ground is the sward's
     // shaded base; past the blades it is what a real sward shows at this view angle, its tips more than its base by the
     // gap fraction. Bare ground keeps the layers, litter tints it, and both thin as the field's cover grows.
     {
-        float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
-        GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
         float known = field.known;
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
-        float3 kinds = lerp(input.sward.rgb, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
+        // Past the map its fallback varies in the far field's patches instead: the macro tint repeats every 28 m,
+        // a grid on a far slope.
+        float3 kinds = lerp(input.sward.rgb * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower * (1.0 - patches));
         float cover = lerp(1.0, field.cover, known);
         // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
         // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
@@ -760,7 +927,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float drawnLeaves = leafFar > 0.0 ? DebrisCover * (1.0 - smoothstep(0.85 * leafFar, leafFar, length(input.viewPosition))) : 0.0;
         float litter = field.litter * known * (1.0 - drawnLeaves);
         float distance = length(input.viewPosition);
-        float upward = saturate(dot(normalize(input.normal), -input.viewPosition / max(distance, 1e-3)));
+        float upward = saturate(dot(normalize(viewNormal), -input.viewPosition / max(distance, 1e-3)));
         float gap = exp(-0.5 * SwardLeafArea * cover / max(upward, 0.05));
         float3 base = kinds * SwardBase;
         float3 seen = lerp(kinds * SwardTip, base, gap);
@@ -768,14 +935,31 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float bladesGone = fade.z > 0.0 ? max(smoothstep(fade.z * 0.6, fade.z * 0.85, distance), 1.0 - known) : 1.0;
         float3 sward = lerp(base, seen, bladesGone);
         // The layers' fine detail, their colour over its mean, kept under the sward and the litter, so neither reads as a
-        // flat paint; far off the texture's mips filter it to about 1.
+        // flat paint; far off the texture's mips filter it to about 1, but not along the view on a slope, where its
+        // repeat drew stripes, so the far field fades it out.
         float detail = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
+        detail = lerp(detail, 1.0, patches);
         float herbs = HerbCover * litter * smoothstep(HerbFrom, HerbFull, cover);
         float3 ground = ((sward * cover) + (LitterColour * (litter - herbs)) + (kinds * HerbTip * herbs)) / max(cover + litter, 1e-3) * detail;
         float share = swardRule * saturate(cover + litter);
         colour = lerp(colour, ground, share);
         bent = normalize(lerp(bent, n, share));
-        roughness = lerp(roughness, 1.0, share);
+        roughness = lerp(roughness, lerp(farRoughness, 1.0, known), share);
+    }
+
+    // The forest over every layer, in place of the sward.
+    if (forest > 0.0)
+    {
+        float3 toEye = -input.relative / max(length(input.relative), 1e-3);
+        float3 climb = toEye * (farOrigin.w * input.slope / max(dot(n, toEye), 0.08));
+        // Crowns stand, so a pixel covers as much of one up as across.
+        float shown = farShown(farPixel * float(CrownCells));
+        float crowns = shown > 0.0 ? (crownsAt(look->forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
+        float stands = farOctave(look->forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
+        colour = lerp(colour, look->forest.rgb * exp(stands + crowns), forest);
+        bent = normalize(lerp(bent, normalize(lerp(n, toEye, CrownLean)), forest));
+        roughness = lerp(roughness, 1.0, forest);
+        occlusion = lerp(occlusion, 1.0, forest);
     }
 
     float3 snow = float3(0.80, 0.82, 0.86);
@@ -785,11 +969,11 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
     bent = normalize(lerp(bent, n, snowy));
 
-    float3 normal = normalize(input.normal);
+    float3 normal = normalize(viewNormal);
     float3 shading = normalize(toView(turned(bent)));
     float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal)
         * contactAt(view, input.position);
-    return lit(input.viewPosition, input.normal, groundSurface(input.viewPosition, input.normal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
+    return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
 // The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
