@@ -79,7 +79,7 @@ public sealed record TerrainFarField
 public sealed record TerrainForest
 {
     /// <summary>The canopy's colour seen from far, its own shade included, linear, each part above 0 and at most 1.</summary>
-    public float3 Colour { get; init; } = new(0.052f, 0.075f, 0.026f);
+    public float3 Colour { get; init; } = new(0.064f, 0.085f, 0.034f);
 
     /// <summary>The lowest ground trees grow on, in metres above the Surface's radius.</summary>
     public double MinHeight { get; init; }

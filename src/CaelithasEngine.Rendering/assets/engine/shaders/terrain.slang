@@ -638,11 +638,17 @@ float4 rulesOf(float height, float slope)
 // octave of m cells a cell repeats after m times as many, and only a whole m keeps it continuous where the origin wraps.
 static const uint FarPeriod = 1024u;
 static const float FarContrast = 3.2;
-// The forest's fields: stands a quarter of a patch across and crowns a sixteenth, and how much each changes ln(colour).
+// The forest's fields: stands a quarter of a patch across, and crowns in groups a tenth of one, standing CrownHeight
+// metres: how much each changes ln(colour), and the crowns' mean level, which they fade to.
 static const uint StandCells = 4u;
-static const uint CrownCells = 16u;
-static const float StandStrength = 0.8;
-static const float CrownStrength = 0.7;
+static const uint CrownCells = 10u;
+static const float StandStrength = 0.12;
+static const float CrownStrength = 1.0;
+static const float CrownHeight = 22.0;
+static const float CrownMean = 0.44;
+static const uint CrownLayers = 4u;
+// How far the canopy's normal leans from the ground's to the eye: the crowns seen stand, so they face the eye.
+static const float CanopyLean = 0.65;
 // The tree line's and the slope limit's soft edges: metres of height and of cosine.
 static const float TreeLineBand = 3.0;
 static const float TreeSlopeBand = 0.03;
@@ -671,6 +677,26 @@ float farField(uint3 key, float3 p, float footprint)
 {
     float sum = (farOctave(key, p, 1u, footprint) + (0.5 * farOctave(key.yzx, p, 2u, footprint))) * FarContrast;
     return sum / sqrt(1.0 + (sum * sum));
+}
+
+// How high up its crowns the canopy is met by the eye's ray through the ground at p, 0 the floor and 1 the tops: the
+// highest of a few layers whose crowns the ray passes through. A layer's crowns are where one noise, fixed to the ground,
+// passes a threshold that rises with height, so they are cones; climb moves p along the ray by a metre of height above
+// the ground. Noise on the ground alone would lie flat, and a grazing eye would see it squashed into ripples.
+float crownsAt(uint3 key, float3 p, float3 climb)
+{
+    float level = 0.0;
+    uint period = FarPeriod * CrownCells;
+    for (uint i = 1; i <= CrownLayers; i++)
+    {
+        float height = float(i) / float(CrownLayers);
+        float3 gradient;
+        float n = gradientNoisePeriodic(key, (p + (climb * (height * CrownHeight))) * float(CrownCells), uint3(period, period, period), gradient);
+        float edge = (0.6 * height) - 0.25;
+        level = max(level, height * smoothstep(edge - 0.2, edge + 0.2, n));
+    }
+
+    return level;
 }
 
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
@@ -865,18 +891,21 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     }
 
     // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
-    // already holds most of. Its crowns stand up, so their texture is foreshortened less than the ground's.
+    // already holds most of.
     float forest = look.forest.w * smoothstep(0.75 * look.forestRange.w, 0.95 * look.forestRange.w, eyeDistance)
         * smoothstep(look.forestRange.x - TreeLineBand, look.forestRange.x + TreeLineBand, input.farHeight)
         * (1.0 - smoothstep(look.forestRange.y - (10.0 * TreeLineBand), look.forestRange.y + (10.0 * TreeLineBand), input.farHeight))
         * smoothstep(look.forestRange.z - TreeSlopeBand, look.forestRange.z + TreeSlopeBand, input.slope);
     if (forest > 0.0)
     {
-        float footprint = farPixel / max(facing, 0.35);
-        float stands = farOctave(look.forestKey.xyz, farPoint, StandCells, footprint) * StandStrength;
-        float crowns = farOctave(look.forestKey.yzx, farPoint, CrownCells, footprint) * CrownStrength;
+        float3 toEye = -input.relative / max(length(input.relative), 1e-3);
+        float3 climb = toEye * (look.origin.w * input.slope / max(dot(n, toEye), 0.08));
+        // Crowns stand, so a pixel covers as much of one up as across.
+        float shown = farShown(farPixel * float(CrownCells));
+        float crowns = shown > 0.0 ? (crownsAt(look.forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
+        float stands = farOctave(look.forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
         colour = lerp(colour, look.forest.rgb * exp(stands + crowns), forest);
-        bent = normalize(lerp(bent, n, forest));
+        bent = normalize(lerp(bent, normalize(lerp(n, toEye, CanopyLean)), forest));
         roughness = lerp(roughness, 1.0, forest);
         occlusion = lerp(occlusion, 1.0, forest);
     }
