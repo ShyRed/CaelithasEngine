@@ -12,6 +12,17 @@ The engine is C#. Native C or C++ ships only where a proven third-party library 
 - **The compilers that build a shipped binary are pinned** ([below](#pinned-compilers)), so a runner image update cannot change its bytes.
 - **The shipped licences** go in the package's `notices/` and the Credits, as for Assets.
 
+## First calls
+
+**A process's first P/Invoke into a library whose import resolver returns a shared handle happens on one thread, before any other thread can call it.** Under NativeAOT (.NET 11.0.1, `InteropHelpers.FixupModuleCell`) each thread that races on that first call asks the resolver, and every loser frees its handle. A shared handle then drops to zero and the library unloads while in use (#317). Later calls use the bound handle and are safe from any thread. CoreCLR frees no resolver's handle, so no test under `dotnet test` fails on this.
+
+| Library | Resolver | First call |
+| --- | --- | --- |
+| `Brutal.Slang` | One shared handle | `SlangWorker.BindLibrary`, under a lock |
+| `Brutal.Sdl`, `Brutal.Vulkan` | One shared handle | The main thread, before any worker that uses them starts |
+| `Brutal.OpenAl` (not used yet) | Loads again per call, so frees balance | Any thread |
+| BRUTAL's other libraries, `caelithas_texenc`, `caelithas_fsr` | None: the runtime loads per thread, so frees balance | Any thread |
+
 ## Gates for every native package
 
 A native package is a `src/<Package>/native/CMakeLists.txt`. The CI jobs find every one, so a new package is gated the day it lands, as long as it:

@@ -102,6 +102,15 @@ jobs:
           exe=artifacts/aot/Preview/CaelithasEngine.Preview
           [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe" --check --lock samples/CaelithasKingdoms/preview/preview.lock.json
+      # Several shader workers make a process's first calls into Slang at once, which failed a cold start on Windows about
+      # half the time (#317). Without the fix this program failed 98 of 100 starts, all 50 on four cores.
+      - name: Compile shaders on four workers in twenty NativeAOT processes
+        shell: bash
+        run: |
+          dotnet publish .github/native-aot/shader-start.cs -c Release -r ${{ matrix.rid }} -o artifacts/aot/shader-start
+          exe=artifacts/aot/shader-start/shader-start
+          [ -f "$exe.exe" ] && exe="$exe.exe"
+          for i in $(seq 20); do "$exe" || { echo "Start $i failed with exit code $?"; exit 1; }; done
       # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
       # which code names only by computed strings (ADR 0019, ADR 0022).
       - name: Check the published samples hold every notice and engine Asset
@@ -188,6 +197,19 @@ jobs:
           grep -q "Reading Assets from the Pack" aot-pack.log
           grep -q "Step 5 of 6 done" aot-pack.log
           ! grep -q "validation layer reported" aot-pack.log
+      # The step above starts on a fresh runner, so its shader cache is empty, but it is one start with one shader worker.
+      # These take the worker count of a 16-core machine. They guard a cold start in general: #317 is a Windows failure,
+      # which the twenty starts above guard.
+      - name: Start the NativeAOT Game cold three times (exit code 0)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          DOTNET_PROCESSOR_COUNT: 16
+        run: |
+          for i in 1 2 3; do
+            xvfb-run -a artifacts/aot/CaelithasKingdoms.Game/CaelithasKingdoms.Game --rebuild-cache --quit --timeout 300 2>&1 | tee aot-cold.log
+            ! grep "so its fallback draws" aot-cold.log || exit 1
+          done
       - name: Run the Dedicated Server for 300 Ticks (exit code 0, about 10 s at 30 Hz)
         shell: bash
         run: |
