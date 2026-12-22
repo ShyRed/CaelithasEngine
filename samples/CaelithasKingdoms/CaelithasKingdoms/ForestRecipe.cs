@@ -63,6 +63,9 @@ public sealed record ForestRecipe
     /// <summary>The highest ground trees grow on, in metres above the body's radius.</summary>
     public double TreeTop { get; init; } = 1_800;
 
+    /// <summary>The steepest ground trees grow on, in degrees from level.</summary>
+    public const double TreeMaxSlope = 32;
+
     /// <summary>How far below <see cref="TreeLine"/> shrubs grow, in metres of altitude: the fringe before the forest.</summary>
     public double ShrubFringe { get; init; } = 4;
 
@@ -176,7 +179,7 @@ public sealed record ForestRecipe
                 Density = 0.7 * density,
                 MinAltitude = TreeLine,
                 MaxAltitude = TreeTop,
-                MaxSlope = 32,
+                MaxSlope = TreeMaxSlope,
                 Weights = interiorWeights,
                 MinScale = 0.85f,
                 MaxScale = 1.25f,

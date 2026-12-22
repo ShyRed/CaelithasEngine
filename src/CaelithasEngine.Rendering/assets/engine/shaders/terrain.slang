@@ -11,6 +11,7 @@
 #include "shadows.slang"
 #include "materials.slang"
 #include "parallax.slang"
+#include "noise.slang"
 import shading;
 #include "ambient.slang"
 
@@ -67,6 +68,23 @@ struct TerrainMotion
     float4 row2;
 };
 
+// One terrain's far field in one View (TerrainDraw.TerrainLook), all 0 for none: past the Ground Cover map the sward
+// varies in patches by gradient noise in the body's axes, and past the drawn trees their canopy's colour lies on the
+// ground they grow on. TerrainLook's static members are the CPU mirror.
+struct TerrainLook
+{
+    float4 origin;       // xyz: the eye in cells of the noise, less whole periods; w: cells per metre
+    float4 tint;         // rgb: ln(dry / wet) / 2; w: ln(1 + brightness)
+    float4 patches;      // x: where the patches start, metres from the eye; y: where they are full; w: 1 with a far field
+    float4 forest;       // rgb: the canopy's colour; w: 1 with a forest
+    float4 forestRange;  // x, y: the heights it grows between; z: its steepest slope's cosine; w: the trees' reach
+    uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
+    uint4 lightKey;
+    uint4 forestKey;
+};
+
+static const uint LookRows = 8;
+
 static const uint Samples = 65;      // SurfaceChunk.Samples
 static const uint Stride = 67;       // SurfaceChunk.Stride: the tile's row length, border included
 static const uint Quads = 64;
@@ -83,6 +101,8 @@ struct TerrainOut
     float slope : SLOPE;              // cosine between the ground normal and the way up
     nointerpolation uint4 layers : LAYERS;
     nointerpolation float4 sward : SWARD;
+    float farHeight : FARHEIGHT;      // height, morphed as the point is, so it is one height on a Node's edge
+    nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
 };
 
 float4 clipOf(float3 p)
@@ -270,6 +290,11 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     output.slope = dot(normal, up);
     output.layers = node.layers;
     output.sward = node.sward;
+    // The heights of the two even vertices the point morphs between: height alone would step where a finer Node meets a
+    // coarser one, and pop where a Node merges.
+    float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
+    output.farHeight = (di | dj) == 0 ? output.height : lerp(output.height, middleHeight, k);
+    output.terrain = uint(node.morph.w);
     return output;
 }
 
@@ -611,6 +636,45 @@ float4 rulesOf(float height, float slope)
     return float4(shore, rest * (1.0 - gentle), rest * gentle, steep);
 }
 
+// The far field's noise repeats after FarPeriod cells (TerrainLook.Period), a power of two so the wrap is a mask; an
+// octave of m cells a cell repeats after m times as many, and only a whole m keeps it continuous where the origin wraps.
+static const uint FarPeriod = 1024u;
+static const float FarContrast = 3.2;
+// The forest's fields: stands a quarter of a patch across and crowns a sixteenth, and how much each changes ln(colour).
+static const uint StandCells = 4u;
+static const uint CrownCells = 16u;
+static const float StandStrength = 0.6;
+static const float CrownStrength = 0.9;
+// The tree line's and the slope limit's soft edges: metres of height and of cosine.
+static const float TreeLineBand = 3.0;
+static const float TreeSlopeBand = 0.03;
+
+TerrainLook lookOf(uint terrain)
+{
+    return ((TerrainLook*)view->terrainLooks)[terrain];
+}
+
+// How much of a noise shows whose cells a pixel covers this share of: all to a quarter, none past 0.6.
+float farShown(float footprint)
+{
+    return 1.0 - smoothstep(0.25, 0.6, footprint);
+}
+
+// One octave at p, in the coarsest octave's cells: cells of them a cell, faded out by the pixel's footprint there.
+float farOctave(uint3 key, float3 p, uint cells, float footprint)
+{
+    float3 gradient;
+    uint period = FarPeriod * cells;
+    return gradientNoisePeriodic(key, p * float(cells), uint3(period, period, period), gradient) * farShown(footprint * float(cells));
+}
+
+// Two octaves of a field, from -1 to 1 (TerrainLook.FieldAt).
+float farField(uint3 key, float3 p, float footprint)
+{
+    float sum = (farOctave(key, p, 1u, footprint) + (0.5 * farOctave(key.yzx, p, 2u, footprint))) * FarContrast;
+    return sum / sqrt(1.0 + (sum * sum));
+}
+
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
@@ -743,16 +807,37 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float3 tint = (a.tint * blendA) + (b.tint * blendB);
     float3 meanColour = (a.mean * blendA) + (b.mean * blendB);
 
+    // The far field (TerrainMaterial.FarField). A pixel's footprint comes from the distance and the ground's lean to the
+    // eye, not from screen derivatives, which are constant over a triangle and would show the far grid's facets.
+    TerrainLook look = lookOf(input.terrain);
+    float eyeDistance = length(input.viewPosition);
+    float facing = saturate(dot(normalize(input.normal), -input.viewPosition / max(eyeDistance, 1e-3)));
+    float3 farPoint = look.origin.xyz + (input.relative * look.origin.w);
+    float farPixel = eyeDistance * (view->projection.w / view->projection.y) * look.origin.w;
+    float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
+    float patches = smoothstep(look.patches.x, max(look.patches.y, look.patches.x + 1.0), eyeDistance) * look.patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
+    float3 farTint = float3(1.0, 1.0, 1.0);
+    float farRoughness = 1.0;
+    if (patches > 0.0)
+    {
+        float footprint = farPixel / max(facing, 0.02);
+        float kind = farField(look.kindKey.xyz, farPoint, footprint) * patches;
+        float light = farField(look.lightKey.xyz, farPoint, footprint) * patches;
+        farTint = exp((look.tint.rgb * kind) + (look.tint.w * light));
+        // Wet grass has a little sheen.
+        farRoughness = 1.0 - (0.15 * saturate(-kind));
+    }
+
     // The sward (TerrainMaterial.Sward) where Flat and Slope lie: grass-coloured ground, so neither the gaps between the
     // blades nor the ground past them show the layers' soil. Near the eye, where blades stand, the ground is the sward's
     // shaded base; past the blades it is what a real sward shows at this view angle, its tips more than its base by the
     // gap fraction. Bare ground keeps the layers, litter tints it, and both thin as the field's cover grows.
     {
-        float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
         GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
         float known = field.known;
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
-        float3 kinds = lerp(input.sward.rgb, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
+        // Past the map its fallback varies in the far field's patches.
+        float3 kinds = lerp(input.sward.rgb * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
         float cover = lerp(1.0, field.cover, known);
         // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
         // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
@@ -775,7 +860,24 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float share = swardRule * saturate(cover + litter);
         colour = lerp(colour, ground, share);
         bent = normalize(lerp(bent, n, share));
-        roughness = lerp(roughness, 1.0, share);
+        roughness = lerp(roughness, lerp(farRoughness, 1.0, known), share);
+    }
+
+    // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
+    // already holds most of. Its crowns stand up, so their texture is foreshortened less than the ground's.
+    float forest = look.forest.w * smoothstep(0.75 * look.forestRange.w, 0.95 * look.forestRange.w, eyeDistance)
+        * smoothstep(look.forestRange.x - TreeLineBand, look.forestRange.x + TreeLineBand, input.farHeight)
+        * (1.0 - smoothstep(look.forestRange.y - (10.0 * TreeLineBand), look.forestRange.y + (10.0 * TreeLineBand), input.farHeight))
+        * smoothstep(look.forestRange.z - TreeSlopeBand, look.forestRange.z + TreeSlopeBand, input.slope);
+    if (forest > 0.0)
+    {
+        float footprint = farPixel / max(facing, 0.35);
+        float stands = farOctave(look.forestKey.xyz, farPoint, StandCells, footprint) * StandStrength;
+        float crowns = farOctave(look.forestKey.yzx, farPoint, CrownCells, footprint) * CrownStrength;
+        colour = lerp(colour, look.forest.rgb * exp(stands + crowns), forest);
+        bent = normalize(lerp(bent, n, forest));
+        roughness = lerp(roughness, 1.0, forest);
+        occlusion = lerp(occlusion, 1.0, forest);
     }
 
     float3 snow = float3(0.80, 0.82, 0.86);

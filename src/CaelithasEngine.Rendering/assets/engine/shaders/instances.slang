@@ -104,6 +104,8 @@ struct ViewConstants
                          // z: the blades' far distance; w: the fallen leaves' (GrassDraw.Cards), 0 with no grass
     float4 groundCoverShift; // xy: the map's centre in texels from its anchor's, which places its texels in the images,
                          // toroidally (GroundCover.MapFrame.Shift); zw: the last anchor's map's
+    float4* terrainLooks; // per terrain in this View, eight rows (TerrainLook in terrain.slang); 0 in a cascade
+    uint2 terrainLooksPad;
 };
 
 // Clip space for a view-space point: x and y as the projection scales them, y flipped; z and w by the depth row.

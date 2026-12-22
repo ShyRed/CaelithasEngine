@@ -211,6 +211,64 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
+    // The far field (N8a): hills to the skyline from 60 m up, their meadow in patches past 128 m and forest on them past
+    // 900 m, on the heights and slopes it grows on; and a steady Frame with it allocates nothing.
+    [Fact]
+    public void Far_hills_show_a_patched_meadow_and_forest_where_trees_grow_past_their_reach()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " far field", folder, new int2(256, 144), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.Light = Sun;
+        var surface = new TerrainGenerator().Generate(
+            new TerrainRecipe
+            {
+                Seed = new Seed(15), Radius = 6_371_000, BaseHeight = 400, ContinentOctaves = 1, ContinentHeight = 1, DetailWavelength = 3_000, DetailOctaves = 6, DetailHeight = 250,
+            },
+            new GenContext(new GenScratch(0)));
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { PixelError = 2, PoolSlots = 2048 });
+        var context = new GenContext(new GenScratch(0));
+        var generator = new MaterialTextureGenerator();
+        TerrainLayer Layer(MaterialTemplate template) => new(renderer.CreateMaterial(generator.Generate(MaterialRecipe.From(template, Seed.From(16), 64), context)));
+        terrain.Material = new TerrainMaterial
+        {
+            Shore = Layer(MaterialTemplate.Soil),
+            Flat = Layer(MaterialTemplate.Grass),
+            Steep = Layer(MaterialTemplate.Rock),
+            Sward = new float3(0.105f, 0.185f, 0.033f),
+            FarField = new TerrainFarField { Seed = new Seed(8), Forest = new TerrainForest { MinHeight = 400, Reach = 1_000 } },
+        };
+        var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 60, Pitch = -0.08 };
+        renderer.AddView(walker.Camera);
+        Settle(host, terrain);
+        var maps = terrain.Layers!
+            .SelectMany(m => (MaterialTexture[])[m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture])
+            .Select(slot => slot.Current!)
+            .ToArray();
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return maps.All(map => map.ResidentLevel == 0);
+            },
+            "every layer's maps at full detail");
+
+        var path = folder.Combine("out", "terrain-far-field.png");
+        var shot = renderer.TakeScreenshot(path);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return shot.IsFinished;
+            },
+            "the far field's screenshot");
+        Assert.True(shot.IsWritten, shot.Failure);
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-far-field");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+    }
+
     // Anime draws no lines on ground: the hills' brows within the lines' 60 m drew dark strokes across the screen.
     // A mesh standing on it keeps its silhouette, which lies on the mesh's own pixels. The cube is a cut-out, so it has
     // no hull, and the sun is behind the camera, so every face the camera sees is lit. A line leaves a fifth of the light,

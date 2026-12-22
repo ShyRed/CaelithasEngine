@@ -63,6 +63,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private NodeRecord[] _records = new NodeRecord[256];
     private Batch[] _batches = new Batch[8];
     private TerrainMotion[] _motion = new TerrainMotion[8];
+    private TerrainLook[] _looks = new TerrainLook[8];
     private long _frame;
     private int _recordCount;
 
@@ -274,6 +275,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 ref var batch = ref _batches[index];
                 batch = default;
                 _motion[index] = default;
+                _looks[index] = default;
                 if (draw)
                 {
                     batch = Prepare(terrain, views[v], target, textured, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
@@ -698,6 +700,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var offset = TerrainPosition.Eye(eye.Position, terrain.Pool.Unit);
         var repeatsPerMetre = 1 / (terrain.Material?.TileSize ?? 4);
         var origin = TextureOrigin(eye.Position, repeatsPerMetre);
+        _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) : default;
         _motion[batch] = MotionOf(terrain, batch / _terrains, axes, eye.Position, follows, last);
         return new Batch(
             new DrawConstants
@@ -724,6 +727,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // Every terrain's last Frame in every View, View by View, which the Views' constants name (terrain.slang's
     // TerrainMotion); a terrain not drawn in a View has none.
     internal ReadOnlySpan<TerrainMotion> Motion => _motion.AsSpan(0, _batchCount);
+
+    // Every terrain's far field in every View, in Motion's order (terrain.slang's TerrainLook).
+    internal ReadOnlySpan<TerrainLook> Looks => _looks.AsSpan(0, _batchCount);
 
     // The terrains Prepare drew for, which every View has a TerrainMotion each of.
     internal int TerrainCount => _terrains;
@@ -827,6 +833,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     {
         _batches = new Batch[batches * 2];
         _motion = new TerrainMotion[batches * 2];
+        _looks = new TerrainLook[batches * 2];
     }
 
     private void GrowSources(int terrains)

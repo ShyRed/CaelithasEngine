@@ -118,6 +118,10 @@ public sealed record TerrainMaterial
     /// </remarks>
     public float3? Sward { get; init; }
 
+    /// <summary>How the ground looks past the drawn grass and trees: patches in the meadow's colour and forest where the
+    /// trees no longer draw; null, the default, for neither.</summary>
+    public TerrainFarField? FarField { get; init; }
+
     // Throws if the tile size or a layer is invalid.
     internal void Validate()
     {
@@ -134,6 +138,8 @@ public sealed record TerrainMaterial
         {
             throw new ArgumentOutOfRangeException(nameof(Sward), sward, "The sward's colour is linear, each part from 0 to 1.");
         }
+
+        FarField?.Validate();
     }
 
     // The layers' Materials in the shader's order, Shore, Flat, Slope, Steep. made: the terrain's Materials for layers

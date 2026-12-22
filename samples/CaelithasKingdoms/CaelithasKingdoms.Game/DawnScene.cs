@@ -200,6 +200,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = new float3(0.105f, 0.185f, 0.033f),
+            FarField = FarField(QualityLevel.Of(Graphics.Value)),
         };
 
         // Facing where the moon will rise.
@@ -374,8 +375,26 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var centre = new UniversePosition(_body, default);
             _forest = new Forest(renderer, _game.Assets.Cache, _game.Generation, _walker!.Surface, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time);
             PlacedQuality = quality;
+            if (_terrain is { Material: { } material } terrain)
+            {
+                // The far forest starts where this Quality's trees end.
+                terrain.Material = material with { FarField = FarField(quality) };
+            }
         }
     }
+
+    // The meadow and the forest past the drawn grass and trees: the forest by the trees' own Scatter masks (ForestRecipe).
+    private static TerrainFarField FarField(in QualityLevel quality) => new()
+    {
+        Seed = ForestRecipe.Sample.Seed.Derive("far-field"),
+        Forest = new TerrainForest
+        {
+            MinHeight = ForestRecipe.Sample.TreeLine,
+            MaxHeight = ForestRecipe.Sample.TreeTop,
+            MaxSlope = ForestRecipe.TreeMaxSlope * Degree,
+            Reach = quality.Reach,
+        },
+    };
 
     /// <summary>How fast the Ground Camera turns right on its own, in degrees a second, as a held look would: for clips that pan slowly (<c>--turn</c>), whatever the reduced-motion setting; 0, the default, for none.</summary>
     public double TurnDegrees { get; set; }
