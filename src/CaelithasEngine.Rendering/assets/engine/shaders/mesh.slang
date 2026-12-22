@@ -380,9 +380,6 @@ static const float OutlineFadeEnd = 90.0;
 // The outline's colour as a fraction of the lit base colour.
 static const float OutlineShade = 0.15;
 
-// Set on a hull's material row in the pre-pass where its line is thinner than a pixel.
-static const uint OutlineThin = 1u << 31;
-
 // How wide an instance's outline may be from a pose's camera, in NDC units of the View's height: its bounding sphere's
 // radius on screen times OutlineRadiusShare. y: how far the sphere's nearest point is, in metres.
 float2 outlineLimit(uint drawn, Pose pose)
@@ -454,30 +451,18 @@ float4 outlinedBefore(MeshIn input, uint drawn, uint draw, Placed now)
     return outlinedWith(input, drawn, draw, pose, outlineLimit(drawn, pose)).position;
 }
 
-// The material row a hull's pre-pass hands its fragments, with OutlineThin where the line is under a pixel wide.
-uint outlineMaterial(uint drawn, Placed now)
-{
-    Pose pose = poseNow(view, groups);
-    float width = outlineWidth(outlineLimit(drawn, pose), now, pose.projection.w);
-    return now.material | (width < OutlineMinPixels * pose.projection.w ? OutlineThin : 0u);
-}
-
 [shader("vertex")]
 SolidOut outlinePrepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, drawn, draw);
-    SolidOut o = solidOf(now, outlinedBefore(input, drawn, draw, now));
-    o.material = outlineMaterial(drawn, now);
-    return o;
+    return solidOf(now, outlinedBefore(input, drawn, draw, now));
 }
 
 [shader("vertex")]
 FadedOut outlinePrepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, drawn, draw);
-    FadedOut o = fadedOf(now, outlinedBefore(input, drawn, draw, now));
-    o.material = outlineMaterial(drawn, now);
-    return o;
+    return fadedOf(now, outlinedBefore(input, drawn, draw, now));
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
@@ -689,20 +674,12 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
     return o;
 }
 
-// A hull's pre-pass material byte. TAA leans on this Frame where it says outline, as a line that comes and goes would
-// ghost; but a line under a pixel wide covers a pixel only in some of the jitter's phases, and TAA averages those into
-// a faint line only as it does any thin surface, so it says solid.
-uint outlineByte(uint material, bool fading)
-{
-    return materialByte((material & OutlineThin) != 0 ? SurfaceSolid : SurfaceOutline, fading);
-}
-
 // The Anime hull's pre-pass: its depth, so the shading draws test against it, and the line's material byte.
 [shader("fragment")]
 PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 {
-    MaterialRecord m = materials[input.material & ~OutlineThin];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, outlineByte(input.material, false), motionOf(input.now, input.before));
+    MaterialRecord m = materials[input.material];
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false), motionOf(input.now, input.before));
 }
 
 // The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
@@ -714,9 +691,9 @@ PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
         discard;
     }
 
-    MaterialRecord m = materials[input.material & ~OutlineThin];
+    MaterialRecord m = materials[input.material];
     return prepassOf(
-        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, outlineByte(input.material, input.fade != 0), motionOf(input.now, input.before));
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0), motionOf(input.now, input.before));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's pre-pass tests it, so its shadow has

@@ -96,14 +96,13 @@ public sealed class MotionTests : IDisposable
         // at 44% of the wind (mesh.slang's calm), the far one 30% past it.
         var sphere = bundle.Mesh.Sphere;
         var reach = Math.Pow(2, -ImpostorBias) / Math.Tan(camera.VerticalFieldOfView / 2) * sphere.W / bundle.Mesh.Levels[^1].SwitchScreenHeight;
-        // The box is over 20 pixels in radius at every stop: a smaller mesh's outline is under a pixel, which counts as Solid.
         void Lay(int seed)
         {
             var random = new Random(seed);
-            var (x, z) = (3 + (random.NextDouble() * 0.4), -4 - random.NextDouble());
-            box.Position = new UniversePosition(frame, new double3(x, groundAt(x, z) + 1.2, z));
+            var (x, z) = (0.6 + (random.NextDouble() * 0.6), -4 - random.NextDouble());
+            box.Position = new UniversePosition(frame, new double3(x, groundAt(x, z) + 0.5, z));
             box.Rotation = Rotation.About(Normalize(new double3(random.NextDouble(), 1, random.NextDouble() - 0.5)), random.NextDouble() * 3);
-            box.Scale = 2.4 + (random.NextDouble() * 0.4);
+            box.Scale = 0.8 + (random.NextDouble() * 0.4);
             near.Scale = 0.8 + (random.NextDouble() * 0.3);
             var distance = reach * near.Scale / 1.5;
             (x, z) = (-0.5 * distance, -0.85 * distance);
