@@ -517,6 +517,7 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
     s.occlusion = 1.0 + (m.occlusion * (occlusionTexel - 1.0));
     s.threshold = Kind == KindStatic ? input.color.a : 1.0;
     s.rim = 1.0;
+    s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
     s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb * view->sky.w;
     return s;

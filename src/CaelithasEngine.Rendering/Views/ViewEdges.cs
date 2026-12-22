@@ -9,8 +9,8 @@ namespace CaelithasEngine.Rendering.Views;
 
 // The Anime Shading Preset's lines (engine/shaders/edges.slang), owned by ViewPass: right after a View whose preset
 // draws outlines has drawn, one full-screen triangle over its area multiplies the Scene Target by the lines its own depth
-// shows. A stencil test leaves out the pixels whose ground bit is set (ViewPass.GroundStencil), so terrain gets no line
-// while a mesh standing on it keeps its own. Drawing them before the next View keeps an inset's pixels and depth out of
+// shows. A stencil test leaves out the pixels whose ground bit is set (ViewPass.GroundStencil), so terrain and grass get
+// no line while a mesh standing on them keeps its own. Drawing them before the next View keeps an inset's pixels and depth out of
 // the View under it. Owned by the main thread.
 internal sealed unsafe class ViewEdges : IDisposable
 {

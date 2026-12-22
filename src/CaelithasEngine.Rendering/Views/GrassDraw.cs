@@ -950,8 +950,10 @@ internal sealed unsafe class GrassDraw : IDisposable
                 DepthWriteEnable = prepass,
                 DepthCompareOp = prepass ? VkCompareOp.Greater : VkCompareOp.Equal,
                 StencilTestEnable = stencil && prepass,
-                Front = ViewPass.StencilWrite(ground: false),
-                Back = ViewPass.StencilWrite(ground: false),
+
+                // Grass counts as ground: the Anime lines found an edge along nearly every blade (#280).
+                Front = ViewPass.StencilWrite(ground: true),
+                Back = ViewPass.StencilWrite(ground: true),
             };
             var blendAttachments = stackalloc VkPipelineColorBlendAttachmentState[ThinGBuffer.Targets];
             blendAttachments[0] = new VkPipelineColorBlendAttachmentState

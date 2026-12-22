@@ -10,13 +10,13 @@ static const float AnimeFeather = 0.01;
 // The shaded tone as a fraction of the lit one, per channel: darker and cooler. Flat ambient adds to it.
 static const float3 AnimeShade = float3(0.42, 0.45, 0.57);
 // The highlight: a disc of n·h whose radius grows with roughness, white on a dielectric, base colour on a metal; none
-// past AnimeSpecularRoughness.
+// past AnimeSpecularRoughness, and none where SurfaceData.highlight is 0, as on grass.
 static const float AnimeSpecularMin = 0.08;
 static const float AnimeSpecularMax = 0.45;
 static const float AnimeSpecularRoughness = 0.7;
 static const float AnimeSpecularWhite = 0.9;
 // The rim: where 1 - n·v passes AnimeRimStart, in the light's colour, showing a little on the shaded side too; scaled
-// by SurfaceData.rim, so ground, seen at grazing angles throughout, takes none.
+// by SurfaceData.rim, so ground and grass, seen at grazing angles throughout, take none.
 static const float AnimeRimStart = 0.7;
 static const float AnimeRimStrength = 0.35;
 // A leaf lit from behind: a flat tone of its transmission colour, this bright, where the light's term passes the edge.
@@ -50,7 +50,7 @@ struct Anime : IShadingModel
         float3 halfway = s.toEye + light.toLight;
         float noH = saturate(dot(s.normal, halfway * rsqrt(max(dot(halfway, halfway), 1e-12))));
         float radius = lerp(AnimeSpecularMin, AnimeSpecularMax, s.perceptualRoughness);
-        float highlight = featheredStep(cos(radius), 0.002, noH) * lit
+        float highlight = featheredStep(cos(radius), 0.002, noH) * lit * s.highlight
             * (1.0 - smoothstep(AnimeSpecularRoughness - 0.1, AnimeSpecularRoughness, s.perceptualRoughness));
         float3 specular = lerp(float3(AnimeSpecularWhite), s.baseColor, s.metallic) * highlight;
 

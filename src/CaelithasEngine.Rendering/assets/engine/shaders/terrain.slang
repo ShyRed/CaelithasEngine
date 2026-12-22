@@ -432,6 +432,7 @@ SurfaceData groundSurface(float3 viewPosition, float3 normal, float3 shading, fl
     s.occlusion = occlusion;
     s.threshold = 1.0;
     s.rim = 0.0;
+    s.highlight = 1.0;
     s.transmission = float3(0.0, 0.0, 0.0);
     s.emitted = float3(0.0, 0.0, 0.0);
     return s;

@@ -61,7 +61,7 @@ The meadow meets the Reference Set's targets: at least 80 % cover and 5 to 10 % 
 **Left:**
 - the blade atlas from the Leaf Generator ([#277](https://github.com/ShyRed/CaelithasEngine/issues/277));
 - fields only within the blades' reach, and refused Nodes retried ([#278](https://github.com/ShyRed/CaelithasEngine/issues/278));
-- Anime's outline speckle on blades ([#280](https://github.com/ShyRed/CaelithasEngine/issues/280));
+- Anime's outline speckle on blades ([#280](https://github.com/ShyRed/CaelithasEngine/issues/280)), since fixed: [shading-presets.md](../design/shading-presets.md);
 - the circular bare ground, moved to N6c ([#158](https://github.com/ShyRed/CaelithasEngine/issues/158));
 - grass casting sun shadows ([#247](https://github.com/ShyRed/CaelithasEngine/issues/247));
 - the ground past the blades' 60 m, which is N6c's hand-over.
