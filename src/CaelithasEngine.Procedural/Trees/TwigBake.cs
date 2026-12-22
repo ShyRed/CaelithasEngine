@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -171,11 +172,10 @@ internal sealed class TwigBake
 
         // To samples: x and y from metres, z in the same units so depths and normals compare.
         var toSample = fit * _n / side;
-        var placed = new Vertex[vertices.Count];
-        for (var i = 0; i < placed.Length; i++)
+        var placed = CollectionsMarshal.AsSpan(vertices);
+        foreach (ref var v in placed)
         {
-            var v = vertices[i];
-            placed[i] = v with { X = SampleX(v.X, toSample), Y = SampleY(v.Y + lift, toSample), Z = v.Z * toSample };
+            v = v with { X = SampleX(v.X, toSample), Y = SampleY(v.Y + lift, toSample), Z = v.Z * toSample };
         }
 
         var shoots = new Stem[stemList.Count];
@@ -316,7 +316,7 @@ internal sealed class TwigBake
     }
 
     // Every shoot, then every leaf not dropped, into the samples.
-    private void Draw(Vertex[] placed, Strip[] strips, Stem[] shoots, bool[] dropped, int[] drawn, in GenContext context)
+    private void Draw(ReadOnlySpan<Vertex> placed, Strip[] strips, Stem[] shoots, bool[] dropped, int[] drawn, in GenContext context)
     {
         Clear();
         for (var i = 0; i < shoots.Length; i++)
@@ -417,10 +417,24 @@ internal sealed class TwigBake
         // One winding, so a shared edge runs opposite ways in its two triangles and the tie rule draws it once.
         var (b, c) = area > 0 ? (b0, c0) : (c0, b0);
         area = Math.Abs(area);
-        var x0 = Math.Max(_inner, (int)Math.Floor(Math.Min(a.X, Math.Min(b.X, c.X)) - 0.5));
-        var x1 = Math.Min(_n - 1 - _inner, (int)Math.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X)) - 0.5));
-        var y0 = Math.Max(_inner, (int)Math.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y)) - 0.5));
-        var y1 = Math.Min(_n - 1 - _inner, (int)Math.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y)) - 0.5));
+        var (left, right) = (Math.Min(a.X, Math.Min(b.X, c.X)) - 0.5, Math.Max(a.X, Math.Max(b.X, c.X)) - 0.5);
+        var (top, bottom) = (Math.Min(a.Y, Math.Min(b.Y, c.Y)) - 0.5, Math.Max(a.Y, Math.Max(b.Y, c.Y)) - 0.5);
+        int x0, x1, y0, y1;
+        if (area > 1e-6 && right - left < 64 && bottom - top < 64)
+        {
+            // Only the samples inside the triangle's box: most needles at 64² hold none. A thousandth of a sample is far
+            // more than the edge tests' rounding on a triangle this size, so none past it could pass them.
+            (x0, x1) = ((int)Math.Ceiling(left - 0.001), (int)Math.Floor(right + 0.001));
+            (y0, y1) = ((int)Math.Ceiling(top - 0.001), (int)Math.Floor(bottom + 0.001));
+        }
+        else
+        {
+            (x0, x1) = ((int)Math.Floor(left), (int)Math.Ceiling(right));
+            (y0, y1) = ((int)Math.Floor(top), (int)Math.Ceiling(bottom));
+        }
+
+        (x0, x1) = (Math.Max(_inner, x0), Math.Min(_n - 1 - _inner, x1));
+        (y0, y1) = (Math.Max(_inner, y0), Math.Min(_n - 1 - _inner, y1));
         var covered = 0;
         var albedo = _leaves.Albedo;
         var size = _leaves.Size;

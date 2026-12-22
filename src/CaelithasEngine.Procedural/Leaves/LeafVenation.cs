@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
@@ -360,15 +361,20 @@ internal sealed class LeafVenation
         var bottom = -0.05;
         var columns = (int)Math.Ceiling(2.4 * outline.HalfWidth * Math.Max(outline.LeftScale, outline.RightScale) / influence) + 1;
         var rows = (int)Math.Ceiling(1.1 / influence) + 1;
-        var grid = new NodeGrid(left, bottom, influence, columns, rows);
+        var grid = new PointGrid(left, bottom, influence, columns, rows);
+
+        // The nodes so far again, in cells a hair over the darts' distance from them, so its nine cells hold every one.
+        var clearance = 0.6 * birth;
+        var cell = 1.000001 * clearance;
+        var clear = new PointGrid(left, bottom, cell, (int)Math.Ceiling(columns * influence / cell) + 1, (int)Math.Ceiling(rows * influence / cell) + 1);
         for (var i = 0; i < _x.Count; i++)
         {
-            grid.Add(i, _x[i], _y[i]);
+            grid.Add(_x[i], _y[i]);
+            clear.Add(_x[i], _y[i]);
         }
 
         // Darts: a source is a birth distance from every other and 0.6 of it from every vein node.
-        var sources = new List<(double X, double Y)>();
-        var sourceGrid = new NodeGrid(left, bottom, birth, (int)Math.Ceiling(columns * influence / birth) + 1, (int)Math.Ceiling(rows * influence / birth) + 1);
+        var sources = new PointGrid(left, bottom, birth, (int)Math.Ceiling(columns * influence / birth) + 1, (int)Math.Ceiling(rows * influence / birth) + 1);
         var area = 0.0;
         for (var k = 0; k < 64; k++)
         {
@@ -382,60 +388,50 @@ internal sealed class LeafVenation
             var key = seed.At((ulong)d);
             var y = key.At(0).ToUnitDouble();
             var right = key.At(1).ToUnitDouble() < 0.5;
-            var x = (right ? 1 : -1) * key.At(2).ToUnitDouble() * outline.Edge(y, right) * 0.97;
-            if (outline.Edge(y, right) - Math.Abs(x) < 0.3 * birth
-                || sourceGrid.Nearest(sources, x, y, birth) >= 0
-                || grid.NearestNode(_x, _y, x, y, 0.6 * birth) >= 0)
+            var edge = outline.Edge(y, right);
+            var x = (right ? 1 : -1) * key.At(2).ToUnitDouble() * edge * 0.97;
+            if (edge - Math.Abs(x) < 0.3 * birth || sources.Any(x, y, birth) || clear.Any(x, y, clearance))
             {
                 continue;
             }
 
-            sourceGrid.Add(sources.Count, x, y);
-            sources.Add((x, y));
+            sources.Add(x, y);
         }
 
-        var alive = new bool[sources.Count];
+        // What each source has seen of the veins. Nodes are only ever added, so each step reads just the new ones.
+        var count = sources.Count;
+        var alive = new bool[count];
         Array.Fill(alive, true);
+        var nearest = new int[count];
+        Array.Fill(nearest, -1);
+        var nearestD = new double[count];
+        Array.Fill(nearestD, influence * influence);
+        var hoods = closed ? new Neighbourhood[count] : [];
+        for (var s = 0; s < hoods.Length; s++)
+        {
+            hoods[s] = new Neighbourhood();
+        }
+
+        var (fresh, merged) = (new List<Near>(), new List<Near>());
+        See(0);
         var firstVeinlet = _x.Count;
-        var pullX = new List<double>();
-        var pullY = new List<double>();
-        var pulls = new List<int>();
-        var near = new List<int>();
-        var neighbours = new List<int>();
-        var (living, stalled) = (sources.Count, 0);
+        var pulls = new List<Pull>();
+        var (living, stalled) = (count, 0);
         for (var iteration = 0; iteration < 400 && _x.Count - firstVeinlet < MaxVeinlets && stalled < 12; iteration++)
         {
-            for (var i = pullX.Count; i < _x.Count; i++)
-            {
-                pullX.Add(0);
-                pullY.Add(0);
-                pulls.Add(0);
-            }
-
+            CollectionsMarshal.SetCount(pulls, _x.Count);
+            var pull = CollectionsMarshal.AsSpan(pulls);
+            pull.Clear();
             var any = false;
-            for (var s = 0; s < sources.Count; s++)
+            for (var s = 0; s < count; s++)
             {
-                if (!alive[s])
+                if (!alive[s] || nearest[s] < 0)
                 {
                     continue;
                 }
 
                 var (sx, sy) = sources[s];
-                if (closed)
-                {
-                    RelativeNeighbours(grid, sx, sy, influence, near, neighbours);
-                }
-                else
-                {
-                    neighbours.Clear();
-                    var nearest = grid.NearestNode(_x, _y, sx, sy, influence);
-                    if (nearest >= 0)
-                    {
-                        neighbours.Add(nearest);
-                    }
-                }
-
-                foreach (var v in neighbours)
+                foreach (var v in closed ? hoods[s].Neighbours : new ReadOnlySpan<int>(in nearest[s]))
                 {
                     var (dx, dy) = (sx - _x[v], sy - _y[v]);
                     var length = Math.Sqrt((dx * dx) + (dy * dy));
@@ -444,9 +440,10 @@ internal sealed class LeafVenation
                         continue;
                     }
 
-                    pullX[v] += dx / length;
-                    pullY[v] += dy / length;
-                    pulls[v]++;
+                    ref var p = ref pull[v];
+                    p.X += dx / length;
+                    p.Y += dy / length;
+                    p.Count++;
                     any = true;
                 }
             }
@@ -459,23 +456,18 @@ internal sealed class LeafVenation
             var before = _x.Count;
             for (var v = 0; v < before; v++)
             {
-                if (pulls[v] == 0)
+                var (px, py, n) = pull[v];
+                if (n == 0)
                 {
                     continue;
                 }
 
-                var (px, py) = (pullX[v], pullY[v]);
-                pullX[v] = 0;
-                pullY[v] = 0;
                 // Sources on opposite sides cancel: a node between them would zigzag without reaching either.
                 var length = Math.Sqrt((px * px) + (py * py));
-                if (length < 0.3 * pulls[v] && pulls[v] > 1)
+                if (length < 0.3 * n && n > 1)
                 {
-                    pulls[v] = 0;
                     continue;
                 }
-
-                pulls[v] = 0;
 
                 var (x, y) = (_x[v] + (step * px / length), _y[v] + (step * py / length));
                 if (y <= 0 || y >= 1 || Math.Abs(x) > outline.Edge(y, x >= 0))
@@ -483,8 +475,8 @@ internal sealed class LeafVenation
                     continue;
                 }
 
-                var added = Add(x, y, v, 4, Veinlet);
-                grid.Add(added, x, y);
+                Add(x, y, v, 4, Veinlet);
+                grid.Add(x, y);
             }
 
             if (_x.Count == before)
@@ -493,23 +485,23 @@ internal sealed class LeafVenation
             }
 
             // Sources die once reached: open, by any node; closed, by all their relative neighbours, which then join.
-            for (var s = 0; s < sources.Count; s++)
+            See(before);
+            for (var s = 0; s < count; s++)
             {
-                if (!alive[s])
+                // Until a node is within the kill distance, no source is reached: the nearest node is a neighbour.
+                if (!alive[s] || nearestD[s] >= kill * kill)
                 {
+                    continue;
+                }
+
+                if (!closed)
+                {
+                    alive[s] = false;
                     continue;
                 }
 
                 var (sx, sy) = sources[s];
-                // Until a node is within the kill distance, no source is reached: the nearest node is a neighbour.
-                var reached = grid.NearestNode(_x, _y, sx, sy, kill) >= 0;
-                if (!closed || !reached)
-                {
-                    alive[s] = !reached;
-                    continue;
-                }
-
-                RelativeNeighbours(grid, sx, sy, influence, near, neighbours);
+                var neighbours = hoods[s].Neighbours;
                 var arrived = true;
                 foreach (var v in neighbours)
                 {
@@ -517,13 +509,13 @@ internal sealed class LeafVenation
                     arrived &= (dx * dx) + (dy * dy) <= kill * kill;
                 }
 
-                if (neighbours.Count == 0 || !arrived)
+                if (!arrived)
                 {
                     continue;
                 }
 
                 alive[s] = false;
-                for (var k = 1; k < neighbours.Count; k++)
+                for (var k = 1; k < neighbours.Length; k++)
                 {
                     if (!Related(neighbours[0], neighbours[k]))
                     {
@@ -543,6 +535,33 @@ internal sealed class LeafVenation
             (living, stalled) = now < living ? (now, 0) : (living, stalled + 1);
         }
 
+        // Shows every living source the nodes from `first` on.
+        void See(int first)
+        {
+            for (var s = 0; s < count; s++)
+            {
+                if (!alive[s])
+                {
+                    continue;
+                }
+
+                var (sx, sy) = sources[s];
+                if (!closed)
+                {
+                    grid.Nearest(sx, sy, first, ref nearest[s], ref nearestD[s]);
+                    continue;
+                }
+
+                var hood = hoods[s];
+                fresh.Clear();
+                grid.Within(sx, sy, first, hood.ReachSquared(influence), fresh);
+                if (fresh.Count > 0)
+                {
+                    hood.Merge(fresh, merged, influence, ref nearest[s], ref nearestD[s]);
+                }
+            }
+        }
+
         // Murray's law, exponent 2: a tip is the thinnest, a node with children as wide as their squares' sum allows,
         // so an unbranched run keeps its width and widens only where veins join.
         var sum = new double[_x.Count];
@@ -554,40 +573,6 @@ internal sealed class LeafVenation
             if (p >= firstVeinlet)
             {
                 sum[p] += r * r;
-            }
-        }
-    }
-
-    // The vein nodes in a source's relative neighbourhood: no other node is nearer to both the source and that node.
-    private void RelativeNeighbours(NodeGrid grid, double sx, double sy, double radius, List<int> near, List<int> result)
-    {
-        near.Clear();
-        result.Clear();
-        var nearest = grid.NearestNode(_x, _y, sx, sy, radius);
-        if (nearest < 0)
-        {
-            return;
-        }
-
-        // Neighbours from other veins lie within about twice the nearest node's distance; nodes beyond are ignored.
-        var reach = Math.Min(radius, 2 * Math.Sqrt(Square(_x[nearest] - sx, _y[nearest] - sy)));
-        grid.Within(_x, _y, sx, sy, reach, near);
-        foreach (var v in near)
-        {
-            var dv = Square(_x[v] - sx, _y[v] - sy);
-            var blocked = false;
-            foreach (var u in near)
-            {
-                if (u != v && Square(_x[u] - sx, _y[u] - sy) < dv && Square(_x[u] - _x[v], _y[u] - _y[v]) < dv)
-                {
-                    blocked = true;
-                    break;
-                }
-            }
-
-            if (!blocked)
-            {
-                result.Add(v);
             }
         }
     }
@@ -611,87 +596,215 @@ internal sealed class LeafVenation
 
     private static double Square(double x, double y) => (x * x) + (y * y);
 
-    // A uniform grid of point indices, each cell a linked list.
-    private sealed class NodeGrid(double left, double bottom, double cell, int columns, int rows)
+    // The sources' pull on a node, and how many of them pull.
+    private record struct Pull(double X, double Y, int Count);
+
+    // A node near a source: the grid's cell that holds it, its squared distance from the source, and where it is.
+    private readonly record struct Near(int Node, int Slot, double Distance, double X, double Y);
+
+    // One source's relative neighbourhood in a closed venation: the nodes that no other node is nearer to both the source
+    // and that node than. Neighbours from other veins lie within about twice the nearest node's distance; nodes beyond
+    // are ignored. That reach only shrinks as veins grow, so the nodes within it are the last ones still inside it and
+    // the new ones. They stay in the grid's order, cell by cell and newest first, which orders the joins.
+    private sealed class Neighbourhood
+    {
+        private Near[] _near = [];
+        private int[] _neighbours = [];
+        private int _count;
+        private int _neighbourCount;
+        private double _reach = double.MaxValue;
+
+        public ReadOnlySpan<int> Neighbours => _neighbours.AsSpan(0, _neighbourCount);
+
+        public double ReachSquared(double influence)
+        {
+            var reach = Math.Min(influence, _reach);
+            return reach * reach;
+        }
+
+        // Takes in new nodes within the reach, in the grid's order, and works the neighbours out again; `merged` is scratch.
+        public void Merge(List<Near> fresh, List<Near> merged, double influence, ref int nearest, ref double nearestD)
+        {
+            foreach (var n in fresh)
+            {
+                if (n.Distance < nearestD || (n.Distance == nearestD && nearest >= 0 && n.Node < nearest))
+                {
+                    (nearest, nearestD) = (n.Node, n.Distance);
+                }
+            }
+
+            if (nearest < 0)
+            {
+                return;
+            }
+
+            _reach = Math.Min(influence, 2 * Math.Sqrt(nearestD));
+            var limit = _reach * _reach;
+            merged.Clear();
+            var (i, j) = (0, 0);
+            while (i < fresh.Count || j < _count)
+            {
+                var next = j == _count || (i < fresh.Count && fresh[i].Slot <= _near[j].Slot) ? fresh[i++] : _near[j++];
+                if (next.Distance <= limit)
+                {
+                    merged.Add(next);
+                }
+            }
+
+            _count = merged.Count;
+            if (_near.Length < _count)
+            {
+                _near = new Near[_count + (_count / 2)];
+            }
+
+            var near = _near.AsSpan(0, _count);
+            CollectionsMarshal.AsSpan(merged).CopyTo(near);
+            _neighbourCount = 0;
+            var (nx, ny) = (0.0, 0.0);
+            foreach (ref readonly var u in near)
+            {
+                if (u.Node == nearest)
+                {
+                    (nx, ny) = (u.X, u.Y);
+                    break;
+                }
+            }
+
+            foreach (ref readonly var v in near)
+            {
+                // The nearest node blocks most of the others, so it is asked first. A node never blocks itself: it is no
+                // nearer to the source than itself.
+                var blocked = nearestD < v.Distance && Square(nx - v.X, ny - v.Y) < v.Distance;
+                for (var k = 0; k < near.Length && !blocked; k++)
+                {
+                    ref readonly var u = ref near[k];
+                    blocked = u.Distance < v.Distance && Square(u.X - v.X, u.Y - v.Y) < v.Distance;
+                }
+
+                if (!blocked)
+                {
+                    if (_neighbourCount == _neighbours.Length)
+                    {
+                        Array.Resize(ref _neighbours, Math.Max(4, 2 * _neighbourCount));
+                    }
+
+                    _neighbours[_neighbourCount++] = v.Node;
+                }
+            }
+        }
+    }
+
+    // Points numbered as they are added, in a uniform grid whose cells are linked lists, newest first. A search reads the
+    // nine cells around a position, so its radius is at most a cell.
+    private sealed class PointGrid(double left, double bottom, double cell, int columns, int rows)
     {
         private readonly int[] _head = Filled(columns * rows);
-        private readonly List<int> _next = [];
-        private readonly List<int> _item = [];
+        private readonly List<(double X, double Y, int Next)> _points = [];
 
-        public void Add(int item, double x, double y)
+        public int Count => _points.Count;
+
+        public (double X, double Y) this[int i]
         {
-            var c = Cell(x, y);
-            _item.Add(item);
-            _next.Add(_head[c]);
-            _head[c] = _item.Count - 1;
+            get
+            {
+                var p = _points[i];
+                return (p.X, p.Y);
+            }
         }
 
-        // The nearest node within radius, or −1; the radius is at most a cell.
-        public int NearestNode(List<double> xs, List<double> ys, double x, double y, double radius)
+        public void Add(double x, double y)
         {
-            var best = -1;
-            var bestD = radius * radius;
+            ref var head = ref _head[(Row(y) * columns) + Column(x)];
+            _points.Add((x, y, head));
+            head = _points.Count - 1;
+        }
+
+        // Whether any point lies within radius. Its own cell answers yes most often, so it is asked first.
+        public bool Any(double x, double y, double radius)
+        {
             var (cx, cy) = (Column(x), Row(y));
+            if (AnyIn(cx, cy, x, y, radius))
+            {
+                return true;
+            }
+
             for (var r = Math.Max(0, cy - 1); r <= Math.Min(rows - 1, cy + 1); r++)
             {
                 for (var c = Math.Max(0, cx - 1); c <= Math.Min(columns - 1, cx + 1); c++)
                 {
-                    for (var e = _head[(r * columns) + c]; e >= 0; e = _next[e])
+                    if ((r != cy || c != cx) && AnyIn(c, r, x, y, radius))
                     {
-                        var i = _item[e];
-                        var d = Square(xs[i] - x, ys[i] - y);
-                        if (d < bestD || (d == bestD && best >= 0 && i < best))
-                        {
-                            (best, bestD) = (i, d);
-                        }
+                        return true;
                     }
                 }
             }
 
-            return best;
+            return false;
         }
 
-        public int Nearest(List<(double X, double Y)> points, double x, double y, double radius)
+        // Moves best to the nearest of the points from `first` on, if one is nearer; of equals, the first added.
+        public void Nearest(double x, double y, int first, ref int best, ref double bestD)
         {
-            var (cx, cy) = (Column(x), Row(y));
-            for (var r = Math.Max(0, cy - 1); r <= Math.Min(rows - 1, cy + 1); r++)
+            var points = CollectionsMarshal.AsSpan(_points);
+            var (c0, c1, r0, r1) = Around(x, y, bestD);
+            for (var r = r0; r <= r1; r++)
             {
-                for (var c = Math.Max(0, cx - 1); c <= Math.Min(columns - 1, cx + 1); c++)
+                for (var c = c0; c <= c1; c++)
                 {
-                    for (var e = _head[(r * columns) + c]; e >= 0; e = _next[e])
+                    for (var e = _head[(r * columns) + c]; e >= first; e = points[e].Next)
                     {
-                        var p = points[_item[e]];
-                        if (Square(p.X - x, p.Y - y) < radius * radius)
+                        var d = Square(points[e].X - x, points[e].Y - y);
+                        if (d < bestD || (d == bestD && best >= 0 && e < best))
                         {
-                            return _item[e];
-                        }
-                    }
-                }
-            }
-
-            return -1;
-        }
-
-        public void Within(List<double> xs, List<double> ys, double x, double y, double radius, List<int> result)
-        {
-            var (cx, cy) = (Column(x), Row(y));
-            for (var r = Math.Max(0, cy - 1); r <= Math.Min(rows - 1, cy + 1); r++)
-            {
-                for (var c = Math.Max(0, cx - 1); c <= Math.Min(columns - 1, cx + 1); c++)
-                {
-                    for (var e = _head[(r * columns) + c]; e >= 0; e = _next[e])
-                    {
-                        var i = _item[e];
-                        if (Square(xs[i] - x, ys[i] - y) <= radius * radius)
-                        {
-                            result.Add(i);
+                            (best, bestD) = (e, d);
                         }
                     }
                 }
             }
         }
 
-        private int Cell(double x, double y) => (Row(y) * columns) + Column(x);
+        // The points from `first` on whose squared distance is at most `limit`, cell by cell, newest first.
+        public void Within(double x, double y, int first, double limit, List<Near> result)
+        {
+            var points = CollectionsMarshal.AsSpan(_points);
+            var (c0, c1, r0, r1) = Around(x, y, limit);
+            for (var r = r0; r <= r1; r++)
+            {
+                for (var c = c0; c <= c1; c++)
+                {
+                    for (var e = _head[(r * columns) + c]; e >= first; e = points[e].Next)
+                    {
+                        var d = Square(points[e].X - x, points[e].Y - y);
+                        if (d <= limit)
+                        {
+                            result.Add(new Near(e, (r * columns) + c, d, points[e].X, points[e].Y));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The cells, of the nine around a position, that a squared distance reaches, with a little for rounding.
+        private (int Left, int Right, int Bottom, int Top) Around(double x, double y, double squared)
+        {
+            var reach = 1.000001 * Math.Sqrt(squared);
+            var (cx, cy) = (Column(x), Row(y));
+            return (Math.Max(cx - 1, Column(x - reach)), Math.Min(cx + 1, Column(x + reach)), Math.Max(cy - 1, Row(y - reach)), Math.Min(cy + 1, Row(y + reach)));
+        }
+
+        private bool AnyIn(int column, int row, double x, double y, double radius)
+        {
+            var points = CollectionsMarshal.AsSpan(_points);
+            for (var e = _head[(row * columns) + column]; e >= 0; e = points[e].Next)
+            {
+                if (Square(points[e].X - x, points[e].Y - y) < radius * radius)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private int Column(double x) => Math.Clamp((int)Math.Floor((x - left) / cell), 0, columns - 1);
 
