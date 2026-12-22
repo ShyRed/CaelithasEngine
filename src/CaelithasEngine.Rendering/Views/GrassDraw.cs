@@ -634,14 +634,25 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
 
         table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, default, VkIndexType.UInt16);
-        var offset = (ulong)(((view * CountWords) + 8) * sizeof(uint));
-        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)offset, 2, 5 * sizeof(uint));
+        DrawPair(commands, frame, view, 8, 5);
 
         // The cards: the stemmed heads' command (counts 19 to 23) and the quads' (25 to 29), six words apart, in one
         // indirect draw with the cards' pipeline.
         var pass = (ShadingPreset.All.Length * 2) + (preset.Index * 2) + (prepass ? 1 : 0);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pass]);
-        table.vkCmdDrawIndexedIndirect.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(((view * CountWords) + 19) * sizeof(uint)), 2, 6 * sizeof(uint));
+        DrawPair(commands, frame, view, 19, 6);
+    }
+
+    // Two of a View's draw commands, from a word of its counts and a stride of words apart. Counted, though the count, word
+    // 7, is always 2: on lavapipe a plain indirect draw takes the count of the last counted one, and drew nothing after an
+    // empty terrain phase (#311, docs/design/gpu-workarounds.md).
+    [HotPath]
+    private void DrawPair(VkCommandBuffer commands, in Frame frame, int view, int first, int stride)
+    {
+        var counts = (long)view * CountWords;
+        _device.PInvoke.vkCmdDrawIndexedIndirectCount.Invoke(
+            commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)((counts + first) * sizeof(uint)),
+            frame.Counts.Handle, (Brutal.ByteSize64)(ulong)((counts + 7) * sizeof(uint)), 2, stride * sizeof(uint));
     }
 
     // After the Frame that last used a slot finished: what its counts say, for the walk's tests and the overlay.
