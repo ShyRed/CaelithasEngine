@@ -63,9 +63,10 @@ Where those +0.23 ms came from, 300°, p50, one timing state:
 
 | | `main` | N8b | Difference | Bar |
 | --- | --- | --- | --- | --- |
-| Meadow, sunlit, 300° | 1.858 / 1.953, 1.858 / 1.956 | 1.948 / 2.077, 1.945 / 2.072, 1.952 / 2.080 | +0.090 / +0.122 | +0.10 met / +0.12 **missed by 0.002** |
+| Meadow, sunlit, 300° | 1.858 / 1.953, 1.858 / 1.956 | 1.948 / 2.077, 1.945 / 2.072, 1.952 / 2.080 | +0.090 / +0.122 | +0.10 met / +0.12 **missed by 0.002**, accepted |
 | Edge walk | 0.510 / 0.686, 0.529 / 0.701, 0.531 / 0.705 | 0.547 / 0.743, 0.538 / 0.732, 0.544 / 0.746 | +0.020 / +0.043 | +0.04 / +0.05 met |
 
+- **The maintainer accepted** the p95 missed by 0.002 ms on 2026-12-22, together with the final look.
 - **One launch is left out at 300°,** `main`'s first, 2.312 / 2.387, by N8a's rule: its `clouds` and `EarlyDraw` were 0.42 and 0.41 ms p50, the others' at or above 0.67. So two launches of `main` stand against three.
 - **The GPU Frame** at 300° rose by more than `SolidShading`: 6.55 to 6.73 ms p50, +0.19, and +0.11 in a second set of launches with the variant below. Part is in `clouds`, which N8b does not touch; the rest is unexplained. On the Edge walk it did not clearly change.
 - **Skipping the fetch of a wholly faded colour was slower:** +0.114 / +0.144 at 300° and +0.026 / +0.063 on the walk, in six launches of its own. It was taken out again.
