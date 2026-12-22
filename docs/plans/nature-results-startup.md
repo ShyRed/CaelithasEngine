@@ -114,15 +114,15 @@ The `Twig.*Compressed64` cases are new: they run the species' own rungs, which t
 
 | Cold, from Play | JIT `cce81c9` | NativeAOT `cce81c9` | NativeAOT `80e01ee` (before #309) | NativeAOT `a06ca13` (after #309) | Bar |
 | --- | --- | --- | --- | --- | --- |
-| First trees drawn | 1.05 s (1.02–1.14) | 0.22 s (0.17–0.22) | 0.20 s (0.18–0.23) | 0.19 s (0.16–0.21) | ≤ 1 s |
-| Visible (near) | 3.08 s (2.72–3.30) | 1.96 s (1.72–2.01) | 2.02 s (1.76–2.06) | 2.01 s (1.69–2.02) | ≤ 3 s |
-| Terrain complete | 2.82 s (2.37–2.97) | 1.68 s (1.50–1.69) | 1.71 s (1.52–1.74) | 1.71 s (1.47–1.71) | ≤ 15 s |
-| Settled | 41.9 s (39.1–42.1) | 44.6 s (41.2–47.8) | 47.9 s (42.1–47.9) | 47.8 s (41.6–47.9) | no worse |
+| First trees drawn | 1.05 s (1.02–1.14) | 0.21 s (0.17–0.22) | 0.20 s (0.18–0.23) | 0.19 s (0.16–0.21) | ≤ 1 s |
+| Visible (near) | 3.08 s (2.72–3.30) | 1.96 s (1.72–2.01) | 2.02 s (1.76–2.06) | 2.00 s (1.69–2.02) | ≤ 3 s |
+| Terrain complete | 2.82 s (2.37–2.97) | 1.68 s (1.50–1.69) | 1.71 s (1.52–1.74) | 1.70 s (1.47–1.71) | ≤ 15 s |
+| Settled | 41.9 s (39.1–42.1) | 44.6 s (41.2–47.8) | 47.9 s (42.1–47.9) | 47.7 s (41.6–47.9) | no worse |
 
-- **Today's main in NativeAOT:** first trees 0.22 s, Visible 1.96 s and terrain complete 1.68 s: all three bars met, Visible by a second.
+- **Today's main in NativeAOT:** first trees 0.21 s, Visible 1.96 s and terrain complete 1.68 s: all three bars met, Visible by a second.
 - **The JIT build in the same session:** 1.05 s, 3.08 s and 2.82 s. First trees miss by 0.05 s, and Visible sits on the bar with a range of 2.72 to 3.30 s, as in the sets above (1.13 s, 3.12 s). NativeAOT is 0.8 s sooner to the first trees, 1.1 s to Visible and 1.1 s to complete terrain.
-- **#309's slip:** NativeAOT before and after #309 differ by less than their own ranges (Visible 2.02 and 2.01 s, terrain 1.71 and 1.71 s). **No slip is shown** in NativeAOT. That is not proof of none: four launches a side cannot see 0.1 s. The JIT build was not run on both sides here.
-- **Settled** came in two groups in NativeAOT: 41 to 42 s in four launches and 47.6 to 47.9 s in the other eight, the first group also 0.2 to 0.3 s sooner to Visible. The JIT build took 39 to 42 s. The split follows no side and is unexplained. If the "no worse" bar for Settled is measured on NativeAOT, the slower group misses it by about 6 s.
+- **#309's slip:** NativeAOT before and after #309 differ by less than their own ranges (Visible 2.02 and 2.00 s, terrain 1.71 and 1.70 s). **No slip is shown** in NativeAOT. That is not proof of none: four launches a side cannot see 0.1 s. The JIT build was not run on both sides here.
+- **Settled** came in two groups in NativeAOT: 41 to 42 s in four launches and 47.6 to 47.9 s in the other eight, the first group also 0.2 to 0.3 s sooner to Visible. The JIT build took 39 to 42 s. The split follows no side and is unexplained ([#319](https://github.com/ShyRed/CaelithasEngine/issues/319)). If the "no worse" bar for Settled is measured on NativeAOT, the slower group misses it by about 6 s.
 - **The Pipeline Cache** started from 0 stored bytes in all 22 launches that reached the renderer, as `--rebuild-cache` skips reading it. A cold start here therefore includes the driver's first pipeline builds, as a player's very first start does; a player's later starts will not.
 - **A launch that did not start measures nothing:** the NativeAOT build did not find Slang's native library in 6 of 12 planned launches and 13 of 19 repeats ([#317](https://github.com/ShyRed/CaelithasEngine/issues/317)). Every number above comes from a launch that started. The JIT build started in 6 of 6.
 
