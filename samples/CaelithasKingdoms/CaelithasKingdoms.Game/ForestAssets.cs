@@ -30,9 +30,11 @@ internal sealed class ForestAssets : IDisposable
 
     // Priorities in the Ground band are a distance over the near forest's reach (the grass's), negated, as the near
     // Nodes and the terrain's Surface Chunks take theirs over their own reach (ForestStreamer), so the band orders them on
-    // one scale. A variant runs as asked, each species' first as if 10% of that reach away, until a placed Node holds it
-    // and it runs by its nearest instance, or until the near forest is Placed without it, and it runs behind every Surface
-    // Chunk, out of view ones included (their priorities reach about -3).
+    // one scale. Every variant is asked for as if 10% of that reach away; a placed Node holding it then ranks it by its
+    // nearest instance, and once the near forest is Placed one no placed Node holds runs behind every Surface Chunk, out
+    // of view ones included (their priorities reach about -3). Until its mesh exists, a variant a Node holds, or any before
+    // the near forest is Placed, runs no later than 10%: a mesh and its coarse rungs cost tens of milliseconds, and every
+    // Stand-in of its species waits for them (#219).
     private const float NearPriority = -0.1f, FarPriority = -4f;
 
     // The grass's head atlas: in the Placement band behind the tree meshes, which Placed and Visible wait for, and ahead
@@ -77,12 +79,6 @@ internal sealed class ForestAssets : IDisposable
     private readonly double _nearReach;
     private readonly int _fineRuns;
     private readonly int _trees;
-
-    // Each tree variant's species, and per species the nearest variant still without a mesh while none of the species
-    // has one (Prioritise): a species' first mesh comes before any second one, as Stand-ins are by species.
-    private readonly int[] _speciesOf;
-    private readonly int[] _speciesFirst;
-    private readonly bool[] _speciesMade;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
     private bool _nearPlaced;
@@ -120,14 +116,6 @@ internal sealed class ForestAssets : IDisposable
         var variants = new List<Variant>();
         var trees = recipe.Trees;
         _trees = trees.Length;
-        _speciesOf = new int[trees.Length];
-        _speciesFirst = new int[recipe.SpeciesShares.Length];
-        _speciesMade = new bool[recipe.SpeciesShares.Length];
-        for (var i = 0; i < trees.Length; i++)
-        {
-            _speciesOf[i] = recipe.SpeciesOf(i);
-        }
-
         // The floor light of the forest's mixed stand under full cover: its species' measured shares of the open sky,
         // closed beech 0.013, young dense Norway spruce 0.04 and closed birch 0.15, weighted by the stand's shares of the
         // trees, not by crown area (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance,
@@ -141,13 +129,14 @@ internal sealed class ForestAssets : IDisposable
         }
 
         mixedStand /= shares;
-        // Each species' first individual before the rest, until Nodes place them (Prioritise).
+        // Every tree's output at once, about 35 ms each: the near forest's reach (MeshReach), which Placed waits for,
+        // needs them all.
         for (var i = 0; i < trees.Length; i++)
         {
             var tree = trees[i];
             var variant = new Variant(variants.Count, Material(tree.Bark, Role.TreeBark), Material(tree.Leaves, Role.Leaves));
             variants.Add(variant);
-            Ask(_treeRequests, tree, variant, recipe.SpeciesOf(i) != (i == 0 ? -1 : recipe.SpeciesOf(i - 1)) ? NearPriority : FarPriority);
+            Ask(_treeRequests, tree, variant, NearPriority);
         }
 
         foreach (var shrub in recipe.Shrubs)
@@ -261,8 +250,9 @@ internal sealed class ForestAssets : IDisposable
     // finished, within the scheduler's budget; now and then sets each request's priority by what the layers want; then
     // swaps in the fine materials whose textures arrived, and makes at most one mesh. nearPlaced: whether every Node
     // within the near forest's reach has been placed (Readiness.Placed), so a variant none of them holds is not wanted
-    // soon, as where the forest does not grow. Until then such a variant keeps the priority it was asked at: a Frame
-    // count would demote the near trees' rungs behind every Surface Chunk before their Nodes arrive (#219).
+    // soon, as where the forest does not grow. Until then such a variant keeps its NearPriority: a Frame count would
+    // demote the near trees' rungs behind every Surface Chunk before their Nodes arrive (#219). It needs every tree's
+    // output (MeshReach), which is asked for at once.
     public void Update(double3 eye, bool nearPlaced)
     {
         _scheduler.Integrate();
@@ -312,31 +302,17 @@ internal sealed class ForestAssets : IDisposable
             maps.Priority = maps.Cards ? CardPriority : FarPriority;
         }
 
-        Array.Fill(_speciesFirst, -1);
-        Array.Clear(_speciesMade);
-        for (var v = 0; v < _trees; v++)
-        {
-            var species = _speciesOf[v];
-            if (_variants[v].Output is not null)
-            {
-                _speciesMade[species] = true;
-            }
-            else if (_speciesFirst[species] < 0 || _wanted[v] > _wanted[_speciesFirst[species]])
-            {
-                _speciesFirst[species] = v;
-            }
-        }
-
         for (var v = 0; v < _variants.Length; v++)
         {
             var variant = _variants[v];
 
-            // Its nearest instance's distance, about its largest scale (about 1) over its projected size. A tree whose
-            // species has no mesh yet waits behind that species' nearest one.
-            var size = _wanted[v] > 0 ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : _nearPlaced ? FarPriority : variant.Asked;
-            if (v < _trees && !_speciesMade[_speciesOf[v]] && _speciesFirst[_speciesOf[v]] != v)
+            // Its nearest instance's distance, about its largest scale (about 1) over its projected size; no later than
+            // NearPriority until its mesh exists, unless the near forest is Placed without it.
+            var held = _wanted[v] > 0;
+            var size = held ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
+            if (variant.Mesh is null && (held || !_nearPlaced))
             {
-                size = FarPriority;
+                size = Math.Max(size, NearPriority);
             }
 
             if (variant.Output is null)
@@ -569,7 +545,6 @@ internal sealed class ForestAssets : IDisposable
         requests.RequestLadder([recipe], priority, out var request);
         variant.Request = request;
         variant.SetPriority = requests.SetPriority;
-        variant.Asked = priority;
     }
 
     // What a material is for: the maps are the same, the factors differ.
@@ -680,9 +655,6 @@ internal sealed class ForestAssets : IDisposable
         public bool Slab { get; init; }
 
         public LadderRequest Request;
-
-        // The priority it was asked at, which it keeps until a placed Node holds it or the near forest is Placed.
-        public float Asked;
 
         // Sets its request's priority through its Generator's requests, whatever their types.
         public Func<LadderRequest, float, bool> SetPriority = null!;
