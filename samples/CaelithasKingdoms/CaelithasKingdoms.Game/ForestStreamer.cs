@@ -20,6 +20,10 @@ internal sealed class ForestStreamer : IDisposable
     // Placed Nodes waiting for the main thread, and builds in flight, at most: each holds a ground of about 1.3 MB.
     private const int Items = 32;
 
+    // Near Nodes' builds in the Ground band in flight at most, about 0.1 s each: ranked on one scale with the terrain,
+    // more of them at once held enough of the Generation pool to make the terrain's completion later (#219).
+    private const int GroundBuilds = 3;
+
     // The plan runs before every Node build, and beside the first Surface Chunks: it is cheap and gates the forest.
     private const float PlanPriority = float.MaxValue;
 
@@ -46,6 +50,9 @@ internal sealed class ForestStreamer : IDisposable
     private bool _started;
     private bool _stopping;
     private int _inFlight;
+
+    // Of those, the builds in the Ground band (GroundBuilds).
+    private int _groundInFlight;
 
     // grass and margin: the Grass Field's Generator output and the Scatter with its margin, which a Node with grass is
     // placed again with to build its field; null for no fields.
@@ -107,6 +114,7 @@ internal sealed class ForestStreamer : IDisposable
         {
             lock (owner._lock)
             {
+                owner._groundInFlight -= Job is { Grass: true } ? 1 : 0;
                 Job = null;
                 owner._inFlight--;
                 owner._free.Push(this);
@@ -251,12 +259,14 @@ internal sealed class ForestStreamer : IDisposable
                 job.Item = null;
                 item.Job = null;
                 _inFlight--;
+                _groundInFlight -= job.Grass ? 1 : 0;
                 _free.Push(item);
                 n++;
             }
 
-            // Nearest last in the pending list: a free item takes the nearest wanted Node.
-            while (_pending.Count > 0 && _free.Count > 0)
+            // Nearest last in the pending list: a free item takes the nearest wanted Node. Near Nodes, which come first,
+            // wait while GroundBuilds of them build.
+            while (_pending.Count > 0 && _free.Count > 0 && !(_pending[^1].Grass && _groundInFlight >= GroundBuilds))
             {
                 var item = _free.Pop();
                 var job = _pending[^1];
@@ -264,6 +274,7 @@ internal sealed class ForestStreamer : IDisposable
                 item.Job = job;
                 job.Item = item;
                 _inFlight++;
+                _groundInFlight += job.Grass ? 1 : 0;
                 item.Request = _lane.Enqueue(item, Priority(job), job.Grass ? GenerationBand.Ground : GenerationBand.Placement);
             }
         }

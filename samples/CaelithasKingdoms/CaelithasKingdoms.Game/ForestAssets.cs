@@ -18,9 +18,11 @@ namespace CaelithasKingdoms.Game;
 // The forest's meshes and materials, each arriving on its own (ADR 0031, docs/design/progressive-content.md): every
 // Generator of the ForestRecipe runs on the host's Generation pool, read from the Asset Cache when an earlier run stored
 // it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
-// Ground band beside the Surface Chunks and the nearest Nodes, each by its nearest instance's
-// distance over the near forest's reach. The fine maps run in the Placement band beside the other Nodes' builds, at most
-// FineRuns at once, nearest first, so neither waits for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
+// Ground band beside the Surface Chunks and the nearest Nodes, each by its nearest instance's distance over the near
+// forest's reach, and no later than NearPriority while its mesh is still to be made, at most CoarseRuns rungs at once
+// so the terrain keeps the other threads. The fine maps run in the Placement
+// band beside the other Nodes' builds, at most FineRuns at once, nearest first by that distance alone, so neither waits
+// for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
 // in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
 // resident, so it shows the same 64² first and sharpens as its levels stream. Owned by the main thread.
 internal sealed class ForestAssets : IDisposable
@@ -30,8 +32,12 @@ internal sealed class ForestAssets : IDisposable
 
     // Priorities in the Ground band are a distance over the near forest's reach (the grass's), negated, as the near
     // Nodes and the terrain's Surface Chunks take theirs over their own reach (ForestStreamer), so the band orders them on
-    // one scale. A variant before any Node is placed runs as if 10% of that reach away; one placed by its nearest instance; one no placed Node holds behind every Surface Chunk, out of
-    // view ones included (their priorities reach about -3).
+    // one scale. Every variant is asked for as if 10% of that reach away; a placed Node holding it then ranks it by its
+    // nearest instance, and once the near forest is Placed one no placed Node holds runs behind every Surface Chunk, out
+    // of view ones included (their priorities reach about -3). Until its mesh exists, the mesh and coarse rungs of a
+    // variant a Node holds, or of any before the near forest is Placed, run no later than 10%: they cost tens of
+    // milliseconds, and its species draws no Stand-in until one of its variants has a mesh (#219). The fine maps' order
+    // takes no such floor.
     private const float NearPriority = -0.1f, FarPriority = -4f;
 
     // The grass's head atlas: in the Placement band behind the tree meshes, which Placed and Visible wait for, and ahead
@@ -41,12 +47,14 @@ internal sealed class ForestAssets : IDisposable
     // Texels along a side of the grass's flower head atlas: 4 × 4 cells of 128.
     private const int CardAtlasSize = 512;
 
+    // Coarse rungs asked for at once at most: a tree's bark and leaves rungs take 0.1 to 1 s of a thread warm and up to
+    // 4 s cold (#293), and on one scale with the terrain they rank ahead of most of it, so more of them at once delay the
+    // terrain's completion, which the near trees stand on (AskCoarse).
+    private const int CoarseRuns = 2;
+
     // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
     // small pool (_fineRuns).
     private const int FineRuns = 3;
-
-    // Frames before priorities follow the layers even with no Node placed, as where the forest does not grow.
-    private const int PlacementFrames = 120;
 
     // Frames between priority updates from what the layers want.
     private const int PriorityFrames = 15;
@@ -68,7 +76,6 @@ internal sealed class ForestAssets : IDisposable
     private readonly GeneratorRequests<BushRecipe, TreeBundle> _shrubRequests;
     private readonly GeneratorRequests<RockRecipe, MeshBundle> _rockRequests;
     private readonly List<Maps> _maps = [];
-    private readonly Dictionary<UInt128, (Maps Maps, bool Fine)> _mapKeys = [];
     private readonly Dictionary<(UInt128 Key, Role Role), Slot> _materials = [];
     private readonly List<Slot> _slots = [];
     private readonly Variant[] _variants;
@@ -79,14 +86,9 @@ internal sealed class ForestAssets : IDisposable
     private readonly double _nearReach;
     private readonly int _fineRuns;
     private readonly int _trees;
-
-    // Each tree variant's species, and per species the nearest variant still without a mesh while none of the species
-    // has one (Prioritise): a species' first mesh comes before any second one, as Stand-ins are by species.
-    private readonly int[] _speciesOf;
-    private readonly int[] _speciesFirst;
-    private readonly bool[] _speciesMade;
     private readonly Material[] _swap = new Material[2];
     private int _frames;
+    private bool _nearPlaced;
     private int _built;
 
     public ForestAssets(Renderer renderer, AssetCache cache, GenerationPool pool, ForestRecipe recipe, CpuScatterLayers layers, double nearReach, TimeProvider time)
@@ -121,14 +123,6 @@ internal sealed class ForestAssets : IDisposable
         var variants = new List<Variant>();
         var trees = recipe.Trees;
         _trees = trees.Length;
-        _speciesOf = new int[trees.Length];
-        _speciesFirst = new int[recipe.SpeciesShares.Length];
-        _speciesMade = new bool[recipe.SpeciesShares.Length];
-        for (var i = 0; i < trees.Length; i++)
-        {
-            _speciesOf[i] = recipe.SpeciesOf(i);
-        }
-
         // The floor light of the forest's mixed stand under full cover: its species' measured shares of the open sky,
         // closed beech 0.013, young dense Norway spruce 0.04 and closed birch 0.15, weighted by the stand's shares of the
         // trees, not by crown area (docs/research/nature-forest-light.md). Light adds, so the mean is of transmittance,
@@ -142,13 +136,14 @@ internal sealed class ForestAssets : IDisposable
         }
 
         mixedStand /= shares;
-        // Each species' first individual before the rest, until Nodes place them (Prioritise).
+        // Every tree's output at once, about 35 ms each: the near forest's reach (MeshReach), which Placed waits for,
+        // needs them all.
         for (var i = 0; i < trees.Length; i++)
         {
             var tree = trees[i];
             var variant = new Variant(variants.Count, Material(tree.Bark, Role.TreeBark), Material(tree.Leaves, Role.Leaves));
             variants.Add(variant);
-            Ask(_treeRequests, tree, variant, recipe.SpeciesOf(i) != (i == 0 ? -1 : recipe.SpeciesOf(i - 1)) ? NearPriority : FarPriority);
+            Ask(_treeRequests, tree, variant, NearPriority);
         }
 
         foreach (var shrub in recipe.Shrubs)
@@ -167,10 +162,7 @@ internal sealed class ForestAssets : IDisposable
 
         _variants = [.. variants];
         _wanted = new float[_variants.Length];
-        foreach (var maps in _maps)
-        {
-            _materialRequests.RequestLadder([maps.Coarse], maps.Priority, out maps.Request);
-        }
+        AskCoarse();
 
         // The canopy's shape from the tree Recipes, so it never waits for a mesh: their crowns' mean radius and height.
         var crown = Vector2.Zero;
@@ -260,15 +252,21 @@ internal sealed class ForestAssets : IDisposable
 
     // Once a Frame, eye an offset from the body's centre in its frame's axes: takes in what the Generation threads
     // finished, within the scheduler's budget; now and then sets each request's priority by what the layers want; then
-    // swaps in the fine materials whose textures arrived, and makes at most one mesh.
-    public void Update(double3 eye)
+    // swaps in the fine materials whose textures arrived, and makes at most one mesh. nearPlaced: whether every Node
+    // within the near forest's reach has been placed (Readiness.Placed), so a variant none of them holds is not wanted
+    // soon, as where the forest does not grow. Until then such a variant keeps its NearPriority: a Frame count would
+    // demote the near trees' rungs behind every Surface Chunk before their Nodes arrive (#219). It needs every tree's
+    // output (MeshReach), which is asked for at once.
+    public void Update(double3 eye, bool nearPlaced)
     {
         _scheduler.Integrate();
-        if (++_frames % PriorityFrames == 0 && (_layers.Nodes > 0 || _frames > PlacementFrames))
+        _nearPlaced = nearPlaced;
+        if (++_frames % PriorityFrames == 0 && (_layers.Nodes > 0 || nearPlaced))
         {
             Prioritise(eye);
         }
 
+        AskCoarse();
         AskFine();
 
         foreach (var slot in _slots)
@@ -300,45 +298,27 @@ internal sealed class ForestAssets : IDisposable
     private static readonly float[] FloorLight = [0.013f, 0.04f, 0.15f];
 
     // Each variant's and material's priority, from the layers' projected sizes: nearest first. The fine maps follow the
-    // same order (AskFine).
+    // same order without the coarse rungs' floor (AskFine).
     private void Prioritise(double3 eye)
     {
         _layers.Wanted(eye, _wanted);
         foreach (var maps in _maps)
         {
-            maps.Priority = maps.Cards ? CardPriority : FarPriority;
-        }
-
-        Array.Fill(_speciesFirst, -1);
-        Array.Clear(_speciesMade);
-        for (var v = 0; v < _trees; v++)
-        {
-            var species = _speciesOf[v];
-            if (_variants[v].Output is not null)
-            {
-                _speciesMade[species] = true;
-            }
-            else if (_speciesFirst[species] < 0 || _wanted[v] > _wanted[_speciesFirst[species]])
-            {
-                _speciesFirst[species] = v;
-            }
+            maps.Priority = maps.CoarsePriority = maps.Cards ? CardPriority : FarPriority;
         }
 
         for (var v = 0; v < _variants.Length; v++)
         {
             var variant = _variants[v];
 
-            // Its nearest instance's distance, about its largest scale (about 1) over its projected size. A tree whose
-            // species has no mesh yet waits behind that species' nearest one.
-            var size = _wanted[v] > 0 ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
-            if (v < _trees && !_speciesMade[_speciesOf[v]] && _speciesFirst[_speciesOf[v]] != v)
-            {
-                size = FarPriority;
-            }
-
+            // Its nearest instance's distance, about its largest scale (about 1) over its projected size. Its mesh and
+            // coarse rungs run no later than NearPriority until its mesh exists, unless the near forest is Placed without it.
+            var held = _wanted[v] > 0;
+            var size = held ? Math.Max(FarPriority, -(float)(1 / (_wanted[v] * _nearReach))) : FarPriority;
+            var coarse = variant.Mesh is null && (held || !_nearPlaced) ? Math.Max(size, NearPriority) : size;
             if (variant.Output is null)
             {
-                variant.SetPriority(variant.Request, size);
+                variant.SetPriority(variant.Request, coarse);
             }
 
             foreach (var slot in variant.Materials)
@@ -346,13 +326,64 @@ internal sealed class ForestAssets : IDisposable
                 if (slot is not null)
                 {
                     slot.Maps.Priority = Math.Max(slot.Maps.Priority, size);
+                    slot.Maps.CoarsePriority = Math.Max(slot.Maps.CoarsePriority, coarse);
                 }
             }
         }
 
         foreach (var maps in _maps)
         {
-            _materialRequests.SetPriority(maps.Request, maps.Priority);
+            if (maps.CoarseAsked && !maps.CoarseLanded)
+            {
+                _materialRequests.SetPriority(maps.Request, maps.CoarsePriority);
+            }
+        }
+    }
+
+    // Asks for the nearest coarse rungs not asked for yet, while fewer than CoarseRuns are on their way. One read from the
+    // Asset Cache counts too, for a Frame or two.
+    private void AskCoarse()
+    {
+        var running = 0;
+        foreach (var maps in _maps)
+        {
+            // A rung whose Generator failed is given up, so it never holds a place: its meshes wait for its fine maps, and
+            // draw nothing if those fail too, as the Recipe is broken.
+            // So is one whose fine maps arrived first: they swap in as soon as their tails are resident.
+            if (maps.CoarseAsked && !maps.CoarseLanded && (maps.FineArrived || _materialRequests.HasFailed(maps.CoarseKey)))
+            {
+                maps.CoarseLanded = true;
+                _materialRequests.Withdraw(maps.Request);
+            }
+
+            running += maps.CoarseAsked && !maps.CoarseLanded ? 1 : 0;
+        }
+
+        while (running < CoarseRuns)
+        {
+            Maps? next = null;
+            foreach (var maps in _maps)
+            {
+                if (!maps.CoarseAsked && !maps.CoarseLanded && !maps.FineArrived && (next is null || maps.CoarsePriority > next.CoarsePriority))
+                {
+                    next = maps;
+                }
+            }
+
+            if (next is null)
+            {
+                return;
+            }
+
+            next.CoarseAsked = true;
+            if (_materialRequests.RequestLadder([next.Coarse], next.CoarsePriority, out next.Request))
+            {
+                running++;
+            }
+            else
+            {
+                next.CoarseLanded = true;
+            }
         }
     }
 
@@ -460,22 +491,34 @@ internal sealed class ForestAssets : IDisposable
     // material that waits until its textures' tails are resident. Each makes only the textures its roles sample.
     private void TakeMaps(UInt128 key, MaterialTextures maps)
     {
-        var (entry, fine) = _mapKeys[key];
-        entry.FineLanded |= fine;
-        foreach (var slot in _slots)
+        // Every material whose fine or coarse Recipe this is: two may share a coarse rung, as Recipes that differ only in
+        // size do, and a Recipe of 64² or less is its own coarse rung, which counts as fine.
+        foreach (var entry in _maps)
         {
-            if (slot.Maps != entry)
+            var fine = key == entry.Key;
+            if (!fine && key != entry.CoarseKey)
             {
                 continue;
             }
 
-            if (fine)
+            entry.FineLanded |= fine;
+            entry.FineArrived |= fine;
+            entry.CoarseLanded |= key == entry.CoarseKey;
+            foreach (var slot in _slots)
             {
-                slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
-            }
-            else if (slot.Current is null)
-            {
-                slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+                if (slot.Maps != entry)
+                {
+                    continue;
+                }
+
+                if (fine)
+                {
+                    slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
+                }
+                else if (slot.Current is null)
+                {
+                    slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+                }
             }
         }
     }
@@ -523,13 +566,9 @@ internal sealed class ForestAssets : IDisposable
             // A Recipe of 64² or less is its own coarse rung, which counts as fine once it arrives.
             var fine = recipe.Size > CoarseSize ? recipe : (MaterialRecipe?)null;
             maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Cards = role == Role.Blade };
-            maps.Priority = maps.Cards ? CardPriority : NearPriority;
+            maps.Priority = maps.CoarsePriority = maps.Cards ? CardPriority : NearPriority;
             _maps.Add(maps);
-            _mapKeys[key] = (maps, true);
-            if (fine is not null)
-            {
-                _mapKeys[_materialRequests.Generator.Key(maps.Coarse)] = (maps, false);
-            }
+            maps.CoarseKey = fine is null ? key : _materialRequests.Generator.Key(maps.Coarse);
         }
 
         slot = new Slot(maps, role);
@@ -590,9 +629,20 @@ internal sealed class ForestAssets : IDisposable
         // Whether these are the grass's head atlas's maps.
         public bool Cards { get; init; }
 
+        // The fine maps' order (AskFine), by the nearest instance alone, and the coarse rung's, which its meshes still to
+        // be made raise (Prioritise).
         public float Priority;
 
+        public float CoarsePriority;
+
+        // The coarse rung's key, its request, whether it was asked for (AskCoarse) and whether it arrived or failed.
+        public UInt128 CoarseKey;
+
         public LadderRequest Request;
+
+        public bool CoarseAsked;
+
+        public bool CoarseLanded;
 
         public GenerationRequest FineRequest;
 
@@ -600,6 +650,9 @@ internal sealed class ForestAssets : IDisposable
 
         // The fine maps arrived, or their Generator failed and they were given up.
         public bool FineLanded;
+
+        // The fine maps arrived.
+        public bool FineArrived;
     }
 
     // One material in one role: the coarse rung's until the fine maps swap in.

@@ -119,3 +119,20 @@ Measured as above, one run a side. `cae60f1` gated Visible on the fades; `288d4a
 
 - **Cold Visible** waits for the tree meshes: the last made at 3.8 s and 4.3 s in the two runs, against Visible at 3.65 s and 4.16 s. The two cold runs differ by half a second, more than the fix can move. Warm Visible is the near Nodes' placement, 2.4 s, behind the terrain on one scale.
 - **First trees from their Node** take 0.00 s warm, as the meshes already exist, and 1.6 to 1.9 s cold, the time to make the first tree meshes after their Node is placed.
+
+### Near forest ahead of far terrain
+
+A start-up slice for [#219](https://github.com/ShyRed/CaelithasEngine/issues/219) and [#218](https://github.com/ShyRed/CaelithasEngine/issues/218) ([#295](https://github.com/ShyRed/CaelithasEngine/pull/295)). The second round's order never took effect: Surface Chunks counted against the threads the kept ones leave, so once the terrain filled the pool the forest's plan waited for terrain complete ([threading.md](../design/threading.md)). With that fixed, the near Nodes' builds and their 64² rungs take shared threads ahead of far Surface Chunks, capped at three near builds and two coarse rungs at once.
+
+On the laptop at 1920 × 1080, High, Render Scale 67%, Photoreal, TAA, SDR, `--measure 0:` from Play, alternating launches, 4 cold and 3 warm a side; medians with their ranges:
+
+| | Before, cold / warm | After, cold / warm | Bar |
+| --- | --- | --- | --- |
+| First trees drawn | 3.27 s (3.04–3.40) / 2.04 s (1.99–2.13) | 2.91 s (2.87–2.98) / 0.93 s (0.83–1.07) | ≤ 1 s / ≤ 0.5 s: missed |
+| Visible (near) | 4.13 s / 2.35 s | 3.99 s / 2.47 s | ≤ 3 s cold: missed |
+| Settled | 40.6 s / 17.0 s | 39.8 s / 17.1 s | no worse: met |
+| Terrain complete | 2.14 s (2.00–2.18) / 1.86 s (1.74–1.93) | 2.48 s (2.39–2.50) / 2.31 s (2.14–2.40) | ≤ 15 s / ≤ 2.5 s |
+
+- **The terrain bar moved:** the maintainer accepted the slower terrain for trees about a second sooner and relaxed risk 12's warm bar from 2 s to 2.5 s on 2026-12-22.
+- **The 64² tree rungs now set both forest bars:** a leaves rung takes 1.8 to 4.0 s cold in the game, and cold Visible lands just after the last one ([#293](https://github.com/ShyRed/CaelithasEngine/issues/293), [#294](https://github.com/ShyRed/CaelithasEngine/issues/294)).
+- Settled stills match main within main's own run-to-run noise.

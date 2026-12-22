@@ -99,6 +99,53 @@ public sealed class SurfaceChunkSchedulerTests
             "both Recipes integrate once the gate opens");
     }
 
+    // The kept thread is the ground's on top of the others, not a reason to wait: with Surface Chunks on every thread, a
+    // Recipe a game runs in the Ground band ahead of the queued ones takes the next thread a Surface Chunk frees, rather
+    // than waiting until the ground has finished (#218, #219).
+    [Fact]
+    public void Request_WhileSurfaceChunksHoldEveryThread_RunsAGroundRecipeAheadOfTheQueuedOnesNext()
+    {
+        var surface = new GatedSurface { OwnGate = Node(0) };
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, GroundThreads = 1, Priority = ThreadPriority.Normal });
+        using var generation = new GenerationScheduler(new GenerationOptions { CoarseBand = GenerationBand.Ground }, pool: pool);
+        var generator = new ChunksSeenGenerator(surface);
+        generator.Gate.Reset();
+        var meshes = generation.Add(generator, generator);
+        using var chunks = new SurfaceChunkScheduler(surface, OneThread, pool: pool);
+        var sink = new RecordingSink();
+        try
+        {
+            chunks.Request(Node(0), distance: 1);
+            chunks.Request(Node(1), distance: 2);
+            Eventually.Until(() => surface.Started == 2, "two Surface Chunks hold both threads");
+            meshes.RequestLadder([new SeedRecipe(Seed.From(1))], priority: 1, out _); // the Ground band, ahead of the three below
+            chunks.Request(Node(2), distance: 3);
+            chunks.Request(Node(3), distance: 4);
+            chunks.Request(Node(4), distance: 5);
+            Assert.Equal(4, pool.Stats.Queued);
+
+            // Node 0 ends while node 1 still holds the other thread; the Recipe then holds the freed one at its gate.
+            surface.Own.Set();
+            Eventually.Until(() => generator.Started == 1 || surface.Started == 3, "the freed thread starts the next request");
+            Assert.Equal((1, 2), (generator.Started, surface.Started));
+        }
+        finally
+        {
+            surface.Own.Set();
+            surface.Gate.Set();
+            generator.Gate.Set();
+        }
+
+        Eventually.Until(
+            () =>
+            {
+                generation.Integrate();
+                Drain(chunks, sink);
+                return generator.Integrated == 1 && sink.Nodes.Count == 5;
+            },
+            "the Recipe and every Surface Chunk finish");
+    }
+
     [Fact]
     public void Cancel_QueuedBuildingOrBuilt_NeverIntegratesAndGivesTheBufferBack()
     {
@@ -226,6 +273,11 @@ public sealed class SurfaceChunkSchedulerTests
 
         public ManualResetEventSlim Gate { get; } = new();
 
+        // A Node whose build waits at Own instead of Gate, so a test can let it end alone.
+        public NodeId? OwnGate { get; init; }
+
+        public ManualResetEventSlim Own { get; } = new();
+
         public int Started => Volatile.Read(ref _started);
 
         public int Finished => Volatile.Read(ref _finished);
@@ -239,7 +291,7 @@ public sealed class SurfaceChunkSchedulerTests
         public void Build(NodeId node, SurfaceChunk chunk)
         {
             Interlocked.Increment(ref _started);
-            Gate.Wait();
+            (node == OwnGate ? Own : Gate).Wait();
             if (node == Throws)
             {
                 Interlocked.Increment(ref _failed);
