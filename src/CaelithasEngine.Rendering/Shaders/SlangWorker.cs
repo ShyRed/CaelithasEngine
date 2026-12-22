@@ -34,6 +34,9 @@ internal sealed unsafe class SlangWorker : IDisposable
     // SLANG_FP_DENORM_MODE_PRESERVE in slang.h's SlangFpDenormalMode (ANY = 0, PRESERVE = 1, FTZ = 2).
     private const int PreserveDenormals = 1;
 
+    private static readonly Lock BindLock = new();
+    private static bool s_bound;
+
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private IGlobalSession? _global;
 
@@ -43,6 +46,7 @@ internal sealed unsafe class SlangWorker : IDisposable
     {
         if (_global is null)
         {
+            BindLibrary();
             _global = Slang.CreateGlobalSession(Constants.ApiVersion);
             StartedSlang = true;
         }
@@ -188,6 +192,22 @@ internal sealed unsafe class SlangWorker : IDisposable
 
         Slang.Release(_global);
         _global = null;
+    }
+
+    // The process's first call into Slang's library, on one thread while the other workers wait. NativeAOT binds a library
+    // on its first call, and when threads race there, each loser frees the handle it got (InteropHelpers.FixupModuleCell).
+    // BRUTAL's resolver hands every thread one shared handle, so a loser unloaded Slang under the winner: no later call
+    // found its entry point, or the process crashed inside it (#317). A bound library is never freed.
+    private static void BindLibrary()
+    {
+        lock (BindLock)
+        {
+            if (!s_bound)
+            {
+                _ = Slang.PInvoke.spGetBuildTagString();
+                s_bound = true;
+            }
+        }
     }
 
     private static ISession CreateSession(IGlobalSession global, ShaderRequest request, nint fileSystem)
