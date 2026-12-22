@@ -23,7 +23,7 @@ Status: built (N6b; cards N6c-2) · How the renderer grows grass blades, flower 
 | Past the heads | Blades take the kind's colour by the drift's cover from above (`750 × flowers × π × 15 mm²`), from 0.85 of the heads' far distance; the Ground Cover map carries it too | Coverage is conserved: the drift's colour does not fade with the heads (the maintainer: heads to 40 m, then drift colour) |
 | Card pass | The blade pass writes only a kept card's seed; `grassCards` places, lights and blows the kept cards in whole waves | A card is kept in few threads of a wave, which waited on its work: 0.4 to 0.65 ms at the Meadow, back to +0.02 ms (N6c-2's prototype) |
 | Head atlas | `FlowerHeadGenerator` composes each kind's petals from `LeafGenerator` into a 4 × 4 atlas of 128 px cells at runtime (the Cook runs no Generators), ranked behind the tree meshes; under 4 px, or before it is made, a flat disc or ellipse | A cut-out at a few pixels erodes and bleeds in its mips; a flat card reads the same there |
-| Draws | Four counted indirect draws in two calls (near and far blades; heads on stems within 10 m, and quads: heads past it and fallen leaves), clamped to their lists' capacities by a one-thread fix-up, with an overflow flag in `DrawCounts`. One pipeline layout for all: the material table at set 0, the receivers at 1, the Hi-Z pyramid at 2 | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2); the cards sample the bindless material table |
+| Draws | Four counted indirect draws in two calls (near and far blades; heads on stems within 10 m, and quads: heads past it and fallen leaves), clamped to their lists' capacities (`GrassLists`) by a one-thread fix-up, with an overflow flag in `DrawCounts`. One pipeline layout for all: the material table at set 0, the receivers at 1, the Hi-Z pyramid at 2 | Instanced beat vertex pulling by about 0.55 ms (N6b, batch 2); the cards sample the bindless material table |
 | Shadow casting | None: blades only receive | #247 stays open: no headroom in the walk |
 | Bending under contacts | `grassInteraction` returns no bend until N6d fills it | N6d's hook |
 
@@ -33,7 +33,18 @@ High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades
 
 ## Memory
 
-Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled. Per View and frame slot: 208,000 blades and 112,000 cards (48,000 heads on stems within 10 m, 64,000 quads: the heads past it and the fallen leaves) of 48 bytes (15.4 MB) and 131,072 work items.
+Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled.
+
+Per View, one set of lists for both frame slots (#286): the near and far blades, the heads on stems within 10 m, the quads (the heads past it and the fallen leaves), 48 bytes each, and the tile pass's work items, 16 bytes. Only the counts, the settings and the node table are per slot; a barrier at the first View's tile pass orders a Frame's writes after the last Frame's reads on the one queue. `GrassLists` sizes them by the Quality: High's as N6c-2 sized them, every other Quality's scaled by how many blades, visits and cards its distances stand to High's. Before, every Quality took High's lists per slot, about 35 MB a View.
+
+| Quality | Near | Far | Stemmed | Quads | Items | Per View |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | 24,000 | 36,000 | 15,000 | 8,000 | 30,720 | 4.5 MB |
+| Medium | 46,000 | 113,000 | 37,000 | 35,000 | 87,040 | 12.5 MB |
+| High | 48,000 | 160,000 | 48,000 | 64,000 | 131,072 | 17.5 MB |
+| Ultra | 108,000 | 583,000 | 119,000 | 258,000 | 367,616 | 57.2 MB |
+
+Ultra's far blades stand at three times High's (`Rho0 × Full × Knee`) and its heads to 50 m, so its lists are larger than the 35 MB a View that every Quality used to take.
 
 ## Readiness
 

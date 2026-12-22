@@ -119,7 +119,9 @@ public sealed class GrassLayer
 // The grass blades (engine/shaders/grass.slang): each placed Node's Grass Field and ground in a buffer of its own, sent
 // through the Staging Ring; per View and Frame, the tile pass, the blade pass, the card pass and the four counted
 // indirect draws, into the pre-pass and the shading after the foliage. Each Node is an empty Instance Group, so its
-// transform from each View and the last Frame's come from the Views pass's GroupView tables. Owned by the main thread.
+// transform from each View and the last Frame's come from the Views pass's GroupView tables. The blade and work-item
+// lists, sized by the Quality (GrassLists), are one set for both frame slots; the counts, settings and node table are
+// per slot. Owned by the main thread.
 internal sealed unsafe class GrassDraw : IDisposable
 {
     // One request per Shading Preset, by its Index, as TerrainDraw's.
@@ -136,17 +138,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     // about 33 Nodes; a Node past them is refused (GrassLayer.Place) and the forest is not Settled.
     public const int Slots = 40;
 
-    public const int NearCapacity = 48_000;
-    public const int FarCapacity = 160_000;
-    public const int ItemCapacity = 1 << 17;
-
-    // Cards per View, after the blades' lists (CardDistances): flower heads on their stems to grass.slang's StemFar
-    // (10 m), then quads alone, the heads past it to 40 m on High and the fallen leaves to 20 m.
-    public const int StemmedCapacity = 48_000;
-    public const int QuadCapacity = 64_000;
-
-    // Each View's run of blade records: the near list, the far list, then the stemmed heads and the quad cards.
-    private const int BladesPerView = NearCapacity + FarCapacity + StemmedCapacity + QuadCapacity;
+    // Each View's run of blade records (GrassLists, by the Quality): the near list, the far list, then the cards, the
+    // flower heads on their stems to grass.slang's StemFar (10 m), then quads alone, the heads past it and the fallen
+    // leaves.
 
     // The atlas row grass.slang reads as none.
     private const uint AtlasNone = uint.MaxValue;
@@ -159,7 +153,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private const int GroundSamples = SurfaceChunk.Samples * SurfaceChunk.Samples;
     private const int GroundBytes = GroundSamples * 16;
     private const int SliceBytes = FieldBytes + GroundBytes;
-    private const int BladeBytes = 48;
+    private const int BladeBytes = GrassLists.BladeBytes;
     private const int CountWords = 32;
     private const int TilesPerNode = SurfaceChunk.Quads * SurfaceChunk.Quads;
     private const VkShaderStageFlags DrawStages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
@@ -196,6 +190,11 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly List<Slice> _drawn = [];
     private readonly List<GrassLayer> _layers = [];
     private readonly Frame[] _frames = new Frame[Swapchain.FramesInFlight];
+    private SharedLists _lists;
+    private readonly List<(long Frame, SharedLists Lists)> _retired = [];
+    private long _barrierFrame = -1;
+    private GrassLists _wanted = GrassLists.High;
+    private (BladeDistances, CardDistances) _wantedFor = (BladeDistances.Of(ScatterQuality.High), CardDistances.Of(ScatterQuality.High));
     private NodeRecord[] _nodeRecords = new NodeRecord[Slots];
     private int _nodeCount;
     private long _frame;
@@ -523,14 +522,52 @@ internal sealed unsafe class GrassDraw : IDisposable
         _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
     }
 
+    // The lists for this Frame's Quality, every View's on the GPU (GrassLists.Bytes for each), shared by both slots.
+    public GrassLists Lists => _lists.Sizes;
+
+    public long ListBytes => _lists.Views * _lists.Sizes.Bytes;
+
     // In the Views pass before any View records: buffers for every View in this slot, grown only here, never while
-    // the Frame's commands may already name the old ones. The slot's last Frame has finished, so they are free.
+    // the Frame's commands may already name the old ones. The slot's last Frame has finished, so its own are free; the
+    // shared lists, which the other slot's Frame may still read, are retired and freed once no Frame can.
     public void BeginViews(int slot, int views)
     {
+        views = Math.Max(views, 1);
+        for (var i = _retired.Count - 1; i >= 0; i--)
+        {
+            if (_frame - _retired[i].Frame > Swapchain.FramesInFlight)
+            {
+                DestroyLists(_retired[i].Lists);
+                _retired.RemoveAt(i);
+            }
+        }
+
+        if ((Distances, Cards) != _wantedFor)
+        {
+            _wantedFor = (Distances, Cards);
+            _wanted = GrassLists.Of(Distances, Cards);
+        }
+
+        if (_lists.Views < views || _lists.Sizes != _wanted)
+        {
+            if (_lists.Views > 0)
+            {
+                _retired.Add((_frame, _lists));
+            }
+
+            _lists = new SharedLists
+            {
+                Views = Math.Max(views, _lists.Views),
+                Sizes = _wanted,
+                Items = CreateBuffer((long)Math.Max(views, _lists.Views) * _wanted.Items * GrassLists.ItemBytes, host: false, default),
+                Blades = CreateBuffer((long)Math.Max(views, _lists.Views) * _wanted.Blades * BladeBytes, host: false, default),
+            };
+        }
+
         var frame = _frames[slot];
         if (frame.Views < views || frame.Nodes.Handle.IsNull())
         {
-            Grow(slot, Math.Max(views, 1));
+            Grow(slot, views);
         }
     }
 
@@ -542,6 +579,16 @@ internal sealed unsafe class GrassDraw : IDisposable
         var frame = PrepareFrame(slot, view, inputs);
         var push = PushFor(frame, view, inputs);
         ref var table = ref _device.PInvoke;
+        if (_barrierFrame != _frame)
+        {
+            // The lists are both slots': the last Frame's passes and draws, earlier on the queue, read and wrote them.
+            _barrierFrame = _frame;
+            GpuArena.Barrier(
+                _device, commands, VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.VertexShaderBit | VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.CopyBit,
+                VkAccessFlags2.ShaderStorageWriteBit, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+        }
+
+        _frames[slot].Sizes = _lists.Sizes;
         table.vkCmdFillBuffer.Invoke(commands, frame.Counts.Handle, (Brutal.ByteSize64)(ulong)(view * CountWords * sizeof(uint)), (Brutal.ByteSize64)(ulong)(CountWords * sizeof(uint)), 0);
         GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         var sets = stackalloc VkDescriptorSet[3];
@@ -564,7 +611,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _draws);
         table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cards);
-        table.vkCmdDispatch.Invoke(commands, (StemmedCapacity + QuadCapacity + 63) / 64, 1, 1);
+        table.vkCmdDispatch.Invoke(commands, (_lists.Sizes.Stemmed + _lists.Sizes.Quads + 63) / 64, 1, 1);
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.DrawIndirectBit | VkPipelineStageFlags2.VertexShaderBit,
@@ -614,11 +661,12 @@ internal sealed unsafe class GrassDraw : IDisposable
 
         GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(frame.Readback.Memory, default, (Brutal.ByteSize)(nuint)frame.Readback.Bytes), "vmaInvalidateAllocation");
         var counts = (uint*)frame.Readback.Mapped;
-        Near = (int)Math.Min(counts[1], NearCapacity);
-        Far = (int)Math.Min(counts[2], FarCapacity);
+        var sizes = frame.Sizes;
+        Near = (int)Math.Min(counts[1], (uint)sizes.Near);
+        Far = (int)Math.Min(counts[2], (uint)sizes.Far);
         Overflowed = counts[3] != 0;
-        StemmedCards = (int)Math.Min(counts[18], StemmedCapacity);
-        QuadCards = (int)Math.Min(counts[24], QuadCapacity);
+        StemmedCards = (int)Math.Min(counts[18], (uint)sizes.Stemmed);
+        QuadCards = (int)Math.Min(counts[24], (uint)sizes.Quads);
         if (Probing && !frame.Probe.Handle.IsNull())
         {
             ReadProbe(frame, counts);
@@ -635,12 +683,12 @@ internal sealed unsafe class GrassDraw : IDisposable
     {
         GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(frame.Probe.Memory, default, (Brutal.ByteSize)(nuint)frame.Probe.Bytes), "vmaInvalidateAllocation");
         Probe.Clear();
-        var near = Math.Min(counts[1], NearCapacity);
-        var far = Math.Min(counts[2], FarCapacity);
+        var near = Math.Min(counts[1], (uint)frame.Sizes.Near);
+        var far = Math.Min(counts[2], (uint)frame.Sizes.Far);
         var records = (byte*)frame.Probe.Mapped;
         for (var i = 0; i < near + far; i++)
         {
-            var index = i < near ? i : NearCapacity + (i - near);
+            var index = i < near ? i : frame.Sizes.Near + (i - near);
             var record = (float*)(records + ((long)index * BladeBytes));
             var row = (int)(((uint*)record)[3] & 0xFFFF);
             if (row < _probeNodes.Count)
@@ -681,9 +729,11 @@ internal sealed unsafe class GrassDraw : IDisposable
     private void CopyProbe(VkCommandBuffer commands, int slot)
     {
         ref var frame = ref _frames[slot];
-        if (frame.Probe.Handle.IsNull())
+        var bytes = (long)(frame.Sizes.Near + frame.Sizes.Far) * BladeBytes;
+        if (frame.Probe.Bytes < bytes)
         {
-            frame.Probe = CreateBuffer((long)(NearCapacity + FarCapacity) * BladeBytes, host: true, default, random: true);
+            DestroyBuffer(frame.Probe);
+            frame.Probe = CreateBuffer(bytes, host: true, default, random: true);
         }
 
         // The node table's order this Frame, which the blades' rows name.
@@ -693,8 +743,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             _probeNodes.Add(slice.Node);
         }
 
-        var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)((long)(NearCapacity + FarCapacity) * BladeBytes) };
-        _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, frame.Blades.Handle, frame.Probe.Handle, 1, &region);
+        var region = new VkBufferCopy { Size = (Brutal.ByteSize64)(ulong)bytes };
+        _device.PInvoke.vkCmdCopyBuffer.Invoke(commands, _lists.Blades.Handle, frame.Probe.Handle, 1, &region);
     }
 
     public void UseSamples(VkPipelineCache cache, VkSampleCountFlags samples)
@@ -753,27 +803,32 @@ internal sealed unsafe class GrassDraw : IDisposable
         return w < 0 ? w + GrassWind.Period : w;
     }
 
-    private Push PushFor(Frame frame, int view, in GrassInputs inputs) => new()
+    // The shared lists for this Frame's Quality, the slot's counts, settings and node table.
+    private Push PushFor(Frame frame, int view, in GrassInputs inputs)
     {
-        View = inputs.View,
-        Groups = inputs.Groups,
-        Nodes = frame.Nodes.Address,
-        Items = frame.Items.Address + (ulong)((long)view * ItemCapacity * 16),
-        Blades = frame.Blades.Address + (ulong)((long)view * BladesPerView * BladeBytes),
-        Counts = frame.Counts.Address + (ulong)(view * CountWords * sizeof(uint)),
-        Settings = frame.Settings.Address + (ulong)(view * sizeof(ViewRecord)),
-        NodeCount = (uint)Math.Min(_nodeCount, Slots),
-        NearCapacity = NearCapacity,
-        FarCapacity = FarCapacity,
-        FarFirst = NearCapacity,
-        Area = inputs.Area,
-        Levels = inputs.Levels,
-        ItemCapacity = ItemCapacity,
-        StemmedCapacity = StemmedCapacity,
-        StemmedFirst = NearCapacity + FarCapacity,
-        QuadCapacity = QuadCapacity,
-        QuadFirst = NearCapacity + FarCapacity + StemmedCapacity,
-    };
+        var sizes = _lists.Sizes;
+        return new Push
+        {
+            View = inputs.View,
+            Groups = inputs.Groups,
+            Nodes = frame.Nodes.Address,
+            Items = _lists.Items.Address + (ulong)((long)view * sizes.Items * GrassLists.ItemBytes),
+            Blades = _lists.Blades.Address + (ulong)((long)view * sizes.Blades * BladeBytes),
+            Counts = frame.Counts.Address + (ulong)(view * CountWords * sizeof(uint)),
+            Settings = frame.Settings.Address + (ulong)(view * sizeof(ViewRecord)),
+            NodeCount = (uint)Math.Min(_nodeCount, Slots),
+            NearCapacity = (uint)sizes.Near,
+            FarCapacity = (uint)sizes.Far,
+            FarFirst = (uint)sizes.Near,
+            Area = inputs.Area,
+            Levels = inputs.Levels,
+            ItemCapacity = (uint)sizes.Items,
+            StemmedCapacity = (uint)sizes.Stemmed,
+            StemmedFirst = (uint)(sizes.Near + sizes.Far),
+            QuadCapacity = (uint)sizes.Quads,
+            QuadFirst = (uint)(sizes.Near + sizes.Far + sizes.Stemmed),
+        };
+    }
 
     private Frame Grow(int slot, int views)
     {
@@ -784,8 +839,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             Views = views,
             Nodes = CreateBuffer(Slots * sizeof(NodeRecord), host: true, default),
             Settings = CreateBuffer(views * sizeof(ViewRecord), host: true, default),
-            Items = CreateBuffer((long)views * ItemCapacity * 16, host: false, default),
-            Blades = CreateBuffer((long)views * BladesPerView * BladeBytes, host: false, default),
             Counts = CreateBuffer(views * CountWords * sizeof(uint), host: false, VkBufferUsageFlags.IndirectBufferBit),
             Readback = CreateBuffer(CountWords * sizeof(uint), host: true, default, random: true),
         };
@@ -945,12 +998,16 @@ internal sealed unsafe class GrassDraw : IDisposable
         }
     }
 
+    private void DestroyLists(in SharedLists lists)
+    {
+        DestroyBuffer(lists.Items);
+        DestroyBuffer(lists.Blades);
+    }
+
     private void DestroyFrame(in Frame frame)
     {
         DestroyBuffer(frame.Nodes);
         DestroyBuffer(frame.Settings);
-        DestroyBuffer(frame.Items);
-        DestroyBuffer(frame.Blades);
         DestroyBuffer(frame.Counts);
         DestroyBuffer(frame.Readback);
         DestroyBuffer(frame.Probe);
@@ -969,6 +1026,12 @@ internal sealed unsafe class GrassDraw : IDisposable
         foreach (var frame in _frames)
         {
             DestroyFrame(frame);
+        }
+
+        DestroyLists(_lists);
+        foreach (var (_, lists) in _retired)
+        {
+            DestroyLists(lists);
         }
 
         foreach (var slice in _slices)
@@ -1037,16 +1100,25 @@ internal sealed unsafe class GrassDraw : IDisposable
         public InstanceGroup? Group;
     }
 
+    // A frame slot's own buffers, and the list sizes its last Frame recorded with, which its counts are clamped to.
     private struct Frame
     {
         public int Views;
+        public GrassLists Sizes;
         public Buffer Nodes;
         public Buffer Settings;
-        public Buffer Items;
-        public Buffer Blades;
         public Buffer Counts;
         public Buffer Readback;
         public Buffer Probe;
+    }
+
+    // The blade and work-item lists, every View's, for both slots.
+    private struct SharedLists
+    {
+        public int Views;
+        public GrassLists Sizes;
+        public Buffer Items;
+        public Buffer Blades;
     }
 
     internal readonly struct Buffer(VkBuffer handle, VmaAllocation memory, byte* mapped, ulong address, long bytes)
