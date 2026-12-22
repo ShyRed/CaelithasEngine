@@ -301,15 +301,19 @@ public sealed class GpuScatterTests : IDisposable
 
     // The Ground Cover map against its CPU twin (GroundCover.Twin): each drawn texel the GPU resolved holds what the twin
     // resolves from the same fields, and a whole-texel move of the camera shifts the map by whole texels and changes no
-    // texel's ground, so the second drawing is the first moved. A walk past the anchor's reach draws the next anchor's
+    // texel's ground, so the second drawing is the first moved. A move redraws only the band that enters, and the map
+    // holds exactly what a whole redraw at that centre draws. A walk past the anchor's reach draws the next anchor's
     // plane into the other layer, which fades in from the last over GroundCover.FadeSeconds on the fake clock, and holds
-    // the twin's too. Float rounding may move a ground point across a texel's edge: a hundredth of the texels may differ.
+    // the twin's too. Float rounding may move a ground point across a texel's edge: a hundredth of the texels may differ
+    // from the twin's.
     private static void CompareCover(TestHost host, Renderer renderer, GroundCamera walker, List<CoverTwin> twins)
     {
         var cover = renderer.GroundCover!;
         cover.Probing = true;
-        (uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) Draw(double metres)
+        // A walk, then its drawing; one that passes no new anchor redraws only bands.
+        (uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) Draw(double metres, bool band = true)
         {
+            var wholes = cover.WholeRedraws;
             walker.Walk(metres, 0);
             for (var i = 0; i < Swapchain.FramesInFlight + 2; i++)
             {
@@ -318,17 +322,45 @@ public sealed class GpuScatterTests : IDisposable
 
             renderer.Gpu.Device.WaitIdle();
             var (sward, ground) = cover.ReadProbe();
+            if (band)
+            {
+                Assert.Equal(wholes, cover.WholeRedraws);
+            }
+
             return (sward, ground, cover.ProbedFrame);
         }
 
         // Each walk passes a step of the map's centre (GroundCover.CentreStep texels, 4 m), which redraws it: 6 m projects
         // to at least 4.2 m on its east or north axis, whatever the heading.
+        var splatted = cover.SplattedNodes;
         var first = Draw(6);
         var second = Draw(6);
+        Assert.True(cover.SplattedNodes - splatted < 2 * twins.Count, "The bands splatted every Node, though their footprints miss the band.");
+        AsWhole(second);
+
+        // A band enters at the map's edge, past these fields: 100 m away from them, then back, so the wide band that
+        // enters crosses them.
+        var away = Draw(-100);
+        AsWhole(away);
+        var back = Draw(100);
+        var (bandA, bandB, _) = GroundCover.BandsOf(back.Frame.Shift - away.Frame.Shift);
+        var fielded = 0;
+        for (var y = 0; y < GroundCover.Side; y++)
+        {
+            for (var x = 0; x < GroundCover.Side; x++)
+            {
+                var inBand = (x >= bandA.X && y >= bandA.Y && x < bandA.Z && y < bandA.W) || (x >= bandB.X && y >= bandB.Y && x < bandB.Z && y < bandB.W);
+                fielded += inBand && Unpack(back.Ground[(y * GroundCover.Side) + x]).Y > 0.5 ? 1 : 0;
+            }
+        }
+
+        Assert.True(fielded > 1_000, $"Only {fielded} texels of the band hold a field.");
+        AsWhole(back);
         cover.Probing = false;
         Assert.True(Unpack(first.Ground[(GroundCover.Side / 2 * GroundCover.Side) + (GroundCover.Side / 2)]).Y > 0.9, "The map has no field under the camera.");
 
         Twin(first);
+        Twin(second);
 
         // The second drawing is the first, moved by whole texels on the same plane.
         Assert.Equal(first.Frame.East, second.Frame.East);
@@ -361,16 +393,28 @@ public sealed class GpuScatterTests : IDisposable
         // A new anchor: the other layer, the last anchor's plane kept for the fade, which ends on the fake clock.
         cover.Probing = true;
         cover.AnchorReach = 1;
-        var third = Draw(1.7);
+        var third = Draw(1.7, band: false);
         cover.AnchorReach = GroundCover.DefaultAnchorReach;
         cover.Probing = false;
         Assert.NotEqual(second.Frame.Layer, third.Frame.Layer);
-        Assert.Equal(second.Frame.Centre, cover.Previous.Centre);
+        Assert.Equal(back.Frame.Centre, cover.Previous.Centre);
         Assert.True(cover.Fade < 1, $"The new anchor's map has faded in at once ({cover.Fade}).");
         host.Time.Advance(TimeSpan.FromSeconds(GroundCover.FadeSeconds + 0.1));
         host.Client.RunFrame();
         Assert.Equal(1f, cover.Fade);
         Twin(third);
+
+        // The last walks redrew only their bands; the map holds, bit for bit, what a whole redraw at that centre draws.
+        void AsWhole((uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) drawn)
+        {
+            var wholes = cover.WholeRedraws;
+            cover.RedrawWhole();
+            var whole = Draw(0, band: false);
+            Assert.Equal(drawn.Frame, whole.Frame);
+            Assert.Equal(wholes + 1, cover.WholeRedraws);
+            Assert.True(drawn.Sward.AsSpan().SequenceEqual(whole.Sward), "The scrolled sward map differs from a whole redraw.");
+            Assert.True(drawn.Ground.AsSpan().SequenceEqual(whole.Ground), "The scrolled ground map differs from a whole redraw.");
+        }
 
         // The twin, from a drawing's plane, against that drawing.
         void Twin((uint[] Sward, uint[] Ground, GroundCover.MapFrame Frame) drawing)
@@ -380,7 +424,7 @@ public sealed class GpuScatterTests : IDisposable
             var north = Narrow(drawing.Frame.North);
             foreach (var twin in twins)
             {
-                GroundCover.Twin(twin.Texels, twin.Points, Narrow(twin.Origin - drawing.Frame.Centre), east, north, 1, sums);
+                GroundCover.Twin(twin.Texels, twin.Points, Narrow(twin.Origin - drawing.Frame.Anchor), east, north, 1, sums, shift: drawing.Frame.Shift);
             }
 
             var compared = 0;
@@ -391,7 +435,7 @@ public sealed class GpuScatterTests : IDisposable
                 for (var x = 0; x < GroundCover.Side; x += 3)
                 {
                     var t = (y * GroundCover.Side) + x;
-                    var (sward, ground) = GroundCover.TwinResolve(sums, x, y);
+                    var (sward, ground) = GroundCover.TwinResolve(sums, x, y, drawing.Frame.Shift);
                     if (ground.Y < 0.5)
                     {
                         continue;
