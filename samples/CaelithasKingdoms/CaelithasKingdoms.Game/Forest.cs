@@ -22,11 +22,6 @@ internal sealed class Forest : IDisposable
     // Placed Nodes a Frame hands to the renderer at most, so a burst of them never stalls a Frame.
     private const int NodesPerFrame = 6;
 
-    // How deep shrubs and rocks sit below their ground points, in metres at scale 1. A shrub's base rests on one point,
-    // so on a slope its downhill side would float; rocks, centred on their point, bury a little more so a slab never
-    // rests on top of the ground. Trees need none: their Recipe sinks the trunk's foot and roots (RootDepth).
-    private const float ShrubSink = 0.1f, RockSink = 0.08f;
-
     private readonly Renderer _renderer;
     private readonly ISurface _ground;
     private readonly UniversePosition _centre;
@@ -70,8 +65,6 @@ internal sealed class Forest : IDisposable
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
         _nodeSlack = NodeSide(ground, _scatter) * 0.75;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
-        _layers.SetSink(ForestRecipe.ShrubLayer, ShrubSink);
-        _layers.SetSink(ForestRecipe.RockLayer, RockSink);
         _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time);
         _canopy = renderer.AddCanopy(centre, _assets.Canopy);
         _drop = Drop;

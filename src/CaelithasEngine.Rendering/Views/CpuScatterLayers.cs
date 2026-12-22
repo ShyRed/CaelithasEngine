@@ -56,7 +56,6 @@ public sealed class CpuScatterLayers
     private readonly int[] _species;
     private readonly int[] _layerOf;
     private readonly int[] _firstVariant;
-    private readonly float[] _sinks;
     private InstanceRecord[] _records = new InstanceRecord[1024];
 
     internal CpuScatterLayers(Renderer renderer, SurfaceScatter scatter, UniversePosition centre, Mesh[] slots, ReadOnlySpan<ScatterVariant> variants, int[] firstVariant)
@@ -66,7 +65,6 @@ public sealed class CpuScatterLayers
         Centre = centre;
         _slots = slots;
         _firstVariant = firstVariant;
-        _sinks = new float[scatter.CpuLayers];
         _species = new int[variants.Length];
         _layerOf = new int[variants.Length];
         for (var v = 0; v < variants.Length; v++)
@@ -196,7 +194,7 @@ public sealed class CpuScatterLayers
     public bool Draws(int layer)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(layer);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _sinks.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, Scatter.CpuLayers);
         var first = _firstVariant[layer];
         var end = layer + 1 < _firstVariant.Length ? _firstVariant[layer + 1] : _slots.Length;
         foreach (var node in _nodes.Values)
@@ -316,20 +314,6 @@ public sealed class CpuScatterLayers
     }
 
     /// <summary>
-    /// Sets how deep a layer's instances sit below their ground points, in metres at scale 1 along the Node's up axis,
-    /// so that a rock's underside stays buried where the ground slopes away from it. Nodes placed from now on use it.
-    /// </summary>
-    /// <param name="layer">The CPU layer, from 0 to <see cref="SurfaceScatter.CpuLayers"/> less one.</param>
-    /// <param name="metres">How deep; negative raises the instances.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="layer"/> is not a CPU layer.</exception>
-    public void SetSink(int layer, float metres)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(layer);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(layer, _sinks.Length);
-        _sinks[layer] = metres;
-    }
-
-    /// <summary>
     /// Draws <paramref name="placed"/>'s CPU layers on its Node, replacing any earlier placement there. A Node with no
     /// instances draws nothing.
     /// </summary>
@@ -369,12 +353,10 @@ public sealed class CpuScatterLayers
         // A turn about the mesh's up axis by the instance's turn, then the base from the mesh's axes (x east, y up,
         // z east × up) into the body's: the GPU Scatter's convention (scatter.slang), so a variant faces alike in both.
         var b = GpuScatter.BaseOf(placed.East, placed.Up);
-        var up = new float3((float)placed.Up.X, (float)placed.Up.Y, (float)placed.Up.Z);
         var count = 0;
         for (var layer = 0; layer < Scatter.CpuLayers; layer++)
         {
             var first = _firstVariant[layer];
-            var sink = _sinks[layer];
             foreach (ref readonly var instance in placed.Layer(layer))
             {
                 var variant = first + instance.Variant;
@@ -388,7 +370,7 @@ public sealed class CpuScatterLayers
                     (b.W * s) - (b.X * 0) + (b.Y * c) + (b.Z * 0),
                     (b.W * 0) + (b.X * s) - (b.Y * 0) + (b.Z * c),
                     (b.W * c) - (b.X * 0) - (b.Y * s) - (b.Z * 0));
-                _records[count++] = new InstanceRecord(instance.Position - (up * (sink * instance.Scale)), q, instance.Scale, slot.Row, new float3(1), foliage: slot.VertexKind == VertexKind.Foliage);
+                _records[count++] = new InstanceRecord(instance.Position, q, instance.Scale, slot.Row, new float3(1), foliage: slot.VertexKind == VertexKind.Foliage);
             }
         }
 

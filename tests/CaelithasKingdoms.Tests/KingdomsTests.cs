@@ -1,6 +1,7 @@
 using Arch.Core;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Trees;
@@ -246,6 +247,43 @@ public sealed class KingdomsTests
         Assert.Equal(10, edge.Count);
         Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge) >= 8, "The trees nearest the meadow are grown at an edge.");
         Assert.True(edge.Count(t => ForestRecipe.Sample.LightOf(t.Variant) == TreeLight.Edge && Dot(t.Facing, (startPoint - t.Point) / (startPoint - t.Point).Length()) > Math.Cos(Math.PI / 3)) >= 7, "Edge trees face the meadow.");
+    }
+
+    // On the steepest ground its layer allows, whichever way a rock is turned, its underside, the lowest 15% of its mesh,
+    // is in the ground (N8b). A vertex x metres downhill of the rock's point has ground x · tan below that point, so the worst
+    // turn puts its whole horizontal distance downhill. The sink, the base and the mesh scale alike, so scale 1 holds for
+    // all, and the bound is linear in the tangent, so level ground and the steepest hold for every slope between.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Every_rock_of_the_sample_keeps_its_underside_in_the_ground_on_the_steepest_slope_it_grows_on()
+    {
+        var recipe = ForestRecipe.Sample;
+        var layer = recipe.Scatter(6_371_000).Layers[ForestRecipe.RockLayer];
+        var steepest = Math.Tan(layer.MaxSlope * Math.PI / 180);
+        var context = new GenContext(new GenScratch(64 << 20));
+        for (var variant = 0; variant < recipe.Rocks.Length; variant++)
+        {
+            var vertices = new RockGenerator().Generate(recipe.Rocks[variant], context).Levels[0].Vertices;
+            float bottom = float.MaxValue, top = float.MinValue;
+            foreach (var vertex in vertices)
+            {
+                bottom = Math.Min(bottom, vertex.Position.Y);
+                top = Math.Max(top, vertex.Position.Y);
+            }
+
+            var clear = double.MinValue;
+            foreach (var vertex in vertices)
+            {
+                var p = vertex.Position;
+                if (p.Y <= bottom + (0.15f * (top - bottom)))
+                {
+                    var downhill = Math.Sqrt((p.X * p.X) + (p.Z * p.Z)) - layer.Footprints[variant];
+                    clear = Math.Max(clear, p.Y - layer.Sink + Math.Max(0, downhill * steepest));
+                }
+            }
+
+            Assert.True(clear <= 0, $"Rock {variant}'s underside stands {clear:0.000} m above a {layer.MaxSlope} degree slope at scale 1.");
+        }
     }
 
     // The forest's streaming (slice 23): Nodes still building without grass when the player walks up to them get their

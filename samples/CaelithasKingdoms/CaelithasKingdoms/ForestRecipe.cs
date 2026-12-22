@@ -195,14 +195,21 @@ public sealed record ForestRecipe
                 Weights = [.. Enumerable.Repeat(1, Individuals)],
                 MinScale = 0.7f,
                 MaxScale = 1.4f,
+                Sink = 0.1,
+                Footprints = [.. Enumerable.Repeat(0.15, Individuals)],
             },
             new ScatterLayer("rocks", 4.0)
             {
                 Density = 0.02 * density,
                 Clearance = 1.5,
+                MaxSlope = 35,
                 Weights = [.. Enumerable.Repeat(2, Individuals), .. Enumerable.Repeat(1, Individuals)],
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
+                // The radius a rock stands on: a boulder's flanks curve clear of the ground, a slab's base is nearly as
+                // wide as the slab. A test holds both against the meshes.
+                Sink = 0.08,
+                Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.52, Individuals)],
             },
         ]);
     }
