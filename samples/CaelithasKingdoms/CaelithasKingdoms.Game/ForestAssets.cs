@@ -49,7 +49,7 @@ internal sealed class ForestAssets : IDisposable
 
     // Coarse rungs asked for at once at most: a tree's bark and leaves rungs take 0.1 to 1 s of a thread warm and up to
     // 4 s cold (#293), and on one scale with the terrain they rank ahead of most of it, so more of them at once delay the
-    // terrain's completion, which the near trees stand on (_coarseRuns).
+    // terrain's completion, which the near trees stand on (AskCoarse).
     private const int CoarseRuns = 2;
 
     // Fine maps running at once at most: about 2 s each and never preempted, so the Node builds keep a thread even on a
@@ -76,7 +76,6 @@ internal sealed class ForestAssets : IDisposable
     private readonly GeneratorRequests<BushRecipe, TreeBundle> _shrubRequests;
     private readonly GeneratorRequests<RockRecipe, MeshBundle> _rockRequests;
     private readonly List<Maps> _maps = [];
-    private readonly Dictionary<UInt128, (Maps Maps, bool Fine)> _mapKeys = [];
     private readonly Dictionary<(UInt128 Key, Role Role), Slot> _materials = [];
     private readonly List<Slot> _slots = [];
     private readonly Variant[] _variants;
@@ -348,9 +347,10 @@ internal sealed class ForestAssets : IDisposable
         var running = 0;
         foreach (var maps in _maps)
         {
-            // A rung whose Generator failed is given up, so it never holds a place: its meshes never draw, as the
-            // Recipe is broken.
-            if (maps.CoarseAsked && !maps.CoarseLanded && _materialRequests.HasFailed(maps.CoarseKey))
+            // A rung whose Generator failed is given up, so it never holds a place: its meshes wait for its fine maps, and
+            // draw nothing if those fail too, as the Recipe is broken.
+            // So is one whose fine maps arrived first: they swap in as soon as their tails are resident.
+            if (maps.CoarseAsked && !maps.CoarseLanded && (maps.FineArrived || _materialRequests.HasFailed(maps.CoarseKey)))
             {
                 maps.CoarseLanded = true;
                 _materialRequests.Withdraw(maps.Request);
@@ -364,7 +364,7 @@ internal sealed class ForestAssets : IDisposable
             Maps? next = null;
             foreach (var maps in _maps)
             {
-                if (!maps.CoarseAsked && (next is null || maps.CoarsePriority > next.CoarsePriority))
+                if (!maps.CoarseAsked && !maps.FineArrived && (next is null || maps.CoarsePriority > next.CoarsePriority))
                 {
                     next = maps;
                 }
@@ -491,23 +491,34 @@ internal sealed class ForestAssets : IDisposable
     // material that waits until its textures' tails are resident. Each makes only the textures its roles sample.
     private void TakeMaps(UInt128 key, MaterialTextures maps)
     {
-        var (entry, fine) = _mapKeys[key];
-        entry.FineLanded |= fine;
-        entry.CoarseLanded |= key == entry.CoarseKey;
-        foreach (var slot in _slots)
+        // Every material whose fine or coarse Recipe this is: two may share a coarse rung, as Recipes that differ only in
+        // size do, and a Recipe of 64² or less is its own coarse rung, which counts as fine.
+        foreach (var entry in _maps)
         {
-            if (slot.Maps != entry)
+            var fine = key == entry.Key;
+            if (!fine && key != entry.CoarseKey)
             {
                 continue;
             }
 
-            if (fine)
+            entry.FineLanded |= fine;
+            entry.FineArrived |= fine;
+            entry.CoarseLanded |= key == entry.CoarseKey;
+            foreach (var slot in _slots)
             {
-                slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
-            }
-            else if (slot.Current is null)
-            {
-                slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+                if (slot.Maps != entry)
+                {
+                    continue;
+                }
+
+                if (fine)
+                {
+                    slot.Pending = slot.Make(_renderer, maps, coarse: false, slot.PendingTextures);
+                }
+                else if (slot.Current is null)
+                {
+                    slot.Current = slot.Make(_renderer, maps, coarse: true, slot.Textures);
+                }
             }
         }
     }
@@ -557,13 +568,7 @@ internal sealed class ForestAssets : IDisposable
             maps = new Maps(key, fine is null ? recipe : recipe with { Size = CoarseSize }, fine) { Cards = role == Role.Blade };
             maps.Priority = maps.CoarsePriority = maps.Cards ? CardPriority : NearPriority;
             _maps.Add(maps);
-            _mapKeys[key] = (maps, true);
-            maps.CoarseKey = key;
-            if (fine is not null)
-            {
-                maps.CoarseKey = _materialRequests.Generator.Key(maps.Coarse);
-                _mapKeys[maps.CoarseKey] = (maps, false);
-            }
+            maps.CoarseKey = fine is null ? key : _materialRequests.Generator.Key(maps.Coarse);
         }
 
         slot = new Slot(maps, role);
@@ -645,6 +650,9 @@ internal sealed class ForestAssets : IDisposable
 
         // The fine maps arrived, or their Generator failed and they were given up.
         public bool FineLanded;
+
+        // The fine maps arrived.
+        public bool FineArrived;
     }
 
     // One material in one role: the coarse rung's until the fine maps swap in.
