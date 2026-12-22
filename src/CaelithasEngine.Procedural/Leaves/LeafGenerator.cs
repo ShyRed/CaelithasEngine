@@ -16,8 +16,8 @@ namespace CaelithasEngine.Procedural.Leaves;
 /// </para>
 /// <para>
 /// All of it is Visual Output (ADR 0029): nothing in the simulation reads a leaf. It still uses only exact arithmetic,
-/// so Preview's checked-in previews match on every OS. Cost grows with <c>size²</c>: a 2 × 2 atlas at 1024² takes 0.6 to
-/// 0.7 s on one core, an eighth to a sixth of it growing the veins (<c>Leaf.*</c> in the Bench).
+/// so Preview's checked-in previews match on every OS. The texels' cost grows with <c>size²</c>, the outlines' and veins'
+/// with the leaves alone: a 2 × 2 atlas at 1024² takes about 0.47 s on one laptop core (<c>Leaf.*</c> in the Bench).
 /// </para>
 /// </remarks>
 /// <example>

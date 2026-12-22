@@ -99,6 +99,7 @@ Every design doc, by area. Status lines at the top of each doc say what is desig
 - [plans/nature-results-baseline.md](plans/nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
 - [plans/nature-results-content.md](plans/nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
 - [plans/nature-results-progressive.md](plans/nature-results-progressive.md): what the nature foundation's progressive-content sessions (PC1, PC2) built and measured.
+- [plans/nature-results-startup.md](plans/nature-results-startup.md): what the slices after PC2 built and measured to draw the first trees sooner after Play.
 - [plans/nature-results-grass.md](plans/nature-results-grass.md): what the nature foundation's grass sessions (N6) built and measured.
 - [plans/nature-results-trees.md](plans/nature-results-trees.md): what the nature foundation's tree sessions (N7) built and measured.
 - [plans/nature-results-shadows.md](plans/nature-results-shadows.md): what the nature foundation's shadow and light sessions (N9) built and measured.

@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.Intrinsics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
@@ -13,7 +15,9 @@ namespace CaelithasEngine.Procedural.Leaves;
 /// The smooth half-width is a superellipse from the base to the widest point and a tapered superellipse from there to
 /// the tip, tabulated at <see cref="Samples"/> + 1 points. The margin then moves in from it, on each side, by rounded
 /// lobes and forward-pointing serrate teeth whose tips sit at the secondaries' ends, as in Bilsborough et al. 2011's
-/// model, where a tooth forms where a vein meets the margin (docs/research/nature-leaf-generator.md).
+/// model, where a tooth forms where a vein meets the margin (docs/research/nature-leaf-generator.md). Until
+/// <see cref="Margin"/> has run, only the smooth outline can be read: <see cref="LeafVenation"/> calls it once, as the
+/// secondaries place the teeth.
 /// </remarks>
 [VisualOutput]
 internal sealed class LeafOutline
@@ -66,8 +70,6 @@ internal sealed class LeafOutline
 
             _smooth[k] = h;
         }
-
-        Margin([], [], (0, 0), 0, 0, 0, 0, seed);
     }
 
     /// <summary>The blade's length over its widest width before the margin moves in.</summary>
@@ -94,7 +96,7 @@ internal sealed class LeafOutline
 
     /// <summary>
     /// The outline as a polygon in the leaf's frame, petiole included, from the petiole's base up the right side, over
-    /// the tip and down the left; the last point joins the first.
+    /// the tip and down the left; the last point joins the first. Empty until <see cref="Margin"/> has run.
     /// </summary>
     public double2[] Contour { get; private set; } = [];
 
@@ -123,20 +125,23 @@ internal sealed class LeafOutline
             _left[k] = Math.Max(left - _offsetLeft[k], 0.15 * left);
         }
 
-        var points = new List<double2> { new(StalkRadius, -Petiole), new(StalkRadius, 0) };
-        Side(points, true);
-        points.Add(new double2(0, 1));
-        Side(points, false);
-        points.Add(new double2(-StalkRadius, 0));
-        points.Add(new double2(-StalkRadius, -Petiole));
-        Contour = [.. points];
+        var line = new Polyline((2 * Samples) + 8);
+        line.Add(new double2(StalkRadius, -Petiole));
+        line.Add(new double2(StalkRadius, 0));
+        Side(line, true);
+        line.Add(new double2(0, 1));
+        Side(line, false);
+        line.Add(new double2(-StalkRadius, 0));
+        line.Add(new double2(-StalkRadius, -Petiole));
+        var points = line.ToArray();
+        Contour = points;
 
         // The edge tables follow the outline: at each sample, the innermost crossing on that side; where none is
         // found, the offset straight across.
         var (right0, left0) = ((double[])_right.Clone(), (double[])_left.Clone());
         Array.Fill(_right, double.MaxValue);
         Array.Fill(_left, double.MaxValue);
-        for (var i = 0; i + 1 < points.Count; i++)
+        for (var i = 0; i + 1 < points.Length; i++)
         {
             var (a, b) = (points[i], points[i + 1]);
             if (a.X * b.X <= 0 || Math.Max(a.Y, b.Y) < 0)
@@ -234,7 +239,7 @@ internal sealed class LeafOutline
     // One side's margin, base to tip on the right and tip to base on the left: the smooth outline moved in along its
     // normal by the offset and along itself by the shift, so teeth keep their shape where the margin runs at a slant
     // and lean towards the tip. Below the blade's width the petiole's edge runs up into it.
-    private void Side(List<double2> points, bool right)
+    private void Side(Polyline points, bool right)
     {
         var scale = right ? RightScale : LeftScale;
         var (offset, shift, arc) = right ? (_offsetRight, _shiftRight, _arcRight) : (_offsetLeft, _shiftLeft, _arcLeft);
@@ -261,7 +266,7 @@ internal sealed class LeafOutline
             var bend = Math.Abs(_smooth[n + 1] - (2 * _smooth[n]) + _smooth[n - 1]) * scale * Samples * Samples;
             var radius = bend > 0 ? norm * norm * norm / bend : double.MaxValue;
             var o = Math.Min(Math.Min(offset[k], 0.85 * h), 0.8 * radius);
-            AddUnlooped(points, new double2(sign * Math.Max(h - (o / norm), at < 0.2 ? StalkRadius : 0), at + (o * slope / norm)), first);
+            points.AddUnlooped(new double2(sign * Math.Max(h - (o / norm), at < 0.2 ? StalkRadius : 0), at + (o * slope / norm)), first);
         }
     }
 
@@ -286,24 +291,6 @@ internal sealed class LeafOutline
         }
 
         return (low + ((s - arc[low]) / (arc[high] - arc[low]))) / Samples;
-    }
-
-    // Adds a margin point; where its segment crosses one of the side's recent segments, the loop between them is cut
-    // out at the crossing, so a tooth's undercut never folds the outline over itself.
-    private static void AddUnlooped(List<double2> points, double2 p, int first)
-    {
-        var last = points[^1];
-        for (var j = points.Count - 3; j >= Math.Max(first, points.Count - 400); j--)
-        {
-            if (Cross(points[j], points[j + 1], last, p, out var at))
-            {
-                points.RemoveRange(j + 1, points.Count - (j + 1));
-                points.Add(at);
-                break;
-            }
-        }
-
-        points.Add(p);
     }
 
     // Whether segments ab and cd cross, and where.
@@ -428,6 +415,85 @@ internal sealed class LeafOutline
 
         var r = (w - sinus) / (1 - sinus);
         return (lean + ((1 - lean) * r), (1 - r) * (1 - (0.45 * r)));
+    }
+
+    // The outline as it is drawn, its coordinates in arrays of their own so the loop check reads four segments at once.
+    private sealed class Polyline(int capacity)
+    {
+        private readonly double[] _x = new double[capacity];
+        private readonly double[] _y = new double[capacity];
+
+        public int Count { get; private set; }
+
+        public void Add(double2 p)
+        {
+            (_x[Count], _y[Count]) = (p.X, p.Y);
+            Count++;
+        }
+
+        // Adds a margin point; where its segment crosses one of the side's recent segments, the loop between them is cut
+        // out at the crossing, so a tooth's undercut never folds the outline over itself.
+        public void AddUnlooped(double2 p, int first)
+        {
+            var last = At(Count - 1);
+            for (var j = LastCandidate(last, p, Count - 3, Math.Max(first, Count - 400)); j >= 0; j = LastCandidate(last, p, j - 1, Math.Max(first, Count - 400)))
+            {
+                if (Cross(At(j), At(j + 1), last, p, out var at))
+                {
+                    Count = j + 1;
+                    Add(at);
+                    break;
+                }
+            }
+
+            Add(p);
+        }
+
+        public double2[] ToArray()
+        {
+            var points = new double2[Count];
+            for (var i = 0; i < points.Length; i++)
+            {
+                points[i] = At(i);
+            }
+
+            return points;
+        }
+
+        private double2 At(int i) => new(_x[i], _y[i]);
+
+        // The last segment from `from` down to `to` that Cross could find crossing cd, or −1. It is Cross's test in the
+        // same arithmetic without the divisions: for doubles, 0 < n / d < 1 needs n and d of one sign and |n| < |d|.
+        private int LastCandidate(double2 c, double2 d, int from, int to)
+        {
+            var (cx, cy) = (Vector256.Create(c.X), Vector256.Create(c.Y));
+            var (sx, sy) = (Vector256.Create(d.X - c.X), Vector256.Create(d.Y - c.Y));
+            var sign = Vector256.Create(-0.0);
+            var j = from;
+            for (; j - 3 >= to; j -= 4)
+            {
+                var ax = Vector256.Create(_x.AsSpan(j - 3, 4));
+                var ay = Vector256.Create(_y.AsSpan(j - 3, 4));
+                var rx = Vector256.Create(_x.AsSpan(j - 2, 4)) - ax;
+                var ry = Vector256.Create(_y.AsSpan(j - 2, 4)) - ay;
+                var denominator = (rx * sy) - (ry * sx);
+                var flip = denominator & sign;
+                var size = denominator ^ flip;
+                var (px, py) = (cx - ax, cy - ay);
+                var u = ((px * sy) - (py * sx)) ^ flip;
+                var v = ((px * ry) - (py * rx)) ^ flip;
+                var crossing = Vector256.GreaterThan(u, Vector256<double>.Zero) & Vector256.LessThan(u, size)
+                    & Vector256.GreaterThan(v, Vector256<double>.Zero) & Vector256.LessThan(v, size);
+                var found = crossing.ExtractMostSignificantBits();
+                if (found != 0)
+                {
+                    return j - 3 + BitOperations.Log2(found);
+                }
+            }
+
+            // The last three or fewer, left to Cross itself.
+            return j >= to ? j : -1;
+        }
     }
 
     private static double Sample(double[] table, double t)
