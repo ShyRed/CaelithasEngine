@@ -16,7 +16,7 @@ internal readonly record struct TerrainLook
 
     // Where the patches fade in, in metres from the eye: from the Ground Cover map's edge.
     private const float PatchesFrom = 128;
-    private const float PatchesFull = 450;
+    private const float PatchesFull = 280;
 
     // farField's contrast: gradient noise rarely passes 0.5.
     private const float Contrast = 3.2f;

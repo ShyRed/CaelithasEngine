@@ -15,6 +15,7 @@ How a terrain's ground is textured and lit. Split out of [terrain-rendering.md](
 | Normals | Whiteout per plane (Golus), coordinates sign-corrected so no plane is mirrored | Cheap, and correct on both sides of each axis |
 | Parallax | Dominant plane, first layer only, fading out as that plane's weight falls from 0.9 to 0.6 and as the two layers' weights close within 0.2 | Three loops per pixel cost too much; the fades keep the shift from jumping where the dominant plane or layer changes |
 | Sward | `TerrainMaterial.Sward`: where Flat and Slope lie, the ground takes the sward's colour from the Ground Cover map, or this colour past it ([ground-cover.md](ground-cover.md)) | The ground under and past grass blades reads as grass, and the hand-over does not show |
+| Far field | `TerrainMaterial.FarField`: past the Ground Cover map the sward varies in 220 m patches of kind and brightness, and past the drawn trees the ground they grow on takes their canopy's colour | A far slope is neither one colour nor a repeat, and the forest does not end where its trees stop drawing |
 | Shading | The View's Shading Preset, as meshes; the stand-in colours too; no Anime rim (`SurfaceData.rim` 0) and no Anime lines (the ground stencil bit, [shading-presets.md](shading-presets.md#outlines)) | Anime and Photoreal both reach the ground; ground is grazing almost everywhere, so a rim would wash it out, and every gentle brow became a line across the screen |
 
 ## Layers and their rules
@@ -39,6 +40,19 @@ Per plane, the layer's normal map (BC5, OpenGL style) is whiteout-blended with t
 
 Only on the plane with the largest weight, with the first layer's height map, in that layer's repeats. The eye ray is taken in that plane's frame and the steps and fades are the mesh's ([materials.md](materials.md#parallax)), times a fade from 1 to 0 as the plane's weight falls from 0.9 to 0.6, and another as the two layers' weights close from 0.2 apart to equal, where the first layer, whose height map drives the shift, changes. Every sample of that plane, for both layers, uses the shifted coordinates with the unshifted gradients; the other planes are not shifted.
 
+## The far field
+
+`TerrainFarField` (N8a) covers the ground past what is drawn on it. The game sets it, with `TerrainForest` holding the masks of its own tree Scatter, and sets it again when the trees' reach changes. Decided:
+
+- **Noise per pixel, not baked per Node.** Far Cry 5 bakes albedo and normals per terrain node; Surface Chunks here have vertices 20 to 170 m apart where the far field shows, too coarse for 220 m patches, and a baked map would be one more thing to stream. Gradient noise in the body's axes needs no Asset, no memory and no seam handling.
+- **Coordinates as the textures':** `TerrainLook` holds, per View and terrain, the eye in noise cells less whole periods, in double. The period is 1,024 cells (225 km), and every octave is a whole multiple of the first, or it would jump where the origin wraps.
+- **The mean stays the sward's.** Dry and wet tints are the square root of their ratio and its inverse, so the Ground Cover map hands over to the same colour on average. The patches fade in from 128 m, the map's edge, to 280 m; inside it nothing changes.
+- **No repeat:** over the same range the sward drops the layers' macro tint and fine detail. Anisotropic filtering keeps both sharp along a slope, where they repeat every 28 m and every 4 m and drew a grid.
+- **Footprint from distance and lean**, not from screen derivatives, which are constant over a triangle and would show the far grid's facets. A field fades out as a pixel nears its cell size.
+- **The forest** lies over every layer, as trees grow on ground up to 32 degrees that is mostly Steep. It fades in from 0.75 to 0.95 of the trees' reach, under the last of them. Its height is morphed as the vertex is, so the tree line does not step between Nodes. Its colour is set by eye and measurement against the Impostors in front of it.
+
+The sea floor and snow keep their colours.
+
 ## Costs
 
 Measured on the RTX 5090: see the slice 16 Result in [m3-results-materials.md](../plans/m3-results-materials.md#16-pom-and-terrain-materials). Per pixel on one plane with two layers: 10 texture fetches plus up to 33 for parallax; three planes take 30.
@@ -46,7 +60,8 @@ Measured on the RTX 5090: see the slice 16 Result in [m3-results-materials.md](.
 ## Tests
 
 - CPU, through `TerrainDraw.TextureOrigin` and `TextureCoordinates` with `TerrainPosition`: ground points on both sides of a cube-face edge, from eyes as far as a Node of levels 0 to 20 is drawn, get the body-fixed point's coordinates modulo 7 within one texel of a 1,024-texel map or one 4K pixel (CsCheck).
-- GPU on lavapipe: `terrain-corner` and `terrain-corner-anime`, slice 5's soil, grass, moss and rock from 8 m above the point where three cube faces meet; a steady Frame allocates nothing.
+- GPU on lavapipe: `terrain-corner` and `terrain-corner-anime`, slice 5's soil, grass, moss and rock from 8 m above the point where three cube faces meet; a steady Frame allocates nothing. `terrain-far-field`: hills to the skyline with patches and forest.
+- CPU, through `TerrainLook`: the noise is the same at a point from any eye, across cube-face edges and period wraps, and the patches keep the sward's mean.
 
 ## Not yet
 

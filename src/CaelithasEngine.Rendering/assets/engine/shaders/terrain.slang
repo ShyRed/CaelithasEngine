@@ -83,8 +83,6 @@ struct TerrainLook
     uint4 forestKey;
 };
 
-static const uint LookRows = 8;
-
 static const uint Samples = 65;      // SurfaceChunk.Samples
 static const uint Stride = 67;       // SurfaceChunk.Stride: the tile's row length, border included
 static const uint Quads = 64;
@@ -643,8 +641,8 @@ static const float FarContrast = 3.2;
 // The forest's fields: stands a quarter of a patch across and crowns a sixteenth, and how much each changes ln(colour).
 static const uint StandCells = 4u;
 static const uint CrownCells = 16u;
-static const float StandStrength = 0.6;
-static const float CrownStrength = 0.9;
+static const float StandStrength = 0.8;
+static const float CrownStrength = 0.7;
 // The tree line's and the slope limit's soft edges: metres of height and of cosine.
 static const float TreeLineBand = 3.0;
 static const float TreeSlopeBand = 0.03;
@@ -836,8 +834,9 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         GroundCoverSample field = groundCoverAt(view, input.viewPosition, ddx(input.viewPosition), ddy(input.viewPosition));
         float known = field.known;
         // The layers' macro tint varies it over tens of metres, as it varies the soil, so a far slope is not one colour.
-        // Past the map its fallback varies in the far field's patches.
-        float3 kinds = lerp(input.sward.rgb * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower);
+        // Past the map its fallback varies in the far field's patches instead: the macro tint repeats every 28 m,
+        // a grid on a far slope.
+        float3 kinds = lerp(input.sward.rgb * farTint, field.sward, known) * pow(max(tint, float3(0.05, 0.05, 0.05)), SwardTintPower * (1.0 - patches));
         float cover = lerp(1.0, field.cover, known);
         // The fallen leaves the grass draws near take their share of the litter's cover, so it is not counted twice:
         // DebrisCover of it to the leaves' far distance (groundCoverFade.w), fading over its last 15%.
@@ -853,8 +852,10 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float bladesGone = fade.z > 0.0 ? max(smoothstep(fade.z * 0.6, fade.z * 0.85, distance), 1.0 - known) : 1.0;
         float3 sward = lerp(base, seen, bladesGone);
         // The layers' fine detail, their colour over its mean, kept under the sward and the litter, so neither reads as a
-        // flat paint; far off the texture's mips filter it to about 1.
+        // flat paint; far off the texture's mips filter it to about 1, but not along the view on a slope, where its
+        // repeat drew stripes, so the far field fades it out.
         float detail = clamp(dot(colour, float3(0.2126, 0.7152, 0.0722)) / max(dot(meanColour, float3(0.2126, 0.7152, 0.0722)), 1e-4), SwardDetailLow, SwardDetailHigh);
+        detail = lerp(detail, 1.0, patches);
         float herbs = HerbCover * litter * smoothstep(HerbFrom, HerbFull, cover);
         float3 ground = ((sward * cover) + (LitterColour * (litter - herbs)) + (kinds * HerbTip * herbs)) / max(cover + litter, 1e-3) * detail;
         float share = swardRule * saturate(cover + litter);

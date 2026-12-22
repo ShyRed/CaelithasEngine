@@ -10,7 +10,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// <remarks>
 /// <para>
 /// The patches vary <see cref="TerrainMaterial.Sward"/>, fading in from the edge of the Ground Cover map, 128 m from the
-/// camera, to 450 m; without a sward there are none. They are noise in the body's own axes, so they stand still on the
+/// camera, to 280 m; without a sward there are none. They are noise in the body's own axes, so they stand still on the
 /// ground, show no seam at any Node or cube-face edge, and do not repeat for a thousand patches. Opposite patches cancel,
 /// so the meadow keeps the sward's colour on average, and a patch smaller than a pixel fades into it.
 /// </para>
@@ -35,13 +35,13 @@ public sealed record TerrainFarField
 
     /// <summary>The colour of dry grass, linear, each part above 0 and at most 1. Only its ratio to <see cref="Wet"/>
     /// counts: the sward turns by half of it each way.</summary>
-    public float3 Dry { get; init; } = new(0.190f, 0.180f, 0.065f);
+    public float3 Dry { get; init; } = new(0.180f, 0.178f, 0.055f);
 
     /// <summary>The colour of wet grass, as <see cref="Dry"/>.</summary>
-    public float3 Wet { get; init; } = new(0.076f, 0.170f, 0.045f);
+    public float3 Wet { get; init; } = new(0.096f, 0.180f, 0.040f);
 
     /// <summary>How much brighter and darker the patches get, as a share, from 0 to 1.</summary>
-    public float Brightness { get; init; } = 0.2f;
+    public float Brightness { get; init; } = 0.3f;
 
     /// <summary>The forest past the drawn trees; null for none.</summary>
     public TerrainForest? Forest { get; init; }
@@ -79,7 +79,7 @@ public sealed record TerrainFarField
 public sealed record TerrainForest
 {
     /// <summary>The canopy's colour seen from far, its own shade included, linear, each part above 0 and at most 1.</summary>
-    public float3 Colour { get; init; } = new(0.030f, 0.052f, 0.018f);
+    public float3 Colour { get; init; } = new(0.052f, 0.075f, 0.026f);
 
     /// <summary>The lowest ground trees grow on, in metres above the Surface's radius.</summary>
     public double MinHeight { get; init; }
