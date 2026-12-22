@@ -28,7 +28,7 @@ Status: built (N6c-1; flowers and debris N6c-2) · How the ground under and past
 
 ## Cost
 
-The map's writes and the terrain's extra fetch count in the grass total against the 1.56 ms gate. On the Edge walk the map redraws about 55 times in 3,000 Frames, 31 for its centre and 24 for its Nodes (N6c-2; measure's `groundCoverRecentres` and `groundCoverNodeRedraws`). Memory: 2.8 MB for both images with their mips and layers, 8 MB of splat sums.
+The map's writes and the terrain's extra fetch count in the grass total against the 1.56 ms gate. On the Edge walk the map redraws about 55 times in 3,000 Frames, 31 for its centre and 24 for its Nodes (N6c-2; measure's `groundCoverRecentres` and `groundCoverNodeRedraws`). With the toroidal band (#285) the walk's summed `ground cover` time fell from about 30–36 ms to about 21–23 ms a window on a laptop RTX 3070 (115 W): a band costs about 0.2 ms against about 0.7 for a whole redraw, estimated from the sums. A band still blits every mip whole, and Nodes still redraw the whole map: #292. Memory: 2.8 MB for both images with their mips and layers, 8 MB of splat sums.
 
 ## Not yet
 
