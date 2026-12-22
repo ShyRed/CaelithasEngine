@@ -1,6 +1,6 @@
 # Nature foundation sessions: grass
 
-Status: **accepted**, N6a and N6b done ([results](nature-results-grass.md)) · Session briefs N6a to N6d of the [nature foundation](nature-foundation.md): the meadow. What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
+Status: **accepted**, N6a, N6b and N6d done ([results](nature-results-grass.md)) · Session briefs N6a to N6d of the [nature foundation](nature-foundation.md): the meadow. What each N builds, in full: [nature-foundation-slices.md](nature-foundation-slices.md). Rules every session follows: [nature-foundation-sessions.md](nature-foundation-sessions.md). **GPU:** M measures on the local GPU and never overlaps another M slice; C takes it briefly for captures; – needs none.
 
 ## N6. Grass system
 

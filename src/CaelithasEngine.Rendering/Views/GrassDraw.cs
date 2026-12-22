@@ -387,14 +387,12 @@ internal sealed unsafe class GrassDraw : IDisposable
         var points = chunk!.Points;
         var origin = placed.Origin;
         var target = MemoryMarshal.Cast<byte, float4>(slice.Staged.AsSpan(FieldBytes, GroundBytes));
-        var farthest = 0.0;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
             {
                 var p = points[SurfaceChunk.IndexOf(i, j)] - origin;
                 target[(j * SurfaceChunk.Samples) + i] = new float4((float)p.X, (float)p.Y, (float)p.Z, 0);
-                farthest = Math.Max(farthest, (p.X * p.X) + (p.Y * p.Y) + (p.Z * p.Z));
             }
         }
 
@@ -404,7 +402,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         slice.Hash = BladePlacement.Hash(BladePlacement.Hash((uint)((node.Face << 8) | node.Level), (uint)node.X), (uint)node.Y);
         slice.Origin = layer.Centre with { Offset = layer.Centre.Offset + origin };
         slice.Offset = origin;
-        slice.Reach = Math.Sqrt(farthest);
         slice.Up = new float3((float)placed.Up.X, (float)placed.Up.Y, (float)placed.Up.Z);
         slice.East = new float3((float)placed.East.X, (float)placed.East.Y, (float)placed.East.Z);
         slice.Uploaded = 0;
@@ -517,7 +514,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 Group = (uint)(meshCount + row),
                 Place = _content.Interaction?.PlaceOf(slice.Layer, slice.Offset) ?? default,
                 Up = new float4(slice.Up, arrival),
-                East = new float4(slice.East, (float)slice.Reach),
+                East = new float4(slice.East, 0),
             };
         }
 
@@ -824,26 +821,11 @@ internal sealed unsafe class GrassDraw : IDisposable
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
         };
-        if (lay.Now != 0)
-        {
-            // The Nodes whose grass may be down now or was in the last Frame, on that one's own map: the press pass skips
-            // the rest. East.W brings the reach of its ground here, and takes the answer.
-            for (var i = 0; i < Math.Min(_nodeCount, Slots); i++)
-            {
-                var at = _nodeRecords[i].Place;
-                var reach = (float)(_nodeRecords[i].East.W / InteractionLattice.Texel) + 1;
-                var pressed = Touches(lay.Live, at.X, at.Y, reach) || Touches(lay.LiveBefore, at.X + lay.Shift.Z, at.Y + lay.Shift.W, reach);
-                nodes[i].East.W = pressed ? 1 : 0;
-            }
-        }
 
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
         return frame;
     }
-
-    private static bool Touches(int4 area, float x, float y, float reach) =>
-        x + reach > area.X && x - reach < area.Z && y + reach > area.Y && y - reach < area.W;
 
     private static double Wrap(double cells)
     {
@@ -1142,9 +1124,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint Hash;
         public UniversePosition Origin;
         public double3 Offset;
-
-        // How far its ground goes from its origin, metres.
-        public double Reach;
         public float3 Up;
         public float3 East;
         public int Uploaded;

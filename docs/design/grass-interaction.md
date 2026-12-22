@@ -1,6 +1,6 @@
 # Grass interaction
 
-Status: in progress (N6d) · How grass blades and flower heads bend away from what touches them, are pressed flat under it, and rise again. The blades themselves: [grass-blades.md](grass-blades.md). The boundary it keeps: [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md). The mechanics are in `InteractionField`, `InteractionLattice`, `GrassContacts`, `grass-interaction.slang` and `grass.slang`.
+Status: built (N6d) · How grass blades and flower heads bend away from what touches them, are pressed flat under it, and rise again. The blades themselves: [grass-blades.md](grass-blades.md). The boundary it keeps: [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md). The mechanics are in `InteractionField`, `InteractionLattice`, `GrassContacts`, `grass-interaction.slang` and `grass.slang`.
 
 ## Decisions
 
@@ -33,6 +33,10 @@ Status: in progress (N6d) · How grass blades and flower heads bend away from wh
 | A Frame prepared but never recorded | Its time and move are added to the next one's |
 | Several Views | All read the field around the first View's camera |
 | The map's edge | The press fades over the last 4 m |
+
+## Cost
+
+On a laptop RTX 3070 (115 W), High at 67% to 1920 × 1080: 0.006 to 0.007 ms p50 for the field, 0.02 to 0.03 ms p50 for the press pass, and 0.04 to 0.06 ms on the grass parts' p95 on a walk, within their gate of 1.56 ms ([results](../plans/nature-results-grass.md#n6d-grass-that-bends-and-is-trampled)). Skipping the Nodes that no trail reaches saved nothing on a walk, so the press pass takes every kept blade.
 
 ## Limits
 

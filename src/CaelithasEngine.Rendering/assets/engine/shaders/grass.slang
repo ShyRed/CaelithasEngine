@@ -86,7 +86,7 @@ struct GrassNode
     uint group;          // its row in the View's GroupView table, this Frame's and the last's
     float2 place;        // its origin on the Interaction Field's map, texels from its corner (InteractionField.PlaceOf)
     float4 up;           // xyz: the Node's up in its own axes; w: its arrival, 0 to 1, which grows its blades in
-    float4 east;         // xyz: the axis a facing of 0 points along; w: 1 where grass of the Node may be pressed, else 0
+    float4 east;         // xyz: the axis a facing of 0 points along; w: unused
 };
 
 // One work item of the tile pass: up to ItemCandidates candidates of one tile.
@@ -742,9 +742,9 @@ void grassPress(uint3 id : SV_DispatchThreadID)
 
     if (listed)
     {
-        // A fallen leaf, a card's kind of 4 or 5, lies already; and a Node clear of all that is pressed has nothing to read.
+        // A fallen leaf, a card's kind of 4 or 5, lies already.
         uint node = blades[at].node;
-        if ((node >> 16u) < 4u && nodes[node & 0xFFFFu].east.w != 0.0)
+        if ((node >> 16u) < 4u)
         {
             uint2 pressed = pressedAt(nodes[node & 0xFFFFu], blades[at].lay, blades[at].root, blades[at].shape);
             if (pressed.x != 0u)
