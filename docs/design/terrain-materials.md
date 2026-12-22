@@ -57,7 +57,7 @@ The sea floor and snow keep their colours.
 
 ## Costs
 
-Measured on the RTX 5090: see the slice 16 Result in [m3-results-materials.md](../plans/m3-results-materials.md#16-pom-and-terrain-materials). Per pixel on one plane with two layers: 10 texture fetches plus up to 33 for parallax; three planes take 30.
+Measured on the RTX 5090: see the slice 16 Result in [m3-results-materials.md](../plans/m3-results-materials.md#16-pom-and-terrain-materials). Per pixel on one plane with two layers: 10 texture fetches plus up to 33 for parallax; three planes take 30. Past the far field's 280 m, ground that is all sward or all forest samples no layer textures, only their mean occlusion.
 
 ## Tests
 

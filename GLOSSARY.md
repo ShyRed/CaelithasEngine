@@ -610,7 +610,7 @@ One ground of a Terrain Material: a Material, or a colour and a normal map. Wher
 _Avoid_: splat, terrain texture, layer (alone, in rendering code)
 
 **Far Field**:
-How a Terrain Material's ground looks past what is drawn on it: a meadow in large patches of kind and brightness from the Ground Cover map's edge on, and forest where the game's trees no longer draw. A pure function of the ground's point, so Visual Output with no Asset behind it.
+How a Terrain Material's ground looks past what is drawn on it: a meadow in large patches of kind and brightness from the Ground Cover map's edge on, and forest where the game's trees no longer draw. Worked out per pixel from the ground's point, height and slope and where the eye is, so Visual Output with no Asset behind it.
 _Avoid_: macro texture, colour map, distant terrain, canopy (that is the renderer's map of crowns)
 
 **Body-fixed Triplanar**:

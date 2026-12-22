@@ -15,7 +15,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// ground, show no seam at any Node or cube-face edge, and do not repeat for a thousand patches. Opposite patches cancel,
 /// so the meadow keeps the sward's colour on average, and a patch smaller than a rendered pixel fades into it.
 /// </para>
-/// <para>A pure function of the ground and this record: Visual Output, which no gameplay may read.</para>
+/// <para>It depends only on the ground, the eye and this record: Visual Output, which no gameplay may read.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -91,7 +91,7 @@ public sealed record TerrainForest
     /// <summary>The crowns' colour seen from far, their own shade included, linear, each part above 0 and at most 1.</summary>
     public float3 Colour { get; init; } = new(0.064f, 0.085f, 0.034f);
 
-    /// <summary>The lowest ground trees grow on, in metres above the Surface's radius; no limit by default.</summary>
+    /// <summary>The lowest ground trees grow on, in metres above the Surface's radius; no limit by default. None grow on the sea floor, below the radius.</summary>
     public double MinAltitude { get; init; } = double.NegativeInfinity;
 
     /// <summary>The highest ground trees grow on, in metres above the Surface's radius; no limit by default.</summary>

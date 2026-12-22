@@ -4,6 +4,8 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
+using CaelithasEngine.Procedural.Grass;
+using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Procedural.Textures;
@@ -14,6 +16,7 @@ using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
@@ -212,7 +215,8 @@ public sealed class TerrainRenderingTests : IDisposable
     }
 
     // The far field (N8a): hills to the skyline from 60 m up, their meadow in patches past 128 m and forest on them past
-    // 900 m, on the heights and slopes it grows on; and a steady Frame with it allocates nothing.
+    // 900 m, on the heights and slopes it grows on; a steady Frame with it allocates nothing; and it leaves ground the
+    // Ground Cover map knows alone, however far the eye.
     [Fact]
     public void Far_hills_show_a_patched_meadow_and_forest_where_trees_grow_past_their_reach()
     {
@@ -254,19 +258,77 @@ public sealed class TerrainRenderingTests : IDisposable
             },
             "every layer's maps at full detail");
 
-        var path = folder.Combine("out", "terrain-far-field.png");
-        var shot = renderer.TakeScreenshot(path);
+        var path = Shoot("terrain-far-field");
+        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-far-field");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+
+        // From 320 m up the far field covers all the ground, but the Ground Cover map lies under the camera, on Nodes
+        // whose Grass Field is bare: there the layers show, as without a far field.
+        var scatter = new ScatterGenerator().Generate(new ScatterRecipe(new Seed(7), surface.Radius, [new ScatterLayer("rocks", 3)]), context);
+        var fields = new GrassFieldGenerator().Generate(new GrassFieldRecipe { Layers = [new GrassFieldLayer(Footprint: 8, Fade: 0.1f, Crown: 0, Opacity: 0)] }, context);
+        var margin = scatter.WithMargin(fields.MarginFor(scatter));
+        var blades = renderer.AddGrass(terrain.Centre);
+        var (ground, field) = (new ScatterGround(), new GrassField());
+        var below = CubeSphere.NodeAt(walker.Direction, scatter.Level);
+        for (var n = 0; n < 9; n++)
+        {
+            Assert.True(ScatterGround.TryGetNeighbour(below, (n % 3) - 1, (n / 3) - 1, out var node));
+            ground.Build(surface, node);
+            var rocks = new ScatterChunk(margin);
+            margin.Place(ground, rocks);
+            fields.Build(ground, rocks, field);
+            Assert.True(field.Texels.ToArray().All(texel => texel.DensityByte == 0), "The field is not bare.");
+            Assert.True(blades.Place(ground, rocks, field));
+        }
+
+        walker.EyeHeight = 320;
+        walker.Pitch = -1.5;
+        Settle(host, terrain);
         Eventually.Until(
             () =>
             {
                 host.Client.RunFrame();
-                return shot.IsFinished;
+                return blades.Drawn == 9;
             },
-            "the far field's screenshot");
-        Assert.True(shot.IsWritten, shot.Failure);
-        Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "terrain-far-field");
-        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+            "the Grass Fields to draw");
+        host.Time.Advance(TimeSpan.FromSeconds(GroundCover.FadeSeconds + 0.1));
+        host.Client.RunFrame();
+        var far = PngImage.Read(Shoot("bare-far-field"));
+        terrain.Material = terrain.Material with { FarField = null };
+        var plain = PngImage.Read(Shoot("bare-plain"));
+        for (var channel = 0; channel < 3; channel++)
+        {
+            Assert.InRange(Middle(far, channel) / Middle(plain, channel), 0.95, 1.05);
+        }
+
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        string Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return file;
+        }
+
+        // The mean of a channel over the 20 x 20 pixels at the middle.
+        static double Middle(PngImage image, int channel)
+        {
+            var sum = 0.0;
+            for (var p = 0; p < 400; p++)
+            {
+                sum += image.Sample((image.Width / 2) - 10 + (p % 20), (image.Height / 2) - 10 + (p / 20), channel);
+            }
+
+            return sum / 400;
+        }
     }
 
     // Anime draws no lines on ground: the hills' brows within the lines' 60 m drew dark strokes across the screen.
