@@ -49,7 +49,9 @@ Only on the plane with the largest weight, with the first layer's height map, in
 - **The mean stays the sward's.** Dry and wet tints are the square root of their ratio and its inverse, so the Ground Cover map hands over to the same colour on average. The patches fade in from 128 m, the map's edge, to 280 m; inside it nothing changes.
 - **No repeat:** over the same range the sward drops the layers' macro tint and fine detail. Anisotropic filtering keeps both sharp along a slope, where they repeat every 28 m and every 4 m and drew a grid.
 - **Footprint from distance and lean**, not from screen derivatives, which are constant over a triangle and would show the far grid's facets. A field fades out as a pixel nears its cell size.
-- **The forest** lies over every layer, as trees grow on ground up to 32 degrees that is mostly Steep. It fades in from 0.75 to 0.95 of the trees' reach, under the last of them. Its height is morphed as the vertex is, so the tree line does not step between Nodes. Its colour is set by eye and measurement against the Impostors in front of it.
+- **The forest** lies over every layer, as trees grow on ground up to 32 degrees that is mostly Steep. It fades in from 0.75 to 0.95 of the trees' reach, under the last of them. Its height is morphed as the vertex is, so the tree line does not step between Nodes. Its colour is measured against the Impostors in front of it, in sun.
+- **Its crowns stand.** Noise on the ground lies flat, and a grazing eye saw it squashed into ripples. Four height layers of one noise, fixed to the ground and shifted along the eye's ray, read as upright crowns and hold still as the camera moves.
+- **Its normal leans to the eye,** as the sides of standing crowns do. With the hill's own normal it took the zenith's blue in cloud shadow. What blue is left there is haze over the longer ray: less it, trees and canopy have one hue.
 
 The sea floor and snow keep their colours.
 
