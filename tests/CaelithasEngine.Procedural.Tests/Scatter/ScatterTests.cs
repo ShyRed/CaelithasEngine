@@ -28,8 +28,8 @@ public sealed class ScatterTests
             MaxScale = 1.2f,
             Context = new ScatterLightContext(12) { Open = [1, 0, 0], Edge = [1, 1, 0], Interior = [0, 1, 1] },
         },
-        new ScatterLayer("bushes", 1.5) { Density = 0.4, Clearance = 1, MaxSlope = 40, Weights = [1, 1] },
-        new ScatterLayer("rocks", 2) { Density = 0.1, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
+        new ScatterLayer("bushes", 1.5) { Density = 0.4, Clearance = 1, MaxSlope = 40, Weights = [1, 1], Sink = 0.1 },
+        new ScatterLayer("rocks", 2) { Density = 0.1, Clearance = 1.5, MaxSlope = 35, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = 0.08, Footprints = [0.3, 0.5] },
     ]);
 
     // The forest with grass around it, which the renderer's GPU Scatter places and PlaceMirror mirrors.
@@ -97,6 +97,48 @@ public sealed class ScatterTests
                 }
             }
         }
+    }
+
+    // Measured on the Surface itself, not on the triangle the sink came from: all round its base's rim each instance is in
+    // the ground, and none is deeper than the steepest slope asks.
+    [Theory]
+    [MemberData(nameof(Patches))]
+    public void Place_SunkLayer_KeepsEachBaseInTheGroundAndNoDeeperThanItsSlopeAsks(string patch)
+    {
+        const double Sink = 0.08, Limit = 14;
+        double[] footprints = [0.3, 0.5];
+        var rocks = new ScatterLayer("rocks", 1.2) { MaxSlope = Limit, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = Sink, Footprints = [.. footprints] };
+        var scatter = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [rocks]), new GenContext(new GenScratch(0)));
+        var ground = new ScatterGround();
+        var chunk = new ScatterChunk(scatter);
+        var steepest = 0.0;
+        foreach (var node in Patch(patch))
+        {
+            ground.Build(Ground, node);
+            scatter.Place(ground, chunk);
+            foreach (var instance in chunk.Layer(0))
+            {
+                var point = chunk.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z);
+                var up = point / Length(point);
+                var radius = footprints[instance.Variant];
+                var depth = Above(point) / -instance.Scale;
+                Assert.True(depth <= Sink + (radius * Math.Tan(Limit * Math.PI / 180)) + 0.02, $"{depth} m deep at scale 1, on {node}");
+                steepest = Math.Max(steepest, (depth - Sink) / radius);
+
+                var east = chunk.East - (up * Dot(chunk.East, up));
+                var north = Cross(up, east);
+                for (var k = 0; k < 16; k++)
+                {
+                    var (sin, cos) = Math.SinCos(k * Math.PI / 8);
+                    var rim = point + (((east * cos) + (north * sin)) * (radius * instance.Scale));
+                    Assert.True(Above(rim) <= 0, $"The base's rim is {Above(rim)} m above the ground at scale {instance.Scale}, on {node}.");
+                }
+            }
+        }
+
+        Assert.True(steepest > 0.2, $"The {patch} patch's steepest rock stands on a tangent of {steepest}; expected a slope that sinks one.");
+
+        static double Above(double3 point) => Length(point) - Ground.Radius - Ground.Sample(point / Length(point)).Height;
     }
 
     // A dense layer clearing a sparse one by many of its cells: the squared distance once overflowed 64 bits, and the
@@ -259,7 +301,7 @@ public sealed class ScatterTests
     [Fact]
     public void Generate_FixedRecipe_PlacesPinnedInstances()
     {
-        GoldenTest.Check(new ScatterGenerator(), Forest, version: 2, "ee86d8daf272c31736a8999cd4e71538", (scatter, golden) =>
+        GoldenTest.Check(new ScatterGenerator(), Forest, version: 3, "8b8fb1d1f7fa7c1d08db3f272162de21", (scatter, golden) =>
         {
             var ground = new ScatterGround();
             var chunk = new ScatterChunk(scatter);

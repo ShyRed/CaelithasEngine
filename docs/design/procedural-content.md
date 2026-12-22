@@ -26,6 +26,7 @@ Blue-noise placement by hash-priority thinning (Matern type II: each candidate h
 | Masks | Density per Node by cell area; altitude and slope on the candidate's own Node's triangles, in float adds and multiplies | Candidates per m² equal everywhere; a GPU twin can match |
 | Layers | In order; a layer keeps its clearance from earlier layers' instances; an excluded survivor still suppresses its own layer | The reach stays clearance plus one spacing, not a chain |
 | Light Context | A CPU layer's optional `ScatterLightContext`: each instance counts its layer's instances within a radius (15 m in the sample). Fewer than 3 is Open. Rayleigh's test on their offsets, \|S\|² ≥ 4 · Σ\|o\|², is Edge, turned with +X away from them. Anything else is Interior. Each context has its own weights | Follows the stand's density, a thinned Quality or a mask edge alike, with no state between Nodes. The count alone cannot tell an edge from inside; at 10 m one interior tree in four looked one-sided ([research](../research/nature-forest-context.md)) |
+| Sinks | A CPU layer's `Sink` and `Footprints`: an instance sits (sink + its variant's base radius × tan slope) × scale below the ground, by its own triangle's slope | Placement is the one truth, so a collider stands where the rock is drawn; the base's radius, as the widest one buries slabs ([research](../research/nature-ground-tiling.md)) |
 | Output | 16 B `ScatterInstance` from the Node's middle ground point, on the triangles the renderer draws: variant (6 bits), turn (10 bits) about the Node's up axis, scale (half) | The spike's 16 B layout |
 
 Spacing caps density at about 1/(π · spacing²): 3 m trees reach 377 a hectare mid-face. The lattice is anisotropic near face edges and corners, so a saturated layer is up to 1.8 times sparser there (250 and 208 a hectare). An anisotropic spacing per Node would even it out.
@@ -34,7 +35,7 @@ Spacing caps density at about 1/(π · spacing²): 3 m trees reach 377 a hectare
 
 ### Drawing the CPU Scatter
 
-`Renderer.AddScatter(scatter, centre, variants)` takes one resident mesh per CPU variant, layer by layer, and returns `CpuScatterLayers`: `Place(chunk)` on the main thread turns a placed Node into one Instance Group, each instance turned and scaled as placed and sunk by its layer's `SetSink`; `Remove(node)` frees it. Placing stays on worker threads (M3 slice 23).
+`Renderer.AddScatter(scatter, centre, variants)` takes one resident mesh per CPU variant, layer by layer, and returns `CpuScatterLayers`: `Place(chunk)` on the main thread turns a placed Node into one Instance Group, each instance where, turned and scaled as placed; `Remove(node)` frees it. Placing stays on worker threads (M3 slice 23).
 
 ### GPU Scatter
 

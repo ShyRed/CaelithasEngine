@@ -47,6 +47,21 @@ public sealed record ScatterLayer(string Name, double Spacing)
     /// <summary>The largest uniform scale.</summary>
     public float MaxScale { get; init; } = 1;
 
+    /// <summary>How deep every instance sits below the ground, in metres at scale 1, from 0. CPU layers only.</summary>
+    public double Sink { get; init; }
+
+    /// <summary>
+    /// The radius in metres, at scale 1, of the base each variant stands on, one per <see cref="Weights"/> entry from 0;
+    /// empty for none. On a slope an instance sinks by its radius times the slope's tangent, on top of
+    /// <see cref="Sink"/>, so the downhill side of its base stays in the ground.
+    /// </summary>
+    /// <remarks>The base's radius, not the widest one: a round rock's flanks curve clear of the ground, and its widest
+    /// radius would bury it. Needs a <see cref="MaxSlope"/> of at most
+    /// <see cref="ScatterGenerator.MaxFootprintSlope"/>, which then holds exactly for each instance's own triangle;
+    /// later layers keep their <see cref="Clearance"/> of one left out for it too.
+    /// CPU layers without a <see cref="Context"/> only.</remarks>
+    public ImmutableArray<double> Footprints { get; init; } = [];
+
     /// <summary>
     /// Whether the renderer's GPU Scatter places it, as visual-only instances such as grass and flowers, instead of
     /// <see cref="SurfaceScatter.Place"/>. GPU layers come after every CPU layer and keep their clearance from the CPU
@@ -80,6 +95,14 @@ public sealed record ScatterLayer(string Name, double Spacing)
 
         writer.Write(MinScale);
         writer.Write(MaxScale);
+        writer.Write(Sink);
+        var footprints = Footprints.IsDefault ? [] : Footprints;
+        writer.Write(footprints.Length);
+        foreach (var footprint in footprints)
+        {
+            writer.Write(footprint);
+        }
+
         writer.Write(Gpu);
         writer.Write(Context is not null);
         Context?.Write(ref writer);

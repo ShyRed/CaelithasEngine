@@ -624,7 +624,7 @@ public sealed class SurfaceScatter
                     continue;
                 }
 
-                var ground = GroundPoint(points, cells, cx, cy, window.U[w], window.V[w]);
+                var ground = GroundPoint(points, cells, cx, cy, window.U[w], window.V[w], out var s, out var t);
                 var light = LightContext.Interior;
                 var turn = -1;
                 if (plan.Context is not null)
@@ -632,7 +632,10 @@ public sealed class SurfaceScatter
                     light = Light(plan, window, w, contextLimit, contextReach, frame, out turn);
                 }
 
-                output.Add(layer, Instance(plan, window.Key[w], ground - origin, light, turn), window.Key[w]);
+                if (TryInstance(plan, window.Key[w], ground, s, t, origin, light, turn, out var instance))
+                {
+                    output.Add(layer, instance, window.Key[w]);
+                }
             }
         }
     }
@@ -793,9 +796,12 @@ public sealed class SurfaceScatter
                 var hash = plan.Seed.At(key).Value;
                 var u = (int)(hash >> 44);
                 var v = (int)((hash >> 24) & 0xFFFFF);
-                var point = GroundPoint(ground.Chunk(slot)!.Points, cells, cx, cy, u, v);
+                var point = GroundPoint(ground.Chunk(slot)!.Points, cells, cx, cy, u, v, out var s, out var t);
                 // Context-free: its Light Context would need instances past the window.
-                output.AddAround(layer, Instance(plan, key, point - origin, LightContext.Interior, -1));
+                if (TryInstance(plan, key, point, s, t, origin, LightContext.Interior, -1, out var instance))
+                {
+                    output.AddAround(layer, instance);
+                }
             }
         }
     }
@@ -829,8 +835,9 @@ public sealed class SurfaceScatter
     }
 
     /// <summary>The ground point under cell <c>(cx, cy)</c>'s offset <c>(u, v)</c>, on the triangle the renderer draws:
-    /// every quad's diagonal runs from (i, j) to (i + 1, j + 1).</summary>
-    private static double3 GroundPoint(ReadOnlySpan<double3> points, int cells, int cx, int cy, int u, int v)
+    /// every quad's diagonal runs from (i, j) to (i + 1, j + 1). <paramref name="s"/> and <paramref name="t"/> are the
+    /// triangle's edges along the lattice's axes.</summary>
+    private static double3 GroundPoint(ReadOnlySpan<double3> points, int cells, int cx, int cy, int u, int v, out double3 s, out double3 t)
     {
         var fx = (cx + (u * (1.0 / One))) * SurfaceChunk.Quads / cells;
         var fy = (cy + (v * (1.0 / One))) * SurfaceChunk.Quads / cells;
@@ -840,21 +847,63 @@ public sealed class SurfaceScatter
         var ty = fy - j;
         var p00 = points[SurfaceChunk.IndexOf(i, j)];
         var p11 = points[SurfaceChunk.IndexOf(i + 1, j + 1)];
-        return tx >= ty
-            ? p00 + ((points[SurfaceChunk.IndexOf(i + 1, j)] - p00) * tx) + ((p11 - points[SurfaceChunk.IndexOf(i + 1, j)]) * ty)
-            : p00 + ((p11 - points[SurfaceChunk.IndexOf(i, j + 1)]) * tx) + ((points[SurfaceChunk.IndexOf(i, j + 1)] - p00) * ty);
+        if (tx >= ty)
+        {
+            var p10 = points[SurfaceChunk.IndexOf(i + 1, j)];
+            s = p10 - p00;
+            t = p11 - p10;
+        }
+        else
+        {
+            var p01 = points[SurfaceChunk.IndexOf(i, j + 1)];
+            s = p11 - p01;
+            t = p01 - p00;
+        }
+
+        return p00 + (s * tx) + (t * ty);
     }
 
-    /// <summary>An instance at <paramref name="offset"/> from its chunk's origin, with the attributes its cell's key picks.</summary>
-    /// <remarks>Its Light Context picks the weights its variant is rolled by; a <paramref name="turn"/> of 0 or more
-    /// replaces the rolled turn.</remarks>
-    private static ScatterInstance Instance(LayerPlan plan, ulong key, double3 offset, LightContext light, int turn)
+    /// <summary>The instance on a ground point, with the attributes its cell's key picks, sunk as its layer asks.</summary>
+    /// <remarks>
+    /// Its Light Context picks the weights its variant is rolled by; a <paramref name="turn"/> of 0 or more replaces the
+    /// rolled turn. The slope is the triangle's own, against the way up at the point: the mask's
+    /// (<see cref="LayerPlan.Grows"/>) takes the lattice's axes as square, so near a cube corner, where they meet at 120°,
+    /// it reads up to 1.41 times too shallow. A layer with footprints leaves out what is steeper than its limit; it was
+    /// thinned with the rest, so no neighbour moves, and later layers still keep their clearance of its place.
+    /// </remarks>
+    /// <returns>Whether the ground is within the layer's slope.</returns>
+    private static bool TryInstance(LayerPlan plan, ulong key, double3 ground, double3 s, double3 t, double3 origin, LightContext light, int turn, out ScatterInstance instance)
     {
         var attributes = new Seed(plan.Seed.At(key).Value).At(0).Value;
         var variant = plan.Variant((int)(attributes >> 48), light);
         turn = turn >= 0 ? turn : (int)((attributes >> 38) & 0x3FF);
         var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
-        return new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale);
+        if (plan.Sinks)
+        {
+            var up = ground / Math.Sqrt(Dot(ground, ground));
+            var depth = plan.Sink;
+            if (plan.Footprints.Length > 0)
+            {
+                // tan² = |n × up|² / (n · up)²: never negative, as |n|² − (n · up)² is by rounding on level ground.
+                var normal = Cross(s, t);
+                var across = Cross(normal, up);
+                var along = Dot(normal, up);
+                var tanSquared = Dot(across, across) / (along * along);
+                if (!(tanSquared <= plan.SlopeLimit))
+                {
+                    instance = default;
+                    return false;
+                }
+
+                depth += plan.Footprints[variant] * Math.Sqrt(tanSquared);
+            }
+
+            ground -= up * (depth * scale);
+        }
+
+        var offset = ground - origin;
+        instance = new ScatterInstance(new float3((float)offset.X, (float)offset.Y, (float)offset.Z), variant, turn, scale);
+        return true;
     }
 
     /// <summary>Which third of the 3 × 3 Nodes a cell coordinate falls in: −1, 0 or 1.</summary>
@@ -887,6 +936,9 @@ public sealed class SurfaceScatter
             SlopeLimit = tanSquared;
             MinScale = layer.MinScale;
             ScaleRange = layer.MaxScale - layer.MinScale;
+            Sink = layer.Sink;
+            Footprints = layer.Footprints.IsDefaultOrEmpty ? [] : [.. layer.Footprints];
+            Sinks = Sink > 0 || Footprints.Length > 0;
 
             _variantLimits = Limits(layer.Weights);
             Context = layer.Context;
@@ -945,6 +997,15 @@ public sealed class SurfaceScatter
         public float MinScale { get; }
 
         public float ScaleRange { get; }
+
+        /// <summary>Metres every instance sinks at scale 1.</summary>
+        public double Sink { get; }
+
+        /// <summary>Each variant's base radius in metres at scale 1; empty for none.</summary>
+        public double[] Footprints { get; }
+
+        /// <summary>Whether any instance sinks.</summary>
+        public bool Sinks { get; }
 
         /// <summary>Whether cell <c>(x, y)</c> of <paramref name="face"/> lies in a cube corner's square that another face
         /// owns.</summary>

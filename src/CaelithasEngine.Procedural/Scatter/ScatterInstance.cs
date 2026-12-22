@@ -4,7 +4,7 @@ using Brutal.Numerics;
 namespace CaelithasEngine.Procedural.Scatter;
 
 /// <summary>
-/// One placed instance, 16 bytes as the renderer uploads it: its ground point from its <see cref="ScatterChunk"/>'s
+/// One placed instance, 16 bytes as the renderer uploads it: its point from its <see cref="ScatterChunk"/>'s
 /// origin, its variant, its turn about the chunk's up axis and its uniform scale.
 /// </summary>
 /// <remarks>
@@ -15,7 +15,8 @@ namespace CaelithasEngine.Procedural.Scatter;
 [StructLayout(LayoutKind.Sequential)]
 public readonly struct ScatterInstance
 {
-    /// <summary>The ground point in metres from <see cref="ScatterChunk.Origin"/>, in the body-fixed axes.</summary>
+    /// <summary>Its point in metres from <see cref="ScatterChunk.Origin"/>, in the body-fixed axes: on the ground, or
+    /// below it by the layer's <see cref="ScatterLayer.Sink"/> and <see cref="ScatterLayer.Footprints"/>.</summary>
     public readonly float3 Position;
 
     /// <summary>The variant, turn and scale, packed.</summary>

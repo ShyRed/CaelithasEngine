@@ -41,11 +41,15 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     /// |S|² never reaches it times Σ|o|², so a larger one would only mean "never Edge".</summary>
     public const double MaxLopsidedness = 65_536;
 
+    /// <summary>The steepest <see cref="ScatterLayer.MaxSlope"/>, in degrees, of a layer with
+    /// <see cref="ScatterLayer.Footprints"/>: past it an instance sinks by more than 1.7 times its base's radius.</summary>
+    public const double MaxFootprintSlope = 60;
+
     /// <inheritdoc/>
     public override string Id => "scatter";
 
     /// <inheritdoc/>
-    public override int Version => 2;
+    public override int Version => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="TerrainGenerator.MinRadius"/> to
@@ -250,6 +254,28 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
         if (!(layer.MinScale > 0 && layer.MinScale <= layer.MaxScale && float.IsFinite(layer.MaxScale) && layer.MaxScale <= 65_504))
         {
             throw new ArgumentOutOfRangeException(nameof(layer), (layer.MinScale, layer.MaxScale), $"Layer '{layer.Name}': expected scales from above 0 up to 65,504, the smallest first.");
+        }
+
+        if (!(layer.Sink >= 0 && double.IsFinite(layer.Sink)) || (layer.Gpu && layer.Sink > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(layer), layer.Sink, $"Layer '{layer.Name}': expected a finite sink from 0, and 0 on a GPU layer.");
+        }
+
+        if (!layer.Footprints.IsDefaultOrEmpty)
+        {
+            // Around a Node, instances are placed without their Light Context, so their variant and its footprint could differ.
+            if (layer.Gpu || layer.Context is not null || layer.Footprints.Length != weights.Length || !(layer.MaxSlope <= MaxFootprintSlope))
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), layer.Footprints.Length, $"Layer '{layer.Name}': footprints need a CPU layer without a Light Context, one footprint for each of its {weights.Length} variants and a MaxSlope of at most {MaxFootprintSlope} degrees.");
+            }
+
+            foreach (var footprint in layer.Footprints)
+            {
+                if (!(footprint >= 0 && double.IsFinite(footprint)))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(layer), footprint, $"Layer '{layer.Name}': expected finite footprints from 0.");
+                }
+            }
         }
 
         if (layer.Context is { } light)

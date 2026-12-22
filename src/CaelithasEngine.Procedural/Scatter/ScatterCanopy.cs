@@ -16,7 +16,7 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// base <see cref="CrownRatio"/> of the height below, the light falls as Beer and Lambert have it in leaf area.
 /// </remarks>
 /// <param name="Radius">The crown's radius in metres, seen from above; 0 for a layer that casts no canopy, such as rocks.</param>
-/// <param name="Height">The crown's top in metres above the instance's ground point.</param>
+/// <param name="Height">The crown's top in metres above the instance's point, which its layer's sink puts below the ground.</param>
 /// <param name="Transmittance">The share of the sky's light that full cover lets through to the ground, above 0 and at most 1: 0.05 by default, a closed stand between beech's 0.013 and birch's 0.15.</param>
 public readonly record struct CanopyShape(float Radius, float Height, float Transmittance = CanopyShape.ClosedStand)
 {
@@ -49,7 +49,7 @@ public static class ScatterCanopy
 {
     /// <summary>
     /// Writes a crown for each instance of a layer whose shape has a radius above 0, layer by layer in the chunk's
-    /// order: its ground point raised along <see cref="ScatterChunk.Up"/> by the shape's height, and the shape's radius,
+    /// order: its point raised along <see cref="ScatterChunk.Up"/> by the shape's height, and the shape's radius,
     /// each times the instance's scale, with the shape's transmittance and a depth of <see cref="CanopyShape.CrownRatio"/>
     /// of the raised height.
     /// </summary>

@@ -40,6 +40,12 @@ Per plane, the layer's normal map (BC5, OpenGL style) is whiteout-blended with t
 
 Only on the plane with the largest weight, with the first layer's height map, in that layer's repeats. The eye ray is taken in that plane's frame and the steps and fades are the mesh's ([materials.md](materials.md#parallax)), times a fade from 1 to 0 as the plane's weight falls from 0.9 to 0.6, and another as the two layers' weights close from 0.2 apart to equal, where the first layer, whose height map drives the shift, changes. Every sample of that plane, for both layers, uses the shifted coordinates with the unshifted gradients; the other planes are not shifted.
 
+## The fine detail's fade
+
+The layers' colour fades to its mean where a rendered pixel's length along the view reaches a quarter to 0.6 of the texture's repeat: about 31 to 48 m away on level ground from standing height at 1080p and a 67% Render Scale, farther at more pixels and on ground that faces the eye. Anisotropic filtering averages along the view only, which leaves each column of the texture its own mean, and the same columns return every 4 m: rays towards the horizon. Captures with the detail and the macro tint each switched off showed that the detail draws them. The macro tint stays, so the middle distance is not flat, and the normals, roughness and occlusion do not fade. The fade holds with and without a far field.
+
+Noise swells in the detail's place were built and dropped (the maintainer, 2026-12-22): they drew broad streaks of their own on the sunlit slope. Hex tiling was not built, since no repeat was seen near the eye.
+
 ## The far field
 
 `TerrainFarField` (N8a) covers the ground past what is drawn on it. The game sets it, with `TerrainForest` holding the masks of its own tree Scatter, and sets it again when the trees' reach changes. Decided:
@@ -68,6 +74,6 @@ The far field adds 0.08 ms p50 where far ground fills a seventh of the picture (
 
 ## Not yet
 
-- Near the cube's eight corners and twelve edges flat ground takes two or three planes, each stretched; a per-region frame would need its own seams. Biplanar sampling, hex-tiling and a coarser repeat with distance are in the research, not built.
+- Near the cube's eight corners and twelve edges flat ground takes two or three planes, each stretched; a per-region frame would need its own seams. Biplanar sampling would save samples only on three-plane ground, 0.2% of the ground within 2 km of the sample's start. It, hex tiling and a coarser repeat with distance are in the [research](../research/nature-ground-tiling.md), not built.
 - Layer choice by weight maps or by noise; per-Node material changes; more than four layers.
 - Parallax shadows; terrain parallax on the other planes or layers.
