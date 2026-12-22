@@ -79,7 +79,8 @@ internal readonly record struct ThinGBuffer(GraphResource Normals, GraphResource
     private static uint Unorm16(float v) => (uint)MathF.Round(Math.Clamp((v * 0.5f) + 0.5f, 0, 1) * 65535);
 }
 
-// What drew a pixel of the thin G-buffer, shading.slang's Surface constants.
+// What drew a pixel of the thin G-buffer, shading.slang's Surface constants. An Anime hull thinner than a pixel says Solid
+// (mesh.slang's outlineByte).
 internal enum Surface
 {
     None,

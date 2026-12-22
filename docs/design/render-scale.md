@@ -45,7 +45,7 @@ It also gets the colour, depth, motion, reactive and output targets (`UpscalerTa
 
 While a plug-in upscales (N2d, [fsr-upscaler.md](fsr-upscaler.md)):
 
-- **`upscaler inputs`** (`PostPhases.UpscalerInputs`, before `post clear`) writes the sky's motion where nothing drew, as TAA's resolve turns it, and the reactive mask: 0.5 on an Anime hull's line, as TAA raises its weight there.
+- **`upscaler inputs`** (`PostPhases.UpscalerInputs`, before `post clear`) writes the sky's motion where nothing drew, as TAA's resolve turns it, and the reactive mask: 0.5 on an Anime hull's line a pixel wide or more, as TAA raises its weight there.
 - **The first View** goes to the plug-in when it starts at the corner of the inputs and the output; every other View, such as an inset, goes to TAA's resolve after it, which is bound only while some View needs it (`Upscaling.Takes`, `NeedsFallback`).
 - **Sharpening:** the plug-in sharpens its own View as strongly as `taa sharpen` would; `taa sharpen` sharpens only the Views TAA's resolve took this Frame.
 - **Swapping** (`Upscaling.Swap`): a change of `RenderingSettings.Upscaler` idles the GPU (a few times: the swap, the new plan, the bind), releases the plug-in or TAA's resolve it replaces and binds the new one at the next plan. A plug-in's history restarts whenever it did not upscale the Frame before. Frames before and after allocate nothing.

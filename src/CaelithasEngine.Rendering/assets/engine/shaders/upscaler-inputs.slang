@@ -3,8 +3,8 @@
 // Target's pixels,
 // - the sky's motion where nothing drew (depth 0), the camera's turn alone, as taa.slang's skyMotion reprojects it, so
 //   FSR sees real motion everywhere: the pre-pass leaves 0 there;
-// - the reactive mask: how far each pixel trusts this Frame over its history, ReactiveWeight on an Anime hull's line,
-//   which has no motion of its own to follow, as taa.slang raises its current weight there, and 0 elsewhere.
+// - the reactive mask: how far each pixel trusts this Frame over its history, ReactiveWeight on an Anime hull's line
+//   (a pixel wide or more: a thinner one counts as solid), which has no motion of its own to follow, as taa.slang raises its current weight there, and 0 elsewhere.
 // Only correctly rounded operations: compiled precise.
 
 [[vk::push_constant]] cbuffer UpscalerInputs

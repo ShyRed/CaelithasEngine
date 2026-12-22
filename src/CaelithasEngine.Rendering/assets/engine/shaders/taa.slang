@@ -78,7 +78,7 @@ static const float MotionLargest = 64.0;
 // The brightest a stored channel may be, under the FP16 limit (65504).
 static const float Brightest = 60000.0;
 
-// The current weight at least where an Anime hull's line is: it has no motion of its own to follow.
+// The current weight at least where an Anime hull's line is, a pixel wide or more: it has no motion of its own to follow.
 static const float ReactiveWeight = 0.5;
 static const uint SurfaceOutline = 5;
 

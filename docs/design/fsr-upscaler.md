@@ -19,7 +19,7 @@ AMD's FidelityFX Super Resolution 3.1 upscaler fills the [upscaler seam](render-
 | Views | The first View, when it starts at the corner of the inputs and the output, upscaled to its own area there; TAA's resolve takes every other | FSR's dispatch takes no offset, and one context holds one history |
 | Context | Created at the output's size as the largest render size; recreated on a resize | A Render Scale change costs nothing (FSR's dynamic resolution) |
 | Sky motion | Written by `upscaler inputs` where nothing drew | FSR needs motion on every pixel |
-| Reactive mask | 0.5 on an Anime hull's line, as TAA's resolve; no transparency-and-composition mask | Nothing alpha-blended draws before the upscale |
+| Reactive mask | 0.5 on an Anime hull's line a pixel wide or more, as TAA's resolve; no transparency-and-composition mask | Nothing alpha-blended draws before the upscale |
 | Sharpening | FSR's own RCAS, at `1 + log2(s) / 2` for TAA's strength s, so as strong as `taa sharpen`; `taa sharpen` skips FSR's View | One sharpening per View |
 | Mip bias | −1 on top of `log2(render / output)` | AMD's recommendation |
 | Fallback | Creation or first `Bind` throwing `InvalidOperationException`: one warning, TAA for the rest of the run | A missing library is no error |

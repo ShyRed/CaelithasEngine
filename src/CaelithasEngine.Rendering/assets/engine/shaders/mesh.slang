@@ -367,31 +367,73 @@ ColourOut shadowVertexMasked(MeshIn input, uint drawn : SV_VulkanInstanceID, uin
 }
 
 // The Anime outline's width in NDC units of the View's height (1.5 pixels at 1080p), held out to this distance in
-// metres and thinning as one over distance beyond, so a far mesh is not drowned in its line; never under a pixel.
+// metres and thinning as one over distance beyond, down to a pixel. Then what is too small or too far to carry a line
+// loses it, by width, so nothing switches off as the camera moves: a line takes at most this share of its mesh's
+// radius on screen, or a rock a few pixels tall is all line, and thins to none between these distances in metres, or a
+// far trunk, a pixel or two wide on a mesh many metres across, is a black stick.
 static const float OutlineWidth = 1.0 / 360.0;
 static const float OutlineFullDistance = 8.0;
 static const float OutlineMinPixels = 1.0;
+static const float OutlineRadiusShare = 0.05;
+static const float OutlineFadeStart = 40.0;
+static const float OutlineFadeEnd = 90.0;
 // The outline's colour as a fraction of the lit base colour.
 static const float OutlineShade = 0.15;
+
+// Set on a hull's material row in the pre-pass where its line is thinner than a pixel.
+static const uint OutlineThin = 1u << 31;
+
+// How wide an instance's outline may be from a pose's camera, in NDC units of the View's height: its bounding sphere's
+// radius on screen times OutlineRadiusShare. y: how far the sphere's nearest point is, in metres.
+float2 outlineLimit(uint drawn, Pose pose)
+{
+    Visible entry = visible[drawn];
+    Instance instance = instances[entry.instance];
+    GroupView group = pose.groups[entry.group & IndexMask];
+    float4 sphere = meshes[instance.mesh & IndexMask].sphere;
+    float3 centre = turn(group, rotate(unpackRotation(instance.rotation), sphere.xyz * instance.scale));
+    precise float3 relative = ((group.high.xyz + turn(group, instance.position)) + centre) + group.low.xyz;
+    float away = max(length(relative), 1e-3);
+    float radius = sphere.w * instance.scale * group.row0.w;
+    return float2(pose.projection.y * radius / away * OutlineRadiusShare, away - radius);
+}
+
+// The outline's width at a placed vertex. The fade goes by the vertex's own distance, so a long mesh keeps the line of
+// its near end.
+float outlineWidth(float2 limit, Placed at, float pixel)
+{
+    float width = max(OutlineWidth * min(1.0, OutlineFullDistance / max(at.position.w, 1e-6)), OutlineMinPixels * pixel);
+    return min(width, limit.x) * (1.0 - smoothstep(OutlineFadeStart, OutlineFadeEnd, length(at.viewPosition)));
+}
 
 // The inverted hull (drawn with front faces culled): the vertex pushed out along its normal's direction on screen by
 // the outline's width, in clip space so the width is the same in pixels everywhere it holds. Placed by a pose, as
 // placedWith.
-Placed outlined(MeshIn input, uint drawn, uint draw)
-{
-    return outlinedWith(input, drawn, draw, poseNow(view, groups));
-}
-
-Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose)
+Placed outlinedWith(MeshIn input, uint drawn, uint draw, Pose pose, float2 limit)
 {
     Placed output = placedWith(input, drawn, draw, pose);
     float4 projection = pose.projection;
     float2 direction = float2(output.normal.x, -output.normal.y);
     direction *= rsqrt(max(dot(direction, direction), 1e-12));
     float w = output.position.w;
-    float width = max(OutlineWidth * min(1.0, OutlineFullDistance / max(w, 1e-6)), OutlineMinPixels * projection.w);
+    float width = outlineWidth(limit, output, projection.w);
     output.position.xy += direction * float2(width * projection.x / projection.y, width) * w;
     return output;
+}
+
+// This Frame's hull. An instance wholly past the fade has none: every vertex goes to one point outside the View, unplaced.
+Placed outlined(MeshIn input, uint drawn, uint draw)
+{
+    Pose pose = poseNow(view, groups);
+    float2 limit = outlineLimit(drawn, pose);
+    if (limit.y >= OutlineFadeEnd)
+    {
+        Placed none = (Placed)0;
+        none.position = float4(2.0, 2.0, 0.0, 1.0);
+        return none;
+    }
+
+    return outlinedWith(input, drawn, draw, pose, limit);
 }
 
 [shader("vertex")]
@@ -402,21 +444,40 @@ ColourOut outlineVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint dra
 
 float4 outlinedBefore(MeshIn input, uint drawn, uint draw, Placed now)
 {
-    return stillAt(drawn) ? now.position : outlinedWith(input, drawn, draw, poseBefore(view)).position;
+    // No fragment reads where a hull past its fade was.
+    if (stillAt(drawn) || outlineLimit(drawn, poseNow(view, groups)).y >= OutlineFadeEnd)
+    {
+        return now.position;
+    }
+
+    Pose pose = poseBefore(view);
+    return outlinedWith(input, drawn, draw, pose, outlineLimit(drawn, pose)).position;
+}
+
+// The material row a hull's pre-pass hands its fragments, with OutlineThin where the line is under a pixel wide.
+uint outlineMaterial(uint drawn, Placed now)
+{
+    Pose pose = poseNow(view, groups);
+    float width = outlineWidth(outlineLimit(drawn, pose), now, pose.projection.w);
+    return now.material | (width < OutlineMinPixels * pose.projection.w ? OutlineThin : 0u);
 }
 
 [shader("vertex")]
 SolidOut outlinePrepassVertex(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, drawn, draw);
-    return solidOf(now, outlinedBefore(input, drawn, draw, now));
+    SolidOut o = solidOf(now, outlinedBefore(input, drawn, draw, now));
+    o.material = outlineMaterial(drawn, now);
+    return o;
 }
 
 [shader("vertex")]
 FadedOut outlinePrepassVertexFaded(MeshIn input, uint drawn : SV_VulkanInstanceID, uint draw : SV_DrawIndex)
 {
     Placed now = outlined(input, drawn, draw);
-    return fadedOf(now, outlinedBefore(input, drawn, draw, now));
+    FadedOut o = fadedOf(now, outlinedBefore(input, drawn, draw, now));
+    o.material = outlineMaterial(drawn, now);
+    return o;
 }
 
 // The coordinates a fragment samples its material's textures at, and their derivatives before any parallax shift,
@@ -628,12 +689,20 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
     return o;
 }
 
+// A hull's pre-pass material byte. TAA leans on this Frame where it says outline, as a line that comes and goes would
+// ghost; but a line under a pixel wide covers a pixel only in some of the jitter's phases, and TAA averages those into
+// a faint line only as it does any thin surface, so it says solid.
+uint outlineByte(uint material, bool fading)
+{
+    return materialByte((material & OutlineThin) != 0 ? SurfaceSolid : SurfaceOutline, fading);
+}
+
 // The Anime hull's pre-pass: its depth, so the shading draws test against it, and the line's material byte.
 [shader("fragment")]
 PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 {
-    MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false), motionOf(input.now, input.before));
+    MaterialRecord m = materials[input.material & ~OutlineThin];
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, outlineByte(input.material, false), motionOf(input.now, input.before));
 }
 
 // The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
@@ -645,9 +714,9 @@ PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
         discard;
     }
 
-    MaterialRecord m = materials[input.material];
+    MaterialRecord m = materials[input.material & ~OutlineThin];
     return prepassOf(
-        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0), motionOf(input.now, input.before));
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, outlineByte(input.material, input.fade != 0), motionOf(input.now, input.before));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's pre-pass tests it, so its shadow has

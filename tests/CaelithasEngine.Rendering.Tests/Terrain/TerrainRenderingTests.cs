@@ -335,9 +335,10 @@ public sealed class TerrainRenderingTests : IDisposable
     // A mesh standing on it keeps its silhouette, which lies on the mesh's own pixels. The cube is a cut-out, so it has
     // no hull, and the sun is behind the camera, so every face the camera sees is lit. A line leaves a fifth of the light,
     // so a pixel with under a third of its surroundings' is one. No Post Effects, so the lines reach the screen as
-    // the Views pass drew them.
+    // the Views pass drew them. Solid cubes a pixel or two tall in the sky, past the hull's fade, are not
+    // black dots (#303), as a hull held to a pixel's width all round made them.
     [Fact]
-    public void Anime_lines_skip_the_ground_and_keep_the_silhouette_of_a_mesh_standing_on_it()
+    public void Anime_lines_skip_the_ground_and_far_small_meshes_and_keep_the_silhouette_of_a_mesh_standing_on_the_ground()
     {
         using var folder = new TemporaryFolder();
         using var host = Start(nameof(TerrainRenderingTests) + " lines", folder, new int2(256, 160), null, []);
@@ -360,6 +361,17 @@ public sealed class TerrainRenderingTests : IDisposable
             renderer.CreateMesh(MeshLoader.CubeVertices(), MeshLoader.CubeIndices(), [], red),
             new UniversePosition(new ReferenceFrames().Root, spot.Direction * (surface.Radius + spot.GroundHeight + 0.45)));
         cube.Scale = 1.5;
+
+        // White cubes 130 m out and 25 m up, against the sky, with a rock's smooth normals, so their hulls would be whole.
+        var smooth = MeshLoader.CubeVertices().Select(v => v with { Normal = v.Position * (2 / MathF.Sqrt(3)) }).ToArray();
+        var white = renderer.CreateMesh(smooth, MeshLoader.CubeIndices(), [], new Material { BaseColor = new float4(0.9f, 0.9f, 0.9f, 1) });
+        for (var i = -2; i <= 2; i++)
+        {
+            var away = new GroundCamera(surface, terrain.Centre, Place, North);
+            away.Walk(130, i * 20);
+            renderer.AddMesh(white, new UniversePosition(new ReferenceFrames().Root, away.Direction * (surface.Radius + away.GroundHeight + 25)));
+        }
+
         Settle(host, terrain);
 
         var path = folder.Combine("out", "terrain-lines-anime.png");
@@ -415,10 +427,31 @@ public sealed class TerrainRenderingTests : IDisposable
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"Cube at ({left}, {top})-({right}, {bottom}); line pixels: {ground} on the ground, {silhouette} on the cube's silhouette; {terrain.Stats}");
+        // The far cubes' pixels: grey, unlike a hill's crest, with sky on both sides. Lit, they are brighter than the
+        // sky; an outline has 0.15 of their light, 0.37 of the sky's.
+        var sky = Brightness(0, 0);
+        bool Sky(int x, int y) => Math.Abs(Brightness(x, y) - sky) < 0.02 * sky;
+        var far = 0;
+        var dots = 0;
+        for (var y = 0; y < png.Height; y++)
+        {
+            for (var x = 4; x < png.Width - 4; x++)
+            {
+                if (!Sky(x, y) && Linear(x, y, 1) < 1.2 * Linear(x, y, 0) && Sky(x - 4, y) && Sky(x + 4, y))
+                {
+                    far++;
+                    dots += 2 * Brightness(x, y) < sky ? 1 : 0;
+                }
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"Cube at ({left}, {top})-({right}, {bottom}); line pixels: {ground} on the ground, {silhouette} on the cube's silhouette, {dots} of {far} on the far cubes; {terrain.Stats}");
         Assert.True(right > left, "The cube is not on screen.");
         Assert.True(ground == 0, $"{ground} ground pixels have a line.");
         Assert.True(silhouette >= 10, $"Only {silhouette} pixels of the cube's silhouette have a line.");
+        Assert.True(far >= 5, $"Only {far} pixels show the far cubes.");
+        Assert.True(dots == 0, $"{dots} of the far cubes' {far} pixels are dark.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
