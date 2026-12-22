@@ -237,7 +237,7 @@ public sealed class TerrainRenderingTests : IDisposable
             Flat = Layer(MaterialTemplate.Grass),
             Steep = Layer(MaterialTemplate.Rock),
             Sward = new float3(0.105f, 0.185f, 0.033f),
-            FarField = new TerrainFarField { Seed = new Seed(8), Forest = new TerrainForest { MinHeight = 400, Reach = 1_000 } },
+            FarField = new TerrainFarField { Seed = new Seed(8), Forest = new TerrainForest { MinAltitude = 400, Reach = 1_000 } },
         };
         var walker = new GroundCamera(surface, terrain.Centre, Place, North) { EyeHeight = 60, Pitch = -0.08 };
         renderer.AddView(walker.Camera);

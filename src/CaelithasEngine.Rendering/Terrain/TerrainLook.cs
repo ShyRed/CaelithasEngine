@@ -27,7 +27,7 @@ internal readonly record struct TerrainLook
 
     public float4 Patches { get; private init; }     // x: where they start, metres; y: where they are full; w: 1 with a far field
 
-    public float4 Forest { get; private init; }      // rgb: the canopy's colour; w: 1 with a forest
+    public float4 Forest { get; private init; }      // rgb: its crowns' colour; w: 1 with a forest
 
     public float4 ForestRange { get; private init; } // x, y: the heights it grows between; z: its steepest slope's cosine; w: the trees' reach
 
@@ -53,7 +53,7 @@ internal readonly record struct TerrainLook
             Tint = new float4(TintOf(far), MathF.Log(1 + far.Brightness)),
             Patches = new float4(PatchesFrom, PatchesFull, 0, 1),
             Forest = forest is null ? default : new float4(forest.Colour, 1),
-            ForestRange = forest is null ? default : new float4((float)forest.MinHeight, (float)forest.MaxHeight, (float)Math.Cos(forest.MaxSlope), (float)forest.Reach),
+            ForestRange = forest is null ? default : new float4(Finite(forest.MinAltitude), Finite(forest.MaxAltitude), (float)Math.Cos(forest.MaxSlope), (float)forest.Reach),
             KindKey = KeyOf(far, 1),
             LightKey = KeyOf(far, 2),
             ForestKey = KeyOf(far, 3),
@@ -83,6 +83,9 @@ internal readonly record struct TerrainLook
             MathF.Exp((Tint.X * kind) + (Tint.W * light)),
             MathF.Exp((Tint.Y * kind) + (Tint.W * light)),
             MathF.Exp((Tint.Z * kind) + (Tint.W * light)));
+
+    // No limit as a height no ground reaches: a smoothstep between infinite edges is NaN.
+    private static float Finite(double altitude) => (float)Math.Clamp(altitude, -1e7, 1e7);
 
     private static float3 TintOf(TerrainFarField far) => new(
         0.5f * MathF.Log(far.Dry.X / far.Wet.X), 0.5f * MathF.Log(far.Dry.Y / far.Wet.Y), 0.5f * MathF.Log(far.Dry.Z / far.Wet.Z));

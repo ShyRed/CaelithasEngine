@@ -68,15 +68,15 @@ struct TerrainMotion
     float4 row2;
 };
 
-// One terrain's far field in one View (TerrainDraw.TerrainLook), all 0 for none: past the Ground Cover map the sward
-// varies in patches by gradient noise in the body's axes, and past the drawn trees their canopy's colour lies on the
+// One terrain's far field in one View (TerrainLook), all 0 for none: past the Ground Cover map the sward
+// varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
 struct TerrainLook
 {
     float4 origin;       // xyz: the eye in cells of the noise, less whole periods; w: cells per metre
     float4 tint;         // rgb: ln(dry / wet) / 2; w: ln(1 + brightness)
     float4 patches;      // x: where the patches start, metres from the eye; y: where they are full; w: 1 with a far field
-    float4 forest;       // rgb: the canopy's colour; w: 1 with a forest
+    float4 forest;       // rgb: its crowns' colour; w: 1 with a forest
     float4 forestRange;  // x, y: the heights it grows between; z: its steepest slope's cosine; w: the trees' reach
     uint4 kindKey;       // the noise fields: the kind, the brightness, the forest's stands and crowns
     uint4 lightKey;
@@ -99,7 +99,7 @@ struct TerrainOut
     float slope : SLOPE;              // cosine between the ground normal and the way up
     nointerpolation uint4 layers : LAYERS;
     nointerpolation float4 sward : SWARD;
-    float farHeight : FARHEIGHT;      // height, morphed as the point is, so it is one height on a Node's edge
+    float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
 };
 
@@ -288,10 +288,12 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     output.slope = dot(normal, up);
     output.layers = node.layers;
     output.sward = node.sward;
-    // The heights of the two even vertices the point morphs between: height alone would step where a finer Node meets a
-    // coarser one, and pop where a Node merges.
+    // The heights and slopes of the two even vertices the point morphs between: the point's own would step where a finer
+    // Node meets a coarser one, and pop where a Node merges.
     float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
-    output.farHeight = (di | dj) == 0 ? output.height : lerp(output.height, middleHeight, k);
+    float middleSlope = dot(decodeNormal(a.normal) + decodeNormal(b.normal), up) * 0.5;
+    float2 ground = float2(output.height, dot(decodeNormal(own.normal), up));
+    output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
     output.terrain = uint(node.morph.w);
     return output;
 }
@@ -639,7 +641,8 @@ float4 rulesOf(float height, float slope)
 static const uint FarPeriod = 1024u;
 static const float FarContrast = 3.2;
 // The forest's fields: stands a quarter of a patch across, and crowns in groups a tenth of one, standing CrownHeight
-// metres: how much each changes ln(colour), and the crowns' mean level, which they fade to.
+// metres: how much each changes ln(colour), and the crowns' mean level, which they fade to. The mean holds from the
+// ground up to about 20 degrees above it; from straight overhead it is 0.34, so the far forest is a tenth darker there.
 static const uint StandCells = 4u;
 static const uint CrownCells = 10u;
 static const float StandStrength = 0.12;
@@ -647,8 +650,8 @@ static const float CrownStrength = 1.0;
 static const float CrownHeight = 22.0;
 static const float CrownMean = 0.44;
 static const uint CrownLayers = 4u;
-// How far the canopy's normal leans from the ground's to the eye: the crowns seen stand, so they face the eye.
-static const float CanopyLean = 0.65;
+// How far the far forest's normal leans from the ground's to the eye: the crowns seen stand, so they face the eye.
+static const float CrownLean = 0.65;
 // The tree line's and the slope limit's soft edges: metres of height and of cosine.
 static const float TreeLineBand = 3.0;
 static const float TreeSlopeBand = 0.03;
@@ -658,7 +661,8 @@ TerrainLook lookOf(uint terrain)
     return ((TerrainLook*)view->terrainLooks)[terrain];
 }
 
-// How much of a noise shows whose cells a pixel covers this share of: all to a quarter, none past 0.6.
+// How much of a noise shows whose cells a pixel covers this share of: all to a quarter, none past 0.6. The pixel is a
+// rendered one, not the output's: noise finer than the rendered grid would shimmer under TAA.
 float farShown(float footprint)
 {
     return 1.0 - smoothstep(0.25, 0.6, footprint);
@@ -667,9 +671,15 @@ float farShown(float footprint)
 // One octave at p, in the coarsest octave's cells: cells of them a cell, faded out by the pixel's footprint there.
 float farOctave(uint3 key, float3 p, uint cells, float footprint)
 {
+    float shown = farShown(footprint * float(cells));
+    if (shown <= 0.0)
+    {
+        return 0.0;
+    }
+
     float3 gradient;
     uint period = FarPeriod * cells;
-    return gradientNoisePeriodic(key, p * float(cells), uint3(period, period, period), gradient) * farShown(footprint * float(cells));
+    return gradientNoisePeriodic(key, p * float(cells), uint3(period, period, period), gradient) * shown;
 }
 
 // Two octaves of a field, from -1 to 1 (TerrainLook.FieldAt).
@@ -679,10 +689,11 @@ float farField(uint3 key, float3 p, float footprint)
     return sum / sqrt(1.0 + (sum * sum));
 }
 
-// How high up its crowns the canopy is met by the eye's ray through the ground at p, 0 the floor and 1 the tops: the
+// How high up its crowns the far forest is met by the eye's ray through the ground at p, 0 the floor and 1 the tops: the
 // highest of a few layers whose crowns the ray passes through. A layer's crowns are where one noise, fixed to the ground,
-// passes a threshold that rises with height, so they are cones; climb moves p along the ray by a metre of height above
-// the ground. Noise on the ground alone would lie flat, and a grazing eye would see it squashed into ripples.
+// passes a threshold that rises with height, so they thin out towards their tops; climb moves p along the ray by a metre
+// of height above the ground. Noise on the ground alone would lie flat, and a grazing eye would see it squashed into
+// ripples.
 float crownsAt(uint3 key, float3 p, float3 climb)
 {
     float level = 0.0;
@@ -840,9 +851,15 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     float farPixel = eyeDistance * (view->projection.w / view->projection.y) * look.origin.w;
     float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
     float patches = smoothstep(look.patches.x, max(look.patches.y, look.patches.x + 1.0), eyeDistance) * look.patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
+    // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
+    // already holds most of.
+    float forest = look.forest.w * smoothstep(0.75 * look.forestRange.w, 0.95 * look.forestRange.w, eyeDistance)
+        * smoothstep(look.forestRange.x - TreeLineBand, look.forestRange.x + TreeLineBand, input.farGround.x)
+        * (1.0 - smoothstep(look.forestRange.y - (10.0 * TreeLineBand), look.forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
+        * smoothstep(look.forestRange.z - TreeSlopeBand, look.forestRange.z + TreeSlopeBand, input.farGround.y);
     float3 farTint = float3(1.0, 1.0, 1.0);
     float farRoughness = 1.0;
-    if (patches > 0.0)
+    if (patches > 0.0 && forest < 1.0)
     {
         float footprint = farPixel / max(facing, 0.02);
         float kind = farField(look.kindKey.xyz, farPoint, footprint) * patches;
@@ -890,12 +907,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         roughness = lerp(roughness, lerp(farRoughness, 1.0, known), share);
     }
 
-    // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
-    // already holds most of.
-    float forest = look.forest.w * smoothstep(0.75 * look.forestRange.w, 0.95 * look.forestRange.w, eyeDistance)
-        * smoothstep(look.forestRange.x - TreeLineBand, look.forestRange.x + TreeLineBand, input.farHeight)
-        * (1.0 - smoothstep(look.forestRange.y - (10.0 * TreeLineBand), look.forestRange.y + (10.0 * TreeLineBand), input.farHeight))
-        * smoothstep(look.forestRange.z - TreeSlopeBand, look.forestRange.z + TreeSlopeBand, input.slope);
+    // The forest over every layer, in place of the sward.
     if (forest > 0.0)
     {
         float3 toEye = -input.relative / max(length(input.relative), 1e-3);
@@ -905,7 +917,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float crowns = shown > 0.0 ? (crownsAt(look.forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
         float stands = farOctave(look.forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
         colour = lerp(colour, look.forest.rgb * exp(stands + crowns), forest);
-        bent = normalize(lerp(bent, normalize(lerp(n, toEye, CanopyLean)), forest));
+        bent = normalize(lerp(bent, normalize(lerp(n, toEye, CrownLean)), forest));
         roughness = lerp(roughness, 1.0, forest);
         occlusion = lerp(occlusion, 1.0, forest);
     }

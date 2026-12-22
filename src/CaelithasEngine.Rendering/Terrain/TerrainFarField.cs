@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Scatter;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -12,7 +13,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// The patches vary <see cref="TerrainMaterial.Sward"/>, fading in from the edge of the Ground Cover map, 128 m from the
 /// camera, to 280 m; without a sward there are none. They are noise in the body's own axes, so they stand still on the
 /// ground, show no seam at any Node or cube-face edge, and do not repeat for a thousand patches. Opposite patches cancel,
-/// so the meadow keeps the sward's colour on average, and a patch smaller than a pixel fades into it.
+/// so the meadow keeps the sward's colour on average, and a patch smaller than a rendered pixel fades into it.
 /// </para>
 /// <para>A pure function of the ground and this record: Visual Output, which no gameplay may read.</para>
 /// </remarks>
@@ -20,7 +21,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 /// <code>
 /// terrain.Material = material with
 /// {
-///     FarField = new TerrainFarField { Seed = Seed.From(1), Forest = new TerrainForest { MinHeight = 300, Reach = 2_000 } },
+///     FarField = new TerrainFarField { Seed = Seed.From(1), Forest = new TerrainForest { MinAltitude = 300, Reach = 2_000 } },
 /// };
 /// </code>
 /// </example>
@@ -30,7 +31,8 @@ public sealed record TerrainFarField
     public Seed Seed { get; init; }
 
     /// <summary>About how many metres a patch and its neighbour span together: 220 by default, for patches of 100 to
-    /// 200 m, broken up by some half as large.</summary>
+    /// 200 m, broken up by some half as large. The forest's texture scales with it: stands of trees a quarter of it across
+    /// and groups of crowns a tenth, 22 m at the default, which is also how tall the crowns stand at any size.</summary>
     public double PatchSize { get; init; } = 220;
 
     /// <summary>The colour of dry grass, linear, each part above 0 and at most 1. Only its ratio to <see cref="Wet"/>
@@ -40,7 +42,8 @@ public sealed record TerrainFarField
     /// <summary>The colour of wet grass, as <see cref="Dry"/>.</summary>
     public float3 Wet { get; init; } = new(0.096f, 0.180f, 0.040f);
 
-    /// <summary>How much brighter and darker the patches get, as a share, from 0 to 1.</summary>
+    /// <summary>How much brighter the brightest patches get, as a share from 0 to 1; the darkest are as many times darker,
+    /// so 0.3 is 30% brighter and 23% darker.</summary>
     public float Brightness { get; init; } = 0.3f;
 
     /// <summary>The forest past the drawn trees; null for none.</summary>
@@ -74,23 +77,30 @@ public sealed record TerrainFarField
     }
 }
 
-/// <summary>Where a game's trees grow, and their canopy's colour, for the ground of a <see cref="TerrainFarField"/> past the trees it draws.</summary>
-/// <remarks>Give it the masks of the Scatter layer that places the trees, so the far forest ends where the near one does.</remarks>
+/// <summary>Where a game's trees grow, and their crowns' colour, for the ground of a <see cref="TerrainFarField"/> past the trees it draws.</summary>
+/// <remarks>
+/// <para>
+/// Give it the masks of the <see cref="ScatterLayer"/> that places the trees, so the far forest ends where the near one
+/// does. The altitudes are the layer's own, infinite ones included; <see cref="ScatterLayer.MaxSlope"/> is in degrees
+/// and <see cref="MaxSlope"/> in radians.
+/// </para>
+/// <para>It is always a closed forest, however few of the trees a lower Quality draws in front of it.</para>
+/// </remarks>
 public sealed record TerrainForest
 {
-    /// <summary>The canopy's colour seen from far, its own shade included, linear, each part above 0 and at most 1.</summary>
+    /// <summary>The crowns' colour seen from far, their own shade included, linear, each part above 0 and at most 1.</summary>
     public float3 Colour { get; init; } = new(0.064f, 0.085f, 0.034f);
 
-    /// <summary>The lowest ground trees grow on, in metres above the Surface's radius.</summary>
-    public double MinHeight { get; init; }
+    /// <summary>The lowest ground trees grow on, in metres above the Surface's radius; no limit by default.</summary>
+    public double MinAltitude { get; init; } = double.NegativeInfinity;
 
-    /// <summary>The highest ground trees grow on, in metres above the Surface's radius.</summary>
-    public double MaxHeight { get; init; } = 1_800;
+    /// <summary>The highest ground trees grow on, in metres above the Surface's radius; no limit by default.</summary>
+    public double MaxAltitude { get; init; } = double.PositiveInfinity;
 
     /// <summary>The steepest ground trees grow on, in radians from level, above 0 and below a right angle: about 32 degrees by default.</summary>
     public double MaxSlope { get; init; } = 32 * Math.PI / 180;
 
-    /// <summary>How far from the camera the trees draw, in metres: the canopy's colour fades in from 0.75 to 0.95 of it,
+    /// <summary>How far from the camera the trees draw, in metres: the forest's colour fades in from 0.75 to 0.95 of it,
     /// beneath the last of them.</summary>
     public required double Reach { get; init; }
 
@@ -98,9 +108,9 @@ public sealed record TerrainForest
     internal void Validate()
     {
         TerrainFarField.ValidateColour(nameof(Colour), Colour);
-        if (!(double.IsFinite(MinHeight) && double.IsFinite(MaxHeight) && MaxHeight > MinHeight))
+        if (!(MaxAltitude > MinAltitude))
         {
-            throw new ArgumentOutOfRangeException(nameof(MaxHeight), MaxHeight, $"The highest ground trees grow on lies above the lowest, {MinHeight} m.");
+            throw new ArgumentOutOfRangeException(nameof(MaxAltitude), MaxAltitude, $"The highest ground trees grow on lies above the lowest, {MinAltitude} m.");
         }
 
         if (!(MaxSlope > 0 && MaxSlope < Math.PI / 2))

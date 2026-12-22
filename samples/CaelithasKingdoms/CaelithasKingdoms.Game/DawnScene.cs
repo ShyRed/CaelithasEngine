@@ -200,7 +200,6 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = new float3(0.105f, 0.185f, 0.033f),
-            FarField = FarField(QualityLevel.Of(Graphics.Value)),
         };
 
         // Facing where the moon will rise.
@@ -389,8 +388,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         Seed = ForestRecipe.Sample.Seed.Derive("far-field"),
         Forest = new TerrainForest
         {
-            MinHeight = ForestRecipe.Sample.TreeLine,
-            MaxHeight = ForestRecipe.Sample.TreeTop,
+            MinAltitude = ForestRecipe.Sample.TreeLine,
+            MaxAltitude = ForestRecipe.Sample.TreeTop,
             MaxSlope = ForestRecipe.TreeMaxSlope * Degree,
             Reach = quality.Reach,
         },

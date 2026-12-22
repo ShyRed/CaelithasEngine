@@ -59,4 +59,4 @@ The same pixels were drawn once as Impostors and once as ground (the trees' reac
 
 ## 6. Crowns that stand
 
-[V, our stills] Noise on the ground reads as ripples: a grazing eye squashes it to streaks. A CPU prototype and then the shader took four height layers of one noise, shifted along the eye's ray, and kept the highest that the ray meets, as shell-textured fur does. The mean level stays at 0.43 to 0.44 from 3 to 20 degrees above the ground, so the colour does not drift with the view angle.
+[V, our stills] Noise on the ground reads as ripples: a grazing eye squashes it to streaks. A CPU prototype and then the shader took four height layers of one noise, shifted along the eye's ray, and kept the highest that the ray meets, as shell-textured fur does. The mean level stays at 0.43 to 0.44 from 3 to 20 degrees above the ground, so the colour holds for an eye near the ground. It falls to 0.37 at 45 degrees and 0.34 from overhead [calc], where the far forest is a tenth darker. The layers sit a quarter of a crown's height apart in 3D noise, so the upper ones differ from the lower: clumps that thin out upwards, not true cones.

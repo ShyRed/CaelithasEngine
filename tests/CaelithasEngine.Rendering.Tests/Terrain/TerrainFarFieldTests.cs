@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
 
 namespace CaelithasEngine.Rendering.Tests.Terrain;
@@ -44,9 +45,13 @@ public sealed class TerrainFarFieldTests
         {
             PatchSize = patch,
             Brightness = brightness,
-            Forest = new TerrainForest { MinHeight = low, MaxHeight = high, MaxSlope = slope, Reach = reach },
+            Forest = new TerrainForest { MinAltitude = low, MaxAltitude = high, MaxSlope = slope, Reach = reach },
         };
 
-        Assert.Throws<ArgumentOutOfRangeException>(far.Validate);
+        var layer = new TerrainLayer(new Material());
+        var material = new TerrainMaterial { Shore = layer, Flat = layer, Steep = layer };
+        material.Validate();
+
+        Assert.Throws<ArgumentOutOfRangeException>((material with { FarField = far }).Validate);
     }
 }
