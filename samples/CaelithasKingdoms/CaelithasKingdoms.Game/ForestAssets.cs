@@ -364,7 +364,7 @@ internal sealed class ForestAssets : IDisposable
             Maps? next = null;
             foreach (var maps in _maps)
             {
-                if (!maps.CoarseAsked && !maps.FineArrived && (next is null || maps.CoarsePriority > next.CoarsePriority))
+                if (!maps.CoarseAsked && !maps.CoarseLanded && !maps.FineArrived && (next is null || maps.CoarsePriority > next.CoarsePriority))
                 {
                     next = maps;
                 }
