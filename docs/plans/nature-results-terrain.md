@@ -17,6 +17,8 @@ What the nature foundation's terrain look sessions built and measured: [N8](natu
 | Meadow, sunlit, 300° | 1.786 / 1.863, 1.782 / 1.860 | 1.865 / 1.952, 1.861 / 1.952, 1.865 / 1.957 | +0.08 / +0.09 | p50 met, **p95 missed by 0.01** |
 | Edge walk | 0.497 / 0.659, 0.507 / 0.678, 0.505 / 0.678 | 0.524 / 0.701, 0.525 / 0.703, 0.526 / 0.707 | +0.02 / +0.03 | met |
 
+The maintainer accepted the p95 missed by 0.01 ms on 2026-12-22.
+
 - **One launch is left out:** `main`'s first at 300°, 2.253 / 2.307. Launches fall into two timing states, in which passes N8a does not touch shift too. The rule, fixed before the split below was read: `clouds` and `EarlyDraw` both at or above 0.55 ms p50, or both below, and only launches in the same state are compared. That launch had 0.42 and 0.41, the others 0.72 to 0.78 and 0.68. On the Edge walk `EarlyDraw` is always near 0.4, so its launches fit neither state and all six are compared.
 - **GPU Frame** at 300°: 6.56 to 6.62 ms p50 against `main`'s 6.54, inside the World's 11.5 ms share.
 - **On against off is not enough.** An earlier shader measured +0.06 ms at 300° with the far field switched on against off in one launch, and +0.23 ms against `main`: the code slowed the shader with the far field off too.
