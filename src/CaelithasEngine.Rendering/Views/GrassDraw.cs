@@ -522,11 +522,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
     }
 
-    // The lists for this Frame's Quality, every View's on the GPU (GrassLists.Bytes for each), shared by both slots.
-    public GrassLists Lists => _lists.Sizes;
-
-    public long ListBytes => _lists.Views * _lists.Sizes.Bytes;
-
     // In the Views pass before any View records: buffers for every View in this slot, grown only here, never while
     // the Frame's commands may already name the old ones. The slot's last Frame has finished, so its own are free; the
     // shared lists, which the other slot's Frame may still read, are retired and freed once no Frame can.

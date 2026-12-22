@@ -35,14 +35,14 @@ High at 67% of 1080p on a laptop RTX 3070 (115 W): the grass parts (`GrassBlades
 
 Forty field slots of 594 KB each on the GPU, with their CPU copies: about 24 MB each side, for Ultra's grass reach of about 33 Nodes. A Node past them is refused and the forest is not Settled.
 
-Per View, one set of lists for both frame slots (#286): the near and far blades, the heads on stems within 10 m, the quads (the heads past it and the fallen leaves), 48 bytes each, and the tile pass's work items, 16 bytes. Only the counts, the settings and the node table are per slot; a barrier at the first View's tile pass orders a Frame's writes after the last Frame's reads on the one queue. `GrassLists` sizes them by the Quality: High's as N6c-2 sized them, every other Quality's scaled by how many blades, visits and cards its distances stand to High's. Before, every Quality took High's lists per slot, about 35 MB a View.
+Per View, one set of lists for both frame slots (#286): the near and far blades, the heads on stems within 10 m, the quads (the heads past it and the fallen leaves), 48 bytes each, and the tile pass's work items, 16 bytes. Only the counts, the settings and the node table are per slot; a barrier at the first View's tile pass orders a Frame's writes after the last Frame's reads on the one queue. `GrassLists` sizes them by the Quality: High's as N6c-2 sized them, every other Quality's scaled by how many blades, visits and cards its distances stand to High's. Blades scale with `Rho0`; cards with their own densities, as `Rho0` cancels in their roll, or with `Rho0` where it is larger, for drifts that take every candidate. Before, every Quality took High's lists per slot, about 35 MB a View.
 
 | Quality | Near | Far | Stemmed | Quads | Items | Per View |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Low | 24,000 | 36,000 | 15,000 | 8,000 | 30,720 | 4.5 MB |
-| Medium | 46,000 | 113,000 | 37,000 | 35,000 | 87,040 | 12.5 MB |
+| Low | 24,000 | 36,000 | 29,000 | 16,000 | 30,720 | 5.5 MB |
+| Medium | 46,000 | 113,000 | 49,000 | 46,000 | 87,040 | 13.6 MB |
 | High | 48,000 | 160,000 | 48,000 | 64,000 | 131,072 | 17.5 MB |
-| Ultra | 108,000 | 583,000 | 119,000 | 258,000 | 367,616 | 57.2 MB |
+| Ultra | 108,000 | 583,000 | 99,000 | 215,000 | 367,616 | 54.1 MB |
 
 Ultra's far blades stand at three times High's (`Rho0 × Full × Knee`) and its heads to 50 m, so its lists are larger than the 35 MB a View that every Quality used to take.
 

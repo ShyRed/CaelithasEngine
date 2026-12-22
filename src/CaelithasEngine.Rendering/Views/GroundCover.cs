@@ -423,20 +423,21 @@ internal sealed unsafe class GroundCover : IDisposable
         var set = _sets[_layer];
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
 
-        // The last Frame's receivers may still read the layer, and its band's splat the sums; they start at 0.
+        // The last redraw's passes, blits and probe copy, and the last Frame's receivers, may still read or write the
+        // layer and the sums; they start at 0.
+        const VkPipelineStageFlags2 before = VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.BlitBit | VkPipelineStageFlags2.CopyBit;
+        const VkAccessFlags2 written = VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.TransferWriteBit;
         if (whole)
         {
-            Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit,
-                VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit);
+            Barrier(commands, before, written, VkPipelineStageFlags2.ClearBit | VkPipelineStageFlags2.ComputeShaderBit,
+                VkAccessFlags2.TransferWriteBit | VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             table.vkCmdFillBuffer.Invoke(commands, _sums.Handle, default, (Brutal.ByteSize64)(Planes * Side * Side * sizeof(uint)), 0);
             Barrier(commands, VkPipelineStageFlags2.ClearBit, VkAccessFlags2.TransferWriteBit,
                 VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
         }
         else
         {
-            Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.BlitBit,
-                VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderSampledReadBit | VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.TransferWriteBit,
-                VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
+            Barrier(commands, before, written, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _clear);
             DispatchOver(commands, ref push, bandA);
             DispatchOver(commands, ref push, bandB);

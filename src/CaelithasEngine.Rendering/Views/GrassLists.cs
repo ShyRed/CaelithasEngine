@@ -4,7 +4,8 @@ namespace CaelithasEngine.Rendering.Views;
 /// The sizes of one View's grass lists for a Quality (<see cref="GrassDraw"/>): the near and the far blades, the tile
 /// pass's work items, the heads on stems and the quad cards. High's are N6c-2's, which its walks never overflowed;
 /// another Quality's are High's scaled by how many its <see cref="BladeDistances"/> and <see cref="CardDistances"/>
-/// stand, as their integrals over the ground around the camera.
+/// stand, as their integrals over the ground around the camera: blades by <see cref="BladeDistances.Rho0"/>, cards by
+/// their own densities.
 /// </summary>
 /// <param name="Near">Blades drawn near, over 40 px tall.</param>
 /// <param name="Far">Blades drawn far.</param>
@@ -57,9 +58,16 @@ internal readonly record struct GrassLists(int Near, int Far, int Items, int Ste
         }
 
         var items = Visits(blades) / Visits(high);
-        var stemmed = cards.FlowerRho * Stand(blades, 0, Math.Min(StemFar, cards.FlowerFar)) / (highCards.FlowerRho * Stand(high, 0, StemFar));
-        var heads = cards.FlowerRho * Stand(blades, StemFar, cards.FlowerFar) / (highCards.FlowerRho * Stand(high, StemFar, highCards.FlowerFar));
-        var leaves = cards.LeafRho * Stand(blades, 0, cards.LeafFar) / (highCards.LeafRho * Stand(high, 0, highCards.LeafFar));
+
+        // A card stands where a candidate's roll falls under share × (FlowerRho / Rho0) × flowers (BladePlacement's
+        // PlaceCards), so Rho0 cancels: cards scale with FlowerRho or LeafRho, unless a drift takes every candidate,
+        // where they scale with Rho0. Each list takes the larger.
+        var rho = blades.Rho0 / high.Rho0;
+        var flowers = Math.Max(cards.FlowerRho / highCards.FlowerRho, rho);
+        var litter = Math.Max(cards.LeafRho / highCards.LeafRho, rho);
+        var stemmed = flowers * Share(blades, 0, Math.Min(StemFar, cards.FlowerFar)) / Share(high, 0, StemFar);
+        var heads = flowers * Share(blades, StemFar, cards.FlowerFar) / Share(high, StemFar, highCards.FlowerFar);
+        var leaves = litter * Share(blades, 0, cards.LeafFar) / Share(high, 0, highCards.LeafFar);
         return new GrassLists(
             Round(High.Near * near, 1_000),
             Round(High.Far * far, 1_000),
@@ -68,9 +76,11 @@ internal readonly record struct GrassLists(int Near, int Far, int Items, int Ste
             Round(High.Quads * Math.Max(heads, leaves), 1_000));
     }
 
-    // The blades standing on a ring of ground from r0 to r1 metres, per radian: Rho0 times the integral of the share
-    // over r dr, by the midpoint rule in centimetre steps.
-    private static double Stand(BladeDistances d, float r0, float r1)
+    // The blades standing on a ring of ground from r0 to r1 metres, per radian.
+    private static double Stand(BladeDistances d, float r0, float r1) => d.Rho0 * Share(d, r0, r1);
+
+    // The integral of the share over r dr from r0 to r1 metres, by the midpoint rule in centimetre steps.
+    private static double Share(BladeDistances d, float r0, float r1)
     {
         const double step = 0.01;
         var sum = 0.0;
@@ -79,7 +89,7 @@ internal readonly record struct GrassLists(int Near, int Far, int Items, int Ste
             sum += d.Share((float)r) * r;
         }
 
-        return d.Rho0 * sum * step;
+        return sum * step;
     }
 
     // The tile pass's work items to the far distance, per radian: the visited candidates in items of ItemCandidates,
