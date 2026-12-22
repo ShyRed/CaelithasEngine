@@ -50,3 +50,26 @@ Where those +0.23 ms came from, 300°, p50, one timing state:
 **Wall time** of the measured holds: 9 minutes for the first on/off runs, 5 for the second, 9 for the first `main` comparison, 13 for the split, 16 for the final comparison with its stills and tests.
 
 **Left:** Anime's outlines swallow distant rocks, on `main` too ([#303](https://github.com/ShyRed/CaelithasEngine/issues/303)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
+
+## N8b. Ground texturing and slope-aware sinks
+
+**Built** ([terrain-materials.md](../design/terrain-materials.md#the-fine-details-fade), [procedural-content.md](../design/procedural-content.md), research and Reference Set [nature-ground-tiling.md](../research/nature-ground-tiling.md)):
+
+- **The ground's fine detail fades to its mean** where a rendered pixel's length along the view nears the texture's 4 m repeat. The rays towards the horizon at the Meadow and the stripes on the sunlit slope are gone.
+- **The Scatter sinks its own instances,** by a constant and by the radius of the base they stand on times the slope's tangent (`ScatterLayer.Sink`, `ScatterLayer.Footprints`). `CpuScatterLayers.SetSink` is gone.
+- **Not built:** hex tiling, since the fade removed the repeat and none was seen near the eye; biplanar mapping, which saves samples only on three-plane ground, 0.2% of the ground within 2 km of the start; noise swells in the faded detail's place, tried and dropped.
+
+**Measured** on a laptop RTX 3070 (115 W): High at 67% to 1920 × 1080, Photoreal, TAA, SDR, uncapped, 20 s windows, `main` (c044b058) and the final shader (5364b6e) in six alternating launches. `SolidShading`, p50 / p95 in ms:
+
+| | `main` | N8b | Difference | Bar |
+| --- | --- | --- | --- | --- |
+| Meadow, sunlit, 300° | 1.858 / 1.953, 1.858 / 1.956 | 1.948 / 2.077, 1.945 / 2.072, 1.952 / 2.080 | +0.090 / +0.122 | +0.10 met / +0.12 **missed by 0.002** |
+| Edge walk | 0.510 / 0.686, 0.529 / 0.701, 0.531 / 0.705 | 0.547 / 0.743, 0.538 / 0.732, 0.544 / 0.746 | +0.020 / +0.043 | +0.04 / +0.05 met |
+
+- **One launch is left out at 300°,** `main`'s first, 2.312 / 2.387, by N8a's rule: its `clouds` and `EarlyDraw` were 0.42 and 0.41 ms p50, the others' at or above 0.67. So two launches of `main` stand against three.
+- **The GPU Frame** at 300° rose by more than `SolidShading`: 6.55 to 6.73 ms p50, +0.19, and +0.11 in a second set of launches with the variant below. Part is in `clouds`, which N8b does not touch; the rest is unexplained. On the Edge walk it did not clearly change.
+- **Skipping the fetch of a wholly faded colour was slower:** +0.114 / +0.144 at 300° and +0.026 / +0.063 on the walk, in six launches of its own. It was taken out again.
+
+**Rocks:** a slope limit of 35° removes none in this world. The steepest of 83,655 within 5 km of the start stands on 27.0°, and the steepest of 8 million sampled points of ground is 32.8°. Upright slabs sunk by their whole base were all but buried at 25°, so theirs is 0.30 m instead of 0.52: in the ground up to 20°, and a corner at most 4.9 cm clear at 27° at scale 1, 7.8 cm on the largest.
+
+**Left:** slabs that lie along the slope ([#315](https://github.com/ShyRed/CaelithasEngine/issues/315)); `--settle` never ends after one long `--advance`, on `main` too ([#314](https://github.com/ShyRed/CaelithasEngine/issues/314)); the RTX 5090's numbers ([#221](https://github.com/ShyRed/CaelithasEngine/issues/221)).
