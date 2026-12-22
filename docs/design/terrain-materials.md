@@ -52,6 +52,7 @@ Only on the plane with the largest weight, with the first layer's height map, in
 - **The forest** lies over every layer, as trees grow on ground up to 32 degrees that is mostly Steep. It fades in from 0.75 to 0.95 of the trees' reach, under the last of them. Its height and slope are morphed as the vertex is, so its edges do not step between Nodes. Its colour is measured against the Impostors in front of it, in sun. It is a closed forest at every Quality, though Low and Medium draw fewer of the trees in front: approved so (the maintainer, 2026-12-22).
 - **Its crowns stand.** Noise on the ground lies flat, and a grazing eye saw it squashed into ripples. Four height layers of one noise, fixed to the ground and shifted along the eye's ray, read as upright crowns and hold still as the camera moves. They thin out towards the tops rather than taper as cones, and fade by the rendered pixel, so at a lower Render Scale they are gone sooner.
 - **Its normal leans to the eye,** as the sides of standing crowns do. With the hill's own normal it took the zenith's blue in cloud shadow. What blue is left there is haze over the longer ray, and stays.
+- **A pipeline of its own.** Ground without a far field is drawn by one compiled without its code (`HasFarField` in `terrain.slang`), as unused code still slows a shader. New far-field code belongs behind that constant.
 
 The sea floor and snow keep their colours.
 

@@ -20,6 +20,9 @@ extern struct ShadingModel : IShadingModel;
 // The Shading Preset's index (ShadingPreset.Index), which the pre-pass writes into its material byte.
 [[vk::constant_id(0)]] const uint Preset = 0;
 
+// 1 for the shading of a textured ground with a far field (TerrainMaterial.FarField); 0 leaves its code out.
+[[vk::constant_id(1)]] const uint HasFarField = 0;
+
 // One drawn Node, in a per-frame-slot ring: TerrainDraw.NodeRecord. Nothing here places a vertex: that comes from the
 // sample and the View alone, so Nodes sharing a vertex draw it with the same bits.
 struct NodeRecord
@@ -92,14 +95,14 @@ struct TerrainOut
 {
     float4 position : SV_Position;
     float3 viewPosition : POSITION;   // view axes, from the eye
-    float3 normal : NORMAL;           // view axes
     float3 relative : TEXCOORD0;      // the point from the eye in body axes, metres: the textures' position and ray
-    float3 bodyNormal : TEXCOORD1;    // body axes: the triplanar weights
+    float3 bodyNormal : TEXCOORD1;    // body axes: the triplanar weights; turned, the view-space normal
     float height : HEIGHT;            // metres above the body's radius
     float slope : SLOPE;              // cosine between the ground normal and the way up
     nointerpolation uint4 layers : LAYERS;
     nointerpolation float4 sward : SWARD;
-    float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge
+    float2 farGround : FARGROUND;     // height and slope, morphed as the point is, so each is one value on a Node's edge;
+                                      // 0 without HasFarField
     nointerpolation uint terrain : TERRAIN; // its terrain's index among the View's, which names its TerrainLook
 };
 
@@ -281,7 +284,6 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     }
 
     output.viewPosition = viewPosition;
-    output.normal = toView(turned(normal));
     output.relative = p;
     output.bodyNormal = normal;
     output.height = length(body) - model0.w;
@@ -290,10 +292,15 @@ TerrainOut placedTerrainWith(uint vertex, uint instance, bool last)
     output.sward = node.sward;
     // The heights and slopes of the two even vertices the point morphs between: the point's own would step where a finer
     // Node meets a coarser one, and pop where a Node merges.
-    float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
-    float middleSlope = dot(decodeNormal(a.normal) + decodeNormal(b.normal), up) * 0.5;
-    float2 ground = float2(output.height, dot(decodeNormal(own.normal), up));
-    output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
+    output.farGround = float2(0.0, 0.0);
+    if (HasFarField != 0u)
+    {
+        float middleHeight = ((length(a.high + lowOf(a) * model1.w) + length(b.high + lowOf(b) * model1.w)) * 0.5) - model0.w;
+        float middleSlope = dot(decodeNormal(a.normal) + decodeNormal(b.normal), up) * 0.5;
+        float2 ground = float2(output.height, dot(decodeNormal(own.normal), up));
+        output.farGround = (di | dj) == 0 ? ground : lerp(ground, float2(middleHeight, middleSlope), k);
+    }
+
     output.terrain = uint(node.morph.w);
     return output;
 }
@@ -322,7 +329,7 @@ StandInOut standInVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     StandInOut o;
     o.position = p.position;
     o.viewPosition = p.viewPosition;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
     return o;
@@ -361,7 +368,7 @@ GroundOut prepassVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID
     TerrainOut p = placedTerrain(vertex, instance);
     GroundOut o;
     o.position = p.position;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.height = p.height;
     o.slope = p.slope;
     o.layers = p.layers;
@@ -384,7 +391,7 @@ PlainOut standInPrepassVertex(uint vertex : SV_VertexID, uint instance : SV_Inst
     TerrainOut p = placedTerrain(vertex, instance);
     PlainOut o;
     o.position = p.position;
-    o.normal = p.normal;
+    o.normal = toView(turned(p.bodyNormal));
     o.now = p.position.xyw;
     o.before = terrainBefore(vertex, instance, p.position);
     return o;
@@ -662,9 +669,9 @@ static const float CrownLean = 0.65;
 static const float TreeLineBand = 3.0;
 static const float TreeSlopeBand = 0.03;
 
-TerrainLook lookOf(uint terrain)
+TerrainLook* lookOf(uint terrain)
 {
-    return ((TerrainLook*)view->terrainLooks)[terrain];
+    return (TerrainLook*)view->terrainLooks + terrain;
 }
 
 // How much of a noise shows whose cells a pixel covers this share of: all to a quarter, none past 0.6. The pixel is a
@@ -705,7 +712,8 @@ float crownsAt(uint3 key, float3 p, float3 climb)
 {
     float level = 0.0;
     uint period = FarPeriod * CrownCells;
-    for (uint i = 1; i <= CrownLayers; i++)
+    // From the tops down, until no lower layer can stand higher.
+    for (uint i = CrownLayers; i >= 1u && level * float(CrownLayers) < float(i); i--)
     {
         float height = float(i) / float(CrownLayers);
         float3 gradient;
@@ -724,6 +732,8 @@ float crownsAt(uint3 key, float3 p, float3 climb)
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float3 n = normalize(input.bodyNormal);
+    // Turned here, not interpolated too: each vertex output costs every pixel of ground, near ones as well.
+    float3 viewNormal = toView(turned(input.bodyNormal));
     float3 t = float3(model2.w, eyeHigh.w, eyeLow.w) + (input.relative * eyeRest.w);
     // Scaled by the Render Scale's mip bias, as mesh.slang's coordsOf.
     float3 tdx = ddx(t) * view->windTime.w;
@@ -768,19 +778,19 @@ float4 texturedFragment(TerrainOut input) : SV_Target
 
     // The far field (TerrainMaterial.FarField). A pixel's footprint comes from the distance and the ground's lean to the
     // eye, not from screen derivatives, which are constant over a triangle and would show the far grid's facets.
-    TerrainLook look = lookOf(input.terrain);
+    // Its row is read where each value is used, not held through the layers' sampling.
+    TerrainLook* look = lookOf(input.terrain);
+    bool far = HasFarField != 0u;
     float eyeDistance = length(input.viewPosition);
-    float facing = saturate(dot(normalize(input.normal), -input.viewPosition / max(eyeDistance, 1e-3)));
-    float3 farPoint = look.origin.xyz + (input.relative * look.origin.w);
-    float farPixel = eyeDistance * (view->projection.w / view->projection.y) * look.origin.w;
+    float facing = saturate(dot(normalize(viewNormal), -input.viewPosition / max(eyeDistance, 1e-3)));
     float swardRule = (weightOf(rules, 1u) + weightOf(rules, 2u)) * input.sward.w;
-    float patches = smoothstep(look.patches.x, max(look.patches.y, look.patches.x + 1.0), eyeDistance) * look.patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
+    float patches = !far ? 0.0 : smoothstep(look->patches.x, max(look->patches.y, look->patches.x + 1.0), eyeDistance) * look->patches.w * (swardRule > 0.0 ? 1.0 : 0.0);
     // The forest past the drawn trees, under the last of them: over every layer, as trees grow on ground the Steep layer
     // already holds most of, but not over the sea floor.
-    float forest = look.forest.w <= 0.0 ? 0.0 : smoothstep(0.75 * look.forestRange.w, 0.95 * look.forestRange.w, eyeDistance)
-        * smoothstep(look.forestRange.x - TreeLineBand, look.forestRange.x + TreeLineBand, input.farGround.x)
-        * (1.0 - smoothstep(look.forestRange.y - (10.0 * TreeLineBand), look.forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
-        * smoothstep(look.forestRange.z - TreeSlopeBand, look.forestRange.z + TreeSlopeBand, input.farGround.y)
+    float forest = !far || look->forest.w <= 0.0 ? 0.0 : smoothstep(0.75 * look->forestRange.w, 0.95 * look->forestRange.w, eyeDistance)
+        * smoothstep(look->forestRange.x - TreeLineBand, look->forestRange.x + TreeLineBand, input.farGround.x)
+        * (1.0 - smoothstep(look->forestRange.y - (10.0 * TreeLineBand), look->forestRange.y + (10.0 * TreeLineBand), input.farGround.x))
+        * smoothstep(look->forestRange.z - TreeSlopeBand, look->forestRange.z + TreeSlopeBand, input.farGround.y)
         * smoothstep(-30.0, 0.0, input.height);
 
     // Where the far field covers the ground whole and no Ground Cover map reaches (another View's may), nothing of the
@@ -885,14 +895,17 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         meanColour = (a.mean * blendA) + (b.mean * blendB);
     }
 
+    float4 farOrigin = far ? look->origin : float4(0.0, 0.0, 0.0, 0.0);
+    float3 farPoint = farOrigin.xyz + (input.relative * farOrigin.w);
+    float farPixel = eyeDistance * (view->projection.w / view->projection.y) * farOrigin.w;
     float3 farTint = float3(1.0, 1.0, 1.0);
     float farRoughness = 1.0;
     if (patches > 0.0 && forest < 1.0)
     {
         float footprint = farPixel / max(facing, 0.02);
-        float kind = farField(look.kindKey.xyz, farPoint, footprint) * patches;
-        float light = farField(look.lightKey.xyz, farPoint, footprint) * patches;
-        farTint = exp((look.tint.rgb * kind) + (look.tint.w * light));
+        float kind = farField(look->kindKey.xyz, farPoint, footprint) * patches;
+        float light = farField(look->lightKey.xyz, farPoint, footprint) * patches;
+        farTint = exp((look->tint.rgb * kind) + (look->tint.w * light));
         // Wet grass has a little sheen.
         farRoughness = 1.0 - (0.15 * saturate(-kind));
     }
@@ -914,7 +927,7 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         float drawnLeaves = leafFar > 0.0 ? DebrisCover * (1.0 - smoothstep(0.85 * leafFar, leafFar, length(input.viewPosition))) : 0.0;
         float litter = field.litter * known * (1.0 - drawnLeaves);
         float distance = length(input.viewPosition);
-        float upward = saturate(dot(normalize(input.normal), -input.viewPosition / max(distance, 1e-3)));
+        float upward = saturate(dot(normalize(viewNormal), -input.viewPosition / max(distance, 1e-3)));
         float gap = exp(-0.5 * SwardLeafArea * cover / max(upward, 0.05));
         float3 base = kinds * SwardBase;
         float3 seen = lerp(kinds * SwardTip, base, gap);
@@ -938,12 +951,12 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     if (forest > 0.0)
     {
         float3 toEye = -input.relative / max(length(input.relative), 1e-3);
-        float3 climb = toEye * (look.origin.w * input.slope / max(dot(n, toEye), 0.08));
+        float3 climb = toEye * (farOrigin.w * input.slope / max(dot(n, toEye), 0.08));
         // Crowns stand, so a pixel covers as much of one up as across.
         float shown = farShown(farPixel * float(CrownCells));
-        float crowns = shown > 0.0 ? (crownsAt(look.forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
-        float stands = farOctave(look.forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
-        colour = lerp(colour, look.forest.rgb * exp(stands + crowns), forest);
+        float crowns = shown > 0.0 ? (crownsAt(look->forestKey.yzx, farPoint, climb) - CrownMean) * (CrownStrength * shown) : 0.0;
+        float stands = farOctave(look->forestKey.xyz, farPoint, StandCells, farPixel / max(facing, 0.35)) * StandStrength;
+        colour = lerp(colour, look->forest.rgb * exp(stands + crowns), forest);
         bent = normalize(lerp(bent, normalize(lerp(n, toEye, CrownLean)), forest));
         roughness = lerp(roughness, 1.0, forest);
         occlusion = lerp(occlusion, 1.0, forest);
@@ -956,11 +969,11 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     colour = lerp(seabed, colour, smoothstep(-30.0, 0.0, input.height));
     bent = normalize(lerp(bent, n, snowy));
 
-    float3 normal = normalize(input.normal);
+    float3 normal = normalize(viewNormal);
     float3 shading = normalize(toView(turned(bent)));
     float visibility = smoothstep(-0.05, 0.05, dot(normal, view->toLight.xyz)) * sunLight(view->shadow, input.viewPosition, normal)
         * contactAt(view, input.position);
-    return lit(input.viewPosition, input.normal, groundSurface(input.viewPosition, input.normal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
+    return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
 // The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
