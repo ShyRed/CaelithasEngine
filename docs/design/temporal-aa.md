@@ -17,7 +17,7 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); 
 | Resolve | 3 × 3 YCoCg moments, history clipped towards the box's centre: mean ± 1σ inside the 3 × 3's min and max once a pixel moves a pixel a Frame, ± 2.5σ unbounded when still | Salvi's variance clipping and Playdead's clip; a still pixel's twig that only some phases see stays |
 | Weights | Current share `1 / samples` down to 1/16, or 1/8 for a pixel moving a pixel a Frame, blended in `c / (1 + luma)` | Fast convergence after a reset; Karis's weight stops a bright sample from flickering; fewer resamplings in motion |
 | History filter | Catmull-Rom over 4 × 4 texel loads | Sharper than bilinear under motion, and no driver's filter precision in the result |
-| Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth as the disocclusion test |
+| Rejection | Motion from the front-most of the 3 × 3; off the View's area, a nearer surface in history that has moved off, or a motion change past 2.5 px all weigh the current Frame up | Karis's dilation; Godot's motion term; depth and motion together as the disocclusion test ([below](#disocclusion)) |
 | Reactive | The Anime hull's lines take at least half of the current Frame | Their line has no motion of its own |
 | Sharpening | RCAS after the resolve, from the history into the Post Target: 0.25 at 100%, 0.5 from 67% down ([render-scale.md](render-scale.md)) | Wins back the motion's softness; never feeds the history |
 
@@ -31,6 +31,19 @@ Status: built in N2a of the [nature foundation](../plans/nature-foundation.md); 
 - **`taa sharpen`** (`PostPhases.TemporalAaSharpen`): RCAS from the history just written into the Post Target.
 
 Where nothing drew, the motion target holds 0, and the resolve reprojects the pixel by the camera's turn alone, through the last Frame's projection. Every colour read or filtered is cleaned: NaN and negatives become 0, and the rest, infinity too, are capped at 60,000. The motion the history keeps is clamped to ±64 Views, as the motion target's. So neither the Scene Target nor the history can carry a NaN or an infinity. History drawn at another exposure is scaled by this Frame's `Exposure.Scale` over the last one's ([hdr-output.md](hdr-output.md)).
+
+## Disocclusion
+
+A pixel restarts when both hold:
+
+- **A nearer surface is gone:** all four history texels around the reprojected point saw one nearer than 0.9 times what the 3 × 3 sees now, less the camera's own step.
+- **It moved:** its motion in the history and the pixel's motion now lie at least `TemporalAa.CalmMotion`, 0.1 output pixels a Frame, apart.
+
+Depth alone is not enough (#320). A twig thinner than a pixel, or any silhouette against something far, leaves the 3 × 3 in the Frames whose jitter misses it, so a still pixel restarted every few Frames and blinked between twig and sky. With the motion test, at the sample's Edge stop with a still camera and still air, about 98% fewer pixels vary by more than 80 of 255 and about half as many by more than 20; never restarting leaves the same rest ([results](../plans/nature-results-core-2.md#320-leaves-and-twigs-against-the-sky)).
+
+**Why 0.1:** wider limits calmed a still scene no further, and in a CPU model of twigs before a textured hillside a limit of 0.25 raised the error at 0.15 to 0.24 px a Frame by 16 to 32%. The limit is per Frame, so at a lower frame rate less of a swaying crown stays under it.
+
+**Views that go:** an inset at rest leaves its pixels in the history of the View under it, at rest like that View's own. In a Frame in which a View's last area is no longer resolved as it was, the limit is 0 and depth alone decides, for every View.
 
 ## Resets
 
@@ -46,13 +59,15 @@ The same cuts zero that Frame's motion. A cut View restarts its jitter at phase 
 ## Known limits
 
 - **Softer in motion:** each Frame resamples the history with Catmull-Rom, so a moving image is softer than a still one: turning 0.4 px a Frame kept 0.86 of the reference's detail in N2a. N2c's sample cap in motion and RCAS bring it to 0.92 ([nature-render-scale.md](../research/nature-render-scale.md#5-measured)); a history above the output's size is the remaining remedy.
-- **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame.
+- **Inset Views:** Views share the history images, each in its own area. Where an inset overlaps a View drawn before it, the earlier View's history holds the inset's pixels there. Its result is overwritten by the inset's, but its pixels next to the inset can reproject from inside it for a Frame. When an inset that showed something farther than the View under it goes, only the clipping clears it.
 - **Memory:** the history is four RGBA16F images the size of the Scene Target, 66 MB at 1080p, freed when TAA turns off (the GPU idles once).
 - **Disocclusion by depth** allows for the camera's own step: a surface the camera backs away from keeps its history, one moving away by itself faster than 10% of its distance a Frame loses it.
+- **A still thing that is gone at once** (removed, teleported, or a character's first step) counts as missed by the jitter, so its history stays and only the clipping clears it: at once on a plain sky, but before a textured hillside the model's ghost was three times that of depth alone after one Frame and still 1.7 times after 16. Removing the sample's whole forest in one Frame left dark edges along the hills behind it for about a quarter of a second.
+- **Moving silhouettes still restart:** a crown that sways, or passes the background by parallax, faster than the limit blinks as a still one did before #320.
 - **Hi-Z:** the pyramid is built from jittered depth and tested with the unjittered projection, so a sphere's box can be up to half a pixel off. Bounding spheres are conservative, so at most a sliver of an object can be missed for a Frame.
 - **Fades and cut-out dither** are not reactive. Their thresholds step with the jitter phase (N2b, [foliage.md](foliage.md#msaa)), so a still pixel averages to its coverage over eight Frames; in fast motion the clipping can still hold a phase's pattern for a Frame or two. GTAO's noise steps with the phase too ([sky-ambient.md](sky-ambient.md#occlusion)).
 - **Sky objects** (the sun's disc, the moon and the stars) are drawn unjittered, so their edges are as sharp, and as aliased, as without TAA.
 
 ## Tests
 
-`TemporalAaTests` renders the backlit tree of `FoliageTests` with each of the eight phases alone, each right after a cut, and averages them with Karis's weights into a supersampled reference. From a cut, eight Frames must converge on it: under a third of one Frame's mean error and under 0.01 in the blended space. A cut then gives exactly its phase alone. A camera yawing 0.4 px a Frame for eight Frames, reprojected by the tree's motion and the sky's turn, must stay under 1.5 times one Frame's error against the reference at its last pose: 1.1 times on the RTX 5090, where a reprojection the wrong way measured 2.3 times. The converged tree has goldens in both presets, `taa-foliage` and `taa-foliage-anime`, which the gpu-tests workflow captures. A Frame under TAA allocates nothing, and each row ends with no validation error and no validation warning: a shader's texture format that differs from its view's, as the material target's once did, is only a warning. Every other renderer golden keeps TAA off.
+`TemporalAaTests` renders the backlit tree of `FoliageTests` with each of the eight phases alone, each right after a cut, and averages them with Karis's weights into a supersampled reference. From a cut, eight Frames must converge on it: under a third of one Frame's mean error and under 0.01 in the blended space. A cut then gives exactly its phase alone. A camera yawing 0.4 px a Frame for eight Frames, reprojected by the tree's motion and the sky's turn, must stay under 1.5 times one Frame's error against the reference at its last pose: 1.1 times on the RTX 5090, where a reprojection the wrong way measured 2.3 times. At 50%, once converged, the still tree's pixels must hold still from Frame to Frame. Before a checkered wall, a box that moves 4 px a Frame must leave no ghost where it was, and an inset View that goes must leave the View under it exactly its phase alone. The converged tree has goldens in both presets, `taa-foliage` and `taa-foliage-anime`, which the gpu-tests workflow captures. A Frame under TAA allocates nothing, and each row ends with no validation error and no validation warning: a shader's texture format that differs from its view's, as the material target's once did, is only a warning. Every other renderer golden keeps TAA off.

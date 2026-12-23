@@ -31,6 +31,13 @@ Tags: [V] read at the cited source this session, [S] a secondary source, [M] mem
 - [V] Godot's motion term: `length(prev_velocity_texels - velocity_texels) - 2.5`, scaled by 0.01, added to the blend factor, using a stored previous velocity buffer. Bevy's PR adds a depth-based disocclusion test.
 - [V] Off-screen history: Godot and Bevy push the blend to 1.0. [A] Same choice.
 
+**Thin features under jitter** (added 2026-12-23, #320): a silhouette some phases miss looks like a disocclusion to a depth test.
+
+- [V] FSR 2 locks them: a 3x3 luminance ridge test makes a lock that decays over about one jitter cycle, and a locked pixel's history is blended between clamped and unclamped (https://github.com/GPUOpen-Effects/FidelityFX-FSR2, `ffx_fsr2_lock.h`, `ffx_fsr2_accumulate.h`).
+- [V] Unreal's TSR describes the same fault, sub-pixel geometry flipping between foreground and background as the jitter shifts, and relaxes its clamp there; it names changing light and ghosting as the limits (https://dev.epicgames.com/documentation/en-us/unreal-engine/thin-geometry-detection-with-temporal-super-resolution).
+- [V] Godot has no depth test and decides disocclusion by the change in motion alone (`taa_resolve.glsl`, above).
+- [A] Keep the depth test and add Godot's question to it: did the surface that is gone move against what shows now? It needs no lock, no stored flag and no extra texel.
+
 ## 4. Resets
 
 - [V] Bevy: a `reset` flag skips the history block, writes the current colour to history and sets confidence to maximum. Godot: a newly allocated history texture copies the current colour in. FSR 2: `reset = true` on a discontinuous camera.
@@ -70,7 +77,7 @@ Tags: [V] read at the cited source this session, [S] a secondary source, [M] mem
 - [A] **Jitter:** Halton (2,3) from index 1, 8 phases, offset `halton - 0.5` px, applied as a separate per-View NDC offset added to every placed clip position (`clip.xy += jitter * w`) for this Frame's and the previous Frame's placement, so motion carries no jitter and still vertices give identical bits. Cull, Hi-Z test, shadows, GTAO and sky rays stay unjittered.
 - [A] **History:** two RGBA16F pairs, ping-ponged: colour (linear, alpha = sample count up to 16) and info (front-most motion xy, front-most distance z). Blending happens in `c/(1 + luma)` space.
 - [A] **Resolve:** 3x3 YCoCg moments, history clipped towards the box centre (Playdead clip): mean ± 1.0·sigma inside the 3x3 min/max for a pixel moving a pixel a Frame, widening to ± 2.5·sigma, unbounded, for a still one (1σ clipped the tree's twigs: error 0.0061 against 0.0023). Current weight `max(1/samples, 1/16)`. Catmull-Rom 4x4 texel loads for history (no hardware filtering). No anti-flicker term and no sharpening.
-- [A] **Rejection:** motion from the front-most (greatest reversed-Z depth) texel of the 3x3; off-area reprojection resets; Godot's term `weight += max(|Δv|px - 2.5, 0) * 0.01` against the stored previous motion; depth disocclusion resets if the farthest of the 2x2 history distances around the reprojected point is nearer than 0.9× the current distance.
+- [A] **Rejection:** motion from the front-most (greatest reversed-Z depth) texel of the 3x3; off-area reprojection resets; Godot's term `weight += max(|Δv|px - 2.5, 0) * 0.01` against the stored previous motion; depth disocclusion resets if the farthest of the 2x2 history distances around the reprojected point is nearer than 0.9× the current distance; since #320 only if that surface's motion also differs by 0.1 px a Frame (section 3).
 - [A] **Reactive:** no separate mask target; the Anime outline hull (from the material byte) takes a current weight of at least 0.5; dithered fades are not reactive.
 - [A] **Resets:** no last Frame (View list change, unrecorded Frame, Reference Frame or Zone change), `View.Cut()`, a camera turn over 60° in one Frame or a step 64 m off the last Frame's, area change, TAA off last Frame, resize. Reset output is the current Frame; jitter restarts at phase 0.
 - [A] **Order:** a copy of the Scene Target ("taa source"), then the resolve compute pass writing the Scene Target, both before the exposure histogram, Glare, bloom, local exposure and UI.

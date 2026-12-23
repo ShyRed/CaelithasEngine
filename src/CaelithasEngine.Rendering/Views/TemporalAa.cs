@@ -22,7 +22,8 @@ namespace CaelithasEngine.Rendering.Views;
 // share them, each in its own area. They stay in GENERAL; the first barrier of each Frame orders the last Frame's reads
 // and writes before this Frame's. A View's history restarts when it has no last Frame (ViewPass.Follows: added, moved,
 // cut, its camera in another Reference Frame or jumped), when its area or its Render Scale changed, when TAA was off in
-// the last Frame and when the images are new. Owned by the main thread; recording allocates nothing.
+// the last Frame and when the images are new. A pixel's restarts when the nearer surface it saw has moved off, by more
+// than CalmMotion against what it shows now. Owned by the main thread; recording allocates nothing.
 internal sealed unsafe class TemporalAa : IUpscaler
 {
     public static readonly ShaderRequest Shader = new("engine/shaders/taa.slang", "resolveMain") { Floats = ShaderFloats.Precise };
@@ -38,6 +39,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
 
     // The Render Scale's range: TAA upscales from at most half the output's width and height.
     public const float LeastRenderScale = 0.5f;
+
+    // How far apart, in pixels of the output a Frame, a surface the history saw and what its pixel shows now may move and
+    // still count as at rest, so the jitter only missed it and the history stays (#320). Wider keeps more of a swaying
+    // crown's history, and trails behind it on a textured background (docs/design/temporal-aa.md).
+    public const float CalmMotion = 0.1f;
 
     public const VkFormat HistoryFormat = VkFormat.R16G16B16A16SFloat;
 
@@ -348,6 +354,9 @@ internal sealed unsafe class TemporalAa : IUpscaler
             _sharpness[v] = -1f;
         }
 
+        // A View that left its area or moved leaves its pixels in the history of the View under it, at rest like what
+        // that View shows there: this Frame every nearer surface that vanished restarts its pixel.
+        var calm = Uncovers(views) ? 0f : CalmMotion;
         var exposure = views.Length > 0 ? views[0].PreExposure : 1f;
         var ratio = !restart && _recordedExposure > 0f ? exposure / _recordedExposure : 1f;
         var parity = _parity ^ 1;
@@ -371,7 +380,7 @@ internal sealed unsafe class TemporalAa : IUpscaler
                 Offset = offset,
                 Size = size,
                 Input = input,
-                Jitter = new float4(dispatch.Jitter.X, dispatch.Jitter.Y, 0, 0),
+                Jitter = new float4(dispatch.Jitter.X, dispatch.Jitter.Y, 0, calm),
                 Projection = view.Projection,
                 Previous = new float4(view.PreviousScales.X, view.PreviousScales.Y, ratio, reset ? 1f : 0f),
                 Turn0 = view.Turn0,
@@ -440,6 +449,27 @@ internal sealed unsafe class TemporalAa : IUpscaler
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
             table.vkCmdDispatch.Invoke(commands, (size.X + 7) / 8, (size.Y + 7) / 8, 1);
         }
+    }
+
+    // Whether a View whose area the history holds is not resolved into that area this Frame.
+    [HotPath]
+    private bool Uncovers(ReadOnlySpan<UpscalerView> views)
+    {
+        for (var v = 0; v < _areas.Length; v++)
+        {
+            var stays = _areas[v].Z == 0;
+            foreach (ref readonly var view in views)
+            {
+                stays |= view.View == v && Same(_areas[v], new int4(view.OutputOffset.X, view.OutputOffset.Y, view.OutputSize.X, view.OutputSize.Y));
+            }
+
+            if (!stays)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Same(int4 a, int4 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z && a.W == b.W;

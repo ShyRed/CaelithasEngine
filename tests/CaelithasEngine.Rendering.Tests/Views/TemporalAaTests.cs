@@ -161,8 +161,8 @@ public sealed class TemporalAaTests : IDisposable
     // The upscaler seam hands a plug-in picked by name each View's dispatch in FSR's terms, and one that cannot bind leaves
     // TAA's resolve upscaling with one warning. From a cut, the still tree upscaled over
     // its 32 jitter phases converges on the supersampled reference drawn at 100%: under two thirds of one 50% Frame's
-    // mean error and under 0.025 (0.018 on the RTX 5090; a jitter the wrong way round measured 0.036). Sharpening is off
-    // for that comparison. Then at 67%, sharpened, the converged tree matches its golden, and a Frame allocates nothing.
+    // mean error and under 0.025 (0.018 on the RTX 5090; a jitter the wrong way round measured 0.036), and over the next
+    // Frames no leaf or twig blinks. Sharpening is off for those comparisons. Then at 67%, sharpened, the converged tree matches its golden, and a Frame allocates nothing.
     // A View that leaves part of the output uncovered leaves it the scene's clear colour, not what the last Frames drew
     // there. With TAA off, every target is the output's size again.
     [Fact]
@@ -247,6 +247,13 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(resolved < single * 2 / 3, $"At 50%, TAA's mean error {resolved:F5} is not under two thirds of one Frame's {single:F5}.");
         Assert.True(resolved < 0.025, $"At 50%, TAA's mean error {resolved:F5} is not under 0.025.");
 
+        // Still converged, the tree must hold still: the jitter's misses of a leaf or a twig are no disocclusion (#320:
+        // 21 pixels on a laptop RTX 3070, 705 when they were).
+        var shown = Enumerable.Range(0, 4).Select(_ => Read()).ToArray();
+        var blinking = Enumerable.Range(0, shown[0].Length).Count(i => shown.Max(image => Distance(image[i], shown[0][i])) > 0.1f);
+        TestContext.Current.TestOutputHelper?.WriteLine($"At 50%, pixels of the still tree that vary by more than 0.1 over 4 Frames: {blinking}");
+        Assert.True(blinking < 100, $"At 50%, {blinking} pixels of the still tree vary by more than 0.1 over 4 Frames.");
+
         renderer.Settings = renderer.Settings with { Sharpness = null };
         renderer.Settings = renderer.Settings with { RenderScale = 0.67f };
         host.Client.RunFrame();
@@ -278,6 +285,118 @@ public sealed class TemporalAaTests : IDisposable
         host.Client.RunFrame();
         host.Client.RunFrame();
         Assert.Equal([Size, Size, Size, Size, Size, Size], sizes.Sizes);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
+    }
+
+    // What a pixel no longer shows leaves its history (#320 keeps it only where nothing moved). Before a still checkered
+    // wall, whose contrast is so high that the clipping lets a grey ghost through, a grey box moves 4 px a Frame: where it
+    // was in the last eight Frames, the wall is as near its converged self as Frames that restarted there can be (0.022
+    // on a laptop RTX 3070; 0.064 when nothing restarts). An inset View close to the wall, at rest as the View under it,
+    // then goes: the next Frame, the View under it is exactly its phase rendered alone there.
+    [Fact]
+    public void A_moving_box_and_an_inset_View_that_goes_leave_no_ghost_on_a_checkered_wall()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+
+        // No shadow of the box on the wall, and no occlusion, whose noise takes another pattern just after a cut.
+        renderer.Settings = renderer.Settings with
+        {
+            TemporalAa = true,
+            Sharpness = 0,
+            Shadows = ShadowQuality.Off,
+            ContactShadows = false,
+            AmbientOcclusion = OcclusionQuality.Off,
+        };
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), new float3(1, 1, 1), 0.2f);
+        var wall = new UniversePosition(frame, new double3(0, 0, -10));
+        renderer.AddMesh(renderer.CreateMesh(Checkers(0), CheckerIndices()), wall).Albedo = new float3(0.05f, 0.05f, 0.05f);
+        renderer.AddMesh(renderer.CreateMesh(Checkers(1), CheckerIndices()), wall).Albedo = new float3(0.9f, 0.9f, 0.9f);
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 });
+        var views = renderer.ViewPass!;
+
+        using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("post readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+
+        float3[] Read()
+        {
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var pixels = new float3[Size.X * Size.Y];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = new float3(Half(halves[4 * i]), Half(halves[(4 * i) + 1]), Half(halves[(4 * i) + 2]));
+            }
+
+            return pixels;
+        }
+
+        view.Cut();
+        for (var f = 1; f < TemporalAa.Phases; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        var bare = Read();
+
+        // The box's front, 4.7 m away, spans 22 px and moves 4 px a Frame, for 24 Frames. Its left edge ends near column
+        // 121, so the columns 94 to 117 are those it left one to eight Frames ago.
+        var (vertices, indices) = ViewTests.Cube();
+        var box = renderer.AddMesh(renderer.CreateMesh(vertices, indices), new UniversePosition(frame, default));
+        box.Scale = 0.6;
+        box.Albedo = new float3(0.4f, 0.4f, 0.4f);
+        const double Step = 0.107;
+        for (var f = 0; f < 24; f++)
+        {
+            box.Position = new UniversePosition(frame, new double3(-1.5 + (f * Step), 0, -5));
+            host.Client.RunFrame();
+        }
+
+        box.Position = new UniversePosition(frame, new double3(-1.5 + (24 * Step), 0, -5));
+        var passed = Read();
+        var (vacated, count) = (0.0, 0);
+        for (var y = 88; y < 104; y++)
+        {
+            for (var x = 94; x < 118; x++, count++)
+            {
+                vacated += Distance(passed[(y * Size.X) + x], bare[(y * Size.X) + x]);
+            }
+        }
+
+        vacated /= count;
+        TestContext.Current.TestOutputHelper?.WriteLine($"Mean error where the box was: {vacated:F5}");
+        Assert.True(vacated < 0.04, $"Where the box was, the wall is {vacated:F5} from its converged self on average.");
+        renderer.RemoveMesh(box);
+
+        views.HeldJitter = 3;
+        view.Cut();
+        var alone = Read();
+        var inset = renderer.AddView(new Camera { Position = new UniversePosition(frame, new double3(0, 0, -7)), VerticalFieldOfView = 1.0 }, new ViewArea(0.25f, 0.25f, 0.5f, 0.5f));
+        for (var f = 0; f < 4; f++)
+        {
+            host.Client.RunFrame();
+        }
+
+        renderer.RemoveView(inset);
+        var uncovered = Read();
+        var ghosts = 0;
+        for (var y = (Size.Y / 4) + 2; y < (Size.Y * 3 / 4) - 2; y++)
+        {
+            for (var x = (Size.X / 4) + 2; x < (Size.X * 3 / 4) - 2; x++)
+            {
+                ghosts += Distance(uncovered[(y * Size.X) + x], alone[(y * Size.X) + x]) > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.True(ghosts == 0, $"{ghosts} pixels under the inset that went differ from their phase rendered alone.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
     }
 
@@ -389,6 +508,30 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(middle.X > 0 || middle.Y > 0 || middle.Z > 0, "The inset drew nothing.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessagesBesideFidelityFx.Length == 0, ValidationMessagesBesideFidelityFx);
     }
+
+    private const int CheckerCells = 64;
+
+    // Every second cell of a checkered wall facing +Z, 12 m wide: at 10 m a cell spans 3.3 px. The two halves are odd 0 and 1.
+    private static MeshVertex[] Checkers(int odd)
+    {
+        const float Cell = 12f / CheckerCells;
+        var vertices = new List<MeshVertex>();
+        for (var y = 0; y < CheckerCells; y++)
+        {
+            for (var x = (y + odd) % 2; x < CheckerCells; x += 2)
+            {
+                foreach (var (a, b) in ((int, int)[])[(0, 0), (1, 0), (1, 1), (0, 1)])
+                {
+                    vertices.Add(new MeshVertex(new float3(((x + a) * Cell) - 6, ((y + b) * Cell) - 6, 0), float3.UnitZ));
+                }
+            }
+        }
+
+        return [.. vertices];
+    }
+
+    private static uint[] CheckerIndices() =>
+        [.. Enumerable.Range(0, CheckerCells * CheckerCells / 2).SelectMany(q => (uint[])[0, 1, 2, 0, 2, 3], (q, corner) => (uint)(4 * q) + corner)];
 
     // The reference: each of the eight jitter phases rendered alone, each just after a cut, which the resolve must pass
     // through untouched, averaged per pixel with Karis's 1 / (1 + luma) weights, the supersampling TAA approximates.
