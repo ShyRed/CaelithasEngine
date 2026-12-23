@@ -57,36 +57,36 @@ The same walk, 20 s a round, uncapped. p95 of the Frame interval:
 
 70% sea, milliseconds for the whole Bake, medians. "Alone" is without load. Flood, route and accumulate run 51 and 101 times, erosion 50 and 100 times.
 
-| Stage | 1 thread | 4 threads | 8 threads | Menu, 15 | Alone, 1 | Alone, 8 | No sea, 4 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **64²** plates and noise | 45 | 11 | 6 | 4 | 24 | 6 | 10 |
-| Energy balance | 13 | 12 | 10 | 10 | 9 | 9 | 12 |
-| Moisture | 70 | 15 | 9 | 6 | 25 | 7 | 15 |
-| Flood | 39 | 11 | 7 | 7 | 19 | 5 | 32 |
-| Route | 2 | 0.6 | 0.4 | 0.4 | 0.7 | 0.4 | 3 |
-| Order and accumulate | 31 | 8 | 5 | 4 | 12 | 4 | 40 |
-| Erosion | 15 | 2 | 1 | 0.8 | 3 | 0.9 | 9 |
-| **256²** neighbour tables | 204 | 56 | 27 | 17 | 106 | 27 | 57 |
-| Plates and noise | 841 | 222 | 105 | 64 | 459 | 107 | 215 |
-| Sea level (a sort) | 61 | 53 | 48 | 50 | 38 | 41 | – |
-| Energy balance | 16 | 13 | 12 | 12 | 10 | 10 | 14 |
-| Moisture | 1,799 | 336 | 151 | 103 | 474 | 123 | 354 |
-| Flood | 1,529 | 343 | 176 | 115 | 616 | 148 | 1,002 |
-| Route | 127 | 29 | 14 | 9 | 24 | 9 | 124 |
-| Order and accumulate | 2,256 | 339 | 155 | 100 | 530 | 127 | 1,781 |
-| Erosion | 1,023 | 140 | 53 | 29 | 195 | 40 | 586 |
-| **Whole Bake, first in a process** | 8,117 | 1,623 | 791 | 573 | 2,558 | 679 | 4,251 |
+| Stage | 1 thread | 4 threads | 8 threads | Menu, 15 | Alone, 1 | Alone, 4 | Alone, 8 | No sea, 4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **64²** plates and noise | 45 | 11 | 6 | 4 | 24 | 11 | 6 | 10 |
+| Energy balance | 13 | 12 | 10 | 10 | 9 | 9 | 9 | 12 |
+| Moisture | 70 | 15 | 9 | 6 | 25 | 11 | 7 | 15 |
+| Flood | 39 | 11 | 7 | 7 | 19 | 8 | 5 | 32 |
+| Route | 2 | 0.6 | 0.4 | 0.4 | 0.7 | 0.4 | 0.4 | 3 |
+| Order and accumulate | 31 | 8 | 5 | 4 | 12 | 6 | 4 | 40 |
+| Erosion | 15 | 2 | 1 | 0.8 | 3 | 1.5 | 0.9 | 9 |
+| **256²** neighbour tables | 204 | 56 | 27 | 17 | 106 | 45 | 27 | 57 |
+| Plates and noise | 841 | 222 | 105 | 64 | 459 | 214 | 107 | 215 |
+| Sea level (a sort) | 61 | 53 | 48 | 50 | 38 | 39 | 41 | – |
+| Energy balance | 16 | 13 | 12 | 12 | 10 | 10 | 10 | 14 |
+| Moisture | 1,799 | 336 | 151 | 103 | 474 | 190 | 123 | 354 |
+| Flood | 1,529 | 343 | 176 | 115 | 616 | 236 | 148 | 1,002 |
+| Route | 127 | 29 | 14 | 9 | 24 | 13 | 9 | 124 |
+| Order and accumulate | 2,256 | 339 | 155 | 100 | 530 | 206 | 127 | 1,781 |
+| Erosion | 1,023 | 140 | 53 | 29 | 195 | 69 | 40 | 586 |
+| **Whole Bake, first in a process** | 8,117 | 1,623 | 791 | 573 | 2,558 | 1,056 | 679 | 4,251 |
 
-Compare thread counts in the "alone" columns only: under load, fewer Bake threads mean more synthetic ones. The matrix ran twice; most medians agreed within 4%, the menu's within 9%.
+Compare thread counts in the "alone" columns only: under load, fewer Bake threads mean more synthetic ones. **Spread:** the matrix ran twice. The medians of whole Bakes agree within 7% but for two cases (9 and 10%); the first Bake of a process in the menu's case differs by 12%. Single runs of a stage of over 20 ms, at 4 and 8 threads, mostly lie within 20% of its median; the worst are plates (39%), accumulation (27%) and erosion (26%).
 
 - **Climate is not "about 1 ms".** The energy balance takes 10 ms. The moisture takes 190 ms at 4 threads alone and 336 ms under load. 16 sweeps a season leave under 1% of the evaporation still in the air.
-- **The flood must not be a plain Priority-Flood.** Done with a heap over every cell, it is serial and takes 5.1 s of a 6.6 s Bake (4 threads, load, 70% sea). Finding each hollow's basin first, then flooding the graph of basins, gives the same bits in 0.34 s.
+- **The flood must not be a plain Priority-Flood.** Done with a heap over every cell, it is serial and takes 5.1 s of a 6.7 s Bake (4 threads, load, 70% sea), and 1.8 s without load. Finding each hollow's basin first, then flooding the graph of basins, gives the same bits in 0.34 s and 0.24 s.
 - **Catchments in parallel give equal bits.** With 70% sea, 8 threads speed up accumulation 4.2 times and erosion 4.9 times. Without a sea one catchment holds most of the land, and whole catchments speed accumulation up only 1.2 times. Cutting the largest into a trunk and its side branches makes that 3.2 times. The spike cuts once a catchment holds over an eighth of the land.
 - **Bits:** every body and chain gave one set of hashes over all thread counts, loads, both floods and both ways of splitting.
 
 ### Steps and step size
 
-Compared with the same run at step 400, four Seeds, 70% sea, mean (worst). "Water" is the share of runoff that reaches the sea at another cell; "cells" the share that drains to another neighbour.
+Compared with the same run at step 400, four Seeds, 70% sea, mean (worst). "Water" is the share of runoff that reaches the sea at another cell, a neighbouring one included; "cells" the share that drains to another neighbour.
 
 | Steps at 256² | 1 Myr, from 64² | 1 Myr, from noise | 0.25 Myr, from 64² |
 | --- | --- | --- | --- |
@@ -95,12 +95,20 @@ Compared with the same run at step 400, four Seeds, 70% sea, mean (worst). "Wate
 | **100** | **0.3% (0.8%), 2%** | 0.8% (1.1%), 8% | 1.2% (1.8%), 10% |
 | 200 | 0.0%, 1% | 0.2% (0.3%), 3% | 0.5% (1.0%), 4% |
 
-Cells whose flow changes in a single step, 1 Myr from 64²: 2.1% at step 10, 0.55% at 25, 0.18% at 50, 0.06% at 100, 0.01% at 200.
+Cells whose flow changes in a single step, 70% sea:
 
-- **Chosen: 100 steps of 1 Myr, from the 64² result.** Starting there saves about half the steps. Small steps settle later.
+| Step | 1 Myr, from 64² | 1 Myr, from noise | 0.25 Myr, from 64² | 0.25 Myr, from noise |
+| --- | --- | --- | --- | --- |
+| 10 | 2.1% | 2.5% | 2.4% | 2.8% |
+| 25 | 0.55% | 0.85% | 0.83% | 1.0% |
+| 50 | 0.18% | 0.36% | 0.34% | 0.48% |
+| 100 | 0.06% | 0.14% | 0.14% | 0.21% |
+| 200 | 0.01% | 0.04% | 0.04% | 0.09% |
+
+- **Chosen: 100 steps of 1 Myr, from the 64² result.** Starting there saves about half the steps. Small steps need more of them; for the same simulated time they are no worse. Whether both step sizes give the same map was not compared, and steps over 1 Myr were not tried.
 - **50 steps is a real lever:** rivers of 100 m and more then differ in 0.6% of their cells, not 0.1%.
 - **Without a sea** (two Seeds) 100 steps leave 3.5% of cells and 0.8% of those rivers' cells off. Erodibility three times larger or smaller doesn't change the picture.
-- **The start decides the map.** From noise or from 64², 46 to 57% of the water reaches the sea at another cell. W5b must fix one way for good, since every saved place depends on it.
+- **The start decides the map.** From noise or from 64², 46 to 57% of the water reaches the sea at another cell, and 50 to 64% of the cells of rivers of 100 m and more drain elsewhere. W5b must fix one way for good, since every saved place depends on it.
 - **Heights are not tuned.** Mountains grow to 15 km at the spike's erodibility and to 4.5 km at three times it. W5b sets it from its Reference Set.
 
 ### A whole fine map
@@ -111,7 +119,9 @@ Cells whose flow changes in a single step, 1 Myr from 64²: 2.1% at step 10, 0.5
 | --- | --- |
 | 8 | 12.3 and 12.5 s, measured |
 | 4 | 24.7 and 25.6 s, measured |
-| 1 | About 115 s, **extrapolated** from 5 steps (the same sum gives 12.7 s at 8 threads and 28 s at 4) |
+| 1 | About 125 s, **extrapolated** from 5 steps; the same sum comes out 10 to 20% high at 4 and 8 threads |
+
+1024² by stage at 4 threads, 100 steps: neighbour tables 0.8 s, plates and noise 4.1 to 4.2 s, sea level 1.0 s, flood 5.1 to 5.4 s, route 0.5 s, order and accumulate 8.1 to 8.6 s, erosion 3.0 to 3.1 s. At 8 threads: 0.5, 2.2 to 2.3, 0.9, 2.7, 0.3, 3.4 to 3.6 and 1.2 to 1.3 s.
 
 Without a sea it was not run; at the coarse map's ratio it would take about 65 s at 4 threads, **extrapolated**. So one global fine map misses the 15 s to land with the 4 threads a Bake gets.
 
@@ -121,7 +131,7 @@ RIVERS
 
 ### NativeAOT for x86-64-v3
 
-**No gain, equal bits.** Twelve pairs of processes, 256² on 8 threads, no load: 0.7% faster (95% interval 0.0 to 1.8%), and 0.3% (−2.0 to 2.4%) for the first Bake of a process. The bar for reopening the [minimum processor](../adr/0009-aot-and-trimming-first.md#the-minimum-processor-2026-12-23) was 10%. The code is scalar: this says nothing about code written with AVX2 in mind.
+**No gain, equal bits.** Twelve pairs of processes, 256² on 8 threads, no load: 0.7% faster (95% interval 0.0 to 1.8%), and 0.3% (−2.0 to 2.4%) for the first Bake of a process. By stage the medians run from 4.9% slower (route) to 2.2% faster (erosion), and no stage's interval reaches 10%. The bar for reopening the [minimum processor](../adr/0009-aot-and-trimming-first.md#the-minimum-processor-2026-12-23) was 10%. The code is scalar: this says nothing about code written with AVX2 in mind.
 
 ### What this means for later slices
 

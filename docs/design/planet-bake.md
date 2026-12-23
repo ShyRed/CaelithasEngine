@@ -64,7 +64,7 @@ A **Landform** is a named feature, such as a crater, a volcano, an orogen or a c
 ## Drainage, River Network and lakes
 
 - **Drainage.** Stream-power incision on the Body Map in fixed order, with a flood and a total order on ties (cell index), so equal-height sills always pick the same outlet ([Barnes et al. 2014](https://arxiv.org/abs/1511.04463)). The neighbour table crosses face edges and is built once.
-- **The flood goes over basins, not cells:** find each hollow's basin, then flood the graph of basins. A Priority-Flood with a heap over every cell gives the same bits, but is serial and takes about 15 times as long at 4 threads.
+- **The flood goes over basins, not cells:** find each hollow's basin, then flood the graph of basins. A Priority-Flood with a heap over every cell gives the same bits, but is serial and takes 8 times as long at 4 threads, 15 times under play's load.
 - **Large catchments are cut** into a trunk and its side branches, so that accumulation and erosion run in parallel also where one catchment holds most of the land. The bits stay equal.
 - **River Network.** Vector, from the drainage: smoothed splines with discharge and a monotone water-surface profile that drops downstream, not one level. The Body Map's cells give the layout, large rivers from the coarse map alone; the network gives valleys and widths.
 - **`RiverField`.** One pure function. It carves Surface Chunks and feeds heights, collision and `ISurface.SampleLiquid` ([water.md](water.md)). Rivers are Gameplay Output end to end, so boats, fords and swimming agree on every machine.
@@ -97,11 +97,11 @@ Bars [A] on a laptop RTX 3070 (115 W), with the threads play has ([what a player
 | 70% sea | 1.80 s, 1.93 s | 0.91 s |
 
 - **The 5 s bar holds, with little to spare,** and without the River Network, lake levels, Biomes and Stamps, which aren't built. Land costs time; the Seed hardly matters.
-- **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. After that 0.3% of the runoff (0.8% on the worst Seed) still reaches the sea elsewhere than after 400 steps. The start fixes the map: without the 64² one, about half the water ends elsewhere, so it can't change later.
+- **Steps: 50 at 64², then 100 at 256², of 1 Myr each.** The 256² map starts from the 64² heights and moisture. With 70% sea, 0.3% of the runoff (0.8% on the worst Seed) then still reaches the sea at another cell than after 400 steps; without a sea, 0.8% of the cells of rivers of 100 m and more still drain elsewhere. The start fixes the map: without the 64² one about half the water reaches another cell of the coast, so it can't change later.
 - **Levers when it gets too slow:** 50 steps at 256² (3.14 s at worst, no sea), then 128² a face (about 1 s). Cooking is not one.
 - **Hollows kept through erosion** cost up to four times as much. W5b decides what happens to them.
 - **The whole body at 1024²** takes 25 s at 4 threads with 70% sea, so it can't replace the regions.
-- **Shape tier:** 64² with its 50 steps is under 0.1 s at 4 threads.
+- **Shape tier:** 64² with its 50 steps takes 0.06 s at 4 threads with 70% sea, 0.13 s without a sea.
 - **Smooth play:** met on 4 threads while the rest of the pool is idle; **not met** beside 6 busy pool threads, nor on 8 threads. So a Bake takes at most 4 threads and [gives way](planet-runtime.md#what-a-player-waits-for).
 
 ## Authoring

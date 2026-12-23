@@ -109,7 +109,7 @@ Live game water (Timberborn: virtual pipes over tiles [V]; companion) needs one 
 | 100 to 300 steps | 30 s to 5 min | lean estimate |
 | Accumulation, rivers and lakes | about 1 s | O(n) passes |
 
-Published check: FastScape's Mountain example (400², 100 steps) runs in 90 to 100 s [V], about 6 µs a cell-step, 50 times the lean figure (it adds deposition and diffusion). At that rate 6.29 M cells take an hour for 100 steps, two for Cordonnier's 200. So the figure is **between about 30 seconds and two hours until measured**.
+Published check: FastScape's Mountain example (400², 100 steps) runs in 90 to 100 s [V], about 6 µs a cell-step, 50 times the lean figure (it adds deposition and diffusion). At that rate 6.29 M cells take an hour for 100 steps, two for Cordonnier's 200. So the estimate was **between about 30 seconds and two hours**; W0a's measurement lies at its low end.
 
 Cost levers [A]: large implicit steps; 512² for far bodies; bake once per Recipe + Generator Version into the Asset Cache on a worker. FastFlow-style GPU routing is not exactly repeatable, so not Gameplay.
 

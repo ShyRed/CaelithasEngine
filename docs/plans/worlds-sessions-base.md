@@ -4,7 +4,7 @@ Status: **proposed**, W0a, W1a and W1b done · Session briefs W0a to W1c of the 
 
 ## W0. Two spikes and a gate
 
-The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). Nothing on that path is measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
+The engine must generate any body while the game runs ([planet-runtime.md](../design/planet-runtime.md)). When this was planned nothing on that path was measured: the research spans about 30 s to two hours for one whole-body map ([erosion-and-hydrology.md](../research/erosion-and-hydrology.md) section 10). So two spikes ask first how fast the coarse map is, then whether fine ground can be made one region at a time.
 
 Both are throwaway code in `spikes/w-bake-cost/`, in double with `DetMath`'s arithmetic only, on `CubeSphere`. Runs are cut to fit 30-minute holds and taken twice, with the spread. W0b deletes the folder in the pull request that records the answers.
 

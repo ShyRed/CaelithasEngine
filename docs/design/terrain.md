@@ -68,7 +68,7 @@ These come in later Versions, as a **Bake** per body, made while the game runs a
 
 1. **Height:** Voronoi plates and large Stamps (craters, hotspot chains, old orogens) over the noise above.
 2. **Climate:** annual temperature and precipitation, from flux, tilt, height and moisture transport ([climate-and-weather.md](climate-and-weather.md)).
-3. **Drainage:** stream-power erosion and Priority-Flood on the Body Map, then a vector River Network and lakes, read through `RiverField` and exposed by `ISurface.SampleLiquid` ([water.md](water.md)).
+3. **Drainage:** stream-power erosion and a flood on the Body Map, then a vector River Network and lakes, read through `RiverField` and exposed by `ISurface.SampleLiquid` ([water.md](water.md)).
 4. **Biomes:** a table keyed by Climate's temperature and precipitation and by altitude, not by latitude. The Biome sets the Surface Class, the `MaterialId` and the Scatter rules.
 
 Thermal erosion on the Body Map is dropped: a cell is about 10 km, so it would change nothing visible. GPU erosion may add Visual Output detail and never feeds heights or collision.
